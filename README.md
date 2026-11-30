@@ -164,11 +164,6 @@ On Android, Furoshiki supports touch, controllers, and dual-screen handhelds suc
 
 For games without a script, **on-device OCR** (`meikiocr`, plus optional Google Lens) works out of the box on Android with no extra download. Furoshiki also integrates with [GameNative](https://github.com/utkarshdalal/GameNative) (and any other Android app) so you can launch Windows/Steam games on Android and read them with screen-capture OCR.
 
-<p align="center"><img src="home/publish/media/thor-ocr.jpg" width="620" alt="Persona 4 on Android using on-device OCR to look up 難易度 directly on screen"></p>
-
-<p align="center"><img src="home/publish/media/thor-gamenative.jpg" width="620" alt="GameNative PC games shelf on the AYN Thor"></p>
-
-<p align="center"><sub>On-device OCR (Persona 4) and GameNative PC games on the AYN Thor (glasses mark titles with OCR configured).</sub></p>
 
 See [Android, dual-screen, OCR, and GameNative](docs/android.md) for text panel mode, GameNative setup, and Android controls.
 
