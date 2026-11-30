@@ -23,7 +23,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 export READER_HOME_WEB="${READER_HOME_WEB:-1}"
 public="${READER_HOME_PUBLIC:-${HOME_PUBLIC:-0}}"
-build="${READER_HOME_LINUX_BUILD:-$root/build-desktop$([ "$public" = 1 ] && echo -public || true)$([ "$READER_HOME_WEB" = 1 ] && echo -web || true)}"
+# READER_HOME_EDEN=1: the shared build with Eden (build-desktop-eden-web, eden-release.sh's),
+# packaged as a published one that keeps Eden's core, as package-linux.sh does.
+eden="${READER_HOME_EDEN:-0}"
+[ "$eden" = 1 ] && public=1
+build="${READER_HOME_LINUX_BUILD:-$root/build-desktop$([ "$eden" = 1 ] && echo -eden || { [ "$public" = 1 ] && echo -public; } || true)$([ "$READER_HOME_WEB" = 1 ] && echo -web || true)}"
 if [ "${FUROSHIKI_DECK_FROM_LINUX:-0}" = 1 ]; then
   :
 elif [ "$public" = 1 ]; then
@@ -204,5 +208,5 @@ install -m 644 "$root/publish/README-steamdeck.txt" "$out/README-steamdeck.txt"
 cat "$out/VERSION"
 du -sh "$out" "$outdir/Furoshiki-steamdeck.tar.gz"
 if [ "$public" = 1 ]; then
-  python3 "$here/release-check.py" "$outdir/Furoshiki-steamdeck.tar.gz"
+  python3 "$here/release-check.py" $([ "$eden" = 1 ] && echo --eden) "$outdir/Furoshiki-steamdeck.tar.gz"
 fi

@@ -2,7 +2,7 @@
 
 <h1 align="center">Furoshiki</h1>
 
-<p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck (supported and tested), and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
+<p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck, and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
 Point at, tap, or step through exact in-game text with a controller, look up words on screen, and send cards straight to Anki.</p>
 
 <p align="center"><b>Latest release (0.6.0):</b>
