@@ -987,10 +987,6 @@ void AnkiSetup(QWidget* parent) {
     dialog.resize(680, 620);
     auto* layout = new QVBoxLayout(&dialog);
 
-    auto* steps = new QLabel(Tr("Open Anki, install the AnkiConnect add-on (in Anki: Tools, Add-ons, Get Add-ons, code 2055492159), "
-                                "then press Connect to choose your deck and note type."));
-    steps->setWordWrap(true);
-    layout->addWidget(steps);
     auto* enabled = new QCheckBox(Tr("Add cards to Anki"));
     enabled->setChecked(settings.AnkiTransport() == QStringLiteral("ankiconnect"));
     layout->addWidget(enabled);
@@ -1024,12 +1020,8 @@ void AnkiSetup(QWidget* parent) {
     fields->horizontalHeader()->setStretchLastSection(true);
     fields->verticalHeader()->setVisible(false);
     layout->addWidget(fields, 1);
-    auto* fields_empty = new QLabel(Tr("Press Connect to load your note type's fields."));
+    auto* fields_empty = new QLabel(Tr("No fields yet"));
     layout->addWidget(fields_empty);
-    auto* markers_hint = new QLabel(
-        Tr("Each field takes markers such as {expression}, {sentence}, {screenshot} or {audio}."));
-    markers_hint->setWordWrap(true);
-    layout->addWidget(markers_hint);
     auto* suggest = new QPushButton(Tr("Suggest from field names"));
     auto* suggest_row = new QHBoxLayout;
     suggest_row->addWidget(suggest);
@@ -1134,7 +1126,9 @@ void AnkiSetup(QWidget* parent) {
         });
         QGuiApplication::restoreOverrideCursor();
         if (!problem.isEmpty()) {
-            connection->setText(problem);
+            // What a first connection needs, said where it failed (not over the settings).
+            connection->setText(problem + u' ' +
+                                Tr("Anki must be open, with the AnkiConnect add-on (code 2055492159)."));
             return;
         }
         connection->setText(Tr("Connected (AnkiConnect %1): %2 decks, %3 note types")

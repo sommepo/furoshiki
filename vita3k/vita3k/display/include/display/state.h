@@ -69,6 +69,9 @@ struct DisplayState {
     std::atomic<bool> imgui_render{ true };
     std::atomic<bool> fullscreen{ false };
     std::atomic<std::uint64_t> vblank_count{ 0 };
+    // Reader fork: how fast the vblanks come for Furoshiki's core, as a share of the console's 60
+    // a second (1 its own pace, 0 as fast as they go: about a thousand a second).
+    std::atomic<float> speed{ 1.0f };
     WaitQueue<VBlankWaitEntry> vblank_waiters;
     std::atomic<uint64_t> last_setframe_vblank_count = 0;
     std::map<SceUID, CallbackPtr> vblank_callbacks{};

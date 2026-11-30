@@ -90,26 +90,38 @@ const char* const FileTypes[] = {"chd", "cdi", "gdi", "cue", "iso"};
 // The SH-4's registers are never handed over (no hooks here); the description still has its
 // processor.
 const char* const ResolutionChoices[] = {nullptr};
-const char* const RegionChoices[] = {"japan", "usa", "europe", "default"};
+const char* const AspectChoices[] = {"auto", "4:3", "16:9", "stretch"};
+const char* const RegionChoices[] = {"default", "japan", "usa", "europe"};
 const char* const LanguageChoices[] = {"japanese", "english", "german", "french", "spanish", "italian"};
+// Widescreen, one row for Flycast's three ways: its cheats for the games that have them, its hack
+// (more of each scene drawn), the hack out to the window's shape (rend.SuperWideScreen; 32:9 for
+// Shenmue II with Karakuri's profile, which says "1" with dc.superwide). "0" and "1" are the
+// switch this row was until 2026-11-30.
+const char* const WidescreenChoices[] = {"0", "cheats", "1", "window"};
 const char* const FilterChoices[] = {"default", "nearest", "linear"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
 const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 6, 1, nullptr, 0},
+    {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(AspectChoices)},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"dc.region", "Console region", READER_CORE_SETTING_CHOICE, "japan", 0, 0, 0, READER_CHOICES(RegionChoices)},
-    {"dc.language", "The console's language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
-    {"dc.widescreen", "Widescreen (a hack: some games)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    // Karakuri (the branch karakuri/flycast-memory-writes): with the widescreen hack, the picture out
-    // to the window's own shape (Flycast's rend.SuperWideScreen; 32:9 for Shenmue II with Karakuri's
-    // profile) rather than 16:9. Needs proper testing on Windows.
-    {"dc.superwide", "Widescreen to the window's shape (with the widescreen hack)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {"dc.texture_filter", "Texture smoothing", READER_CORE_SETTING_CHOICE, "default", 0, 0, 0, READER_CHOICES(FilterChoices)},
-    {"dc.hle_bios", "Without the console's BIOS (its stand-in)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {"dc.region", "Region", READER_CORE_SETTING_CHOICE, "japan", 0, 0, 0, READER_CHOICES(RegionChoices)},
+    {"dc.language", "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
+    {"dc.widescreen", "Widescreen", READER_CORE_SETTING_CHOICE, "0", 0, 0, 0, READER_CHOICES(WidescreenChoices)},
+    {"dc.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "default", 0, 0, 0, READER_CHOICES(FilterChoices)},
+    {"dc.hle_bios", "Built-in BIOS", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
+// The choices' names as the pages show them, one list per row of Settings (null: none).
+const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
+const char* const RegionLabels[] = {"Automatic", "Japan", "USA", "Europe"};
+const char* const LanguageLabels[] = {"Japanese", "English", "German", "French", "Spanish", "Italian"};
+const char* const WidescreenLabels[] = {"Off", "Cheats", "Hack", "Hack, fill the window"};
+const char* const FilterLabels[] = {"Automatic", "Nearest", "Linear"};
+const char* const* const SettingLabels[] = {nullptr, AspectLabels, nullptr, nullptr, RegionLabels, LanguageLabels,
+                                            WidescreenLabels, FilterLabels, nullptr, nullptr, nullptr};
+static_assert(std::size(SettingLabels) == std::size(Settings));
 #undef READER_CHOICES
 
 const reader_core_device Devices[] = {{"Controller", RETRO_DEVICE_JOYPAD, 0b1111},
@@ -157,6 +169,7 @@ reader_core_info MakeInfo() {
     info.cpu.highest_address = 0xFFFFFFFFULL;
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
+    info.setting_choice_labels = SettingLabels;
     // Since 2026-10-24: the four controller ports, a light gun on any (the pointer), the
     // libretro build's disc changes and rumble (the host answers them). Its cheats are empty.
     // Save sync's moments: a game's own memory unit (the first controller's first slot), in
@@ -388,6 +401,9 @@ void ApplyAchievements(const std::string& key, const std::string& value) {
 
 // ---- The program's settings, as Flycast's core options ----
 
+/// dc.superwide as last handed over (an add-on's, Karakuri's, from before dc.widescreen had "window").
+bool g_superwide = false;
+
 void ApplySetting(const std::string& key, const std::string& value,
                   const std::function<void(const std::string&, const std::string&)>& set) {
     if (key == READER_CORE_SETTING_RESOLUTION) {
@@ -400,9 +416,14 @@ void ApplySetting(const std::string& key, const std::string& value,
         language[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(language[0])));
         set("reicast_language", language);
     } else if (key == "dc.widescreen") {
-        set("reicast_widescreen_hack", value == "1" ? "enabled" : "disabled");
+        const bool hack = value == "1" || value == "window";
+        set("reicast_widescreen_hack", hack ? "enabled" : "disabled");
+        set("reicast_widescreen_cheats", value == "cheats" ? "enabled" : "disabled");
+        config::SuperWidescreen.override(value == "window" || (hack && g_superwide));
     } else if (key == "dc.superwide") {
-        config::SuperWidescreen.override(value == "1");
+        // No longer a row of its own (dc.widescreen "window"), still taken from an add-on's settings.
+        g_superwide = value == "1";
+        config::SuperWidescreen.override(g_superwide);
     } else if (key == "dc.texture_filter") {
         set("reicast_texture_filtering", value == "nearest" ? "1" : value == "linear" ? "2" : "0");
     } else if (key == "dc.hle_bios") {
@@ -413,11 +434,67 @@ void ApplySetting(const std::string& key, const std::string& value,
     }
 }
 
+// ---- Flycast's own options, as settings of their own (2026-11-30, the maintainer: "add back in
+// all emulator settings"): graphics, emulation and sound, as Flycast's options list them. Left out:
+// controllers, light guns, the VMU's screens, arcade cabinets, the network, threaded rendering
+// (always off here: FixedOptions), the widescreen cheats (dc.widescreen above), and texture
+// upscaling (read only by a build with OpenMP, which this core is not: the option never reaches
+// Flycast).
+
+const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
+const char* const CableValues[] = {"VGA", "VGA", "RGB", "TV (RGB)", "Composite", "TV (Composite)", nullptr};
+const char* const BroadcastValues[] = {"Automatic", "Default", "NTSC", "NTSC", "PAL", "PAL", "PAL-N", "PAL_N",
+                                       "PAL-M", "PAL_M", nullptr};
+const char* const AlphaValues[] = {"Per strip", "per-strip (fast, least accurate)", "Per triangle",
+                                   "per-triangle (normal)", "Per pixel", "per-pixel (accurate)", nullptr};
+const char* const BufferValues[] = {"512 MB", "512MB", "1 GB", "1GB", "2 GB", "2GB", "4 GB", "4GB", nullptr};
+const char* const LayerValues[] = {"8", "8", "16", "16", "32", "32", "64", "64", "96", "96", "128", "128", nullptr};
+const char* const AnisotropicValues[] = {"Off", "off", "2x", "2", "4x", "4", "8x", "8", "16x", "16", nullptr};
+const char* const SkipValues[] = {"Off", "disabled", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5", "6", "6", nullptr};
+const char* const ClockValues[] = {"50%", "100", "55%", "110", "60%", "120", "65%", "130", "70%", "140", "75%", "150", "80%", "160", "85%", "170", "90%", "180", "95%", "190", "100%", "200", "105%", "210", "110%", "220", "115%", "230", "120%", "240", "125%", "250", "130%", "260", "135%", "270", "140%", "280", "145%", "290", "150%", "300", "155%", "310", "160%", "320", "165%", "330", "170%", "340", "175%", "350", "180%", "360", "185%", "370", "190%", "380", "195%", "390", "200%", "400", "205%", "410", "210%", "420", "215%", "430", "220%", "440", "225%", "450", "230%", "460", "235%", "470", "240%", "480", "245%", "490", "250%", "500", nullptr};
+
+const ReaderLibretro::OptionSetting OptionSettings[] = {
+    {"dc.cable", "Video cable", "reicast_cable_type", "Composite", CableValues},
+    {"dc.broadcast", "Broadcast standard", "reicast_broadcast", "NTSC", BroadcastValues},
+    {"dc.alpha_sorting", "Transparency sorting", "reicast_alpha_sorting", "Per triangle", AlphaValues},
+    {"dc.oit_buffer", "Transparency buffer", "reicast_oit_abuffer_size", "512 MB", BufferValues},
+    {"dc.oit_layers", "Transparent layers", "reicast_oit_layers", "32", LayerValues},
+    {"dc.framebuffer", "Full framebuffer emulation", "reicast_emulate_framebuffer", "0", OnOff},
+    {"dc.render_to_texture", "Render to texture buffer", "reicast_enable_rttb", "0", OnOff},
+    {"dc.mipmapping", "Mipmapping", "reicast_mipmapping", "1", OnOff},
+    {"dc.fog", "Fog", "reicast_fog", "1", OnOff},
+    {"dc.modifier_volumes", "Modifier volumes", "reicast_volume_modifier_enable", "1", OnOff},
+    {"dc.anisotropic", "Anisotropic filtering", "reicast_anisotropic_filtering", "4x", AnisotropicValues},
+    {"dc.pvr2_filter", "PowerVR2 post-processing", "reicast_pvr2_filtering", "0", OnOff},
+    {"dc.bleeding_edge", "Fix upscaling edges", "reicast_fix_upscale_bleeding_edge", "1", OnOff},
+    {"dc.depth_interpolation", "Native depth interpolation", "reicast_native_depth_interpolation", "0", OnOff},
+    {"dc.delay_swap", "Delay frame swapping", "reicast_delay_frame_swapping", "1", OnOff},
+    {"dc.detect_rate", "Detect frame rate changes", "reicast_detect_vsync_swap_interval", "0", OnOff},
+    {"dc.frame_skip", "Frame skipping", "reicast_frame_skipping", "Off", SkipValues},
+    {"dc.custom_textures", "Replacement textures", "reicast_custom_textures", "0", OnOff},
+    {"dc.preload_textures", "Preload replacement textures", "reicast_preload_custom_textures", "0", OnOff},
+    {"dc.dump_textures", "Dump textures", "reicast_dump_textures", "0", OnOff},
+    {"dc.cpu_clock", "CPU clock", "reicast_sh4clock", "100%", ClockValues},
+    {"dc.fast_loading", "Fast disc loading", "reicast_gdrom_fast_loading", "0", OnOff},
+    {"dc.ram_32mb", "32 MB RAM", "reicast_dc_32mb_mod", "0", OnOff},
+    {"dc.dsp", "DSP emulation", "reicast_enable_dsp", "1", OnOff},
+    {"dc.vmu_sound", "VMU sounds", "reicast_vmu_sound", "0", OnOff},
+};
+
 /// Always so here: the emulation inside retro_run on the core's thread (the reader's frame and
 /// memory then belong together), each game's own memory unit in the first slot.
 const char* const FixedOptions[] = {
     "reicast_threaded_rendering", "disabled",
     "reicast_per_content_vmus", "VMU A1",
+    nullptr, nullptr,
+};
+
+/// Until the program's settings say otherwise: the Japanese console that Settings lists (Flycast's
+/// own defaults are the USA and English, which Android, handing only what a layer sets, got until
+/// 2026-11-30).
+const char* const DefaultOptions[] = {
+    "reicast_region", "Japan",
+    "reicast_language", "Japanese",
     nullptr, nullptr,
 };
 
@@ -434,6 +511,9 @@ ReaderLibretro::Glue MakeGlue() {
     glue.identify = &Identify;
     glue.apply_setting = &ApplySetting;
     glue.fixed_options = FixedOptions;
+    glue.default_options = DefaultOptions;
+    glue.option_settings = OptionSettings;
+    glue.option_setting_count = std::size(OptionSettings);
     glue.save_locations = &SaveLocations;
     glue.game_unloading = [] {
         std::scoped_lock lock{g_save_mutex};

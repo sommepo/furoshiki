@@ -185,7 +185,7 @@ constexpr SettingRow SettingRows[] = {
     {"Look up by pointing", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
     {"Mark the word looked up", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
 #ifndef READER_NO_EXPLAIN
-    {"Explain with", "Translation and grammar (Ctrl+E)", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
+    {"Explain with", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
 #endif
     {"OCR runs on", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
     {"OCR helper", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
@@ -195,7 +195,7 @@ constexpr SettingRow SettingRows[] = {
     {"Lines address", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, true},
     {"Copy each line to the clipboard", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
 #ifndef READER_NO_TEXT_SERVER
-    {"Text server", "For texthooker pages", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
+    {"Text server", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
 #endif
 #ifndef READER_NO_TEXT_SERVER
     {"Text server's port", "", nullptr, 0, 0, 0, 0, "Text & OCR", 3, true},
@@ -216,13 +216,13 @@ constexpr SettingRow SettingRows[] = {
     {"Pause the reading clock", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
     {"Idle after", "", nullptr, 0, 0, 0, 0, "Text & OCR", 3, true},
     {"Tidy reading time", "", nullptr, 0, 0, 0, 0, "Text & OCR", 2, true},
-    {"Daily goal", "Characters a day", nullptr, 0, 0, 0, 0, "Text & OCR", 0, true},
+    {"Daily goal", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, true},
     {"Popup theme", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Corner radius", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"How solid", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Text size", "", nullptr, 0, 0, 0, 0, "Popup", 3, false},
     {"Fit height to entry", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
-    {"Customise the popup", "Fine-tune layout and colours", nullptr, 0, 0, 0, 0, "Popup", 2, false},
+    {"Customise the popup", "", nullptr, 0, 0, 0, 0, "Popup", 2, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Popup", 0, false},
     {"Height, at most", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
     {"Maximum width", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
@@ -236,7 +236,7 @@ constexpr SettingRow SettingRows[] = {
     {"Add button's corner", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Close after", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
     {"Close when the pointer leaves", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
-    {"Anki", "Deck, note type and fields", nullptr, 0, 0, 0, 0, "Anki", 2, false},
+    {"Anki", "", nullptr, 0, 0, 0, 0, "Anki", 2, false},
     {"Line audio", "", nullptr, 0, 0, 0, 0, "Anki", 1, false},
     {"Cut the clip to the voice", "", nullptr, 0, 0, 0, 0, "Anki", 1, false},
     {"Lines before, in {context}", "", nullptr, 0, 0, 0, 0, "Anki", 3, false},
@@ -248,7 +248,9 @@ constexpr SettingRow SettingRows[] = {
     {"Picture width, at most", "", nullptr, 0, 0, 0, 0, "Anki", 3, true},
     {"Add a title", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     // Where Find box art and the Game scripts page look (art_fetch.h, Sources).
+    {"Sort by", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from VNDB", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Box art from public collections", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from ScreenScraper", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"ScreenScraper account", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
@@ -261,16 +263,22 @@ constexpr SettingRow SettingRows[] = {
     {"Start reading with", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Reading mark", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Reading hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
-    {"Trackpad speed", "Right trackpad", "sensitivity", 0.2, 3.0, 0.1, 1.0, "Controls", 0, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Controls", 0, false},
     {"Frame the character pointed at", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
     {"Pointer jumps to each new line", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    // The pads through the bridge (steam_pad.h): the Steam Controller's on Windows, the Steam
+    // Deck's on Linux when Steam started the program (since 2026-11-30). Elsewhere the pads are
+    // Steam's or the system's, and the first row says so.
+    {"Trackpad speed", "", "sensitivity", 0.2, 3.0, 0.1, 1.0, "Controls", 0, false},
     {"Trackpad acceleration", "", "acceleration", 0.0, 2.0, 0.25, 1.0, "Controls", 0, true},
-    {"Scroll speed", "Left trackpad", "scroll", 0.2, 3.0, 0.1, 1.0, "Controls", 0, true},
+    {"Scroll speed", "", "scroll", 0.2, 3.0, 0.1, 1.0, "Controls", 0, true},
     {"Pointer rolls on", "", "trackball", 0, 0, 0, 1, "Controls", 0, true},
+    // The pads' motors: the Steam Controller's, and the Steam Deck's since 2026-11-30.
     {"Pad ticks", "", "haptics", 0, 0, 0, 1, "Controls", 0, true},
     {"Tick strength", "", "tick_strength", 0.0, 3.0, 0.25, 1.0, "Controls", 0, true},
     {"Click strength", "", "click_strength", 0.0, 3.0, 0.25, 1.0, "Controls", 0, true},
+#endif
     // Keys: what each does, said once (the controller's own are the Controller page's rows).
     {"A card of the sentence", "Ctrl+D", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"A card of the word looked up", "Ctrl+W", nullptr, 0, 0, 0, 0, "Keys", 0, false},
@@ -306,15 +314,12 @@ constexpr SettingRow SettingRows[] = {
     {"Show statistics tab", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Translucent overlays", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Icon", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
-    {"Wide picture", "Supported PS2 and Switch games", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"CRT picture", "", nullptr, 0, 0, 0, 0, "Display", 2, false},
     {"Full screen", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
-    {"Games start in a window", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Menu sounds", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     // Sync & About: save sync, accounts, updates, and program info.
 #ifndef READER_NO_SAVE_SYNC
-    {"Save sync", "Keep saves in sync across devices", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
-    {"Pair a device", "Paste a pairing link", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
+    {"Save sync", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
 #endif
 #ifdef HOME_TRACKER // the study tracker is the dev line's (CMakeLists.txt): no row where nothing asks it
     {"Study tracker", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
@@ -325,10 +330,12 @@ constexpr SettingRow SettingRows[] = {
     {"Statistics folder", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"RetroAchievements", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Discord status", "", nullptr, 0, 0, 0, 0, "Sync & About", 1, false},
+    {"Discord application ID", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
 #ifndef HOME_PUBLIC
     {"Update", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
 #endif
     {"Version", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
+    {"Open-source licences", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Setup", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Exit", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Fuzz", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
@@ -376,8 +383,6 @@ constexpr RowLabel RowLabels[] = {
     {"Height, at most", "Maximum height"},
     {"Close after", "Auto-close after"},
     {"Add button's corner", "Add to Anki button position"},
-    {"Export popup style", "Export popup theme"},
-    {"Import popup style", "Import popup theme"},
     {"Anki", "Anki setup"},
     {"Line audio", "Audio on cards"},
     {"Cut the clip to the voice", "Trim audio to the voice"},
@@ -398,11 +403,8 @@ constexpr RowLabel RowLabels[] = {
     {"Read again what the reader apps say", "Refresh library"},
     {"Map the controller", "Button mapping"},
     {"Pointer button: press once", "Pointer button toggles"},
-    {"Reader menu button", "Quick menu button"},
-    {"Reading clock button", "Timer pause button"},
     {"Frame the character pointed at", "Highlight character under pointer"},
     {"Pointer jumps to each new line", "Move pointer to new lines"},
-    {"The \"...\" button", "The … button"},
     {"Pointer rolls on", "Trackball glide"},
     {"Pad ticks", "Trackpad haptics"},
     {"Tick strength", "Haptic tick strength"},
@@ -423,9 +425,7 @@ constexpr RowLabel RowLabels[] = {
     {"Next look", "Next theme"},
     {"Sort the shelf", "Sort library"},
     {"Look", "Theme"},
-    {"Wide picture", "Widescreen"},
     {"CRT picture", "CRT filter"},
-    {"Games start in a window", "Start games in a window"},
     {"Home server's services", "Home server"},
 #ifndef HOME_PUBLIC // the updater is the dev line's
     {"Update", "Check for updates"},
@@ -433,9 +433,6 @@ constexpr RowLabel RowLabels[] = {
     {"Moving cursor", "Animated cursor"},
     {"Exit", "Quit Furoshiki"},
     {"RetroAchievements", "Accounts"},
-    {"Copy my labels", "Copy labels"},
-    {"Open the labels file", "Open labels file"},
-    {"Put every label back", "Reset labels"},
     {"Statistics/Days in a row", "Day streak"},
     {"Statistics/Days with reading", "Reading days"},
     {"Statistics/Games begun", "Games started"},
@@ -460,8 +457,18 @@ QString OwnLabel(const QString& page, const QString& name) {
 
 /// Whether a row of the table stands on `section`'s page, with its More opened or not; the old
 /// page (no section) has them all as one list, and no More rows.
+/// Whether a row has no effect just now because of another setting, and is left off its page
+/// meanwhile (HomeWindow::SetRowIdle).
+std::function<bool(const QString& name)>& RowIdle() {
+    static std::function<bool(const QString&)> idle;
+    return idle;
+}
+
 bool SettingShown(int index, const QString& section, bool more) {
     const SettingRow& row = SettingRows[index];
+    if (RowIdle() && RowIdle()(QString::fromLatin1(row.name))) {
+        return false;
+    }
     // Every row of a page is shown (the maintainer, 2026-11-20: nothing hidden behind More on a
     // computer): the More rows themselves are left out, and what stood behind them follows on.
     Q_UNUSED(more);
@@ -469,6 +476,24 @@ bool SettingShown(int index, const QString& section, bool more) {
         return false;
     }
     return section.isEmpty() || section == QLatin1String(row.section);
+}
+
+/// The OCR engines the OCR engine row offers (the helper's own choice first): OneOCR is a part of
+/// Windows, so not where this computer runs OCR and is not Windows (it stays while chosen, so that
+/// the row says what is set).
+QStringList OcrEngineChoices(const Lines::Sources& sources) {
+    QStringList engines = QStringList{QString()} + Lines::OcrEngines;
+#ifndef _WIN32
+    const QString address = sources.ocr.address;
+    const bool here = OcrWhere(sources.ocr) != Lines::OcrOnService &&
+                      (address.isEmpty() || address.contains(QStringLiteral("127.0.0.1")) || address.contains(QStringLiteral("localhost")));
+    if (here && sources.ocr.engine != QStringLiteral("oneocr")) {
+        engines.removeAll(QStringLiteral("oneocr"));
+    }
+#else
+    Q_UNUSED(sources);
+#endif
+    return engines;
 }
 
 /// Which row of the table the page's `row` is, or -1.
@@ -778,7 +803,9 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     Windows::SetOwn(QStringLiteral("Furoshiki"), [this] { return wizard_on ? own_picture : grab().toImage(); });
     QSettings settings;
     sound_on = settings.value(QStringLiteral("sounds"), true).toBool();
-    full_screen = settings.value(QStringLiteral("full_screen"), false).toBool();
+    // Until chosen, in a window; full screen where the start script asks it (the Steam Deck's,
+    // READER_HOME_FULL_SCREEN=1: under gamescope the screen is the game's).
+    full_screen = settings.value(QStringLiteral("full_screen"), qEnvironmentVariableIntValue("READER_HOME_FULL_SCREEN") == 1).toBool();
 #ifdef _WIN32
     const bool windowed_as_it_comes = true; // a desk with a monitor
 #else
@@ -830,7 +857,13 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     });
 }
 
-HomeWindow::~HomeWindow() = default;
+HomeWindow::~HomeWindow() {
+    RowIdle() = {};
+}
+
+void HomeWindow::SetRowIdle(std::function<bool(const QString& row)> idle) {
+    RowIdle() = std::move(idle);
+}
 
 QStringList HomeWindow::ThemeNames() const {
     QStringList names;
@@ -1126,20 +1159,26 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                          game.isEmpty() ? QStringLiteral("ALL GAMES") : games[console_game - 1].title, {}, -1});
             rows.last().steps = true;
             const QStringList folders = play->Folders(console);
-            rows.append({QStringLiteral("Game folders"),
-                         (folders.isEmpty() ? QStringLiteral("ENTER  ADD FOLDER")
-                                            : QStringLiteral("ENTER  ADD · BACKSPACE  REMOVE %1").arg(QDir::toNativeSeparators(folders.last())))
-                             .toUpper(),
-                         // The shelf's pages show a row's value alone: what Enter does is said there.
-                         folders.isEmpty() ? QStringLiteral("NONE YET · ENTER TO ADD") : QStringLiteral("%1 · ENTER TO ADD").arg(folders.size()), {}, -1});
+            rows.append({QStringLiteral("Game folders"), {},
+                         folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), {}, -1});
             const ConsoleSetup setup = console_setup ? console_setup(console) : ConsoleSetup{};
-            rows.append({QStringLiteral("System files"),
-                         QStringLiteral("%1 · %2").arg(setup.status, QDir::toNativeSeparators(setup.system_folder)).toUpper(),
-                         setup.ready ? QStringLiteral("READY") : QStringLiteral("%1 · ENTER TO ADD").arg(setup.status), {}, -1, setup.ready});
+            rows.append({QStringLiteral("System files"), QDir::toNativeSeparators(setup.system_folder).toUpper(),
+                         setup.ready ? QStringLiteral("READY") : setup.status.toUpper(), {}, -1, setup.ready});
             // What reads its games' text: installed from the console's published list.
-            rows.append({QStringLiteral("Game scripts"), {}, QStringLiteral("ENTER TO INSTALL"), {}, -1});
+            rows.append({QStringLiteral("Game scripts"), {}, {}, {}, -1});
         }
         for (const PlaySetting& setting : LayerSettings()) {
+            if (setting.kind == PlaySetting::Group) {
+                // How many it has while closed (as More says), and how many are changed here.
+                int changed = 0;
+                for (const PlaySetting& inside : consoles[console_layer - 1].settings) {
+                    changed += inside.group == setting.group && !inside.Hidden() && play->IsSet(inside.key, console, game) ? 1 : 0;
+                }
+                const bool open = console_group == setting.group;
+                rows.append({setting.label, changed > 0 ? QStringLiteral("%1 CHANGED").arg(changed) : QString(),
+                             open ? QString() : QStringLiteral("+%1").arg(static_cast<int>(setting.high)), {}, -1, true});
+                continue;
+            }
             const QString label = setting.label.isEmpty() ? CommonLabel(setting.key) : setting.label;
             QString meta;
             bool dim = false;
@@ -1148,24 +1187,20 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 const PlaySettings::Resolved resolved = play->Value(setting, console, game);
                 value = resolved.value;
                 dim = resolved.from != PlaySettings::Layer::Game;
-                meta = resolved.from == PlaySettings::Layer::Game ? QStringLiteral("THIS GAME · BACKSPACE  RESET")
-                                                                  : QStringLiteral("CONSOLE SETTING");
+                meta = resolved.from == PlaySettings::Layer::Game ? QStringLiteral("THIS GAME") : QStringLiteral("CONSOLE SETTING");
             } else if (console.isEmpty()) {
                 const bool set = play->IsSet(setting.key);
                 value = play->Value(setting, {}).value; // all consoles' layer, or the core's own
-                meta = set ? QStringLiteral("ALL CONSOLES · BACKSPACE  RESET")
-                           : QStringLiteral("DEFAULT");
+                meta = set ? QStringLiteral("ALL CONSOLES") : QStringLiteral("DEFAULT");
                 dim = !set;
             } else {
                 const PlaySettings::Resolved resolved = play->Value(setting, console);
                 value = resolved.value;
                 dim = resolved.from != PlaySettings::Layer::Console;
                 if (!setting.Common()) {
-                    meta = resolved.from == PlaySettings::Layer::Console
-                               ? QStringLiteral("%1 · BACKSPACE  RESET").arg(layer_name)
-                               : QStringLiteral("%1 · DEFAULT").arg(layer_name);
+                    meta = resolved.from == PlaySettings::Layer::Console ? layer_name : QStringLiteral("%1 · DEFAULT").arg(layer_name);
                 } else if (resolved.from == PlaySettings::Layer::Console) {
-                    meta = QStringLiteral("%1 · BACKSPACE  RESET").arg(layer_name);
+                    meta = layer_name;
                 } else {
                     meta = QStringLiteral("ALL CONSOLES");
                 }
@@ -1233,19 +1268,14 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 value = motion ? QStringLiteral("ON") : QStringLiteral("OFF");
             } else if (name == QStringLiteral("Menu sounds")) {
                 value = sound_on ? QStringLiteral("ON") : QStringLiteral("OFF");
-            } else if (name == QStringLiteral("Wide picture")) {
-                value = WideValue();
-            } else if (name == QStringLiteral("Rename labels")) {
-                value = renaming ? QStringLiteral("ON") : QStringLiteral("OFF");
-            } else if (name == QStringLiteral("Copy my labels")) {
-                LabelsLoad();
-                value = labels.isEmpty() ? QStringLiteral("NONE") : QStringLiteral("%1 RENAMED").arg(labels.size());
             } else if (name == QStringLiteral("Full screen")) {
                 value = full_screen ? QStringLiteral("ON") : QStringLiteral("OFF");
-            } else if (name == QStringLiteral("Games start in a window")) {
-                value = games_windowed ? QStringLiteral("ON") : QStringLiteral("OFF");
+            } else if (name == QStringLiteral("Sort by")) {
+                value = SortNames().value(SortFirst());
             } else if (name == QStringLiteral("Box art from VNDB")) {
                 value = Art::LoadSources().vndb ? QStringLiteral("ON") : QStringLiteral("OFF");
+            } else if (name == QStringLiteral("Box art from public collections")) {
+                value = Art::LoadSources().collections ? QStringLiteral("ON") : QStringLiteral("OFF");
             } else if (name == QStringLiteral("Box art from ScreenScraper")) {
                 const Art::Sources sources = Art::LoadSources();
                 value = !sources.screenscraper ? QStringLiteral("OFF") : sources.ScreenScraperReady() ? QStringLiteral("ON") : QStringLiteral("ON · CREDENTIALS NEEDED");
@@ -1270,12 +1300,10 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             } else if (setting_value) {
                 value = setting_value(name);
             }
-            QString meta = QString::fromUtf8(setting.about).toUpper();
-            if (name == QStringLiteral("Look")) {
-                meta = look->theme.Text(QStringLiteral("about")).toUpper();
-            }
+            // What the row is, never how to use it: the Steam Controller's state by its pads' first row.
+            QString meta;
             if (setting.key != nullptr && qstrcmp(setting.key, "sensitivity") == 0) {
-                meta += QStringLiteral(" · ") + pad.Describe().toUpper();
+                meta = pad.Describe().toUpper();
             }
             // Set by the user: a switch or slider of the pads that is not as it comes, a row of
             // the program's that has a value kept.
@@ -1284,9 +1312,9 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             rows.append({name, meta, value, {}, i, false, yours});
             rows.last().steps = setting.host == 1 || setting.host == 3 || (setting.key != nullptr && setting.step != 0) ||
                                 name == QStringLiteral("Look") || name == QStringLiteral("Library layout") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz") ||
-                                name == QStringLiteral("Daily goal") || name == QStringLiteral("Wide picture") ||
+                                name == QStringLiteral("Daily goal") || name == QStringLiteral("Sort by") ||
                                 name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
-                                name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on");
+                                name == QStringLiteral("Box art from public collections") || name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on");
         }
         break;
     }
@@ -1436,22 +1464,46 @@ QString HomeWindow::LayerConsole() const {
 QList<PlaySetting> HomeWindow::LayerSettings() const {
     QList<PlaySetting> out;
     if (console_layer > 0 && console_layer <= consoles.size()) {
+        QList<PlaySetting> shown;
         for (const PlaySetting& setting : consoles[console_layer - 1].settings) {
             if (!setting.Hidden()) {
-                out.append(setting);
+                shown.append(setting);
+            }
+        }
+        // The settings in no group, then a row for each group, its settings under it while open.
+        const GroupedSettings grouped = Grouped(shown);
+        out = grouped.loose;
+        for (const auto& [name, inside] : grouped.groups) {
+            PlaySetting head;
+            head.key = QStringLiteral("group:") + name;
+            head.label = name;
+            head.group = name;
+            head.kind = PlaySetting::Group;
+            head.high = static_cast<double>(inside.size());
+            out.append(head);
+            if (name == console_group) {
+                out.append(inside);
             }
         }
         return out;
     }
     // All consoles: every common setting some core understands, once (the first core's
-    // description of it).
+    // description of it); a number goes only as far as every core takes it (internal resolution:
+    // 8 on most, 4 on the PSP), so that a value set for all is one each console can use.
     QStringList keys;
     for (const PlayConsole& console : consoles) {
         for (const PlaySetting& setting : console.settings) {
-            if (setting.Common() && !setting.Hidden() && !keys.contains(setting.key)) {
-                keys.append(setting.key);
-                out.append(setting);
+            if (!setting.Common() || setting.Hidden()) {
+                continue;
             }
+            if (const qsizetype at = keys.indexOf(setting.key); at >= 0) {
+                if (setting.kind == PlaySetting::Number && setting.high > setting.low) {
+                    out[at].high = std::min(out[at].high, setting.high);
+                }
+                continue;
+            }
+            keys.append(setting.key);
+            out.append(setting);
         }
     }
     return out;
@@ -1468,6 +1520,7 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
         const int n = static_cast<int>(consoles.size()) + 1;
         console_layer = ((console_layer + steps) % n + n) % n;
         console_game = 0;
+        console_group.clear();
         sounds.Play(Sound::Move);
         Changed(PartCard | PartList);
         return;
@@ -1491,6 +1544,15 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
         return;
     }
     const PlaySetting& setting = settings[index];
+    if (setting.kind == PlaySetting::Group) {
+        // Right opens a group, left closes it; it has no value to reset.
+        if (clear || steps == 0 || (steps > 0) == (console_group == setting.group)) {
+            sounds.Play(Sound::Refuse);
+            return;
+        }
+        ToggleConsoleGroup(setting.group, steps > 0);
+        return;
+    }
     const QString console = LayerConsole();
     const QString game = LayerGame();
     if (clear) {
@@ -1515,6 +1577,20 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
     Changed(PartCard | PartList);
 }
 
+void HomeWindow::ToggleConsoleGroup(const QString& group, bool open) {
+    console_group = open ? group : QString();
+    // The rows above it change when another group closes: the row stays on this group's.
+    const QList<PlaySetting> settings = LayerSettings();
+    for (int i = 0; i < settings.size(); ++i) {
+        if (settings[i].kind == PlaySetting::Group && settings[i].group == group) {
+            row_choice.insert(Items()[axis_choice].label, ConsoleHeadRows() + i);
+            break;
+        }
+    }
+    sounds.Play(Sound::Select);
+    Changed(PartCard | PartList);
+}
+
 QString HomeWindow::LayerGame() const {
     const QList<ConsoleGame> games = console_games.value(LayerConsole());
     return console_game > 0 && console_game <= games.size() ? games[console_game - 1].id : QString();
@@ -1525,25 +1601,8 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
     if (console.isEmpty() || play == nullptr) {
         return;
     }
-    if (row == 2) {
-        // Game folders: one more (a folder picker), or the last forgotten.
-        QStringList folders = play->Folders(console);
-        if (remove) {
-            if (folders.isEmpty()) {
-                sounds.Play(Sound::Refuse);
-                return;
-            }
-            folders.removeLast();
-        } else {
-            const QString chosen = QFileDialog::getExistingDirectory(
-                this, QStringLiteral("Choose a folder of %1 games").arg(ConsoleFull(console, consoles[console_layer - 1].name)),
-                folders.isEmpty() ? QDir::homePath() : folders.last());
-            if (chosen.isEmpty()) {
-                return;
-            }
-            folders.removeAll(chosen);
-            folders.append(chosen);
-        }
+    const QString full = ConsoleFull(console, consoles[console_layer - 1].name);
+    const auto save_folders = [this, console](const QStringList& folders) {
         play->SetFolders(console, folders);
         if (!play->Save()) {
             Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
@@ -1553,26 +1612,80 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
             console_folders_changed(console);
         }
         Changed();
+    };
+    const auto add_folder = [this, console, full, save_folders] {
+        QStringList folders = play->Folders(console);
+        const QString chosen = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose a folder of %1 games").arg(full),
+                                                                 folders.isEmpty() ? QDir::homePath() : folders.last());
+        if (chosen.isEmpty()) {
+            return;
+        }
+        folders.removeAll(chosen);
+        folders.append(chosen);
+        save_folders(folders);
+    };
+    if (row == 2) {
+        // Game folders: one more, or one forgotten (Backspace: the last one).
+        QStringList folders = play->Folders(console);
+        if (remove) {
+            if (folders.isEmpty()) {
+                sounds.Play(Sound::Refuse);
+                return;
+            }
+            folders.removeLast();
+            save_folders(folders);
+            return;
+        }
+        if (folders.isEmpty()) {
+            add_folder();
+            return;
+        }
+        QStringList said{QStringLiteral("Add folder…")};
+        for (const QString& folder : folders) {
+            said.append(QStringLiteral("Remove  ") + QDir::toNativeSeparators(folder));
+        }
+        OpenChoices(QStringLiteral("Game folders"), said, 0, [this, console, add_folder, save_folders](int index) {
+            if (index == 0) {
+                QTimer::singleShot(0, this, add_folder);
+                return;
+            }
+            QStringList now = play->Folders(console);
+            if (index - 1 < now.size()) {
+                now.removeAt(index - 1);
+                save_folders(now);
+            }
+        });
     } else if (row == 3 && !remove && console_setup) {
         // System files: the BIOS, firmware or keys the user has, copied where the core looks.
         const ConsoleSetup setup = console_setup(console);
-        const QStringList files = QFileDialog::getOpenFileNames(
-            this, QStringLiteral("Choose the %1 BIOS, firmware or keys").arg(ConsoleFull(console, consoles[console_layer - 1].name)), QDir::homePath());
-        int copied = 0;
-        QDir().mkpath(setup.system_folder);
-        for (const QString& file : files) {
-            const QString target = setup.system_folder + QLatin1Char('/') + QFileInfo(file).fileName();
-            if (QFileInfo::exists(target)) {
-                Say(QStringLiteral("%1 is already there").arg(QFileInfo(file).fileName()));
-                continue;
+        const auto add_files = [this, setup, full] {
+            const QStringList files = QFileDialog::getOpenFileNames(
+                this, QStringLiteral("Choose the %1 BIOS, firmware or keys").arg(full), QDir::homePath());
+            int copied = 0;
+            QDir().mkpath(setup.system_folder);
+            for (const QString& file : files) {
+                const QString target = setup.system_folder + QLatin1Char('/') + QFileInfo(file).fileName();
+                if (QFileInfo::exists(target)) {
+                    Say(QStringLiteral("%1 is already there").arg(QFileInfo(file).fileName()));
+                    continue;
+                }
+                copied += QFile::copy(file, target) ? 1 : 0;
             }
-            copied += QFile::copy(file, target) ? 1 : 0;
-        }
-        if (copied > 0) {
-            sounds.Play(Sound::Select);
-            Say((copied == 1 ? QStringLiteral("1 file added to %1") : QStringLiteral("%1 files added to %2").arg(copied)).arg(QDir::toNativeSeparators(setup.system_folder)));
-        }
-        Changed();
+            if (copied > 0) {
+                sounds.Play(Sound::Select);
+                Say((copied == 1 ? QStringLiteral("1 file added to %1") : QStringLiteral("%1 files added to %2").arg(copied)).arg(QDir::toNativeSeparators(setup.system_folder)));
+            }
+            Changed();
+        };
+        OpenChoices(QStringLiteral("System files"), {QStringLiteral("Add files…"), QStringLiteral("Open folder")}, 0,
+                    [this, setup, add_files](int index) {
+                        if (index == 0) {
+                            QTimer::singleShot(0, this, add_files);
+                        } else {
+                            QDir().mkpath(setup.system_folder);
+                            QDesktopServices::openUrl(QUrl::fromLocalFile(setup.system_folder));
+                        }
+                    });
     } else if (row == 4 && !remove) {
         if (scripts != nullptr) {
             sounds.Play(Sound::Select);
@@ -1644,61 +1757,6 @@ void HomeWindow::Rename(const QString& page, const QString& name) {
     LabelsSave();
     sounds.Play(Sound::Select);
     update();
-}
-
-namespace {
-/// The wide shapes, in the row's order; a console without one of them is given "off" for it.
-const QStringList WideShapes{QStringLiteral("off"), QStringLiteral("16:9"), QStringLiteral("21:9"), QStringLiteral("32:9")};
-
-const PlaySetting* WideOf(const PlayConsole& console) {
-    for (const PlaySetting& setting : console.settings) {
-        if (setting.key.endsWith(QStringLiteral(".wide"))) {
-            return &setting;
-        }
-    }
-    return nullptr;
-}
-} // namespace
-
-QString HomeWindow::WideValue() const {
-    // The widest any console is set to: what was chosen here (a console without that shape is off).
-    int widest = -1;
-    for (const PlayConsole& console : consoles) {
-        if (const PlaySetting* wide = play != nullptr ? WideOf(console) : nullptr) {
-            widest = std::max(widest, std::max<int>(0, WideShapes.indexOf(play->Value(*wide, console.key).value)));
-        }
-    }
-    return widest < 0 ? QStringLiteral("NOT SUPPORTED") : WideShapes[widest].toUpper();
-}
-
-void HomeWindow::WideStep(int steps) {
-    const QString now = WideValue().toLower();
-    if (play == nullptr || !WideShapes.contains(now)) {
-        sounds.Play(Sound::Refuse);
-        return;
-    }
-    const int count = static_cast<int>(WideShapes.size());
-    const QString next = WideShapes[((WideShapes.indexOf(now) + steps) % count + count) % count];
-    QStringList given;
-    for (const PlayConsole& console : consoles) {
-        if (const PlaySetting* wide = WideOf(console)) {
-            const bool has = wide->choices.contains(next);
-            play->Set(wide->key, has ? next : QStringLiteral("off"), console.key);
-            if (has && next != QStringLiteral("off")) {
-                given.append(console.name);
-            }
-        }
-    }
-    if (!play->Save()) {
-        Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
-    } else if (next == QStringLiteral("off")) {
-        Say(QStringLiteral("Widescreen off"));
-    } else {
-        Say(given.isEmpty() ? QStringLiteral("No installed emulator has widescreen %1").arg(next)
-                            : QStringLiteral("Widescreen %1 for %2").arg(next, given.join(QStringLiteral(" and "))));
-    }
-    sounds.Play(Sound::Move);
-    Changed();
 }
 
 void HomeWindow::Say(const QString& text) {
@@ -1854,7 +1912,7 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             }
             pick.take = step_to([](int index) { ChooseIcon(IconChoices()[index].key); });
         } else if (name == QStringLiteral("OCR engine")) {
-            const QStringList engines = QStringList{QString()} + Lines::OcrEngines;
+            const QStringList engines = OcrEngineChoices(Lines::Load(SharedFolder()));
             for (const QString& engine : engines) {
                 pick.said.append(Lines::OcrEngineName(engine));
             }
@@ -1871,16 +1929,13 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             pick.said = {QStringLiteral("This computer"), QStringLiteral("OCR service")};
             pick.now = OcrWhere(Lines::Load(SharedFolder()).ocr) == Lines::OcrOnService ? 1 : 0;
             pick.take = step_to([this](int index) { SetOcrWhere(index == 1); });
-        } else if (name == QStringLiteral("Wide picture")) {
-            const QString now = WideValue().toLower();
-            if (play == nullptr || !WideShapes.contains(now)) {
-                return pick;
+        } else if (name == QStringLiteral("Sort by")) {
+            for (const QString& said : SortNames()) {
+                pick.said.append(said.left(1) + said.mid(1).toLower());
             }
-            for (const QString& shape : WideShapes) {
-                pick.said.append(shape == QStringLiteral("off") ? QStringLiteral("Off") : shape);
-            }
-            pick.now = static_cast<int>(WideShapes.indexOf(now));
-            pick.take = [this, now](int index) { WideStep(index - static_cast<int>(WideShapes.indexOf(now))); };
+            pick.now = SortFirst();
+            const int now = pick.now;
+            pick.take = step_to([this, now](int index) { SortFirstStep(index - now); });
         } else if (SettingRows[srow].host == 1 && setting_choices && setting_step) {
             auto [said, now] = setting_choices(name);
             pick.said = said;
@@ -1953,7 +2008,7 @@ void HomeWindow::Key(int key) {
         if (IsSetting(srow, "OCR engine")) {
             // As the helper has it, then each engine; a title read by OCR takes it at its next start.
             Lines::Sources sources = Lines::Load(SharedFolder());
-            const QStringList choices = QStringList{QString()} + Lines::OcrEngines;
+            const QStringList choices = OcrEngineChoices(sources);
             const int count = static_cast<int>(choices.size());
             sources.ocr.engine = choices[((choices.indexOf(sources.ocr.engine) + (key == Qt::Key_Left ? -1 : 1)) % count + count) % count];
             Lines::Save(SharedFolder(), sources);
@@ -1964,7 +2019,7 @@ void HomeWindow::Key(int key) {
             Changed();
             return;
         }
-        if (IsSetting(srow, "Box art from VNDB") || IsSetting(srow, "Box art from ScreenScraper")) {
+        if (IsSetting(srow, "Box art from VNDB") || IsSetting(srow, "Box art from ScreenScraper") || IsSetting(srow, "Box art from public collections")) {
             Accept(); // a switch: either arrow flips it
             return;
         }
@@ -1973,8 +2028,10 @@ void HomeWindow::Key(int key) {
             sounds.Play(Sound::Move);
             return;
         }
-        if (IsSetting(srow, "Wide picture")) {
-            WideStep(key == Qt::Key_Left ? -1 : 1);
+        if (IsSetting(srow, "Sort by")) {
+            SortFirstStep(key == Qt::Key_Left ? -1 : 1);
+            sounds.Play(Sound::Move);
+            Changed();
             return;
         }
         if (IsSetting(srow, "Daily goal")) {
@@ -2156,6 +2213,8 @@ void HomeWindow::Accept() {
             ChangeConsoleSetting(row, 1);
         } else if (row < ConsoleHeadRows()) {
             ConsoleHeadAction(row, false);
+        } else if (index < settings.size() && settings[index].kind == PlaySetting::Group) {
+            ToggleConsoleGroup(settings[index].group, console_group != settings[index].group);
         } else if (index < settings.size() && settings[index].kind != PlaySetting::Number) {
             ChangeConsoleSetting(row, 1);
         }
@@ -2187,37 +2246,12 @@ void HomeWindow::Accept() {
                 Slide(srow, 1);
                 sounds.Play(Sound::Select);
             }
-        } else if (name == QStringLiteral("Wide picture")) {
-            WideStep(1);
-            return;
-        } else if (name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on")) {
+        } else if (name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") || name == QStringLiteral("Sort by")) {
             Key(Qt::Key_Right);
             return;
-        } else if (name == QStringLiteral("Rename labels")) {
-            renaming = !renaming;
+        } else if (name == QStringLiteral("Open-source licences")) {
             sounds.Play(Sound::Select);
-            Say(renaming ? QStringLiteral("Click a row to rename it") : QStringLiteral("Renaming off"));
-        } else if (name == QStringLiteral("Copy my labels")) {
-            LabelsLoad();
-            QJsonObject all;
-            for (auto each = labels.cbegin(); each != labels.cend(); ++each) {
-                all.insert(each.key(), each.value());
-            }
-            QGuiApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Indented)));
-            sounds.Play(Sound::Select);
-            Say(labels.isEmpty() ? QStringLiteral("No labels renamed") : QStringLiteral("Copied %1 labels").arg(labels.size()));
-        } else if (name == QStringLiteral("Open the labels file")) {
-            LabelsLoad();
-            LabelsSave(); // there, even if empty
-            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(LabelsFile()).absolutePath()));
-            sounds.Play(Sound::Select);
-        } else if (name == QStringLiteral("Put every label back")) {
-            LabelsLoad();
-            const int count = static_cast<int>(labels.size());
-            labels.clear();
-            LabelsSave();
-            sounds.Play(Sound::Back);
-            Say(QStringLiteral("%1 reset").arg(count == 1 ? QStringLiteral("1 label") : QStringLiteral("%1 labels").arg(count)));
+            OpenLicences();
         } else if (name == QStringLiteral("Look") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz")
                    || name == QStringLiteral("Daily goal") || SettingRows[srow].host == 1) {
             Key(Qt::Key_Right);
@@ -2255,13 +2289,12 @@ void HomeWindow::Accept() {
             sounds.Play(Sound::Select);
         } else if (name == QStringLiteral("Full screen")) {
             Key(Qt::Key_F11);
-        } else if (name == QStringLiteral("Games start in a window")) {
-            games_windowed = !games_windowed;
-            settings.setValue(QStringLiteral("games_windowed"), games_windowed);
-            sounds.Play(Sound::Select);
-        } else if (name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper")) {
+        } else if (name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
+                   name == QStringLiteral("Box art from public collections")) {
             Art::Sources sources = Art::LoadSources();
-            bool& on = name == QStringLiteral("Box art from VNDB") ? sources.vndb : sources.screenscraper;
+            bool& on = name == QStringLiteral("Box art from VNDB")          ? sources.vndb
+                       : name == QStringLiteral("Box art from ScreenScraper") ? sources.screenscraper
+                                                                              : sources.collections;
             on = !on;
             Art::SaveSources(sources);
             sounds.Play(Sound::Select);
@@ -2293,11 +2326,10 @@ void HomeWindow::Accept() {
                 SetShelf(true, false);
             }
             OpenWizard(name == QStringLiteral("OCR helper") ? 1 : name == QStringLiteral("OCR service") ? 2 : 0);
-        } else if (name == QStringLiteral("Pair a device") || name == QStringLiteral("RetroAchievements")) {
+        } else if (name == QStringLiteral("RetroAchievements")) {
             if (open_settings) {
                 sounds.Play(Sound::Select);
-                open_settings(name == QStringLiteral("Pair a device")       ? QStringLiteral("Save sync")
-                                                                            : QStringLiteral("Achievements"));
+                open_settings(QStringLiteral("Achievements"));
             } else {
                 sounds.Play(Sound::Refuse);
                 Say(QStringLiteral("This setting needs an emulator, and this build has none"));
@@ -2308,24 +2340,29 @@ void HomeWindow::Accept() {
             OpenWelcome(); // the first steps again (welcome_page.inc)
         } else if (name == QStringLiteral("Version")) {
             // Said, not set.
-        } else if (name == QStringLiteral("Export popup style") || name == QStringLiteral("Import popup style")) {
-            // The popup's theme as one file, for all consoles (a console's own: the Popup theme row's window).
-            const auto& action = name == QStringLiteral("Export popup style") ? popup_export : popup_import;
-            if (action) {
-                const QString said = action(QString(), QString());
-                if (!said.isEmpty()) {
-                    sounds.Play(Sound::Select);
-                    Say(said);
-                }
-            } else {
-                sounds.Play(Sound::Refuse);
-                Say(QStringLiteral("Popup themes need an emulator, and this build has none"));
-            }
         } else {
             Key(Qt::Key_F5);
         }
         Changed(PartCard | PartList);
     }
+}
+
+void HomeWindow::OpenLicences() {
+    // A published package has them beside the program (package-windows.sh, package-linux.sh);
+    // the Linux one starts it from its bin folder.
+    const QString here = QCoreApplication::applicationDirPath();
+    for (const QString& folder : {here, here + QStringLiteral("/..")}) {
+        for (const QString& name : {QStringLiteral("NOTICES.txt"), QStringLiteral("licenses")}) {
+            const QFileInfo found(folder + QLatin1Char('/') + name);
+            if (found.exists()) {
+                if (!QDesktopServices::openUrl(QUrl::fromLocalFile(found.canonicalFilePath()))) {
+                    Say(QStringLiteral("Couldn't open %1").arg(QDir::toNativeSeparators(found.canonicalFilePath())));
+                }
+                return;
+            }
+        }
+    }
+    Say(QStringLiteral("No licence files in this build"));
 }
 
 void HomeWindow::Launch(const App& app, const QStringList& given, const QString& what) {

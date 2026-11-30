@@ -27,13 +27,20 @@ const ANDROID_NAMES = {
   up: '↑', down: '↓', left: '←', right: '→', south: 'A', east: 'B', west: 'X', north: 'Y',
   l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', l3: 'L3', r3: 'R3', start: 'Start', select: 'Select',
 };
-// A device whose own buttons have Nintendo letters at those places (the AYN Thor in its Nintendo
-// style: B at the bottom, A on the right, Y on the left, X at the top): named as they are printed.
+// The letters the controller's buttons have (Settings › Controls › Controller layout, FaceButtons):
+// a device whose own buttons have Nintendo letters at those places (the AYN Thor in its Nintendo
+// style: B at the bottom, A on the right, Y on the left, X at the top), or a layout the user chose,
+// named as they are printed. PlayStation's are shapes at the same places as Android's letters.
 let NINTENDO_LETTERS = false;
-try {
-  NINTENDO_LETTERS = window.FuroshikiHost?.faceLetters?.() === 'nintendo';
-  if (NINTENDO_LETTERS) Object.assign(ANDROID_NAMES, {south: 'B', east: 'A', west: 'Y', north: 'X'});
-} catch (error) { /* a plain browser */ }
+function readLetters() {
+  let letters = '';
+  try { letters = window.FuroshikiHost?.faceLetters?.() || ''; } catch (error) { /* a plain browser */ }
+  NINTENDO_LETTERS = letters === 'nintendo';
+  Object.assign(ANDROID_NAMES, NINTENDO_LETTERS ? {south: 'B', east: 'A', west: 'Y', north: 'X'}
+    : letters === 'playstation' ? {south: '✕', east: '○', west: '□', north: '△'}
+      : {south: 'A', east: 'B', west: 'X', north: 'Y'});
+}
+readLetters();
 
 /**
  * The screen's own keys go by the letters printed on them, as everywhere else in the app (A sets,
@@ -186,6 +193,7 @@ function readMap() {
 // ---- Opening and closing ----
 
 function openMap() {
+  readLetters();
   map.open = true;
   map.tabs = mapTabs();
   map.tab = Math.min(map.tab, map.tabs.length - 1);

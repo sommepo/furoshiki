@@ -35,6 +35,13 @@ object PopupKeys {
 
     val isOpen: Boolean get() = open() != null
 
+    /** Closes the open popup, as a tap beside it does: false when none was open. */
+    fun close(): Boolean {
+        val layer = open() ?: return false
+        layer.close()
+        return true
+    }
+
     /** A controller's button or stick was the last input, not a finger on the screen. */
     @Volatile
     var padInUse = false

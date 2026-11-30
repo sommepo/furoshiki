@@ -2,19 +2,21 @@
 
 <h1 align="center">Furoshiki</h1>
 
-<p align="center"><b>A Japanese game launcher for Windows, Linux, and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
+<p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck (supported and tested), and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
 Point at, tap, or step through exact in-game text with a controller, look up words on screen, and send cards straight to Anki.</p>
 
-<p align="center"><b>Latest release (0.5.0):</b>
-<a href="../../releases/download/v0.5.0/Furoshiki-0.5.0-android.apk">Android 0.5.0</a> ·
-<a href="../../releases/download/v0.5.0/Furoshiki-0.5.0-windows.zip">Windows 0.5.0</a> ·
-<a href="../../releases/download/v0.5.0/Furoshiki-0.5.0-linux.tar.gz">Linux 0.5.0</a> ·
-<a href="../../releases/download/v0.5.0/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
+<p align="center"><b>Latest release (0.6.0):</b>
+<a href="../../releases/download/v0.6.0/Furoshiki-0.6.0-android.apk">Android 0.6.0</a> ·
+<a href="../../releases/download/v0.6.0/Furoshiki-0.6.0-windows.zip">Windows 0.6.0</a> ·
+<a href="../../releases/download/v0.6.0/Furoshiki-0.6.0-linux.tar.gz">Linux 0.6.0</a> ·
+<a href="../../releases/download/v0.6.0/Furoshiki-0.6.0-steamdeck.tar.gz">Steam Deck 0.6.0</a> ·
+<a href="../../releases/download/v0.6.0/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
 <a href="../../releases">all releases</a></p>
 
 <p align="center">
 <a href="#game-scripts">Game scripts</a> ·
 <a href="#controller-first-experience">Controller reading</a> ·
+<a href="#backlog">Backlog</a> ·
 <a href="#android-dual-screen-ocr-and-gamenative">Android &amp; dual-screen</a> ·
 <a href="#reading-statistics-across-devices">Statistics</a> ·
 <a href="docs/setup.md">Setup</a> ·
@@ -114,7 +116,7 @@ See [Consoles and supported games](docs/supported-games.md) for emulator details
 
 ## Controller-first experience
 
-Furoshiki is built to be used from a sofa or handheld with just a controller. Library browsing, statistics, settings, in-game menus, dictionary popups, and Anki card creation all work without a keyboard or mouse (mouse and keyboard work everywhere too).
+Furoshiki is built to be used from a sofa or handheld with just a controller, and is now supported and tested on the **Steam Deck** alongside Windows, Linux, and Android. Library browsing, statistics, settings, in-game menus, dictionary popups, and Anki card creation all work without a keyboard or mouse (mouse and keyboard work everywhere too).
 
 <p align="center"><img src="home/publish/media/shelf.gif" width="760" alt="Browsing the Furoshiki game shelf on the desktop in the Nocturne theme: titles open to show covers and reading figures, then the shelf changes console from All down to Dreamcast"></p>
 
@@ -131,6 +133,18 @@ On the desktop, tap `Select` in-game to drop a cursor onto the first word in the
 <p align="center"><sub>Stepping through 常, 習, and 犯 on the <i>Kanji</i> tab with the D-pad (using imported kanji dictionaries including KANJIDIC).</sub></p>
 
 See [Reading, popups, and controller controls](docs/reading.md) for the full button map, keyboard shortcuts, and customization options.
+
+## Backlog
+
+Furoshiki keeps a searchable session **Backlog** of every line read (from game scripts, PC hooks, or OCR) with timestamps, speaker names when available, and captured line audio. Open it anytime in-game (`Ctrl+H`, the in-game menu, or a controller shortcut) or from a game's detail page.
+
+- **Look up and mine past lines:** Step through earlier dialogue with a controller or mouse, open the same inline dictionary popup on any word, and send Anki cards (including multi-line cards) even after advancing past the screen.
+- **Replay line audio:** Press `Start` on any line to replay its recorded audio.
+- **Clean up reading statistics:** Each line shows whether it is **Counted** or **Uncounted** toward your character total. Toggle individual lines with `Y` (for example, punctuation-only lines or repeated prompts) or clear duplicate lines in one press with `Select`.
+
+<p align="center"><img src="home/publish/media/backlog.jpg" width="760" alt="Furoshiki Backlog overlay over Danganronpa V3 showing timestamped lines with Counted and Uncounted badges, an inline dictionary popup for 今 with controller prompts, and footer controls for Look up, Replay, Uncount, Clear duplicates, and Close"></p>
+
+<p align="center"><sub>The in-game Backlog overlay showing timestamped lines, Counted/Uncounted badges, and an inline dictionary popup with controller controls.</sub></p>
 
 ## Android dual-screen, OCR, and GameNative
 

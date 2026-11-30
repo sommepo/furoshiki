@@ -46,6 +46,10 @@ public:
     /// A key handed in by the window (a controller's, through its own key handling): true when
     /// the picker took it.
     bool Key(int key);
+    /// Over a game: nothing of the window's grab behind the card (it cannot see what the core
+    /// draws), until SetGamePicture hands the game's own picture, at `where` in the window.
+    void ClearBehind();
+    void SetGamePicture(const QImage& frame, const QRectF& where);
 
 protected:
     void paintEvent(QPaintEvent* event) override;

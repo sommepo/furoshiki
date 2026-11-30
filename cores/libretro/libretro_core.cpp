@@ -813,6 +813,12 @@ bool Environment(unsigned command, void* data) {
             variable->value = nullptr;
             return false;
         }
+        // Said once each time the emulator reads a value other than its own default: the log's
+        // proof that a setting reached it.
+        if (const auto normal = g_option_defaults.find(key);
+            normal != g_option_defaults.end() && normal->second != value && g_option_answers[key] != value) {
+            Log(READER_CORE_LOG_INFO, "core option " + key + " = " + value + " (its default " + normal->second + ")");
+        }
         g_option_answers[key] = value;
         variable->value = g_option_answers[key].c_str();
         return true;
@@ -1661,7 +1667,21 @@ Rect FitRect(double aspect, int width, int height) {
     return rect;
 }
 
+/// The picture's shape the program chose (picture.aspect): 0 the core's own, 1 4:3, 2 16:9, 3 the
+/// window's (stretched).
+std::atomic<int> g_aspect{0};
+
 Rect PictureRect() {
+    switch (g_aspect.load(std::memory_order_relaxed)) {
+    case 1:
+        return FitRect(4.0 / 3.0, g_window.width, g_window.height);
+    case 2:
+        return FitRect(16.0 / 9.0, g_window.width, g_window.height);
+    case 3:
+        return Rect{0, 0, g_window.width, g_window.height};
+    default:
+        break;
+    }
     const double aspect = g_av.geometry.aspect_ratio > 0 ? g_av.geometry.aspect_ratio
                           : g_frame_height > 0           ? static_cast<double>(g_frame_width) / g_frame_height
                                                          : 4.0 / 3.0;
@@ -2452,6 +2472,75 @@ int32_t SetSecondWindow(const reader_core_window* window) {
 #endif
 }
 
+/// The glue's core option shown as the setting `key` (Glue::option_settings), or null.
+const OptionSetting* OptionSettingOf(const std::string& key) {
+    for (size_t i = 0; i < g_glue->option_setting_count; ++i) {
+        if (key == g_glue->option_settings[i].key) {
+            return &g_glue->option_settings[i];
+        }
+    }
+    return nullptr;
+}
+
+/// A value as the page keeps it, as the option's own; one the setting does not list goes as it is.
+std::string OptionValue(const OptionSetting& option, const std::string& value) {
+    for (const char* const* at = option.values; at != nullptr && at[0] != nullptr && at[1] != nullptr; at += 2) {
+        if (value == at[0]) {
+            return at[1];
+        }
+    }
+    return value;
+}
+
+/// The glue's settings with a row for each of its core options shown as settings, made once.
+std::vector<reader_core_setting> g_settings;
+std::vector<std::vector<const char*>> g_setting_choices;
+std::vector<uint32_t> g_setting_flags;
+std::vector<const char* const*> g_setting_labels;
+
+void AddOptionSettings(reader_core_info& info, const Glue& glue) {
+    if (glue.option_setting_count == 0) {
+        return;
+    }
+    g_settings.assign(info.settings, info.settings + info.setting_count);
+    if (info.setting_flags != nullptr) {
+        g_setting_flags.assign(info.setting_flags, info.setting_flags + info.setting_count);
+    }
+    // The glue's own choices' names; an option's row shows its values as they are.
+    if (info.setting_choice_labels != nullptr) {
+        g_setting_labels.assign(info.setting_choice_labels, info.setting_choice_labels + info.setting_count);
+        g_setting_labels.resize(info.setting_count + glue.option_setting_count, nullptr);
+        info.setting_choice_labels = g_setting_labels.data();
+    }
+    g_setting_choices.resize(glue.option_setting_count);
+    for (size_t i = 0; i < glue.option_setting_count; ++i) {
+        const OptionSetting& option = glue.option_settings[i];
+        auto& choices = g_setting_choices[i];
+        for (const char* const* at = option.values; at != nullptr && at[0] != nullptr && at[1] != nullptr; at += 2) {
+            choices.push_back(at[0]);
+        }
+        const bool is_switch = choices.size() == 2 && std::string(choices[0]) == "1" && std::string(choices[1]) == "0";
+        reader_core_setting row{};
+        row.key = option.key;
+        row.label = option.label;
+        row.kind = is_switch ? READER_CORE_SETTING_SWITCH : READER_CORE_SETTING_CHOICE;
+        row.default_value = option.default_value;
+        if (!is_switch) {
+            row.choices = choices.data();
+            row.choice_count = static_cast<uint32_t>(choices.size());
+        }
+        g_settings.push_back(row);
+        if (info.setting_flags != nullptr) {
+            g_setting_flags.push_back(0);
+        }
+    }
+    info.settings = g_settings.data();
+    info.setting_count = static_cast<uint32_t>(g_settings.size());
+    if (info.setting_flags != nullptr) {
+        info.setting_flags = g_setting_flags.data();
+    }
+}
+
 void ApplySettings(const reader_core_setting_value* values, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i) {
         if (values[i].key == nullptr || values[i].value == nullptr) {
@@ -2467,6 +2556,8 @@ void ApplySettings(const reader_core_setting_value* values, uint32_t count) {
             g_frame_limit = value == "1";
         } else if (key == READER_CORE_SETTING_VOLUME) {
             g_volume = std::clamp(std::atoi(value.c_str()), 0, 100);
+        } else if (key == READER_CORE_SETTING_ASPECT) {
+            g_aspect = value == "4:3" ? 1 : value == "16:9" ? 2 : value == "stretch" ? 3 : 0;
         } else if (key == READER_CORE_SETTING_CODES) {
             {
                 std::scoped_lock lock{g_codes_mutex};
@@ -2479,6 +2570,8 @@ void ApplySettings(const reader_core_setting_value* values, uint32_t count) {
                     }
                 });
             }
+        } else if (const OptionSetting* option = OptionSettingOf(key); option != nullptr) {
+            SetOption(option->option, OptionValue(*option, value));
         } else if (g_glue->apply_setting != nullptr) {
             g_glue->apply_setting(key, value, &SetOption);
         }
@@ -2720,6 +2813,7 @@ const reader_core_api* MakeApi(const Glue& glue) {
     g_glue = &glue;
     g_info = glue.info;
     g_info.struct_size = sizeof(g_info);
+    AddOptionSettings(g_info, glue);
     g_info.features |= READER_CORE_HAS_STATES;
     if (g_info.state_slots <= 0) {
         g_info.state_slots = 10;

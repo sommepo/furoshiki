@@ -65,7 +65,7 @@
         app:key="reader_screenshot_width"
         app:defaultValue="1280"
         app:min="320"
-        android:max="1920"
+        android:max="3840"
         app:seekBarIncrement="160"
         app:showSeekBarValue="true"
         app:title="@string/reader_pref_screenshot_width"

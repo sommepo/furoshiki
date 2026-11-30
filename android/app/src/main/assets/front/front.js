@@ -215,8 +215,9 @@ const LOWER = location.hash.startsWith('#lower');
 
 /**
  * What one pixel of the desktop's 1280x720 sheet is here, and which shape the page takes:
- * wide (a handheld's 16:9 screen: the row in hand beside the rows), square (an open Fold: the
- * title in hand above its shelf), tall (a phone, a closed Fold). With a second display (the
+ * wide (a handheld's 16:9 screen, a phone on its side: the row in hand beside the rows), square
+ * (an open Fold, and a tablet on its side up to 16:10, by the user's word of 2026-11-30: the title
+ * in hand above its shelf, the spines the page's whole width), tall (a phone, a closed Fold). With a second display (the
  * Thor's lower screen) the first is all shelf and the second has the title and the keys.
  */
 /** Text sizes offered, and the one chosen (kept in the page's storage; the second display is told it). */
@@ -240,11 +241,11 @@ function fit() {
   const body = document.body.classList;
   body.toggle('lower', LOWER);
   body.toggle('two', !LOWER && !!host.twoScreens?.());
-  body.toggle('square', shape >= .8 && shape < 1.45);
+  body.toggle('square', shape >= .8 && shape < 1.7);
   body.toggle('tall', shape < .8);
   let scale;
   if (LOWER) scale = Math.min(width / 600, height / 520);
-  else if (shape >= 1.45) scale = Math.min(height / 720, width / 1180);
+  else if (shape >= 1.7) scale = Math.min(height / 720, width / 1180);
   else if (shape >= .8) scale = Math.min(width / 860, height / 760);
   else scale = width / 560;
   // The user's text size (Settings › Display), and a little more on a top display read from a
@@ -556,6 +557,7 @@ function addTitleRows() {
 
 /** Plays a game. Another in play behind the page (the home screen) is asked about first. */
 function play(game) {
+  state.fromGame = false;
   const playing = state.playing;
   if (!playing || playing.path === game.path) {
     host.play(game.path, game.console, game.id);
@@ -974,6 +976,7 @@ function statsKey(name) {
 
 function setScope(scope) {
   state.scope = scope;
+  state.consoleGroup = null;
   delete state.chosen.consoles;
   rebuild();
 }
@@ -1008,7 +1011,7 @@ function settingRow(setting) {
     if (setting.kind === 0) {
       write(setting.value === '1' ? '0' : '1');
     } else if (setting.kind === 2) {
-      pick(setting.label, setting.choices, setting.choices.indexOf(setting.value), at => write(setting.choices[at]));
+      pick(setting.label, setting.labels || setting.choices, setting.choices.indexOf(setting.value), at => write(setting.choices[at]));
     } else if (steps <= 16) {
       pick(setting.label, numbers.map(shown), numbers.indexOf(setting.value), at => write(numbers[at]));
     } else {
@@ -1049,10 +1052,62 @@ function consolesPage() {
   } catch (error) {
     console.error(error);
   }
-  rows.push(...settings.map(settingRow));
+  // A console's settings by kind (cores/setting_groups.json, the desktop's alike): those in no group,
+  // then a row for each group, which opens its settings as a page of their own.
+  const groups = consoleGroups(settings);
+  const open = groups.find(group => group.name === state.consoleGroup);
+  if (open) {
+    const back = {title: '‹ ' + scope.name, id: 'console-group-back', about: '', go: 'Back', act() { closeConsoleGroup(); }};
+    const head = (scope.game ? 'Game settings · ' : 'Consoles · ') + scope.name + ' · ' + open.name;
+    return {key: 'consoles', tab: 'Consoles', head, name: 'Consoles', sub: '', hidden: true,
+      rows: [back, ...open.inside.map(settingRow)].map(row => ({file: '本体', ...row}))};
+  }
+  const grouped = new Set(groups.flatMap(group => group.inside));
+  rows.push(...settings.filter(setting => !grouped.has(setting)).map(settingRow));
+  rows.push(...groups.map(group => {
+    const changed = group.inside.filter(setting => setting.set).length;
+    return {
+      title: group.name, side: String(group.inside.length), value: String(group.inside.length),
+      // What is in it, as the Settings page's groups say, but three names at most (a group can
+      // have 28); how many are changed here first.
+      about: (changed ? `${changed} changed · ` : '') + group.inside.slice(0, 3).map(setting => setting.label).join(', ') +
+        (group.inside.length > 3 ? ` and ${group.inside.length - 3} more` : ''),
+      go: 'Open', id: 'console-group:' + group.name,
+      act() { openConsoleGroup(group.name, group.inside[0].key); },
+    };
+  }));
   // Whose settings these are, in the header: a game's ("Game settings" on its card comes here), a console's, or all.
   const head = scope.game ? 'Game settings · ' + scope.name : scope.console ? 'Consoles · ' + scope.name : 'Consoles';
   return {key: 'consoles', tab: 'Consoles', head, name: 'Consoles', sub: '', hidden: true, rows: rows.map(row => ({file: '本体', ...row}))};
+}
+
+/** The groups of a console's settings, in the table's order; a group of one setting is no group. */
+function consoleGroups(settings) {
+  if (!state.groupOrder) {
+    try {
+      state.groupOrder = JSON.parse(host.asset('setting_groups.json')).groups.map(group => group.name);
+    } catch (error) {
+      state.groupOrder = [];
+    }
+  }
+  return state.groupOrder.map(name => ({name, inside: settings.filter(setting => setting.group === name)}))
+    .filter(group => group.inside.length > 1);
+}
+
+function openConsoleGroup(name, first) {
+  state.consoleGroup = name;
+  state.chosen.consoles = first;
+  setInList(true);
+  state.arriving = true;
+  rebuild();
+}
+
+function closeConsoleGroup() {
+  const was = state.consoleGroup;
+  state.consoleGroup = null;
+  state.chosen.consoles = 'console-group:' + was;
+  state.arriving = true;
+  rebuild();
 }
 
 
@@ -1410,6 +1465,80 @@ function applyLabels(pages) {
   }
 }
 
+/** A row that is on or off: its key turns it the other way, as left and right do. */
+function switchRow(title, id, on, set) {
+  const flip = () => { set(!on); rebuild(); };
+  return {title, id, side: on ? 'On' : 'Off', value: on ? 'On' : 'Off', about: '', go: on ? 'Turn off' : 'Turn on', act: flip, step: flip};
+}
+
+/** A number the page keeps for the app (the Steam Controller's pads): a slider, left and right a step. */
+function numberRow(title, id, value, low, high, step, write) {
+  const said = number => Number(number).toFixed(1) + '×';
+  const set = number => { write(String(Math.min(high, Math.max(low, Math.round(number / step) * step)))); rebuild(); };
+  return {
+    title, id, side: said(value), value: said(value), about: '', go: 'Change',
+    act() { pickNumber({label: title, value: String(value), low, high, step}, number => set(Number(number))); },
+    step(direction) { set(Number(value) + direction * step); },
+  };
+}
+
+/**
+ * Controls beside the controller screen and Haptics: the toolbar over a game (the second display's
+ * keys, or the drawer along the foot), the letters of the controller's buttons where there is a
+ * controller, and the Steam Controller's pads while one is plugged in (the desktop's rows).
+ */
+function controlRows() {
+  const rows = [];
+  if (host.toolbar) rows.push(switchRow('Toolbar', 'toolbar', host.toolbar(), on => host.setToolbar(on)));
+  if (host.padLayout && host.hasController?.()) {
+    const layouts = [['auto', 'Automatic'], ['xbox', 'Xbox'], ['nintendo', 'Nintendo'], ['playstation', 'PlayStation']];
+    const now = Math.max(layouts.findIndex(one => one[0] === host.padLayout()), 0);
+    const set = at => { host.setPadLayout(layouts[at][0]); rebuild(); };
+    rows.push({
+      title: 'Controller layout', id: 'pad-layout', side: layouts[now][1], value: layouts[now][1], about: '', go: 'Change',
+      act() { pick('Controller layout', layouts.map(one => one[1]), now, set); },
+      step(direction) { set((now + direction + layouts.length) % layouts.length); },
+    });
+  }
+  let steam = null;
+  try { steam = JSON.parse(host.steamPads?.() || 'null'); } catch (e) { /* none */ }
+  if (steam?.attached) {
+    for (const one of steam.rows) {
+      const write = value => host.setSteamPad(one.key, value);
+      rows.push(one.switch ? switchRow(one.label, 'steam-' + one.key, one.value !== 0, on => write(on ? '1' : '0'))
+        : numberRow(one.label, 'steam-' + one.key, one.value, one.low, one.high, one.step, write));
+    }
+  }
+  return rows;
+}
+
+/** Where box art is looked for, as on the desktop's Library page (ArtSources): VNDB, the public collections, and ScreenScraper with the user's account. */
+function artRows() {
+  let art = null;
+  try { art = JSON.parse(host.artSources?.() || 'null'); } catch (e) { /* none */ }
+  if (!art) return [];
+  return [
+    switchRow('Box art from VNDB', 'art-vndb', art.vndb, on => host.setArtSource('vndb', on)),
+    switchRow('Box art from public collections', 'art-collections', art.collections !== false, on => host.setArtSource('collections', on)),
+    switchRow('Box art from ScreenScraper', 'art-ss', art.screenscraper, on => host.setArtSource('screenscraper', on)),
+    {
+      title: 'ScreenScraper account', id: 'art-ss-account', go: 'Edit', side: art.account || 'Not set',
+      value: art.account ? 'Set' : 'Not set', about: '', act() { host.askScreenScraper(); },
+    },
+  ];
+}
+
+/** The first start's steps from the first again (Settings › Sync & About › Run setup again). */
+function runSetupAgain() {
+  try {
+    localStorage.removeItem('setup-done');
+    localStorage.removeItem('setup-step');
+  } catch (e) { /* nothing kept, nothing to clear */ }
+  state.setupAsked = null;
+  state.setupAdding = false;
+  runSetup();
+}
+
 function settingsPage() {
   const theme = state.themes[state.theme];
   const open = (title, about, what) => ({title, about, go: 'Open', act() { host.open(what); }, id: what});
@@ -1430,16 +1559,21 @@ function settingsPage() {
     ...homeRow,
     {title: 'Add games folder', about: '', go: 'Add', act() { host.addFolder(); }, id: 'add'},
     ...addTitleRows(),
-    {
-      title: 'Theme', side: theme.name, about: '', value: theme.name, go: 'Change', id: 'look',
-      act() {
-        const keys = Object.keys(state.themes).sort((a, b) => state.themes[a].order - state.themes[b].order);
-        state.theme = keys[(keys.indexOf(state.theme) + 1) % keys.length];
+    (() => {
+      // A list as every other choice is; left and right step through it.
+      const keys = Object.keys(state.themes).sort((a, b) => state.themes[a].order - state.themes[b].order);
+      const setTheme = key => {
+        state.theme = key;
         try { localStorage.setItem('look', state.theme); } catch (e) { /* for this run alone */ }
         applyTheme();
         rebuild();
-      },
-    },
+      };
+      return {
+        title: 'Theme', side: theme.name, about: '', value: theme.name, go: 'Change', id: 'look',
+        act() { pick('Theme', keys.map(key => state.themes[key].name), keys.indexOf(state.theme), at => setTheme(keys[at])); },
+        step(direction) { setTheme(keys[(keys.indexOf(state.theme) + direction + keys.length) % keys.length]); },
+      };
+    })(),
     {title: 'Icon', side: iconName(), about: '', value: iconName(), go: 'Change', act() { host.pickIcon(); }, id: 'icon'},
     {
       title: 'Text size', side: TEXT_SIZES[textSizeIndex()][0], about: '', value: TEXT_SIZES[textSizeIndex()][0], go: 'Change', id: 'text-size',
@@ -1462,6 +1596,7 @@ function settingsPage() {
       about: '', go: host.haptics() ? 'Turn off' : 'Turn on',
       act() { host.setHaptics(!host.haptics()); rebuild(); },
     }] : []),
+    ...controlRows(),
     ...wideRow(),
     open('CRT filter', '', 'crt'),
     // The search itself, not the page it is on: the row does what it says.
@@ -1501,6 +1636,10 @@ function settingsPage() {
       about: '', go: user ? 'Account' : 'Log in', id: 'achievements',
       act() { host.achievementsLogin?.(); },
     },
+    // Hardcore mode: no savestates, cheats or slow motion, as RetroAchievements asks (handed to the core at a game's start).
+    ...(host.achievementsHardcore ? [switchRow('Hardcore mode', 'hardcore', host.achievementsHardcore(), on => host.setAchievementsHardcore(on))] : []),
+    // The first start's steps again (folders, dictionaries, Anki), as the desktop's Setup.
+    {title: 'Run setup again', id: 'setup', go: 'Start', about: '', act() { runSetupAgain(); }},
     {
       title: 'Search games', about: '', go: 'Search', id: 'find',
       act() { findTitle(); },
@@ -1522,6 +1661,7 @@ function settingsPage() {
       // desktop's page.
       act() { host.openScripts(''); },
     },
+    ...artRows(),
     // GameNative's Frontend Sync (and Winlator's shortcuts) leave a file a game in a folder: that
     // folder added, each game is in the library and Start plays it at once (companion/FrontendExports).
     // Offered where GameNative is installed.
@@ -1643,16 +1783,17 @@ function appVersion() {
 // structure to match pc, with scripts and dictionaries on the main page"). A group of one row opens
 // that row's page at once. The desktop's Keys (a keyboard's) has no group here.
 const SETTING_GROUPS = [
-  {key: 'library', title: 'Library', ids: ['add', 'add-title', 'find', 'order', 'all', 'add-exports', 'scan']},
+  {key: 'library', title: 'Library', ids: ['add', 'add-title', 'find', 'order', 'all', 'add-exports', 'scan', 'art-vndb', 'art-ss', 'art-ss-account']},
   {key: 'text-ocr', title: 'Text & OCR', ids: ['settings:READING', 'ocr-engine', 'ocr-service', 'settings:SOURCES']},
   {key: 'dictionaries', title: 'Dictionaries', ids: ['dictionaries']},
   {key: 'scripts', title: 'Game scripts', ids: ['scripts']},
   {key: 'popup', title: 'Popup', ids: ['settings:POPUP']},
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
   {key: 'consoles', title: 'Consoles', ids: ['consoles-page']},
-  {key: 'controls', title: 'Controls', ids: ['controller', 'haptics']},
+  {key: 'controls', title: 'Controls', ids: ['controller', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
+    'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
   {key: 'display', title: 'Display', ids: ['look', 'icon', 'text-size', 'wide', 'crt', 'home']},
-  {key: 'about', title: 'Sync & About', ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'version', 'update', 'licences']},
+  {key: 'about', title: 'Sync & About', ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'licences', 'setup']},
 ];
 
 function groupedSettings(rows) {
@@ -2006,7 +2147,11 @@ function rowElement(row, index, on) {
   putText(name, row.title);
   const side = document.createElement('span');
   side.className = 'side' + (row.same ? ' same' : '');
-  side.textContent = (row.side || '').replace(/\n/g, ' · ');
+  // Its parts each in their own span, a dot between: a phone on its side stacks them instead.
+  (row.side || '').split('\n').forEach((part, at) => {
+    if (at > 0) side.append(Object.assign(document.createElement('i'), {className: 'sep', textContent: ' · '}));
+    side.append(Object.assign(document.createElement('span'), {textContent: part}));
+  });
   // On a shelf: the console's colour at the spine's foot.
   const band = document.createElement('i');
   band.className = 'band';
@@ -2386,6 +2531,7 @@ const Front = {
     readStatus();
     setTimeout(runSetup, 600);
     rebuild();
+    Front.opened();
   },
   /**
    * A console looked at: the page made again only where the games it lists changed. Each console's
@@ -2409,8 +2555,30 @@ const Front = {
     goTo(at);
     say(shelfName(game) + ' added');
   },
+  /**
+   * What the game's menu asked for (HomeScreen.openFromGame): Settings, or the game's own settings
+   * (the Consoles page for it). Back from there goes back to the game (back(), host.backToGame).
+   */
+  opened() {
+    let asked = null;
+    try { asked = JSON.parse(host.opening?.() || 'null'); } catch (e) { /* nothing asked */ }
+    if (!asked) return;
+    closePick();
+    state.stage = false;
+    state.fromGame = true;
+    state.settingsGroup = null;
+    if (asked.what === 'game' && asked.game) {
+      const game = state.games.find(one => one.console === asked.console && one.id === asked.game);
+      setScope({console: asked.console, game: asked.game, name: game ? shelfName(game) : asked.game, tag: 'Game'});
+      goTo(state.pages.findIndex(one => one.key === 'consoles'));
+      say('Changes apply the next time the game starts');
+    } else {
+      goTo(state.pages.findIndex(one => one.key === 'settings'));
+    }
+  },
   /** The Home key with the page in front: the shelf, at the game in play or at its first. */
   home() {
+    state.fromGame = false;
     closePick();
     state.stage = false;
     const game = state.playing && state.games.find(one => one.path === state.playing.path);
@@ -2433,6 +2601,12 @@ const Front = {
     if (state.picking) { closePick(); return true; }
     if (state.stage) { setStage(false); return true; }
     if (page().key === 'settings' && state.settingsGroup) { closeSettingsGroup(); return true; }
+    if (page().key === 'consoles' && state.consoleGroup) { closeConsoleGroup(); return true; }
+    // Opened from a game's menu: Back goes back to the game, where it is still in play.
+    if (state.fromGame) {
+      state.fromGame = false;
+      if (host.backToGame?.()) return true;
+    }
     if (page().hidden) { goTo(state.pages.findIndex(one => one.key === 'settings')); return true; }
     if (!page().shelf) {
       const to = Math.max(state.pages.findIndex(one => one.key === state.lastShelf), 0);
@@ -2559,6 +2733,11 @@ const Front = {
         if (host.homeScreen?.() === 'on') Front.home();
         else Front.back();
       }
+      return;
+    }
+    if (current.key === 'consoles' && state.consoleGroup && name === 'Escape') {
+      // B in a group of a console's settings: back to the console's page.
+      closeConsoleGroup();
       return;
     }
     if (current.key === 'settings' && state.settingsGroup && name === 'Escape') {

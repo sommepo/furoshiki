@@ -43,8 +43,9 @@ public:
     /// while learning, else lit on the drawing and, from a controller, the screen's own keys.
     void Pressed(const QString& input, bool down, bool from_pad = true);
     /// The controller in the hand: SDL's name of it (empty: none), what it calls its buttons,
-    /// and whether the Steam Controller bridge has a Steam Controller (its drawing and grips).
-    void SetHand(const QString& name, const PadNames::Names& names, bool steam);
+    /// whether the Steam Controller bridge has a Steam Controller (its drawing and grips), and
+    /// whether the reader hears back grips of another (the Steam Deck's L4, L5, R4, R5).
+    void SetHand(const QString& name, const PadNames::Names& names, bool steam, bool grips = false);
     /// A key (the keyboard's, or a controller's turned into one).
     void Key(int key);
     /// The row in hand on the first shortcut (the list's Shortcuts), as the setup opens it.
@@ -107,6 +108,7 @@ private:
     QString hand_name;
     PadNames::Names hand_names = PadNames::OfFamily(PadNames::Xbox);
     bool hand_steam{};
+    bool hand_grips{}; ///< Back grips heard beside the controller (reader_pad.h), drawn as the Steam Controller's are
     int tab{0};
     int row{0};
     int hover{-1};

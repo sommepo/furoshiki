@@ -114,7 +114,7 @@ QWidget* SettingsWindow::CrtTab() {
         QWidget* control = nullptr;
         switch (param.kind) {
         case Reader::Crt::Kind::Toggle: {
-            auto* box = new QCheckBox(QString::fromUtf8(param.hint), body);
+            auto* box = new QCheckBox(body); // its row's name says what it is
             connect(box, &QCheckBox::toggled, this, [this, key](bool on) { SetCrt(key, on ? 1 : 0); });
             crt_refresh.append([box, key](const CrtLayers::Values& values) { box->setChecked(values.value(key) >= 0.5); });
             control = box;
@@ -170,10 +170,11 @@ QWidget* SettingsWindow::CrtTab() {
         }
         }
         if (control != nullptr) {
-            if (param.hint != nullptr && *param.hint != 0) {
+            if (param.hint != nullptr && *param.hint != 0 && param.kind != Reader::Crt::Kind::Toggle) {
                 control->setToolTip(QString::fromUtf8(param.hint));
             }
-            form->addRow(QString::fromUtf8(param.name), control);
+            // The switch is called as the row that opened the window is (CRT filter).
+            form->addRow(key == QStringLiteral("enabled") ? QStringLiteral("CRT filter") : QString::fromUtf8(param.name), control);
         }
     }
     scroll->setWidget(body);

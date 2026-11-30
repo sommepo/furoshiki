@@ -3,31 +3,15 @@
     <string name="app_name" translatable="false">Furoshiki</string>
     <string name="game_menu_resume">Resume</string>
     <string name="game_menu_title">Game menu</string>
-    <string name="game_menu_reader">Reading &amp; Tools</string>
+    <string name="game_menu_reader">Quick menu</string>
+    <string name="game_menu_back">‹ Game menu</string>
+    <string name="game_menu_game_settings">Game settings</string>
     <string name="game_menu_explain">Explain this line</string>
     <string name="explain_again">Ask again</string>
     <string name="explain_asking">Asking…</string>
     <string name="explain_no_line">No line yet</string>
     <string name="explain_no_service">Explain needs a home server. Pair with save sync to set one up.</string>
     <string name="explain_failed">Couldn\'t explain: %1$s</string>
-    <string name="action_keys_title">Shortcut buttons</string>
-    <string name="action_keys_press">Press a button</string>
-    <string name="action_keys_no_button">None</string>
-    <string name="action_keys_none">Clear all shortcuts</string>
-    <string name="action_keys_clear_ask">Clear all shortcuts?</string>
-    <string name="action_keys_clear">Clear</string>
-    <string name="action_pause">Pause game</string>
-    <string name="action_stats">Pause reading timer</string>
-    <string name="action_card">Add sentence card</string>
-    <string name="action_log">Backlog</string>
-    <string name="action_explain">Explain line</string>
-    <string name="action_panel">Show/hide text panel</string>
-    <string name="action_next_choice">Skip to next choice</string>
-    <string name="action_fast">Fast forward</string>
-    <string name="action_guide">Show guide step</string>
-    <string name="action_guide_done">Mark guide step done</string>
-    <string name="action_quick_menu">Quick menu</string>
-    <string name="action_menu">Game menu</string>
     <string name="lower_key_explain">Explain</string>
     <string name="drawer_show">Show buttons</string>
     <string name="drawer_hide">Hide</string>
@@ -48,6 +32,11 @@
     <string name="game_patches_next">Saved. Some patches apply after a restart.</string>
     <string name="game_menu_codes">Cheat codes</string>
     <string name="game_codes_hint">One code per line</string>
+    <string name="game_codes_clear">Clear</string>
+    <plurals name="game_codes_count">
+        <item quantity="one">1 code</item>
+        <item quantity="other">%1$d codes</item>
+    </plurals>
     <string name="game_state_slot">Slot %1$d</string>
     <string name="game_state_empty">Empty</string>
     <string name="game_disc">Disc %1$d</string>
@@ -58,19 +47,13 @@
     <string name="menu_on">On</string>
     <string name="menu_off">Off</string>
     <string name="menu_chosen">Selected</string>
-    <string name="game_menu_lower_keys_on">Show buttons on second screen</string>
-    <string name="game_menu_lower_keys_off">Hide buttons on second screen</string>
-    <string name="game_menu_lower_keys_next">Applies next time you start the game</string>
     <string name="lower_key_pause">Pause</string>
     <string name="lower_key_stats">Pause timer</string>
     <string name="lower_key_stats_on">Resume timer</string>
     <string name="lower_key_resume">Resume</string>
-    <string name="lower_key_card">Card</string>
-    <string name="lower_key_log_below">Backlog below</string>
     <string name="lower_key_log">Backlog</string>
-    <string name="lower_key_line">Text panel</string>
+    <string name="lower_key_line">Pin text panel</string>
     <string name="lower_key_guide">Guide</string>
-    <string name="lower_key_done">Done</string>
     <string name="lower_key_menu">Menu</string>
     <string name="game_failed">%1$s</string>
     <string name="game_ended">The game has stopped</string>
@@ -88,16 +71,15 @@
     <string name="guide_section_done">Section complete</string>
     <string name="guide_keys">Hold to check off · Select+R1 Done · Select+L1 Hide</string>
     <!-- OCR: a game's text read from its picture (ocr/) -->
-    <string name="action_ocr_now">Read text now</string>
     <string name="lower_key_read">Read</string>
     <string name="game_menu_ocr_setup">Set text area…</string>
     <string name="game_menu_ocr_now">Read text now</string>
-    <string name="ocr_off_here">OCR is off for this game. Turn it on in Game menu › Set text area…</string>
+    <string name="ocr_off_here">OCR is off for this game. Turn it on in Game menu › Quick menu › Set text area…</string>
     <string name="ocr_off_here_companion">OCR is off for this game. Turn it on with the TEXT AREA key</string>
     <string name="ocr_failed">Couldn\'t read the text: %1$s</string>
     <string name="ocr_back">OCR reconnected</string>
     <string name="ocr_nothing">No text found</string>
-    <string name="ocr_no_engine">no OCR engine is set up. Choose one in Settings › Library › OCR engine</string>
+    <string name="ocr_no_engine">no OCR engine is set up. Choose one in Settings › Text &amp; OCR › OCR engine</string>
     <string name="ocr_setup_hint">Drag to draw a text area around the game\'s text. Drag an area to move it, or its corner to resize it. No touch screen? Use LOWER THIRD.</string>
     <string name="ocr_setup_try_hint">Tap TRY IT to test the selected text area</string>
     <string name="ocr_setup_reading">Reading…</string>
@@ -115,7 +97,6 @@
     <!-- A game another app plays, read as its companion (companion/CompanionActivity). -->
     <string name="companion_channel">Screen reading</string>
     <string name="companion_capturing">Furoshiki is reading your screen</string>
-    <string name="companion_reading">Reading screen</string>
     <string name="companion_allow">Tap ALLOW CAPTURE to start reading</string>
     <string name="companion_no_capture">Couldn\'t start screen capture: this device doesn\'t offer it</string>
     <string name="companion_no_app">Couldn\'t open %1$s. Check that the app is still installed.</string>
@@ -128,6 +109,13 @@
     <string name="companion_key_over">Show over game</string>
     <string name="companion_allow_over">Allow Furoshiki to appear on top, then come back</string>
     <string name="companion_overlay_failed">Couldn\'t show over the game. Allow Furoshiki to appear on top in Android settings.</string>
+    <!-- Box art from ScreenScraper: the user's own account (Settings › Library). -->
+    <string name="art_ss_account">ScreenScraper account</string>
+    <string name="art_ss_user">Username</string>
+    <string name="art_ss_password">Password</string>
+    <string name="art_ss_dev_id">Developer ID</string>
+    <string name="art_ss_dev_password">Developer password</string>
+    <string name="art_ss_save">Save</string>
     <string name="add_title_name">Game name</string>
     <string name="add_title_add">Add</string>
     <string name="add_title_cancel">Cancel</string>

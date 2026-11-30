@@ -37,7 +37,11 @@ ControllerScreen::ControllerScreen(QWidget* over, Look look_, ControllerMap::Sto
     : QWidget(over), look(std::move(look_)), store(std::move(store_)), consoles(std::move(consoles_)), closed(std::move(closed_)) {
     setObjectName(QStringLiteral("controller-screen"));
     for (const ControllerMap::Action& action : ControllerMap::Load().actions) {
-        actions.append(action);
+        // Start or stop reading has one place, Settings › Controls › Start reading with (it can
+        // also be "always during dialogue", which no button is).
+        if (action.id != QStringLiteral("furoshiki_read")) {
+            actions.append(action);
+        }
     }
     Build();
     setGeometry(over->rect());
@@ -124,10 +128,11 @@ QString ControllerScreen::LabelIn(const ControllerMap::Pad& pad, const QString& 
     return pad.LabelOf(id);
 }
 
-void ControllerScreen::SetHand(const QString& name, const PadNames::Names& names, bool steam) {
-    if (name == hand_name && names == hand_names && steam == hand_steam) {
+void ControllerScreen::SetHand(const QString& name, const PadNames::Names& names, bool steam, bool grips) {
+    if (name == hand_name && names == hand_names && steam == hand_steam && grips == hand_grips) {
         return;
     }
+    hand_grips = grips;
     const bool redraw_list = steam != hand_steam || !(names == hand_names);
     hand_name = name;
     hand_names = names;
@@ -645,10 +650,11 @@ void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
 
     // Under the drawing, the controller in the hand by its name; with a Steam Controller on the
     // bridge, its back too: its grips and its "..." button, under any console's pad.
+    // Back grips heard from elsewhere (the Steam Deck's four) are drawn too, without the "..." button.
     QList<const ControllerMap::Input*> back;
-    if (hand_steam) {
+    if (hand_steam || hand_grips) {
         for (const ControllerMap::Input& input : ControllerMap::Load().inputs) {
-            if (input.back > 0) {
+            if (input.back > 0 && (hand_steam || input.back <= 4)) {
                 back.append(&input);
             }
         }
@@ -660,7 +666,7 @@ void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
     p.setPen(look.muted);
     const QString hand = hand_name.isEmpty() ? QStringLiteral("No controller found") : hand_name;
     p.drawText(QRectF(area.left(), area.bottom() + 6, area.width(), 20), Qt::AlignHCenter | Qt::AlignVCenter,
-               (hand_steam ? hand + QStringLiteral(" · back buttons") : hand).toUpper());
+               (hand_steam || hand_grips ? hand + QStringLiteral(" · back buttons") : hand).toUpper());
     for (const ControllerMap::Input* input : back) {
         const QRectF chip(x, y, chip_w, 26);
         const bool on = chosen.contains(input->id);

@@ -16,6 +16,8 @@
 #include <QWheelEvent>
 #include "game_overlays.h"
 #include "reader/qt/reader_dialogs.h"
+#include "reader/qt/reader_media.h"
+#include "reader/qt/reader_session.h"
 #include "reader/qt/reader_overlay.h"
 
 namespace Home {
@@ -396,8 +398,54 @@ ReaderApp::PresentedLine GameBacklogOverlay::PresentedFor(int index) const {
         out.accounting.counted = e.counted;
         out.backlog_id = e.id;
         out.first_backlog_id = e.id;
+        // The database keeps no place in the audio history: a line of this run has it.
+        if (out.line.audio_position < 0) {
+            if (const auto recent = ReaderUi::ReaderSession::Instance().RecentLine(e.id)) {
+                out.line.audio_position = recent->line.audio_position;
+            }
+        }
     }
     return out;
+}
+
+void GameBacklogOverlay::Replay() {
+    if (chosen < 0 || chosen >= entries.size()) {
+        return;
+    }
+    auto& session = ReaderUi::ReaderSession::Instance();
+    ReaderUi::MediaCapture* media = session.Media();
+    if (media == nullptr) {
+        Notify(QStringLiteral("Couldn't play the line: no game is running"));
+        return;
+    }
+    const qint64 id = entries[chosen].id;
+    if (media->IsPlaying() && playing_id == id) {
+        media->StopPlaying();
+        playing_id = -1;
+        update();
+        return;
+    }
+    if (!session.Settings().CaptureAudio()) {
+        Notify(QStringLiteral("Turn on Record game audio in the Reader settings to replay lines"));
+        return;
+    }
+    const ReaderApp::PresentedLine presented = PresentedFor(chosen);
+    playing_id = id;
+    QPointer<GameBacklogOverlay> self(this);
+    media->PlayLine(id, presented.line.audio_position, session.AudioEndFor(id),
+                    [self, id](ReaderUi::MediaCapture::Played played) {
+                        if (!self || self->playing_id != id) {
+                            return;
+                        }
+                        using Played = ReaderUi::MediaCapture::Played;
+                        if (played != Played::Yes) {
+                            self->playing_id = -1;
+                            self->Notify(played == Played::NoAudio
+                                             ? QStringLiteral("No audio kept for this line")
+                                             : QStringLiteral("Couldn't play the line: no sound device"));
+                        }
+                        self->update();
+                    });
 }
 
 ReaderApp::PresentedLine GameBacklogOverlay::SelectedPresented() const {
@@ -407,6 +455,12 @@ ReaderApp::PresentedLine GameBacklogOverlay::SelectedPresented() const {
 void GameBacklogOverlay::Leave() {
     if (lookups && lookups->IsOpen()) {
         lookups->Close();
+    }
+    if (playing_id >= 0) {
+        if (ReaderUi::MediaCapture* media = ReaderUi::ReaderSession::Instance().Media()) {
+            media->StopPlaying();
+        }
+        playing_id = -1;
     }
     if (!leaving) {
         leaving = true;
@@ -553,6 +607,10 @@ bool GameBacklogOverlay::Key(int key) {
         return true;
     case Qt::Key_Delete:
         ClearDuplicates();
+        return true;
+    case Qt::Key_R:
+    case Qt::Key_MediaPlay:
+        Replay();
         return true;
     case Qt::Key_D:
         if (chosen >= 0 && chosen < entries.size() && on_card) {
@@ -749,6 +807,7 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
     };
     QList<Hint> hints;
     hints.append({QStringLiteral("A  LOOK UP"), Qt::Key_Return});
+    hints.append({QStringLiteral("START  REPLAY"), Qt::Key_R});
     const bool sel_counted = (chosen >= 0 && chosen < entries.size()) && entries[chosen].counted;
     hints.append({sel_counted ? QStringLiteral("Y  UNCOUNT") : QStringLiteral("Y  COUNT"), Qt::Key_Y});
     if (on_explain) {

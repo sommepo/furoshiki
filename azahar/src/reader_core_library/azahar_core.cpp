@@ -97,26 +97,38 @@ constexpr uint32_t ValueCount = 16 + 32 + 16;
 std::vector<std::string> g_number_names;
 std::vector<reader_core_register_name> g_register_names;
 
+const char* const AspectChoices[] = {"auto", "stretch"};
 const char* const LanguageChoices[] = {"japanese", "english"};
 const char* const RegionChoices[] = {"auto", "japan", "usa", "europe"};
 const char* const LayoutChoices[] = {"top_bottom", "side_by_side", "large_screen"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
 const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 8, 1, nullptr, 0},
+    // The two screens' picture as it is, or stretched to the window (no 4:3 or 16:9 for it).
+    {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0,
+     READER_CHOICES(AspectChoices)},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr,
      0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"3ds.language", "The console's language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0,
+    {"3ds.language", "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0,
      READER_CHOICES(LanguageChoices)},
-    {"3ds.region", "Console region", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0,
+    {"3ds.region", "Region", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0,
      READER_CHOICES(RegionChoices)},
-    {"3ds.layout", "The two screens", READER_CORE_SETTING_CHOICE, "top_bottom", 0, 0, 0,
+    {"3ds.layout", "Screen layout", READER_CORE_SETTING_CHOICE, "top_bottom", 0, 0, 0,
      READER_CHOICES(LayoutChoices)},
-    {"3ds.new_3ds", "A New 3DS", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"3ds.new_3ds", "New 3DS", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr,
      0},
 };
+// The choices' names as the pages show them, one list per row of Settings (null: none).
+const char* const AspectLabels[] = {"Automatic", "Stretch"};
+const char* const LanguageLabels[] = {"Japanese", "English"};
+const char* const RegionLabels[] = {"Automatic", "Japan", "USA", "Europe"};
+const char* const LayoutLabels[] = {"Top and bottom", "Side by side", "Large screen"};
+const char* const* const SettingLabels[] = {nullptr,      AspectLabels, nullptr, nullptr, LanguageLabels,
+                                            RegionLabels, LayoutLabels, nullptr, nullptr, nullptr};
+static_assert(std::size(SettingLabels) == std::size(Settings));
 #undef READER_CHOICES
 
 reader_core_info MakeInfo() {
@@ -189,6 +201,7 @@ reader_core_info MakeInfo() {
     info.cpu.highest_address = 0xFFFFFFFFULL;
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
+    info.setting_choice_labels = SettingLabels;
     // Since 2026-10-24: a finger on the lower screen (the libretro build's touchscreen, on by
     // default, read as libretro's pointer: the host puts it where the lower screen is drawn);
     // save sync's moments (Azahar's save hooks, as Azahar Reader ties them to its save sync).
@@ -313,6 +326,38 @@ void ApplySetting(const std::string& key, const std::string& value,
     }
 }
 
+// ---- Azahar's own options, as settings of their own (2026-11-30, the maintainer: "add back in
+// all emulator settings"): graphics, emulation and sound, as Azahar's libretro build lists them.
+// Left out: controllers and touch, the save folders, stereoscopic 3D (its pictures side by side
+// would put the reader's screens in the wrong places), the large screen's size (3ds.layout sets
+// it), the microphone (an input; "auto", Azahar's default, stays: the host offers no microphone),
+// and what FixedOptions keeps (OpenGL, the CPU's JIT).
+
+const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
+const char* const ClockValues[] = {"25%", "25", "50%", "50", "75%", "75", "100%", "100", "125%", "125", "150%", "150", "175%", "175", "200%", "200", "225%", "225", "250%", "250", "275%", "275", "300%", "300", "325%", "325", "350%", "350", "375%", "375", "400%", "400", nullptr};
+const char* const AudioValues[] = {"Fast (HLE)", "hle", "Accurate (LLE)", "lle", "Accurate, multithreaded (LLE)",
+                                   "lle_multithread", nullptr};
+const char* const FilterValues[] = {"Off", "none", "Anime4K Ultrafast", "Anime4K Ultrafast", "Bicubic", "Bicubic",
+                                    "ScaleForce", "ScaleForce", "xBRZ", "xBRZ", "MMPX", "MMPX", nullptr};
+const char* const SamplingValues[] = {"Automatic", "GameControlled", "Nearest", "NearestNeighbor", "Linear",
+                                      "Linear", nullptr};
+const char* const SwapValues[] = {"1", "Bottom", "0", "Top", nullptr};
+
+const ReaderLibretro::OptionSetting OptionSettings[] = {
+    {"3ds.cpu_clock", "CPU clock", "citra_cpu_clock_percentage", "100%", ClockValues},
+    {"3ds.audio", "DSP emulation", "citra_audio_emulation", "Fast (HLE)", AudioValues},
+    {"3ds.hw_shaders", "Hardware shaders", "citra_use_hw_shader", "1", OnOff},
+    {"3ds.shader_jit", "Shader JIT", "citra_use_shader_jit", "1", OnOff},
+    {"3ds.accurate_mul", "Accurate shader multiplication", "citra_shaders_accurate_mul", "1", OnOff},
+    {"3ds.shader_cache", "Shader cache", "citra_use_disk_shader_cache", "1", OnOff},
+    {"3ds.texture_filter", "Texture upscaling", "citra_texture_filter", "Off", FilterValues},
+    {"3ds.texture_sampling", "Texture filtering", "citra_texture_sampling", "Automatic", SamplingValues},
+    {"3ds.custom_textures", "Replacement textures", "citra_custom_textures", "0", OnOff},
+    {"3ds.dump_textures", "Dump textures", "citra_dump_textures", "0", OnOff},
+    // citra_swap_screen: the lower screen where the upper is, in every layout.
+    {"3ds.large_screen", "Swap screens", "citra_swap_screen", "0", SwapValues},
+};
+
 /// Always so here: OpenGL (the picture is drawn into the program's window with it) and the
 /// processor's JIT (where the reader's hooks are).
 const char* const FixedOptions[] = {
@@ -393,6 +438,8 @@ ReaderLibretro::Glue MakeGlue() {
     glue.identify = &Identify;
     glue.apply_setting = &ApplySetting;
     glue.fixed_options = FixedOptions;
+    glue.option_settings = OptionSettings;
+    glue.option_setting_count = std::size(OptionSettings);
     glue.default_options = DefaultOptions;
     glue.screen_rects = &ScreenRects;
     glue.running_game_code = &RunningGameCode;

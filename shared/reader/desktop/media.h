@@ -67,6 +67,13 @@ constexpr int OggOpusRate = 48000;
 [[nodiscard]] QByteArray EncodeOggOpusAt(const std::vector<qint16>& samples, int channels,
                                          int rate, int bitrate = 96000);
 
+/**
+ * Decodes an Ogg Opus file as EncodeOggOpus writes it (one stream, mono or stereo) into
+ * interleaved 16-bit PCM at 48 kHz; `channels` receives its channel count. Empty when the file
+ * is not one: a line's clip kept for the backlog is played from it.
+ */
+[[nodiscard]] std::vector<qint16> DecodeOggOpus(const QByteArray& ogg, int& channels);
+
 /// The checksum Ogg pages carry. For tests of the container.
 [[nodiscard]] quint32 OggCrc(const QByteArray& data);
 

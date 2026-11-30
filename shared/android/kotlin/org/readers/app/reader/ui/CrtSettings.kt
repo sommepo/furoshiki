@@ -155,7 +155,7 @@ object CrtSettings {
 
 /** The CRT picture's page of the reader's settings: a switch, the looks, a slider for each part. */
 class CrtSettingsActivity : ReaderScreen() {
-    override val titleRes = R.string.reader_title
+    override val titleRes = R.string.reader_crt
 
     private class Row(
         val key: String,
@@ -225,7 +225,7 @@ class CrtSettingsActivity : ReaderScreen() {
                     if (key.isNotEmpty() && CrtNative.look(key)) changed()
                 }
                 looks = spinner
-                column.addView(labelled(getString(R.string.reader_crt_preset), "", spinner))
+                column.addView(labelled(getString(R.string.reader_crt_preset), spinner))
             }
         }
         refresh()
@@ -333,13 +333,13 @@ class CrtSettingsActivity : ReaderScreen() {
         }
     }
 
-    private fun labelled(row: Row, control: View): View = labelled(row.name, row.hint, control)
+    private fun labelled(row: Row, control: View): View = labelled(row.name, control)
 
-    private fun labelled(name: String, hint: String, control: View): View = LinearLayout(this).apply {
+    private fun labelled(name: String, control: View): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(8f), 0, dp(4f))
+        // The name alone: no sentence under a setting (the maintainer: no explanations in settings).
         addView(body(name, 16f))
-        if (hint.isNotEmpty()) addView(note(hint))
         addView(control, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 }

@@ -4,14 +4,15 @@
 
 ## Download
 
-Release **0.5.0** includes Windows, Android, Linux, and the optional Windows OCR helper:
+Release **0.6.0** includes Windows, Android, Linux, the Steam Deck, and the optional Windows OCR helper:
 
 | File | Platform | Notes |
 | --- | --- | --- |
-| [Furoshiki-0.5.0-windows.zip](../../../releases/download/v0.5.0/Furoshiki-0.5.0-windows.zip) | Windows 10/11 (64-bit) | Extract anywhere and run `Furoshiki.exe`. |
-| [Furoshiki-0.5.0-linux.tar.gz](../../../releases/download/v0.5.0/Furoshiki-0.5.0-linux.tar.gz) | Linux (64-bit, glibc 2.38+) | Extract anywhere and run `Furoshiki/reader-home`. Requires X11 or Xwayland, OpenGL and Vulkan drivers, and a Japanese font. |
-| [Furoshiki-0.5.0-android.apk](../../../releases/download/v0.5.0/Furoshiki-0.5.0-android.apk) | Android 10+ (arm64) | Sideload the APK and allow installs from your browser or file manager when prompted. |
-| [Furoshiki-ocr-helper.zip](../../../releases/download/v0.5.0/Furoshiki-ocr-helper.zip) | Windows (optional) | Only needed for OCR on Windows. See [Desktop, OCR, and settings](desktop.md#ocr-on-windows). |
+| [Furoshiki-0.6.0-windows.zip](../../../releases/download/v0.6.0/Furoshiki-0.6.0-windows.zip) | Windows 10/11 (64-bit) | Extract anywhere and run `Furoshiki.exe`. |
+| [Furoshiki-0.6.0-linux.tar.gz](../../../releases/download/v0.6.0/Furoshiki-0.6.0-linux.tar.gz) | Linux (64-bit, glibc 2.38+) | Extract anywhere and run `Furoshiki/reader-home`. Requires X11 or Xwayland, OpenGL and Vulkan drivers, and a Japanese font. |
+| [Furoshiki-0.6.0-steamdeck.tar.gz](../../../releases/download/v0.6.0/Furoshiki-0.6.0-steamdeck.tar.gz) | Steam Deck (SteamOS 3) | In Desktop Mode, extract into your home folder and run `Furoshiki/install.sh`: it adds Furoshiki to Steam with its artwork. See [the Steam Deck](#the-steam-deck). |
+| [Furoshiki-0.6.0-android.apk](../../../releases/download/v0.6.0/Furoshiki-0.6.0-android.apk) | Android 10+ (arm64) | Sideload the APK and allow installs from your browser or file manager when prompted. |
+| [Furoshiki-ocr-helper.zip](../../../releases/download/v0.6.0/Furoshiki-ocr-helper.zip) | Windows (optional) | Only needed for OCR on Windows. See [Desktop, OCR, and settings](desktop.md#ocr-on-windows). |
 
 - **Windows dependencies:** The PS2 and Vita cores require the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). The dictionary popup uses Microsoft WebView2 (preinstalled on Windows 11 and updated Windows 10; falls back to a simpler popup if absent).
 - **Linux:** Settings, dictionaries, saves, and BIOS files live in `~/.local/share/Furoshiki` (place console BIOS files under `program/consoles/<console>/system`).
@@ -38,6 +39,14 @@ No games, BIOS, or firmware files are included. Supply your own dumps along with
 | Dreamcast | None (`dc_boot.bin` optional) | `program/consoles/dc/system/dc` |
 | Nintendo 3DS | Decrypted games (`aes_keys.txt` only if required by a game) | `program/consoles/3ds/system` |
 | PS Vita | Firmware (`PSP2UPDAT.PUP`, plus `PSVUPDAT.PUP` if available) | `program/consoles/psvita/system` |
+
+## The Steam Deck
+
+1. In Desktop Mode, extract `Furoshiki-0.6.0-steamdeck.tar.gz` into your home folder (for example `~/Applications`) and, with Steam running, run `Furoshiki/install.sh`. It adds Furoshiki to the desktop's menu and to Steam's library with its artwork. It needs no password and changes nothing of SteamOS.
+2. Back in Game Mode, start Furoshiki from the library (under Non-Steam). Leave Steam's controller layout as it is: Furoshiki reads the back grips and the trackpads itself.
+3. Set it up as on Linux (above). Game folders can be on the SD card (`/run/media/...`). Desktop Mode is easier for the first setup, as the file chooser wants a keyboard.
+
+Controls: the right trackpad moves the pointer and a firm press clicks; the left trackpad scrolls. L4 pauses the game, L5 the reading timer, R4 opens the Game menu and R5 the backlog (Settings › Controls › Button mapping). For Anki, install Anki from Discover and add AnkiConnect (code 2055492159) once in Desktop Mode; in Game Mode Furoshiki then opens Anki in the background and closes it when you quit (`FUROSHIKI_DECK_ANKI=0 %command%` in Steam's launch options turns that off). For larger menus and popup: `FUROSHIKI_DECK_SCALE=1.25 %command%`.
 
 ## Setting up on Android
 

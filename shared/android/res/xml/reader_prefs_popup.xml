@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The dictionary popup. The first 4 are shown; the rest stand behind "More"
+<!-- The dictionary popup. The first 5 are shown; the rest stand behind "More"
      (initialExpandedChildrenCount), as on Furoshiki's pages on a computer.
-     Four sliders have a value that means "Default", "All" or "Never": the value beside the
-     slider says the word there (ReaderSettingsActivity.SectionPage). -->
+     Three sliders have a value that means "Default", "All" or "Never": the value beside the
+     slider says the word there (ReaderSettingsActivity.SectionPage). The pointer's two rows
+     show only where a controller is in reach. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     app:initialExpandedChildrenCount="5">

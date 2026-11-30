@@ -18,8 +18,12 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QHash>
+#include <QSet>
 #include "controller_map.h"
 #include "core_library.h"
 #include "pad_shortcuts.h"
@@ -27,6 +31,7 @@
 #include "reader/core/console.h"
 #include "reader/core/registers.h"
 #include "reader/desktop/screen_text.h"
+#include "reader/qt/reader_pad.h"
 
 namespace {
 
@@ -269,6 +274,36 @@ void TestShortcuts() {
     // What reading already does with a button, and chords free.
     CHECK(!PadShortcuts::Conflict(QStringLiteral("east")).isEmpty() && !PadShortcuts::Conflict(QStringLiteral("up")).isEmpty());
     CHECK(PadShortcuts::Conflict(QStringLiteral("l3")).isEmpty() && PadShortcuts::Conflict(QStringLiteral("select+east")).isEmpty());
+    // As reading with the d-pad has them (main_window.cpp, PollPads): west the card with audio, east "more".
+    CHECK(PadShortcuts::Conflict(QStringLiteral("west")).contains(QStringLiteral("audio")) &&
+          PadShortcuts::Conflict(QStringLiteral("east")).contains(QStringLiteral("more")) &&
+          !PadShortcuts::Conflict(QStringLiteral("north")).contains(QStringLiteral("audio")));
+}
+
+// The Steam Deck's grips from its controller's state report (reader_pad.h).
+void TestDeckGrips() {
+    using ReaderUi::ReaderPad;
+    unsigned char report[64] = {0x01, 0x00, 0x09, 0x40};
+    CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 0);
+    report[13] = 0x02; // L4
+    CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 1);
+    report[9] = 0x80; // L5
+    CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 3);
+    report[13] = 0x06; // L4 and R4
+    report[10] = 0x01; // R5
+    CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 15);
+    // A, B and the d-pad (bytes 8 and 9 but L5's bit) are no grips.
+    report[8] = 0xFF;
+    report[9] = 0x7F;
+    report[10] = 0;
+    report[13] = 0;
+    CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 0);
+    // Another report, or one too short, is none.
+    report[13] = 0x02;
+    report[2] = 0x04;
+    CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 0);
+    report[2] = 0x09;
+    CHECK(ReaderPad::DeckGrips(report, 12) == 0);
 }
 
 int main(int argc, char** argv) {
@@ -276,6 +311,7 @@ int main(int argc, char** argv) {
     QTemporaryDir folder;
     TestWordWalk();
     TestShortcuts();
+    TestDeckGrips();
 
     // Found by its name, loaded, checked.
     const QString built = QStringLiteral(HOME_TEST_CORE);
@@ -331,6 +367,9 @@ int main(int argc, char** argv) {
     CHECK(Home::SettingFlags(*core.info, 1) == READER_CORE_SETTING_AT_START);
     CHECK(Home::SettingFlags(*core.info, 2) == READER_CORE_SETTING_PER_GAME);
     CHECK(Home::SettingFlags(*core.info, 9) == 0);
+    // The names a core gives its choices, which the pages show (PlaySetting::Said).
+    CHECK(Home::SettingChoiceLabel(*core.info, 1, 1) == QStringLiteral("Fast"));
+    CHECK(Home::SettingChoiceLabel(*core.info, 0, 0).isEmpty() && Home::SettingChoiceLabel(*core.info, 1, 7).isEmpty());
 
     // Its console becomes the reader's.
     Home::CoreSession session(core);
@@ -601,6 +640,29 @@ int main(int argc, char** argv) {
                     CHECK(real_session.Ended());
                 }
                 real_session.Stop();
+            }
+            // Each of its own settings has a group on the console's page (cores/setting_groups.json);
+            // the common ones (picture.*, sound.*, emulation.*) have none.
+            static const QSet<QString> grouped = [] {
+                QSet<QString> keys;
+                QFile file(QStringLiteral(HOME_SETTING_GROUPS));
+                if (file.open(QIODevice::ReadOnly)) {
+                    for (const QJsonValue& group : QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("groups")).toArray()) {
+                        for (const QJsonValue& key : group.toObject().value(QStringLiteral("keys")).toArray()) {
+                            keys.insert(key.toString());
+                        }
+                    }
+                }
+                return keys;
+            }();
+            for (uint32_t i = 0; i < info.setting_count; ++i) {
+                const QString key = QString::fromUtf8(info.settings[i].key);
+                if (!key.startsWith(QStringLiteral("picture.")) && !key.startsWith(QStringLiteral("sound.")) &&
+                    !key.startsWith(QStringLiteral("emulation.")) && info.settings[i].kind != READER_CORE_SETTING_TEXT &&
+                    info.settings[i].kind != READER_CORE_SETTING_FOLDER && !grouped.contains(key)) {
+                    std::printf("FAILED: %s has no group in cores/setting_groups.json\n", qPrintable(key));
+                    ++failures;
+                }
             }
             std::printf("%s's core checked (%s, %u settings, %u buttons): %s\n", info.name, info.key,
                         info.setting_count, info.button_count, qPrintable(path));

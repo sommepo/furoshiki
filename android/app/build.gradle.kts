@@ -33,10 +33,10 @@ android {
         applicationId = "io.github.sommepo.furoshiki"
         minSdk = 29
         targetSdk = 35
-        versionCode = 146
+        versionCode = 153
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.51"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.58"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -227,6 +227,16 @@ val readerFront = tasks.register<Sync>("readerFront") {
     from(File(repository, "shared/controllers")) {
         into("front")
         include("controllers.json")
+    }
+    // The public box art collections' tables (shared/art/catalogues.json, tools/art-index.py): Covers.kt.
+    from(File(repository, "shared/art")) {
+        into("front")
+        include("catalogues.json")
+    }
+    // How a console's page groups its settings (cores/setting_groups.json), the desktop's alike.
+    from(File(repository, "cores")) {
+        into("front")
+        include("setting_groups.json")
     }
     // The looks of Furoshiki 3's shelf (Kon, Mono, Paper, Solarized): six colours each.
     from(File(repository, "home/shelf")) { into("front/themes") }

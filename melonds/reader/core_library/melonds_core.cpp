@@ -45,25 +45,36 @@ constexpr uint32_t ValueCount = 16;
 std::string g_number_names[16];
 reader_core_register_name g_register_names[19];
 
+const char* const AspectChoices[] = {"auto", "stretch"};
 const char* const LayoutChoices[] = {"top_bottom", "side_by_side", "top_only", "bottom_only", "hybrid"};
-const char* const RotationChoices[] = {"auto", "none", "left", "right"};
+const char* const RotationChoices[] = {"none", "auto", "left", "right"};
 const char* const LanguageChoices[] = {"japanese", "english"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
 const reader_core_setting Settings[] = {
+    // The two screens' picture as it is, or stretched to the window (no 4:3 or 16:9 for it).
+    {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(AspectChoices)},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"nds.layout", "The two screens", READER_CORE_SETTING_CHOICE, "top_bottom", 0, 0, 0, READER_CHOICES(LayoutChoices)},
+    {"nds.layout", "Screen layout", READER_CORE_SETTING_CHOICE, "top_bottom", 0, 0, 0, READER_CHOICES(LayoutChoices)},
     // A game held like a book (Wish Room) is drawn on its side, as the DS is held: by default the
     // picture is the DS's own and the device is turned (the user, 2026-11-15: "as designed");
     // "auto" turns it for the games known to be held so, on a device that is not turned.
-    {"nds.rotation", "The picture turned (a game held like a book)", READER_CORE_SETTING_CHOICE, "none", 0, 0, 0,
-     READER_CHOICES(RotationChoices)},
-    {"nds.gap", "Space between the screens", READER_CORE_SETTING_NUMBER, "0", 0, 126, 2, nullptr, 0},
-    {"nds.language", "The console's language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
-    {"nds.boot_menu", "Start from the console's menu (needs its BIOS and firmware)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {"nds.rotation", "Screen rotation", READER_CORE_SETTING_CHOICE, "none", 0, 0, 0, READER_CHOICES(RotationChoices)},
+    {"nds.gap", "Screen gap", READER_CORE_SETTING_NUMBER, "0", 0, 126, 2, nullptr, 0},
+    {"nds.language", "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
+    // Off: the console's own menu first (with its BIOS and firmware in the system folder).
+    {"nds.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
+// The choices' names as the pages show them, one list per row of Settings (null: none).
+const char* const AspectLabels[] = {"Automatic", "Stretch"};
+const char* const LayoutLabels[] = {"Top and bottom", "Side by side", "Top only", "Bottom only", "Hybrid"};
+const char* const RotationLabels[] = {"Off", "Automatic", "Left", "Right"};
+const char* const LanguageLabels[] = {"Japanese", "English"};
+const char* const* const SettingLabels[] = {AspectLabels, nullptr, nullptr, LayoutLabels, RotationLabels,
+                                            nullptr,      LanguageLabels, nullptr, nullptr, nullptr};
+static_assert(std::size(SettingLabels) == std::size(Settings));
 #undef READER_CHOICES
 
 reader_core_info MakeInfo() {
@@ -117,6 +128,7 @@ reader_core_info MakeInfo() {
     info.cpu.highest_address = 0xFFFFFFFFULL;
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
+    info.setting_choice_labels = SettingLabels;
     // A finger on the lower screen (the libretro build's touch mode, read as libretro's pointer:
     // the host puts it where the lower screen is drawn).
     info.features = READER_CORE_HAS_POINTER;
@@ -245,10 +257,29 @@ void ApplySetting(const std::string& key, const std::string& value,
         set("melonds_screen_gap", std::to_string(std::clamp(std::atoi(value.c_str()), 0, 126)));
     } else if (key == "nds.language") {
         set("melonds_language", value == "english" ? "English" : "Japanese");
-    } else if (key == "nds.boot_menu") {
+    } else if (key == "nds.fast_boot") {
+        set("melonds_boot_directly", value == "0" ? "disabled" : "enabled");
+    } else if (key == "nds.boot_menu") { // the opposite switch this was until 2026-11-30
         set("melonds_boot_directly", value == "1" ? "disabled" : "enabled");
     }
 }
+
+// ---- melonDS's own options, as settings of their own (2026-11-30, the maintainer: "add back in
+// all emulator settings"): the sound and the screens' options of melonDS 0.9's libretro build.
+// Left out: the OpenGL renderer and its options (the host draws the software renderer's picture),
+// the JIT (not built: the reader's hooks are in the interpreter), the DSi, the network, touch, the
+// microphone (an input; melonDS's default, blowing, stays).
+
+const char* const BitrateValues[] = {"Automatic", "Automatic", "10-bit", "10-bit", "16-bit", "16-bit", nullptr};
+const char* const InterpolationValues[] = {"Off", "None", "Linear", "Linear", "Cosine", "Cosine", "Cubic", "Cubic",
+                                           nullptr};
+const char* const SmallScreenValues[] = {"Bottom", "Bottom", "Top", "Top", "Both", "Duplicate", nullptr};
+
+const ReaderLibretro::OptionSetting OptionSettings[] = {
+    {"nds.audio_bitrate", "Bit depth", "melonds_audio_bitrate", "Automatic", BitrateValues},
+    {"nds.audio_interpolation", "Interpolation", "melonds_audio_interpolation", "Cubic", InterpolationValues},
+    {"nds.hybrid_small", "Small screen in hybrid layout", "melonds_hybrid_small_screen", "Bottom", SmallScreenValues},
+};
 
 /// Always so here: melonDS's software renderer (the host draws its picture), on a thread of its
 /// own, a finger as the DS's touch, a DS (not a DSi), the console's settings from melonDS's
@@ -280,6 +311,8 @@ ReaderLibretro::Glue MakeGlue() {
     glue.apply_setting = &ApplySetting;
     glue.fixed_options = FixedOptions;
     glue.default_options = DefaultOptions;
+    glue.option_settings = OptionSettings;
+    glue.option_setting_count = std::size(OptionSettings);
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.screen_rects = &ScreenRects;

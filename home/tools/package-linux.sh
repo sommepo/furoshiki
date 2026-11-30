@@ -228,6 +228,8 @@ cat > "$out/reader-home" <<'SCRIPT'
 # program's: --play FILE plays a game at once, --window keeps it out of full screen.
 here="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The program takes this folder out again for the programs it starts (curl): see main.cpp.
+export FUROSHIKI_PACKAGE_LIB="$here/lib"
 export QT_PLUGIN_PATH="$here/plugins"
 # X11 where there is a display (Wayland has not been tried); the PlayStation's core draws
 # through EGL there.

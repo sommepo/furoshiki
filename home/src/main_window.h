@@ -32,6 +32,7 @@
 #include "addons.h"
 #include "line_titles.h"
 #include "play_settings.h"
+#include "popup_style.h"
 #include "pad_names.h"
 #include "pad_bluetooth.h"
 #include "choice_picker.h"
@@ -164,6 +165,10 @@ private:
     [[nodiscard]] QString CrtBase() const;
     /// The popup's settings (popup_style.h) on every console's list, its CSS files as choices.
     void AddPopupSettings();
+    /// Where the Popup page reads and writes the popup's settings (PopupStyle::PageLayer, for the
+    /// game playing), and the key of one of its rows (empty: not the popup's).
+    [[nodiscard]] PopupStyle::Layer PopupPageLayer() const;
+    [[nodiscard]] QString PopupPageKey(const QString& row) const;
     /// The settings window (settings_window.h), made when it is first opened.
     void OpenSettings(const QString& tab = {});
     /// The settings: the shelf's pages, over the game when one plays (it stands still meanwhile).
@@ -242,12 +247,15 @@ private:
     bool PointerToGame(const QPointF& at, uint32_t flags);
     /// A controller's motors (the core's rumble), on the main thread.
     void Rumble(uint32_t port, uint16_t strong, uint16_t weak);
-    /// The program's menu's parts that change with the game: savestate slots with their
-    /// pictures, discs, controllers, patches.
-    void FillStateMenu(QMenu* into, bool load);
-    void FillDiscMenu(QMenu* into);
-    void FillPortMenu(QMenu* into);
-    void FillPatchMenu(QMenu* into);
+    /// The Game menu's pickers that change with the game: discs, controllers, patches and
+    /// cheats (each with a way back to the Game menu).
+    void OpenDiscPicker();
+    void OpenPortPicker();
+    void OpenPortDevicePicker(uint32_t port);
+    void OpenPatchPicker(int row_now = -1);
+    /// Whether the running core runs as fast as it can (Fast forward), and the switch.
+    [[nodiscard]] bool CanFastForward() const;
+    void SetFastForward(bool on);
     void SaveStateTo(int slot);
     void LoadStateFrom(int slot);
     /// Where a savestate's picture is kept: states/pictures/<game>/<slot>.png of its console.
@@ -267,6 +275,8 @@ private:
     /// The reading statistics to the service, as the apps send theirs (with save sync on;
     /// nothing in a build without it).
     void SendStats();
+    /// The other devices' reading from the save sync service into the statistics folder.
+    void TakeOthersStats();
     /// The statistics changed under the page (reading time tidied): its files made again and sent.
     void StatsChanged();
     /// The development channel's commands for what the menu does (reader_host.cpp asks).
@@ -440,8 +450,7 @@ private:
     QThread sound_thread;
     QAudioSink* sink{}; ///< On sound_thread
     std::atomic<uint32_t> sink_rate{};
-    QMenu* menu{};             ///< The program's own menu over the game (Escape)
-    QAction* reader_entry{};   ///< Where the Reader menu goes in it
+    bool fast_forward{}; ///< The running game as fast as it goes (the Game menu's Fast forward)
 };
 
 } // namespace Home

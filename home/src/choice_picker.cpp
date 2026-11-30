@@ -102,23 +102,52 @@ ChoicePicker::ChoicePicker(QWidget* over, const QString& title_, const QStringLi
     frames.start();
 }
 
-void ChoicePicker::Blur() {
-    // The window as it is, softened: drawn small and back again twice, which reads as a blur
-    // and costs nothing next to a real one.
-    QWidget* window = parentWidget();
-    const QPixmap shot = window->grab();
-    if (shot.isNull()) {
-        return;
-    }
-    const QSize full = shot.size();
-    QImage image = shot.toImage();
+namespace {
+/// Softened: drawn small and back again twice, which reads as a blur and costs nothing next to
+/// a real one.
+QImage Softened(QImage image) {
+    const QSize full = image.size();
     for (const int by : {6, 14}) {
         const QSize small(std::max(1, full.width() / by), std::max(1, full.height() / by));
         image = image.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                     .scaled(full, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
-    behind = QPixmap::fromImage(image);
+    return image;
+}
+} // namespace
+
+void ChoicePicker::Blur() {
+    // The window as it is, softened.
+    QWidget* window = parentWidget();
+    const QPixmap shot = window->grab();
+    if (shot.isNull()) {
+        return;
+    }
+    behind = QPixmap::fromImage(Softened(shot.toImage()));
     behind.setDevicePixelRatio(shot.devicePixelRatio());
+}
+
+void ChoicePicker::ClearBehind() {
+    behind = QPixmap();
+    update();
+}
+
+void ChoicePicker::SetGamePicture(const QImage& frame, const QRectF& where) {
+    if (frame.isNull() || !where.isValid()) {
+        return;
+    }
+    // The game's picture where the window shows it, black round it (the bars beside a game).
+    const qreal ratio = devicePixelRatioF();
+    QImage canvas(QSize(qRound(width() * ratio), qRound(height() * ratio)), QImage::Format_RGB32);
+    canvas.fill(Qt::black);
+    {
+        QPainter painter(&canvas);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(QRectF(where.x() * ratio, where.y() * ratio, where.width() * ratio, where.height() * ratio), frame);
+    }
+    behind = QPixmap::fromImage(Softened(canvas));
+    behind.setDevicePixelRatio(ratio);
+    update();
 }
 
 int ChoicePicker::Visible() const {

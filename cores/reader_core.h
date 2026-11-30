@@ -223,6 +223,11 @@ struct reader_core_info {
     uint32_t pointer_screens;     /**< Bit n: screen n takes a pointer or a finger (0 the upper) */
     int32_t state_slots;          /**< Savestate slots, numbered from 1 (0: none) */
     const uint32_t* setting_flags; /**< One per settings entry (READER_CORE_SETTING_AT_START...), or null */
+    /* ---- Since 2026-11-30; read only where struct_size reaches it ---- */
+    /** One per settings entry, or null: a choice's names as the page shows them, in the order of
+     *  its choices ("NTSC-J" for "ntsc-j"). The choices stay what is kept and handed over; a null
+     *  entry, or a null name, shows the choice itself. */
+    const char* const* const* setting_choice_labels;
 };
 
 /* ---- What the program gives a core ---- */

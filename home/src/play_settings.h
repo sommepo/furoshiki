@@ -29,13 +29,21 @@ namespace Home {
 /// A setting a core understands, as the pages show it (cores/reader_core.h,
 /// reader_core_setting, copied out of the core).
 struct PlaySetting {
-    enum Kind { Switch = 0, Number = 1, Choice = 2, Text = 3, Folder = 4 };
+    enum Kind { Switch = 0, Number = 1, Choice = 2, Text = 3, Folder = 4,
+                // Not a core's: the row of a group on a console's page, which opens and closes
+                // (its name the label, how many settings it has `high`).
+                Group = 100 };
     QString key;
     QString label;
     int kind{Switch};
     QString default_value;
     double low{}, high{}, step{};
     QStringList choices;
+    /// The core's name for each choice, in the same order ("OpenGL" for "opengl"); an empty one,
+    /// or none, and the choice is said by its value.
+    QStringList choice_labels;
+    /// Its group on a console's page ("Graphics": cores/setting_groups.json), or empty.
+    QString group;
 
     /// One every console has (a key without its console's name in front).
     [[nodiscard]] bool Common() const;
@@ -59,6 +67,19 @@ struct PlayConsole {
     QString app;   ///< The reader app whose games it plays ("station-reader")
     QList<PlaySetting> settings;
 };
+
+/// The group a setting is in on a console's page (cores/setting_groups.json), or empty.
+[[nodiscard]] QString GroupOf(const QString& key);
+/// Every group, in the pages' order.
+[[nodiscard]] const QStringList& GroupOrder();
+
+/// A console's settings as its page lays them out: those in no group first, then each group in
+/// GroupOrder with its settings. A group with only one of the console's settings is no group.
+struct GroupedSettings {
+    QList<PlaySetting> loose;
+    QList<QPair<QString, QList<PlaySetting>>> groups;
+};
+[[nodiscard]] GroupedSettings Grouped(const QList<PlaySetting>& settings);
 
 /// What the common settings are called on the pages, where a core gives no label.
 [[nodiscard]] QString CommonLabel(const QString& key);

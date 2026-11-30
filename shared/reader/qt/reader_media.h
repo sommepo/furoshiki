@@ -25,6 +25,8 @@
 
 namespace ReaderUi {
 
+class ClipPlayer;
+
 /**
  * Screenshots and audio clips of lines, for cards.
  *
@@ -84,6 +86,30 @@ public:
     void AudioClip(qint64 backlog_id, qint64 start, std::optional<qint64> end,
                    std::function<void(const Clip&)> callback);
 
+    /**
+     * Keeps the clip of a line that has just given way to the next one: its audio from `start`
+     * to `end` (where the next line began), cut and encoded as for a card, in a file of its own.
+     * The backlog plays it again and a card made from that line later gets it, after the
+     * history has moved past it. The most recent KeptClipLines lines keep theirs.
+     */
+    void KeepClip(qint64 backlog_id, qint64 start, qint64 end);
+    /// Whether a line's clip is kept.
+    [[nodiscard]] bool HasKeptClip(qint64 backlog_id) const {
+        return kept_clips.contains(backlog_id);
+    }
+    /**
+     * Plays a line's audio again: its kept clip, else what the history still has of it from
+     * `start` (negative: none) to `end` (empty: until now). The callback gets what went wrong,
+     * or nothing when it plays. Another line's playing is stopped first.
+     */
+    enum class Played { Yes, NoAudio, NoDevice };
+    void PlayLine(qint64 backlog_id, qint64 start, std::optional<qint64> end,
+                  std::function<void(Played)> callback);
+    void StopPlaying();
+    [[nodiscard]] bool IsPlaying() const;
+
+    static constexpr int KeptClipLines = 1000;
+
 private:
     void CaptureInto(qint64 backlog_id);
     [[nodiscard]] QString FileFor(qint64 backlog_id) const;
@@ -105,6 +131,11 @@ private:
     mutable QMutex held_mutex;
     Held held;
     qint64 holding{-1};
+
+    [[nodiscard]] QString ClipFileFor(qint64 backlog_id) const;
+    /// Lines whose clip is kept, oldest first.
+    QList<qint64> kept_clips;
+    std::unique_ptr<ClipPlayer> player;
 };
 
 /**

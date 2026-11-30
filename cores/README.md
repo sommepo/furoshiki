@@ -10,7 +10,7 @@ a core runs its console's game and answers the reader's questions about it.
 | `reader_core.h` | The interface: one exported function, `reader_core_get`, and the tables each side hands the other. Plain C, so a clang-cl core (PCSX2) and MinGW ones meet. |
 | `test/test_core.cpp` | A core of a made-up console, for the program's tests (`home/tests/cores_test.cpp`). The smallest example of what a core does. |
 | `../station/reader/core_library/` | **Station Reader's core**, `reader_core_station` (2026-10-21): the first core of a real emulator, the example for one with no libretro build (`station/AGENTS.md` says how it is built). |
-| `libretro/libretro_core.*` | **The libretro host**: the frontend inside a core made from an emulator's libretro build (linked into the same module). It runs the game on a thread of its own, makes an OpenGL context in the program's window (EGL on X11, WGL on Windows) with a framebuffer for the emulator, draws the picture letterboxed through the reader's CRT shader at the window's size, hands the sound to the program (`play`), reads the program's controller as libretro's joypad, keeps savestates, maps settings onto core options. A fork's glue fills a `ReaderLibretro::Glue`. |
+| `libretro/libretro_core.*` | **The libretro host**: the frontend inside a core made from an emulator's libretro build (linked into the same module). It runs the game on a thread of its own, makes an OpenGL context in the program's window (EGL on X11, WGL on Windows) with a framebuffer for the emulator, draws the picture letterboxed through the reader's CRT shader at the window's size (in the console's shape, or the one `picture.aspect` chooses), hands the sound to the program (`play`), reads the program's controller as libretro's joypad, keeps savestates, maps settings onto core options. A fork's glue fills a `ReaderLibretro::Glue`. |
 | `../armsx2/ARMSX2/app/src/main/cpp/reader/core_library/` | **ARMSX2 Reader's core**, `reader_core_armsx2` (2026-11-02), for Android alone: `armsx2_core.cpp` is PCSX2 Reader's glue (below) on ARMSX2's emulator, a window on the app's Surface, Oboe for its sound, the memory card code taken from `../pcsx2/reader/core`. The same interface as PCSX2's, with OpenGL ES where that has Vulkan. |
 | `../pcsx2/reader/core_library/` | **PCSX2 Reader's core**, `reader_core_pcsx2` (2026-10-22): PCSX2 without its Qt frontend, a glue of its own (`pcsx2_core.cpp`, PCSX2's `Host` as its `gsrunner` has it), built with clang (clang-cl for Windows). A CPU thread for each game, ended at `stop` (`pcsx2/READER.md`, "A core of Furoshiki"). |
 | `../eden/src/reader_core_library/` | **Eden Reader's core**, `reader_core_eden` (2026-10-21): a glue of its own like Station's (Eden has no libretro build), made from the fork's headless harness and `yuzu_cmd`: Eden's system without a frontend, its Vulkan renderer drawing into the program's window (an `EmuWindow` of the native window, the CRT picture in it), the program's controller on Eden's virtual gamepad, Eden's sound played by its own SDL. Eden's reader calls go through its own `emulator.h`, as Azahar's do (`eden/AGENTS.md`, "A core of Furoshiki"). |
@@ -51,6 +51,73 @@ draws the shared shader) and `emulation.speed`; then the host's `play` (the prog
 core's sound, for a core with no output of its own) and the core's `identify` (what a file
 is, without running it: the program lists a console's games with it, and gives a file of a
 type several cores take to the one that knows it).
+
+**Each emulator's own settings** (2026-11-30, the maintainer: "add back in all emulator
+settings (relating to technical stuff like graphics, emulation, not controller settings etc) for
+all consoles on all platforms"): every core lists its emulator's graphics, emulation and sound
+options as settings of its console, which the desktop's CONSOLES page and settings window and
+Android's 本体 page show like any other, in the same layers. A libretro-made core lists them in
+its glue as `ReaderLibretro::OptionSetting` rows (the value as the page shows it, then the
+option's own); the host adds the rows and hands each value to its option, and logs `core option
+NAME = VALUE (its default ...)` the first time the emulator reads a value other than its default.
+PCSX2's and ARMSX2's share one table (`../pcsx2/reader/core_library/ps2_settings.h`, keys of
+`PCSX2.ini`); Station's (DuckStation's `settings.ini` keys), Eden's (`Settings::values`, logged as
+`Eden's NAME = VALUE`) and Vita3K's (its config, logged as `Vita3K's settings: ...`) are in their
+glues. Left out everywhere: controllers and microphones, the frontends' own (messages, folders, full
+screen), what a core fixes (renderer backends where the picture needs one), and options an
+emulator lists but never reads in the build a core has (Flycast's texture upscaling without
+OpenMP, PPSSPP's frame skipping type and its anti-aliasing, which its OpenGL backend has no level
+of, Vita3K's texture cache switch and SPIR-V shaders, read by its OpenGL renderer only). Counts
+(the rows a core lists, the common ones among them; the CRT picture and the speed too, but for the
+Vita, which takes no CRT picture): PS1 49, Dreamcast 36, PSP 39, 3DS 21, DS 13, PS2 83 (82 on
+Android, without the wide picture), Switch 49, Vita 22.
+
+**Groups** (2026-11-30, the maintainer: "can you nest these settings further within each
+console?"): a console's page lists the common settings and then a row for each group, which opens
+its settings. The groups are the same on every console and come in one order: Display, Graphics,
+Geometry (the PS1's PGXP), Textures, Post-processing, Hardware fixes, Emulation, Performance,
+Sound, System, Disc. Texture filtering, anisotropic filtering, upscaling and replacement textures
+are in Textures on every console; speed hacks (frame skipping, PCSX2's speedhacks, a renderer's
+thread) in Performance; whatever makes a disc load faster in Disc. `setting_groups.json` here says
+which setting is in which group and their order; the programs read it (the desktop as a resource,
+Android as an asset), so a core says nothing of groups. A group a console has only one setting of
+is shown as that setting. A new setting of a core's own goes into the file too:
+`reader-home-cores-tests` fails for one that has no group. On the desktop a group opens in place on
+the CONSOLES page (Enter or right; left closes it) and folds open in the settings window; on
+Android it opens as a page of its own, with a row and B to go back.
+
+**Names, values and defaults** (2026-11-30, the maintainer: "Fix all of it", after an audit of
+these settings): one name for one idea on every console, as an app would say it, and no
+explanation in a label (nothing in brackets, no "from the next game": `setting_flags` says what is
+taken at a game's start). The names: Internal resolution, Renderer, Aspect ratio, Vertical sync and
+Volume (the common ones, named by the programs), Texture filtering, Anisotropic filtering,
+Anti-aliasing, Screen filter (the finished picture's), Widescreen (the emulator's own patches or
+hack, one row: the Dreamcast's cheats, hack and hack to the window's shape are one choice), Wide
+picture (the recipes of `ps2.wide` and `switch.wide`, the program's own "Wide picture" row too),
+CPU clock (in percent of the console's own, but for the PSP, whose games set their own clock:
+"Default" or a clock in MHz), CPU emulation, Replacement textures, Dump textures, Shader cache,
+Asynchronous shaders, Language, Region, Screen layout, Skip the start-up screen. Labels in Sound do
+not each say "audio". An emulator's own words stay where its users look for them (PCSX2's hardware
+fixes, Eden's hacks, PGXP), under its group.
+
+Every choice has a name as the page shows it: a hand-written row keeps its values (`ntsc-j`,
+`top_bottom`, what the programs and old settings write) and gives its names in
+`reader_core_info.setting_choice_labels` (one list per setting, in its choices' order; since
+2026-11-30, read only where `struct_size` reaches it); an option's row (`OptionSetting`) and the
+rows of Station's, PCSX2's, Eden's tables keep the name itself as the value. The volume is a
+percent.
+
+Defaults are the same where nothing technical differs: vertical sync is on for every console that
+has it (DuckStation and PCSX2 had it off on a computer, DuckStation on Android had it on; no commit
+or note gave a reason), and each core lets go of it at any speed but the console's own (faster or
+slower, the screen's refresh would hold the game to its pace); the PS1 skips its start-up screen as
+the PS2 and the DS do. The default a core lists is what it runs with when the program hands nothing
+(Flycast's region and language, Station's vertical sync and fast boot, PPSSPP's language and
+confirm button are the core's defaults, not the emulator's): Android hands only the values a layer
+sets, at a game's start; the desktop hands every setting, the default included, and goes on doing
+so, because there a setting changes while the game runs and a value taken out of a layer must reach
+the core as the default it goes back to. With the listed defaults the ones that run, both drive a
+core the same way.
 
 **A libretro-made core's buttons** are libretro's joypad bits (bit n is
 `RETRO_DEVICE_ID_JOYPAD_n`), whatever the console calls them; its glue translates its
@@ -118,7 +185,7 @@ sound output of its own (`station_core.cpp`'s `HostAudioStream`).
 A glue's `default_options` are what `fixed_options` are for an option the program may change:
 taken only where its settings said nothing. Fixed ones go in after the settings, so an option that
 is also a setting must not be among them: until this day, Azahar's layout and language settings did
-nothing, on the desktop too.
+nothing, on the desktop too; until 2026-11-30 PPSSPP's language and confirm button did nothing either.
 
 ## What a core says it can do beyond the first version (2026-10-24)
 

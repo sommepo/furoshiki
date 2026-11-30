@@ -111,7 +111,7 @@ QMap<QString, QString> FromPairAnswer(const QByteArray& json) {
 }
 
 void AskSync(QObject* context, const QStringList& sync_addresses, const QString& code, const QString& path,
-             std::function<void(const Answer&)> done) {
+             std::function<void(const Answer&)> done, int seconds) {
     if (sync_addresses.isEmpty() || code.isEmpty()) {
         Answer none;
         none.error = QStringLiteral("not paired");
@@ -119,12 +119,12 @@ void AskSync(QObject* context, const QStringList& sync_addresses, const QString&
         return;
     }
     auto next = std::make_shared<std::function<void(int)>>();
-    *next = [context, sync_addresses, code, path, done, next](int at) {
+    *next = [context, sync_addresses, code, path, done, next, seconds](int at) {
         QString address = sync_addresses[at].trimmed();
         if (!address.contains(QStringLiteral("://"))) {
             address = QStringLiteral("http://") + address;
         }
-        Ask(context, Tidy(address) + path, QByteArray(), code, 6, [sync_addresses, done, next, at](const Answer& answer) {
+        Ask(context, Tidy(address) + path, QByteArray(), code, seconds, [sync_addresses, done, next, at](const Answer& answer) {
             if (!answer.Ok() && at + 1 < sync_addresses.size()) {
                 (*next)(at + 1);
                 return;

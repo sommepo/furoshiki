@@ -125,4 +125,50 @@ class PlaySettingsTest {
         assertEquals("On", common[1].shown("1"))
         assertEquals("Off", common[1].shown("0"))
     }
+
+    @Test
+    fun eachSettingHasItsGroupFromTheTable() {
+        // The table the desktop program reads too (cores/setting_groups.json), as the app packs it.
+        val table = JSONObject(File("../../cores/setting_groups.json").readText())
+        val groups = PlaySetting.groups(table)
+        assertEquals("Post-processing", groups["ps2.shade_boost"])
+        assertEquals("Graphics", groups["ps2.blending"])
+        val settings = PlaySetting.list(
+            "ps2",
+            JSONObject("""{"settings":[{"key":"ps2.shade_boost","label":"Shade boost","kind":0,"default":"0"},
+            {"key":"sound.volume","label":"","kind":1,"default":"100"}]}"""),
+            groups,
+        )
+        assertEquals("Post-processing", settings[0].group)
+        assertEquals("", settings[1].group)
+        assertEquals("Post-processing", settings[0].toJson().getString("group"))
+    }
+
+    /** The Consoles page says a value in words (the audit of 2026-11-30: `top_bottom`, `ntsc-j` shown raw). */
+    @Test
+    fun aValueIsShownInWordsNeverAsItIsKept() {
+        assertEquals("80%", volume.shown("80"))
+        assertEquals("Basic", blending.shown("basic"))
+        val layout = PlaySetting("3ds.layout", "Screens", PlaySetting.CHOICE, "top_bottom", choices = listOf("top_bottom", "large_screen"))
+        assertEquals("Top bottom", layout.shown("top_bottom"))
+        // The core's own names, where it gives them.
+        val settings = PlaySetting.list(
+            "ps1",
+            JSONObject("""{"settings":[{"key":"ps1.region","label":"Region","kind":2,"default":"auto",
+            "choices":["auto","ntsc-j"],"choice_labels":["Automatic","NTSC-J"]}]}"""),
+        )
+        assertEquals("NTSC-J", settings[0].shown("ntsc-j"))
+        assertEquals("Automatic", settings[0].toJson().getJSONArray("labels").getString(0))
+    }
+
+    /** Widescreen is Settings › Display's one row: not on a console's page, but handed to the core all the same. */
+    @Test
+    fun aWidePictureIsNotOnTheConsolesPageButStillPlayed() {
+        val wide = PlaySetting("switch.wide", "Wide picture", PlaySetting.CHOICE, "off", choices = listOf("off", "21:9"))
+        assertFalse(wide.onPage)
+        assertTrue(blending.onPage)
+        val play = PlaySettings(file)
+        play.set("switch.wide", "21:9", "switch")
+        assertEquals(listOf("switch.wide" to "21:9"), play.valuesFor("switch", "", listOf(wide)))
+    }
 }

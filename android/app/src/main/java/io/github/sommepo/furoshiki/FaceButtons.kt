@@ -67,4 +67,27 @@ object FaceButtons {
     }
 
     private const val DONE = "pad_face_by_place"
+
+    /**
+     * The letters the controller's face buttons have, as Settings › Controls › *Controller layout*
+     * says: "auto" (the device's own: an AYN in its Nintendo style has Nintendo letters, else A at
+     * the bottom), "xbox", "nintendo" or "playstation". The controller screen names the buttons by
+     * them; what a button does goes by its place whatever the letters.
+     */
+    fun layout(context: Context): String =
+        ReaderSettings.fresh(context).getString(KEY_LAYOUT, null)?.takeIf { it in LAYOUTS } ?: "auto"
+
+    fun setLayout(context: Context, layout: String) {
+        if (layout in LAYOUTS) ReaderSettings.fresh(context).edit().putString(KEY_LAYOUT, layout).commit()
+    }
+
+    /** The letters as the controller screen draws them: the layout chosen, or the device's own for "auto" ("" for A at the bottom). */
+    fun letters(context: Context): String = when (val chosen = layout(context)) {
+        "auto" -> if (nintendo(context)) "nintendo" else ""
+        "xbox" -> ""
+        else -> chosen
+    }
+
+    val LAYOUTS = listOf("auto", "xbox", "nintendo", "playstation")
+    private const val KEY_LAYOUT = "furoshiki_pad_layout"
 }

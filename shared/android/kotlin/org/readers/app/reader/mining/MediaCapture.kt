@@ -5,6 +5,7 @@ package org.readers.app.reader.mining
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import java.io.File
@@ -125,6 +126,20 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
      * audible, or when the audio is no longer there.
      */
     override fun audioClip(backlogId: Long, start: Long, end: Long?, callback: (File?) -> Unit) {
+        if (settings.captureAudio && backlogId in keptClips) {
+            // Kept as the line gave way to the next: a copy, as a card's clip is deleted once
+            // sent. The pool's one thread has written it before this runs.
+            background.execute {
+                val copy = try {
+                    File(directory, "clip-${System.currentTimeMillis()}.m4a").also { clipFileFor(backlogId).copyTo(it, overwrite = true) }
+                } catch (e: Exception) {
+                    Log.error("[Reader] Could not read a kept clip: ${e.message}")
+                    null
+                }
+                main.post { callback(copy) }
+            }
+            return
+        }
         if (!settings.captureAudio || start < 0) {
             callback(null)
             return
@@ -182,7 +197,95 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         }
     }
 
+    /** Lines whose clip is kept, oldest first. Main thread. */
+    private val keptClips = LinkedHashSet<Long>()
+    private var player: MediaPlayer? = null
+
+    private fun clipFileFor(backlogId: Long) = File(directory, "kept-$backlogId.m4a")
+
+    /** Whether the clip of line [backlogId] is kept. */
+    fun hasKeptClip(backlogId: Long): Boolean = backlogId in keptClips
+
+    /**
+     * Keeps the clip of a line that has just given way to the next one: its audio from [start] to
+     * [end] (where the next line began), cut and encoded as for a card. The backlog plays it again,
+     * and a card made from that line later gets it after the history has moved past it. The most
+     * recent [KEPT_CLIP_LINES] lines keep theirs.
+     */
+    fun keepClip(backlogId: Long, start: Long, end: Long) {
+        if (!settings.captureAudio || backlogId < 0 || start < 0 || end <= start || backlogId in keptClips) return
+        audioClip(backlogId, start, end) { clip ->
+            if (clip == null) return@audioClip
+            if (backlogId in keptClips) {
+                clip.delete()
+                return@audioClip
+            }
+            keptClips.add(backlogId)
+            val evicted = ArrayList<Long>()
+            while (keptClips.size > KEPT_CLIP_LINES) {
+                val oldest = keptClips.first()
+                keptClips.remove(oldest)
+                evicted.add(oldest)
+            }
+            background.execute {
+                if (!clip.renameTo(clipFileFor(backlogId))) {
+                    runCatching { clip.copyTo(clipFileFor(backlogId), overwrite = true) }
+                    clip.delete()
+                }
+                for (id in evicted) clipFileFor(id).delete()
+            }
+        }
+    }
+
+    /**
+     * Plays line [backlogId]'s audio again: its kept clip, else what the history still has of it
+     * from [start] (negative: none) to [end] (null: until now). [callback] says whether anything
+     * played. Whatever was playing is stopped first.
+     */
+    fun playLine(backlogId: Long, start: Long, end: Long?, callback: (Boolean) -> Unit) {
+        stopPlaying()
+        if (backlogId !in keptClips && start < 0) {
+            callback(false)
+            return
+        }
+        audioClip(backlogId, start, end) { clip ->
+            if (clip == null) {
+                callback(false)
+                return@audioClip
+            }
+            val played = try {
+                MediaPlayer().apply {
+                    setDataSource(clip.path)
+                    setOnCompletionListener { done ->
+                        done.release()
+                        if (player === done) player = null
+                        clip.delete()
+                    }
+                    prepare()
+                    start()
+                }.also { player = it }
+                true
+            } catch (e: Exception) {
+                Log.error("[Reader] Could not play a line: ${e.message}")
+                clip.delete()
+                false
+            }
+            callback(played)
+        }
+    }
+
+    fun stopPlaying() {
+        player?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        player = null
+    }
+
+    val isPlaying: Boolean get() = player != null
+
     fun release() {
+        stopPlaying()
         for (task in pending.values) main.removeCallbacks(task)
         pending.clear()
         frameSource = null
@@ -227,5 +330,6 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         private const val CHANNELS = 2
         private const val OUTPUT_RATE = 48_000
         private const val SILENCE_THRESHOLD = 180
+        const val KEPT_CLIP_LINES = 1000
     }
 }

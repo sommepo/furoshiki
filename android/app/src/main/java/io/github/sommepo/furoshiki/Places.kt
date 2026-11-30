@@ -76,9 +76,18 @@ object Places {
     /** The settings for playing, in layers ([PlaySettings]). */
     fun playSettings(context: Context) = PlaySettings(File(context.filesDir, "settings.json"))
 
+    /** Each setting's group on a console's page (cores/setting_groups.json, in the assets). */
+    private var settingGroups: Map<String, String>? = null
+
+    private fun settingGroups(context: Context): Map<String, String> = settingGroups ?: try {
+        PlaySetting.groups(JSONObject(context.assets.open("front/setting_groups.json").bufferedReader().use { it.readText() }))
+    } catch (_: Exception) {
+        emptyMap()
+    }.also { settingGroups = it }
+
     /** What a console's core understands, from the last look. */
     fun coreSettings(context: Context, key: String): List<PlaySetting> = try {
-        PlaySetting.list(key, JSONObject(coreFile(context, key).readText()))
+        PlaySetting.list(key, JSONObject(coreFile(context, key).readText()), settingGroups(context))
     } catch (_: Exception) {
         emptyList()
     }

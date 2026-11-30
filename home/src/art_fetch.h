@@ -7,7 +7,12 @@
 // manifests). Any game: VNDB's box front and spine of a release on its console, the entry found
 // by its name exactly as tools/titles.py does (or by the title record's VNDB ID). Kept in the
 // shared folder's program/art as <game ID>.cover.jpg and <game ID>.spine.jpg; a spine not found
-// is made in its console's look on the shelf.
+// is made in its console's look on the shelf. Then, for a cover still missing, the public
+// collections that need no account (the maintainer, 2026-11-30): a PS1 or PS2 game's by its
+// serial (xlenore's psx-covers and ps2-covers), a PSP or Dreamcast disc's in libretro's
+// thumbnails (its serial's name there from shared/art/catalogues.json, tools/art-index.py, else
+// the file's own name), a DS, 3DS or Switch game's on GameTDB (its game code; a 3DS cartridge's
+// product code read from its file; a Switch title's GameTDB ID from its title record).
 
 #pragma once
 
@@ -17,6 +22,7 @@
 #include <QString>
 #include <QUrlQuery>
 
+class QImage;
 class QNetworkAccessManager;
 
 namespace Home::Art {
@@ -31,6 +37,17 @@ namespace Home::Art {
 [[nodiscard]] QString SteamAppId(const QString& exe_path, const QString& exe_name, const QString& steam_root = {});
 /// Letters and figures only, folded: names compared as titles.py compares them.
 [[nodiscard]] QString PlainName(const QString& text);
+/// A 3DS game file's product code on its cartridge ("AVSJ" of CTR-P-AVSJ): from a .3ds/.cci's
+/// first partition, a .cxi's own header, or a .cia's first content where it is not encrypted.
+/// Empty where the file says none.
+[[nodiscard]] QString ProductCode3ds(const QString& path);
+/// The addresses a cover is looked for at in the public collections, best first (no account).
+/// `gametdb`: the title record's GameTDB ID of this console, where it has one.
+[[nodiscard]] QStringList CollectionCovers(const QString& system, const QString& game_id, const QString& path,
+                                           const QString& gametdb, const QStringList& names);
+/// Whether a picture is GameTDB's stand-in for a Switch game sold only on the eShop: a card of
+/// Nintendo's red, not a box.
+[[nodiscard]] bool EshopCard(const QImage& picture);
 
 /// Where box art is looked for (the maintainer, 2026-11-23: "offer screenscraper and vndb as
 /// options"): kept in the program's settings (QSettings art/*). ScreenScraper needs the user's own
@@ -38,6 +55,7 @@ namespace Home::Art {
 /// is built in (the maintainer's developer account never goes into a build).
 struct Sources {
     bool vndb{true};
+    bool collections{true}; ///< The public collections with no account (CollectionCovers)
     bool screenscraper{};
     QString ss_user, ss_password, ss_dev_id, ss_dev_password;
     [[nodiscard]] bool ScreenScraperReady() const {
@@ -53,6 +71,8 @@ struct Want {
     QString system;         ///< The console, as the library names it
     QString exe_path, exe_name;
     QString vndb;           ///< Its record's VNDB ID ("v12345"), where it has one
+    QString path;           ///< The game's file, where the library has it (a 3DS game's product code)
+    QString gametdb;        ///< Its record's GameTDB ID of this console, where it has one
 };
 
 class Finder : public QObject {
@@ -83,6 +103,8 @@ private:
     [[nodiscard]] QUrl ScreenScraperUrl(const QString& page, const QList<QPair<QString, QString>>& params) const;
     void Vndb();
     void Releases(const QString& vn);
+    void AfterVndb();
+    void Collections(QStringList left);
     void Save(const QString& url, const QString& file, bool spine, std::function<void(bool)> then);
     void Finish();
 

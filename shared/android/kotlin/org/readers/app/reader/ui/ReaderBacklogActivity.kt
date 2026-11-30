@@ -63,6 +63,11 @@ class ReaderBacklogActivity : ReaderScreen() {
                 if (event.action == android.view.KeyEvent.ACTION_DOWN) backlog.lookupSelected()
                 return true
             }
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START ||
+                event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN) backlog.replaySelected()
+                return true
+            }
             if (event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y) {
                 if (event.action == android.view.KeyEvent.ACTION_DOWN) backlog.toggleSelectedCounted()
                 return true

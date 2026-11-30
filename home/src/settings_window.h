@@ -5,12 +5,11 @@
 
 #include "popup_design.h"
 
-// Furoshiki's settings in a window of its own, for the mouse (the maintainer: "there should be a
-// windows style mouse oriented settings window for furoshiki not just the controller friendly
-// one"): the popup's look with a live preview and its customiser, the consoles' settings in
-// their layers (and the folders of each console's games), save sync (with a pairing link), the
-// RetroAchievements login, the text server, the CRT picture in its layers, and this window's own look. Everything it changes is what the pages change
-// (program/settings.json, QSettings), so the two always agree.
+// Furoshiki's editors that need more than a row, each opened at one tab by its row of the
+// settings pages (the tab bar is hidden): the Popup editor (the popup's look with a live preview
+// and its customiser), the CRT filter in its layers, save sync (with a pairing link and its
+// conflicts), the RetroAchievements login (Accounts) and recalculating reading time. Everything
+// it changes is what the pages change (program/settings.json, QSettings), so the two agree.
 
 #include <functional>
 #include <QDialog>
@@ -18,6 +17,7 @@
 #include <QList>
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include "crt_layers.h"
 #include "play_settings.h"
@@ -54,6 +54,8 @@ QString TidyReportText(const ReaderApp::TidyReport& report);
 /// The save sync service this device is paired with: its addresses in the order tried, its code
 /// (both empty where it is not paired).
 void PairedService(QStringList* addresses, QString* code);
+/// Whether save sync is switched on here (before any console has started it, too).
+[[nodiscard]] bool SaveSyncEnabled();
 #endif
 
 class SettingsWindow : public QDialog {
@@ -71,8 +73,6 @@ public:
         /// Save sync's folders of its notes (each console's), the newest state.json among them
         /// is when a save was last synced here.
         std::function<QStringList()> sync_folders;
-        /// The shared Save sync window, which answers a conflict.
-        std::function<void()> open_sync_window;
 #endif
         /// Reading time was tidied: the statistics shown and sent are made again.
         std::function<void()> stats_changed;
@@ -85,7 +85,7 @@ public:
 
     /// Shows it again with what is set now (the pages may have changed something).
     void Refresh();
-    /// Brings a tab to the front by its name ("Save sync", "Achievements", "Text server", ...).
+    /// Brings a tab to the front by its name ("Popup", "CRT", "Save sync", "Achievements", "Reading").
     void ShowTab(const QString& name);
     /// The Popup tab's theme list opened at item [index], as the keys would move it (for a page
     /// script's pictures: "settings Popup theme N").
@@ -116,8 +116,6 @@ private:
     void Set(const QString& key, const QString& value, const Layer& layer);
 
     QWidget* PopupTab();
-    QWidget* ConsolesTab();
-    QWidget* LookTab();
     QWidget* CrtTab();
     void FillCrtRows();
     /// One CRT value changed on the layer chosen; all of them kept there (what differs).
@@ -127,26 +125,19 @@ private:
     QWidget* SyncTab();
 #endif
     QWidget* AchievementsTab();
-    QWidget* ControllerTab();
-#ifndef READER_NO_TEXT_SERVER
-    QWidget* TextServerTab();
-#endif
     QWidget* ReadingTab();
-    void FillFolders();
 #ifndef READER_NO_SAVE_SYNC
     void LoadSync();
     void StoreSync();
     void TestSync();
     void ShowSyncStatus();
+    /// Each game whose save differs here and on the service, with a choice of which to keep.
+    void ShowSyncConflicts();
 #endif
     void StoreAchievements();
     void LogInAchievements();
-#ifndef READER_NO_TEXT_SERVER
-    void StoreTextServer();
-#endif
     void TidyReading(bool undo);
     void FillPopupRows();
-    void FillConsoleRows();
     void Calm(QWidget* box);
     void ShowPreview();
     // The popup customiser (popup_design.h): the elements, the one picked, its settings.
@@ -192,10 +183,6 @@ private:
     QHash<QString, std::function<void()>> inspector_sync; ///< Shows a property's value again (by its key)
     ReaderUi::PopupWeb* preview{};
     QTimer* preview_timer{};
-    QComboBox* console_layer{};
-    QFormLayout* console_form{};
-    QWidget* folders_box{};
-    QListWidget* folders_list{};
     // The CRT picture
     QComboBox* crt_layer{};
     QComboBox* crt_looks{};
@@ -212,6 +199,8 @@ private:
     QLineEdit* sync_device{};
     QLabel* sync_test{};
     QLabel* sync_status{};
+    class QVBoxLayout* sync_conflicts{};
+    quint64 conflicts_seen{~0ull};
     QTimer* sync_timer{};
     quint64 sync_seen{~0ull};
 #endif
@@ -220,16 +209,7 @@ private:
     QLineEdit* ra_token{};
     QCheckBox* ra_hardcore{};
     QLabel* ra_note{};
-    // The text server
-    // The controller
-    QComboBox* pointer_button{};
-
-    QCheckBox* hook_on{};
-    QSpinBox* hook_port{};
-    QCheckBox* hook_lan{};
-    QLabel* hook_note{};
     // Reading time
-    QSpinBox* idle_seconds{};
     QLabel* tidy_note{};
     QPushButton* tidy_button{};
     QPushButton* untidy_button{};

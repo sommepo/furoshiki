@@ -190,6 +190,40 @@ class BacklogView(
         lookups.lookup(holder.text, presented, 0, LookupLayer.Anchor(row, area.left))
     }
 
+    /** Plays the selected line's audio again, or stops it when it is playing. */
+    fun replaySelected() {
+        val entry = adapter.entryAt(adapter.selected) ?: return
+        replay(entry)
+    }
+
+    private var playingId = -1L
+
+    private fun replay(entry: BacklogEntry) {
+        val media = ReaderSession.media
+        if (media == null) {
+            Toast.makeText(context, R.string.reader_backlog_replay_no_game, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (media.isPlaying && playingId == entry.id) {
+            media.stopPlaying()
+            playingId = -1L
+            return
+        }
+        if (!settings.captureAudio) {
+            Toast.makeText(context, R.string.reader_backlog_replay_audio_off, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val start = ReaderSession.recentLine(entry.id)?.line?.audioPosition ?: entry.line.audioPosition
+        playingId = entry.id
+        media.playLine(entry.id, start, ReaderSession.audioEndFor(entry.id)) { played ->
+            if (gone || playingId != entry.id) return@playLine
+            if (!played) {
+                playingId = -1L
+                Toast.makeText(context, R.string.reader_backlog_replay_none, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     /** Removes duplicate lines for this game and refreshes the list. */
     fun clearDuplicates() {
         if (game.isEmpty()) return
@@ -232,6 +266,7 @@ class BacklogView(
     /** Lets its worker go: the view is not shown again. */
     fun release() {
         gone = true
+        if (playingId >= 0) ReaderSession.media?.stopPlaying()
         if (live) ReaderSession.removeListener(liveListener)
         worker.shutdown()
     }
@@ -343,7 +378,16 @@ class BacklogView(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
             }
+            val play = TextView(parent.context).apply {
+                text = "▶"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                gravity = Gravity.CENTER
+                minWidth = dp(40f)
+                setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+                contentDescription = context.getString(R.string.reader_backlog_replay)
+            }
             headerRow.addView(caption, LayoutParams(0, WRAP, 1f))
+            headerRow.addView(play, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
             headerRow.addView(badge, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
             val line = ReaderTextView(parent.context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp * textScale)
@@ -352,7 +396,7 @@ class BacklogView(
             }
             row.addView(headerRow, LayoutParams(MATCH, WRAP))
             row.addView(line, LayoutParams(MATCH, WRAP).apply { topMargin = dp(4f) })
-            return LineHolder(row, caption, badge, line)
+            return LineHolder(row, caption, play, badge, line)
         }
 
         override fun onBindViewHolder(holder: LineHolder, position: Int) {
@@ -380,6 +424,14 @@ class BacklogView(
                     setStroke(dp(1f), (accent and 0x00FFFFFF) or 0x99000000.toInt())
                 } else {
                     setStroke(dp(1f), (muted and 0x00FFFFFF) or 0x66000000)
+                }
+            }
+            holder.play.setTextColor(muted)
+            holder.play.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    setSelected(pos)
+                    entryAt(pos)?.let { replay(it) }
                 }
             }
             holder.badge.setOnClickListener {
@@ -418,7 +470,7 @@ class BacklogView(
         }
     }
 
-    private class LineHolder(row: View, val caption: TextView, val badge: TextView, val text: ReaderTextView) : RecyclerView.ViewHolder(row)
+    private class LineHolder(row: View, val caption: TextView, val play: TextView, val badge: TextView, val text: ReaderTextView) : RecyclerView.ViewHolder(row)
 
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT

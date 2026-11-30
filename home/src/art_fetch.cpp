@@ -185,10 +185,172 @@ QString SteamAppId(const QString& exe_path, const QString& exe_name, const QStri
     return {};
 }
 
+namespace {
+
+/// shared/art/catalogues.json (tools/art-index.py), built in as :/art.
+const QJsonObject& Catalogues() {
+    static const QJsonObject all = [] {
+        QFile file(QStringLiteral(":/art/catalogues.json"));
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+    }();
+    return all;
+}
+
+/// A box front in libretro's thumbnails of a console (its repository's name), by the disc's name there.
+QString LibretroCover(const QString& repository, QString name) {
+    static const QRegularExpression not_in_names(QStringLiteral("[&*/:`<>?\\\\|\"]"));
+    name.replace(not_in_names, QStringLiteral("_"));
+    return QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/%1/master/Named_Boxarts/").arg(repository) +
+           QString::fromLatin1(QUrl::toPercentEncoding(name)) + QStringLiteral(".png");
+}
+
+/// GameTDB's covers of a game, the large before the small, in its region's language first.
+QStringList GameTdbCovers(const QString& console, const QString& code) {
+    // The last letter of a DS or 3DS game code is its region.
+    static const QHash<QChar, QString> regions{{QLatin1Char('J'), QStringLiteral("JA")}, {QLatin1Char('E'), QStringLiteral("US")},
+                                               {QLatin1Char('P'), QStringLiteral("EN")}, {QLatin1Char('D'), QStringLiteral("DE")},
+                                               {QLatin1Char('F'), QStringLiteral("FR")}, {QLatin1Char('S'), QStringLiteral("ES")},
+                                               {QLatin1Char('I'), QStringLiteral("IT")}, {QLatin1Char('K'), QStringLiteral("KO")},
+                                               {QLatin1Char('U'), QStringLiteral("AU")}};
+    static const QRegularExpression safe(QStringLiteral("^[A-Z0-9]{4,6}$"));
+    if (!safe.match(code).hasMatch()) {
+        return {};
+    }
+    QStringList languages;
+    if (console != QStringLiteral("switch") && regions.contains(code.back())) {
+        languages.append(regions.value(code.back()));
+    }
+    for (const QString& language : {QStringLiteral("JA"), QStringLiteral("US"), QStringLiteral("EN")}) {
+        if (!languages.contains(language)) {
+            languages.append(language);
+        }
+    }
+    QStringList out;
+    for (const QString& language : languages) {
+        for (const QString& size : {QStringLiteral("coverHQ"), QStringLiteral("coverM")}) {
+            out.append(QStringLiteral("https://art.gametdb.com/%1/%2/%3/%4.jpg").arg(console, size, language, code));
+        }
+    }
+    return out;
+}
+
+QString PlainSerial(const QString& text) {
+    QString out;
+    for (const QChar c : text.toUpper()) {
+        if ((c >= QLatin1Char('0') && c <= QLatin1Char('9')) || (c >= QLatin1Char('A') && c <= QLatin1Char('Z'))) {
+            out.append(c);
+        }
+    }
+    return out;
+}
+
+quint32 Le32(const QByteArray& bytes, int at) {
+    const auto* b = reinterpret_cast<const uchar*>(bytes.constData()) + at;
+    return b[0] | (b[1] << 8) | (b[2] << 16) | (static_cast<quint32>(b[3]) << 24);
+}
+
+} // namespace
+
+QString ProductCode3ds(const QString& path) {
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    // An NCCH header: "NCCH" at 0x100, the product code ("CTR-P-AVSJ") at 0x150.
+    const auto ncch = [&file](qint64 at) -> QString {
+        if (at < 0 || !file.seek(at)) {
+            return {};
+        }
+        const QByteArray header = file.read(0x200);
+        if (header.size() < 0x160 || header.mid(0x100, 4) != "NCCH") {
+            return {};
+        }
+        const QString code = QString::fromLatin1(header.mid(0x150, 16)).section(QChar(0), 0, 0).trimmed();
+        static const QRegularExpression product(QStringLiteral("^[A-Z]{3}-[A-Z]-([A-Z0-9]{4})$"));
+        return product.match(code).captured(1);
+    };
+    const QByteArray head = file.read(0x200);
+    if (head.size() < 0x200) {
+        return {};
+    }
+    if (head.mid(0x100, 4) == "NCSD") {
+        return ncch(static_cast<qint64>(Le32(head, 0x120)) * 0x200); // its first partition, in 0x200-byte units
+    }
+    if (head.mid(0x100, 4) == "NCCH") {
+        return ncch(0);
+    }
+    // A CIA: its header (0x2020 bytes), certificates, ticket and TMD, each from a multiple of 64
+    // bytes; then its first content, whose header is readable where the content is not encrypted.
+    if (Le32(head, 0) != 0x2020) {
+        return {};
+    }
+    const auto align = [](qint64 value) { return (value + 63) & ~qint64(63); };
+    qint64 at = align(0x2020);
+    for (const int size : {0x8, 0xC, 0x10}) {
+        at = align(at + Le32(head, size));
+    }
+    return ncch(at);
+}
+
+bool EshopCard(const QImage& picture) {
+    // Nearly three parts in four of the card are Nintendo's red; a box's front has a red band at most.
+    const QImage small = picture.scaled(24, 24, Qt::IgnoreAspectRatio, Qt::FastTransformation).convertToFormat(QImage::Format_RGB32);
+    int red = 0;
+    for (int y = 0; y < small.height(); ++y) {
+        for (int x = 0; x < small.width(); ++x) {
+            const QRgb c = small.pixel(x, y);
+            red += qRed(c) > 170 && qGreen(c) < 70 && qBlue(c) < 80 ? 1 : 0;
+        }
+    }
+    return red * 2 > small.width() * small.height();
+}
+
+QStringList CollectionCovers(const QString& system, const QString& game_id, const QString& path, const QString& gametdb,
+                             const QStringList& names) {
+    QStringList out;
+    const QString serial = PlainSerial(game_id);
+    const QString file_name = QFileInfo(path).completeBaseName();
+    const auto discs = [&](const QString& console, const QString& repository) {
+        const QString named = Catalogues().value(console).toObject().value(serial).toString();
+        if (!named.isEmpty()) {
+            out.append(LibretroCover(repository, named));
+        }
+        if (!file_name.isEmpty() && file_name != named) {
+            out.append(LibretroCover(repository, file_name)); // a file named as Redump names its disc
+        }
+    };
+    static const QRegularExpression sony(QStringLiteral("^[A-Z]{4}-\\d{5}$"));
+    if (system == QStringLiteral("PlayStation") && sony.match(game_id).hasMatch()) {
+        out.append(QStringLiteral("https://raw.githubusercontent.com/xlenore/psx-covers/main/covers/default/%1.jpg").arg(game_id));
+    } else if (system == QStringLiteral("PlayStation 2") && sony.match(game_id).hasMatch()) {
+        out.append(QStringLiteral("https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/%1.jpg").arg(game_id));
+    } else if (system == QStringLiteral("PlayStation Portable")) {
+        discs(QStringLiteral("psp"), QStringLiteral("Sony_-_PlayStation_Portable"));
+    } else if (system == QStringLiteral("Dreamcast")) {
+        discs(QStringLiteral("dc"), QStringLiteral("Sega_-_Dreamcast"));
+    } else if (system == QStringLiteral("Nintendo DS")) {
+        out += GameTdbCovers(QStringLiteral("ds"), game_id.toUpper());
+    } else if (system == QStringLiteral("Nintendo 3DS")) {
+        QStringList codes{ProductCode3ds(path), gametdb.toUpper()};
+        for (const QString& name : names) {
+            codes.append(Catalogues().value(QStringLiteral("3ds")).toObject().value(PlainName(name)).toString());
+        }
+        codes.removeAll(QString());
+        codes.removeDuplicates();
+        for (const QString& code : codes) {
+            out += GameTdbCovers(QStringLiteral("3ds"), code);
+        }
+    } else if (system == QStringLiteral("Nintendo Switch")) {
+        out += GameTdbCovers(QStringLiteral("switch"), gametdb.toUpper());
+    }
+    return out;
+}
+
 Sources LoadSources() {
     QSettings settings;
     Sources out;
     out.vndb = settings.value(QStringLiteral("art/vndb"), true).toBool();
+    out.collections = settings.value(QStringLiteral("art/collections"), true).toBool();
     out.screenscraper = settings.value(QStringLiteral("art/screenscraper"), false).toBool();
     out.ss_user = settings.value(QStringLiteral("art/ss_user")).toString();
     out.ss_password = settings.value(QStringLiteral("art/ss_password")).toString();
@@ -200,6 +362,7 @@ Sources LoadSources() {
 void SaveSources(const Sources& sources) {
     QSettings settings;
     settings.setValue(QStringLiteral("art/vndb"), sources.vndb);
+    settings.setValue(QStringLiteral("art/collections"), sources.collections);
     settings.setValue(QStringLiteral("art/screenscraper"), sources.screenscraper);
     settings.setValue(QStringLiteral("art/ss_user"), sources.ss_user);
     settings.setValue(QStringLiteral("art/ss_password"), sources.ss_password);
@@ -215,16 +378,6 @@ int ScreenScraperSystem(const QString& platform) {
                                              {QStringLiteral("psv"), 62}, {QStringLiteral("drc"), 23}, {QStringLiteral("n3d"), 17},
                                              {QStringLiteral("swi"), 225}, {QStringLiteral("nds"), 15}};
     return systems.value(platform, 0);
-}
-
-QString PlainSerial(const QString& text) {
-    QString out;
-    for (const QChar c : text.toUpper()) {
-        if ((c >= QLatin1Char('0') && c <= QLatin1Char('9')) || (c >= QLatin1Char('A') && c <= QLatin1Char('Z'))) {
-            out.append(c);
-        }
-    }
-    return out;
 }
 
 } // namespace
@@ -425,8 +578,36 @@ void Finder::AfterScreenScraper() {
     if (sources.vndb && !(got_cover && got_spine)) {
         Vndb();
     } else {
+        AfterVndb();
+    }
+}
+
+void Finder::AfterVndb() {
+    // The public collections for a cover still missing, where the user has them on.
+    if (sources.collections && !got_cover) {
+        Collections(CollectionCovers(want.system, want.game_id, want.path, want.gametdb, {want.title, want.english}));
+    } else {
         Finish();
     }
+}
+
+void Finder::Collections(QStringList left) {
+    if (left.isEmpty() || got_cover) {
+        Finish();
+        return;
+    }
+    const QString url = left.takeFirst();
+    Save(url, CoverFile(shared, want.game_id), false, [this, left, url](bool ok) {
+        if (!ok) {
+            Collections(left);
+            return;
+        }
+        got_cover = true;
+        cover_from = url.contains(QStringLiteral("gametdb.com")) ? QStringLiteral("GameTDB")
+                     : url.contains(QStringLiteral("libretro")) ? QStringLiteral("libretro")
+                                                                 : QStringLiteral("xlenore");
+        Finish();
+    });
 }
 
 void Finder::Steam() {
@@ -455,7 +636,7 @@ void Finder::Steam() {
 
 void Finder::Vndb() {
     if (VndbPlatform(want.system).isEmpty()) {
-        Finish();
+        AfterVndb();
         return;
     }
     if (!want.vndb.isEmpty()) {
@@ -494,7 +675,7 @@ void Finder::Vndb() {
             }
         }
         if (vn.isEmpty()) {
-            Finish();
+            AfterVndb();
         } else {
             Releases(vn);
         }
@@ -544,7 +725,7 @@ void Finder::Releases(const QString& vn) {
         }
         const auto spine = [this, side] {
             if (side.isEmpty() || got_spine) {
-                Finish();
+                AfterVndb();
                 return;
             }
             Save(side, SpineFile(shared, want.game_id), true, [this](bool ok) {
@@ -552,7 +733,7 @@ void Finder::Releases(const QString& vn) {
                     got_spine = true;
                     spine_from = QStringLiteral("VNDB");
                 }
-                Finish();
+                AfterVndb();
             });
         };
         if (front.isEmpty() || got_cover) {
@@ -576,7 +757,8 @@ void Finder::Save(const QString& url, const QString& file, bool spine, std::func
         return;
     }
     QNetworkReply* reply = net->get(Request(parsed));
-    connect(reply, &QNetworkReply::finished, this, [reply, file, spine, then] {
+    const bool switch_card = url.contains(QStringLiteral("art.gametdb.com/switch/"));
+    connect(reply, &QNetworkReply::finished, this, [reply, file, spine, then, switch_card] {
         reply->deleteLater();
         QImage picture;
         if (reply->error() == QNetworkReply::NoError) {
@@ -586,7 +768,7 @@ void Finder::Save(const QString& url, const QString& file, bool spine, std::func
                 picture.loadFromData(bytes);
             }
         }
-        if (picture.isNull() || picture.width() < 40) {
+        if (picture.isNull() || picture.width() < 40 || (switch_card && EshopCard(picture))) {
             then(false);
             return;
         }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // The settings window's pages that replace hand-edits of program/settings.json and the like:
-// save sync (with a pairing link and a test of each address), the RetroAchievements login, and
-// the text server. Plain widgets in the window's own style: no colours or fonts of their own.
+// save sync (with a pairing link, a test of each address and the conflicts), the RetroAchievements
+// login, and recalculating reading time. Plain widgets in the window's own style: no colours or fonts of their own.
 
 #include <thread>
 #include <QApplication>
@@ -110,6 +110,10 @@ SaveSync::Host::Settings CurrentSync() {
 } // namespace
 
 #ifndef READER_NO_SAVE_SYNC
+bool SaveSyncEnabled() {
+    return CurrentSync().enabled;
+}
+
 void PairedService(QStringList* addresses, QString* code) {
     const SaveSync::Host::Settings settings = CurrentSync();
     addresses->clear();
@@ -126,9 +130,6 @@ void PairedService(QStringList* addresses, QString* code) {
 QWidget* SettingsWindow::SyncTab() {
     auto* page = new QWidget(this);
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(Note(QStringLiteral("Keep your saves in sync across devices. Paste the pairing link from your save sync service."),
-                           page));
-
     auto* pair_box = new QGroupBox(QStringLiteral("Pairing link"), page);
     auto* pair_row = new QHBoxLayout(pair_box);
     pair_link = new QLineEdit(pair_box);
@@ -156,7 +157,6 @@ QWidget* SettingsWindow::SyncTab() {
     sync_addresses = new QListWidget(page);
     sync_addresses->setMaximumHeight(120);
     sync_addresses->setDragDropMode(QAbstractItemView::InternalMove);
-    sync_addresses->setToolTip(QStringLiteral("Tried in order. Double-click to edit, drag to reorder."));
     addresses_row->addWidget(sync_addresses, 1);
     auto* address_buttons = new QVBoxLayout;
     auto* add = new QPushButton(QStringLiteral("Add"), page);
@@ -177,16 +177,16 @@ QWidget* SettingsWindow::SyncTab() {
     auto* buttons = new QHBoxLayout;
     auto* test = new QPushButton(QStringLiteral("Test connection"), page);
     auto* all = new QPushButton(QStringLiteral("Sync all now"), page);
-    auto* conflicts = new QPushButton(QStringLiteral("Conflicts and versions…"), page);
     buttons->addWidget(test);
     buttons->addWidget(all);
-    buttons->addWidget(conflicts);
     buttons->addStretch(1);
     layout->addLayout(buttons);
     sync_test = Note({}, page);
     layout->addWidget(sync_test);
     sync_status = Note({}, page);
     layout->addWidget(sync_status);
+    sync_conflicts = new QVBoxLayout;
+    layout->addLayout(sync_conflicts);
     layout->addStretch(1);
 
     connect(add, &QPushButton::clicked, this, [this] {
@@ -210,13 +210,7 @@ QWidget* SettingsWindow::SyncTab() {
         if (SaveSync::Host::Started()) {
             SaveSync::Host::SyncAll();
         } else {
-            sync_test->setText(QStringLiteral("Save sync isn't available: no emulator cores loaded."));
-        }
-    });
-    connect(conflicts, &QPushButton::clicked, this, [this] {
-        StoreSync();
-        if (hooks.open_sync_window) {
-            hooks.open_sync_window();
+            sync_test->setText(QStringLiteral("Save sync isn't available: no emulators are installed."));
         }
     });
     sync_timer = new QTimer(this);
@@ -369,12 +363,43 @@ void SettingsWindow::ShowSyncStatus() {
     }
     sync_seen = generation;
     QString status = SaveSync::Host::Started() ? QString::fromStdString(SaveSync::Host::Status()).trimmed()
-                                               : QStringLiteral("Save sync isn't available: no emulator cores loaded.");
-    const int conflicts = SaveSync::Host::Started() ? static_cast<int>(SaveSync::Host::Conflicts().size()) : 0;
-    if (conflicts > 0) {
-        status += QStringLiteral("\n%1 game(s) have conflicts.").arg(conflicts);
-    }
+                                               : QStringLiteral("Save sync isn't available: no emulators are installed.");
     sync_status->setText(when + (status.isEmpty() ? QString() : QStringLiteral("\n") + status));
+    ShowSyncConflicts();
+}
+
+void SettingsWindow::ShowSyncConflicts() {
+    const quint64 generation = SaveSync::Host::Started() ? SaveSync::Host::Generation() : 0;
+    if (sync_conflicts == nullptr || generation == conflicts_seen) {
+        return;
+    }
+    conflicts_seen = generation;
+    while (QLayoutItem* item = sync_conflicts->takeAt(0)) {
+        if (QWidget* widget = item->widget()) {
+            widget->deleteLater();
+        }
+        delete item;
+    }
+    if (!SaveSync::Host::Started()) {
+        return;
+    }
+    for (const SaveSync::Host::Conflict& conflict : SaveSync::Host::Conflicts()) {
+        auto* row = new QWidget(this);
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        const QString name = QString::fromStdString(conflict.name.empty() ? conflict.disc : conflict.name);
+        auto* text = new QLabel(QStringLiteral("<b>%1</b><br>%2").arg(name.toHtmlEscaped(), QString::fromStdString(conflict.message).toHtmlEscaped()), row);
+        text->setWordWrap(true);
+        line->addWidget(text, 1);
+        auto* mine = new QPushButton(QStringLiteral("Keep this device"), row);
+        auto* theirs = new QPushButton(QStringLiteral("Use other device"), row);
+        line->addWidget(mine);
+        line->addWidget(theirs);
+        const std::string title = conflict.title;
+        connect(mine, &QPushButton::clicked, this, [title] { SaveSync::Host::Resolve(title, true); });
+        connect(theirs, &QPushButton::clicked, this, [title] { SaveSync::Host::Resolve(title, false); });
+        sync_conflicts->addWidget(row);
+    }
 }
 #endif
 
@@ -383,8 +408,6 @@ void SettingsWindow::ShowSyncStatus() {
 QWidget* SettingsWindow::AchievementsTab() {
     auto* page = new QWidget(this);
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(Note(QStringLiteral("Sign in to RetroAchievements. Your password isn't stored."),
-                           page));
     auto* form = new QFormLayout;
     ra_user = new QLineEdit(page);
     form->addRow(QStringLiteral("Username"), ra_user);
@@ -493,58 +516,11 @@ void SettingsWindow::LogInAchievements() {
     });
 }
 
-// ---- The controller ----
-
-QWidget* SettingsWindow::ControllerTab() {
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    layout->addWidget(Note(QStringLiteral("Hold this button to move the pointer with the sticks."),
-                           page));
-    auto* form = new QFormLayout;
-    pointer_button = new QComboBox(page);
-    for (const int button : ReaderUi::PointerButtons()) {
-        pointer_button->addItem(ReaderUi::PointerButtonName(button), button);
-    }
-    pointer_button->setCurrentIndex(std::max(0, pointer_button->findData(ReaderUi::ReaderSession::Instance().Settings().CursorButton())));
-    connect(pointer_button, &QComboBox::activated, this, [this](int) {
-        ReaderUi::SetPointerButton(pointer_button->currentData().toInt());
-        if (home) {
-            home->SettingsChanged();
-        }
-    });
-    form->addRow(QStringLiteral("Pointer button"), pointer_button);
-    layout->addLayout(form);
-    layout->addStretch(1);
-    return page;
-}
-
 // ---- Reading time ----
 
 QWidget* SettingsWindow::ReadingTab() {
     auto* page = new QWidget(this);
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(Note(QStringLiteral("Stop the reading timer when no new text appears."),
-                           page));
-    auto& settings = ReaderUi::ReaderSession::Instance().Settings();
-    auto* form = new QFormLayout;
-    idle_seconds = new QSpinBox(page);
-    idle_seconds->setRange(ReaderApp::ReaderSettings::IdleSecondsMin,
-                           static_cast<int>(ReaderApp::ReadingRules::MaxIdleTimeoutMs / 1000));
-    idle_seconds->setSuffix(QStringLiteral(" s"));
-    idle_seconds->setSingleStep(5);
-    idle_seconds->setValue(static_cast<int>(settings.IdleTimeoutMs() / 1000));
-    form->addRow(QStringLiteral("Idle timeout"), idle_seconds);
-    layout->addLayout(form);
-    connect(idle_seconds, &QSpinBox::valueChanged, this, [this](int value) {
-        auto& session = ReaderUi::ReaderSession::Instance();
-        session.Settings().SetValue(ReaderApp::ReaderSettings::KeyIdleSeconds, value);
-        session.Settings().Sync();
-        session.OnSettingsChanged();
-    });
-
-    layout->addSpacing(12);
-    layout->addWidget(Note(QStringLiteral("Recalculate past sessions from when lines appeared."),
-                           page));
     auto* buttons = new QHBoxLayout;
     tidy_button = new QPushButton(QStringLiteral("Recalculate reading time"), page);
     untidy_button = new QPushButton(QStringLiteral("Restore original times"), page);
@@ -600,61 +576,5 @@ QString TidyReportText(const ReaderApp::TidyReport& report) {
         .arg(report.changed)
         .arg(minutes(report.before_ms), minutes(report.after_ms), speed(report.before_ms), speed(report.after_ms));
 }
-
-#ifndef READER_NO_TEXT_SERVER
-// ---- The text server ----
-
-QWidget* SettingsWindow::TextServerTab() {
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    layout->addWidget(Note(QStringLiteral("Send lines to texthooker pages over WebSocket."),
-                           page));
-    auto& settings = ReaderUi::ReaderSession::Instance().Settings();
-    auto* form = new QFormLayout;
-    hook_on = new QCheckBox(QStringLiteral("Text server"), page);
-    hook_on->setChecked(settings.TextHookEnabled());
-    form->addRow(QString(), hook_on);
-    hook_port = new QSpinBox(page);
-    hook_port->setRange(1024, 65535);
-    hook_port->setValue(settings.TextHookPort());
-    form->addRow(QStringLiteral("Port"), hook_port);
-    hook_lan = new QCheckBox(QStringLiteral("Allow other devices (no password)"), page);
-    hook_lan->setChecked(settings.TextHookLan());
-    form->addRow(QString(), hook_lan);
-    layout->addLayout(form);
-    hook_note = Note({}, page);
-    layout->addWidget(hook_note);
-    layout->addStretch(1);
-    connect(hook_on, &QCheckBox::toggled, this, [this] { StoreTextServer(); });
-    connect(hook_lan, &QCheckBox::toggled, this, [this] { StoreTextServer(); });
-    connect(hook_port, &QSpinBox::editingFinished, this, [this] { StoreTextServer(); });
-    StoreTextServer();
-    return page;
-}
-
-void SettingsWindow::StoreTextServer() {
-    auto& session = ReaderUi::ReaderSession::Instance();
-    auto& settings = session.Settings();
-    const bool changed = settings.TextHookEnabled() != hook_on->isChecked() || settings.TextHookPort() != hook_port->value() ||
-                         settings.TextHookLan() != hook_lan->isChecked();
-    if (changed) {
-        // The keys of ReaderSettings (shared/reader/desktop/settings.cpp).
-        settings.SetValue(QStringLiteral("reader_texthook_enabled"), hook_on->isChecked());
-        settings.SetValue(QStringLiteral("reader_texthook_port"), hook_port->value());
-        settings.SetValue(QStringLiteral("reader_texthook_lan"), hook_lan->isChecked());
-        settings.Sync();
-        session.OnSettingsChanged();
-        if (home) {
-            home->SettingsChanged();
-        }
-    }
-    const QString address = session.TextHookAddress();
-    hook_note->setText(!hook_on->isChecked()  ? QStringLiteral("Off")
-                       : !address.isEmpty() ? QStringLiteral("Listening: %1").arg(address)
-                                             : QStringLiteral("ws://%1:%2 (while playing)")
-                                                   .arg(hook_lan->isChecked() ? QStringLiteral("<this computer>") : QStringLiteral("127.0.0.1"))
-                                                   .arg(hook_port->value()));
-}
-#endif
 
 } // namespace Home

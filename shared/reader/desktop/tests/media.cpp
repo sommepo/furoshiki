@@ -195,6 +195,32 @@ TEST_CASE("EncodeOggOpusAt: a clip at the PSP's rate lasts as long as it did", "
     CHECK(wrong < 1.87);
 }
 
+TEST_CASE("DecodeOggOpus: a kept clip plays back as long and as loud as it was", "[reader][media]") {
+    // A second and a half of a tone at 48 kHz, stereo, as a line's clip is encoded.
+    const int frames = OggOpusRate * 3 / 2;
+    std::vector<qint16> samples(static_cast<std::size_t>(frames) * 2);
+    for (int i = 0; i < frames; ++i) {
+        const auto value = static_cast<qint16>(8000 * std::sin(i * 2.0 * 3.141592653589793 * 440 / OggOpusRate));
+        samples[i * 2] = value;
+        samples[i * 2 + 1] = value;
+    }
+    int channels = 0;
+    const std::vector<qint16> back = DecodeOggOpus(EncodeOggOpus(samples, 2), channels);
+    REQUIRE(channels == 2);
+    // The encoder's lead-in and the last packet's padding are taken off again.
+    CHECK(back.size() == samples.size());
+    int loudest = 0;
+    for (const qint16 value : back) {
+        loudest = std::max(loudest, std::abs(static_cast<int>(value)));
+    }
+    CHECK(loudest > 6500);
+    CHECK(loudest < 9500);
+    // What is not an Ogg Opus file gives nothing.
+    CHECK(DecodeOggOpus(QByteArray("not a clip"), channels).empty());
+    CHECK(channels == 0);
+    CHECK(DecodeOggOpus({}, channels).empty());
+}
+
 TEST_CASE("Blurred: an edge is spread, a flat picture and its size are kept", "[reader][media]") {
     QImage flat(40, 30, QImage::Format_RGB32);
     flat.fill(QColor(30, 60, 90));

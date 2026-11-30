@@ -33,8 +33,8 @@
     <SeekBarPreference
         app:key="reader_font_size"
         app:defaultValue="22"
-        app:min="12"
-        android:max="48"
+        app:min="10"
+        android:max="64"
         app:showSeekBarValue="true"
         app:title="@string/reader_pref_font_size"
         app:iconSpaceReserved="false" />
@@ -117,7 +117,7 @@
         app:key="reader_idle_minutes"
         app:defaultValue="5"
         app:min="1"
-        android:max="30"
+        android:max="60"
         app:showSeekBarValue="true"
         app:title="@string/reader_pref_idle_minutes"
         app:iconSpaceReserved="false" />

@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -85,7 +87,7 @@ QString PlaySetting::Said(const QString& value) const {
             return value.toInt() == 0 ? QStringLiteral("Default") : value + QStringLiteral("%");
         }
         if (key == QStringLiteral("popup.radius")) {
-            return value.toInt() < 0 ? QStringLiteral("Default") : value + QStringLiteral(" px");
+            return value.toInt() < 0 ? QStringLiteral("Theme default") : value + QStringLiteral(" px");
         }
         if (key == QStringLiteral("popup.compact")) {
             return value.toInt() == 0 ? QStringLiteral("All") : value;
@@ -95,6 +97,10 @@ QString PlaySetting::Said(const QString& value) const {
         }
         return value;
     default: {
+        // The name the core gives it first (reader_core_info.setting_choice_labels).
+        if (const qsizetype at = choices.indexOf(value); at >= 0 && at < choice_labels.size() && !choice_labels[at].isEmpty()) {
+            return choice_labels[at];
+        }
         // A choice by its name where it has one, else its own word without the hyphen or
         // underscore it is written with ("yomitan-dark", "top_bottom").
         static const QList<QPair<QString, QString>> names{
@@ -131,6 +137,63 @@ QString PlaySetting::Said(const QString& value) const {
 
 QString PlaySetting::Shown(const QString& value) const {
     return Said(value).toUpper();
+}
+
+namespace {
+struct GroupTable {
+    QHash<QString, QString> of;
+    QStringList order;
+};
+
+const GroupTable& Groups() {
+    static const GroupTable table = [] {
+        GroupTable out;
+        QFile file(QStringLiteral(":/cores/setting_groups.json"));
+        if (!file.open(QIODevice::ReadOnly)) {
+            return out;
+        }
+        for (const QJsonValue& group : QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("groups")).toArray()) {
+            const QString name = group.toObject().value(QStringLiteral("name")).toString();
+            out.order.append(name);
+            for (const QJsonValue& key : group.toObject().value(QStringLiteral("keys")).toArray()) {
+                out.of.insert(key.toString(), name);
+            }
+        }
+        return out;
+    }();
+    return table;
+}
+} // namespace
+
+QString GroupOf(const QString& key) {
+    return Groups().of.value(key);
+}
+
+const QStringList& GroupOrder() {
+    return Groups().order;
+}
+
+GroupedSettings Grouped(const QList<PlaySetting>& settings) {
+    GroupedSettings out;
+    for (const QString& name : GroupOrder()) {
+        QList<PlaySetting> inside;
+        for (const PlaySetting& setting : settings) {
+            if (setting.group == name) {
+                inside.append(setting);
+            }
+        }
+        if (inside.size() > 1) {
+            out.groups.append({name, inside});
+        }
+    }
+    for (const PlaySetting& setting : settings) {
+        const bool in_group = std::any_of(out.groups.begin(), out.groups.end(),
+                                          [&](const auto& group) { return group.first == setting.group; });
+        if (!in_group) {
+            out.loose.append(setting);
+        }
+    }
+    return out;
 }
 
 QString CommonLabel(const QString& key) {

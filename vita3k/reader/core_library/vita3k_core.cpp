@@ -154,21 +154,73 @@ std::vector<std::string> g_number_names;
 std::vector<reader_core_register_name> g_register_names;
 
 const char *const LanguageChoices[] = { "japanese", "english" };
+const char *const AspectChoices[] = { "auto", "stretch" };
 
 const char *const ResolutionKey = READER_CORE_SETTING_RESOLUTION;
 const char *const VsyncKey = READER_CORE_SETTING_VSYNC;
 const char *const VolumeKey = READER_CORE_SETTING_VOLUME;
 const char *const LanguageKey = "psvita.language";
 
+// Vita3K's own settings (2026-11-30, the maintainer: "add back in all emulator settings"): the
+// rows of its Core, CPU, GPU, Audio and System pages, taken when a game starts (ApplyToConfig).
+// Left out: the renderer and the audio backend (Vulkan and the program's sound, SetUp), the GPU
+// and driver lists, the modules list of the manual modes, the debug and logging options, the
+// network, cameras, controllers and the interface's own, and what only Vita3K's OpenGL renderer
+// reads (its texture cache switch, SPIR-V shaders: this core draws with Vulkan).
+const char *const FilterChoices[] = { "Nearest", "Bilinear", "Bicubic", "FXAA", "FSR" };
+const char *const AnisotropicChoices[] = { "1x", "2x", "4x", "8x", "16x" };
+const char *const AccuracyChoices[] = { "0", "1" };
+const char *const MappingChoices[] = { "Off", "Double buffer", "External host", "Page table", "Native buffer" };
+const char *const MappingValues[] = { "disabled", "double-buffer", "external-host", "page-table", "native-buffer" };
+const char *const ModulesChoices[] = { "Automatic", "Automatic and manual", "Manual" };
+
 const reader_core_setting Settings[] = {
     { ResolutionKey, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 8, 1, nullptr, 0 },
+    { READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, AspectChoices, 2 },
     { VsyncKey, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
-    { VolumeKey, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 1, nullptr, 0 },
-    { LanguageKey, "System language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, LanguageChoices, 2 },
+    { READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
+    { VolumeKey, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0 },
+    { LanguageKey, "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, LanguageChoices, 2 },
+    { "psvita.modules_mode", "Modules mode", READER_CORE_SETTING_CHOICE, "Automatic", 0, 0, 0, ModulesChoices, 3 },
+    { "psvita.cpu_opt", "CPU optimisations", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
+    // A choice kept as the switch it was until 2026-11-30 ("1" high).
+    { "psvita.high_accuracy", "GPU accuracy", READER_CORE_SETTING_CHOICE, "0", 0, 0, 0, AccuracyChoices, 2 },
+    { "psvita.surface_sync", "Surface sync", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
+    { "psvita.screen_filter", "Screen filter", READER_CORE_SETTING_CHOICE, "Bilinear", 0, 0, 0, FilterChoices, 5 },
+    { "psvita.anisotropic", "Anisotropic filtering", READER_CORE_SETTING_CHOICE, "1x", 0, 0, 0, AnisotropicChoices, 5 },
+    { "psvita.memory_mapping", "Memory mapping", READER_CORE_SETTING_CHOICE, "Double buffer", 0, 0, 0, MappingChoices, 5 },
+    { "psvita.async_pipelines", "Asynchronous shaders", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
+    { "psvita.shader_cache", "Shader cache", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
+    { "psvita.fps_hack", "FPS hack", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
+    { "psvita.import_textures", "Replacement textures", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
+    { "psvita.export_textures", "Dump textures", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
+    { "psvita.ngs", "NGS sound engine", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
+    { "psvita.pstv_mode", "PS TV mode", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
+    { "psvita.loading_delay", "Loading delay in milliseconds", READER_CORE_SETTING_NUMBER, "0", 0, 30, 1, nullptr, 0 },
+    { READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0 },
 };
-const uint32_t SettingFlags[] = {
-    READER_CORE_SETTING_AT_START, READER_CORE_SETTING_AT_START, 0, READER_CORE_SETTING_AT_START
-};
+// Every setting from the next game, but the volume, the frame limit and the speed.
+constexpr uint32_t AtStart = READER_CORE_SETTING_AT_START;
+const uint32_t SettingFlags[] = { AtStart, AtStart, AtStart, 0, 0, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart,
+    AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, 0 };
+// The choices' names as the pages show them, one list per row of Settings (null: none).
+const char *const AspectLabels[] = { "Automatic", "Stretch" };
+const char *const LanguageLabels[] = { "Japanese", "English" };
+const char *const AccuracyLabels[] = { "Standard", "High" };
+const char *const AnisotropicLabels[] = { "Off", "2x", "4x", "8x", "16x" };
+const char *const *const SettingLabels[] = { nullptr, AspectLabels, nullptr, nullptr, nullptr, LanguageLabels, nullptr,
+    nullptr, AccuracyLabels, nullptr, nullptr, AnisotropicLabels, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+    nullptr, nullptr, nullptr, nullptr };
+static_assert(std::size(SettingLabels) == std::size(Settings));
+static_assert(std::size(SettingFlags) == std::size(Settings));
+
+/// The index of `value` among a setting's choices, or `otherwise`.
+int ChoiceIndex(const char *const *choices, int count, const std::string &value, int otherwise) {
+    for (int i = 0; i < count; ++i)
+        if (value == choices[i])
+            return i;
+    return otherwise;
+}
 
 reader_core_info g_info{};
 
@@ -237,6 +289,7 @@ reader_core_info MakeInfo() {
     info.port_count = 1;
     info.pointer_screens = 1;
     info.setting_flags = SettingFlags;
+    info.setting_choice_labels = SettingLabels;
     return info;
 }
 
@@ -922,21 +975,54 @@ void BeforeSaves(const std::string &id) {
 }
 
 /// Takes the program's settings into Vita3K's, for the game about to start.
+float VblankSpeed();
+
 void ApplyToConfig() {
     std::map<std::string, std::string> settings;
+    float speed = 1.0f;
     {
         std::scoped_lock lock{ g_settings_mutex };
         settings = g_settings;
+        speed = VblankSpeed();
     }
+    g_emu->display.speed = speed;
     const auto value = [&](const char *key, const char *otherwise) {
         const auto found = settings.find(key);
         return found != settings.end() ? found->second : std::string(otherwise);
     };
     auto &cfg = g_emu->cfg;
     cfg.resolution_multiplier = std::clamp(std::stof(value(ResolutionKey, "1")), 1.0f, 8.0f);
-    cfg.v_sync = value(VsyncKey, "1") != "0";
+    // At the console's own pace only: faster, the screen's refresh would hold the game back.
+    cfg.v_sync = value(VsyncKey, "1") != "0" && speed == 1.0f;
     cfg.audio_volume = std::clamp(std::stoi(value(VolumeKey, "100")), 0, 100);
     cfg.sys_lang = static_cast<int>(value(LanguageKey, "japanese") == "english" ? SCE_SYSTEM_PARAM_LANG_ENGLISH_US : SCE_SYSTEM_PARAM_LANG_JAPANESE);
+    const auto on = [&](const char *key, const char *otherwise) { return value(key, otherwise) == "1"; };
+    cfg.modules_mode = ChoiceIndex(ModulesChoices, 3, value("psvita.modules_mode", "Automatic"), ModulesMode::AUTOMATIC);
+    cfg.cpu_opt = on("psvita.cpu_opt", "1");
+    cfg.high_accuracy = on("psvita.high_accuracy", "0");
+    cfg.disable_surface_sync = !on("psvita.surface_sync", "0");
+    cfg.screen_filter = FilterChoices[ChoiceIndex(FilterChoices, 5, value("psvita.screen_filter", "Bilinear"), 1)];
+    cfg.anisotropic_filtering = 1 << ChoiceIndex(AnisotropicChoices, 5, value("psvita.anisotropic", "1x"), 0);
+    cfg.memory_mapping = MappingValues[ChoiceIndex(MappingChoices, 5, value("psvita.memory_mapping", "Double buffer"), 1)];
+    cfg.stretch_the_display_area = value(READER_CORE_SETTING_ASPECT, "auto") == "stretch";
+    cfg.async_pipeline_compilation = on("psvita.async_pipelines", "1");
+    cfg.shader_cache = on("psvita.shader_cache", "1");
+    cfg.fps_hack = on("psvita.fps_hack", "0");
+    cfg.import_textures = on("psvita.import_textures", "0");
+    cfg.export_textures = on("psvita.export_textures", "0");
+    cfg.ngs_enable = on("psvita.ngs", "1");
+    cfg.pstv_mode = on("psvita.pstv_mode", "0");
+    cfg.file_loading_delay = std::clamp(std::atoi(value("psvita.loading_delay", "0").c_str()), 0, 30);
+    Say(READER_CORE_LOG_INFO,
+        "Vita3K's settings: modules-mode " + std::to_string(cfg.modules_mode) + ", cpu-opt " + std::to_string(cfg.cpu_opt) +
+            ", high-accuracy " + std::to_string(cfg.high_accuracy) + ", disable-surface-sync " +
+            std::to_string(cfg.disable_surface_sync) + ", screen-filter " + cfg.screen_filter + ", anisotropic-filtering " +
+            std::to_string(cfg.anisotropic_filtering) + ", memory-mapping " + cfg.memory_mapping + ", stretch-the-display-area " +
+            std::to_string(cfg.stretch_the_display_area) + ", async-pipeline-compilation " + std::to_string(cfg.async_pipeline_compilation) +
+            ", shader-cache " + std::to_string(cfg.shader_cache) +
+            ", fps-hack " + std::to_string(cfg.fps_hack) + ", import-textures " + std::to_string(cfg.import_textures) +
+            ", export-textures " + std::to_string(cfg.export_textures) + ", ngs-enable " + std::to_string(cfg.ngs_enable) +
+            ", pstv-mode " + std::to_string(cfg.pstv_mode) + ", file-loading-delay " + std::to_string(cfg.file_loading_delay));
 }
 
 /// Whether this is Sony's kind of game (PCSA00000 and the like) and the firmware is missing: such
@@ -1213,6 +1299,19 @@ int32_t SetWindow(const reader_core_window *window) {
     return 0;
 }
 
+/// How fast the console's vblanks come (DisplayState::speed): the speed in percent, unless the
+/// frame limit is off or the speed is 0 (as fast as they go). Under g_settings_mutex.
+float VblankSpeed() {
+    const auto value = [](const char *key, const char *otherwise) {
+        const auto found = g_settings.find(key);
+        return found != g_settings.end() ? found->second : std::string(otherwise);
+    };
+    const double speed = std::max(0.0, std::atof(value(READER_CORE_SETTING_SPEED, "100").c_str()));
+    if (value(READER_CORE_SETTING_FRAME_LIMIT, "1") == "0" || speed == 0.0)
+        return 0.0f;
+    return static_cast<float>(speed / 100.0);
+}
+
 void ApplySettings(const reader_core_setting_value *values, uint32_t count) {
     std::scoped_lock lock{ g_settings_mutex };
     for (uint32_t i = 0; i < count; ++i) {
@@ -1220,6 +1319,8 @@ void ApplySettings(const reader_core_setting_value *values, uint32_t count) {
         if (std::strcmp(values[i].key, VolumeKey) == 0 && g_game_running.load() != 0)
             g_emu->audio.set_global_volume(std::clamp(std::atof(values[i].value), 0.0, 100.0) / 100.0f);
     }
+    if (g_game_running.load() != 0)
+        g_emu->display.speed = VblankSpeed();
 }
 
 int32_t LoadGame(const char *game) {

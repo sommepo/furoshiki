@@ -8,5 +8,8 @@
  "jellyfin": [],
  "vndb": "v15119",
  "anilist": null,
- "guide": "layton-vs-ace-attorney"
+ "guide": "layton-vs-ace-attorney",
+ "gametdb": {
+  "n3d": "AVSJ"
+ }
 }

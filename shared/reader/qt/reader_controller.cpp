@@ -582,7 +582,12 @@ void ReaderController::RunAction(const QString& name) {
         return;
     }
     if (name == QStringLiteral("reader_menu")) {
-        menu->popup(PointerPosition());
+        // The program's own Quick menu where it has one (Furoshiki's picker), else the reader's.
+        if (QAction* quick = main_window->findChild<QAction*>(QStringLiteral("furoshiki_quick_menu"))) {
+            quick->trigger();
+        } else {
+            menu->popup(PointerPosition());
+        }
     } else if (name == QStringLiteral("reader_close_popup")) {
         lookups->Close();
     } else {
@@ -1427,9 +1432,22 @@ void ReaderController::ReadGo(int to) {
     read_in_popup = false;
     UpdateMarks();
     if (!word.place.isNull()) {
-        // The popup follows a moment later: a d-pad held down passes over words without it.
-        read_timer.start();
+        ReadFollow();
     }
+}
+
+void ReaderController::ReadFollow() {
+    // A step after a pause is looked up at once; steps that come in quick succession (a d-pad
+    // held down) wait until they stop, so that the words passed over are not looked up. Until
+    // 2026-11-30 every step waited ReadFollowMs, which made each lookup on the Steam Deck come
+    // a tenth of a second late (the maintainer: "popup is pretty slow").
+    const bool quick = read_stepped.isValid() && read_stepped.elapsed() < ReadFollowMs;
+    read_stepped.start();
+    if (quick || read_timer.isActive()) {
+        read_timer.start();
+        return;
+    }
+    ReadLookup();
 }
 
 void ReaderController::ReadLookup() {
@@ -1474,7 +1492,7 @@ void ReaderController::ReadResize(int by) {
         ReadWalk(read_line, resized.last + 1);
         ReadRebuild();
         UpdateMarks();
-        read_timer.start();
+        ReadFollow();
         return;
     }
 }

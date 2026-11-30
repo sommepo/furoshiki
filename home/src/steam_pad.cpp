@@ -17,6 +17,19 @@
 extern "C" {
 #include <hidsdi.h>
 }
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <linux/hidraw.h>
+#include <linux/input.h>
+#include <linux/uinput.h>
+#include <set>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#include <QDir>
+#include <QSocketNotifier>
 #endif
 
 namespace Home {
@@ -383,6 +396,292 @@ struct SteamPad::Private {
         }
         listeners.clear();
     }
+#elif defined(__linux__) && !defined(__ANDROID__)
+    // The Steam Deck's own controller (28DE:1205), read through hidraw beside Steam as the
+    // reader's grips are (reader_pad): its right pad moves the pointer, pressed it is the left
+    // button, the left pad is the wheel and pressed the right button, through the bridge's own
+    // code, so that it feels as the Steam Controller does on Windows (the maintainer, 2026-11-30:
+    // "the right trackpad should be moving the pointer, this should work like my steam
+    // controller"). The pointer is moved by a mouse of the program's own (uinput), which
+    // gamescope takes as it takes a real one. The gamepad's buttons and sticks stay Steam's.
+    // On only where Steam started the program (SteamAppId), whose layout for a non-Steam game
+    // leaves the pads alone; on the desktop Steam's own desktop layout already makes the right
+    // pad a mouse. FUROSHIKI_DECK_TRACKPAD=1 or 0 says otherwise.
+    static constexpr unsigned DeckProduct = 0x1205;
+    // Where the Deck's report has what the bridge reads in a Steam Controller's (SDL's
+    // SDL_hidapi_steamdeck.c, the kernel's hid-steam): buttons from byte 8, the pads pressed
+    // at 10.1 and 10.2, touched at 10.3 and 10.4, the left pad's x and y at 16 and 18, the
+    // right pad's at 20 and 22.
+    static constexpr std::size_t DeckLength = 24;
+    static constexpr std::uint8_t DeckLeftPressed = 0x02, DeckRightPressed = 0x04, DeckLeftTouched = 0x08,
+                                  DeckRightTouched = 0x10;
+    static constexpr int DeckPressDown = 2000, DeckPressUp = 1000;
+    bool deck_left_down{}, deck_right_down{};
+
+    class DeckSink final : public Bridge::Sink {
+    public:
+        int fd{-1};
+        int wheel{};
+        void PadButton(Bridge::Button, bool) override {}
+        void PadAxis(Bridge::Axis, int) override {}
+        void MouseMove(int dx, int dy) override {
+            Write(EV_REL, REL_X, dx);
+            Write(EV_REL, REL_Y, dy);
+            Write(EV_SYN, SYN_REPORT, 0);
+        }
+        void MouseClick(Bridge::MouseButton button, bool down) override {
+            Write(EV_KEY, button == Bridge::MouseButton::Left ? BTN_LEFT : BTN_RIGHT, down ? 1 : 0);
+            Write(EV_SYN, SYN_REPORT, 0);
+        }
+        void MouseWheel(int amount) override {
+            Write(EV_REL, REL_WHEEL_HI_RES, amount);
+            wheel += amount;
+            const int notches = wheel / 120;
+            if (notches != 0) {
+                wheel -= notches * 120;
+                Write(EV_REL, REL_WHEEL, notches);
+            }
+            Write(EV_SYN, SYN_REPORT, 0);
+        }
+
+    private:
+        void Write(unsigned short type, unsigned short code, int value) const {
+            if (fd < 0) {
+                return;
+            }
+            input_event event{};
+            event.type = type;
+            event.code = code;
+            event.value = value;
+            [[maybe_unused]] const ssize_t written = ::write(fd, &event, sizeof(event));
+        }
+    };
+
+    struct DeckNode {
+        int fd{-1};
+        QSocketNotifier* notifier{};
+    };
+    std::map<QString, DeckNode> deck_nodes; ///< the controller's hidraw nodes, by path
+    std::set<QString> looked_at;            ///< hidraw nodes that are not the Deck's controller
+    DeckSink deck_sink;
+    Bridge::Pad deck_pad;
+    int deck_tuning{-1};
+    bool deck_said{};
+
+    // The Deck's pads are smaller than the Steam Controller's and sit under the thumbs: at the
+    // Steam Controller's speed the pointer went too far (the maintainer, 2026-11-30: "working
+    // but sensitivity too high"). Its Trackpad speed of 1 is half the Steam Controller's.
+    static constexpr double DeckSpeed = 0.5;
+    void TakeDeckTuning() {
+        const int now = tuning_count.load();
+        if (now == deck_tuning) {
+            return;
+        }
+        deck_tuning = now;
+        Bridge::Tuning made;
+        {
+            std::lock_guard lock{tuning_mutex};
+            made = tuning;
+        }
+        made.swipe_pixels *= DeckSpeed;
+        deck_pad.SetTuning(made);
+    }
+
+    static bool DeckWanted() {
+        const QByteArray said = qgetenv("FUROSHIKI_DECK_TRACKPAD");
+        if (!said.isEmpty()) {
+            return said != "0";
+        }
+        return !qEnvironmentVariableIsEmpty("SteamAppId") || !qEnvironmentVariableIsEmpty("SteamGameId");
+    }
+
+    void OpenMouse() {
+        if (deck_sink.fd >= 0) {
+            return;
+        }
+        const int fd = ::open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) {
+            if (!deck_said) {
+                deck_said = true;
+                qWarning("Steam Deck trackpad: /dev/uinput cannot be opened (%s): the pads move no pointer",
+                         std::strerror(errno));
+            }
+            return;
+        }
+        ::ioctl(fd, UI_SET_EVBIT, EV_KEY);
+        ::ioctl(fd, UI_SET_KEYBIT, BTN_LEFT);
+        ::ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
+        ::ioctl(fd, UI_SET_EVBIT, EV_REL);
+        ::ioctl(fd, UI_SET_RELBIT, REL_X);
+        ::ioctl(fd, UI_SET_RELBIT, REL_Y);
+        ::ioctl(fd, UI_SET_RELBIT, REL_WHEEL);
+        ::ioctl(fd, UI_SET_RELBIT, REL_WHEEL_HI_RES);
+        uinput_setup setup{};
+        setup.id.bustype = BUS_VIRTUAL;
+        // Ids of no controller's, so that neither Steam nor SDL takes it for a gamepad.
+        setup.id.vendor = 0x0001;
+        setup.id.product = 0x0001;
+        std::snprintf(setup.name, sizeof(setup.name), "Furoshiki trackpad");
+        if (::ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ::ioctl(fd, UI_DEV_CREATE) < 0) {
+            qWarning("Steam Deck trackpad: the pointer device could not be made (%s)", std::strerror(errno));
+            ::close(fd);
+            return;
+        }
+        deck_sink.fd = fd;
+        qInfo("Steam Deck trackpad: the right pad moves the pointer");
+    }
+
+    void Scan() {
+        if (!DeckWanted()) {
+            return;
+        }
+        const QDir dev(QStringLiteral("/dev"));
+        std::set<QString> present;
+        for (const QString& name : dev.entryList({QStringLiteral("hidraw*")}, QDir::System)) {
+            const QString node = dev.filePath(name);
+            present.insert(node);
+            if (deck_nodes.count(node) != 0 || looked_at.count(node) != 0) {
+                continue;
+            }
+            // Read and written: the pads' ticks are feature reports to it (Steam's udev rules
+            // give the user both).
+            int fd = ::open(node.toLocal8Bit().constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) {
+                fd = ::open(node.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            }
+            hidraw_devinfo info{};
+            if (fd < 0 || ::ioctl(fd, HIDIOCGRAWINFO, &info) < 0 ||
+                static_cast<unsigned>(info.vendor & 0xFFFF) != ValveVendor ||
+                static_cast<unsigned>(info.product & 0xFFFF) != DeckProduct) {
+                if (fd >= 0) {
+                    ::close(fd);
+                }
+                looked_at.insert(node);
+                continue;
+            }
+            // The controller's keyboard and mouse interfaces are read too: they send no state report.
+            auto* notifier = new QSocketNotifier(fd, QSocketNotifier::Read, owner);
+            QObject::connect(notifier, &QSocketNotifier::activated, owner, [this, node] { ReadDeck(node); });
+            deck_nodes[node] = DeckNode{fd, notifier};
+            OpenMouse();
+        }
+        for (auto it = deck_nodes.begin(); it != deck_nodes.end();) {
+            if (present.count(it->first) == 0) {
+                CloseNode(it->second);
+                it = deck_nodes.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = looked_at.begin(); it != looked_at.end();) {
+            it = present.count(*it) == 0 ? looked_at.erase(it) : std::next(it);
+        }
+    }
+
+    static void CloseNode(DeckNode& node) {
+        if (node.notifier != nullptr) {
+            node.notifier->setEnabled(false);
+            node.notifier->deleteLater();
+            node.notifier = nullptr;
+        }
+        if (node.fd >= 0) {
+            ::close(node.fd);
+            node.fd = -1;
+        }
+    }
+
+    void ReadDeck(const QString& path) {
+        const auto found = deck_nodes.find(path);
+        if (found == deck_nodes.end() || found->second.fd < 0) {
+            return;
+        }
+        std::uint8_t report[128];
+        for (;;) {
+            const ssize_t got = ::read(found->second.fd, report, sizeof(report));
+            if (got <= 0) {
+                if (got < 0 && errno != EAGAIN && errno != EINTR) {
+                    CloseNode(found->second);
+                    deck_nodes.erase(found);
+                }
+                return;
+            }
+            if (static_cast<std::size_t>(got) < DeckLength || report[2] != 0x09) {
+                continue;
+            }
+            // The Deck's pads as a Steam Controller's state report says them, buttons and
+            // sticks left out (Steam's gamepad has those).
+            std::uint8_t made[64] = {};
+            made[0] = 0x42;
+            const std::uint8_t pads = report[10];
+            // A pad pressed down: its pressure (the report's 16-bit values at 56 and 58, the left
+            // pad's and the right's), as Steam makes the Deck's pad clicks; the "pressed" bits
+            // stay 0 under Steam (seen on the maintainer's Deck, 2026-11-30: 0 resting, about
+            // 1,700 pressing in, 3,000 to 3,900 pressed firmly). Down from 2,000, up below 1,000.
+            if (static_cast<std::size_t>(got) >= 60) {
+                const int left_pressure = report[56] | (report[57] << 8);
+                const int right_pressure = report[58] | (report[59] << 8);
+                deck_left_down = left_pressure >= DeckPressDown || (deck_left_down && left_pressure > DeckPressUp);
+                deck_right_down = right_pressure >= DeckPressDown || (deck_right_down && right_pressure > DeckPressUp);
+            }
+            std::uint32_t bits = 0;
+            bits |= (pads & DeckRightTouched) != 0 ? 0x00200000u : 0u;
+            bits |= (pads & DeckRightPressed) != 0 || deck_right_down ? 0x00400000u : 0u;
+            bits |= (pads & DeckLeftTouched) != 0 ? 0x02000000u : 0u;
+            bits |= (pads & DeckLeftPressed) != 0 || deck_left_down ? 0x04000000u : 0u;
+            made[2] = static_cast<std::uint8_t>(bits);
+            made[3] = static_cast<std::uint8_t>(bits >> 8);
+            made[4] = static_cast<std::uint8_t>(bits >> 16);
+            made[5] = static_cast<std::uint8_t>(bits >> 24);
+            made[20] = report[18]; // the left pad's y
+            made[21] = report[19];
+            made[24] = report[20]; // the right pad's x and y
+            made[25] = report[21];
+            made[26] = report[22];
+            made[27] = report[23];
+            TakeDeckTuning();
+            deck_pad.Report(made, sizeof(made), deck_sink);
+            Bridge::Pulse pulse{};
+            while (deck_pad.TakePulse(pulse)) {
+                DeckPulse(found->second.fd, pulse);
+            }
+        }
+    }
+
+    /// A tick in one of the Deck's pads (the maintainer, 2026-11-30: "haptics are too low", there
+    /// being none of Furoshiki's): the kernel's steam_haptic_pulse (hid-steam.c), a feature
+    /// report ID_TRIGGER_HAPTIC_PULSE (0x8F) of 8 bytes: the pad (on the wire 0 the right, 1 the
+    /// left: the bridge's side as it is), the time it is driven and the gap in microseconds, how
+    /// many, and a gain in dB (-24 to +6; 0 as the kernel sends). Led by the report number 0 and
+    /// as long as the controller's feature report (64).
+    static void DeckPulse(int fd, const Bridge::Pulse& pulse) {
+        if (fd < 0 || pulse.micros <= 0) {
+            return;
+        }
+        const int micros = std::clamp(pulse.micros, 0, 0xFFFF);
+        std::uint8_t report[65] = {};
+        report[1] = 0x8F;
+        report[2] = 8;
+        report[3] = static_cast<std::uint8_t>(pulse.side == 1 ? 1 : 0);
+        report[4] = static_cast<std::uint8_t>(micros & 0xFF);
+        report[5] = static_cast<std::uint8_t>(micros >> 8);
+        report[8] = 1; // one pulse
+        report[10] = 0; // gain, dB
+        [[maybe_unused]] const int sent = ::ioctl(fd, HIDIOCSFEATURE(sizeof(report)), report);
+    }
+
+    void Stop() {
+        for (auto& [path, node] : deck_nodes) {
+            CloseNode(node);
+        }
+        deck_nodes.clear();
+        looked_at.clear();
+        if (deck_sink.fd >= 0) {
+            deck_pad.Release(deck_sink);
+            ::ioctl(deck_sink.fd, UI_DEV_DESTROY);
+            ::close(deck_sink.fd);
+            deck_sink.fd = -1;
+        }
+    }
 #else
     void Scan() {}
     void Stop() {}
@@ -393,6 +692,9 @@ SteamPad::SteamPad(QObject* parent) : QObject(parent), d{std::make_unique<Privat
     d->scan.setInterval(3000);
     connect(&d->scan, &QTimer::timeout, this, [this] { d->Scan(); });
     d->scan.start();
+#if defined(__linux__) && !defined(__ANDROID__)
+    QTimer::singleShot(0, this, [this] { d->Scan(); }); // the Deck's pads at once, not in 3 s
+#endif
 }
 
 SteamPad::~SteamPad() {
@@ -409,13 +711,16 @@ void SteamPad::SetActive(bool active) {
         return;
     }
     d->active = active;
+#if defined(_WIN32)
     // Given up at once (an app is starting and will play the controller); taken a moment
-    // later, by the next look.
+    // later, by the next look. (The Steam Deck's pads on Linux stay the pointer's, over a game
+    // too: nothing else plays them.)
     if (!active) {
         d->Stop();
     } else {
         QTimer::singleShot(200, this, [this] { d->Scan(); });
     }
+#endif
 }
 
 void SteamPad::SetTuning(const Bridge::Tuning& tuning) {
@@ -447,8 +752,13 @@ QString SteamPad::Describe() const {
         text += QStringLiteral(" Haptics unavailable (%1 tries).").arg(d->pulses_failed.load());
     }
     return text;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    if (d->deck_sink.fd >= 0) {
+        return QStringLiteral("Steam Deck trackpad");
+    }
+    return QStringLiteral("No Steam Deck trackpad");
 #else
-    return QStringLiteral("Steam Controller settings apply in games.");
+    return QString(); // the pads' rows are Windows' and Linux's only (home_window.cpp, SettingRows)
 #endif
 }
 

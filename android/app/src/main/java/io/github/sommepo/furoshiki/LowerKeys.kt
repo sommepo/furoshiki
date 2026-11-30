@@ -34,10 +34,19 @@ object LowerKeys {
         val act: () -> Unit,
     )
 
-    fun wanted(context: Context): Boolean = context.getSharedPreferences("game", Context.MODE_PRIVATE).getBoolean(KEY, true)
+    /**
+     * Whether the keys are shown (Settings › Controls › *Toolbar*). Kept with the reader's settings,
+     * which both processes read fresh, as the page sets it and the game reads it. It was the game's
+     * own ("game") until 2026-11-30, when the game menu's row had long been gone: what was set there
+     * is the value until the setting is changed.
+     */
+    fun wanted(context: Context): Boolean = io.github.sommepo.furoshiki.reader.ReaderSettings.fresh(context)
+        .getBoolean(KEY_NOW, context.getSharedPreferences("game", Context.MODE_PRIVATE).getBoolean(KEY, true))
 
     fun want(context: Context, on: Boolean) =
-        context.getSharedPreferences("game", Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
+        io.github.sommepo.furoshiki.reader.ReaderSettings.fresh(context).edit().putBoolean(KEY_NOW, on).commit()
+
+    private const val KEY_NOW = "furoshiki_lower_keys"
 
     fun view(context: Context, keys: List<Key>): View {
         val density = context.resources.displayMetrics.density

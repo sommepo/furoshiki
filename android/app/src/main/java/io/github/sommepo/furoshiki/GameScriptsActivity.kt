@@ -125,7 +125,6 @@ class GameScriptsActivity : ReaderScreen() {
         tools.addView(action("Update all") { installAll() })
         tools.addView(action("From file…") { pick.launch(arrayOf("*/*")) })
         tools.addView(action("Refresh") { fetchLists() })
-        tools.addView(action("Box art sources…") { sourcesDialog() })
         content.addView(HorizontalScrollView(this).apply { addView(tools); setPadding(pad, dp(2f), pad, dp(2f)) })
         status = note("").apply { setPadding(pad, dp(2f), pad, dp(4f)) }
         content.addView(status)
@@ -600,36 +599,6 @@ class GameScriptsActivity : ReaderScreen() {
         ReaderCatalog.forget()
         if (ReaderSession.isActive && ReaderSession.gameKey in ids) runCatching { ReaderNative.reloadProfile() }
         build()
-    }
-
-    /** Where box art is looked for, and ScreenScraper's account (ArtSources). */
-    private fun sourcesDialog() {
-        val now = ArtSources.load(this)
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20f), dp(8f), dp(20f), 0) }
-        val vndb = CheckBox(this).apply { text = "Box art from VNDB"; isChecked = now.vndb }
-        val ss = CheckBox(this).apply { text = "Box art from ScreenScraper"; isChecked = now.screenScraper }
-        column.addView(vndb)
-        column.addView(ss)
-        column.addView(note("ScreenScraper requires your account along with a developer ID and password."))
-        fun field(hint: String, value: String, secret: Boolean) = EditText(this).apply {
-            this.hint = hint
-            setText(value)
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else 0)
-            column.addView(this)
-        }
-        val user = field("Username", now.ssUser, false)
-        val password = field("Password", now.ssPassword, true)
-        val devId = field("Developer ID", now.ssDevId, false)
-        val devPassword = field("Developer password", now.ssDevPassword, true)
-        AlertDialog.Builder(this).setTitle("Box art sources").setView(column)
-            .setPositiveButton("Save") { _, _ ->
-                ArtSources(vndb.isChecked, ss.isChecked, user.text.toString().trim(), password.text.toString(),
-                    devId.text.toString().trim(), devPassword.text.toString()).save(this)
-                status.text = "Box art sources saved"
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     companion object {

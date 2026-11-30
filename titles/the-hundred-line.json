@@ -8,5 +8,8 @@
  "jellyfin": [],
  "vndb": "v54897",
  "anilist": null,
- "guide": "the-hundred-line"
+ "guide": "the-hundred-line",
+ "gametdb": {
+  "swi": "BE4JA"
+ }
 }

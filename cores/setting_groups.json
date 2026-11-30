@@ -1,0 +1,111 @@
+{
+  "about": "How a console's page groups its core's settings, on the desktop and on Android (cores/README.md, 'Groups'). The groups come in this order after the settings no group lists (the common ones: picture.*, sound.volume), the same on every console; a group a console has only one setting of is shown as that setting.",
+  "format": 1,
+  "groups": [
+    {"name": "Display", "keys": [
+      "ps1.widescreen", "ps1.crop", "ps1.force_4_3_24bit", "ps1.linear_filtering", "ps1.integer_scaling",
+      "ps1.all_frames", "ps1.downsample", "ps1.no_interlacing", "ps1.force_ntsc", "ps1.host_refresh",
+      "dc.widescreen",
+      "psp.crop_16_9",
+      "3ds.layout", "3ds.large_screen",
+      "nds.layout", "nds.rotation", "nds.gap", "nds.hybrid_small",
+      "ps2.widescreen", "ps2.wide", "ps2.no_interlacing", "ps2.deinterlace", "ps2.bilinear_present",
+      "ps2.antiblur", "ps2.screen_offsets", "ps2.overscan", "ps2.integer_scaling", "ps2.skip_duplicates",
+      "ps2.host_refresh",
+      "switch.wide", "switch.scaling_filter", "switch.fsr_sharpness",
+      "psvita.screen_filter"
+    ]},
+    {"name": "Graphics", "keys": [
+      "ps1.true_color", "ps1.msaa", "ps1.scaled_dithering", "ps1.chroma_smoothing", "ps1.software_readbacks",
+      "dc.alpha_sorting", "dc.oit_buffer", "dc.oit_layers", "dc.framebuffer", "dc.render_to_texture",
+      "dc.mipmapping", "dc.fog", "dc.modifier_volumes", "dc.pvr2_filter", "dc.depth_interpolation",
+      "psp.hardware_transform", "psp.software_skinning", "psp.hardware_tessellation", "psp.spline_quality",
+      "3ds.hw_shaders", "3ds.shader_jit", "3ds.accurate_mul", "3ds.shader_cache",
+      "ps2.blending", "ps2.fxaa", "ps2.mipmapping", "ps2.dithering", "ps2.preloading", "ps2.download",
+      "ps2.palette_on_gpu", "ps2.sw_threads", "ps2.sw_auto_flush", "ps2.sw_mipmapping",
+      "switch.anti_aliasing", "switch.gpu_accuracy", "switch.dma_accuracy", "switch.nvdec", "switch.astc",
+      "switch.astc_recompression", "switch.vram", "switch.shader_cache", "switch.pipeline_cache",
+      "switch.compute_pipelines", "switch.video_framerate", "switch.async_shaders", "switch.gpu_unswizzle",
+      "switch.async_presentation",
+      "psvita.high_accuracy", "psvita.surface_sync", "psvita.memory_mapping", "psvita.async_pipelines",
+      "psvita.shader_cache"
+    ]},
+    {"name": "Geometry", "keys": [
+      "ps1.pgxp", "ps1.pgxp_culling", "ps1.pgxp_textures", "ps1.pgxp_vertex_cache", "ps1.pgxp_cpu",
+      "ps1.pgxp_projection", "ps1.pgxp_depth"
+    ]},
+    {"name": "Textures", "keys": [
+      "ps1.texture_filter",
+      "dc.texture_filter", "dc.anisotropic", "dc.custom_textures", "dc.preload_textures", "dc.dump_textures",
+      "psp.texture_filter", "psp.anisotropic", "psp.upscale_level", "psp.upscale_type", "psp.deposterize",
+      "psp.smart_2d_filter", "psp.texture_replacement",
+      "3ds.texture_sampling", "3ds.texture_filter", "3ds.custom_textures", "3ds.dump_textures",
+      "ps2.texture_filter", "ps2.trilinear", "ps2.anisotropic", "ps2.load_textures", "ps2.precache_textures",
+      "switch.anisotropic",
+      "psvita.anisotropic", "psvita.import_textures", "psvita.export_textures"
+    ]},
+    {"name": "Post-processing", "keys": [
+      "ps2.cas", "ps2.cas_sharpness", "ps2.shade_boost", "ps2.shade_brightness", "ps2.shade_contrast",
+      "ps2.shade_saturation", "ps2.shade_gamma"
+    ]},
+    {"name": "Hardware fixes", "keys": [
+      "dc.bleeding_edge",
+      "ps2.manual_fixes", "ps2.cpu_sprite_level", "ps2.cpu_sprite_size", "ps2.cpu_clut", "ps2.gpu_target_clut",
+      "ps2.skip_draw_start", "ps2.skip_draw_end", "ps2.auto_flush", "ps2.cpu_fb_conversion", "ps2.no_depth",
+      "ps2.no_safe_features", "ps2.no_render_fixes", "ps2.preload_frame", "ps2.no_partial_invalidation",
+      "ps2.texture_inside_rt", "ps2.read_tc_on_close", "ps2.estimate_region", "ps2.limit_24bit",
+      "ps2.half_pixel", "ps2.native_scaling", "ps2.round_sprite", "ps2.bilinear_upscale",
+      "ps2.texture_offset_x", "ps2.texture_offset_y", "ps2.align_sprite", "ps2.merge_sprite",
+      "ps2.force_even_sprite", "ps2.native_palette",
+      "switch.reactive_flushing", "switch.barrier_feedback", "switch.sync_memory", "switch.max_clock",
+      "switch.buffer_history", "switch.fast_gpu", "switch.skip_invalidation", "switch.fix_bloom",
+      "switch.bgr565", "switch.rescale_hack", "switch.dynamic_state", "switch.vertex_input",
+      "switch.sample_shading"
+    ]},
+    {"name": "Emulation", "keys": [
+      "ps1.overclock", "ps1.cpu_mode", "ps1.recompiler_icache", "ps1.memory_exceptions", "ps1.fastmem",
+      "ps1.ram_8mb",
+      "dc.cpu_clock", "dc.ram_32mb",
+      "psp.cpu_speed", "psp.cpu", "psp.fast_memory", "psp.ignore_bad_memory", "psp.real_clock",
+      "3ds.cpu_clock",
+      "ps2.ee_cycle_rate", "ps2.ee_cache", "ps2.fastmem", "ps2.extra_memory", "ps2.game_fixes",
+      "switch.fast_cpu", "switch.cpu_accuracy", "switch.multi_core", "switch.memory_layout",
+      "switch.sync_core_speed",
+      "psvita.cpu_opt", "psvita.loading_delay"
+    ]},
+    {"name": "Performance", "keys": [
+      "ps1.gpu_thread",
+      "dc.delay_swap", "dc.detect_rate", "dc.frame_skip",
+      "psp.frame_skip", "psp.auto_frame_skip", "psp.duplicate_frames", "psp.detect_rate",
+      "psp.inflight_frames", "psp.skip_buffer_effects", "psp.lower_effects", "psp.disable_culling",
+      "psp.skip_readbacks", "psp.lazy_textures",
+      "ps2.ee_cycle_skip", "ps2.mtvu", "ps2.instant_vu1", "ps2.intc_spin", "ps2.wait_loop", "ps2.vu_flag",
+      "switch.async_gpu", "switch.frame_pacing",
+      "psvita.fps_hack"
+    ]},
+    {"name": "Sound", "keys": [
+      "ps1.audio_buffer", "ps1.audio_resampling", "ps1.audio_sync", "ps1.mute_cd",
+      "dc.dsp", "dc.vmu_sound",
+      "3ds.audio",
+      "nds.audio_bitrate", "nds.audio_interpolation",
+      "switch.sound_mode",
+      "psvita.ngs"
+    ]},
+    {"name": "System", "keys": [
+      "ps1.fast_boot", "ps1.region", "ps1.region_check",
+      "dc.hle_bios", "dc.region", "dc.language", "dc.cable", "dc.broadcast",
+      "psp.language", "psp.confirm", "psp.model",
+      "3ds.language", "3ds.region", "3ds.new_3ds",
+      "nds.fast_boot", "nds.language",
+      "ps2.fast_boot",
+      "switch.mode", "switch.language", "switch.region",
+      "psvita.language", "psvita.modules_mode", "psvita.pstv_mode"
+    ]},
+    {"name": "Disc", "keys": [
+      "ps1.cd_speed", "ps1.cd_seek", "ps1.cd_thread", "ps1.cd_to_ram",
+      "dc.fast_loading",
+      "psp.io_timing", "psp.cache_iso",
+      "ps2.fast_cdvd", "ps2.precache"
+    ]}
+  ]
+}

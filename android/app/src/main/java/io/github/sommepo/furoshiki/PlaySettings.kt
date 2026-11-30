@@ -17,6 +17,10 @@ class PlaySetting(
     val high: Double = 0.0,
     val step: Double = 0.0,
     val choices: List<String> = emptyList(),
+    /** Its group on a console's page ("Graphics": cores/setting_groups.json), or empty. */
+    val group: String = "",
+    /** What each of [choices] is called, where the core names them (its `choice_labels`); else made from the value. */
+    val choiceLabels: List<String> = emptyList(),
 ) {
     /** One every console has; a console's own key begins with its console's. */
     val common get() = key.startsWith("picture.") || key.startsWith("sound.") || key.startsWith("emulation.")
@@ -28,15 +32,30 @@ class PlaySetting(
     // A renderer is a choice only where the core names more than one.
     val hidden get() = key in NOT_SHOWN || kind == TEXT || kind == FOLDER || (key == "picture.renderer" && choices.size < 2)
 
-    /** The value as the page shows it. */
+    /**
+     * A row of the Consoles page: not [hidden], and not a console's wide picture (`<console>.wide`),
+     * which is Settings › Display › Widescreen's, one row for every console (Wide); it is handed to
+     * the core all the same.
+     */
+    val onPage get() = !hidden && !key.endsWith(".wide")
+
+    /**
+     * The value as the page shows it, as the desktop says it (home/src/play_settings.cpp, Said): a
+     * switch On or Off, the resolution with ×, the volume in percent, a choice by its name where the
+     * core gives one, else its value without the underscore it is written with, capitalised
+     * ("top_bottom" as "Top bottom"), never the raw word.
+     */
     fun shown(value: String): String = when {
         kind == SWITCH -> if (value == "1") "On" else "Off"
         key == "picture.resolution" -> "$value×"
+        key == "sound.volume" -> "$value%"
+        kind == CHOICE -> choiceLabels.getOrNull(choices.indexOf(value))?.takeIf { it.isNotEmpty() } ?: said(value)
         else -> value
     }
 
     fun toJson(): JSONObject = JSONObject().put("key", key).put("label", label).put("kind", kind)
-        .put("low", low).put("high", high).put("step", step).put("choices", JSONArray(choices))
+        .put("low", low).put("high", high).put("step", step).put("choices", JSONArray(choices)).put("group", group)
+        .put("labels", JSONArray(choices.map { shown(it) }))
 
     companion object {
         const val SWITCH = 0
@@ -48,6 +67,12 @@ class PlaySetting(
         // The renderer is shown where a core lists it (the old apps had it); the speed is the
         // menu over a game's Fast forward.
         private val NOT_SHOWN = setOf("picture.crt", "emulation.speed")
+
+        /** A choice's own word as words, where the core gives it no name: "top_bottom" as "Top bottom". */
+        fun said(value: String): String {
+            val words = value.replace('_', ' ')
+            return if (words.isNotEmpty() && words == words.lowercase()) words.replaceFirstChar { it.uppercase() } else words
+        }
 
         /** What the common settings are called, where a core gives no label. */
         private val LABELS = mapOf(
@@ -66,8 +91,23 @@ class PlaySetting(
          */
         private val DEFAULTS_HERE = emptyMap<String, Map<String, String>>()
 
+        /**
+         * The groups of a console's page from cores/setting_groups.json (assets front/): each
+         * key's group, by `groups` in the page's order.
+         */
+        fun groups(table: JSONObject): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            val list = table.optJSONArray("groups") ?: return out
+            for (at in 0 until list.length()) {
+                val group = list.getJSONObject(at)
+                val keys = group.optJSONArray("keys") ?: continue
+                for (one in 0 until keys.length()) out[keys.getString(one)] = group.getString("name")
+            }
+            return out
+        }
+
         /** The settings in a core's description (GameNative.info), as this app has them. */
-        fun list(console: String, info: JSONObject): List<PlaySetting> {
+        fun list(console: String, info: JSONObject, groups: Map<String, String> = emptyMap()): List<PlaySetting> {
             val list = info.optJSONArray("settings") ?: return emptyList()
             return List(list.length()) { at ->
                 val one = list.getJSONObject(at)
@@ -80,6 +120,8 @@ class PlaySetting(
                     DEFAULTS_HERE[console]?.get(key) ?: one.optString("default"), one.optDouble("low", 0.0),
                     one.optDouble("high", 0.0), one.optDouble("step", 0.0),
                     if (choices == null) emptyList() else List(choices.length()) { choices.getString(it) },
+                    groups[key] ?: "",
+                    one.optJSONArray("choice_labels")?.let { names -> List(names.length()) { names.optString(it) } } ?: emptyList(),
                 )
             }
         }

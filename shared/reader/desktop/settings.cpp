@@ -370,7 +370,11 @@ QString ReaderSettings::DefaultBackButtonAction(int button) {
     case 2:
         return QStringLiteral("reader_pause_stats");
     case 3:
-        return QStringLiteral("reader_sentence_card");
+        // The Game menu (the maintainer, 2026-11-30: "R4 empty", then "can R4 be mapped to quick
+        // menu?", then "by quickmenu i guess i meant game menu"; the Quick menu is one of its
+        // rows), on the Deck and the Steam Controller alike. In a reader app without Furoshiki's
+        // Game menu it does nothing. A grip 3 chosen before is kept.
+        return QStringLiteral("furoshiki_game_menu");
     case 4:
         return QStringLiteral("reader_backlog");
     case 5:
@@ -439,7 +443,9 @@ bool ReaderSettings::DiscordEnabled() const {
 }
 
 QString ReaderSettings::DiscordApplicationId() const {
-    return String(KeyDiscordApplicationId, {}).trimmed();
+    // Furoshiki's own Discord application (the maintainer's, as their Windows PC had it set,
+    // 2026-11-30: "ship the correct discord application ID"); one the user types wins.
+    return String(KeyDiscordApplicationId, QStringLiteral("1558250174403444908")).trimmed();
 }
 
 bool ReaderSettings::TextHookEnabled() const {

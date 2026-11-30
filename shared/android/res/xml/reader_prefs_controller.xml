@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The reader's pointer and the controller. Which button does what (the pointer's, the
      statistics', the next choice's and the rest) is the controller mapping screen's (the app's
-     page; ButtonMap), no longer rows here. The first 7 are shown; the rest stand behind "More"
+     page; ButtonMap), no longer rows here. The pointer's rows show only where a controller is in
+     reach (ReaderSettingsActivity). The first 7 are shown; the rest stand behind "More"
      (initialExpandedChildrenCount), as on Furoshiki's pages on a computer. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -19,11 +20,13 @@
         app:summary="@string/reader_pref_touch_play_summary"
         app:iconSpaceReserved="false" />
 
-    <!-- A tick in the hand as a card lands and as the popup's d-pad steps (ReaderHaptics). -->
+    <!-- The device's volume buttons go on to the next line, as Tap to advance does by touch
+         (ReaderSettings.volumeAdvance; also a switch in the game menu). Haptics is on the app's
+         Settings page (Controls), once. -->
     <SwitchPreferenceCompat
-        app:key="reader_haptics"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_haptics"
+        app:key="reader_volume_advance"
+        app:defaultValue="false"
+        app:title="@string/reader_volume_advance"
         app:iconSpaceReserved="false" />
 
     <SwitchPreferenceCompat
@@ -40,14 +43,6 @@
         app:showSeekBarValue="true"
         app:title="@string/reader_pref_cursor_speed"
         app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_advance_button"
-        app:defaultValue="@string/reader_advance_button_default"
-        app:entries="@array/reader_advance_button_entries"
-        app:entryValues="@array/reader_advance_button_values"
-        app:title="@string/reader_pref_advance_button"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat
         app:key="reader_cursor_frame"
         app:defaultValue="false"
@@ -58,10 +53,11 @@
         app:defaultValue="false"
         app:title="@string/reader_pref_cursor_home"
         app:iconSpaceReserved="false" />
+    <!-- Only where a second display exists (ReaderSettingsActivity): the display the game is not
+         on is the pointer's trackpad and holds the text panel, and a 3DS or DS game is split over both. -->
     <SwitchPreferenceCompat
         app:key="reader_second_screen"
         app:defaultValue="true"
         app:title="@string/reader_pref_second_screen"
-        app:summary="@string/reader_pref_second_screen_summary"
         app:iconSpaceReserved="false" />
 </PreferenceScreen>

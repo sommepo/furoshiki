@@ -67,6 +67,9 @@ def main() -> int:
                 "vndb": (record.get("vndb") or [""])[0] if isinstance(record.get("vndb"), list) else (record.get("vndb") or ""),
             }
             platform = platform_of(game_id)
+            # Its game on GameTDB, of this ID's console (docs/titles.md, "gametdb"; Covers.kt).
+            if platform and (record.get("gametdb") or {}).get(platform):
+                entry["gametdb"] = record["gametdb"][platform]
             for kind in ("spines", "covers"):
                 picture = ROOT / "titles" / "build" / kind / f"{key}.{platform}.jpg"
                 if platform and picture.is_file():

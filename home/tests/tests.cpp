@@ -27,6 +27,7 @@
 #include "addons.h"
 #include "app_icon.h"
 #include "app_folders.h"
+#include "art_fetch.h"
 #include "crt_layers.h"
 #include "library.h"
 #include "hook_engine.h"
@@ -46,6 +47,7 @@
 #include "ws_client.h"
 #include "look.h"
 #include "old_settings.h"
+#include "shared_stats.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
 #include "services.h"
@@ -246,6 +248,17 @@ int main(int argc, char** argv) {
                                  0, 0, 0, {QStringLiteral("auto"), QStringLiteral("4:3"), QStringLiteral("16:9")}};
         Home::PlaySetting crt{QStringLiteral("picture.crt"), {}, Home::PlaySetting::Text, {}, 0, 0, 0, {}};
         CHECK(resolution.Common() && !true_color.Common() && crt.Hidden() && !aspect.Hidden());
+        {
+            // A choice said by the name its core gives it (reader_core_info.setting_choice_labels),
+            // else by its value.
+            Home::PlaySetting layout{QStringLiteral("3ds.layout"), {}, Home::PlaySetting::Choice, QStringLiteral("top_bottom"),
+                                     0, 0, 0, {QStringLiteral("top_bottom"), QStringLiteral("side_by_side")},
+                                     {QStringLiteral("Top and bottom"), QString()}};
+            CHECK(layout.Said(QStringLiteral("top_bottom")) == QStringLiteral("Top and bottom"));
+            CHECK(layout.Shown(QStringLiteral("top_bottom")) == QStringLiteral("TOP AND BOTTOM"));
+            CHECK(layout.Said(QStringLiteral("side_by_side")) == QStringLiteral("Side by side"));
+            CHECK(aspect.Said(QStringLiteral("4:3")) == QStringLiteral("4:3"));
+        }
         Home::PlaySettings settings(file);
         // Nothing set: the core's own.
         CHECK(settings.Value(resolution, QStringLiteral("ps1")).value == QStringLiteral("1"));
@@ -1970,6 +1983,86 @@ function handler(regs, index) {
             const auto d = Digits(Yearly, goal);
             CHECK(WithDigit(Yearly, WithDigit(Yearly, WithDigit(Yearly, 0, 0, d[0]), 1, d[1]), 2, d[2]) == goal);
         }
+    }
+
+    {
+        // The public box art collections (art_fetch.cpp, CollectionCovers): their addresses by a
+        // game's ID only, never by a guess; a 3DS file's product code; GameTDB's eShop card.
+        using namespace Home::Art;
+        CHECK(CollectionCovers(QStringLiteral("PlayStation 2"), QStringLiteral("SLPM-66302"), {}, {}, {}) ==
+              QStringList{QStringLiteral("https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/SLPM-66302.jpg")});
+        CHECK(CollectionCovers(QStringLiteral("PlayStation"), QStringLiteral("SLPS-01645"), {}, {}, {}).value(0) ==
+              QStringLiteral("https://raw.githubusercontent.com/xlenore/psx-covers/main/covers/default/SLPS-01645.jpg"));
+        CHECK(CollectionCovers(QStringLiteral("PlayStation"), QStringLiteral("../SLPS-01645"), {}, {}, {}).isEmpty());
+        const QStringList ds = CollectionCovers(QStringLiteral("Nintendo DS"), QStringLiteral("BSKJ"), {}, {}, {});
+        CHECK(ds.value(0) == QStringLiteral("https://art.gametdb.com/ds/coverHQ/JA/BSKJ.jpg"));
+        CHECK(ds.value(1) == QStringLiteral("https://art.gametdb.com/ds/coverM/JA/BSKJ.jpg"));
+        CHECK(CollectionCovers(QStringLiteral("Nintendo DS"), QStringLiteral("AAAE"), {}, {}, {}).value(0).contains(QStringLiteral("/US/AAAE.jpg")));
+        CHECK(CollectionCovers(QStringLiteral("Nintendo Switch"), QStringLiteral("0100F160092D2000"), {}, {}, {}).isEmpty());
+        CHECK(CollectionCovers(QStringLiteral("Nintendo Switch"), QStringLiteral("0100F160092D2000"), {}, QStringLiteral("AMNPA"), {}).value(0) ==
+              QStringLiteral("https://art.gametdb.com/switch/coverHQ/JA/AMNPA.jpg"));
+        CHECK(CollectionCovers(QStringLiteral("Nintendo Switch"), QStringLiteral("x"), {}, QStringLiteral("../../a"), {}).isEmpty());
+        // A PSP disc's name in libretro's thumbnails, from its serial (shared/art/catalogues.json).
+        CHECK(CollectionCovers(QStringLiteral("PlayStation Portable"), QStringLiteral("ULJM05821"), {}, {}, {}).value(0) ==
+              QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_Portable/master/Named_Boxarts/"
+                             "Chaos%3BHead%20Love%20Chu-Chu%21%20%28Japan%29.png"));
+        CHECK(CollectionCovers(QStringLiteral("Dreamcast"), QStringLiteral("T35401M"), QStringLiteral("/games/July.chd"), {}, {}) ==
+              (QStringList{QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Dreamcast/master/Named_Boxarts/July%20%28Japan%29.png"),
+                           QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Dreamcast/master/Named_Boxarts/July.png")}));
+        // A 3DS game: its name's GameTDB ID where the file says nothing.
+        CHECK(CollectionCovers(QStringLiteral("Nintendo 3DS"), QStringLiteral("0004000000088A00"), {}, {}, {QStringLiteral("Shin Megami Tensei IV")})
+                  .value(0) == QStringLiteral("https://art.gametdb.com/3ds/coverHQ/JA/AMXJ.jpg"));
+
+        // A cartridge's file (NCSD, its first partition one 0x200 unit in) and a CIA's (its first
+        // content after the header, at 0x2040), each with its product code.
+        QByteArray cartridge(0x400, '\0');
+        cartridge.replace(0x100, 4, "NCSD");
+        cartridge[0x120] = 1;
+        cartridge.replace(0x200 + 0x100, 4, "NCCH");
+        cartridge.replace(0x200 + 0x150, 10, "CTR-P-AVSJ");
+        Write(folder.filePath(QStringLiteral("game.3ds")), cartridge);
+        CHECK(ProductCode3ds(folder.filePath(QStringLiteral("game.3ds"))) == QStringLiteral("AVSJ"));
+        QByteArray cia(0x2040 + 0x200, '\0');
+        cia[0] = 0x20;
+        cia[1] = 0x20;
+        cia.replace(0x2040 + 0x100, 4, "NCCH");
+        cia.replace(0x2040 + 0x150, 10, "CTR-N-JB7J");
+        Write(folder.filePath(QStringLiteral("game.cia")), cia);
+        CHECK(ProductCode3ds(folder.filePath(QStringLiteral("game.cia"))) == QStringLiteral("JB7J"));
+        CHECK(ProductCode3ds(folder.filePath(QStringLiteral("apps/broken.json"))).isEmpty());
+        CHECK(ProductCode3ds(QString()).isEmpty());
+        CHECK(CollectionCovers(QStringLiteral("Nintendo 3DS"), QStringLiteral("0004000000078B00"), folder.filePath(QStringLiteral("game.3ds")), {}, {})
+                  .value(0) == QStringLiteral("https://art.gametdb.com/3ds/coverHQ/JA/AVSJ.jpg"));
+
+        QImage card(120, 200, QImage::Format_RGB32);
+        card.fill(QColor(230, 0, 18));
+        CHECK(EshopCard(card));
+        card.fill(Qt::white);
+        CHECK(!EshopCard(card));
+    }
+
+    {
+        // The other Furoshikis' reading from the save sync service, into the statistics folder.
+        QTemporaryDir folder;
+        const QByteArray answer = R"({"devices": [
+            {"id": "aaaa1111bbbb2222", "app": "reader-home", "device": "JT", "platform": "windows", "sent": 5,
+             "games": {"G1": "Game one"}, "days": [{"day": "2026-11-30", "game": "G1", "chars": 100, "active_ms": 60000, "lines": 4}]},
+            {"id": "cccc3333dddd4444", "app": "furoshi-reader", "device": "Fold", "platform": "android", "sent": 6,
+             "games": {"G2": "Game two"}, "days": [{"day": "2026-11-29", "game": "G2", "chars": 40, "active_ms": 1000}]},
+            {"id": "eeee5555ffff6666", "app": "ppsspp-reader", "device": "Thor", "days": [{"day": "2026-11-29", "game": "G3", "chars": 9}]},
+            {"id": "1111222233334444", "app": "reader-home", "device": "steamdeck", "days": [{"day": "2026-11-30", "game": "G1", "chars": 7}]},
+            {"id": "../escape", "app": "reader-home", "days": []}
+        ]})";
+        CHECK(Home::SharedStats::TakeFromService(folder.path(), answer, QStringLiteral("1111222233334444")) == 2);
+        CHECK(QFile::exists(folder.filePath(QStringLiteral("service-aaaa1111bbbb2222.json"))));
+        CHECK(QFile::exists(folder.filePath(QStringLiteral("service-cccc3333dddd4444.json"))));
+        CHECK(QDir(folder.path()).entryList({QStringLiteral("*.json")}, QDir::Files).size() == 2);
+        // Nothing changed: nothing written.
+        CHECK(Home::SharedStats::TakeFromService(folder.path(), answer, QStringLiteral("1111222233334444")) == 0);
+        Home::Library library;
+        CHECK(Home::SharedStats::AddOthers(library, folder.path()) == 2);
+        CHECK(library.chars == 140);
+        CHECK(library.days.size() == 2);
     }
 
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);

@@ -214,7 +214,36 @@ int Run(int argc, char** argv) {
 
 } // namespace
 
+#if defined(__linux__)
+// The Linux package's start script puts its own lib folder first in LD_LIBRARY_PATH and names it in
+// FUROSHIKI_PACKAGE_LIB. The program's libraries are found at its start (the dynamic loader reads
+// the variable then, for every later dlopen too), but programs it starts (curl, xdg-open) must have
+// the computer's own: with the package's libcurl first, the Steam Deck's curl failed with error 77
+// (2026-11-30). So the folder is taken out of the variable that children inherit.
+static void LeavePackageLibrariesToThisProcess() {
+    const QByteArray lib = qgetenv("FUROSHIKI_PACKAGE_LIB");
+    if (lib.isEmpty()) {
+        return;
+    }
+    QList<QByteArray> kept;
+    for (const QByteArray& part : qgetenv("LD_LIBRARY_PATH").split(':')) {
+        if (!part.isEmpty() && part != lib) {
+            kept.append(part);
+        }
+    }
+    if (kept.isEmpty()) {
+        qunsetenv("LD_LIBRARY_PATH");
+    } else {
+        qputenv("LD_LIBRARY_PATH", kept.join(':'));
+    }
+    qunsetenv("FUROSHIKI_PACKAGE_LIB");
+}
+#endif
+
 int main(int argc, char** argv) {
+#if defined(__linux__)
+    LeavePackageLibrariesToThisProcess();
+#endif
     const int code = Run(argc, argv);
 #ifdef HOME_CORES
     // Everything of the program's own has ended. The cores stay loaded until the process ends

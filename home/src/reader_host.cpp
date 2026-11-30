@@ -548,6 +548,15 @@ void SetScreenShown(bool shown) {
     g_screen_shown = shown;
 }
 
+void GamePicture(std::function<void(const QImage& frame, const QRectF& where)> done) {
+    if (g_controller == nullptr || !GameLoaded()) {
+        done(QImage(), QRectF());
+        return;
+    }
+    const QRectF where = g_controller->PictureArea();
+    g_controller->CaptureFrame(640, [done = std::move(done), where](const QImage& frame) { done(frame, where); });
+}
+
 void ProgramPaused(bool paused) {
     g_program_paused = paused;
     if (g_session == nullptr) {

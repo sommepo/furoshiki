@@ -94,6 +94,8 @@ target_compile_definitions(home_core PUBLIC FUROSHIKI_VERSION="${FUROSHIKI_VERSI
 # The icon's mark and colours (icon/icon.json; tools/icon.py makes the rest from it).
 qt_add_resources(home_core "icon" PREFIX "/icon" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icon" FILES icon/icon.json)
 # Furoshiki's stand-in for Agent's host, put in front of Agent's own runtime in a script's bundle.
+# How a console's page groups its core's settings (cores/setting_groups.json), the Android app's alike.
+qt_add_resources(home_core "setting_groups" PREFIX "/cores" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../cores" FILES ../cores/setting_groups.json)
 qt_add_resources(home_core "hooks" PREFIX "/hooks" BASE "${CMAKE_CURRENT_SOURCE_DIR}/hooks" FILES hooks/agent_host.js)
 if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/pairing.cpp src/pairing.h)
@@ -120,6 +122,11 @@ if(NOT HOME_PUBLIC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sounds/move.wav")
 		FILES sounds/move.wav sounds/select.wav sounds/back.wav)
 endif()
 qt_add_resources(reader-home "themes" PREFIX "/themes" BASE "${CMAKE_CURRENT_SOURCE_DIR}/themes" FILES ${HOME_THEMES})
+# The public box art collections' tables (../shared/art/catalogues.json, tools/art-index.py): art_fetch.cpp.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
+	qt_add_resources(reader-home "art_catalogues" PREFIX "/art" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art"
+		FILES "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
+endif()
 # The titles' records (../titles/*.json, docs/titles.md): the shelf says a title by its English name.
 file(GLOB HOME_TITLE_RECORDS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/*.json"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/names/*.json")
@@ -203,6 +210,8 @@ if(HOME_TESTS)
 	target_include_directories(reader-home-tests PRIVATE ../shared)
 	# The themes and fonts are checked where they are kept.
 	target_compile_definitions(reader-home-tests PRIVATE HOME_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+	qt_add_resources(reader-home-tests "test_art_catalogues" PREFIX "/art" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art"
+		FILES "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 endif()
 
 if(HOME_CORES)
@@ -449,5 +458,7 @@ if(HOME_CORES)
 	# reader_desktop: the walk from word to word of reading with a controller (screen_text.h).
 	target_link_libraries(reader-home-cores-tests PRIVATE home_cores reader_desktop)
 	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_TEST_CORE="$<TARGET_FILE:reader_core_test>")
+	# Every core's own settings are to have a group on the pages.
+	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_SETTING_GROUPS="${CMAKE_CURRENT_SOURCE_DIR}/../cores/setting_groups.json")
 	add_dependencies(reader-home-cores-tests reader_core_test)
 endif()

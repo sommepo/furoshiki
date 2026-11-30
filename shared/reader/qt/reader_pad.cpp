@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QMetaObject>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -17,6 +18,7 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <cerrno>
 #include <fcntl.h>
+#include <linux/hidraw.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -45,6 +47,8 @@ struct GripBit {
 };
 [[maybe_unused]] constexpr GripBit GripBits[] = {
     {0x00020000, 1}, {0x00040000, 2}, {0x00000080, 3}, {0x00000100, 4}, {0x00000010, 5}};
+// The Steam Deck's controller (the LCD and the OLED model alike).
+[[maybe_unused]] constexpr unsigned DeckProduct = 0x1205;
 
 } // namespace
 
@@ -115,6 +119,98 @@ struct ReaderPad::Private {
                 ++it;
             }
         }
+        ScanDeck();
+    }
+
+    /// The Steam Deck's controller, read through hidraw beside Steam (SteamOS lets the user
+    /// who is logged in read it). Each reader of a hidraw node gets every report.
+    struct DeckSource {
+        Source source;
+        int before{0};
+    };
+    std::map<QString, DeckSource> decks; ///< by hidraw node
+
+    void ScanDeck() {
+        const QDir dev(QStringLiteral("/dev"));
+        const QStringList nodes = dev.entryList({QStringLiteral("hidraw*")}, QDir::System);
+        std::set<QString> present;
+        for (const QString& name : nodes) {
+            const QString node = dev.filePath(name);
+            present.insert(node);
+            const quint64 identity = IdentityOf(node);
+            if (const auto known = decks.find(node); known != decks.end()) {
+                if (known->second.source.identity == identity) {
+                    continue;
+                }
+                Close(known->second.source);
+                decks.erase(known);
+            }
+            const int fd = ::open(node.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) {
+                decks[node] = DeckSource{Source{-1, nullptr, identity}, 0};
+                continue;
+            }
+            hidraw_devinfo info{};
+            if (::ioctl(fd, HIDIOCGRAWINFO, &info) < 0 || static_cast<unsigned>(info.vendor & 0xFFFF) != ValveVendor ||
+                static_cast<unsigned>(info.product & 0xFFFF) != DeckProduct) {
+                ::close(fd);
+                decks[node] = DeckSource{Source{-1, nullptr, identity}, 0};
+                continue;
+            }
+            // Its keyboard and mouse interfaces are read too: they send no state report.
+            auto* notifier = new QSocketNotifier(fd, QSocketNotifier::Read, owner);
+            QObject::connect(notifier, &QSocketNotifier::activated, owner, [this, node] { ReadDeck(node); });
+            decks[node] = DeckSource{Source{fd, notifier, identity}, 0};
+        }
+        for (auto it = decks.begin(); it != decks.end();) {
+            if (present.count(it->first) == 0) {
+                Close(it->second.source);
+                it = decks.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void ReadDeck(const QString& node) {
+        const auto found = decks.find(node);
+        if (found == decks.end() || found->second.source.fd < 0) {
+            return;
+        }
+        unsigned char report[128];
+        for (;;) {
+            const ssize_t got = ::read(found->second.source.fd, report, sizeof(report));
+            if (got <= 0) {
+                if (got < 0 && errno != EAGAIN && errno != EINTR) {
+                    Close(found->second.source);
+                    decks.erase(found);
+                }
+                return;
+            }
+            if (got < 16 || report[2] != 0x09) {
+                continue;
+            }
+            const int grips = ReaderPad::DeckGrips(report, static_cast<std::size_t>(got));
+            const int down = grips & ~found->second.before;
+            found->second.before = grips;
+            for (int button = 1; button <= 4; ++button) {
+                if ((down & (1 << (button - 1))) != 0) {
+                    Emit(button);
+                }
+            }
+        }
+    }
+
+    /// One press, however many ways it came (the Deck's own report, and a gamepad Steam makes
+    /// with the grips on it as paddles, if the user maps them so).
+    QElapsedTimer last_press[ReaderPad::Buttons + 1];
+    void Emit(int button) {
+        QElapsedTimer& last = last_press[button];
+        if (last.isValid() && last.elapsed() < 150) {
+            return;
+        }
+        last.start();
+        emit owner->Pressed(button);
     }
 
     static void Close(Source& source) {
@@ -149,7 +245,7 @@ struct ReaderPad::Private {
                 const input_event& event = events[i];
                 if (event.type == EV_KEY && event.value == 1 && event.code >= BTN_TRIGGER_HAPPY1 &&
                     event.code < BTN_TRIGGER_HAPPY1 + ReaderPad::Buttons) {
-                    emit owner->Pressed(event.code - BTN_TRIGGER_HAPPY1 + 1);
+                    Emit(event.code - BTN_TRIGGER_HAPPY1 + 1);
                 }
             }
         }
@@ -160,6 +256,9 @@ struct ReaderPad::Private {
         for (const auto& [node, source] : sources) {
             count += source.fd >= 0 ? 1 : 0;
         }
+        for (const auto& [node, deck] : decks) {
+            count += deck.source.fd >= 0 ? 1 : 0;
+        }
         return count;
     }
 
@@ -168,6 +267,10 @@ struct ReaderPad::Private {
             Close(source);
         }
         sources.clear();
+        for (auto& [node, deck] : decks) {
+            Close(deck.source);
+        }
+        decks.clear();
     }
 #elif defined(_WIN32)
     // One thread per controller found, each waiting on the device's reports. A thread ends

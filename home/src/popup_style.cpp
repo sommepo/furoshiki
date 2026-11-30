@@ -89,6 +89,31 @@ QString Folder(const QString& program_folder) {
     return folder;
 }
 
+Layer PageLayer(const PlaySettings& play, const QString& folder, const QString& console, const QString& game) {
+    const QList<PlaySetting> settings = Settings(folder);
+    const auto has_any = [&](const QString& on_console, const QString& on_game) {
+        return std::any_of(settings.cbegin(), settings.cend(),
+                           [&](const PlaySetting& setting) { return play.IsSet(setting.key, on_console, on_game); });
+    };
+    if (!console.isEmpty() && !game.isEmpty() && has_any(console, game)) {
+        return {console, game};
+    }
+    if (!console.isEmpty() && has_any(console, {})) {
+        return {console, {}};
+    }
+    return {};
+}
+
+QString Resolved(const PlaySettings& play, const QString& key, const Layer& layer) {
+    if (!layer.game.isEmpty() && play.IsSet(key, layer.console, layer.game)) {
+        return play.Raw(key, layer.console, layer.game);
+    }
+    if (!layer.console.isEmpty() && play.IsSet(key, layer.console)) {
+        return play.Raw(key, layer.console);
+    }
+    return play.Raw(key);
+}
+
 QList<PlaySetting> Settings(const QString& folder) {
     PlaySetting theme;
     theme.key = QStringLiteral("popup.theme");
@@ -113,7 +138,7 @@ QList<PlaySetting> Settings(const QString& folder) {
     // The design over the look (popup_design.h): "none", the look as it is, or one of the designs.
     PlaySetting design;
     design.key = QStringLiteral("popup.design");
-    design.label = QStringLiteral("Custom theme");
+    design.label = QStringLiteral("Design");
     design.kind = PlaySetting::Choice;
     design.default_value = QStringLiteral("none");
     design.choices = {QStringLiteral("none")};
@@ -164,7 +189,7 @@ QList<PlaySetting> Settings(const QString& folder) {
             mark,
             lookups,
             number("popup.opacity", "Opacity", 0, 100, 5, "90"),
-            number("popup.radius", "Corner radius", -1, 28, 1, "-1"),
+            number("popup.radius", "Corners", -1, 28, 1, "-1"),
             number("popup.width", "Maximum width", 0, 1000, 20, "0"),
             glossary,
             number("popup.compact", "Meanings before \"more\"", 0, 9, 1, "0"),

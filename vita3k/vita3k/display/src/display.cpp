@@ -27,6 +27,8 @@
 #include <motion/functions.h>
 #include <touch/functions.h>
 
+#include <algorithm> // Reader fork: std::max
+
 // Code heavily influenced by PPSSSPP's SceDisplay.cpp
 
 static constexpr int TARGET_FPS = 60;
@@ -67,8 +69,11 @@ static void vblank_sync_thread(EmuEnvState &emuenv) {
                 return waiter.entry.target_vcount <= display.vblank_count;
             });
         }
+        // Reader fork: at the pace DisplayState::speed asks (Furoshiki's speed and frame limit).
+        const float speed = display.speed.load(std::memory_order_relaxed);
+        const int64_t period = speed > 0.0f ? std::max<int64_t>(1000, static_cast<int64_t>(TARGET_MICRO_PER_FRAME / speed)) : 1000;
         const auto time_ms = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        const auto time_left = TARGET_MICRO_PER_FRAME - (time_ms % TARGET_MICRO_PER_FRAME);
+        const auto time_left = period - (time_ms % period);
         std::this_thread::sleep_for(std::chrono::microseconds(time_left));
     }
 }

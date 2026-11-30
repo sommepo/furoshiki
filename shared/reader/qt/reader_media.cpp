@@ -233,6 +233,36 @@ void MediaCapture::KeepAudioOf(qint64 backlog_id, qint64 start) {
 
 void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint64> end,
                              std::function<void(const Clip&)> callback) {
+    if (settings.CaptureAudio() && kept_clips.contains(backlog_id)) {
+        // The line's clip was kept as it gave way to the next: read it back (after any write
+        // of it, as the pool has one thread) rather than from a history that has moved on.
+        background.start([this, file = ClipFileFor(backlog_id), callback = std::move(callback)] {
+            Clip clip;
+            QFile in(file);
+            if (in.open(QIODevice::ReadOnly)) {
+                clip.ogg = in.readAll();
+                int channels = 0;
+                std::vector<qint16> pcm = ReaderApp::DecodeOggOpus(clip.ogg, channels);
+                if (channels == 1) {
+                    std::vector<qint16> stereo(pcm.size() * 2);
+                    for (std::size_t i = 0; i < pcm.size(); ++i) {
+                        stereo[i * 2] = stereo[i * 2 + 1] = pcm[i];
+                    }
+                    pcm = std::move(stereo);
+                }
+                if (pcm.empty()) {
+                    clip.ogg.clear();
+                } else {
+                    clip.samples = std::make_shared<const std::vector<qint16>>(
+                        ReaderApp::PcmTools::Resample(pcm, Channels, ReaderApp::OggOpusRate,
+                                                      static_cast<int>(Reader::AudioTap::SampleRate)));
+                }
+            }
+            QMetaObject::invokeMethod(this, [callback, clip] { callback(clip); },
+                                      Qt::QueuedConnection);
+        });
+        return;
+    }
     if (!settings.CaptureAudio() || start < 0) {
         callback({});
         return;
@@ -287,6 +317,71 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
         QMetaObject::invokeMethod(this, [callback, clip] { callback(clip); },
                                   Qt::QueuedConnection);
     });
+}
+
+QString MediaCapture::ClipFileFor(qint64 backlog_id) const {
+    return directory + QStringLiteral("/line-%1.ogg").arg(backlog_id);
+}
+
+void MediaCapture::KeepClip(qint64 backlog_id, qint64 start, qint64 end) {
+    if (!settings.CaptureAudio() || backlog_id < 0 || start < 0 || end <= start ||
+        kept_clips.contains(backlog_id)) {
+        return;
+    }
+    AudioClip(backlog_id, start, end, [this, backlog_id](const Clip& clip) {
+        if (clip.IsEmpty() || kept_clips.contains(backlog_id)) {
+            return;
+        }
+        kept_clips.append(backlog_id);
+        QStringList evicted;
+        while (kept_clips.size() > KeptClipLines) {
+            evicted.append(ClipFileFor(kept_clips.takeFirst()));
+        }
+        background.start([file = ClipFileFor(backlog_id), ogg = clip.ogg, evicted] {
+            for (const QString& old : evicted) {
+                QFile::remove(old);
+            }
+            QSaveFile out(file);
+            if (out.open(QIODevice::WriteOnly) && out.write(ogg) == ogg.size()) {
+                out.commit();
+            }
+        });
+    });
+}
+
+void MediaCapture::PlayLine(qint64 backlog_id, qint64 start, std::optional<qint64> end,
+                            std::function<void(Played)> callback) {
+    StopPlaying();
+    if (!kept_clips.contains(backlog_id) && start < 0) {
+        callback(Played::NoAudio);
+        return;
+    }
+    const bool kept = kept_clips.contains(backlog_id);
+    AudioClip(backlog_id, start, end, [this, backlog_id, kept, callback](const Clip& clip) {
+        if (!clip.samples) {
+            LOG_INFO(Frontend, "[Reader] Replay of line {}: no audio", backlog_id);
+            callback(Played::NoAudio);
+            return;
+        }
+        if (!player) {
+            player = std::make_unique<ClipPlayer>();
+        }
+        const bool played = player->Play(clip.samples);
+        LOG_INFO(Frontend, "[Reader] Replay of line {}: {:.1f} s {}, {}", backlog_id,
+                 static_cast<double>(clip.samples->size()) / Channels / Reader::AudioTap::SampleRate,
+                 kept ? "kept" : "from the history", played ? "playing" : "no sound device");
+        callback(played ? Played::Yes : Played::NoDevice);
+    });
+}
+
+void MediaCapture::StopPlaying() {
+    if (player) {
+        player->Stop();
+    }
+}
+
+bool MediaCapture::IsPlaying() const {
+    return player && player->IsPlaying();
 }
 
 // ---- Miner ----
@@ -758,7 +853,7 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
     const bool wants_picture = ReaderApp::CardBuilder::NeedsScreenshot(templates) && media;
     const bool wants_audio = audio != CardAudio::Never &&
                              ReaderApp::CardBuilder::NeedsAudio(templates) && media &&
-                             presented.line.audio_position >= 0;
+                             (presented.line.audio_position >= 0 || media->HasKeptClip(id));
     const bool asks = audio == CardAudio::Ask && question;
     const CardContext card = ContextOf(presented, setup, word, first, last);
 

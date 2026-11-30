@@ -132,9 +132,10 @@ public:
     /// Lays the content out for a popup no larger than this, and returns the size it takes.
     [[nodiscard]] QSize Fit(int max_width, int max_height);
     /// As tall as the entry in hand (the page's "fit") instead of all its content.
-    void SetFitEntry(bool on) {
-        fit_entry = on;
-    }
+    /// Which edge the page keeps its box to while it eases its height: the bottom for a popup
+    /// above its word (LookupFlow::Position).
+    void SetAnchorBottom(bool bottom);
+    void SetFitEntry(bool on);
     /// The least height that still shows where the definition begins (the page's "need"; 0 unknown).
     [[nodiscard]] bool IsPage() const {
         return web != nullptr;
@@ -272,7 +273,12 @@ private:
     /// Until when the backdrop is not drawn: the page takes a moment to draw itself at a new
     /// size, and the blur alone, with no page over it, would flash as an empty box.
     qint64 backdrop_held_until{};
-    void HoldBackdrop();
+    void HoldBackdrop(int hold_ms = 150);
+    /// The height the window keeps while the page eases its box down (Reader.easeInPage); -1 none.
+    int ease_hold{-1};
+    void ApplyPendingFit();
+    [[nodiscard]] int WebTall() const; ///< the height the page asks for
+    bool anchor_bottom{}; ///< the popup above its word: the page keeps its box to the bottom edge
     Corner card_corner{Corner::TopRight};
     int content_width{};
     int content_height{};

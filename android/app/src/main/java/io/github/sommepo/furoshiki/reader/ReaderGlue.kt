@@ -80,6 +80,8 @@ object ReaderGlue : ReaderNative.Frontend {
                     readerHost.openBacklogScreen()
                 }
             },
+            // The page's Settings over the game, as the game menu's row opens it (HomeScreen).
+            settings = { io.github.sommepo.furoshiki.HomeScreen.openFromGame(activity, io.github.sommepo.furoshiki.HomeScreen.OPEN_SETTINGS) },
         )
         secondScreen.host = readerHost
         secondScreen.touched = { refocus?.invoke() }

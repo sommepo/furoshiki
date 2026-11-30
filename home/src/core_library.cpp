@@ -144,6 +144,15 @@ uint32_t SettingFlags(const reader_core_info& info, uint32_t index) {
                : 0;
 }
 
+QString SettingChoiceLabel(const reader_core_info& info, uint32_t setting, uint32_t choice) {
+    if (!Reaches(info, READER_END_OF(reader_core_info, setting_choice_labels)) || info.setting_choice_labels == nullptr ||
+        setting >= info.setting_count || info.settings == nullptr || choice >= info.settings[setting].choice_count) {
+        return {};
+    }
+    const char* const* names = info.setting_choice_labels[setting];
+    return names != nullptr && names[choice] != nullptr ? QString::fromUtf8(names[choice]) : QString();
+}
+
 uint32_t PortCount(const reader_core_info& info) {
     return Reaches(info, READER_END_OF(reader_core_info, port_count)) && info.port_count > 0 ? info.port_count : 1;
 }

@@ -99,25 +99,20 @@ SettingsWindow::SettingsWindow(QWidget* parent, PlaySettings& play_, const QList
     setWindowFlag(Qt::WindowContextHelpButtonHint, false);
     resize(980, 680);
     tabs = new QTabWidget(this);
+    // Each tab is one editor that a row of the settings pages opens (the rest are rows there).
     tabs->addTab(PopupTab(), QStringLiteral("Popup"));
-    tabs->addTab(ConsolesTab(), QStringLiteral("Consoles"));
     tabs->addTab(CrtTab(), QStringLiteral("CRT"));
-    tabs->addTab(ControllerTab(), QStringLiteral("Controller"));
 #ifndef READER_NO_SAVE_SYNC
     tabs->addTab(SyncTab(), QStringLiteral("Save sync"));
 #endif
     tabs->addTab(AchievementsTab(), QStringLiteral("Achievements"));
     tabs->addTab(ReadingTab(), QStringLiteral("Reading"));
-#ifndef READER_NO_TEXT_SERVER
-    tabs->addTab(TextServerTab(), QStringLiteral("Text server"));
-#endif
-    tabs->addTab(LookTab(), QStringLiteral("Furoshiki"));
+    tabs->tabBar()->hide();
     auto* close = new QPushButton(QStringLiteral("Close"), this);
     connect(close, &QPushButton::clicked, this, &QDialog::close);
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(tabs);
     auto* foot = new QHBoxLayout;
-    close->setToolTip(QStringLiteral("Changes apply at once"));
 #ifndef HOME_PUBLIC
     auto* feedback = new QPushButton(QStringLiteral("Send feedback…"), this);
     connect(feedback, &QPushButton::clicked, this, [this] {
@@ -156,9 +151,7 @@ bool SettingsWindow::eventFilter(QObject* watched, QEvent* event) {
 
 void SettingsWindow::Refresh() {
     FillPopupRows();
-    FillConsoleRows();
     FillCrtRows();
-    pointer_button->setCurrentIndex(std::max(0, pointer_button->findData(ReaderUi::ReaderSession::Instance().Settings().CursorButton())));
 #ifndef READER_NO_SAVE_SYNC
     LoadSync();
 #endif
@@ -166,16 +159,34 @@ void SettingsWindow::Refresh() {
 }
 
 void SettingsWindow::ShowTab(const QString& name) {
+    if (name == QStringLiteral("Popup") && popup_layer != nullptr) {
+        // The layer the Popup page changes too (PopupStyle::PageLayer), with the game playing now.
+        QString console, game, title;
+        if (hooks.playing) {
+            hooks.playing(console, game, title);
+        }
+        const PopupStyle::Layer layer = PopupStyle::PageLayer(play, popup_folder, console, game);
+        QStringList wanted;
+        if (!layer.console.isEmpty()) {
+            wanted.append(layer.console);
+        }
+        if (!layer.game.isEmpty()) {
+            wanted.append(layer.game);
+        }
+        FillLayers(popup_layer);
+        popup_layer->setCurrentIndex(std::max(0, popup_layer->findData(wanted)));
+        FillPopupRows();
+        ShowPreview();
+    }
     for (int i = 0; i < tabs->count(); ++i) {
         if (tabs->tabText(i) == name) {
             tabs->setCurrentIndex(i);
-            // One editor, opened from its row of the settings pages: the other tabs are rows there.
-            tabs->tabBar()->hide();
             // Titled as the row that opened it is called.
-            setWindowTitle(name == QStringLiteral("CRT") ? QStringLiteral("CRT filter")
-                           : name == QStringLiteral("Achievements") ? QStringLiteral("RetroAchievements")
-                           : name == QStringLiteral("Reading") ? QStringLiteral("Reading time")
-                                                                : name);
+            setWindowTitle(name == QStringLiteral("CRT")            ? QStringLiteral("CRT filter")
+                           : name == QStringLiteral("Popup")        ? QStringLiteral("Popup editor")
+                           : name == QStringLiteral("Achievements") ? QStringLiteral("Accounts")
+                           : name == QStringLiteral("Reading")      ? QStringLiteral("Recalculate reading time")
+                                                                    : name);
         }
     }
 }
@@ -321,7 +332,6 @@ QWidget* SettingsWindow::PopupTab() {
     top->addLayout(design_form, 2);
     auto* export_style = new QPushButton(QStringLiteral("Export theme…"), page);
     auto* import_style = new QPushButton(QStringLiteral("Import theme…"), page);
-    export_style->setToolTip(QStringLiteral("Popup style file (works with Android)"));
     top->addWidget(export_style);
     top->addWidget(import_style);
     settings_page = new QWidget(page);
@@ -420,7 +430,6 @@ void SettingsWindow::FillPopupRows() {
             // Popup theme is chosen on the main Popup settings page; the editor fine-tunes it.
             const QString current = play.Value(setting, layer.console, layer.game).value;
             auto* shown = new QLabel(Shown(setting, current), this);
-            shown->setToolTip(QStringLiteral("Choose the base popup theme in Settings › Popup"));
             look_form->addRow(QStringLiteral("Theme"), shown);
             continue;
         }
@@ -618,7 +627,7 @@ void SettingsWindow::LoadDesign() {
     design = found ? *found : PopupDesign::Design{QString(), base, {}, {}, {}};
     design_loaded = true;
     if (design_title) {
-        design_title->setText(design.name.isEmpty() ? QStringLiteral("%1 (built-in). Edit to make a copy.").arg(PopupDesign::Shown(base, {}))
+        design_title->setText(design.name.isEmpty() ? QStringLiteral("%1 (built-in)").arg(PopupDesign::Shown(base, {}))
                                                     : PopupDesign::Shown(design.name, base));
         design_rename->setEnabled(!design.name.isEmpty());
         design_remove->setEnabled(!design.name.isEmpty());
@@ -720,9 +729,6 @@ void SettingsWindow::FillInspector() {
         };
         form->addRow(QStringLiteral("Entry sections"), list(PopupDesign::Blocks(), design.entry_order, false));
         form->addRow(QStringLiteral("Headword"), list(PopupDesign::HeadParts(), design.head_order, true));
-        auto* note = new QLabel(QStringLiteral("You can also drag them in the preview."), inspector);
-        note->setEnabled(false);
-        form->addRow(note);
         return;
     }
     for (const PopupDesign::Element& element : PopupDesign::Elements()) {
@@ -824,11 +830,6 @@ void SettingsWindow::FillInspector() {
             row->addWidget(reset);
             form->addRow(property.label, row);
         }
-        if (!element.size.isEmpty()) {
-            auto* note = new QLabel(QStringLiteral("Drag the corner in the preview to resize."), inspector);
-            note->setEnabled(false);
-            form->addRow(note);
-        }
     }
 }
 
@@ -929,155 +930,6 @@ void SettingsWindow::ShowPreview() {
                             {QStringLiteral("labels"), QJsonObject{{QStringLiteral("forms"), QStringLiteral("forms")},
                                                                    {QStringLiteral("more"), QStringLiteral("more")}}}};
     preview->Call(QStringLiteral("Reader.show(%1)").arg(QString::fromUtf8(QJsonDocument(model).toJson(QJsonDocument::Compact))));
-}
-
-// ---- The consoles ----
-
-QWidget* SettingsWindow::ConsolesTab() {
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    console_layer = new QComboBox(page);
-    FillLayers(console_layer);
-    auto* head = new QFormLayout;
-    head->addRow(QStringLiteral("Settings for"), console_layer);
-    layout->addLayout(head);
-    // The folders a console's games are looked for in (program/settings.json's "folders"), for
-    // one console: the CONSOLES page's Game folders row, as a list.
-    folders_box = new QGroupBox(QStringLiteral("Game folders"), page);
-    auto* folders_layout = new QHBoxLayout(folders_box);
-    folders_list = new QListWidget(folders_box);
-    folders_list->setMaximumHeight(110);
-    folders_layout->addWidget(folders_list, 1);
-    auto* folder_buttons = new QVBoxLayout;
-    auto* add_folder = new QPushButton(QStringLiteral("Add…"), folders_box);
-    auto* forget_folder = new QPushButton(QStringLiteral("Remove"), folders_box);
-    folder_buttons->addWidget(add_folder);
-    folder_buttons->addWidget(forget_folder);
-    folder_buttons->addStretch(1);
-    folders_layout->addLayout(folder_buttons);
-    layout->addWidget(folders_box);
-    const auto change_folders = [this](const std::function<void(QStringList&)>& change) {
-        const QString console = LayerOf(console_layer).console;
-        QStringList folders = play.Folders(console);
-        change(folders);
-        play.SetFolders(console, folders);
-        play.Save();
-        FillFolders();
-        if (home) {
-            home->SettingsChanged();
-        }
-        if (hooks.folders_changed) {
-            hooks.folders_changed();
-        }
-    };
-    connect(add_folder, &QPushButton::clicked, this, [this, change_folders] {
-        const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose %1 games folder").arg(console_layer->currentText().remove(QStringLiteral("Only "))));
-        if (!folder.isEmpty()) {
-            change_folders([&folder](QStringList& folders) {
-                if (!folders.contains(folder)) {
-                    folders.append(folder);
-                }
-            });
-        }
-    });
-    connect(forget_folder, &QPushButton::clicked, this, [this, change_folders] {
-        const int row = folders_list->currentRow();
-        if (row >= 0) {
-            change_folders([row](QStringList& folders) { folders.removeAt(row); });
-        }
-    });
-    auto* body = new QWidget(page);
-    console_form = new QFormLayout(body);
-    layout->addWidget(body);
-    layout->addStretch(1);
-    connect(console_layer, &QComboBox::currentIndexChanged, this, [this] { FillConsoleRows(); });
-    FillConsoleRows();
-    return page;
-}
-
-void SettingsWindow::FillFolders() {
-    const Layer layer = LayerOf(console_layer);
-    // Folders are a console's, not every console's or one game's.
-    folders_box->setVisible(!layer.console.isEmpty() && layer.game.isEmpty());
-    folders_list->clear();
-    if (!layer.console.isEmpty()) {
-        for (const QString& folder : play.Folders(layer.console)) {
-            folders_list->addItem(QDir::toNativeSeparators(folder));
-        }
-    }
-}
-
-void SettingsWindow::FillConsoleRows() {
-    FillFolders();
-    filling = true;
-    while (console_form->rowCount() > 0) {
-        console_form->removeRow(0);
-    }
-    const Layer layer = LayerOf(console_layer);
-    QStringList keys;
-    for (const PlayConsole& console : consoles) {
-        if (!layer.console.isEmpty() && console.key != layer.console) {
-            continue;
-        }
-        for (const PlaySetting& setting : console.settings) {
-            // All consoles: the common settings once; one console: all of its own. The popup's
-            // are on the Popup tab.
-            if (setting.Hidden() || setting.key.startsWith(QStringLiteral("popup.")) || keys.contains(setting.key) ||
-                (layer.console.isEmpty() && !setting.Common())) {
-                continue;
-            }
-            keys.append(setting.key);
-            AddSettingRow(console_form, setting, layer);
-        }
-    }
-    if (keys.isEmpty()) {
-        console_form->addRow(new QLabel(QStringLiteral("No emulators are installed"), this));
-    }
-    filling = false;
-}
-
-// ---- This window's own look ----
-
-QWidget* SettingsWindow::LookTab() {
-    auto* page = new QWidget(this);
-    auto* form = new QFormLayout(page);
-    if (!home) {
-        return page;
-    }
-    auto* theme = new QComboBox(page);
-    theme->addItems(home->ThemeNames());
-    theme->setCurrentIndex(home->ThemeIndex());
-    connect(theme, &QComboBox::currentIndexChanged, this, [this](int index) { home->ChooseTheme(index); });
-    form->addRow(QStringLiteral("Theme"), theme);
-    auto* icon = new QComboBox(page);
-    icon->setIconSize(QSize(24, 24));
-    for (const IconColours& colours : IconChoices()) {
-        icon->addItem(IconPicture(colours.key), IconLabel(colours.key), colours.key);
-    }
-    icon->setCurrentIndex(std::max(0, icon->findData(ChosenIcon())));
-    connect(icon, &QComboBox::currentIndexChanged, this, [icon](int) { ChooseIcon(icon->currentData().toString()); });
-    form->addRow(QStringLiteral("Icon"), icon);
-    auto* fuzz = new QComboBox(page);
-    fuzz->addItem(QStringLiteral("Default"), QString());
-    fuzz->addItem(QStringLiteral("Off"), QStringLiteral("off"));
-    fuzz->addItem(QStringLiteral("Light"), QStringLiteral("light"));
-    fuzz->addItem(QStringLiteral("Heavy"), QStringLiteral("heavy"));
-    fuzz->setCurrentIndex(std::max(0, fuzz->findData(home->ChosenFuzz())));
-    connect(fuzz, &QComboBox::currentIndexChanged, this, [this, fuzz](int) { home->ChooseFuzz(fuzz->currentData().toString()); });
-    form->addRow(QStringLiteral("Fuzz"), fuzz);
-    auto* motion = new QCheckBox(QStringLiteral(""), page);
-    motion->setChecked(home->ChosenMotion());
-    connect(motion, &QCheckBox::toggled, this, [this](bool on) { home->ChooseMotion(on); });
-    form->addRow(QStringLiteral("Animated cursor"), motion);
-#ifndef HOME_PUBLIC
-    // Furoshiki 3's shelf asks the study tracker what was read of each title (docs/furoshiki-3.md):
-    // the dev line's, as the tracker is the maintainer's own service.
-    auto* tracker = new QLineEdit(home->TrackerUrl(), page);
-    tracker->setPlaceholderText(QStringLiteral("http://…:8788"));
-    connect(tracker, &QLineEdit::editingFinished, this, [this, tracker] { home->SetTrackerUrl(tracker->text().trimmed()); });
-    form->addRow(QStringLiteral("Study tracker"), tracker);
-#endif
-    return page;
 }
 
 } // namespace Home

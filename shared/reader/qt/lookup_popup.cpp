@@ -851,6 +851,22 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
     web->Call(QStringLiteral("Reader.show(%1)").arg(QString::fromUtf8(text)));
 }
 
+namespace {
+/// Whether the popup's height eases to a tab's (or an entry's) new one: on Windows only (WebView2).
+/// With Qt WebEngine (Linux, the Steam Deck, Batocera) each step of the ease is a resize of the
+/// page's view, which WebEngine takes slowly whether it draws on the GPU or not: going back to a
+/// long Words tab came in frames of 50 to 100 ms for some 600 ms (the maintainer's Deck,
+/// 2026-11-30: "back to words tab is way too slow", "it's the tab switching"); taking the new
+/// height at once, every frame of a tab's change was 17 ms there.
+bool EaseHeight() {
+#if defined(_WIN32)
+    return true;
+#else
+    return false;
+#endif
+}
+} // namespace
+
 void LookupPopup::OnPageMessage(const QJsonObject& message) {
     const QString type = message.value(QStringLiteral("type")).toString();
     const int index = message.value(QStringLiteral("index")).toInt(-1);
@@ -858,6 +874,14 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         // A page (loaded again) has none of what was sent before.
         web_pictures.clear();
         web_styles_sent = false;
+        if (web && !EaseHeight()) {
+            web->Call(QStringLiteral("Reader.easeInPage(true, %1)").arg(fit_entry ? QStringLiteral("true") : QStringLiteral("false")));
+            web->Call(QStringLiteral("Reader.anchor('%1')").arg(anchor_bottom ? QStringLiteral("bottom") : QStringLiteral("top")));
+        }
+    }
+    if (type == QStringLiteral("eased")) {
+        ApplyPendingFit();
+        return;
     }
     if (type == QStringLiteral("feedback")) {
         if (FeedbackHeld()) {
@@ -866,12 +890,23 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         return;
     }
     if (type == QStringLiteral("size")) {
+        const int tall_before = WebTall();
         web_height = static_cast<int>(std::ceil(message.value(QStringLiteral("height")).toDouble()));
         const int fit = static_cast<int>(std::ceil(message.value(QStringLiteral("fit")).toDouble(web_height)));
         const bool running = fit_ease != nullptr && fit_ease->state() == QAbstractAnimation::Running;
+        // The page eases its box itself (Reader.easeInPage) where the window cannot ease its
+        // height: a taller window at once; a shorter one only once the page has eased ("eased",
+        // or a moment later), the old height held meanwhile; what is behind the window not drawn
+        // while the window is larger than the box.
+        const bool page_eases = !EaseHeight() && message.value(QStringLiteral("ease")).toBool() && web_layout &&
+                                isVisible();
+        if (page_eases) {
+            HoldBackdrop(300);
+        }
         if (running && fit_target == fit) {
             // Easing to it already: let it go on.
-        } else if (message.value(QStringLiteral("ease")).toBool() && fit_entry && web_fit > 0 && isVisible() && fit != web_fit) {
+        } else if (EaseHeight() && message.value(QStringLiteral("ease")).toBool() && fit_entry && web_fit > 0 &&
+                   isVisible() && fit != web_fit) {
             if (fit_ease == nullptr) {
                 fit_ease = new QVariantAnimation(this);
                 fit_ease->setDuration(200);
@@ -891,6 +926,10 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
                 fit_ease->stop();
             }
             web_fit = fit;
+        }
+        if (page_eases && WebTall() < tall_before) {
+            ease_hold = std::max(ease_hold, tall_before);
+            QTimer::singleShot(400, this, [this] { ApplyPendingFit(); });
         }
         web_need = static_cast<int>(std::ceil(message.value(QStringLiteral("need")).toDouble(0)));
         web_scrolled = message.value(QStringLiteral("scrolled")).toInt();
@@ -941,13 +980,44 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
     }
 }
 
-void LookupPopup::HoldBackdrop() {
+void LookupPopup::HoldBackdrop(int hold_ms) {
     if (!WantsBackdrop()) {
         return;
     }
-    constexpr int HoldMs = 150;
-    backdrop_held_until = QDateTime::currentMSecsSinceEpoch() + HoldMs;
-    QTimer::singleShot(HoldMs + 5, this, [this] { update(); });
+    backdrop_held_until = QDateTime::currentMSecsSinceEpoch() + hold_ms;
+    QTimer::singleShot(hold_ms + 5, this, [this] { update(); });
+}
+
+void LookupPopup::ApplyPendingFit() {
+    if (ease_hold < 0) {
+        return;
+    }
+    ease_hold = -1;
+    emit LayoutChanged();
+}
+
+int LookupPopup::WebTall() const {
+    return fit_entry ? std::min(web_fit, web_height) : web_height;
+}
+
+void LookupPopup::SetFitEntry(bool on) {
+    if (on == fit_entry) {
+        return;
+    }
+    fit_entry = on;
+    if (web && !EaseHeight()) {
+        web->Call(QStringLiteral("Reader.easeInPage(true, %1)").arg(on ? QStringLiteral("true") : QStringLiteral("false")));
+    }
+}
+
+void LookupPopup::SetAnchorBottom(bool bottom) {
+    if (bottom == anchor_bottom) {
+        return;
+    }
+    anchor_bottom = bottom;
+    if (web && !EaseHeight()) {
+        web->Call(QStringLiteral("Reader.anchor('%1')").arg(bottom ? QStringLiteral("bottom") : QStringLiteral("top")));
+    }
 }
 
 void LookupPopup::resizeEvent(QResizeEvent* event) {
@@ -1117,7 +1187,7 @@ QSize LookupPopup::Fit(int max_width, int max_height) {
         // As wide as it may be; as tall as the page said its content is.
         last_max_width = max_width;
         last_max_height = max_height;
-        const int tall = web_layout ? (fit_entry ? std::min(web_fit, web_height) : web_height) : std::max(height(), 56);
+        const int tall = web_layout ? std::max(WebTall(), ease_hold) : std::max(height(), 56);
         return QSize(max_width, std::clamp(tall, 1, std::max(max_height, 1)));
     }
     Layout(max_width, max_height);

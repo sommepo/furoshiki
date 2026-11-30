@@ -147,11 +147,14 @@ public:
     void SetPopupThemePreview(std::function<void(int)> preview) {
         popup_theme_preview = std::move(preview);
     }
-    /// What the Settings page's rows of the settings window's pages show (RetroAchievements,
-    /// Text server, Pair a device), by the row's name.
+    /// What the Settings pages' rows of the program's own show (Accounts, Discord application
+    /// ID, the popup's...), by the row's name.
     void SetSettingValue(std::function<QString(const QString& row)> value) {
         setting_value = std::move(value);
     }
+    /// Rows of the Settings pages that do nothing just now because of another setting, left off
+    /// their page meanwhile (Maximum height while Fit height to entry is on).
+    void SetRowIdle(std::function<bool(const QString& row)> idle);
     /// A row of the Settings page kept outside it, moved a step by the arrows (Pointer button).
     /// Whether a row of the program's was set by the user, and that row put back to its own.
     void SetSettingReset(std::function<bool(const QString& row)> is_set, std::function<void(const QString& row)> reset) {
@@ -169,13 +172,6 @@ public:
     /// Shows the settings anew after they were changed elsewhere.
     void SettingsChanged() {
         Changed();
-    }
-    /// The popup style's export and import on the CONSOLES page, for the layer chosen (console
-    /// and game empty: all consoles); each says what came of it.
-    void SetPopupStyle(std::function<QString(const QString&, const QString&)> export_style,
-                       std::function<QString(const QString&, const QString&)> import_style) {
-        popup_export = std::move(export_style);
-        popup_import = std::move(import_style);
     }
     /// Save sync in the program (built with its cores): what the Settings page's row shows,
     /// and its window.
@@ -230,6 +226,8 @@ public:
     void ShowDictionaries();
     /// The settings pages at a named section (e.g. "Popup"), its rows in hand.
     void ShowSettingsSection(const QString& section);
+    /// The Consoles page at one console's layer and one of its games (the Game menu's Game settings).
+    void ShowGameSettings(const QString& console, const QString& game);
     /// The Game scripts page and its work (script_shelf.h); none, and there is no such page.
     void SetScripts(ScriptShelf* shelf);
     /// The settings pages at Game scripts, one console's games (its key) or every console's.
@@ -577,6 +575,14 @@ private:
     void SortLoad();
     void SortSave() const;
     void SortPress(int key, bool remove);
+    /// The Library page's Sort by row: the first key of the shelf's order, its name, and the
+    /// first key moved on by `steps` (the other keys kept after it).
+    [[nodiscard]] QStringList SortNames() const;
+    /// The licences of what the program is made of: NOTICES.txt beside it (a published build),
+    /// else its licenses folder, opened by the system.
+    void OpenLicences();
+    [[nodiscard]] int SortFirst() const;
+    void SortFirstStep(int steps);
     void PaintSortLine(QPainter& p, double baseline);
     // Adding a title (wizard_page.inc): the doors, a window and its text's area, its name.
     struct Wizard;
@@ -722,6 +728,36 @@ private:
     bool GoalKey(int key);
     void PaintLibraryCaseStage(QPainter& p);
     void PaintLibraryCoverFlow(QPainter& p);
+    /// One number on a spring (a mass of 1, the popup's and the rail's springs): the case stage's
+    /// and the cover flow's motion.
+    struct Spring {
+        double at{}, speed{}, to{};
+        /// A step of dt seconds on spring {damping, stiffness}; false once it is at rest.
+        bool Step(double dt, const double (&spring)[2]);
+        void Snap(double value) { at = to = value, speed = 0; }
+        bool Moving() const { return at != to || speed != 0; }
+    };
+    Spring flow_pos;   ///< The title in hand as a place along the stack or the flow
+    Spring flow_list;  ///< The case stage's first row shown
+    Spring flow_open;  ///< The stage opening over either (0 to 1)
+    Spring flow_enter; ///< A console's games coming in after a change of console (0 to 1)
+    Spring flow_floor; ///< The cover flow's mark beside the console in hand
+    int flow_layout{-1}, flow_section{-1}, flow_dir{1};
+    /// The springs above to the shelf as it stands; true while one moves.
+    bool StepFlow(double dt);
+    bool FlowMoving() const;
+    /// A game's spine laid on its side for the case stage, at the screen's pixels, and its colour.
+    QPixmap CaseSpine(const Game& game, double device_height, QColor* tint);
+    QHash<QString, QPair<QPixmap, QColor>> case_spines;
+    /// A game's cover at the flow's size on the screen, and its reflection.
+    QPair<QPixmap, QPixmap> FlowCover(const Game& game, QSizeF device_size);
+    QPixmap FlowSpine(const Game& game, QSizeF device_size);
+    QHash<QString, QPair<QPixmap, QPixmap>> flow_covers;
+    /// The cover flow's covers at rest, as one picture at the screen's pixels, what it was made
+    /// for and where its covers are for the pointer.
+    QImage flow_layer;
+    QString flow_layer_key;
+    QList<Hit> flow_layer_hits;
     void PaintDotMatrix(QPainter& p, bool clear_stats_band);
     void PaintTopTabs(QPainter& p, int active_tab, const QString& right_note);
     /// The ink under the place shown along the top (Library, Statistics, Settings) to [left, right]
@@ -780,8 +816,6 @@ private:
     /// Asks for another label for it.
     void Rename(const QString& page, const QString& name);
     /// The wide picture of the consoles that have one (ps2.wide, switch.wide), as one row.
-    [[nodiscard]] QString WideValue() const;
-    void WideStep(int steps);
     void PagesDrag(const QPointF& at);
     std::function<void()> pages_back; ///< Where leaving the pages goes, when they stand over a game
     bool shelf_log{};      ///< The Log is shown
@@ -891,6 +925,9 @@ private:
     PlaySettings* play{};
     int console_layer{}; ///< 0 all consoles, else the console's place in `consoles` plus one
     int console_game{};  ///< 0 every game of that console, else the game's place plus one
+    QString console_group; ///< The group open on a console's page (cores/setting_groups.json), or none
+    /// Opens a group of a console's page (closing the one open), or closes it; the row stays on it.
+    void ToggleConsoleGroup(const QString& group, bool open);
     QHash<QString, QList<ConsoleGame>> console_games;
     std::function<ConsoleSetup(const QString&)> console_setup;
     std::function<void(const QString&)> console_folders_changed;
@@ -944,8 +981,6 @@ private:
     QPointer<ChoicePicker> picker;
     std::function<bool(const QString&)> setting_is_set;
     std::function<void(const QString&)> setting_reset;
-    std::function<QString(const QString&, const QString&)> popup_export;
-    std::function<QString(const QString&, const QString&)> popup_import;
 };
 
 } // namespace Home

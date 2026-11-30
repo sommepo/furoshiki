@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <functional>
 #include <QList>
-#include "reader/core/console.h"
 #include "reader/desktop/settings.h"
 #include "reader_rows.h"
 #include "pad_names.h"
@@ -47,24 +46,10 @@ Entry Chosen(const char* name, const QString& key, std::function<QString(const S
     return {QString::fromLatin1(name), key, Entry::Chosen, std::move(now), 0, 0, 1, {}, std::move(choices)};
 }
 
-/// The controller's buttons the reader may have for its own, as the console names them.
-QList<Choice> Buttons(bool for_menu) {
-    QList<Choice> out{{QStringLiteral("None"), QStringLiteral("-1")}};
-    for (const auto& button : Reader::ConsoleTraits::ReaderButtons) {
-        if (for_menu || !button.menu_only) {
-            out.append({QString::fromLatin1(button.name), QString::number(button.number)});
-        }
-    }
-    return out;
-}
-
 const QList<Entry>& Entries() {
     static const QList<Entry> entries = [] {
         const auto text = [](QString (Settings::*now)() const) {
             return [now](const Settings& s) { return (s.*now)(); };
-        };
-        const auto number = [](int (Settings::*now)() const) {
-            return [now](const Settings& s) { return QString::number((s.*now)()); };
         };
         QList<Entry> out{
             // Reading
@@ -140,46 +125,9 @@ const QList<Entry>& Entries() {
             Switch("Reading mark", Settings::KeyReadMark, &Settings::ReadMark),
             Switch("Reading hints", Settings::KeyReadHints, &Settings::ReadHints),
             Number("Pointer speed", Settings::KeyCursorSpeed, &Settings::CursorSpeed, 25, 300, 5, "%"),
-            Chosen("Reader menu button", Settings::KeyMenuButton, number(&Settings::MenuButton), Buttons(true)),
-            Chosen("Reading clock button", Settings::KeyStatsButton, number(&Settings::StatsButton), Buttons(false)),
             Switch("Frame the character pointed at", Settings::KeyCursorFrame, &Settings::CursorFrame),
             Switch("Pointer jumps to each new line", Settings::KeyCursorHome, &Settings::CursorHome),
         };
-        // The buttons on a controller's back, which no game uses.
-        QList<Choice> actions{{QStringLiteral("Nothing"), QStringLiteral("none")},
-                              {QStringLiteral("Pause game"), QStringLiteral("reader_pause_game")},
-                              {QStringLiteral("Pause reading timer"), QStringLiteral("reader_pause_stats")},
-                              {QStringLiteral("Add sentence card"), QStringLiteral("reader_sentence_card")},
-                              {QStringLiteral("Add word card"), QStringLiteral("reader_word_card")},
-                              {QStringLiteral("Undo last card"), QStringLiteral("reader_undo_card")},
-                              {QStringLiteral("Backlog"), QStringLiteral("reader_backlog")},
-#ifndef READER_NO_EXPLAIN
-                              {QStringLiteral("Explain line"), QStringLiteral("reader_explain")},
-#endif
-                              {QStringLiteral("Close popup"), QStringLiteral("reader_close_popup")},
-                              {QStringLiteral("Quick menu"), QStringLiteral("reader_menu")},
-                              {QStringLiteral("Game menu"), QStringLiteral("furoshiki_game_menu")},
-                              {QStringLiteral("Start or stop reading"), QStringLiteral("furoshiki_read")},
-                              {QStringLiteral("Show or hide text panel"), QStringLiteral("furoshiki_text_panel")},
-                              {QStringLiteral("Full screen"), QStringLiteral("furoshiki_full_screen")},
-                              {QStringLiteral("Settings"), QStringLiteral("furoshiki_settings")},
-#ifndef READER_NO_SAVE_SYNC
-                              {QStringLiteral("Show next guide step"), QStringLiteral("furoshiki_guide")},
-                              {QStringLiteral("Check off guide step"), QStringLiteral("furoshiki_guide_done")},
-#endif
-                              {QStringLiteral("Read text now"), QStringLiteral("furoshiki_ocr_read")}};
-        if (Reader::ConsoleTraits::HasNextChoice) {
-            actions.insert(3, {QStringLiteral("Skip to next choice"), QStringLiteral("reader_next_choice")});
-        }
-        const char* const names[] = {"Grip 1", "Grip 2", "Grip 3", "Grip 4", "The \"...\" button"};
-        for (int button = 1; button <= 5; ++button) {
-            out.append(Chosen(names[button - 1], Settings::KeyBackButton + QString::number(button),
-                              [button](const Settings& s) {
-                                  const QString now = s.BackButtonAction(button);
-                                  return now.isEmpty() ? QStringLiteral("none") : now;
-                              },
-                              actions));
-        }
         return out;
     }();
     return entries;

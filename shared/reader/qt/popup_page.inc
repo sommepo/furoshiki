@@ -34,6 +34,9 @@ static const char* const PopupPage = R"popup(<!doctype html>
   --font: "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo", sans-serif;
 }
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+/* The popup above its word (Reader.anchor("bottom")): the box keeps to the window's bottom edge,
+   next to the word, while its height eases (Reader.easeInPage). */
+html.anchor-bottom body { display: flex; flex-direction: column; justify-content: flex-end; height: 100vh; }
 body { font-family: var(--font); color: var(--text); -webkit-user-select: none; user-select: none; }
 .popup {
   box-sizing: border-box;
@@ -50,7 +53,14 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
-html.android .popup, html.android .popup.translucent { -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* No blur of the page's own: in the apps the game is another window or surface under the page,
+   which a page cannot see (the programs paint the game's blur under the popup themselves), and
+   drawn without the GPU the blur made every moving frame slow: on the Steam Deck a tab's change
+   ran at 15 to 30 frames a second, at 60 without it (2026-11-30). A page that is composed with
+   what is behind it (a browser's preview) sets html.blur-behind to keep it. */
+html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
 /* The scroll bar is part of the popup, not a thing beside it: no track, no buttons, hidden at
    rest and shown only while actively scrolling. (No scrollbar-width or scrollbar-color here: with
    either, Chromium draws its own bar with a track and passes these rules over.) */
@@ -915,15 +925,21 @@ html.android .popup, html.android .popup.translucent { -webkit-backdrop-filter: 
     if (!marking) { markLast = 0; marking = requestAnimationFrame(markFrame); }
   }
   function stepSpring(s, dt) {
-    for (let i = 0; i < 2; i++) {
-      s.v += (-s.k * (s.x - s.to) - 2 * s.z * Math.sqrt(s.k) * s.v) * dt / 2;
-      s.x += s.v * dt / 2;
+    // In steps of at most 4 ms however long the frame was, so that a mark gets there in the
+    // same time on a page drawn slowly (the Steam Deck's software-drawn popup, 2026-11-30: "the
+    // animation when hitting L and R on popup extremely sluggish") as on a fast one.
+    const steps = Math.max(2, Math.ceil(dt / 0.004));
+    for (let i = 0; i < steps; i++) {
+      s.v += (-s.k * (s.x - s.to) - 2 * s.z * Math.sqrt(s.k) * s.v) * dt / steps;
+      s.x += s.v * dt / steps;
     }
     if (Math.abs(s.x - s.to) < 0.05 && Math.abs(s.v) < 0.5) { s.x = s.to; s.v = 0; return false; }
     return true;
   }
   function markFrame(time) {
-    const dt = markLast ? Math.min(0.034, (time - markLast) / 1000) : 0.016;
+    // The time that really passed (up to a fifth of a second, after a stall): a cap of one
+    // frame at 30 a second made the marks crawl wherever frames came slower than that.
+    const dt = markLast ? Math.min(0.2, (time - markLast) / 1000) : 0.016;
     markLast = time;
     let moving = false;
     for (const edges of [marks.tab, marks.kanji, marks.entry]) for (const s of edges) if (!isNaN(s.x) && stepSpring(s, dt)) moving = true;
@@ -1180,9 +1196,53 @@ html.android .popup, html.android .popup.translucent { -webkit-backdrop-filter: 
     return row;
   }
 
+  // ---- The box's height eased by the page (Reader.easeInPage) ----
+  // Where the app's window cannot ease its own height smoothly (Qt WebEngine: every step a resize
+  // of the page's view, slow even on the GPU; the Steam Deck, 2026-11-30), the page eases the box:
+  // the window takes the taller of the two heights at once, the box goes from the old height to
+  // the new one, and the page says "eased" so that a window that is to be shorter shrinks only then.
+  let pageEase = false, easeToEntry = false, heightEase = null, lastFit = 0, lastContent = 0;
+  function easeHeight(from) {
+    if (!pageEase || still || !(from > 0)) return;
+    if (heightEase) clearTimeout(heightEase.timer);
+    const state = { timer: 0, started: false };
+    heightEase = state;
+    popup.style.transition = "none";
+    popup.style.height = from + "px";
+    void popup.offsetHeight;
+    const finish = () => {
+      if (heightEase !== state) return;
+      heightEase = null;
+      window.removeEventListener("resize", go);
+      popup.style.transition = "";
+      popup.style.height = "";
+      post({ type: "eased" });
+    };
+    function go() {
+      if (state.started || heightEase !== state) return;
+      state.started = true;
+      window.removeEventListener("resize", go);
+      // The height the window will take: the entry's or the whole content's, as the app fits it.
+      const asked = (easeToEntry ? Math.min(lastFit || lastContent, lastContent || lastFit) : lastContent) || popup.scrollHeight;
+      const to = Math.max(1, Math.min(asked, window.innerHeight));
+      popup.style.transition = "height 0.2s cubic-bezier(0.2, 0.8, 0.3, 1)";
+      popup.style.height = to + "px";
+      clearTimeout(state.timer);
+      state.timer = setTimeout(finish, 240);
+    }
+    if (((easeToEntry ? Math.min(lastFit || lastContent, lastContent || lastFit) : lastContent) || 0) > window.innerHeight + 1) {
+      // Taller: once the window has grown (or a moment later, if it cannot).
+      window.addEventListener("resize", go);
+      state.timer = setTimeout(go, 150);
+    } else {
+      go();
+    }
+  }
+
   /** Shows another kind's tab: [kind], or a step along the row (Reader.tab). Keeps built panes cached. */
   function choose(kind) {
     if (asking >= 0 || design || kind === tab || !tabs.some((one) => one.kind === kind)) return;
+    const heightBefore = popup.offsetHeight;
     if (currentPane) {
       currentPane.scrollTop = popup.scrollTop;
       currentPane.chosen = chosen;
@@ -1223,6 +1283,7 @@ html.android .popup, html.android .popup.translucent { -webkit-backdrop-filter: 
     placePaneMarks(true);
     rise([state.pane]);
     report(true);
+    easeHeight(heightBefore);
     scheduleLater();
     post({ type: "tab", kind: kind });
   }
@@ -2292,6 +2353,8 @@ html.android .popup, html.android .popup.translucent { -webkit-backdrop-filter: 
       need = content; // a message
     }
     // The corners and the height as drawn, for what an app draws behind the page (Android's blurred game).
+    lastFit = fit;
+    lastContent = content;
     post({ type: "size", width: popup.offsetWidth, height: content, fit: fit, need: need, entries: entries.length, tabs: tabs.length,
            rail: !!activeRoot().querySelector(":scope > .kanji-rail"),
            scrolled: popup.scrollTop, boxes: boxes, ease: performance.now() < easeUntil,
@@ -2780,6 +2843,15 @@ html.android .popup, html.android .popup.translucent { -webkit-backdrop-filter: 
       restTop = wasRest;
       reportSoon();
     },
+    /** Whether the page eases the box's height on a tab's change (where the app's window cannot). */
+    easeInPage(on, toEntry) {
+      pageEase = !!on;
+      easeToEntry = !!toEntry;
+    },
+    /** Which edge of the window the box keeps to: "bottom" for a popup above its word. */
+    anchor(side) {
+      document.documentElement.classList.toggle("anchor-bottom", side === "bottom");
+    },
     /** The next tab (1) or the one before (-1), round the row: a controller's R1 and L1. */
     tab(step) {
       if (tabs.length < 2) return;
@@ -3222,12 +3294,14 @@ static const PopupTheme PopupThemes[] = {
    Every colour is a variable. Since 2026-11-17 Kon is the maintainer's own Kon of their Z13
    (its design "kon-mine": headword #fff in Gothic, furigana at 64 %, unknown as a tint, accent
    and top edge #fff, card buttons 24, frequencies 12.5), for every app. Frequencies at 10 since 2026-11-23 (the
-   maintainer: "decrease the size of the frequency tags by default"), the first four shown. */
+   maintainer: "decrease the size of the frequency tags by default"), the first four shown. Rounded
+   corners (10px) since 2026-11-30 (the maintainer: "by default corners of the popup should be
+   rounded"). */
 :root {
   --font: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif;
   --ground: #101a3a; --raised: #18244d; --text: #ece5d3; --dim: #8a93b5; --accent: #ffffff;
   --rule: rgba(236, 229, 211, 0.22); --headword: #ffffff; --top: #ffffff;
-  --edge: var(--rule); --radius: 2px;
+  --edge: var(--rule); --radius: 10px;
   --box: transparent; --box-pressed: var(--raised); --sign: var(--text); --book: var(--dim);
 }
 .popup {

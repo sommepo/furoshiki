@@ -35,6 +35,11 @@ void SetScreenShown(bool shown);
 /// The program stopped the game for a menu of its own, or let it go on: the reader's pause
 /// ends with the program's.
 void ProgramPaused(bool paused);
+/// The game's picture as the core has it now and where it is in the screen widget, handed to
+/// `done` on the main thread a moment later; a null image where there is no game. For the
+/// program's menus over a game: a grab of the screen widget cannot see what the core draws
+/// (on the Steam Deck it came out as stripes, 2026-11-30).
+void GamePicture(std::function<void(const QImage& frame, const QRectF& where)> done);
 
 /// The pointer over the game, in the screen widget's own units, before the game hears of it.
 /// True when the reader keeps it.

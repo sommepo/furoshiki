@@ -29,6 +29,8 @@ class ReaderHost(
     private val onLeaving: () -> Unit = {},
     /** The backlog shown by the app itself, not as a screen of its own (an app's companion). */
     private val backlog: (() -> Unit)? = null,
+    /** The app's own settings page, where it has one (Furoshiki's): Settings opens it, not the reader's first page. */
+    private val settings: (() -> Unit)? = null,
 ) : ReaderOverlay.Host {
     override fun openBacklog() = backlog?.invoke() ?: openBacklogScreen()
 
@@ -36,7 +38,12 @@ class ReaderHost(
 
     override fun openStatistics() = open(ReaderStatsActivity::class.java)
 
-    override fun openSettings() = open(ReaderSettingsActivity::class.java)
+    override fun openSettings() = settings?.invoke() ?: open(ReaderSettingsActivity::class.java)
+
+    override fun openPanelSettings() {
+        onLeaving()
+        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.READING, ReaderSettings.KEY_PANEL_ENABLED))
+    }
 
     fun openPopupSettings() {
         onLeaving()

@@ -35,6 +35,17 @@ namespace Home::PopupStyle {
 /// The popup's settings as the CONSOLES page shows them, popup.design with a choice for each
 /// design in `folder` ("none" first).
 [[nodiscard]] QList<PlaySetting> Settings(const QString& folder);
+/// The layer the popup's settings are changed in while `console` and `game` play (both empty:
+/// nothing plays): the game's own where it has any of them, else its console's where that has
+/// any, else all consoles'. The Popup page and the Popup editor both start there, so that they
+/// show and change the same values.
+struct Layer {
+    QString console;
+    QString game;
+};
+[[nodiscard]] Layer PageLayer(const PlaySettings& play, const QString& folder, const QString& console, const QString& game);
+/// What applies from that layer down: its own value of `key`, else the next layer's, else empty.
+[[nodiscard]] QString Resolved(const PlaySettings& play, const QString& key, const Layer& layer);
 /// What a layer says for one of the reader's popup settings (reader_popup_theme and so on) on
 /// `console` and `game`, or nothing where no layer has it. reader_popup_css is the stylesheet of
 /// the design in use there over its own look, else empty (never the reader's own).

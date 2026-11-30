@@ -304,9 +304,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val steamInput by lazy { io.github.sommepo.furoshiki.steam.SteamInput(this, inGame = true) { runAction(it) } }
     private val steam by lazy {
         io.github.sommepo.furoshiki.steam.SteamUsb(this, steamInput) {
-            // One swipe across the pad crosses some two thirds of the game's screen.
-            io.github.sommepo.furoshiki.steam.SteamPad.Tuning(
-                swipePixels = maxOf(600.0, io.github.sommepo.furoshiki.reader.cursor.HoverCursor.width * 0.66)
+            // One swipe across the pad crosses some two thirds of the game's screen, times the user's
+            // trackpad speed (Settings › Controls, with the pads' other settings).
+            io.github.sommepo.furoshiki.steam.SteamSettings.tuning(
+                this,
+                io.github.sommepo.furoshiki.steam.SteamPad.Tuning(
+                    swipePixels = maxOf(600.0, io.github.sommepo.furoshiki.reader.cursor.HoverCursor.width * 0.66)
+                ),
             )
         }
     }
@@ -371,7 +375,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             textSize = 15f
             gravity = android.view.Gravity.CENTER
             setTextColor(android.graphics.Color.WHITE)
-            contentDescription = getString(R.string.action_panel)
+            contentDescription = getString(R.string.lower_key_line)
         }
         fun paintLine() {
             val on = !settings.panelAutoHide
@@ -609,10 +613,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun onOff(on: Boolean) = getString(if (on) R.string.menu_on else R.string.menu_off)
 
     /**
-     * The Quick menu (the reading layer's own): statistics, dictionaries, Anki, this game's card
-     * audio, what the game script offers, the settings, and the two switches a reader changes most.
-     * In the page's look as every menu over a game is; the game held still while it is open (the
-     * maintainer, 2026-11-17: the game's menu paused the game, and this, opened from it, let it run on).
+     * The Quick menu, a part of the Game menu (its row *Quick menu*, and the shortcut of that name):
+     * what is about reading this game. Explain, the guide, OCR, the text panel, this game's card
+     * audio, what the game script offers, statistics and Anki. In the page's look as every menu over
+     * a game is; the game held still while it is open (the maintainer, 2026-11-17).
      */
     private fun showReaderMenu() {
         if (leaving) return
@@ -620,6 +624,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val settings = ReaderSettings(this)
         val list = menu(R.string.game_menu_reader)
         fun row(label: Int, shown: Boolean = true, act: () -> Unit) { if (shown) list.row(getString(label), act = act) }
+        row(R.string.game_menu_back) { showMenu() }
         row(R.string.game_menu_explain, Explain.offered(this)) { explain() }
         row(if (guide?.shown == true) R.string.game_menu_guide_hide else R.string.game_menu_guide, guide?.offered() == true) { guide?.toggle() }
         row(R.string.game_menu_ocr_now, ocr?.active == true) { ocr?.readNow() }
@@ -630,12 +635,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         list.row(getString(R.string.reader_card_audio_game)) { pickCardAudio() }
         row(if (NextChoice.going) R.string.game_menu_next_choice_stop else R.string.game_menu_next_choice, Console.HAS_NEXT_CHOICE) { NextChoice.toggle() }
         row(R.string.game_menu_routes, Routes.offer() != null) { Routes.show(this) }
-        row(R.string.game_menu_patches, GameNative.features() and 32 != 0) { pickPatches() }
         if (host.gameActions().isNotEmpty()) list.row(getString(R.string.reader_game_actions)) { pickGameAction() }
         list.row(getString(R.string.reader_statistics)) { host.openStatistics() }
             .row(getString(R.string.reader_anki_setup)) { host.openAnkiSetup() }
             .row(getString(R.string.reader_reload_profile)) { io.github.sommepo.furoshiki.reader.ReaderNative.reloadProfile() }
-            .overGame()
+            .overGame(at = 1)
     }
 
     /** What this game's cards do with their line's audio: the setting for every game, or this game's own. */
@@ -680,16 +684,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (inMenu || leaving) return
         // Eden has no savestates.
         val states = Console.KEY != "switch"
-        // Not here by the maintainer's word (2026-11-17, from the Thor): cheat codes, changing the
-        // disc and hiding the second display's keys. The OCR text area is here again (2026-11-19):
-        // without its row a console game read by OCR had no way to set its area, and the shelf's
-        // "?" and the message "OCR is off for this game" both sent the user to it. The shortcuts
-        // are the controller screen's alone since 2026-11-20 (Settings › Controls › Controller).
+        val features = if (started) GameNative.features() else 0
+        val discs = if (started && features and 2 != 0) GameNative.discCount() else 0
+        val codes = Places.playSettings(this).raw("cheats.codes", Console.KEY, gameId)
+        // The Quick menu is a part of this one (the maintainer, 2026-11-30: one Game menu with the
+        // Quick menu in it). The shortcuts are the controller screen's (Settings › Controls › Controller).
         val list = menu(R.string.game_menu_title)
         fun row(label: Int, shown: Boolean = true, act: () -> Unit) { if (shown) list.row(getString(label), act = act) }
         row(R.string.game_menu_resume) {}
         row(R.string.reader_backlog, ReaderGlue.readerHost != null) { ReaderGlue.readerHost?.openBacklog() }
-        // The popup's own rows first, not behind Reading & Tools (the maintainer, 2026-11-27).
+        // The popup's own rows first, not behind the Quick menu (the maintainer, 2026-11-27).
         ReaderGlue.readerHost?.let { host ->
             val settings = ReaderSettings(this)
             list.row(getString(R.string.reader_section_popup)) { host.openPopupSettings() }
@@ -697,16 +701,37 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 settings.preferences.edit().putBoolean(ReaderSettings.KEY_SCREEN_TEXT, !settings.screenText).apply()
             }
             list.row(getString(R.string.reader_dictionaries)) { host.openDictionaries() }
+            // In this menu, which a two-finger tap opens (the maintainer, 2026-11-30: not found
+            // behind the Quick menu on the Y700); also on Settings › Controller.
+            list.keep(getString(R.string.reader_volume_advance), { onOff(settings.volumeAdvance) }) {
+                settings.volumeAdvance = !settings.volumeAdvance
+            }
+            row(R.string.game_menu_reader) { showReaderMenu() }
         }
-        row(R.string.game_menu_reader) { showReaderMenu() }
         row(R.string.game_menu_save, states) { pickState(save = true) }
         row(R.string.game_menu_load, states) { pickState(save = false) }
         row(if (fast) R.string.game_menu_fast_off else R.string.game_menu_fast_on) { setFast(!fast) }
+        // What the game is changed with, each where the core has it: its other discs, its patches and
+        // cheat codes. Codes stay where they can be seen and cleared, as they are applied at every start.
+        row(R.string.game_menu_disc, discs > 1) { pickDisc(discs) }
+        row(R.string.game_menu_patches, features and 32 != 0) { pickPatches() }
+        if (features and 64 != 0 || codes.isNotEmpty()) {
+            list.row(getString(R.string.game_menu_codes), codesSaid(codes)) { typeCodes() }
+        }
         // Not on a device with a second display, which never shows them (the maintainer, 2026-11-24).
         row(if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !ReaderSettings(this).twoScreens) { toggleTouchButtons() }
-        row(R.string.reader_settings, ReaderGlue.readerHost != null) { ReaderGlue.readerHost?.openSettings() }
+        // The page's own pages over the game, Back there coming back to it: this game's emulator
+        // settings, and the whole of Settings as the home screen has it.
+        row(R.string.game_menu_game_settings, gameId.isNotEmpty()) { HomeScreen.openFromGame(this, HomeScreen.OPEN_GAME, Console.KEY, gameId) }
+        row(R.string.reader_settings) { HomeScreen.openFromGame(this, HomeScreen.OPEN_SETTINGS) }
         row(R.string.game_menu_home) { askQuit() }
         list.overGame()
+    }
+
+    /** How many cheat codes this game has, as the menu says it. */
+    private fun codesSaid(codes: String): String {
+        val count = codes.lines().count { it.isNotBlank() }
+        return if (count == 0) getString(R.string.menu_off) else resources.getQuantityString(R.plurals.game_codes_count, count, count)
     }
 
     /**
@@ -722,7 +747,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             .overGame(at = 1)
     }
 
-    /** The plain boxes that are left (the cheat codes' field, should it come back to the menu). */
+    /** The plain boxes that are left (the cheat codes' field). */
     private fun dialog() = com.google.android.material.dialog.MaterialAlertDialogBuilder(
         android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
     )
@@ -843,9 +868,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 GameNative.applySetting("cheats.codes", codes)
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.game_codes_clear) { _, _ ->
+                kept.set("cheats.codes", "", Console.KEY, gameId)
+                GameNative.applySetting("cheats.codes", "")
+            }
             .setOnDismissListener {
                 inMenu = false
                 applyPause()
+                hideBars()
             }
             .show()
     }
@@ -1079,6 +1109,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun dispatchKeyEvent(raw: KeyEvent): Boolean {
         // The face buttons by place, whatever the device's letters (FaceButtons).
         val event = FaceButtons.byPlace(raw, nintendoFace)
+        // Volume buttons advance text (the game menu): a tap's going on, and no change of volume.
+        if (VolumeKeys.takes(event.keyCode, ReaderSettings(this).volumeAdvance)) {
+            when (VolumeKeys.act(event.action, event.repeatCount, io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen)) {
+                VolumeKeys.Act.CLOSE_POPUP -> io.github.sommepo.furoshiki.reader.ui.PopupKeys.close()
+                VolumeKeys.Act.ADVANCE -> ReaderSession.pressAdvance()
+                VolumeKeys.Act.NONE -> {}
+            }
+            return true
+        }
         // An open popup is modal: its buttons (and Back, which closes it) before anything else.
         if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen && ReaderGlue.onKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||

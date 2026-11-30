@@ -225,8 +225,11 @@ in Furoshiki, a layered one (`popup.opacity`…) with the rest of the popup's:
 | `accent` | — | `#rrggbb` for `--accent`; no setting yet, a style file may carry it |
 
 **No blur behind the popup**: a page can only blur what is in the page, and the game is another
-window (or surface) under it, so a slider for it would do nothing. `glass` asks for
-`backdrop-filter` all the same, for an engine that one day composes the two.
+window (or surface) under it, so a slider for it would do nothing. The programs paint the game's
+blur under the page themselves (Furoshiki on Linux, Windows' compositor). Since 2026-11-30 the
+page's own `backdrop-filter` (`.popup.translucent`, `glass`) is off unless `html.blur-behind` is
+set: drawn without the GPU it slowed every moving frame (the Steam Deck: a tab's change at 15 to
+30 frames a second, 60 without it).
 
 `Reader.ask(index)` puts the question about a card's audio in the place of that entry's buttons
 (listen, with the audio, without; the page answers `listen`, `keep` or `drop`),

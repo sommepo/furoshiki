@@ -15,6 +15,7 @@
 #include <dlfcn.h>
 #include <jni.h>
 #include <algorithm>
+#include <cstddef>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -506,6 +507,11 @@ JNIEXPORT jstring JNICALL GAME(info)(JNIEnv* env, jobject) {
         std::snprintf(text, sizeof(text), "%.6g", value);
         return std::string(text);
     };
+    // Each choice's name where the core gives it (reader_core_info.setting_choice_labels, since
+    // 2026-11-30), read only where the core's info reaches that field.
+    const bool labelled = info.struct_size >= offsetof(reader_core_info, setting_choice_labels) +
+                                                   sizeof(info.setting_choice_labels) &&
+                          info.setting_choice_labels != nullptr;
     for (uint32_t i = 0; i < info.setting_count; ++i) {
         const reader_core_setting& setting = info.settings[i];
         json += (i != 0 ? ",{" : "{");
@@ -516,7 +522,17 @@ JNIEXPORT jstring JNICALL GAME(info)(JNIEnv* env, jobject) {
         for (uint32_t choice = 0; choice < setting.choice_count; ++choice) {
             json += (choice != 0 ? "," : "") + JsonText(setting.choices[choice]);
         }
-        json += "]}";
+        json += "]";
+        const char* const* names = labelled ? info.setting_choice_labels[i] : nullptr;
+        if (names != nullptr) {
+            // A null name: the page shows the choice itself (an empty name, PlaySetting.shown).
+            json += ",\"choice_labels\":[";
+            for (uint32_t choice = 0; choice < setting.choice_count; ++choice) {
+                json += (choice != 0 ? "," : "") + JsonText(names[choice] != nullptr ? names[choice] : "");
+            }
+            json += "]";
+        }
+        json += "}";
     }
     json += "]}";
     return env->NewStringUTF(json.c_str());

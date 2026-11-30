@@ -16,6 +16,8 @@ import org.json.JSONObject
  */
 data class ArtSources(
     val vndb: Boolean = true,
+    /** The public collections that need no account (Covers.kt): xlenore's, libretro's, GameTDB. */
+    val collections: Boolean = true,
     val screenScraper: Boolean = false,
     val ssUser: String = "",
     val ssPassword: String = "",
@@ -28,7 +30,7 @@ data class ArtSources(
         val file = file(context)
         val partial = File(file.path + ".new")
         partial.writeText(
-            JSONObject().put("vndb", vndb).put("screenscraper", screenScraper).put("ss_user", ssUser)
+            JSONObject().put("vndb", vndb).put("collections", collections).put("screenscraper", screenScraper).put("ss_user", ssUser)
                 .put("ss_password", ssPassword).put("ss_dev_id", ssDevId).put("ss_dev_password", ssDevPassword).toString()
         )
         if (!partial.renameTo(file)) partial.delete()
@@ -40,7 +42,7 @@ data class ArtSources(
         fun load(context: Context): ArtSources = runCatching {
             val o = JSONObject(file(context).readText())
             ArtSources(
-                o.optBoolean("vndb", true), o.optBoolean("screenscraper", false), o.optString("ss_user"),
+                o.optBoolean("vndb", true), o.optBoolean("collections", true), o.optBoolean("screenscraper", false), o.optString("ss_user"),
                 o.optString("ss_password"), o.optString("ss_dev_id"), o.optString("ss_dev_password"),
             )
         }.getOrDefault(ArtSources())

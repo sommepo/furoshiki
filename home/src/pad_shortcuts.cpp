@@ -23,8 +23,8 @@ QString Conflict(const QString& input) {
         {QStringLiteral("l1"), QStringLiteral("goes to the next word not in Anki while reading")},
         {QStringLiteral("r1"), QStringLiteral("goes to the next word not in Anki while reading")},
         {QStringLiteral("north"), QStringLiteral("makes a card while reading")},
-        {QStringLiteral("east"), QStringLiteral("makes a card with audio while reading")},
-        {QStringLiteral("west"), QStringLiteral("opens the popup while reading")},
+        {QStringLiteral("west"), QStringLiteral("makes a card with audio while reading")},
+        {QStringLiteral("east"), QStringLiteral("opens or closes \"more\" while reading")},
         {QStringLiteral("south"), QStringLiteral("goes on in the game while reading")},
         {QStringLiteral("start"), QStringLiteral("is the game's Start")},
     };

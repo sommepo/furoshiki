@@ -9,5 +9,8 @@
  "vndb": "v93",
  "jiten": 95422,
  "anilist": null,
- "guide": "muv-luv"
+ "guide": "muv-luv",
+ "gametdb": {
+  "swi": "BF9TA"
+ }
 }

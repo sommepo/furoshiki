@@ -400,6 +400,7 @@ void LookupFlow::Position() {
     QSize size = fit(std::min(std::max(bounds.height() * share / 100, popup->Need()),
                               std::max(above, below)));
     const bool goes_above = size.height() <= above || above >= below;
+    popup->SetAnchorBottom(goes_above);
     const int room = goes_above ? above : below;
     if (size.height() > room) {
         size = fit(room);

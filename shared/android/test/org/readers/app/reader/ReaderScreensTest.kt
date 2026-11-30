@@ -412,24 +412,62 @@ class ReaderScreensTest {
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-settings-controller")
         assertEquals(ReaderSettingsActivity.Section.CONTROLLER, activity.openSection)
         assertEquals("Controller", heading(activity))
+        // Under the test there is no controller and no second display: the pointer's rows and the
+        // second display's are not shown, and Haptics is the app's Settings page's (one row).
         assertEquals(
-            listOfNotNull(
-                "reader_touch_buttons", "reader_touch_play", "reader_haptics",
-                "reader_cursor_toggle", "reader_cursor_speed", "reader_advance_button",
-                "reader_cursor_frame", "reader_cursor_home",
-                "reader_second_screen".takeIf { Console.SECOND_DISPLAY_FREE }
-            ),
+            listOf("reader_touch_buttons", "reader_touch_play", ReaderSettings.KEY_VOLUME_ADVANCE),
             entries(controller.preferenceScreen).mapNotNull { it.key }
         )
         // The few most changed are shown; the rest stand behind "More".
         assertEquals(7, controller.preferenceScreen.initialExpandedChildrenCount)
-        assertTrue(text(activity), text(activity).contains("Toggle instead of hold"))
+        assertTrue(text(activity), text(activity).contains("Volume buttons advance text"))
+        assertFalse(text(activity), text(activity).contains("Toggle instead of hold"))
 
         activity.onBackPressedDispatcher.onBackPressed()
         settingsPage(activity)
         assertNull(activity.openSection)
         assertEquals("Settings", heading(activity))
         assertFalse("still open", activity.isFinishing)
+    }
+
+    /** What *Next line button* kept (gone 2026-11-30) is taken out of the preferences, not left there unread. */
+    @Test
+    fun aGoneSettingsValueIsTakenOut() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = ReaderSettings.fresh(context)
+        prefs.edit().putString("reader_advance_button", "97").putBoolean("reader_advance_button_fixed", true).commit()
+        ReaderSettings(context)
+        assertFalse(prefs.contains("reader_advance_button"))
+        assertFalse(prefs.contains("reader_advance_button_fixed"))
+    }
+
+    /**
+     * Tap to advance kept off is turned on once (the maintainer, 2026-11-30, on the Y700: "tap to
+     * advance seems to no longer work at all"); turned off after that, it stays off.
+     */
+    @Test
+    fun tapToAdvanceKeptOffIsOnAgainOnce() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = ReaderSettings.fresh(context)
+        prefs.edit().clear().putBoolean(ReaderSettings.KEY_TOUCH_PLAY, false).commit()
+        assertTrue(ReaderSettings(context).touchPlay)
+        prefs.edit().putBoolean(ReaderSettings.KEY_TOUCH_PLAY, false).commit()
+        assertFalse(ReaderSettings(context).touchPlay)
+    }
+
+    /** Search settings finds what the pages show, and not the rows this device has no use for. */
+    @Test
+    fun theSearchLeavesOutWhatTheDeviceCannotUse() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val keys = ReaderSettingsActivity.all(context).map { it.key }
+        assertTrue(ReaderSettings.KEY_VOLUME_ADVANCE in keys)
+        // No controller, no second display under the test.
+        assertFalse(ReaderSettings.KEY_CURSOR_SPEED in keys)
+        assertFalse(ReaderSettings.KEY_HOVER_DELAY in keys)
+        assertFalse(ReaderSettings.KEY_SECOND_SCREEN in keys)
+        assertFalse(ReaderSettings.KEY_PANEL_DISPLAY in keys)
+        assertTrue(ReaderSettings.KEY_TOUCH_BUTTONS in keys)
+        assertEquals(1, ReaderSettingsActivity.find(context, "Volume buttons").size)
     }
 
     @Test
@@ -454,16 +492,18 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_PANEL_ENABLED,
                 ReaderSettings.KEY_FURIGANA, ReaderSettings.KEY_FONT_SIZE,
                 ReaderSettings.KEY_SCREEN_TEXT_OUTLINE, ReaderSettings.KEY_PANEL_AUTO_HIDE,
-                ReaderSettings.KEY_PANEL_DISPLAY, ReaderSettings.KEY_PANEL_POSITION, ReaderSettings.KEY_PANEL_HEIGHT,
+                // (the panel's display only where there is a second one)
+                ReaderSettings.KEY_PANEL_POSITION, ReaderSettings.KEY_PANEL_HEIGHT,
                 ReaderSettings.KEY_PANEL_OPACITY, ReaderSettings.KEY_SHOW_CHOICES, ReaderSettings.KEY_REREAD_COLOUR,
                 ReaderSettings.KEY_SESSION_HUD, ReaderSettings.KEY_STATS_STYLE, ReaderSettings.KEY_STATS_PAUSED,
                 ReaderSettings.KEY_IDLE_MINUTES, ReaderSettings.KEY_CLIPBOARD_AUTO,
                 // Popup
                 // Corners and opacity stand right after the theme since the settings were tidied (0.7.24).
                 ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
-                ReaderSettings.KEY_POPUP_SCALE, ReaderSettings.KEY_POPUP_FIT, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_HEIGHT,
+                // (the pointer's delay and leaving only where a controller is in reach)
+                ReaderSettings.KEY_POPUP_SCALE, ReaderSettings.KEY_POPUP_FIT, ReaderSettings.KEY_POPUP_HEIGHT,
                 ReaderSettings.KEY_POPUP_MARK_UNKNOWN, ReaderSettings.KEY_POPUP_AUTOHIDE,
-                ReaderSettings.KEY_POPUP_HIDE_ON_EXIT, ReaderSettings.KEY_CARD_CORNER,
+                ReaderSettings.KEY_CARD_CORNER,
                 ReaderSettings.KEY_POPUP_WIDTH, ReaderSettings.KEY_POPUP_GLOSSARY,
                 ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH, ReaderSettings.KEY_POPUP_HIDE_TAGS,
                 ReaderSettings.KEY_POPUP_PORTRAIT, ReaderSettings.KEY_POPUP_LOOKUPS, ReaderSettings.KEY_POPUP_CSS,
@@ -474,11 +514,9 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_AUDIO_LEAD, ReaderSettings.KEY_SCREENSHOT_CACHE, ReaderSettings.KEY_SCREENSHOT_WIDTH,
                 // Sources (the dev line's page: a published build has none, and the clipboard's row is on Reading)
                 // Controller
-                ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_TOUCH_PLAY, ReaderSettings.KEY_HAPTICS,
-                // (the buttons' own settings are the controller mapping screen's: ButtonMap)
-                ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_CURSOR_SPEED,
-                ReaderSettings.KEY_ADVANCE_BUTTON, ReaderSettings.KEY_CURSOR_FRAME, ReaderSettings.KEY_CURSOR_HOME,
-                ReaderSettings.KEY_SECOND_SCREEN.takeIf { Console.SECOND_DISPLAY_FREE },
+                ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_TOUCH_PLAY, ReaderSettings.KEY_VOLUME_ADVANCE,
+                // (the buttons' own settings are the controller mapping screen's: ButtonMap; the
+                // pointer's and the second display's only where the device has them)
             ),
             keys
         )

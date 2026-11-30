@@ -88,22 +88,37 @@ constexpr uint32_t ValueCount = 66;
 std::vector<std::string> g_number_names;
 std::vector<reader_core_register_name> g_register_names;
 
+const char* const RendererChoices[] = {"opengl", "software"};
+const char* const AspectChoices[] = {"auto", "4:3", "16:9", "stretch"};
 const char* const LanguageChoices[] = {"japanese", "english", "automatic"};
 const char* const ConfirmChoices[] = {"circle", "cross"};
-const char* const FilterChoices[] = {"auto", "nearest", "linear"};
+const char* const FilterChoices[] = {"auto", "nearest", "linear", "auto max quality"};
 const char* const CpuChoices[] = {"jit", "ir", "interpreter"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
 const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 4, 1, nullptr, 0},
+    // PPSSPP draws with OpenGL here (FixedOptions); the software renderer is its option.
+    {READER_CORE_SETTING_RENDERER, nullptr, READER_CORE_SETTING_CHOICE, "opengl", 0, 0, 0, READER_CHOICES(RendererChoices)},
+    {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(AspectChoices)},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"psp.language", "The console's language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
-    {"psp.confirm", "The button that says yes", READER_CORE_SETTING_CHOICE, "circle", 0, 0, 0, READER_CHOICES(ConfirmChoices)},
-    {"psp.texture_filter", "Texture smoothing", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(FilterChoices)},
-    {"psp.cpu", "The processor's emulation", READER_CORE_SETTING_CHOICE, "jit", 0, 0, 0, READER_CHOICES(CpuChoices)},
+    {"psp.language", "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
+    {"psp.confirm", "Confirm button", READER_CORE_SETTING_CHOICE, "circle", 0, 0, 0, READER_CHOICES(ConfirmChoices)},
+    {"psp.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(FilterChoices)},
+    {"psp.cpu", "CPU emulation", READER_CORE_SETTING_CHOICE, "jit", 0, 0, 0, READER_CHOICES(CpuChoices)},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
+// The choices' names as the pages show them, one list per row of Settings (null: none).
+const char* const RendererLabels[] = {"OpenGL", "Software"};
+const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
+const char* const LanguageLabels[] = {"Japanese", "English", "Automatic"};
+const char* const ConfirmLabels[] = {"Circle", "Cross"};
+const char* const FilterLabels[] = {"Automatic", "Nearest", "Linear", "Automatic, best quality"};
+const char* const CpuLabels[] = {"JIT", "IR JIT", "Interpreter"};
+const char* const* const SettingLabels[] = {nullptr,        RendererLabels, AspectLabels, nullptr,   nullptr, LanguageLabels,
+                                            ConfirmLabels,  FilterLabels,   CpuLabels,    nullptr,   nullptr};
+static_assert(std::size(SettingLabels) == std::size(Settings));
 #undef READER_CHOICES
 
 reader_core_info MakeInfo() {
@@ -164,6 +179,7 @@ reader_core_info MakeInfo() {
     info.cpu.highest_address = 0xFFFFFFFFULL;
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
+    info.setting_choice_labels = SettingLabels;
     // Since 2026-10-24: CWCheat codes through the libretro build's cheats (the host hands them
     // over); one controller; save sync's moments (the game's SAVEDATA folders, as PPSSPP Reader
     // keeps them: the saves folder is the memory stick).
@@ -291,21 +307,85 @@ void ApplySetting(const std::string& key, const std::string& value,
         const int times = std::clamp(std::atoi(value.c_str()), 1, 4);
         static const char* const sizes[] = {"480x272", "960x544", "1440x816", "1920x1088"};
         set("ppsspp_internal_resolution", sizes[times - 1]);
+    } else if (key == READER_CORE_SETTING_RENDERER) {
+        set("ppsspp_software_rendering", value == "software" ? "enabled" : "disabled");
     } else if (key == "psp.language") {
         set("ppsspp_language", value == "english" ? "English" : value == "automatic" ? "Automatic" : "Japanese");
     } else if (key == "psp.confirm") {
         set("ppsspp_button_preference", value == "cross" ? "Cross" : "Circle");
     } else if (key == "psp.texture_filter") {
-        set("ppsspp_texture_filtering", value == "nearest" ? "Nearest" : value == "linear" ? "Linear" : "Auto");
+        set("ppsspp_texture_filtering", value == "nearest"            ? "Nearest"
+                                        : value == "linear"           ? "Linear"
+                                        : value == "auto max quality" ? "Auto max quality"
+                                                                      : "Auto");
     } else if (key == "psp.cpu") {
         set("ppsspp_cpu_core", value == "ir" ? "IR JIT" : value == "interpreter" ? "Interpreter" : "JIT");
     }
 }
 
-/// Always so here: OpenGL (the picture is drawn into the program's window with it), the
-/// Japanese console that says yes with circle, unless the program says otherwise.
+// ---- PPSSPP's own options, as settings of their own (2026-11-30, the maintainer: "add back in
+// all emulator settings"): graphics, emulation and sound, as PPSSPP's options list them. Left out:
+// controllers, the network, cheats, the frame skipping type (listed, never read by this PPSSPP),
+// anti-aliasing (PPSSPP's OpenGL backend, the one it has here, offers no level of it), and what
+// FixedOptions keeps (the backend). The software renderer is picture.renderer above.
+
+const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
+const char* const ModelValues[] = {"PSP-1000", "psp_1000", "PSP-2000/3000", "psp_2000_3000", nullptr};
+const char* const IoValues[] = {"Fast", "Fast", "Host's speed", "Host", "Console's speed", "Simulate UMD delays", nullptr};
+const char* const LockValues[] = {"Default", "disabled", "222 MHz", "222MHz", "266 MHz", "266MHz", "333 MHz", "333MHz", "366 MHz", "366MHz", "399 MHz", "399MHz", "432 MHz", "432MHz", "444 MHz", "444MHz", "466 MHz", "466MHz", "499 MHz", "499MHz", "532 MHz", "532MHz", "555 MHz", "555MHz", "566 MHz", "566MHz", "599 MHz", "599MHz", "632 MHz", "632MHz", "666 MHz", "666MHz", "777 MHz", "777MHz", "888 MHz", "888MHz", "999 MHz", "999MHz", nullptr};
+const char* const SkipValues[] = {"Off", "disabled", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5", "6", "6",
+                                  "7", "7", "8", "8", nullptr};
+const char* const InflightValues[] = {"Off", "No buffer", "1 frame", "Up to 1", "2 frames", "Up to 2", nullptr};
+const char* const SplineValues[] = {"Low", "Low", "Medium", "Medium", "High", "High", nullptr};
+const char* const EffectsValues[] = {"Off", "disabled", "Safe", "Safe", "Balanced", "Balanced", "Aggressive",
+                                     "Aggressive", nullptr};
+const char* const ScaleTypeValues[] = {"xBRZ", "xbrz", "Hybrid", "hybrid", "Bicubic", "bicubic", "Hybrid and bicubic",
+                                       "hybrid_bicubic", nullptr};
+const char* const ScaleLevelValues[] = {"Off", "disabled", "2x", "2x", "3x", "3x", "4x", "4x", "5x", "5x", nullptr};
+const char* const AnisotropicValues[] = {"Off", "disabled", "2x", "2x", "4x", "4x", "8x", "8x", "16x", "16x", nullptr};
+
+const ReaderLibretro::OptionSetting OptionSettings[] = {
+    {"psp.model", "Model", "ppsspp_psp_model", "PSP-2000/3000", ModelValues},
+    // "Default": the clock each game sets itself (222 or 333 MHz), so no share of it can be given.
+    {"psp.cpu_speed", "CPU clock", "ppsspp_locked_cpu_speed", "Default", LockValues},
+    {"psp.fast_memory", "Fast memory access", "ppsspp_fast_memory", "1", OnOff},
+    {"psp.ignore_bad_memory", "Ignore bad memory accesses", "ppsspp_ignore_bad_memory_access", "1", OnOff},
+    {"psp.io_timing", "Disc reading speed", "ppsspp_io_timing_method", "Fast", IoValues},
+    {"psp.real_clock", "Force real clock sync", "ppsspp_force_lag_sync", "0", OnOff},
+    {"psp.cache_iso", "Load the disc into memory", "ppsspp_cache_iso", "0", OnOff},
+    {"psp.crop_16_9", "Crop to 16:9", "ppsspp_cropto16x9", "1", OnOff},
+    {"psp.frame_skip", "Frame skipping", "ppsspp_frameskip", "Off", SkipValues},
+    {"psp.auto_frame_skip", "Automatic frame skipping", "ppsspp_auto_frameskip", "0", OnOff},
+    {"psp.duplicate_frames", "Duplicate frames to 60 Hz", "ppsspp_frame_duplication", "1", OnOff},
+    {"psp.detect_rate", "Detect frame rate changes", "ppsspp_detect_vsync_swap_interval", "0", OnOff},
+    {"psp.inflight_frames", "Buffered frames", "ppsspp_inflight_frames", "2 frames", InflightValues},
+    {"psp.skip_buffer_effects", "Skip buffer effects", "ppsspp_skip_buffer_effects", "0", OnOff},
+    {"psp.disable_culling", "Disable culling", "ppsspp_disable_range_culling", "0", OnOff},
+    {"psp.skip_readbacks", "Skip GPU readbacks", "ppsspp_skip_gpu_readbacks", "0", OnOff},
+    {"psp.lazy_textures", "Lazy texture caching", "ppsspp_lazy_texture_caching", "0", OnOff},
+    {"psp.spline_quality", "Spline and Bezier curve quality", "ppsspp_spline_quality", "High", SplineValues},
+    {"psp.lower_effects", "Lower resolution for effects", "ppsspp_lower_resolution_for_effects", "Off", EffectsValues},
+    {"psp.hardware_transform", "Hardware transform", "ppsspp_gpu_hardware_transform", "1", OnOff},
+    {"psp.software_skinning", "Software skinning", "ppsspp_software_skinning", "1", OnOff},
+    {"psp.hardware_tessellation", "Hardware tessellation", "ppsspp_hardware_tesselation", "0", OnOff},
+    {"psp.upscale_type", "Texture upscaling type", "ppsspp_texture_scaling_type", "xBRZ", ScaleTypeValues},
+    {"psp.upscale_level", "Texture upscaling", "ppsspp_texture_scaling_level", "Off", ScaleLevelValues},
+    {"psp.deposterize", "Texture deposterizing", "ppsspp_texture_deposterize", "0", OnOff},
+    {"psp.anisotropic", "Anisotropic filtering", "ppsspp_texture_anisotropic_filtering", "16x", AnisotropicValues},
+    {"psp.smart_2d_filter", "Smart 2D texture filtering", "ppsspp_smart_2d_texture_filtering", "0", OnOff},
+    {"psp.texture_replacement", "Replacement textures", "ppsspp_texture_replacement", "0", OnOff},
+};
+
+/// Always so here: OpenGL (the picture is drawn into the program's window with it).
 const char* const FixedOptions[] = {
     "ppsspp_backend", "opengl",
+    nullptr, nullptr,
+};
+
+/// Until the program's settings say otherwise: the Japanese console that says yes with circle.
+/// Not fixed: the settings psp.language and psp.confirm set them (a fixed option would be put
+/// back after them, as Azahar's layout and language were until 2026-11-30).
+const char* const DefaultOptions[] = {
     "ppsspp_language", "Japanese",
     "ppsspp_button_preference", "Circle",
     nullptr, nullptr,
@@ -368,6 +448,9 @@ ReaderLibretro::Glue MakeGlue() {
     glue.identify = &Identify;
     glue.apply_setting = &ApplySetting;
     glue.fixed_options = FixedOptions;
+    glue.default_options = DefaultOptions;
+    glue.option_settings = OptionSettings;
+    glue.option_setting_count = std::size(OptionSettings);
     glue.one_frame_a_run = true;
     glue.before_load = &BeforeLoad;
     glue.save_locations = &SaveLocations;

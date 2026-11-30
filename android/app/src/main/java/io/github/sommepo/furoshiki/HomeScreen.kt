@@ -63,6 +63,25 @@ object HomeScreen {
     /** The Home key's intent: the shelf, from anywhere. */
     fun home(): Intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /** What the page is asked to open over a game ([openFromGame]): its Settings, or this game's settings. */
+    const val EXTRA_OPEN = "open"
+    const val EXTRA_OPEN_CONSOLE = "open_console"
+    const val EXTRA_OPEN_GAME = "open_game"
+    const val OPEN_SETTINGS = "settings"
+    const val OPEN_GAME = "game"
+
+    /**
+     * The page's Settings, or a game's own settings (the Consoles page for it), from the game's menu
+     * (the maintainer, 2026-11-30: in-game Settings reaches the same pages as the home Settings). The
+     * page comes over the game, which stands still behind it; Back from what was opened comes back
+     * to the game (HomeActivity's backToGame). As the home screen the page is in a task of its own,
+     * so it is reached by the Home key's intent, as [GameActivity.leave] does.
+     */
+    fun openFromGame(context: Context, what: String, console: String = "", game: String = "") {
+        val intent = if (chosen(context)) home() else Intent(context, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        context.startActivity(intent.putExtra(EXTRA_OPEN, what).putExtra(EXTRA_OPEN_CONSOLE, console).putExtra(EXTRA_OPEN_GAME, game))
+    }
+
     // ---- The game in play, said by its process to the page's (a file: two processes) ----
 
     private fun playingFile(context: Context) = File(context.filesDir, "playing.json")

@@ -85,6 +85,7 @@
 #include "reader/core/crt.h"
 #include "reader/core/emulator.h"
 #include "reader/core/memory_card.h"
+#include "reader/core_library/ps2_settings.h"
 #include "reader_core.h"
 
 // Down here: X11's names clash with everything.
@@ -152,17 +153,29 @@ const reader_core_setting CoreSettings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 8, 1, nullptr, 0},
     {READER_CORE_SETTING_RENDERER, nullptr, READER_CORE_SETTING_CHOICE, DefaultRenderer, 0, 0, 0, READER_CHOICES(RendererChoices)},
     {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(AspectChoices)},
-    {READER_CORE_SETTING_VSYNC, nullptr, READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_VSYNC, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"ps2.fast_boot", "Skip the console's start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"ps2.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {"ps2.blending", "Blending accuracy", READER_CORE_SETTING_CHOICE, "basic", 0, 0, 0, READER_CHOICES(BlendingChoices)},
-    {"ps2.texture_filter", "Texture smoothing", READER_CORE_SETTING_CHOICE, "bilinear-ps2", 0, 0, 0, READER_CHOICES(FilterChoices)},
-    {"ps2.widescreen", "Widescreen patches (some games)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {"ps2.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "bilinear-ps2", 0, 0, 0, READER_CHOICES(FilterChoices)},
+    {"ps2.widescreen", "Widescreen", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
 #undef READER_CHOICES
+// The choices' names as the pages show them, one list per row of CoreSettings (null: none).
+#ifdef _WIN32
+const char* const RendererLabels[] = {"Direct3D 11", "Direct3D 12", "Vulkan", "OpenGL", "Software"};
+#else
+const char* const RendererLabels[] = {"Vulkan", "OpenGL", "Software"};
+#endif
+const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
+const char* const BlendingLabels[] = {"Minimum", "Basic", "Medium", "High", "Full", "Maximum"};
+const char* const FilterLabels[] = {"Nearest", "Bilinear (PS2)", "Bilinear (forced)", "Bilinear (forced, except sprites)"};
+const char* const* const CoreLabels[] = {nullptr, RendererLabels, AspectLabels, nullptr, nullptr, nullptr, nullptr,
+                                         BlendingLabels, FilterLabels, nullptr, nullptr, nullptr};
+static_assert(std::size(CoreLabels) == std::size(CoreSettings));
 
 reader_core_info MakeInfo() {
     g_number_names.clear();
@@ -224,8 +237,11 @@ reader_core_info MakeInfo() {
     info.cpu.hook_alignment = 4;
     info.cpu.thumb_odd = 0;
     info.cpu.highest_address = ~0ULL; // as registers.h: Lua's negative numbers are the top of it
-    info.settings = CoreSettings;
-    info.setting_count = static_cast<uint32_t>(std::size(CoreSettings));
+    // PCSX2's own settings after these (ps2_settings.h, 2026-11-30).
+    const auto& table = Ps2Settings::Table(CoreSettings, std::size(CoreSettings));
+    info.settings = table.data();
+    info.setting_count = static_cast<uint32_t>(table.size());
+    info.setting_choice_labels = Ps2Settings::Labels(CoreLabels, std::size(CoreLabels)).data();
     // Since 2026-10-24: the game's own card for save sync (asked for before it is opened, made
     // and formatted after if new, every write told), two DualShock 2s with rumble, a disc
     // changed by its file, savestates answered.
@@ -280,7 +296,7 @@ void PutSettings() {
                                                    : aspect == "16:9"    ? "16:9"
                                                    : aspect == "stretch" ? "Stretch"
                                                                          : "Auto 4:3/3:2");
-    si.SetBoolValue("EmuCore/GS", "VsyncEnable", on(Value(READER_CORE_SETTING_VSYNC, "0")));
+    si.SetBoolValue("EmuCore/GS", "VsyncEnable", on(Value(READER_CORE_SETTING_VSYNC, "1")));
     g_volume = std::clamp(std::atoi(Value(READER_CORE_SETTING_VOLUME, "100").c_str()), 0, 100);
     const float speed = std::max(0.0f, static_cast<float>(std::atof(Value(READER_CORE_SETTING_SPEED, "100").c_str())));
     g_speed = speed > 0.0f ? speed : 100.0f;
@@ -320,6 +336,11 @@ void PutSettings() {
                                            : filter == "bilinear-forced"            ? 1
                                            : filter == "bilinear-forced-no-sprites" ? 3
                                                                                     : 2);
+    Ps2Settings::Put(si, [](const char* key) -> std::optional<std::string> {
+        std::scoped_lock values_lock{g_values_mutex};
+        const auto found = g_values.find(key);
+        return found != g_values.end() ? std::optional<std::string>(found->second) : std::nullopt;
+    });
 }
 
 std::vector<std::string> CoreFolders();

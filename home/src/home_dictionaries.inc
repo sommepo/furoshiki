@@ -87,13 +87,37 @@ void HomeWindow::ShowSettingsSection(const QString& section) {
     }
     const QList<Item> items = Items();
     for (int i = 0; i < items.size(); ++i) {
-        if (items[i].kind == Item::Settings && items[i].system == section) {
+        if ((items[i].kind == Item::Settings && items[i].system == section) ||
+            (items[i].kind == Item::Consoles && section == QStringLiteral("Consoles"))) {
             axis_choice = i;
             pages_rows = true;
             break;
         }
     }
     update();
+}
+
+void HomeWindow::ShowGameSettings(const QString& console, const QString& game) {
+    for (int i = 0; i < consoles.size(); ++i) {
+        if (consoles[i].key == console) {
+            console_layer = i + 1;
+            console_game = 0;
+            console_group.clear();
+            const QList<ConsoleGame> games = console_games.value(console);
+            for (int j = 0; j < games.size(); ++j) {
+                if (games[j].id == game) {
+                    console_game = j + 1;
+                }
+            }
+        }
+    }
+    ShowSettingsSection(QStringLiteral("Consoles"));
+    for (const Item& item : Items()) {
+        if (item.kind == Item::Consoles) {
+            row_choice.insert(item.label, 0);
+        }
+    }
+    Changed(PartCard | PartList);
 }
 
 namespace {
@@ -242,6 +266,7 @@ void HomeWindow::ScriptArtNext() {
         want.english = RecordOf(game.id).english;
         want.system = LibrarySystemOf(game.console);
         want.vndb = RecordOf(game.id).vndb;
+        want.gametdb = RecordOf(game.id).gametdb.value(ArtPlatform(game.id));
         if (!script_art->Start(want, SharedFolder())) {
             ++script_art_done;
         }

@@ -113,24 +113,162 @@ const char* const FilterChoices[] = {"nearest", "bilinear", "jinc2", "xbr"};
 const char* const RegionChoices[] = {"auto", "ntsc-j", "ntsc-u", "pal"};
 const char* const CdSpeedChoices[] = {"1", "2", "4", "8"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
+// Vertical sync and the fast boot are on, as on every other console (2026-11-30): DuckStation's
+// desktop defaults had both off, its Android ones on. The vertical sync is let go of at any speed
+// but the console's own (Apply), as DuckStation's frontends do.
 const reader_core_setting CoreSettings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 8, 1, nullptr, 0},
     {READER_CORE_SETTING_RENDERER, nullptr, READER_CORE_SETTING_CHOICE, "opengl", 0, 0, 0, READER_CHOICES(RendererChoices)},
     {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(AspectChoices)},
-    {READER_CORE_SETTING_VSYNC, nullptr, READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_VSYNC, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"ps1.true_color", "True colour (no dithering)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {"ps1.texture_filter", "Texture smoothing", READER_CORE_SETTING_CHOICE, "nearest", 0, 0, 0, READER_CHOICES(FilterChoices)},
-    {"ps1.pgxp", "Steadier 3D (PGXP)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {"ps1.widescreen", "Widescreen (a hack: some games)", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {"ps1.fast_boot", "Skip the console's start-up screen", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {"ps1.region", "Console region", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(RegionChoices)},
-    {"ps1.cd_speed", "CD reading speed (times the console's)", READER_CORE_SETTING_CHOICE, "1", 0, 0, 0, READER_CHOICES(CdSpeedChoices)},
+    {"ps1.true_color", "True colour", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {"ps1.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "nearest", 0, 0, 0, READER_CHOICES(FilterChoices)},
+    {"ps1.pgxp", "PGXP geometry correction", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {"ps1.widescreen", "Widescreen", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
+    {"ps1.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"ps1.region", "Region", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(RegionChoices)},
+    {"ps1.cd_speed", "Disc reading speed", READER_CORE_SETTING_CHOICE, "1", 0, 0, 0, READER_CHOICES(CdSpeedChoices)},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
+// The choices' names as the pages show them, one list per row of CoreSettings (null: none).
+const char* const RendererLabels[] = {"OpenGL", "Software"};
+const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
+const char* const FilterLabels[] = {"Nearest", "Bilinear", "JINC2", "xBR"};
+const char* const RegionLabels[] = {"Automatic", "NTSC-J", "NTSC-U", "PAL"};
+const char* const CdSpeedLabels[] = {"1x", "2x", "4x", "8x"};
+const char* const* const CoreLabels[] = {nullptr, RendererLabels, AspectLabels, nullptr, nullptr, nullptr, nullptr,
+                                         FilterLabels, nullptr, nullptr, nullptr, RegionLabels, CdSpeedLabels,
+                                         nullptr, nullptr};
+static_assert(std::size(CoreLabels) == std::size(CoreSettings));
 #undef READER_CHOICES
+
+// DuckStation's own settings, as settings of their own (2026-11-30, the maintainer: "add back in
+// all emulator settings"): those of its Console, Emulation, Enhancements, Display, Audio and
+// Advanced pages that this core's DuckStation runs with. Left out: controllers, memory cards,
+// the frontend's own (messages, pausing, fullscreen, rewind and run-ahead, which want its frame
+// loop), the post-processing chain (the CRT picture is the program's), the audio backend (the
+// core's own) and the Hacks section DuckStation hides. Each row is a key of settings.ini; a
+// switch has no values, the others pairs of the value as the page has it and DuckStation's.
+struct IniSetting {
+    const char* key;
+    const char* label;
+    const char* section;
+    const char* name;
+    char type;                 ///< 'b' a bool, 's' a string, 'i' a number
+    const char* default_value; ///< DuckStation's own default, in its own words
+    const char* const* values;
+};
+const char* const CpuModeValues[] = {"Interpreter", "Interpreter", "Cached interpreter", "CachedInterpreter",
+                                     "JIT", "Recompiler", nullptr};
+const char* const FastmemValues[] = {"Off", "Disabled", "Lookup table", "LUT", "Memory mapping", "MMap", nullptr};
+// Multisampling, and with "SSAA" its per-sample shading too (DuckStation's own menu has them so):
+// ApplySetting splits the two.
+const char* const MsaaValues[] = {"Off", "1", "2x MSAA", "2", "4x MSAA", "4", "8x MSAA", "8",
+                                  "2x SSAA", "2s", "4x SSAA", "4s", "8x SSAA", "8s", nullptr};
+const char* const DownsampleValues[] = {"Off", "Disabled", "Box", "Box", "Adaptive", "Adaptive", nullptr};
+const char* const CropValues[] = {"None", "None", "Overscan", "Overscan", "All borders", "Borders", nullptr};
+const char* const SeekValues[] = {"1x", "1", "2x", "2", "3x", "3", "4x", "4", "5x", "5", "6x", "6", "7x", "7",
+                                  "8x", "8", "9x", "9", "10x", "10", "Instant", "0", nullptr};
+const char* const BufferValues[] = {"1024", "1024", "2048", "2048", "3072", "3072", "4096", "4096", "8192", "8192",
+                                    nullptr};
+const char* const ScreenFilterValues[] = {"Nearest", "false", "Bilinear", "true", nullptr};
+const IniSetting IniSettings[] = {
+    {"ps1.cpu_mode", "CPU emulation", "CPU", "ExecutionMode", 's', nullptr, CpuModeValues},
+    {"ps1.recompiler_icache", "JIT instruction cache", "CPU", "RecompilerICache", 'b', "0", nullptr},
+    {"ps1.memory_exceptions", "JIT memory exceptions", "CPU", "RecompilerMemoryExceptions", 'b', "0", nullptr},
+    {"ps1.fastmem", "Fast memory access", "CPU", "FastmemMode", 's', nullptr, FastmemValues},
+    {"ps1.ram_8mb", "8 MB RAM", "Console", "Enable8MBRAM", 'b', "0", nullptr},
+    {"ps1.msaa", "Anti-aliasing", "GPU", "Multisamples", 'i', "1", MsaaValues},
+    {"ps1.scaled_dithering", "Scaled dithering", "GPU", "ScaledDithering", 'b', "0", nullptr},
+    {"ps1.downsample", "Downsampling", "GPU", "DownsampleMode", 's', "Disabled", DownsampleValues},
+    {"ps1.no_interlacing", "Disable interlacing", "GPU", "DisableInterlacing", 'b', "1", nullptr},
+    {"ps1.force_ntsc", "Force NTSC timings", "GPU", "ForceNTSCTimings", 'b', "0", nullptr},
+    {"ps1.chroma_smoothing", "Chroma smoothing for 24-bit video", "GPU", "ChromaSmoothing24Bit", 'b', "0", nullptr},
+    {"ps1.gpu_thread", "Software renderer thread", "GPU", "UseThread", 'b', "1", nullptr},
+    {"ps1.software_readbacks", "Software renderer for readbacks", "GPU", "UseSoftwareRendererForReadbacks", 'b', "0",
+     nullptr},
+    {"ps1.pgxp_culling", "Culling correction", "GPU", "PGXPCulling", 'b', "1", nullptr},
+    {"ps1.pgxp_textures", "Texture correction", "GPU", "PGXPTextureCorrection", 'b', "1", nullptr},
+    {"ps1.pgxp_vertex_cache", "Vertex cache", "GPU", "PGXPVertexCache", 'b', "0", nullptr},
+    {"ps1.pgxp_cpu", "CPU mode", "GPU", "PGXPCPU", 'b', "0", nullptr},
+    {"ps1.pgxp_projection", "Preserve projection precision", "GPU", "PGXPPreserveProjFP", 'b', "0", nullptr},
+    {"ps1.pgxp_depth", "Depth buffer", "GPU", "PGXPDepthBuffer", 'b', "0", nullptr},
+    {"ps1.crop", "Crop", "Display", "CropMode", 's', "Overscan", CropValues},
+    {"ps1.force_4_3_24bit", "4:3 for 24-bit video", "Display", "Force4_3For24Bit", 'b', "0", nullptr},
+    {"ps1.linear_filtering", "Screen filter", "Display", "LinearFiltering", 's', "true", ScreenFilterValues},
+    {"ps1.integer_scaling", "Integer scaling", "Display", "IntegerScaling", 'b', "0", nullptr},
+    {"ps1.all_frames", "Show every frame", "Display", "DisplayAllFrames", 'b', "0", nullptr},
+    {"ps1.host_refresh", "Sync to the screen's refresh rate", "Main", "SyncToHostRefreshRate", 'b', "0", nullptr},
+    {"ps1.cd_seek", "Disc seek speed", "CDROM", "SeekSpeedup", 'i', "1", SeekValues},
+    {"ps1.cd_thread", "Read the disc on its own thread", "CDROM", "ReadThread", 'b', "1", nullptr},
+    {"ps1.cd_to_ram", "Load the disc into memory", "CDROM", "LoadImageToRAM", 'b', "0", nullptr},
+    {"ps1.region_check", "Disc region check", "CDROM", "RegionCheck", 'b', "0", nullptr},
+    {"ps1.mute_cd", "Mute CD audio", "CDROM", "MuteCDAudio", 'b', "0", nullptr},
+    {"ps1.audio_buffer", "Buffer size", "Audio", "BufferSize", 'i', "2048", BufferValues},
+    {"ps1.audio_resampling", "Resampling", "Audio", "Resampling", 'b', "1", nullptr},
+    {"ps1.audio_sync", "Sync to the sound", "Audio", "Sync", 'b', "1", nullptr},
+};
+const char* const OverclockChoices[] = {"50%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%"};
+
+/// A value as the page has it, as DuckStation's (the pairs of an IniSetting), or as it is.
+std::string IniValue(const IniSetting& row, const std::string& value) {
+    for (const char* const* at = row.values; at != nullptr && at[0] != nullptr && at[1] != nullptr; at += 2) {
+        if (value == at[0]) {
+            return at[1];
+        }
+    }
+    return value;
+}
+
+/// CoreSettings and a row for each IniSetting and the overclock, made once, with the choices' names.
+std::vector<reader_core_setting> g_settings_table;
+std::vector<std::vector<const char*>> g_settings_choices;
+std::vector<std::string> g_settings_defaults;
+std::vector<const char* const*> g_settings_labels;
+
+void MakeSettingsTable() {
+    if (!g_settings_table.empty()) {
+        return;
+    }
+    g_settings_table.assign(std::begin(CoreSettings), std::end(CoreSettings) - 2); // before the CRT and the speed
+    g_settings_labels.assign(std::begin(CoreLabels), std::end(CoreLabels) - 2);
+    g_settings_choices.resize(std::size(IniSettings));
+    g_settings_defaults.resize(std::size(IniSettings));
+    for (size_t i = 0; i < std::size(IniSettings); ++i) {
+        const IniSetting& row = IniSettings[i];
+        std::string theirs = row.default_value != nullptr ? row.default_value
+                             : std::string(row.name) == "ExecutionMode"
+                                 ? Settings::GetCPUExecutionModeName(Settings::DEFAULT_CPU_EXECUTION_MODE)
+                                 : Settings::GetCPUFastmemModeName(Settings::DEFAULT_CPU_FASTMEM_MODE);
+        std::string ours = theirs;
+        for (const char* const* at = row.values; at != nullptr && at[0] != nullptr; at += 2) {
+            g_settings_choices[i].push_back(at[0]);
+            if (theirs == at[1]) {
+                ours = at[0];
+            }
+        }
+        g_settings_defaults[i] = ours;
+        reader_core_setting setting{};
+        setting.key = row.key;
+        setting.label = row.label;
+        setting.kind = row.values == nullptr ? READER_CORE_SETTING_SWITCH : READER_CORE_SETTING_CHOICE;
+        setting.default_value = g_settings_defaults[i].c_str();
+        if (row.values != nullptr) {
+            setting.choices = g_settings_choices[i].data();
+            setting.choice_count = static_cast<uint32_t>(g_settings_choices[i].size());
+        }
+        g_settings_table.push_back(setting);
+    }
+    g_settings_table.push_back({"ps1.overclock", "CPU clock", READER_CORE_SETTING_CHOICE, "100%", 0, 0, 0,
+                                OverclockChoices, static_cast<uint32_t>(std::size(OverclockChoices))});
+    g_settings_table.insert(g_settings_table.end(), std::end(CoreSettings) - 2, std::end(CoreSettings));
+    // The IniSettings' and the overclock's choices are names already.
+    g_settings_labels.resize(g_settings_table.size() - 2, nullptr);
+    g_settings_labels.insert(g_settings_labels.end(), std::end(CoreLabels) - 2, std::end(CoreLabels));
+}
 
 // The kinds of controller a port may have (DuckStation's controller types), for the program's
 // mapping page: the digital pad (the app's default) and the DualShock (sticks, rumble).
@@ -189,8 +327,10 @@ reader_core_info MakeInfo() {
     info.cpu.hook_alignment = 4;
     info.cpu.thumb_odd = 0;
     info.cpu.highest_address = ~0ULL; // as registers.h: Lua's negative numbers are the top of it
-    info.settings = CoreSettings;
-    info.setting_count = static_cast<uint32_t>(std::size(CoreSettings));
+    MakeSettingsTable();
+    info.settings = g_settings_table.data();
+    info.setting_count = static_cast<uint32_t>(g_settings_table.size());
+    info.setting_choice_labels = g_settings_labels.data();
     // Since 2026-10-24: a game's own card for save sync (asked for before it is opened, every
     // write told), the discs of a set (an .m3u), two ports with a DualShock's sticks and rumble
     // if chosen, savestates answered.
@@ -312,11 +452,13 @@ public:
         SetDefaultSettings(m_settings);
         // The defaults that are this core's: the system folder Reader Home gives (where the
         // user puts their console's BIOS), OpenGL (the CRT picture is drawn there), each
-        // game's own memory card, the window's own refresh.
+        // game's own memory card, and the defaults CoreSettings lists where DuckStation's differ
+        // on a computer (vertical sync, the fast boot): what runs when the program hands nothing.
         m_settings.SetStringValue("BIOS", "SearchDirectory", g_paths.system.c_str());
         m_settings.SetStringValue("GPU", "Renderer", Settings::GetRendererName(GPURenderer::HardwareOpenGL));
         m_settings.SetStringValue("MemoryCards", "Directory", g_paths.saves.c_str());
-        m_settings.SetBoolValue("Display", "VSync", false);
+        m_settings.SetBoolValue("Display", "VSync", true);
+        m_settings.SetBoolValue("BIOS", "PatchFastBoot", true);
         m_settings.SetBoolValue("Main", "StartPaused", false);
         m_settings.SetBoolValue("Main", "SaveStateOnExit", false);
         // Two controllers (the program's first two), each a digital pad until it chooses.
@@ -386,7 +528,7 @@ public:
             display->DestroyRenderDevice();
             return false;
         }
-        display->SetVSync(false);
+        display->SetVSync(g_settings.video_sync_enabled && m_frame_limit && m_speed == 100.0f);
         m_display = std::move(display);
         return true;
     }
@@ -414,7 +556,9 @@ public:
             m_audio_stream->SetOutputVolume(g_settings.audio_output_volume);
         }
         if (m_display) {
-            m_display->SetVSync(g_settings.video_sync_enabled);
+            // At the console's own speed only (as DuckStation's frontends do): faster or slower,
+            // the screen's refresh would hold the game to its own pace.
+            m_display->SetVSync(g_settings.video_sync_enabled && m_frame_limit && m_speed == 100.0f);
         }
     }
     bool Save(const std::string& path) { return SaveState(path.c_str()); }
@@ -466,6 +610,36 @@ private:
                                                                                : "Auto");
         } else if (key == "ps1.cd_speed") {
             m_settings.SetIntValue("CDROM", "ReadSpeedup", std::clamp(number(), 1, 10));
+        } else if (key == "ps1.msaa") {
+            // "2x SSAA" and the rest: multisampling with per-sample shading (MsaaValues).
+            std::string theirs = "1";
+            for (const IniSetting& row : IniSettings) {
+                if (key == row.key) {
+                    theirs = IniValue(row, value);
+                }
+            }
+            m_settings.SetIntValue("GPU", "Multisamples", std::clamp(std::atoi(theirs.c_str()), 1, 8));
+            m_settings.SetBoolValue("GPU", "PerSampleShading", !theirs.empty() && theirs.back() == 's');
+        } else if (key == "ps1.overclock") {
+            const int percent = std::clamp(number(), 10, 1000);
+            m_settings.SetBoolValue("CPU", "OverclockEnable", percent != 100);
+            m_settings.SetIntValue("CPU", "OverclockNumerator", percent);
+            m_settings.SetIntValue("CPU", "OverclockDenominator", 100);
+        } else {
+            for (const IniSetting& row : IniSettings) {
+                if (key != row.key) {
+                    continue;
+                }
+                const std::string theirs = IniValue(row, value);
+                if (row.type == 'b') {
+                    m_settings.SetBoolValue(row.section, row.name, on());
+                } else if (row.type == 'i') {
+                    m_settings.SetIntValue(row.section, row.name, std::atoi(theirs.c_str()));
+                } else {
+                    m_settings.SetStringValue(row.section, row.name, theirs.c_str());
+                }
+                break;
+            }
         }
     }
 

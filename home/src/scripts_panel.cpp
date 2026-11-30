@@ -263,7 +263,7 @@ void ScriptsPanel::Filter() {
         const auto [cover, spine] = art ? ArtOf(game.id) : std::pair<bool, bool>{true, true};
         const bool keep = state == AnyState || (state == InLibrary && game.in_library) || (state == NotInLibrary && !game.in_library) ||
                           (state == NoScript && (game.script == Script::None || game.script == Script::NotInstalled || game.script == Script::TooNew)) ||
-                          (state == NoNames && NamesWanted(game)) || (state == NoArt && (!cover || !spine)) ||
+                          (state == NoNames && NamesWanted(game)) || (state == NoArt && !cover) ||
                           (state == Updates && game.script == Script::Update);
         if (!keep) {
             continue;

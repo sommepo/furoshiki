@@ -233,7 +233,7 @@ class SteamPad(var tuning: Tuning = Tuning()) {
     }
 
     private fun tick(side: Int, micros: Int) {
-        if (tuning.haptics && pulses.size < 4) pulses.addLast(Pulse(side, micros))
+        if (tuning.haptics && micros > 0 && pulses.size < 4) pulses.addLast(Pulse(side, micros))
     }
 
     companion object {

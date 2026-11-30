@@ -15,13 +15,12 @@ import org.json.JSONObject
 /**
  * A game's box art. As on the desktop the user's own comes first: a picture in the console's
  * covers folder by the game's ID, or beside the game's file by its name or in a "covers" folder
- * there. Without one it is fetched once: from the public thumbnails by the file's name, whose
- * Redump names they share (covers.json for the IDs that are named otherwise), by the game's
- * serial for a PlayStation or a PS2, and a PSP game's own art from its disc. The pictures stay on
- * the device.
+ * there. Without one it is fetched once: ScreenScraper and VNDB where the user has them on
+ * (ArtFinder), then the public collections that need no account (collectionCovers), then the art
+ * the game's own file carries (a PSP disc's, a Vita game's, a Switch game's icon). The pictures
+ * stay on the device.
  */
 object Covers {
-    private const val THUMBNAILS = "https://thumbnails.libretro.com/"
     private const val TIMEOUT_MS = 10_000
     private val SYSTEMS = mapOf(
         "psp" to "Sony - PlayStation Portable", "dc" to "Sega - Dreamcast", "3ds" to "Nintendo - Nintendo 3DS",
@@ -68,6 +67,125 @@ object Covers {
 
     @Volatile private var records: JSONObject? = null
 
+    /** A game's title record's GameTDB ID of its console (titles.json, "gametdb"), or "". */
+    private fun gametdbOf(context: Context, id: String): String = runCatching {
+        recordOf(context, id) // reads the records once
+        records?.optJSONObject(id)?.optString("gametdb").orEmpty()
+    }.getOrDefault("")
+
+    @Volatile private var catalogues: JSONObject? = null
+
+    /** shared/art/catalogues.json (tools/art-index.py), in the app as front/catalogues.json. */
+    private fun catalogue(context: Context, console: String): JSONObject = runCatching {
+        val all = catalogues ?: JSONObject(context.assets.open("front/catalogues.json").bufferedReader().use { it.readText() }).also { catalogues = it }
+        all.optJSONObject(console)
+    }.getOrNull() ?: JSONObject()
+
+    /**
+     * The addresses a cover is looked for at in the public collections that need no account, best
+     * first, as on the desktop (`home/src/art_fetch.cpp`, CollectionCovers): a PS1 or PS2 game's by
+     * its serial in xlenore's covers, a PSP or Dreamcast disc's in libretro's thumbnails (its
+     * serial's name there from catalogues.json, else the file's own name), a DS, 3DS or Switch
+     * game's on GameTDB (its game code; a 3DS cartridge's product code from its file, else its
+     * record's or its name's; a Switch title's GameTDB ID from its record).
+     */
+    fun collectionCovers(context: Context, key: String, id: String, game: File, names: List<String>): List<String> {
+        val out = ArrayList<String>()
+        val serial = id.uppercase().filter { it in '0'..'9' || it in 'A'..'Z' }
+        fun discs(console: String) {
+            val repository = SYSTEMS.getValue(console).replace(' ', '_')
+            val named = catalogue(context, console).optString(serial)
+            if (named.isNotEmpty()) out.add(libretroCover(repository, named))
+            val file = game.nameWithoutExtension
+            if (file.isNotEmpty() && file != named) out.add(libretroCover(repository, file))
+        }
+        when (key) {
+            "ps1", "ps2" -> if (SONY_SERIAL.matches(id)) out.add("${BY_SERIAL.getValue(key)}$id.jpg")
+            "psp", "dc" -> discs(key)
+            "nds" -> out.addAll(gameTdbCovers("ds", id.uppercase()))
+            "3ds" -> {
+                val codes = linkedSetOf(productCode3ds(game), gametdbOf(context, id).uppercase())
+                names.forEach { codes.add(catalogue(context, "3ds").optString(ArtFinder.plainName(it))) }
+                codes.filter { it.isNotEmpty() }.forEach { out.addAll(gameTdbCovers("3ds", it)) }
+            }
+            "switch" -> out.addAll(gameTdbCovers("switch", gametdbOf(context, id).uppercase()))
+        }
+        return out
+    }
+
+    private val SONY_SERIAL = Regex("^[A-Z]{4}-\\d{5}$")
+    private val GAMETDB_CODE = Regex("^[A-Z0-9]{4,6}$")
+    private val REGION_LANGUAGE = mapOf('J' to "JA", 'E' to "US", 'P' to "EN", 'D' to "DE", 'F' to "FR", 'S' to "ES", 'I' to "IT", 'K' to "KO", 'U' to "AU")
+
+    private fun libretroCover(repository: String, name: String): String =
+        "https://raw.githubusercontent.com/libretro-thumbnails/$repository/master/Named_Boxarts/" + Uri.encode(name.replace(NOT_IN_NAMES, "_")) + ".png"
+
+    /** GameTDB's covers of a game, the large before the small, in its region's language first. */
+    private fun gameTdbCovers(console: String, code: String): List<String> {
+        if (!GAMETDB_CODE.matches(code)) return emptyList()
+        // The last letter of a DS or 3DS game code is its region.
+        val languages = linkedSetOf<String>()
+        if (console != "switch") REGION_LANGUAGE[code.last()]?.let { languages.add(it) }
+        languages.addAll(listOf("JA", "US", "EN"))
+        return languages.flatMap { language -> listOf("coverHQ", "coverM").map { "https://art.gametdb.com/$console/$it/$language/$code.jpg" } }
+    }
+
+    /**
+     * A 3DS game file's product code on its cartridge ("AVSJ" of CTR-P-AVSJ): a .3ds/.cci's first
+     * partition, a .cxi's own header, or a .cia's first content where it is not encrypted; "" where
+     * the file says none.
+     */
+    fun productCode3ds(game: File): String = try {
+        RandomAccessFile(game, "r").use { file ->
+            fun ncch(at: Long): String {
+                if (at < 0 || at + 0x200 > file.length()) return ""
+                val header = ByteArray(0x200)
+                file.seek(at)
+                file.readFully(header)
+                if (String(header, 0x100, 4, Charsets.ISO_8859_1) != "NCCH") return ""
+                val code = String(header, 0x150, 16, Charsets.ISO_8859_1).substringBefore('\u0000').trim()
+                return PRODUCT_CODE.matchEntire(code)?.groupValues?.get(1).orEmpty()
+            }
+            if (file.length() < 0x200) return ""
+            val head = ByteArray(0x200)
+            file.readFully(head)
+            when {
+                String(head, 0x100, 4, Charsets.ISO_8859_1) == "NCSD" -> ncch(int32(head, 0x120) * 0x200)
+                String(head, 0x100, 4, Charsets.ISO_8859_1) == "NCCH" -> ncch(0)
+                // A CIA: its header (0x2020 bytes), certificates, ticket and TMD, each from a
+                // multiple of 64 bytes; then its first content.
+                int32(head, 0) == 0x2020L -> {
+                    fun align(value: Long) = (value + 63) and 63L.inv()
+                    var at = align(0x2020)
+                    for (size in listOf(0x8, 0xC, 0x10)) at = align(at + int32(head, size))
+                    ncch(at)
+                }
+                else -> ""
+            }
+        }
+    } catch (_: Exception) {
+        ""
+    }
+
+    private val PRODUCT_CODE = Regex("^[A-Z]{3}-[A-Z]-([A-Z0-9]{4})$")
+
+    /**
+     * Whether a picture is GameTDB's stand-in for a Switch game sold only on the eShop: a card of
+     * Nintendo's red (nearly three parts in four), not a box.
+     */
+    private fun eshopCard(file: File): Boolean {
+        val picture = android.graphics.BitmapFactory.decodeFile(file.path) ?: return false
+        val small = android.graphics.Bitmap.createScaledBitmap(picture, 24, 24, false)
+        var red = 0
+        for (y in 0 until 24) for (x in 0 until 24) {
+            val c = small.getPixel(x, y)
+            if ((c shr 16 and 0xFF) > 170 && (c shr 8 and 0xFF) < 70 && (c and 0xFF) < 80) red++
+        }
+        if (small !== picture) small.recycle()
+        picture.recycle()
+        return red * 2 > 24 * 24
+    }
+
     /**
      * Fetches the game's art into the console's covers (and spines) folder; the cover, or null.
      * ScreenScraper and VNDB first, where the user has them on (ArtSources): the Japanese box and
@@ -88,27 +206,18 @@ object Covers {
             if (found.cover) return File(own, "$safe.jpg")
         }
         if (!wantCover) return null
-        val names = try {
-            JSONObject(context.assets.open("front/covers.json").bufferedReader().use { it.readText() })
-        } catch (_: Exception) {
-            JSONObject()
-        }
-        val addresses = ArrayList<String>()
-        val system = SYSTEMS[key] ?: return null
-        val thumbnails = THUMBNAILS + Uri.encode(system) + "/Named_Boxarts/"
-        names.optString(id).takeIf { it.isNotEmpty() }?.let { addresses.add(thumbnails + Uri.encode(it) + ".png") }
-        addresses.add(thumbnails + Uri.encode(game.nameWithoutExtension.replace(NOT_IN_NAMES, "_")) + ".png")
-        BY_SERIAL[key]?.let { addresses.add("$it${Uri.encode(id)}.jpg") }
-        for (address in addresses) {
-            val type = address.substringAfterLast('.')
-            download(address, File(own, "$safe.$type"))?.let { return it }
+        if (sources.collections) {
+            for (address in collectionCovers(context, key, id, game, listOf(title, recordOf(context, id).first))) {
+                val type = address.substringAfterLast('.')
+                download(address, File(own, "$safe.$type"), eshopCheck = address.contains("art.gametdb.com/switch/"))?.let { return it }
+            }
         }
         if (key == "psp" && game.extension.equals("iso", ignoreCase = true)) return fromPspDisc(game, File(own, "$safe.png"))
         if (key == "psvita") return fromVitaGame(context, id, File(own, "$safe.png"))
         return null
     }
 
-    private fun download(address: String, to: File): File? {
+    private fun download(address: String, to: File, eshopCheck: Boolean = false): File? {
         val partial = File(to.path + ".new")
         return try {
             val connection = URL(address).openConnection() as HttpURLConnection
@@ -122,7 +231,7 @@ object Covers {
             } finally {
                 connection.disconnect()
             }
-            if (isPicture(partial) && partial.renameTo(to)) {
+            if (isPicture(partial) && !(eshopCheck && eshopCard(partial)) && partial.renameTo(to)) {
                 to
             } else {
                 partial.delete()

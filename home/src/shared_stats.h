@@ -39,6 +39,17 @@ bool WriteOwn(const QString& folder, const QJsonObject& record);
 /// Returns how many devices were added.
 int AddOthers(Library& library, const QString& folder);
 
+/**
+ * The other Furoshikis' reading from the save sync service's GET /v1/stats (every device's
+ * record, as each sends its own database's), written into the folder as
+ * service-<install>.json in this folder's format, so that AddOthers adds them as it adds a
+ * synced device's file. Only Furoshiki's records (app "reader-home", and Furoshiki for
+ * Android's, "furoshi..."): the retired reader apps' records are left out, as a device's
+ * library already counts those apps' reading. `own_install` (this install's ID) is left out
+ * too. A file is written only when its reading changed. Returns how many files changed.
+ */
+int TakeFromService(const QString& folder, const QByteArray& stats_json, const QString& own_install);
+
 /// Goals: what goals.json holds and when it was written (0 for none).
 struct Goals {
     int daily{}, weekly{}, monthly{}, yearly{};

@@ -6,12 +6,14 @@
    Every colour is a variable. Since 2026-11-17 Kon is the maintainer's own Kon of their Z13
    (its design "kon-mine": headword #fff in Gothic, furigana at 64 %, unknown as a tint, accent
    and top edge #fff, card buttons 24, frequencies 12.5), for every app. Frequencies at 10 since 2026-11-23 (the
-   maintainer: "decrease the size of the frequency tags by default"), the first four shown. */
+   maintainer: "decrease the size of the frequency tags by default"), the first four shown. Rounded
+   corners (10px) since 2026-11-30 (the maintainer: "by default corners of the popup should be
+   rounded"). */
 :root {
   --font: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif;
   --ground: #101a3a; --raised: #18244d; --text: #ece5d3; --dim: #8a93b5; --accent: #ffffff;
   --rule: rgba(236, 229, 211, 0.22); --headword: #ffffff; --top: #ffffff;
-  --edge: var(--rule); --radius: 2px;
+  --edge: var(--rule); --radius: 10px;
   --box: transparent; --box-pressed: var(--raised); --sign: var(--text); --book: var(--dim);
 }
 .popup {

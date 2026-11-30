@@ -32,7 +32,6 @@ import android.widget.Toast
 import org.readers.app.R
 import org.readers.app.reader.PresentedLine
 import org.readers.app.reader.ProfileStatus
-import org.readers.app.reader.ReaderNative
 import org.readers.app.reader.ReaderCatalog
 import org.readers.app.reader.ReaderSession
 import org.readers.app.reader.ReaderSettings
@@ -73,6 +72,9 @@ class ReaderOverlay(
         fun openSettings()
         fun openDictionaries()
         fun openAnkiSetup()
+
+        /** The text panel's own settings (its menu's last row): the settings, where an app has no page for them. */
+        fun openPanelSettings() = openSettings()
 
         /** Lets the user say what the running game's cards do with their line's audio. */
         fun chooseCardAudio()
@@ -1233,29 +1235,20 @@ class ReaderOverlay(
         Toast.makeText(context, R.string.reader_line_copied, Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * The panel's own menu (its ⋮): what is about the panel alone. The rest (statistics, the
+     * reading timer, dictionaries, Anki, this game's card audio) is in the menus over the game.
+     */
     private fun showMenu(anchor: View) {
         val menu = PopupMenu(context, anchor)
-        val paused = settings.statsPaused
         menu.menu.add(0, 1, 0, R.string.reader_copy_line)
-        menu.menu.add(0, 2, 1, R.string.reader_statistics)
-        menu.menu.add(0, 3, 2, if (paused) R.string.reader_resume_tracking else R.string.reader_pause_tracking)
-        menu.menu.add(0, 4, 3, R.string.reader_dictionaries)
-        menu.menu.add(0, 5, 4, R.string.reader_anki_setup)
-        menu.menu.add(0, 6, 5, R.string.reader_settings)
-        menu.menu.add(0, 7, 6, R.string.reader_reload_profile)
-        menu.menu.add(0, 8, 7, R.string.reader_card_audio_game)
-        if (host.gameActions().isNotEmpty()) menu.menu.add(0, 9, 8, R.string.reader_game_actions)
+        menu.menu.add(0, 2, 1, R.string.reader_panel_hide)
+        menu.menu.add(0, 3, 2, R.string.reader_panel_settings)
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> copyLine()
-                2 -> host.openStatistics()
-                3 -> ReaderSession.toggleStatsPaused()
-                4 -> host.openDictionaries()
-                5 -> host.openAnkiSetup()
-                6 -> host.openSettings()
-                7 -> ReaderNative.reloadProfile()
-                8 -> host.chooseCardAudio()
-                9 -> host.chooseGameAction()
+                2 -> settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, false).apply()
+                3 -> host.openPanelSettings()
             }
             true
         }

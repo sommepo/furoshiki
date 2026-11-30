@@ -15,6 +15,7 @@
 // with this program; if not, write to the Free Software Foundation, Inc.,
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+#include <cstdlib>
 #include "renderer/vulkan/screen_renderer.h"
 
 #include "renderer/vulkan/state.h"
@@ -163,7 +164,25 @@ bool ScreenRenderer::setup() {
     bool support_d24u8 = static_cast<bool>(d24u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
     bool support_d32u8 = static_cast<bool>(d32u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
 
+    // Under gamescope (the Steam Deck's Game Mode) BGRA8 first: gamescope's Vulkan layer refuses an
+    // RGBA8 swapchain whenever it cannot hand the game's surface straight to the display (a window
+    // over the game, such as Furoshiki's menus): "Refusing to make swapchain (unsupported VkFormat)",
+    // and the game went black under the menu (2026-11-30). gamescope scales the picture itself; FSR
+    // falls back to bilinear (set_filter).
+    const char *gamescope = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+    if (gamescope != nullptr && *gamescope != '\0') {
+        for (const auto &format : surface_formats) {
+            if (format.format == vk::Format::eB8G8R8A8Unorm && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
+                surface_format = format;
+                surface_format_found = true;
+                break;
+            }
+        }
+    }
+
     for (const auto &format : surface_formats) {
+        if (surface_format_found)
+            break;
         // actually we don't care that much because we will just be copying what the game rendered
         // Prefer RGBA8 because the FSR storage-image shader has an rgba8 format qualifier.
         if (format.format == vk::Format::eR8G8B8A8Unorm
@@ -722,15 +741,24 @@ bool ScreenRenderer::rebuild_swapchain_if_visible() {
     state.device.waitIdle();
     destroy_swapchain();
 
+    // A surface or swapchain that cannot be made now (on the Steam Deck under gamescope a window
+    // shown over the game's once gave ErrorInitializationFailed, and the exception ended the whole
+    // program, 2026-11-30) is tried again at the next frame, on a surface made anew.
+    try {
 #ifdef __ANDROID__
-    if (!create())
-        return false;
+        if (!create())
+            return false;
 #else
-    if (need_surface_recreate && !create())
-        return false;
+        if (need_surface_recreate && !create())
+            return false;
 #endif
-
-    create_swapchain();
+        create_swapchain();
+    } catch (const vk::SystemError &error) {
+        LOG_WARN("The swapchain could not be made ({}); trying again with a new surface", error.what());
+        destroy_swapchain();
+        need_surface_recreate = true;
+        return false;
+    }
     return static_cast<bool>(swapchain);
 }
 

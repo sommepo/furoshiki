@@ -8,5 +8,8 @@
  "jellyfin": [],
  "vndb": "v3770",
  "anilist": null,
- "guide": "aiyoku-no-eustia"
+ "guide": "aiyoku-no-eustia",
+ "gametdb": {
+  "swi": "A73ZA"
+ }
 }

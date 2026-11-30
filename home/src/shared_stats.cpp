@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QSysInfo>
@@ -167,6 +168,54 @@ int AddOthers(Library& library, const QString& folder) {
     }
     library.days = days.values();
     return added;
+}
+
+int TakeFromService(const QString& folder, const QByteArray& stats_json, const QString& own_install) {
+    const QJsonArray devices = QJsonDocument::fromJson(stats_json).object().value(QStringLiteral("devices")).toArray();
+    if (devices.isEmpty() || !QDir().mkpath(folder)) {
+        return 0;
+    }
+    static const QRegularExpression install_form(QStringLiteral("^[0-9a-f]{8,64}$"));
+    int changed = 0;
+    for (const QJsonValue& value : devices) {
+        const QJsonObject record = value.toObject();
+        const QString app = record.value(QStringLiteral("app")).toString();
+        const QString install = record.value(QStringLiteral("id")).toString().toLower();
+        if ((app != QStringLiteral("reader-home") && !app.startsWith(QStringLiteral("furoshi"))) ||
+            !install_form.match(install).hasMatch() || install == own_install.toLower()) {
+            continue;
+        }
+        QJsonArray days;
+        for (const QJsonValue& entry : record.value(QStringLiteral("days")).toArray()) {
+            const QJsonObject day = entry.toObject();
+            days.append(QJsonObject{{QStringLiteral("day"), day.value(QStringLiteral("day"))},
+                                    {QStringLiteral("game"), day.value(QStringLiteral("game"))},
+                                    {QStringLiteral("chars"), day.value(QStringLiteral("chars"))},
+                                    {QStringLiteral("active_ms"), day.value(QStringLiteral("active_ms"))}});
+        }
+        QString name = record.value(QStringLiteral("device")).toString().trimmed();
+        const QJsonObject made{{QStringLiteral("format"), Format},
+                               {QStringLiteral("version"), 1},
+                               {QStringLiteral("device"), QStringLiteral("service-") + install},
+                               {QStringLiteral("name"), name.isEmpty() ? app : name},
+                               {QStringLiteral("platform"), record.value(QStringLiteral("platform")).toString()},
+                               {QStringLiteral("from"), QStringLiteral("save sync service")},
+                               {QStringLiteral("games"), record.value(QStringLiteral("games")).toObject()},
+                               {QStringLiteral("systems"), QJsonObject{}},
+                               {QStringLiteral("days"), days}};
+        const QString path = QDir(folder).filePath(QStringLiteral("service-") + install + QStringLiteral(".json"));
+        QJsonObject was = ReadJson(path);
+        was.remove(QStringLiteral("written"));
+        if (was == made) {
+            continue;
+        }
+        QJsonObject out = made;
+        out.insert(QStringLiteral("written"), record.value(QStringLiteral("sent")).toDouble());
+        if (WriteJson(path, out)) {
+            ++changed;
+        }
+    }
+    return changed;
 }
 
 Goals ReadGoals(const QString& folder) {

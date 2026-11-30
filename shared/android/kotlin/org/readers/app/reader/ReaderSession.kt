@@ -600,7 +600,11 @@ object ReaderSession {
             currentChoices = presented
         } else {
             // The frame on screen still shows the previous line: keep it for that line.
-            current?.let { media?.captureForLine(it.backlogId, immediately = true) }
+            current?.let {
+                media?.captureForLine(it.backlogId, immediately = true)
+                // Its audio ends where this line's begins: kept for the backlog to play again.
+                media?.keepClip(it.backlogId, it.line.audioPosition, line.audioPosition)
+            }
             current = presented
             currentChoices = null
             recent.addLast(presented)

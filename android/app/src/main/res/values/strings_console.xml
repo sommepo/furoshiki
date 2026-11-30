@@ -2,23 +2,6 @@
 <!-- The strings that a fork keeps as its console's own; here for every console (the rest, strings_reader.xml, are the same
      in every reader fork: the repository's shared/). -->
 <resources>
-    <!-- The button "Next line" and touch play press: the bit of the button in libretro's
-         word; the first is what is pressed at first. -->
-    <string name="reader_advance_button_default" translatable="false">-1</string>
-    <string-array name="reader_advance_button_entries">
-        <item>Confirm button</item>
-        <item>Right face button</item>
-        <item>Bottom face button</item>
-        <item>Left face button</item>
-        <item>Top face button</item>
-    </string-array>
-    <string-array name="reader_advance_button_values" translatable="false">
-        <item>-1</item>
-        <item>8</item>
-        <item>0</item>
-        <item>1</item>
-        <item>9</item>
-    </string-array>
     <!-- The controller's buttons the reader's settings offer for its own (the cursor's, the
          statistics', the next choice's), by Android's numbers for them (KeyEvent.KEYCODE_BUTTON_…):
          what the device's controller sends, whatever the emulator maps it to. -->

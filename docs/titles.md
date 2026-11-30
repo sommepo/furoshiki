@@ -54,6 +54,13 @@ Furochibi's service and guides.
 - `libretro` (optional): the exact name, without `.png`, of the title's box front in
   libretro-thumbnails' `Named_Boxarts` of its console (`{"ps2": "..."}` where it has several), by
   hand, where the file's name before its brackets is none of the title's names.
+- `gametdb` (optional, 2026-11-30): the title's games on GameTDB by console, `{"swi": "AMNPA",
+  "n3d": "BHDJ"}`, by hand after looking at the game's page there. GameTDB knows no Switch title
+  IDs, so a Switch game's cover is found there only by this (`home/src/art_fetch.cpp`,
+  "Box art from public collections"; Android `Covers.kt`). A 3DS game's ID there is its
+  cartridge's product code, which the programs also read from the game's file. Choose the
+  Japanese release's boxed game: an ID whose picture is only the red "Nintendo eShop" card is
+  skipped by the programs.
 - `aliases` (optional): other exact names of the title, searched for and matched like `english`.
 
 **Box pictures** (2026-11-10; not in Git, as they are not ours to publish). **A spine or a cover

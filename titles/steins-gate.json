@@ -15,5 +15,8 @@
  "guide": "steins-gate",
  "screenscraper": {
   "psp": 28096
+ },
+ "gametdb": {
+  "swi": "AMNPA"
  }
 }

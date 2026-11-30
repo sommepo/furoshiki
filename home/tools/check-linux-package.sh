@@ -11,6 +11,11 @@
 # program/consoles/<console>/system). The stand-in screen's sockets and the development channel
 # (sock: a fork's ps.py talks to it) are in $XDG_RUNTIME_DIR/reader-package-check
 # (READER_PACKAGE_CHECK_RUN): a socket's path must be shorter than 108 bytes.
+# The Steam Deck's package (tools/package-steamdeck.sh): --tarball its Furoshiki-steamdeck.tar.gz,
+# READER_PACKAGE_CHECK_START=furoshiki-deck (the script started, then without --window),
+# READER_DESKTOP_WIDTH=1280 READER_DESKTOP_HEIGHT=800, and READER_PACKAGE_CHECK_CONTROL=0 to run
+# without the development channel, which keeps the window at 1280x720 (pictures: ffmpeg's x11grab
+# on the stand-in screen's display, which the script prints).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/env.sh"
@@ -52,18 +57,26 @@ if ! [ -S "$run/reader-pkg" ] || ! pgrep -u "$(id -u)" -f "weston.*--socket=read
 fi
 display="$(grep -o 'listening on display :[0-9]*' "$check/weston.log" | tail -1 | grep -o ':[0-9]*')"
 [ -n "$display" ] || { echo "check-linux-package: the stand-in screen did not start: $check/weston.log" >&2; exit 1; }
+echo "check-linux-package: the stand-in screen is DISPLAY=$display" >&2
+start="${READER_PACKAGE_CHECK_START:-reader-home}"
+window=()
+[ "$start" = reader-home ] && window=(--window)
+control=(READER_DESKTOP_CONTROL="$run/sock")
+[ "${READER_PACKAGE_CHECK_CONTROL:-1}" = 0 ] && control=()
+# The Deck's text size, passed on (furoshiki-deck reads it).
+[ -n "${FUROSHIKI_DECK_SCALE:-}" ] && control+=(FUROSHIKI_DECK_SCALE="$FUROSHIKI_DECK_SCALE")
 # This machine has no Japanese font of its own (the box has Noto Sans JP).
 font=()
 fc-list :lang=ja | grep -q . || font=(READER_HOME_FONT="$READER_PREVIEW_FONT_FILE")
 "$here/limit.sh" -m "${READER_DESKTOP_MEMORY_MAX:-4G}" env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
   HOME="$check/home" DISPLAY="$display" XDG_CONFIG_HOME="$check/config" XDG_DATA_HOME="$check/data" \
   XDG_RUNTIME_DIR="$run" READER_HOME_DIR="$check/data/reader-home" \
-  READER_DESKTOP_CONTROL="$run/sock" LD_LIBRARY_PATH="$check/drivers/lib:$drivers/lib:$va" \
+  "${control[@]}" LD_LIBRARY_PATH="$check/drivers/lib:$drivers/lib:$va" \
   VK_DRIVER_FILES="$drivers/share/vulkan/icd.d/lvp_icd.x86_64.json" \
   VK_ICD_FILENAMES="$drivers/share/vulkan/icd.d/lvp_icd.x86_64.json" \
   __EGL_VENDOR_LIBRARY_DIRS="$drivers/share/glvnd/egl_vendor.d" LIBGL_ALWAYS_SOFTWARE=1 \
   LP_NUM_THREADS="${LP_NUM_THREADS:-$READER_JOBS}" SDL_AUDIODRIVER=dummy "${font[@]}" \
-  "$package/reader-home" --window "$@" &
+  "$package/$start" "${window[@]}" "$@" &
 started=$!
 sleep "${READER_PACKAGE_CHECK_WAIT:-20}"
 pid="$(pgrep -n -f "^$package/reader-home.bin" || true)"  # its main thread is renamed: not by -x

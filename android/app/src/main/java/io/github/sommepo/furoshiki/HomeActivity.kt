@@ -126,6 +126,7 @@ class HomeActivity : AppCompatActivity() {
         scanWhenResumed = true
         homeAsked(intent)
         playPinned(intent)
+        openAsked(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -134,6 +135,55 @@ class HomeActivity : AppCompatActivity() {
         playPinned(intent)
         // The Home key: the shelf, at the game in play, from wherever it was pressed.
         if (intent.hasCategory(Intent.CATEGORY_HOME)) callPage("if (window.Front) Front.home()")
+        openAsked(intent)
+    }
+
+    /** What the game's menu asked the page to open over the game (HomeScreen.openFromGame), until the page takes it. */
+    private var opening: JSONObject? = null
+
+    private fun openAsked(intent: Intent?) {
+        val what = intent?.getStringExtra(HomeScreen.EXTRA_OPEN) ?: return
+        intent.removeExtra(HomeScreen.EXTRA_OPEN) // once: not again when the page comes back
+        opening = JSONObject().put("what", what)
+            .put("console", intent.getStringExtra(HomeScreen.EXTRA_OPEN_CONSOLE).orEmpty())
+            .put("game", intent.getStringExtra(HomeScreen.EXTRA_OPEN_GAME).orEmpty())
+        // A page already made opens it now; one being made asks for it as it starts (Front.opened).
+        callPage("if (window.Front) Front.opened()")
+    }
+
+    /** ScreenScraper's account for box art (ArtSources): nothing of ScreenScraper's is built in. */
+    private fun askScreenScraperAccount() {
+        val now = ArtSources.load(this)
+        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val box = android.widget.LinearLayout(themed).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        fun field(hint: Int, value: String, secret: Boolean) = android.widget.EditText(themed).apply {
+            this.hint = getString(hint)
+            setText(value)
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                (if (secret) android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else 0)
+            box.addView(this)
+        }
+        val user = field(R.string.art_ss_user, now.ssUser, false)
+        val password = field(R.string.art_ss_password, now.ssPassword, true)
+        val devId = field(R.string.art_ss_dev_id, now.ssDevId, false)
+        val devPassword = field(R.string.art_ss_dev_password, now.ssDevPassword, true)
+        androidx.appcompat.app.AlertDialog.Builder(themed)
+            .setTitle(R.string.art_ss_account)
+            .setView(box)
+            .setPositiveButton(R.string.art_ss_save) { _, _ ->
+                ArtSources.load(this).copy(
+                    ssUser = user.text.toString().trim(), ssPassword = password.text.toString(),
+                    ssDevId = devId.text.toString().trim(), ssDevPassword = devPassword.text.toString(),
+                ).save(this)
+                callPage("if (window.Front) Front.reload()")
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** RetroAchievements: the user and the password, sent once to retroachievements.org for a token. */
@@ -524,7 +574,9 @@ class HomeActivity : AppCompatActivity() {
 
     /** The Steam Controller, read by Furoshiki itself (steam/): the page's controller like any other. */
     private val steamInput by lazy { io.github.sommepo.furoshiki.steam.SteamInput(this, inGame = false) }
-    private val steam by lazy { io.github.sommepo.furoshiki.steam.SteamUsb(this, steamInput) }
+    private val steam by lazy {
+        io.github.sommepo.furoshiki.steam.SteamUsb(this, steamInput) { io.github.sommepo.furoshiki.steam.SteamSettings.tuning(this) }
+    }
 
     override fun onPause() {
         keepShelfTheme()
@@ -1313,6 +1365,95 @@ class HomeActivity : AppCompatActivity() {
 
         // ---- Buttons for the keys, widescreen, the services, what a row is called ----
 
+        // ---- Over a game: the page opened from its menu, and back to it ----
+
+        /** What the game's menu asked to open (`{what, console, game}`), once; empty when nothing. */
+        @JavascriptInterface
+        fun opening(): String {
+            val asked = opening ?: return ""
+            opening = null
+            return asked.toString()
+        }
+
+        /**
+         * Back from what the game's menu opened: the game in front again, where one is in play in
+         * this app (not another app's game); false when there is none, and Back goes on as usual.
+         */
+        @JavascriptInterface
+        fun backToGame(): Boolean {
+            val playing = HomeScreen.playing(this@HomeActivity) ?: return false
+            if (playing.optString("console") == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) return false
+            if (!HomeScreen.gameProcess(this@HomeActivity)) return false
+            runOnUiThread {
+                startActivity(
+                    HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, GameActivity::class.java))
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                )
+            }
+            return true
+        }
+
+        // ---- Settings the page keeps for the game's process: the toolbar, RetroAchievements' hardcore
+        // mode, the controller's layout, the Steam Controller's pads, box art's sources ----
+
+        /** The toolbar over a game (LowerKeys): the second display's keys, or the drawer along the foot. */
+        @JavascriptInterface
+        fun toolbar(): Boolean = LowerKeys.wanted(this@HomeActivity)
+
+        @JavascriptInterface
+        fun setToolbar(on: Boolean) {
+            LowerKeys.want(this@HomeActivity, on)
+        }
+
+        /** RetroAchievements' hardcore mode ("1"), handed to the core as a game starts. */
+        @JavascriptInterface
+        fun achievementsHardcore(): Boolean = Places.playSettings(this@HomeActivity).raw("achievements.hardcore") == "1"
+
+        @JavascriptInterface
+        fun setAchievementsHardcore(on: Boolean) {
+            Places.playSettings(this@HomeActivity).set("achievements.hardcore", if (on) "1" else "")
+        }
+
+        /** The letters the controller's face buttons have: "auto", "xbox", "nintendo" or "playstation" (FaceButtons). */
+        @JavascriptInterface
+        fun padLayout(): String = FaceButtons.layout(this@HomeActivity)
+
+        @JavascriptInterface
+        fun setPadLayout(layout: String) = FaceButtons.setLayout(this@HomeActivity, layout)
+
+        /**
+         * The Steam Controller's pads as Furoshiki reads them (steam/SteamPad.Tuning): `{attached,
+         * values}`, the rows shown only while one is plugged in.
+         */
+        @JavascriptInterface
+        fun steamPads(): String = io.github.sommepo.furoshiki.steam.SteamSettings.json(this@HomeActivity).toString()
+
+        @JavascriptInterface
+        fun setSteamPad(key: String, value: String) = io.github.sommepo.furoshiki.steam.SteamSettings.set(this@HomeActivity, key, value)
+
+        /** Where box art is looked for (ArtSources): `{vndb, collections, screenscraper, account}`. */
+        @JavascriptInterface
+        fun artSources(): String {
+            val now = ArtSources.load(this@HomeActivity)
+            return JSONObject().put("vndb", now.vndb).put("collections", now.collections).put("screenscraper", now.screenScraper)
+                .put("account", now.ssUser).toString()
+        }
+
+        @JavascriptInterface
+        fun setArtSource(which: String, on: Boolean) {
+            val now = ArtSources.load(this@HomeActivity)
+            when (which) {
+                "vndb" -> now.copy(vndb = on)
+                "collections" -> now.copy(collections = on)
+                "screenscraper" -> now.copy(screenScraper = on)
+                else -> null
+            }?.save(this@HomeActivity)
+        }
+
+        /** ScreenScraper's account: the user's name and password, and the developer ID and password. */
+        @JavascriptInterface
+        fun askScreenScraper() = runOnUiThread { askScreenScraperAccount() }
+
         // ---- Haptics, and every setting by its name (the page's "Search settings") ----
 
         /** Whether a card that lands and a step in the popup are felt (ReaderHaptics; the reader's own setting). */
@@ -1512,7 +1653,7 @@ class HomeActivity : AppCompatActivity() {
                 Places.CORES.keys.flatMap { Places.coreSettings(this@HomeActivity, it) }
                     .filter { it.common }.distinctBy { it.key }
             }
-            return Places.playSettings(this@HomeActivity).page(settings.filter { !it.hidden }, console, game).toString()
+            return Places.playSettings(this@HomeActivity).page(settings.filter { it.onPage }, console, game).toString()
         }
 
         /** Sets a setting in a layer; an empty value takes it out. */
@@ -1533,7 +1674,7 @@ class HomeActivity : AppCompatActivity() {
         /** The controller's keys handed to the page as they come, or as the page's names again. */
         /** "nintendo" where the device's own buttons carry Nintendo letters at Android's places (FaceButtons), else "". */
         @JavascriptInterface
-        fun faceLetters(): String = if (FaceButtons.nintendo(this@HomeActivity)) "nintendo" else ""
+        fun faceLetters(): String = FaceButtons.letters(this@HomeActivity)
 
         @JavascriptInterface
         fun listenRaw(on: Boolean) {

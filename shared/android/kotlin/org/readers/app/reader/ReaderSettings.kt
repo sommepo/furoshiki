@@ -17,11 +17,24 @@ class ReaderSettings(context: Context) {
     val twoScreens: Boolean = hasSecondDisplay(context)
 
     init {
-        // An advance button kept by the old numbers is turned into the new one before the
-        // settings page shows it (the getter does it).
-        advanceButton
-        // So is the add button's corner, moved to the top right once.
+        // The add button's corner, moved to the top right once (the getter does it).
         cardCorner
+        // Tap to advance on again, once, where a device has no controls of its own: the maintainer,
+        // 2026-11-30, on the Y700 ("tap to advance seems to no longer work at all (both should
+        // work)"), where it was kept off. Its first value was kept as the device looked when a
+        // settings page first opened ([keepTouchPlayDefault]), so a tablet in a controller that
+        // counted as its own could keep it off for good. Off on purpose stays off after this.
+        if (!preferences.getBoolean(KEY_TOUCH_PLAY_ONCE, false)) {
+            val edit = preferences.edit().putBoolean(KEY_TOUCH_PLAY_ONCE, true)
+            if (!ayn && preferences.contains(KEY_TOUCH_PLAY) && !preferences.getBoolean(KEY_TOUCH_PLAY, true)) {
+                edit.putBoolean(KEY_TOUCH_PLAY, true)
+            }
+            edit.apply()
+        }
+        // What the setting *Next line button* kept until it went (2026-11-30): no longer read.
+        if (FORMER_KEYS.any { preferences.contains(it) }) {
+            preferences.edit().apply { for (key in FORMER_KEYS) remove(key) }.apply()
+        }
     }
 
     // ---- Text on screen ----
@@ -61,7 +74,6 @@ class ReaderSettings(context: Context) {
     /** Text size of the dictionary popup, in percent. */
     val popupScale get() = preferences.getInt(KEY_POPUP_SCALE, 100).coerceIn(60, 200)
 
-    /** How tall the dictionary popup may get, in percent of the screen's height; then it scrolls. */
     /** The popup goes away by itself after this long without being touched; 0: it stays. */
     val popupAutoHideSeconds get() = preferences.getInt(KEY_POPUP_AUTOHIDE, 15).coerceIn(0, 120)
 
@@ -188,6 +200,7 @@ class ReaderSettings(context: Context) {
         else -> "count"
     }
 
+    /** How tall the dictionary popup may get, in percent of the screen's height; then it scrolls. */
     val popupHeightPercent get() = preferences.getInt(KEY_POPUP_HEIGHT, 27).coerceIn(10, 80)
 
     /**
@@ -251,6 +264,15 @@ class ReaderSettings(context: Context) {
     // ---- Panel ----
     val panelEnabled get() = preferences.getBoolean(KEY_PANEL_ENABLED, true)
 
+    /**
+     * The device's volume buttons go on to the next line, as a tap does in a game played by touch
+     * (the advance button), instead of changing the volume. Off by default; switched in the game menu
+     * (a two-finger tap; the maintainer, 2026-11-30).
+     */
+    var volumeAdvance
+        get() = preferences.getBoolean(KEY_VOLUME_ADVANCE, false)
+        set(value) = preferences.edit().putBoolean(KEY_VOLUME_ADVANCE, value).apply()
+
     /** Keep the panel away while the line it would show can be tapped in the game's picture. */
     val panelAutoHide get() = preferences.getBoolean(KEY_PANEL_AUTO_HIDE, true)
     val panelDisplay get() = preferences.getString(KEY_PANEL_DISPLAY, DISPLAY_AUTO)!!
@@ -263,21 +285,12 @@ class ReaderSettings(context: Context) {
     val rereadColour get() = preferences.getBoolean(KEY_REREAD_COLOUR, true)
 
     /**
-     * The game's button pressed by the panel's advance control and by touch play, as the
-     * console numbers it ([Console.advanceButton]); kept as it was chosen, by place.
-     *
-     * Until 2026-11-14 reading it also wrote back the console's number, which the next read took
-     * for a place again: the button wandered with every read (in Furoshiki, from one console to
-     * the next too), and a tap pressed whatever it had come to (Kanon's SELECT, its menu's text).
-     * The value kept then is taken out once ([KEY_ADVANCE_BUTTON_FIXED]): each console's yes.
+     * The game's button pressed by the panel's advance control, by touch play and by the volume
+     * buttons: the console's confirm button ([Console.advanceButton]). There was a setting for it,
+     * *Next line button*, until 2026-11-30, when the maintainer asked for it to go ("it seems like
+     * something that shouldnt exist"): a value saved by it is no longer read.
      */
-    val advanceButton: Int
-        get() {
-            if (!preferences.getBoolean(KEY_ADVANCE_BUTTON_FIXED, false)) {
-                preferences.edit().remove(KEY_ADVANCE_BUTTON).putBoolean(KEY_ADVANCE_BUTTON_FIXED, true).apply()
-            }
-            return Console.advanceButton(preferences.getString(KEY_ADVANCE_BUTTON, null))
-        }
+    val advanceButton: Int get() = Console.advanceButton(null)
 
     /**
      * Playing by touch alone, for the games whose profile says how ("-- reader: touch press"): a
@@ -286,6 +299,8 @@ class ReaderSettings(context: Context) {
      * made for a touch screen ("-- reader: touch game") gets those taps itself.
      */
     val touchPlay get() = preferences.getBoolean(KEY_TOUCH_PLAY, touchPlayAtFirst())
+
+    private val ayn get() = android.os.Build.MANUFACTURER.equals("AYN", ignoreCase = true)
 
     /**
      * The controller's buttons drawn small over every game (ui/TouchButtons: the d-pad at the
@@ -468,6 +483,27 @@ class ReaderSettings(context: Context) {
         }.getOrDefault(false)
 
         /**
+         * Whether a controller is in reach: a built-in or connected gamepad, an AYN handheld, or a
+         * Steam Controller (read by the app itself over USB). The pointer's settings are only for one.
+         */
+        fun hasController(context: Context): Boolean {
+            if (android.os.Build.MANUFACTURER.equals("AYN", ignoreCase = true)) return true
+            val controls = android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_JOYSTICK
+            val pad = android.view.InputDevice.getDeviceIds().any { id ->
+                val device = android.view.InputDevice.getDevice(id) ?: return@any false
+                device.sources and controls != 0 && !device.isVirtual
+            }
+            if (pad) return true
+            return runCatching {
+                val usb = context.getSystemService(android.hardware.usb.UsbManager::class.java)
+                usb?.deviceList?.values?.any { it.vendorId == STEAM_VENDOR } == true
+            }.getOrDefault(false)
+        }
+
+        /** Valve's USB vendor: the Steam Controller and its wireless receiver. */
+        private const val STEAM_VENDOR = 0x28DE
+
+        /**
          * The tags a card gets until the user sets their own: the app's key unless an app that
          * plays several consoles names its own (Furoshiki: "furoshiki", not the running core's key).
          */
@@ -545,7 +581,6 @@ class ReaderSettings(context: Context) {
         }
         const val KEY_POPUP_CSS = "reader_popup_css"
         const val KEY_POPUP_OPACITY = "reader_popup_opacity"
-        const val POPUP_OPACITY_DEFAULT = 90
         const val KEY_POPUP_RADIUS = "reader_popup_radius"
         const val KEY_POPUP_COMPACT = "reader_popup_compact"
         const val KEY_POPUP_GLOSSARY = "reader_popup_glossary"
@@ -566,6 +601,7 @@ class ReaderSettings(context: Context) {
         const val KEY_CURSOR_HOME = "reader_cursor_home"
         const val KEY_SECOND_SCREEN = "reader_second_screen"
         const val KEY_PANEL_ENABLED = "reader_panel_enabled"
+        const val KEY_VOLUME_ADVANCE = "reader_volume_advance"
         const val KEY_PANEL_AUTO_HIDE = "reader_panel_auto_hide"
         const val KEY_PANEL_DISPLAY = "reader_panel_display"
         const val KEY_PANEL_POSITION = "reader_panel_position"
@@ -575,9 +611,10 @@ class ReaderSettings(context: Context) {
         const val KEY_FURIGANA = "reader_furigana"
         const val KEY_SHOW_CHOICES = "reader_show_choices"
         const val KEY_REREAD_COLOUR = "reader_reread_colour"
-        const val KEY_ADVANCE_BUTTON = "reader_advance_button"
-        const val KEY_ADVANCE_BUTTON_FIXED = "reader_advance_button_fixed"
+        /** Keys of settings that are gone, taken out of the preferences once. */
+        private val FORMER_KEYS = listOf("reader_advance_button", "reader_advance_button_fixed")
         const val KEY_TOUCH_PLAY = "reader_touch_play"
+        private const val KEY_TOUCH_PLAY_ONCE = "reader_touch_play_on_once"
         const val KEY_STATS_PAUSED = "reader_stats_paused"
         const val KEY_STATS_BUTTON = "reader_stats_button"
         const val KEY_NEXT_CHOICE_BUTTON = "reader_next_choice_button"

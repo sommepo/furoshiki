@@ -67,6 +67,8 @@ private:
     /// (keys and clicks), not for a pointer resting on it.
     void LookupAt(int index, int offset, bool scroll = true);
     void ToggleCounted(int index);
+    /// Plays the chosen line's audio again, or stops it when it is that line's.
+    void Replay();
     void ClearDuplicates();
     void EnsureVisible(int index);
     void Leave();
@@ -103,6 +105,8 @@ private:
     int words_row{-1};
     QList<ReaderApp::WordWalk::Span> words;
     int word_at{-1};
+    /// The line whose audio is playing, or -1.
+    qint64 playing_id{-1};
     std::function<void(const ReaderApp::PresentedLine&)> on_card;
     std::function<void(const ReaderApp::PresentedLine&)> on_explain;
     QPixmap behind;

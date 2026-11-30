@@ -854,6 +854,9 @@ void ReaderSession::Present(const PresentedLine& presented) {
         // The frame on screen still shows the previous line: keep it for that line.
         if (current && media) {
             media->CaptureForLine(current->backlog_id, true);
+            // Its audio ends where this line's begins: kept for the backlog to play again.
+            media->KeepClip(current->backlog_id, current->line.audio_position,
+                            line.audio_position);
         }
         current = presented;
         current_choices.reset();

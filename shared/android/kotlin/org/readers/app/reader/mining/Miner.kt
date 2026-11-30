@@ -124,7 +124,7 @@ class Miner(context: Context) {
         val wantsPicture = CardBuilder.needsScreenshot(templates.values) && media != null
         val wantsAudio = audio != ReaderSettings.CardAudio.NEVER &&
             CardBuilder.needsAudio(templates.values) && media != null &&
-            presented.line.audioPosition >= 0
+            (presented.line.audioPosition >= 0 || (media as? MediaCapture)?.hasKeptClip(presented.backlogId) == true)
 
         // Gather media (each step may finish asynchronously), then hand over to the worker.
         fun withAudio(picture: File?) {

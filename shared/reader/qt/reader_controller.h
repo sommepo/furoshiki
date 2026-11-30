@@ -157,6 +157,8 @@ public:
     /// How long the popup waits before it follows the cursor.
     static constexpr int ReadFollowMs = 100;
     void SetReading(bool on);
+    /// The popup follows the cursor: at once after a pause, else once quick steps stop.
+    void ReadFollow();
     [[nodiscard]] bool Reading() const {
         return reading;
     }
@@ -374,6 +376,7 @@ private:
     qint64 read_looked_line{-1};
     ReaderApp::WordWalk::Span read_looked;
     QTimer read_timer;
+    QElapsedTimer read_stepped; ///< since the cursor last moved (ReadFollow)
     /// The blurred game picture under a see-through popup, where the system blurs nothing
     /// behind a window (UpdateBackdrop): the whole frame, small and blurred, when it was asked
     /// for, and where of it the popup last stood.

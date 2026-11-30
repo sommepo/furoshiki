@@ -259,6 +259,21 @@ class ReaderSettingsActivity : ReaderScreen() {
             ReaderSettings.KEY_POPUP_WIDTH to (0 to R.string.reader_value_default),
         )
 
+        /** The unit beside a slider's value, where the value is not a plain count. */
+        private val valueUnits = mapOf(
+            ReaderSettings.KEY_POPUP_SCALE to "%",
+            ReaderSettings.KEY_POPUP_AUTOHIDE to " s",
+            ReaderSettings.KEY_POPUP_HEIGHT to "%",
+            ReaderSettings.KEY_HOVER_DELAY to " ms",
+            ReaderSettings.KEY_CURSOR_SPEED to "%",
+            ReaderSettings.KEY_PANEL_HEIGHT to "%",
+            ReaderSettings.KEY_PANEL_OPACITY to "%",
+            ReaderSettings.KEY_IDLE_MINUTES to " min",
+            ReaderSettings.KEY_AUDIO_MAX to " s",
+            ReaderSettings.KEY_AUDIO_LEAD to " ms",
+            ReaderSettings.KEY_SCREENSHOT_WIDTH to " px",
+        )
+
         override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
             val list = listView
@@ -268,8 +283,15 @@ class ReaderSettingsActivity : ReaderScreen() {
                     fun word() {
                         val key = (list.adapter as? androidx.preference.PreferenceGroupAdapter)
                             ?.getItem(list.getChildAdapterPosition(row))?.key
-                        val (lowest, name) = valueWords[key] ?: return
-                        if (label.text.toString() == lowest.toString()) label.setText(name)
+                        val text = label.text.toString()
+                        val (lowest, name) = valueWords[key] ?: (null to null)
+                        if (lowest != null && name != null && text == lowest.toString()) {
+                            label.setText(name)
+                            return
+                        }
+                        // The unit after the number (the labels say none): set once, as setting it calls this again.
+                        val unit = valueUnits[key] ?: return
+                        if (text.toIntOrNull() != null) label.text = text + unit
                     }
                     // Once a row: a row's view is used again for another slider, which is looked up each time.
                     if (label.getTag(R.id.reader_fragment_container) == null) {
@@ -314,18 +336,10 @@ class ReaderSettingsActivity : ReaderScreen() {
                 preferenceScreen.initialExpandedChildrenCount = Int.MAX_VALUE
                 scrollToPreference(focus)
             }
-            // Going on to the next choice, only where the emulator has it.
-            if (!org.readers.app.reader.Console.HAS_NEXT_CHOICE) {
-                findPreference<Preference>(ReaderSettings.KEY_NEXT_CHOICE_BUTTON)?.isVisible = false
-            }
-            // No on-screen controls on a device with a second display (the maintainer, 2026-11-24).
-            if (ReaderSettings(requireContext()).twoScreens) {
-                findPreference<Preference>(ReaderSettings.KEY_TOUCH_BUTTONS)?.isVisible = false
-            }
-            // The second display as the reader's trackpad, only where the emulator leaves it free.
-            if (!org.readers.app.reader.Console.SECOND_DISPLAY_FREE) {
-                findPreference<Preference>(ReaderSettings.KEY_SECOND_SCREEN)?.isVisible = false
-            }
+            // Rows for what this device does not have: no on-screen controls where there is a second
+            // display (the maintainer, 2026-11-24), no second display's rows without one, no
+            // pointer's rows without a controller.
+            for (key in hiddenHere(requireContext())) findPreference<Preference>(key)?.isVisible = false
             findPreference<EditTextPreference>(ReaderSettings.KEY_POPUP_CSS)?.setOnBindEditTextListener {
                 it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -406,6 +420,7 @@ class ReaderSettingsActivity : ReaderScreen() {
         fun all(context: Context): List<Found> {
             val manager = androidx.preference.PreferenceManager(context)
             val every = ArrayList<Found>()
+            val hidden = hiddenHere(context)
             for (section in Section.values()) {
                 if (section == Section.CONSOLE && !org.readers.app.reader.Console.CONSOLE_PAGE) continue
                 val screen = manager.inflateFromResource(context, section.preferences, null)
@@ -413,15 +428,35 @@ class ReaderSettingsActivity : ReaderScreen() {
                     val preference = screen.getPreference(index)
                     val key = preference.key ?: continue
                     val title = preference.title?.toString().orEmpty()
-                    if (key == ReaderSettings.KEY_NEXT_CHOICE_BUTTON && !org.readers.app.reader.Console.HAS_NEXT_CHOICE) continue
-                    if (key == ReaderSettings.KEY_TOUCH_BUTTONS && ReaderSettings.hasSecondDisplay(context)) continue
-                    if (key == ReaderSettings.KEY_SECOND_SCREEN && !org.readers.app.reader.Console.SECOND_DISPLAY_FREE) continue
+                    if (key in hidden) continue
                     if (title.isNotEmpty()) every += Found(section, key, title)
                 }
             }
             return every
         }
 
+
+        /**
+         * The rows this device has no use for, left off the pages and out of the search: the
+         * on-screen buttons where there is a second display (which never shows them), the second
+         * display's rows where there is none, and the pointer's where no controller is in reach
+         * (the pointer is held on a controller's button).
+         */
+        fun hiddenHere(context: Context): Set<String> {
+            val hidden = HashSet<String>()
+            if (ReaderSettings.hasSecondDisplay(context)) {
+                hidden += ReaderSettings.KEY_TOUCH_BUTTONS
+            } else {
+                hidden += listOf(ReaderSettings.KEY_SECOND_SCREEN, ReaderSettings.KEY_PANEL_DISPLAY)
+            }
+            if (!ReaderSettings.hasController(context)) {
+                hidden += listOf(
+                    ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
+                    ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,
+                )
+            }
+            return hidden
+        }
 
         private fun section(name: String?): Section? = Section.values().firstOrNull { it.name == name }
 

@@ -29,6 +29,9 @@ namespace Home {
 
 /// The core's settings' flags (READER_CORE_SETTING_AT_START...) for settings entry `index`.
 [[nodiscard]] uint32_t SettingFlags(const reader_core_info& info, uint32_t index);
+/// The name a core gives a choice of one of its settings ("Top and bottom" for "top_bottom";
+/// reader_core_info.setting_choice_labels), or empty where it gives none.
+[[nodiscard]] QString SettingChoiceLabel(const reader_core_info& info, uint32_t setting, uint32_t choice);
 /// How many controllers the console takes (1 for a core that does not say).
 [[nodiscard]] uint32_t PortCount(const reader_core_info& info);
 /// Which of its screens take a pointer or a finger (bit n screen n; 0 for none or a core that

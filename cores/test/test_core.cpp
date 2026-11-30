@@ -72,6 +72,9 @@ const reader_core_setting settings[] = {
 };
 const uint32_t setting_flags[] = {0, READER_CORE_SETTING_AT_START, READER_CORE_SETTING_PER_GAME,
                                   READER_CORE_SETTING_PER_GAME};
+// The choices' names as the page shows them (since 2026-11-30): "slow" is kept, "Slow" shown.
+const char* const speed_labels[] = {"Slow", "Fast"};
+const char* const* const setting_choice_labels[] = {nullptr, speed_labels, nullptr, nullptr};
 const reader_core_device devices[] = {{"Pad", 1, 0b11}, {"Gun", 2, 0b10}};
 
 reader_core_info MakeInfo() {
@@ -121,6 +124,7 @@ reader_core_info MakeInfo() {
     info.pointer_screens = 0b11;
     info.state_slots = 10;
     info.setting_flags = setting_flags;
+    info.setting_choice_labels = setting_choice_labels;
     return info;
 }
 const reader_core_info info = MakeInfo();

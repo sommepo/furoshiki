@@ -361,4 +361,76 @@ QByteArray EncodeOggOpus(const std::vector<qint16>& samples, int channels, int b
     return out;
 }
 
+std::vector<qint16> DecodeOggOpus(const QByteArray& ogg, int& channels) {
+    channels = 0;
+    // The packets, put together again from the pages' segments.
+    QList<QByteArray> packets;
+    QByteArray partial;
+    qint64 last_granule = -1;
+    qsizetype at = 0;
+    while (at + 27 <= ogg.size()) {
+        if (ogg.mid(at, 4) != "OggS") {
+            return {};
+        }
+        const auto byte = [&](qsizetype i) { return static_cast<quint8>(ogg[i]); };
+        qint64 granule = 0;
+        for (int i = 7; i >= 0; --i) {
+            granule = (granule << 8) | byte(at + 6 + i);
+        }
+        const int segments = byte(at + 26);
+        qsizetype body = at + 27 + segments;
+        if (body > ogg.size()) {
+            return {};
+        }
+        for (int i = 0; i < segments; ++i) {
+            const int length = byte(at + 27 + i);
+            if (body + length > ogg.size()) {
+                return {};
+            }
+            partial += ogg.mid(body, length);
+            body += length;
+            if (length < 255) {
+                packets.append(partial);
+                partial.clear();
+            }
+        }
+        last_granule = granule;
+        at = body;
+    }
+    if (packets.size() < 2 || !packets[0].startsWith("OpusHead") || packets[0].size() < 19) {
+        return {};
+    }
+    const QByteArray& head = packets[0];
+    channels = static_cast<quint8>(head[9]);
+    const int pre_skip = static_cast<quint8>(head[10]) | (static_cast<quint8>(head[11]) << 8);
+    if (channels != 1 && channels != 2) {
+        channels = 0;
+        return {};
+    }
+    int error = OPUS_OK;
+    OpusDecoder* decoder = opus_decoder_create(OpusRate, channels, &error);
+    if (!decoder || error != OPUS_OK) {
+        channels = 0;
+        return {};
+    }
+    std::vector<qint16> out;
+    std::vector<qint16> frame(static_cast<std::size_t>(5760) * channels); // 120 ms, the longest
+    for (qsizetype i = 2; i < packets.size(); ++i) {
+        const QByteArray& packet = packets[i];
+        const int got = opus_decode(decoder, reinterpret_cast<const unsigned char*>(packet.constData()),
+                                    static_cast<opus_int32>(packet.size()), frame.data(), 5760, 0);
+        if (got < 0) {
+            break;
+        }
+        out.insert(out.end(), frame.begin(), frame.begin() + static_cast<qsizetype>(got) * channels);
+    }
+    opus_decoder_destroy(decoder);
+    // The encoder's lookahead at the start, and the padding of the last packet past where the
+    // last page says the sound ends.
+    qint64 frames = static_cast<qint64>(out.size()) / channels;
+    qint64 end = last_granule >= 0 ? std::min(frames, last_granule) : frames;
+    const qint64 start = std::min<qint64>(pre_skip, end);
+    return std::vector<qint16>(out.begin() + start * channels, out.begin() + end * channels);
+}
+
 } // namespace ReaderApp

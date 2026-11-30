@@ -48,9 +48,9 @@ void Ask(QObject* context, const QString& address, const QByteArray& body, const
          std::function<void(const Answer&)> done);
 
 /// Asks the paired save sync service for `path` ("/v1/stats"), each of its addresses in turn
-/// until one answers.
+/// until one answers, each given `seconds`.
 void AskSync(QObject* context, const QStringList& sync_addresses, const QString& code, const QString& path,
-             std::function<void(const Answer&)> done);
+             std::function<void(const Answer&)> done, int seconds = 6);
 
 /// Where and when a game was read last on another device.
 struct Elsewhere {
