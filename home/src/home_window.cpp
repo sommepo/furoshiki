@@ -327,7 +327,7 @@ constexpr SettingRow SettingRows[] = {
 #ifndef HOME_PUBLIC
     {"Home server's services", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
 #endif
-    {"Statistics folder", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
+    {"Statistics folder", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
     {"RetroAchievements", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Discord status", "", nullptr, 0, 0, 0, 0, "Sync & About", 1, false},
     {"Discord application ID", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
@@ -455,8 +455,6 @@ QString OwnLabel(const QString& page, const QString& name) {
     return name;
 }
 
-/// Whether a row of the table stands on `section`'s page, with its More opened or not; the old
-/// page (no section) has them all as one list, and no More rows.
 /// Whether a row has no effect just now because of another setting, and is left off its page
 /// meanwhile (HomeWindow::SetRowIdle).
 std::function<bool(const QString& name)>& RowIdle() {
@@ -464,6 +462,8 @@ std::function<bool(const QString& name)>& RowIdle() {
     return idle;
 }
 
+/// Whether a row of the table stands on `section`'s page, with its More opened or not; the old
+/// page (no section) has them all as one list, and no More rows.
 bool SettingShown(int index, const QString& section, bool more) {
     const SettingRow& row = SettingRows[index];
     if (RowIdle() && RowIdle()(QString::fromLatin1(row.name))) {
@@ -983,6 +983,7 @@ void HomeWindow::Reload() {
             settings.setValue(QStringLiteral("stats/monthly_goal"), goals.monthly);
             settings.setValue(QStringLiteral("stats/yearly_goal"), goals.yearly);
             settings.setValue(QStringLiteral("stats/goals_written"), goals.written);
+            goal_cache.reset();
         }
     }
     shelf_stale = true;
@@ -991,6 +992,7 @@ void HomeWindow::Reload() {
     shared = LoadShared(SharedFolder());
     pad.SetTuning(TuningOf(shared.value(QStringLiteral("steam")).toObject()));
     covers.clear();
+    art_missing.clear();
 }
 
 QStringList HomeWindow::Systems() const {
@@ -1377,12 +1379,24 @@ QPointF HomeWindow::ToSheet(const QPointF& point) const {
     return {(point.x() - (width() - SheetW * scale) / 2) / scale, (point.y() - (height() - SheetH * scale) / 2) / scale};
 }
 
+const std::array<int, 4>& HomeWindow::Goals() const {
+    if (!goal_cache) {
+        const QSettings settings;
+        goal_cache = std::array<int, 4>{std::clamp(settings.value(QStringLiteral("stats/goal"), 0).toInt(), 0, GoalMost),
+                                   std::clamp(settings.value(QStringLiteral("stats/weekly_goal"), 0).toInt(), 0, 500000),
+                                   std::clamp(settings.value(QStringLiteral("stats/monthly_goal"), 0).toInt(), 0, 3000000),
+                                   std::clamp(settings.value(QStringLiteral("stats/yearly_goal"), 0).toInt(), 0, 50000000)};
+    }
+    return *goal_cache;
+}
+
 int HomeWindow::DailyGoal() const {
-    return std::clamp(QSettings().value(QStringLiteral("stats/goal"), 0).toInt(), 0, GoalMost);
+    return Goals()[0];
 }
 
 void HomeWindow::SetDailyGoal(int characters) {
     QSettings().setValue(QStringLiteral("stats/goal"), std::clamp(characters / GoalStep * GoalStep, 0, GoalMost));
+    goal_cache.reset();
     ShareGoals();
 }
 
@@ -1394,29 +1408,32 @@ void HomeWindow::ShareGoals() const {
 }
 
 int HomeWindow::WeeklyGoal() const {
-    return std::clamp(QSettings().value(QStringLiteral("stats/weekly_goal"), 0).toInt(), 0, 500000);
+    return Goals()[1];
 }
 
 void HomeWindow::SetWeeklyGoal(int characters) {
     QSettings().setValue(QStringLiteral("stats/weekly_goal"), std::clamp(characters, 0, 500000));
+    goal_cache.reset();
     ShareGoals();
 }
 
 int HomeWindow::MonthlyGoal() const {
-    return std::clamp(QSettings().value(QStringLiteral("stats/monthly_goal"), 0).toInt(), 0, 3000000);
+    return Goals()[2];
 }
 
 void HomeWindow::SetMonthlyGoal(int characters) {
     QSettings().setValue(QStringLiteral("stats/monthly_goal"), std::clamp(characters, 0, 3000000));
+    goal_cache.reset();
     ShareGoals();
 }
 
 int HomeWindow::YearlyGoal() const {
-    return std::clamp(QSettings().value(QStringLiteral("stats/yearly_goal"), 0).toInt(), 0, 50000000);
+    return Goals()[3];
 }
 
 void HomeWindow::SetYearlyGoal(int characters) {
     QSettings().setValue(QStringLiteral("stats/yearly_goal"), std::clamp(characters, 0, 50000000));
+    goal_cache.reset();
     ShareGoals();
 }
 

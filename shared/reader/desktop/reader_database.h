@@ -72,17 +72,25 @@ public:
     [[nodiscard]] QList<BacklogEntry> SearchLines(const QString& game, const QString& query,
                                                   int limit);
     [[nodiscard]] qint64 LineCount(const QString& game);
+    /// One kept line by its id.
+    [[nodiscard]] std::optional<BacklogEntry> LineById(qint64 id);
     /// The newest line of `game` that counted nothing, by its source, else its text.
     [[nodiscard]] std::optional<BacklogEntry> UncountedLineOf(const QString& game,
                                                               const QString& source_id,
                                                               const QString& text);
     /// A line stored as not counted has been counted after all.
     void SetLineCounted(qint64 id, const LineAccounting& accounting);
-    /// Toggles whether a backlog line is counted for reading stats, updating `lines` and `daily`.
-    /// Returns true if the line's counted state changed.
+    /// Toggles whether a backlog line is counted for reading stats, updating `lines`, `daily` and
+    /// `seen` (as UncountLine and MarkSeen do). Returns true if the line's counted state changed.
+    /// A running game's tracker does not know of it: ReaderUi::ReaderSession::SetLineCounted
+    /// calls this with the tracker saved before and read again after.
     bool ToggleLineCounted(qint64 id, bool counted);
-    /// Removes duplicate lines (same speaker and text) for `game`, keeping one copy (preferring a
-    /// counted copy) and adjusting `daily` totals for any removed counted rows. Returns count removed.
+    /// How many lines ClearDuplicateLines would remove now.
+    [[nodiscard]] int DuplicateLineCount(const QString& game);
+    /// Removes the lines of `game` whose speaker and text are those of the line just before them
+    /// (a hook that sent the same line twice), keeping one of each run (the first counted one,
+    /// else the first), and takes the removed counted lines out of `daily` and `seen`. The same
+    /// words met again later stay. Returns how many were removed.
     int ClearDuplicateLines(const QString& game);
 
     // ---- ActivityStore ----

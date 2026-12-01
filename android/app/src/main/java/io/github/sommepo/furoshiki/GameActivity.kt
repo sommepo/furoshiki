@@ -1110,7 +1110,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The face buttons by place, whatever the device's letters (FaceButtons).
         val event = FaceButtons.byPlace(raw, nintendoFace)
         // Volume buttons advance text (the game menu): a tap's going on, and no change of volume.
-        if (VolumeKeys.takes(event.keyCode, ReaderSettings(this).volumeAdvance)) {
+        // The settings kept for the buttons, not new ones: this runs for every press, repeat and release.
+        val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
+        if (VolumeKeys.takes(event.keyCode, settings.volumeAdvance)) {
             when (VolumeKeys.act(event.action, event.repeatCount, io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen)) {
                 VolumeKeys.Act.CLOSE_POPUP -> io.github.sommepo.furoshiki.reader.ui.PopupKeys.close()
                 VolumeKeys.Act.ADVANCE -> ReaderSession.pressAdvance()

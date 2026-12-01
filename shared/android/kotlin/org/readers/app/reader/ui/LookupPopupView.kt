@@ -110,6 +110,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     /** The look's own settings as the page takes them (ReaderSettings.popupLook); the classic popup has none. */
     var look: JSONObject? = null
         set(value) {
+            // Set on every lookup (LookupLayer), mostly to the same settings.
+            if (field?.toString() == value?.toString()) return
             field = value
             refreshBlur()
         }
@@ -121,6 +123,9 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
      */
     var theme = "classic"
         set(value) {
+            // Set on every lookup (LookupLayer): the same theme is not read and sent to the page again,
+            // which would also make the page measure its see-through ground anew (popup.js, styleEpoch).
+            if (field == value) return
             field = value
             if (value == "classic" || !PopupPage.available) dropPage() else page?.setStyle("theme", PopupPage.themeCss(context, value))
             refreshBlur()
@@ -286,6 +291,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     private var leanEntries = false
     /** What the page has been given since it last loaded: pictures (by key) and stylesheets. */
     private val pagePictures = HashSet<String>()
+    /** Raised each time [pagePictures] is cleared (under its lock): a model prepared before is stale. */
+    private var picturesEpoch = 0
     private var pageStyles: Map<String, String>? = null
 
     /** The page that draws the popup, made when a theme first wants it. */
@@ -305,7 +312,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             it.setStyle("theme", PopupPage.themeCss(context, theme))
             it.setStyle("device", PopupPage.DEVICE_CSS)
             if (userCss.isNotEmpty()) it.setStyle("user", userCss)
-            pagePictures.clear()
+            forgetSentPictures()
             pageStyles = null
             page = it
         }
@@ -327,6 +334,14 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     }
 
     private var forgetPictures = false
+
+    /** The page has none of the pictures sent before; the lookup worker reads the set under the same lock. */
+    private fun forgetSentPictures() {
+        synchronized(pagePictures) {
+            pagePictures.clear()
+            picturesEpoch++
+        }
+    }
 
     private fun showOnPage(entries: JSONArray, message: JSONObject?) = showOnPage(entries.toString(), JSONObject(), message)
 
@@ -376,7 +391,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         val index = message.optInt("index", -1)
         if (message.optString("type") == "ready") {
             // A page (loaded again) has none of what was sent before.
-            pagePictures.clear()
+            forgetSentPictures()
             pageStyles = null
         }
         when (message.optString("type")) {
@@ -657,6 +672,9 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
                 }
             } else {
                 copy?.recycle()
+                // A copy for the word before (forgetBlur since then): the word shown now could not
+                // ask for its own while this one was out (blurAsked), so it asks now.
+                if (generation != blurGeneration && blurWanted) post(blurAgain)
             }
         }
     }
@@ -796,7 +814,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             if (shownResults.isNotEmpty()) showResults(shownResults, shownHistory, shownWithWhere)
             return
         }
-        if (prepared != null) {
+        if (prepared != null && !prepared.forget && delivered(prepared)) {
             page.call("Reader.fill({\"entries\":" + prepared.entries + ",\"pictures\":" + prepared.pictures + "})")
             return
         }
@@ -807,12 +825,12 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
 
     /** The page's entries as JSON text: the words, then the first one's kanji. */
     private fun modelText(results: List<LookupResult>, history: List<LookupHistory>, withWhere: Boolean, pictures: JSONObject,
-                          kinds: Map<String, String> = dictionaryKinds): String {
+                          kinds: Map<String, String> = dictionaryKinds, sent: MutableSet<String> = pagePictures): String {
         val model = StringBuilder("[")
         for ((index, result) in results.withIndex()) {
             if (index > 0) model.append(',')
             synchronized(pagePictures) {
-                model.append(PopupModel.entryText(result, history.getOrNull(index)?.takeIf { it.count > 0 }?.let { historyLine(it, withWhere) }, kinds, pagePictures, pictures))
+                model.append(PopupModel.entryText(result, history.getOrNull(index)?.takeIf { it.count > 0 }?.let { historyLine(it, withWhere) }, kinds, sent, pictures))
             }
         }
         // Every unique kanji of the looked-up word, from both kanji-bank and term-based kanji dictionaries: on the Kanji tab.
@@ -850,7 +868,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
                                 pitches = emptyList()
                             )
                             synchronized(pagePictures) {
-                                val text = PopupModel.entryText(extra, null, kinds, pagePictures, pictures)
+                                val text = PopupModel.entryText(extra, null, kinds, sent, pictures)
                                 if (text.isNotEmpty()) model.append(if (model.length > 1) "," else "").append(text)
                             }
                         }
@@ -866,20 +884,45 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
      * thread only hands it over (the maintainer, 2026-11-28: the popup slow on the Thor; it took 50
      * to 140 ms there on the main thread, kanji and the dictionaries' stylesheets read from the database).
      */
-    class Prepared(val results: List<LookupResult>, val entries: String, val pictures: JSONObject, val styles: Map<String, String>?)
+    class Prepared(val results: List<LookupResult>, val entries: String, val pictures: JSONObject, val styles: Map<String, String>?,
+                   internal val epoch: Int = 0, internal val forget: Boolean = false)
 
+    /**
+     * The worker marks pictures as sent in a copy of [pagePictures]: a model that is dropped (the
+     * cursor went on to another word) leaves the page's set as it was, else the next lookup would
+     * send only the key of a picture the page never got (and draw its alt text). [delivered]
+     * records them once the model goes to the page.
+     */
     fun prepare(results: List<LookupResult>, history: List<LookupHistory>, withWhere: Boolean, kinds: Map<String, String>): Prepared? {
         if (!PopupPage.available || theme == "classic") return null
         val pictures = JSONObject()
+        var forget = false
+        var epoch = 0
+        val sent: MutableSet<String> = synchronized(pagePictures) {
+            epoch = picturesEpoch
+            forget = pagePictures.size > 4000
+            if (forget) HashSet() else HashSet(pagePictures)
+        }
+        val text = modelText(results, history, withWhere, pictures, kinds, sent)
+        val styles = runCatching { org.readers.app.reader.dict.DictionaryStore.get(context).database.styles() }.getOrNull()
+        return Prepared(results, text, pictures, styles, epoch, forget)
+    }
+
+    /**
+     * [prepared] is about to go to the page: its pictures are recorded as sent. False when the
+     * page's set was cleared since it was prepared (a page loaded again), and it is made anew.
+     */
+    private fun delivered(prepared: Prepared): Boolean {
         synchronized(pagePictures) {
-            if (pagePictures.size > 4000) {
+            if (prepared.epoch != picturesEpoch) return false
+            if (prepared.forget) {
                 pagePictures.clear()
+                picturesEpoch++
                 forgetPictures = true
             }
+            prepared.pictures.keys().forEach { pagePictures.add(it) }
         }
-        val text = modelText(results, history, withWhere, pictures, kinds)
-        val styles = runCatching { org.readers.app.reader.dict.DictionaryStore.get(context).database.styles() }.getOrNull()
-        return Prepared(results, text, pictures, styles)
+        return true
     }
 
     fun showResults(results: List<LookupResult>, history: List<LookupHistory> = emptyList(), withWhere: Boolean = false,
@@ -896,7 +939,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         shownWithWhere = withWhere
         val onPage = page() != null
         if (onPage) {
-            if (prepared != null && prepared.results === results) {
+            if (prepared != null && prepared.results === results && delivered(prepared)) {
                 showOnPage(prepared.entries, prepared.pictures, null, prepared.styles)
             } else {
                 // As JSON text: the glossaries go as they are stored, each headword's kept
@@ -904,6 +947,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
                 synchronized(pagePictures) {
                     if (pagePictures.size > 4000) {
                         pagePictures.clear()
+                        picturesEpoch++
                         forgetPictures = true
                     }
                 }

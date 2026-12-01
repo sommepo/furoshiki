@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import java.io.File
 import java.util.UUID
+import io.github.sommepo.furoshiki.reader.ReaderSettings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,7 +18,9 @@ import org.json.JSONObject
  * reads every other device's to add its reading to the Statistics page. No two devices write the
  * same file, so a sync tool never has two versions of one file to choose between. The goals are
  * `goals.json`, the newest written wins. The desktop program writes and reads the same files
- * (`home/src/shared_stats.h` has the format).
+ * (`home/src/shared_stats.h` has the format). A desktop takes the other devices' reading from the
+ * save sync service too and writes it there as `service-<install>.json`; each file names its
+ * device's install ID on the service ("install"), so that a device is counted once.
  */
 object SharedStats {
     private const val FORMAT = "furoshiki.stats"
@@ -59,9 +62,12 @@ object SharedStats {
                 .put("chars", chars).put("active_ms", active))
         }
         return JSONObject().put("format", FORMAT).put("version", 1).put("device", deviceId(context))
-            .put("name", Build.MODEL).put("platform", "android")
+            .put("name", Build.MODEL).put("platform", "android").put("install", ownInstall(context))
             .put("games", own.optJSONObject("games") ?: JSONObject()).put("systems", JSONObject()).put("days", days)
     }
+
+    /** This install's ID on the save sync service, as StatsSync sends it. */
+    private fun ownInstall(context: Context): String = ReaderSettings(context).statsInstall.lowercase()
 
     /** Writes the record when it differs from what is there; false when the folder cannot be written. */
     fun writeOwn(context: Context, record: JSONObject): Boolean = runCatching {
@@ -76,17 +82,36 @@ object SharedStats {
         part.renameTo(file)
     }.getOrDefault(false)
 
-    /** Every other device's reading in the folder, and how many devices that is. */
-    fun others(context: Context): Pair<List<Day>, Int> {
-        val own = deviceId(context)
+    /**
+     * Every other device's reading in the folder, and how many devices that is. Left out:
+     * Syncthing's conflict copies (`*.sync-conflict-*`), `service-<this install>.json` (this device
+     * as the service has it, written by a desktop), a device's service file when its own file is
+     * there too (by the file's "install"), and a device id met twice.
+     */
+    fun others(context: Context): Pair<List<Day>, Int> = others(folder(context), deviceId(context), ownInstall(context))
+
+    internal fun others(folder: File, own: String, ownInstall: String): Pair<List<Day>, Int> {
         val out = ArrayList<Day>()
         var devices = 0
-        val files = folder(context).listFiles { file -> file.isFile && file.name.endsWith(".json") } ?: return out to 0
-        for (file in files) {
-            val root = runCatching { JSONObject(file.readText()) }.getOrNull() ?: continue
-            if (root.optString("format") != FORMAT || root.optInt("version") > 1) continue
+        val files = folder.listFiles { file ->
+            file.isFile && file.name.endsWith(".json") && !file.name.contains(".sync-conflict-")
+        }?.sortedBy { it.name } ?: return out to 0
+        val roots = files.mapNotNull { file ->
+            val root = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return@mapNotNull null
+            if (root.optString("format") != FORMAT || root.optInt("version") > 1) return@mapNotNull null
             val device = root.optString("device")
-            if (device.isEmpty() || device == own) continue
+            if (device.isEmpty() || device == own) null else root
+        }
+        val ownFilesInstalls = roots.filter { !it.optString("device").startsWith("service-") }
+            .map { it.optString("install").lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val counted = HashSet<String>()
+        for (root in roots) {
+            val device = root.optString("device")
+            if (device.startsWith("service-")) {
+                val install = device.removePrefix("service-").lowercase()
+                if ((ownInstall.isNotEmpty() && install == ownInstall) || install in ownFilesInstalls) continue
+            }
+            if (!counted.add(device)) continue
             val games = root.optJSONObject("games") ?: JSONObject()
             val days = root.optJSONArray("days") ?: continue
             for (i in 0 until days.length()) {
@@ -110,6 +135,23 @@ object SharedStats {
         prefs(context).edit().apply {
             for (kind in listOf("daily", "weekly", "monthly", "yearly")) putInt("goal_$kind", root.optInt(kind))
             putLong(KEY_GOALS_WRITTEN, written)
+        }.apply()
+    }
+
+    /**
+     * A folder was just chosen: its goals are taken when it has `goals.json`, whoever wrote them
+     * and when; only a folder without one gets this device's goals.
+     */
+    fun folderChosen(context: Context) {
+        val file = File(folder(context), "goals.json")
+        val root = runCatching { JSONObject(file.readText()) }.getOrNull()
+        if (root == null || root.optLong("written") <= 0) {
+            shareGoals(context)
+            return
+        }
+        prefs(context).edit().apply {
+            for (kind in listOf("daily", "weekly", "monthly", "yearly")) putInt("goal_$kind", root.optInt(kind))
+            putLong(KEY_GOALS_WRITTEN, root.optLong("written"))
         }.apply()
     }
 

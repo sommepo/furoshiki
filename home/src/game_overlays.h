@@ -39,6 +39,11 @@ public:
 
     bool Key(int key);
     void Notify(const QString& text);
+    /// The game's own picture behind the card, blurred (ChoicePicker::GameBackdrop); until it
+    /// comes, and where there is none, a plain dark ground.
+    void SetGamePicture(const QImage& frame, const QRectF& where);
+    /// Whether a dictionary popup is open over the backlog.
+    [[nodiscard]] bool PopupOpen() const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -52,8 +57,13 @@ private:
     GameBacklogOverlay(QWidget* over, const ChoicePicker::Colours& colours,
                        std::function<void(const ReaderApp::PresentedLine&)> on_card,
                        std::function<void(const ReaderApp::PresentedLine&)> on_explain);
-    void Blur();
     void LoadLines(qint64 keep_id = -1);
+    /// Each row's place and height for the overlay's width.
+    void LayoutRows();
+    /// The frames run again (the open fade, a scroll, a notice); they stop once nothing moves.
+    void Animate();
+    /// Takes back the question that Clear duplicates asked; true when one was asked.
+    bool CancelClear();
     [[nodiscard]] QRectF Card() const;
     [[nodiscard]] QRectF ListRect() const;
     [[nodiscard]] double MetaColWidth() const;
@@ -69,6 +79,8 @@ private:
     void ToggleCounted(int index);
     /// Plays the chosen line's audio again, or stops it when it is that line's.
     void Replay();
+    /// The first press asks, with how many lines would go; a second within a few seconds deletes.
+    /// Both counted and deleted off the GUI thread.
     void ClearDuplicates();
     void EnsureVisible(int index);
     void Leave();
@@ -86,8 +98,11 @@ private:
     double total_height{};
     QList<double> row_tops;
     QList<double> row_heights;
+    QSize laid_out_for; ///< The size the rows were laid out for
     QString notice;
     qint64 notice_until{};
+    qint64 clear_until{}; ///< Until when a second press of Clear duplicates deletes; 0: not asked
+    bool clear_busy{};    ///< Counting or deleting
     struct BtnHit {
         QRectF rect;
         int key{};
@@ -130,6 +145,8 @@ public:
 
     bool Key(int key);
     void Notify(const QString& text);
+    /// The game's own picture behind the card, as the backlog's.
+    void SetGamePicture(const QImage& frame, const QRectF& where);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -142,8 +159,9 @@ private:
     GameExplainOverlay(QWidget* over, const ChoicePicker::Colours& colours,
                        const ReaderApp::PresentedLine& presented,
                        std::function<void(const ReaderApp::PresentedLine&)> on_card);
-    void Blur();
     void Fetch(bool force);
+    /// The frames run again (the open fade, a scroll, a notice); they stop once nothing moves.
+    void Animate();
     [[nodiscard]] QRectF Card() const;
     [[nodiscard]] QRectF BodyRect() const;
     void Leave();

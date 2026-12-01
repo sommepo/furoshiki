@@ -1,0 +1,95 @@
+# Steam Deck setup guide
+
+[Back to README](../README.md) · [General setup](setup.md)
+
+Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.6.0-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
+
+## 1. Download and install
+
+1. Switch to **Desktop Mode** (`Steam` button › *Power* › *Switch to Desktop*).
+2. Download [Furoshiki-0.6.0-steamdeck.tar.gz](../../../releases/download/v0.6.0/Furoshiki-0.6.0-steamdeck.tar.gz).
+3. Extract it into your home folder (for example `~/Applications` via Dolphin's *Extract here*, or in Konsole):
+   ```bash
+   mkdir -p ~/Applications
+   tar -xzf ~/Downloads/Furoshiki-0.6.0-steamdeck.tar.gz -C ~/Applications
+   ```
+4. With **Steam running**, run `~/Applications/Furoshiki/install.sh` (right-click › *Run in Konsole*, or run it from Konsole).
+   - `install.sh` adds Furoshiki to your desktop application menu and registers it in Steam's **Non-Steam** library with custom cover/banner artwork.
+   - If Steam was not running, add Furoshiki manually via *Games › Add a Non-Steam Game to My Library*, then run `install.sh` again to apply the artwork.
+   - To uninstall the shortcuts later, run `install.sh --remove`.
+5. Switch back to **Game Mode**. Furoshiki appears under **Non-Steam** in your library.
+
+> **Tip:** You can also keep the `Furoshiki` folder on your microSD card. If you move it later, run `install.sh` again from the new location.
+
+## 2. First-time setup
+
+Desktop Mode is easiest for your very first setup because folder and file pickers use a keyboard (in Game Mode, press `Steam + X` whenever you need the on-screen keyboard).
+
+1. Launch Furoshiki and follow the 3-step Setup wizard (or open **Settings** anytime):
+   - **Dictionaries:** Download [Jitendex](https://jitendex.org) directly in-app or import your own Yomitan `.zip` dictionaries.
+   - **Game folders:** Add your game folders from internal storage or your microSD card (mounted at `/run/media/<user>/<label>` or `/run/media/mmcblk0p1`).
+   - **Game scripts:** Open **Settings › Game scripts** to download scripts and VNDB character name dictionaries for your titles.
+2. Place required console BIOS/firmware files under `~/.local/share/Furoshiki/program/consoles/<console>/system`:
+
+| Console | Required files | Folder under `~/.local/share/Furoshiki` |
+| --- | --- | --- |
+| PlayStation | BIOS (e.g. `SCPH-5500.bin`) | `program/consoles/ps1/system` |
+| PlayStation 2 | BIOS | `program/consoles/ps2/system` |
+| PSP | None | — |
+| Dreamcast | None (`dc_boot.bin` optional) | `program/consoles/dc/system/dc` |
+| Nintendo 3DS | Decrypted games (`aes_keys.txt` only if required) | `program/consoles/3ds/system` |
+| PS Vita | Firmware (`PSP2UPDAT.PUP`, plus `PSVUPDAT.PUP` if available) | `program/consoles/psvita/system` |
+
+All settings, dictionaries, saves, savestates, statistics, and logs live in `~/.local/share/Furoshiki`.
+
+## 3. Controls, back grips, and trackpads
+
+**Leave Steam's controller layout for Furoshiki at the default Gamepad template.** Furoshiki reads the Steam Deck's back grips and trackpads directly alongside Steam Input; switching Steam's layout to a mouse template will cause the pointer to move twice.
+
+### Back grips (default bindings)
+
+| Grip | Position | Default action |
+| --- | --- | --- |
+| `L4` | Left upper | Pause game |
+| `L5` | Left lower | Pause reading timer |
+| `R4` | Right upper | Game menu |
+| `R5` | Right lower | Backlog |
+
+You can rebind any grip under **Settings › Controls › Button mapping**.
+
+### Trackpads
+
+- **Right trackpad:** Moves the pointer with smoothing and flick inertia; press firmly to left-click.
+- **Left trackpad:** Scrolls; press firmly to right-click (opens the Quick menu).
+- **Haptics & tuning:** Adjust trackpad speed, acceleration, scroll speed, inertia, and haptic tick strength under **Settings › Controls**.
+
+### Pointer-free controller reading
+
+In-game, tap `View` (`Select`) to enter controller reading mode, step word by word with the D-pad, jump between unknown words with `LB`/`RB`, switch popup tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, make a card with `X` (with the line's audio) or `Y` (without), open or close an entry's "more" with `B`, and advance dialogue with `A`. See [Reading, popups, and controller controls](reading.md) for the full control reference.
+
+## 4. Anki & AnkiConnect in Game Mode
+
+1. In **Desktop Mode**, open **Discover** and install **Anki** (`net.ankiweb.Anki` from Flathub).
+2. Open Anki **once in Desktop Mode** to complete the initial language/profile prompt, sign in to AnkiWeb if desired, and install **AnkiConnect** (*Tools › Add-ons › Get Add-ons…*, code `2055492159`).
+3. Restart Anki once to confirm AnkiConnect loads, then close it.
+
+Once configured, launching Furoshiki in **Game Mode** automatically starts Anki in the background and cleanly closes (and syncs) it when you quit Furoshiki. If Anki is not running or you disable auto-start, cards you mine wait safely in Furoshiki's queue until Anki is available.
+
+## 5. Supported consoles & performance
+
+The Steam Deck package bundles six emulator cores: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), and **PS Vita** (Vita3K), all using Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
+
+## 6. Steam launch options
+
+Set any of these under Furoshiki's **Properties › General › Launch Options** in Steam:
+
+| Launch option | What it does |
+| --- | --- |
+| `FUROSHIKI_DECK_SCALE=1.25 %command%` | Scales menus and popups up (try `1.15` or `1.25` for larger text on the 800p screen). |
+| `FUROSHIKI_DECK_ANKI=0 %command%` | Stops Furoshiki from automatically starting and closing Anki in Game Mode. |
+| `FUROSHIKI_DECK_TRACKPAD=0 %command%` | Disables Furoshiki's built-in trackpad mouse bridge if you prefer your own Steam Input layout. |
+
+## 7. Cross-device statistics & troubleshooting
+
+- **Share stats with your PC or Android handheld:** Install Syncthing from Discover (or use any synced folder) and point **Settings › Sync & About › Statistics folder** to it. See [Sharing statistics across devices](setup.md#sharing-statistics-across-devices).
+- **Logs:** If something behaves unexpectedly in Game Mode, check `~/.local/share/Furoshiki/program/furoshiki-deck.log` when filing an issue.

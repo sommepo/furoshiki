@@ -36,19 +36,6 @@ QColor WithAlpha(QColor colour, double alpha) {
     return colour;
 }
 
-QPixmap CaptureBlurred(QWidget* over) {
-    if (!over || over->width() <= 0 || over->height() <= 0) {
-        return {};
-    }
-    const QPixmap shot = over->grab();
-    if (shot.isNull()) {
-        return {};
-    }
-    const QImage small = shot.toImage().scaled(std::max(1, shot.width() / 8), std::max(1, shot.height() / 8),
-                                               Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    return QPixmap::fromImage(small.scaled(shot.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
-}
-
 } // namespace
 
 // ============================================================================
@@ -97,8 +84,8 @@ GameBacklogOverlay::GameBacklogOverlay(QWidget* over, const ChoicePicker::Colour
         update();
     };
     lookups->notify = [this](const QString& text) { Notify(text); };
-    Blur();
-    LoadLines();
+    // Nothing of the window behind is grabbed: a grab cannot see what the core draws. The
+    // program hands the game's own picture (SetGamePicture).
     frames.setInterval(16);
     connect(&frames, &QTimer::timeout, this, [this] {
         const qint64 t = clock.elapsed();
@@ -126,13 +113,34 @@ GameBacklogOverlay::GameBacklogOverlay(QWidget* over, const ChoicePicker::Colour
             notice.clear();
         }
         update();
+        if (!leaving && t >= OpenTime && scroll_y == scroll_target && notice.isEmpty()) {
+            frames.stop(); // nothing moves until Animate
+        }
     });
     clock.start();
+    LoadLines();
     frames.start();
 }
 
-void GameBacklogOverlay::Blur() {
-    behind = CaptureBlurred(parentWidget());
+void GameBacklogOverlay::SetGamePicture(const QImage& frame, const QRectF& where) {
+    if (!colours.blur) {
+        return; // with Translucent overlays off nothing of it is drawn
+    }
+    const QPixmap picture = ChoicePicker::GameBackdrop(frame, where, size(), devicePixelRatioF());
+    if (!picture.isNull()) {
+        behind = picture;
+        update();
+    }
+}
+
+bool GameBacklogOverlay::PopupOpen() const {
+    return lookups && lookups->IsOpen();
+}
+
+void GameBacklogOverlay::Animate() {
+    if (!frames.isActive()) {
+        frames.start();
+    }
 }
 
 double GameBacklogOverlay::MetaColWidth() const {
@@ -193,6 +201,13 @@ void GameBacklogOverlay::LoadLines(qint64 keep_id) {
     words_row = -1;
     words.clear();
     word_at = -1;
+    LayoutRows();
+    EnsureVisible(chosen);
+    scroll_y = scroll_target;
+}
+
+void GameBacklogOverlay::LayoutRows() {
+    laid_out_for = size();
     const double text_w = TextWidth();
     row_tops.clear();
     row_heights.clear();
@@ -204,8 +219,6 @@ void GameBacklogOverlay::LoadLines(qint64 keep_id) {
         y += h;
     }
     total_height = y;
-    EnsureVisible(chosen);
-    scroll_y = scroll_target;
 }
 
 QRectF GameBacklogOverlay::Card() const {
@@ -329,7 +342,8 @@ void GameBacklogOverlay::ToggleCounted(int index) {
     auto& e = entries[index];
     const bool next = !e.counted;
     try {
-        if (session.Database().ToggleLineCounted(e.id, next)) {
+        // Through the session, which puts the tracker and its own figures right too.
+        if (session.SetLineCounted(e.id, next)) {
             e.counted = next;
             e.characters = next ? ReaderApp::ReadingRules::CountCharacters(e.line.text) : 0;
             Notify(next ? QStringLiteral("Line marked as counted for stats")
@@ -346,25 +360,61 @@ void GameBacklogOverlay::ToggleCounted(int index) {
 void GameBacklogOverlay::ClearDuplicates() {
     auto& session = ReaderUi::ReaderSession::Instance();
     const QString game = session.GameKey();
-    if (game.isEmpty()) {
+    if (game.isEmpty() || clear_busy) {
         return;
     }
-    if (lookups && lookups->IsOpen()) {
+    // Asked first, with how many would go; the same press again within a few seconds deletes.
+    const bool confirmed = clear_until > 0 && clock.elapsed() < clear_until;
+    clear_until = 0;
+    if (confirmed && lookups && lookups->IsOpen()) {
         lookups->Close();
     }
     const qint64 keep_id = (chosen >= 0 && chosen < entries.size()) ? entries[chosen].id : -1;
-    try {
-        const int removed = session.Database().ClearDuplicateLines(game);
-        LoadLines(keep_id);
-        if (removed > 0) {
-            Notify(removed == 1 ? QStringLiteral("Removed 1 duplicate line")
-                                : QStringLiteral("Removed %1 duplicate lines").arg(removed));
-        } else {
-            Notify(QStringLiteral("No duplicate lines found"));
+    ReaderApp::ReaderDatabase* database = &session.Database();
+    clear_busy = true;
+    QPointer<GameBacklogOverlay> self(this);
+    // Off the GUI thread: a long backlog is a long query. The answer comes back to qApp, which
+    // outlives the overlay, and is checked against `self` there.
+    QThreadPool::globalInstance()->start([self, database, game, confirmed, keep_id] {
+        int count = -1;
+        try {
+            // The delete goes through the session, so a running game's figures follow it.
+            count = confirmed ? ReaderUi::ReaderSession::Instance().ClearDuplicateLines(game) : database->DuplicateLineCount(game);
+        } catch (...) {
         }
-    } catch (...) {
-        Notify(QStringLiteral("Could not clear duplicates"));
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, count, confirmed, keep_id] {
+                if (!self) {
+                    return;
+                }
+                self->clear_busy = false;
+                if (count < 0) {
+                    self->Notify(QStringLiteral("Couldn't clear repeated lines"));
+                } else if (confirmed) {
+                    self->LoadLines(keep_id);
+                    self->Notify(count == 1 ? QStringLiteral("Deleted 1 repeated line")
+                                            : QStringLiteral("Deleted %1 repeated lines").arg(count));
+                } else if (count == 0) {
+                    self->Notify(QStringLiteral("No repeated lines"));
+                } else {
+                    self->Notify(count == 1 ? QStringLiteral("Delete 1 repeated line? Press again to delete")
+                                            : QStringLiteral("Delete %1 repeated lines? Press again to delete").arg(count));
+                    self->notice_until = self->clear_until = self->clock.elapsed() + 4000;
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+bool GameBacklogOverlay::CancelClear() {
+    const bool asked = clear_until > 0 && clock.elapsed() < clear_until;
+    clear_until = 0;
+    if (asked) {
+        notice.clear();
+        update();
     }
+    return asked;
 }
 
 void GameBacklogOverlay::EnsureVisible(int index) {
@@ -380,12 +430,14 @@ void GameBacklogOverlay::EnsureVisible(int index) {
     } else if (bot > scroll_target + lr.height() - 16) {
         scroll_target = std::clamp(bot - lr.height() + 16, 0.0, max_scroll);
     }
+    Animate();
 }
 
 void GameBacklogOverlay::Notify(const QString& text) {
     notice = text;
     notice_until = clock.elapsed() + 2400;
     update();
+    Animate();
 }
 
 ReaderApp::PresentedLine GameBacklogOverlay::PresentedFor(int index) const {
@@ -465,11 +517,16 @@ void GameBacklogOverlay::Leave() {
     if (!leaving) {
         leaving = true;
         left_at = clock.elapsed();
+        Animate();
     }
 }
 
 bool GameBacklogOverlay::Key(int key) {
     if (leaving) {
+        return true;
+    }
+    // While Clear duplicates asks, any other key only takes the question back.
+    if (key != Qt::Key_Delete && CancelClear()) {
         return true;
     }
     if (lookups && lookups->IsOpen()) {
@@ -793,7 +850,7 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
         p.setFont(meta_font);
         p.setPen(colours.dim);
         p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, 420 * s, 32 * s),
-                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("↑ / ↓ ENTRY  ·  L1 / R1 TAB  ·  Y CARD  ·  B BACK"));
+                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("↑ / ↓ ENTRY  ·  L1 / R1 TAB  ·  Y CARD  ·  B MORE  ·  A CLOSE"));
     } else {
         p.setFont(meta_font);
         p.setPen(colours.dim);
@@ -867,6 +924,13 @@ void GameBacklogOverlay::mousePressEvent(QMouseEvent* event) {
         return;
     }
     const QPointF pt = event->position();
+    // While Clear duplicates asks, a click anywhere but its button only takes the question back.
+    const bool on_clear = std::any_of(btn_hits.cbegin(), btn_hits.cend(), [&pt](const BtnHit& b) {
+        return b.key == Qt::Key_Delete && b.rect.contains(pt);
+    });
+    if (!on_clear && CancelClear()) {
+        return;
+    }
     if (!Card().contains(pt)) {
         if (lookups && lookups->IsOpen()) {
             lookups->Close();
@@ -921,17 +985,25 @@ void GameBacklogOverlay::wheelEvent(QWheelEvent* event) {
     const double max_scroll = std::max(0.0, total_height - lr.height());
     scroll_target = std::clamp(scroll_target - event->angleDelta().y() * 0.6, 0.0, max_scroll);
     update();
+    Animate();
 }
 
 void GameBacklogOverlay::keyPressEvent(QKeyEvent* event) {
-    if (!Key(event->key())) {
-        QWidget::keyPressEvent(event);
-    }
+    // Every key stays here while the backlog is open: none reaches the game's screen under it
+    // (F11, F5 and F8, F1).
+    Key(event->key());
+    event->accept();
 }
 
 void GameBacklogOverlay::resizeEvent(QResizeEvent*) {
-    const qint64 keep_id = (chosen >= 0 && chosen < entries.size()) ? entries[chosen].id : -1;
-    LoadLines(keep_id);
+    // The rows are laid out again only for a new size: the first resize comes as the overlay is
+    // shown, after the constructor read and laid out the lines for this one.
+    if (size() != laid_out_for) {
+        LayoutRows();
+        scroll_target = std::clamp(scroll_target, 0.0, std::max(0.0, total_height - ListRect().height()));
+        EnsureVisible(chosen);
+        scroll_y = scroll_target;
+    }
     update();
 }
 
@@ -976,8 +1048,7 @@ GameExplainOverlay::GameExplainOverlay(QWidget* over, const ChoicePicker::Colour
     setGeometry(over->rect());
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
-    Blur();
-    Fetch(false);
+    // The game's own picture is handed by the program (SetGamePicture), as the backlog's.
     frames.setInterval(16);
     connect(&frames, &QTimer::timeout, this, [this] {
         const qint64 t = clock.elapsed();
@@ -1002,13 +1073,30 @@ GameExplainOverlay::GameExplainOverlay(QWidget* over, const ChoicePicker::Colour
             notice.clear();
         }
         update();
+        if (!leaving && t >= OpenTime && scroll_y == scroll_target && notice.isEmpty()) {
+            frames.stop(); // nothing moves until Animate
+        }
     });
     clock.start();
+    Fetch(false);
     frames.start();
 }
 
-void GameExplainOverlay::Blur() {
-    behind = CaptureBlurred(parentWidget());
+void GameExplainOverlay::SetGamePicture(const QImage& frame, const QRectF& where) {
+    if (!colours.blur) {
+        return; // with Translucent overlays off nothing of it is drawn
+    }
+    const QPixmap picture = ChoicePicker::GameBackdrop(frame, where, size(), devicePixelRatioF());
+    if (!picture.isNull()) {
+        behind = picture;
+        update();
+    }
+}
+
+void GameExplainOverlay::Animate() {
+    if (!frames.isActive()) {
+        frames.start();
+    }
 }
 
 void GameExplainOverlay::Fetch(bool force) {
@@ -1058,21 +1146,21 @@ void GameExplainOverlay::Fetch(bool force) {
             }
         }
         ReaderApp::Explain::Cache(cache_file).Keep(request.line, res);
-        if (alive) {
-            QMetaObject::invokeMethod(
-                alive.data(),
-                [alive, res] {
-                    if (!alive) {
-                        return;
-                    }
-                    alive->answer = res;
-                    alive->asking = false;
-                    alive->has_answer = true;
-                    alive->scroll_y = alive->scroll_target = 0;
-                    alive->update();
-                },
-                Qt::QueuedConnection);
-        }
+        // To qApp, which outlives the overlay: `alive` is read on the GUI thread only, where the
+        // overlay may have gone meanwhile.
+        QMetaObject::invokeMethod(
+            qApp,
+            [alive, res] {
+                if (!alive) {
+                    return;
+                }
+                alive->answer = res;
+                alive->asking = false;
+                alive->has_answer = true;
+                alive->scroll_y = alive->scroll_target = 0;
+                alive->update();
+            },
+            Qt::QueuedConnection);
     });
 }
 
@@ -1096,12 +1184,14 @@ void GameExplainOverlay::Notify(const QString& text) {
     notice = text;
     notice_until = clock.elapsed() + 2400;
     update();
+    Animate();
 }
 
 void GameExplainOverlay::Leave() {
     if (!leaving) {
         leaving = true;
         left_at = clock.elapsed();
+        Animate();
     }
 }
 
@@ -1121,18 +1211,22 @@ bool GameExplainOverlay::Key(int key) {
     case Qt::Key_Up:
         scroll_target = std::clamp(scroll_target - 56.0 * s, 0.0, max_scroll);
         update();
+        Animate();
         return true;
     case Qt::Key_Down:
         scroll_target = std::clamp(scroll_target + 56.0 * s, 0.0, max_scroll);
         update();
+        Animate();
         return true;
     case Qt::Key_PageUp:
         scroll_target = std::clamp(scroll_target - br.height() * 0.75, 0.0, max_scroll);
         update();
+        Animate();
         return true;
     case Qt::Key_PageDown:
         scroll_target = std::clamp(scroll_target + br.height() * 0.75, 0.0, max_scroll);
         update();
+        Animate();
         return true;
     case Qt::Key_X:
     case Qt::Key_R:
@@ -1358,12 +1452,13 @@ void GameExplainOverlay::wheelEvent(QWheelEvent* event) {
     const double max_scroll = std::max(0.0, content_height - br.height());
     scroll_target = std::clamp(scroll_target - event->angleDelta().y() * 0.6, 0.0, max_scroll);
     update();
+    Animate();
 }
 
 void GameExplainOverlay::keyPressEvent(QKeyEvent* event) {
-    if (!Key(event->key())) {
-        QWidget::keyPressEvent(event);
-    }
+    // Every key stays here while Explain Line is open, as in the backlog.
+    Key(event->key());
+    event->accept();
 }
 
 void GameExplainOverlay::resizeEvent(QResizeEvent*) {

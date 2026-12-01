@@ -257,6 +257,19 @@ void ActivityTracker::Reset() {
     last_heartbeat = 0;
 }
 
+void ActivityTracker::Reload(const QStringList& taken_back) {
+    Flush();
+    for (const QString& text : taken_back) {
+        recent_texts.removeAll(text.trimmed());
+    }
+    if (!session_id) {
+        return;
+    }
+    const QStringList before = store.SessionSources(*session_id);
+    counted_sources = QSet<QString>(before.begin(), before.end());
+    session = store.SessionCounters(*session_id);
+}
+
 void ActivityTracker::Add(qint64 now, const ReadingCounters& delta) {
     const QString day = day_of(now);
     bool found = false;

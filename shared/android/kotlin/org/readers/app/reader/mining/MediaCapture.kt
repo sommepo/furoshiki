@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import java.io.File
 import java.util.concurrent.Executors
 import org.readers.app.reader.ReaderNative
@@ -32,6 +33,18 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
 
     private val main = Handler(Looper.getMainLooper())
     private val background = Executors.newSingleThreadExecutor { r -> Thread(r, "ReaderMedia") }
+
+    /**
+     * Encodes the clips kept for the backlog, one at a time and below the game's own threads, so
+     * that a line's encoding never competes with the emulator on a slow phone. A card's clip does
+     * not wait behind it: it is encoded on [background].
+     */
+    private val keeping = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        }, "ReaderMediaKeep").apply { priority = Thread.MIN_PRIORITY }
+    }
     private val directory = File(context.cacheDir, "reader/media").apply { mkdirs() }
     private val pending = HashMap<Long, Runnable>()
     private val captured = LinkedHashSet<Long>()
@@ -128,7 +141,7 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
     override fun audioClip(backlogId: Long, start: Long, end: Long?, callback: (File?) -> Unit) {
         if (settings.captureAudio && backlogId in keptClips) {
             // Kept as the line gave way to the next: a copy, as a card's clip is deleted once
-            // sent. The pool's one thread has written it before this runs.
+            // sent. A line counts as kept only once its file is written.
             background.execute {
                 val copy = try {
                     File(directory, "clip-${System.currentTimeMillis()}.m4a").also { clipFileFor(backlogId).copyTo(it, overwrite = true) }
@@ -150,56 +163,90 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         val to = minOf(end ?: ReaderNative.audioPosition(), limit)
         val voice = settings.audioVoiceTrim && settings.audioLeadMs == 0
         background.execute {
-            val file = try {
-                val actual = LongArray(1)
-                var samples = ReaderNative.readAudio(from, to, actual)
-                if (samples == null || actual[0] > from) {
-                    // The history has moved past the start of the line: use what was kept.
-                    val kept = held?.takeIf { it.backlogId == backlogId && it.from == from }
-                    if (kept != null) {
-                        val wanted = ((to - from) * CHANNELS).coerceIn(0L, kept.samples.size.toLong()).toInt()
-                        samples = kept.samples.copyOf(wanted)
-                    }
-                }
-                if (samples == null || samples.size < rate / 5 * CHANNELS) {
-                    null
-                } else {
-                    // Cut to what is said; a lead the user asked for is theirs to keep (then only
-                    // the end is cut).
-                    val trimmed = if (voice) {
-                        PcmTools.trimToVoice(samples, CHANNELS, rate, SILENCE_THRESHOLD, 180)
-                    } else {
-                        PcmTools.trimTrailingSilence(samples, CHANNELS, SILENCE_THRESHOLD, rate / 4)
-                    }
-                    if (trimmed.size < rate / 5 * CHANNELS) {
-                        null
-                    } else {
-                        val resampled = PcmTools.resample(trimmed, CHANNELS, rate, OUTPUT_RATE)
-                        PcmTools.fadeEdges(resampled, CHANNELS, OUTPUT_RATE / 100)
-                        val began = System.currentTimeMillis()
-                        File(directory, "clip-$began.m4a").also {
-                            AacEncoder.encode(resampled, OUTPUT_RATE, CHANNELS, it)
-                            Log.info(
-                                "[Reader] Audio clip: %.1f s, loudest sample %d of 32767, encoded in %d ms".format(
-                                    trimmed.size / CHANNELS / rate.toDouble(),
-                                    trimmed.maxOf { s -> if (s < 0) -s.toInt() else s.toInt() },
-                                    System.currentTimeMillis() - began
-                                )
-                            )
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.error("[Reader] Audio clip failed: ${e.message}")
-                null
-            }
+            val file = encodeClip(
+                backlogId, from, to, rate, voice, CHANNELS, CARD_BIT_RATE,
+                File(directory, "clip-${System.currentTimeMillis()}.m4a")
+            )
             main.post { callback(file) }
         }
     }
 
+    /**
+     * Reads line [backlogId]'s audio from history position [from] to [to] (or what was kept of it),
+     * cuts it and encodes it into [output] with [channels] channels (1 or the history's 2) at
+     * [bitRate]. Null when there is nothing audible or the audio is gone. Runs on a worker thread.
+     */
+    private fun encodeClip(
+        backlogId: Long,
+        from: Long,
+        to: Long,
+        rate: Int,
+        voice: Boolean,
+        channels: Int,
+        bitRate: Int,
+        output: File
+    ): File? = try {
+        val actual = LongArray(1)
+        var samples = ReaderNative.readAudio(from, to, actual)
+        if (samples == null || actual[0] > from) {
+            // The history has moved past the start of the line: use what was kept.
+            val kept = held?.takeIf { it.backlogId == backlogId && it.from == from }
+            if (kept != null) {
+                val wanted = ((to - from) * CHANNELS).coerceIn(0L, kept.samples.size.toLong()).toInt()
+                samples = kept.samples.copyOf(wanted)
+            }
+        }
+        if (samples == null || samples.size < rate / 5 * CHANNELS) {
+            null
+        } else {
+            // Cut to what is said; a lead the user asked for is theirs to keep (then only
+            // the end is cut).
+            val trimmed = if (voice) {
+                PcmTools.trimToVoice(samples, CHANNELS, rate, SILENCE_THRESHOLD, 180)
+            } else {
+                PcmTools.trimTrailingSilence(samples, CHANNELS, SILENCE_THRESHOLD, rate / 4)
+            }
+            if (trimmed.size < rate / 5 * CHANNELS) {
+                null
+            } else {
+                val mixed = if (channels == 1) toMono(trimmed) else trimmed
+                val resampled = PcmTools.resample(mixed, channels, rate, OUTPUT_RATE)
+                PcmTools.fadeEdges(resampled, channels, OUTPUT_RATE / 100)
+                val began = System.currentTimeMillis()
+                AacEncoder.encode(resampled, OUTPUT_RATE, channels, output, bitRate)
+                Log.info(
+                    "[Reader] Audio clip: %.1f s, loudest sample %d of 32767, encoded in %d ms".format(
+                        trimmed.size / CHANNELS / rate.toDouble(),
+                        trimmed.maxOf { s -> if (s < 0) -s.toInt() else s.toInt() },
+                        System.currentTimeMillis() - began
+                    )
+                )
+                output
+            }
+        }
+    } catch (e: Exception) {
+        Log.error("[Reader] Audio clip failed: ${e.message}")
+        output.delete()
+        null
+    }
+
+    /** The history's two channels mixed into one. */
+    private fun toMono(stereo: ShortArray): ShortArray {
+        val mono = ShortArray(stereo.size / 2)
+        for (i in mono.indices) mono[i] = ((stereo[2 * i] + stereo[2 * i + 1]) / 2).toShort()
+        return mono
+    }
+
     /** Lines whose clip is kept, oldest first. Main thread. */
     private val keptClips = LinkedHashSet<Long>()
+
+    /** Lines whose clip is being encoded for keeping. Main thread. */
+    private val beingKept = HashSet<Long>()
     private var player: MediaPlayer? = null
+    private var playerClip: File? = null
+
+    /** Counts plays and stops, so that a clip that comes after another play or a stop is not played. */
+    private var playGeneration = 0
 
     private fun clipFileFor(backlogId: Long) = File(directory, "kept-$backlogId.m4a")
 
@@ -208,31 +255,36 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
 
     /**
      * Keeps the clip of a line that has just given way to the next one: its audio from [start] to
-     * [end] (where the next line began), cut and encoded as for a card. The backlog plays it again,
-     * and a card made from that line later gets it after the history has moved past it. The most
-     * recent [KEPT_CLIP_LINES] lines keep theirs.
+     * [end] (where the next line began), cut and encoded at [KEPT_BIT_RATE] in one channel. The
+     * backlog plays it again, and a card made from that line later gets it after the history has
+     * moved past it. The most recent [KEPT_CLIP_LINES] lines keep theirs.
+     *
+     * The history holds only [ReaderSettings.audioHistorySeconds] seconds, less than many lines
+     * take to read, so the clip cannot wait for a replay to be encoded: it is encoded now, on the
+     * low-priority [keeping] thread.
      */
     fun keepClip(backlogId: Long, start: Long, end: Long) {
-        if (!settings.captureAudio || backlogId < 0 || start < 0 || end <= start || backlogId in keptClips) return
-        audioClip(backlogId, start, end) { clip ->
-            if (clip == null) return@audioClip
-            if (backlogId in keptClips) {
-                clip.delete()
-                return@audioClip
-            }
-            keptClips.add(backlogId)
-            val evicted = ArrayList<Long>()
-            while (keptClips.size > KEPT_CLIP_LINES) {
-                val oldest = keptClips.first()
-                keptClips.remove(oldest)
-                evicted.add(oldest)
-            }
-            background.execute {
-                if (!clip.renameTo(clipFileFor(backlogId))) {
-                    runCatching { clip.copyTo(clipFileFor(backlogId), overwrite = true) }
-                    clip.delete()
+        if (!settings.captureAudio || backlogId < 0 || start < 0 || end <= start) return
+        if (backlogId in keptClips || backlogId in beingKept) return
+        val rate = ReaderNative.audioSampleRate()
+        val from = clipStart(start, rate)
+        val to = minOf(end, from + settings.audioClipMaxSeconds.toLong() * rate)
+        val voice = settings.audioVoiceTrim && settings.audioLeadMs == 0
+        beingKept.add(backlogId)
+        keeping.execute {
+            // Written in place: the line counts as kept only once its file is whole.
+            val clip = encodeClip(backlogId, from, to, rate, voice, 1, KEPT_BIT_RATE, clipFileFor(backlogId))
+            main.post {
+                beingKept.remove(backlogId)
+                if (clip == null) return@post
+                keptClips.add(backlogId)
+                val evicted = ArrayList<Long>()
+                while (keptClips.size > KEPT_CLIP_LINES) {
+                    val oldest = keptClips.first()
+                    keptClips.remove(oldest)
+                    evicted.add(oldest)
                 }
-                for (id in evicted) clipFileFor(id).delete()
+                if (evicted.isNotEmpty()) keeping.execute { for (id in evicted) clipFileFor(id).delete() }
             }
         }
     }
@@ -240,15 +292,22 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
     /**
      * Plays line [backlogId]'s audio again: its kept clip, else what the history still has of it
      * from [start] (negative: none) to [end] (null: until now). [callback] says whether anything
-     * played. Whatever was playing is stopped first.
+     * played; it is not called when another play or a stop came first. Whatever was playing is
+     * stopped first.
      */
     fun playLine(backlogId: Long, start: Long, end: Long?, callback: (Boolean) -> Unit) {
         stopPlaying()
+        val generation = playGeneration
         if (backlogId !in keptClips && start < 0) {
             callback(false)
             return
         }
         audioClip(backlogId, start, end) { clip ->
+            if (generation != playGeneration) {
+                // Another play or a stop came while this clip was made.
+                clip?.delete()
+                return@audioClip
+            }
             if (clip == null) {
                 callback(false)
                 return@audioClip
@@ -258,12 +317,18 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
                     setDataSource(clip.path)
                     setOnCompletionListener { done ->
                         done.release()
-                        if (player === done) player = null
+                        if (player === done) {
+                            player = null
+                            playerClip = null
+                        }
                         clip.delete()
                     }
                     prepare()
                     start()
-                }.also { player = it }
+                }.also {
+                    player = it
+                    playerClip = clip
+                }
                 true
             } catch (e: Exception) {
                 Log.error("[Reader] Could not play a line: ${e.message}")
@@ -275,11 +340,14 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
     }
 
     fun stopPlaying() {
+        playGeneration++
         player?.let {
             runCatching { it.stop() }
             it.release()
         }
         player = null
+        playerClip?.delete()
+        playerClip = null
     }
 
     val isPlaying: Boolean get() = player != null
@@ -290,6 +358,7 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         pending.clear()
         frameSource = null
         background.shutdown()
+        keeping.shutdown()
     }
 
     private fun captureInto(backlogId: Long) {
@@ -330,6 +399,12 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         private const val CHANNELS = 2
         private const val OUTPUT_RATE = 48_000
         private const val SILENCE_THRESHOLD = 180
-        const val KEPT_CLIP_LINES = 1000
+        private const val CARD_BIT_RATE = 96_000
+
+        /** A kept clip is for hearing a line again: one channel at half a card's rate is enough. */
+        private const val KEPT_BIT_RATE = 48_000
+
+        /** At most about 20 s each at 48 kbps: some 24 MB of cache at the most. */
+        const val KEPT_CLIP_LINES = 200
     }
 }

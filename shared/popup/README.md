@@ -340,10 +340,12 @@ Furochibi's rail. `popup.js`, "The marks that move":
   stretches to the next tab, its leading edge on a quick spring (0.78 / 620) and its trailing edge
   on a slow one (0.86 / 260), and a word takes the ground's colour once the block covers most of
   it (`.inked`). The new tab's page rises a little into view (`.rising`).
-- **The entry the d-pad is on lies on a raised panel** (`.entry-lift`, `--fold`: the theme's
-  `--raised`, else the text at 8 %), which slides and stretches to the next entry the same way;
-  the other entries step back to half strength. No edge line. With "match height to entry" the
-  host eases the height as before.
+- **The entry the d-pad is on stays at full strength** and the other entries step back to half
+  strength. No edge line. With "match height to entry" the host eases the height as before. It
+  lay on a raised panel (`.entry-lift`) that slid to the next entry the same way until 2026-11-28
+  (0ac1e7fb48): base.css hides that panel now, and while it is hidden `aimEntry` measures and
+  moves nothing for it. `--fold` (the theme's `--raised`, else the text at 8 %) is still the
+  kanji tab's and deck's ground.
 - **The kanji rail is the card's tab**: the character in hand stands on a tab of the card's own
   ground (`.kanji-tab`) that runs into the card under it without a seam (`.popup.folder`); the tab
   slides and stretches to the next character, and the character settles in (`.settling`).
@@ -356,7 +358,7 @@ motion itself only on a device.
   went off and on): every character's card is drawn once into `.kanji-deck`, one grid cell for all,
   so the deck is as tall as the tallest; a step shows another card (`showKanji`), crossfading with it
   settling in, with nothing drawn again. **An entry made longer or shorter** ("more", a `<details>`)
-  grows to its new height on the same curve (`grow`), the panel with it, and the host eases the
+  grows to its new height on the same curve (`grow`), and the host eases the
   popup's height. The size message says `rail` (the kanji rail is shown), so the desktop's backlog
   sends left and right to it.
 

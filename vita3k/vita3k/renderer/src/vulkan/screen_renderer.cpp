@@ -22,6 +22,8 @@
 #include "util/log.h"
 #include "vkutil/vkutil.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <exception>
 
@@ -164,43 +166,55 @@ bool ScreenRenderer::setup() {
     bool support_d24u8 = static_cast<bool>(d24u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
     bool support_d32u8 = static_cast<bool>(d32u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
 
-    // Under gamescope (the Steam Deck's Game Mode) BGRA8 first: gamescope's Vulkan layer refuses an
-    // RGBA8 swapchain whenever it cannot hand the game's surface straight to the display (a window
-    // over the game, such as Furoshiki's menus): "Refusing to make swapchain (unsupported VkFormat)",
-    // and the game went black under the menu (2026-11-30). gamescope scales the picture itself; FSR
-    // falls back to bilinear (set_filter).
+    // Only a UNORM format in the sRGB colour space is safe: the renderer copies the game's picture,
+    // which is already in sRGB, without converting it. An _SRGB format would convert it once more
+    // (too bright), an HDR colour space would show it wrongly. Among those, RGBA8 first, because the
+    // FSR storage-image shader has an rgba8 format qualifier, then BGRA8, then the other UNORM ones.
+    //
+    // Under gamescope (the Steam Deck's Game Mode) BGRA8 first: gamescope's Vulkan layer refuses a
+    // swapchain whose format the surface does not offer at that moment, and when it cannot hand the
+    // game's surface straight to the display (a window over the game, such as Furoshiki's menus) it
+    // offers no RGBA8: "Refusing to make swapchain (unsupported VkFormat)", and the game went black
+    // under the menu (2026-11-30). gamescope scales the picture itself; FSR falls back to bilinear
+    // (set_filter).
+    const auto in_srgb_unorm = [](const vk::SurfaceFormatKHR &format) {
+        if (format.colorSpace != vk::ColorSpaceKHR::eSrgbNonlinear)
+            return false;
+        switch (format.format) {
+        case vk::Format::eR8G8B8A8Unorm:
+        case vk::Format::eB8G8R8A8Unorm:
+        case vk::Format::eA8B8G8R8UnormPack32:
+        case vk::Format::eA2B10G10R10UnormPack32:
+        case vk::Format::eA2R10G10B10UnormPack32:
+            return true;
+        default:
+            return false;
+        }
+    };
     const char *gamescope = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
-    if (gamescope != nullptr && *gamescope != '\0') {
+    const bool under_gamescope = gamescope != nullptr && *gamescope != '\0';
+    const std::array<vk::Format, 5> preferred_formats = under_gamescope
+        ? std::array<vk::Format, 5>{ vk::Format::eB8G8R8A8Unorm, vk::Format::eR8G8B8A8Unorm, vk::Format::eA8B8G8R8UnormPack32,
+              vk::Format::eA2R10G10B10UnormPack32, vk::Format::eA2B10G10R10UnormPack32 }
+        : std::array<vk::Format, 5>{ vk::Format::eR8G8B8A8Unorm, vk::Format::eB8G8R8A8Unorm, vk::Format::eA8B8G8R8UnormPack32,
+              vk::Format::eA2B10G10R10UnormPack32, vk::Format::eA2R10G10B10UnormPack32 };
+    for (const vk::Format wanted : preferred_formats) {
         for (const auto &format : surface_formats) {
-            if (format.format == vk::Format::eB8G8R8A8Unorm && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
+            if (format.format == wanted && in_srgb_unorm(format)) {
                 surface_format = format;
                 surface_format_found = true;
                 break;
             }
         }
-    }
-
-    for (const auto &format : surface_formats) {
         if (surface_format_found)
             break;
-        // actually we don't care that much because we will just be copying what the game rendered
-        // Prefer RGBA8 because the FSR storage-image shader has an rgba8 format qualifier.
-        if (format.format == vk::Format::eR8G8B8A8Unorm
-            && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
-            surface_format = format;
-            surface_format_found = true;
-            break;
-        }
-
-        // Keep BGRA8 as a fallback for devices without an RGBA8 surface format.
-        if (!surface_format_found && format.format == vk::Format::eB8G8R8A8Unorm
-            && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
-            surface_format = format;
-            surface_format_found = true;
-        }
     }
-    if (!surface_format_found)
+    if (!surface_format_found) {
         surface_format = surface_formats[0];
+        LOG_WARN("The surface offers no UNORM format in the sRGB colour space; using {} in {}, colours may be off",
+            vk::to_string(surface_format.format), vk::to_string(surface_format.colorSpace));
+    }
+    LOG_INFO("Surface format: {} in {}", vk::to_string(surface_format.format), vk::to_string(surface_format.colorSpace));
 
     if (support_d32u8) {
         LOG_INFO_ONCE("Your device support high deep stencil quality");
@@ -213,27 +227,11 @@ bool ScreenRenderer::setup() {
         state.deep_stencil_use = vk::Format::eD16Unorm;
     }
 
-    // preferred order : mailbox > fifo_relaxed > fifo > whatever
-    // the only drawback for mailbox is that it draws more power, so maybe on a portable device use something else
-    // this one should always be available
-    present_mode = vk::PresentModeKHR::eImmediate;
-    const auto present_modes = state.physical_device.getSurfacePresentModesKHR(surface);
-    for (const auto &mode : present_modes) {
-        if (mode == vk::PresentModeKHR::eMailbox) {
-            present_mode = mode;
-            break;
-        }
-
-        if (mode == vk::PresentModeKHR::eFifoRelaxed) {
-            present_mode = mode;
-        }
-        if (present_mode == vk::PresentModeKHR::eFifoRelaxed)
-            continue;
-
-        if (mode == vk::PresentModeKHR::eFifo) {
-            present_mode = mode;
-        }
-    }
+    // The settings may have set vertical sync before the first swapchain is made.
+    const int pending_vsync = static_cast<renderer::State &>(state).pending_vsync.load(std::memory_order_relaxed);
+    if (pending_vsync >= 0)
+        vsync = pending_vsync != 0;
+    present_mode = choose_present_mode();
     LOG_INFO("Present mode: {}", vk::to_string(present_mode));
 
     create_render_pass();
@@ -262,6 +260,13 @@ void ScreenRenderer::create_swapchain() {
 
     if (extent.width == 0 || extent.height == 0)
         return;
+
+    // Vertical sync may have changed since the last swapchain (fast forward turns it off).
+    const vk::PresentModeKHR wanted_mode = choose_present_mode();
+    if (wanted_mode != present_mode) {
+        present_mode = wanted_mode;
+        LOG_INFO("Present mode: {}", vk::to_string(present_mode));
+    }
 
     swapchain_size = surface_capabilities.minImageCount + 1;
     if (surface_capabilities.maxImageCount != 0)
@@ -721,6 +726,9 @@ bool ScreenRenderer::ensure_swapchain() {
     if (!window_has_drawable_size(state))
         return false;
 
+    if (take_vsync_change())
+        need_rebuild = true;
+
     if (!need_rebuild && !need_surface_recreate && swapchain && surface_matches_window_size())
         return true;
 
@@ -738,28 +746,88 @@ bool ScreenRenderer::rebuild_swapchain_if_visible() {
     if (!window_has_drawable_size(state))
         return false;
 
+    // After a failure, not before the delay is over: each try waits for the GPU and makes a new
+    // surface, and gamescope prints its refusal each time.
+    if (!swapchain_failure.empty() && std::chrono::steady_clock::now() < next_swapchain_try)
+        return false;
+
     state.device.waitIdle();
     destroy_swapchain();
 
     // A surface or swapchain that cannot be made now (on the Steam Deck under gamescope a window
     // shown over the game's once gave ErrorInitializationFailed, and the exception ended the whole
-    // program, 2026-11-30) is tried again at the next frame, on a surface made anew.
+    // program, 2026-11-30) is tried again later, on a surface made anew.
     try {
 #ifdef __ANDROID__
-        if (!create())
+        if (!create()) {
+            swapchain_failed("no surface could be made");
             return false;
+        }
 #else
-        if (need_surface_recreate && !create())
+        if (need_surface_recreate && !create()) {
+            swapchain_failed("no surface could be made");
             return false;
+        }
 #endif
+        // The render passes, filters and overlays are made for the format chosen at the start, so
+        // a surface that no longer offers it (gamescope's changes with what is over the game) is
+        // not asked for a swapchain gamescope would refuse; it is tried again later.
+        const auto surface_formats = state.physical_device.getSurfaceFormatsKHR(surface);
+        const bool format_offered = std::any_of(surface_formats.begin(), surface_formats.end(), [&](const vk::SurfaceFormatKHR &format) {
+            return format.format == surface_format.format && format.colorSpace == surface_format.colorSpace;
+        });
+        if (!format_offered) {
+            need_surface_recreate = true;
+            swapchain_failed("the surface no longer offers " + vk::to_string(surface_format.format) + " in "
+                + vk::to_string(surface_format.colorSpace));
+            return false;
+        }
         create_swapchain();
     } catch (const vk::SystemError &error) {
-        LOG_WARN("The swapchain could not be made ({}); trying again with a new surface", error.what());
         destroy_swapchain();
         need_surface_recreate = true;
+        swapchain_failed(error.what());
         return false;
     }
-    return static_cast<bool>(swapchain);
+    if (!swapchain)
+        return false;
+    if (!swapchain_failure.empty()) {
+        LOG_INFO("The swapchain was made again");
+        swapchain_failure.clear();
+        swapchain_retry_delay = std::chrono::milliseconds{ 0 };
+    }
+    return true;
+}
+
+void ScreenRenderer::swapchain_failed(const std::string &kind) {
+    // Logged once for each kind of failure, not at every try.
+    if (kind != swapchain_failure) {
+        LOG_WARN("The swapchain could not be made ({}); trying again after a growing delay", kind);
+        swapchain_failure = kind;
+    }
+    swapchain_retry_delay = std::clamp(swapchain_retry_delay * 2, std::chrono::milliseconds{ 50 }, std::chrono::milliseconds{ 2000 });
+    next_swapchain_try = std::chrono::steady_clock::now() + swapchain_retry_delay;
+}
+
+vk::PresentModeKHR ScreenRenderer::choose_present_mode() {
+    // FIFO waits for the screen's refresh and is always there.
+    if (vsync)
+        return vk::PresentModeKHR::eFifo;
+    // Without vertical sync: Mailbox (no tearing), else Immediate, else FIFO all the same.
+    const auto present_modes = state.physical_device.getSurfacePresentModesKHR(surface);
+    for (const vk::PresentModeKHR wanted : { vk::PresentModeKHR::eMailbox, vk::PresentModeKHR::eImmediate }) {
+        if (std::find(present_modes.begin(), present_modes.end(), wanted) != present_modes.end())
+            return wanted;
+    }
+    return vk::PresentModeKHR::eFifo;
+}
+
+bool ScreenRenderer::take_vsync_change() {
+    const int pending = static_cast<renderer::State &>(state).pending_vsync.exchange(-1, std::memory_order_relaxed);
+    if (pending < 0 || (pending != 0) == vsync)
+        return false;
+    vsync = pending != 0;
+    return true;
 }
 
 bool ScreenRenderer::surface_matches_window_size() {

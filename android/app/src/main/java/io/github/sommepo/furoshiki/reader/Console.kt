@@ -282,6 +282,18 @@ object Console {
 
     val APP_NAME get() = current.appName
     val APP_KEY get() = current.appKey
+
+    /**
+     * What this app's statistics record on the save sync service is named by (its "app"): one
+     * name whatever core played, so that the desktop takes it (SharedStats::TakeFromService keeps
+     * "reader-home" and "furoshi...") and tells it from the retired reader apps' records. The
+     * record stays the install's one file on the service; only its "app" changes.
+     */
+    const val STATS_APP_KEY = "furoshiki-android"
+
+    init {
+        StatsSync.appKey = STATS_APP_KEY
+    }
     val MEDIA_PREFIX get() = current.mediaPrefix
     const val LOG_TAG = "Furoshiki"
 

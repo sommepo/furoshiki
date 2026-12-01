@@ -224,12 +224,68 @@ class BacklogView(
         }
     }
 
-    /** Removes duplicate lines for this game and refreshes the list. */
+    /** Until when a second press deletes the repeated lines counted at the first, and how many. */
+    private var clearUntil = 0L
+    private var clearCount = 0
+    private var clearAsk: androidx.appcompat.app.AlertDialog? = null
+    private var clearCounting = false
+
+    /**
+     * Removes this game's repeated lines (a line whose speaker and text are the line's just
+     * before it), after asking: the first press counts them and asks, a second press within a
+     * few seconds (or the question's button) deletes them. Both off the main thread.
+     */
     fun clearDuplicates() {
         if (game.isEmpty()) return
         lookups.close()
+        if (clearCount > 0 && android.os.SystemClock.uptimeMillis() < clearUntil) {
+            deleteDuplicates()
+            return
+        }
+        if (clearCounting || clearAsk?.isShowing == true) return
+        clearCounting = true
         worker.execute {
-            val removed = runCatching { db.clearDuplicateLines(game) }.getOrDefault(0)
+            val count = runCatching { db.duplicateLineCount(game) }.getOrDefault(0)
+            main.post {
+                clearCounting = false
+                if (gone) return@post
+                if (count <= 0) {
+                    clearCount = 0
+                    Toast.makeText(context, R.string.reader_backlog_duplicates_none, Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                clearCount = count
+                clearUntil = android.os.SystemClock.uptimeMillis() + CLEAR_AGAIN_MS
+                clearAsk = androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setMessage(if (count == 1) "Delete 1 repeated line?" else "Delete $count repeated lines?")
+                    .setPositiveButton("Delete") { _, _ -> deleteDuplicates() }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> clearCount = 0 }
+                    .setOnCancelListener { clearCount = 0 }
+                    .create().apply {
+                        // The same key again, while the question is up, deletes.
+                        setOnKeyListener { _, keyCode, event ->
+                            val same = keyCode == android.view.KeyEvent.KEYCODE_BUTTON_SELECT ||
+                                keyCode == android.view.KeyEvent.KEYCODE_DEL
+                            if (same && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                                if (android.os.SystemClock.uptimeMillis() < clearUntil) deleteDuplicates()
+                            }
+                            same
+                        }
+                        show()
+                    }
+            }
+        }
+    }
+
+    private fun deleteDuplicates() {
+        clearAsk?.takeIf { it.isShowing }?.dismiss()
+        clearAsk = null
+        if (clearCount <= 0) return
+        clearCount = 0
+        clearUntil = 0L
+        worker.execute {
+            // Through the session, so that a running game's figures follow.
+            val removed = runCatching { ReaderSession.clearDuplicateLines(context, game) }.getOrDefault(0)
             main.post {
                 if (gone) return@post
                 reload()
@@ -247,7 +303,9 @@ class BacklogView(
         val entry = adapter.entryAt(position) ?: return
         val next = !entry.counted
         worker.execute {
-            val changed = runCatching { db.toggleLineCounted(entry.id, next) }.getOrDefault(false)
+            // Through the session, so that a running game's tracker neither adds the line back
+            // nor keeps it in the session's figures.
+            val changed = runCatching { ReaderSession.setLineCounted(context, entry.id, next) }.getOrDefault(false)
             main.post {
                 if (gone) return@post
                 if (changed) {
@@ -266,6 +324,7 @@ class BacklogView(
     /** Lets its worker go: the view is not shown again. */
     fun release() {
         gone = true
+        clearAsk?.takeIf { it.isShowing }?.dismiss()
         if (playingId >= 0) ReaderSession.media?.stopPlaying()
         if (live) ReaderSession.removeListener(liveListener)
         worker.shutdown()
@@ -477,5 +536,7 @@ class BacklogView(
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         const val PAGE = 200
         const val SEARCH_LIMIT = 500
+        /** How long after the question a second press of the same key deletes. */
+        const val CLEAR_AGAIN_MS = 4_000L
     }
 }

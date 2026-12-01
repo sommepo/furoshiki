@@ -56,6 +56,121 @@ void BindAll(SqliteDb::Statement& statement, const QList<QString>& arguments) {
     }
 }
 
+/// Takes a counted line's characters out of its session's day.
+void TakeOutOfDaily(SqliteDb& db, qint64 session_id, const QString& day, int chars, bool choice,
+                    bool reread) {
+    if (choice) {
+        SqliteDb::Statement(db, "UPDATE daily SET choice_chars = MAX(0, choice_chars - ?) "
+                                "WHERE session_id = ? AND day = ?")
+            .Bind(1, static_cast<qint64>(chars))
+            .Bind(2, session_id)
+            .Bind(3, day)
+            .Run();
+        return;
+    }
+    const std::string sql = std::string("UPDATE daily SET chars = MAX(0, chars - ?), ") +
+                            (reread ? "reread_chars = MAX(0, reread_chars - ?)"
+                                    : "unique_chars = MAX(0, unique_chars - ?)") +
+                            ", lines = MAX(0, lines - 1) WHERE session_id = ? AND day = ?";
+    SqliteDb::Statement(db, sql.c_str())
+        .Bind(1, static_cast<qint64>(chars))
+        .Bind(2, static_cast<qint64>(chars))
+        .Bind(3, session_id)
+        .Bind(4, day)
+        .Run();
+}
+
+/// One counted presentation of a source fewer in `seen`; gone with the last one.
+void Unsee(SqliteDb& db, const QString& game, const QString& source_id) {
+    SqliteDb::Statement(db, "UPDATE seen SET count = count - 1 WHERE game = ? AND source_id = ?")
+        .Bind(1, game)
+        .Bind(2, source_id)
+        .Run();
+    SqliteDb::Statement(db, "DELETE FROM seen WHERE game = ? AND source_id = ? AND count <= 0")
+        .Bind(1, game)
+        .Bind(2, source_id)
+        .Run();
+}
+
+/// One counted presentation more in `seen`, as MarkSeen does; true when it was seen before.
+bool See(SqliteDb& db, const QString& game, const QString& source_id, qint64 timestamp) {
+    bool seen_before;
+    {
+        SqliteDb::Statement statement(db, "SELECT 1 FROM seen WHERE game = ? AND source_id = ?");
+        seen_before = statement.Bind(1, game).Bind(2, source_id).Step();
+    }
+    SqliteDb::Statement(db, "INSERT INTO seen(game, source_id, first_ts, count) VALUES(?, ?, ?, 1) "
+                            "ON CONFLICT(game, source_id) DO UPDATE SET count = count + 1")
+        .Bind(1, game)
+        .Bind(2, source_id)
+        .Bind(3, timestamp)
+        .Run();
+    return seen_before;
+}
+
+/// A line that repeats the one just before it (ClearDuplicateLines).
+struct RepeatedLine {
+    qint64 id{};
+    std::optional<qint64> session_id;
+    qint64 ts{};
+    bool choice{};
+    QString source_id;
+    int chars{};
+    bool reread{};
+};
+
+/**
+ * The lines of `game` whose speaker and text are those of the line just before them in its
+ * history: a hook that sent the same line twice. Of each run of such lines one stays, the first
+ * that was counted, else the first. The same words met again later (a reread, a 「はい」) stay.
+ */
+QList<RepeatedLine> RepeatedLines(SqliteDb& db, const QString& game) {
+    QList<RepeatedLine> out;
+    QList<RepeatedLine> run;
+    QString run_key;
+    const auto close_run = [&out, &run] {
+        if (run.size() > 1) {
+            qsizetype keep = 0;
+            for (qsizetype i = 0; i < run.size(); ++i) {
+                if (run[i].session_id.has_value() && run[i].chars > 0) {
+                    keep = i;
+                    break;
+                }
+            }
+            for (qsizetype i = 0; i < run.size(); ++i) {
+                if (i != keep) {
+                    out.append(run[i]);
+                }
+            }
+        }
+        run.clear();
+    };
+    SqliteDb::Statement st(
+        db, "SELECT id, session_id, ts, channel, speaker, text, chars, reread, source_id "
+            "FROM lines WHERE game = ? ORDER BY id ASC");
+    st.Bind(1, game);
+    while (st.Step()) {
+        RepeatedLine r;
+        r.id = st.Int(0);
+        if (!st.IsNull(1)) {
+            r.session_id = st.Int(1);
+        }
+        r.ts = st.Int(2);
+        r.choice = st.Text(3) == QStringLiteral("choice");
+        const QString key = st.Text(4) + QChar(0x1f) + st.Text(5);
+        r.chars = static_cast<int>(st.Int(6));
+        r.reread = st.Int(7) != 0;
+        r.source_id = st.Text(8);
+        if (!run.isEmpty() && key != run_key) {
+            close_run();
+        }
+        run_key = key;
+        run.append(std::move(r));
+    }
+    close_run();
+    return out;
+}
+
 } // namespace
 
 ReaderDatabase::ReaderDatabase(const QString& path) {
@@ -673,6 +788,12 @@ std::optional<UncountedLine> ReaderDatabase::UncountLine(const QString& game,
     return line;
 }
 
+std::optional<BacklogEntry> ReaderDatabase::LineById(qint64 id) {
+    QMutexLocker lock(&mutex);
+    const QList<BacklogEntry> found = QueryLines("id = ?", {QString::number(id)}, 1);
+    return found.isEmpty() ? std::nullopt : std::make_optional(found.first());
+}
+
 std::optional<BacklogEntry> ReaderDatabase::UncountedLineOf(const QString& game,
                                                             const QString& source_id,
                                                             const QString& text) {
@@ -702,11 +823,12 @@ bool ReaderDatabase::ToggleLineCounted(qint64 id, bool counted) {
     qint64 ts{};
     bool choice{};
     QString text;
+    QString source_id;
     int chars{};
     bool reread{};
     {
         SqliteDb::Statement st(
-            db, "SELECT game, session_id, ts, channel, text, chars, reread FROM lines WHERE id = ?");
+            db, "SELECT game, session_id, ts, channel, text, chars, reread, source_id FROM lines WHERE id = ?");
         if (!st.Bind(1, id).Step()) {
             return false;
         }
@@ -719,6 +841,7 @@ bool ReaderDatabase::ToggleLineCounted(qint64 id, bool counted) {
         text = st.Text(4);
         chars = static_cast<int>(st.Int(5));
         reread = st.Int(6) != 0;
+        source_id = st.Text(7);
     }
     const bool was_counted = session_id.has_value() && chars > 0;
     if (was_counted == counted) {
@@ -730,27 +853,9 @@ bool ReaderDatabase::ToggleLineCounted(qint64 id, bool counted) {
         SqliteDb::Statement(db, "UPDATE lines SET session_id = NULL, chars = 0 WHERE id = ?")
             .Bind(1, id)
             .Run();
-        if (choice) {
-            SqliteDb::Statement(
-                db, "UPDATE daily SET choice_chars = MAX(0, choice_chars - ?) "
-                    "WHERE session_id = ? AND day = ?")
-                .Bind(1, static_cast<qint64>(chars))
-                .Bind(2, *session_id)
-                .Bind(3, day)
-                .Run();
-        } else {
-            const std::string sql =
-                std::string("UPDATE daily SET chars = MAX(0, chars - ?), ") +
-                (reread ? "reread_chars = MAX(0, reread_chars - ?)"
-                        : "unique_chars = MAX(0, unique_chars - ?)") +
-                ", lines = MAX(0, lines - 1) WHERE session_id = ? AND day = ?";
-            SqliteDb::Statement(db, sql.c_str())
-                .Bind(1, static_cast<qint64>(chars))
-                .Bind(2, static_cast<qint64>(chars))
-                .Bind(3, *session_id)
-                .Bind(4, day)
-                .Run();
-        }
+        TakeOutOfDaily(db, *session_id, day, chars, choice, reread);
+        // Not seen this time, as UncountLine does: met again, it is not a reread of itself.
+        Unsee(db, game, source_id);
     } else {
         const int n = ReadingRules::CountCharacters(text);
         if (n <= 0) {
@@ -777,10 +882,13 @@ bool ReaderDatabase::ToggleLineCounted(qint64 id, bool counted) {
                 }
             }
         }
-        SqliteDb::Statement(db, "UPDATE lines SET session_id = ?, chars = ? WHERE id = ?")
+        // Seen now, as a line counted when it came is (MarkSeen): a reread when it was seen before.
+        reread = See(db, game, source_id, ts);
+        SqliteDb::Statement(db, "UPDATE lines SET session_id = ?, chars = ?, reread = ? WHERE id = ?")
             .Bind(1, target_session)
             .Bind(2, static_cast<qint64>(n))
-            .Bind(3, id)
+            .Bind(3, reread ? 1 : 0)
+            .Bind(4, id)
             .Run();
         const qint64 d_chars = choice ? 0 : n;
         const qint64 d_unique = (!choice && !reread) ? n : 0;
@@ -810,79 +918,24 @@ bool ReaderDatabase::ToggleLineCounted(qint64 id, bool counted) {
     return true;
 }
 
+int ReaderDatabase::DuplicateLineCount(const QString& game) {
+    QMutexLocker lock(&mutex);
+    return static_cast<int>(RepeatedLines(db, game).size());
+}
+
 int ReaderDatabase::ClearDuplicateLines(const QString& game) {
     QMutexLocker lock(&mutex);
-    struct Row {
-        qint64 id{};
-        std::optional<qint64> session_id;
-        qint64 ts{};
-        bool choice{};
-        QString key;
-        int chars{};
-        bool reread{};
-    };
-    QList<Row> rows;
-    QHash<QString, qint64> keeper;
-    QHash<QString, bool> keeper_counted;
-    {
-        SqliteDb::Statement st(
-            db, "SELECT id, session_id, ts, channel, speaker, text, chars, reread "
-                "FROM lines WHERE game = ? ORDER BY id ASC");
-        st.Bind(1, game);
-        while (st.Step()) {
-            Row r;
-            r.id = st.Int(0);
-            if (!st.IsNull(1)) {
-                r.session_id = st.Int(1);
-            }
-            r.ts = st.Int(2);
-            r.choice = st.Text(3) == QStringLiteral("choice");
-            r.key = st.Text(4) + QChar(0x1f) + st.Text(5);
-            r.chars = static_cast<int>(st.Int(6));
-            r.reread = st.Int(7) != 0;
-            const bool counted = r.session_id.has_value() && r.chars > 0;
-            if (!keeper.contains(r.key) || (!keeper_counted.value(r.key) && counted)) {
-                keeper.insert(r.key, r.id);
-                keeper_counted.insert(r.key, counted);
-            }
-            rows.append(std::move(r));
-        }
-    }
-    QList<Row> to_delete;
-    for (const Row& r : rows) {
-        if (keeper.value(r.key) != r.id) {
-            to_delete.append(r);
-        }
-    }
+    const QList<RepeatedLine> to_delete = RepeatedLines(db, game);
     if (to_delete.isEmpty()) {
         return 0;
     }
     SqliteDb::Transaction transaction(db);
-    for (const Row& r : to_delete) {
+    for (const RepeatedLine& r : to_delete) {
         SqliteDb::Statement(db, "DELETE FROM lines WHERE id = ?").Bind(1, r.id).Run();
         if (r.session_id.has_value() && r.chars > 0) {
-            const QString day = ReadingRules::ReadingDay(r.ts);
-            if (r.choice) {
-                SqliteDb::Statement(
-                    db, "UPDATE daily SET choice_chars = MAX(0, choice_chars - ?) "
-                        "WHERE session_id = ? AND day = ?")
-                    .Bind(1, static_cast<qint64>(r.chars))
-                    .Bind(2, *r.session_id)
-                    .Bind(3, day)
-                    .Run();
-            } else {
-                const std::string sql =
-                    std::string("UPDATE daily SET chars = MAX(0, chars - ?), ") +
-                    (r.reread ? "reread_chars = MAX(0, reread_chars - ?)"
-                              : "unique_chars = MAX(0, unique_chars - ?)") +
-                    ", lines = MAX(0, lines - 1) WHERE session_id = ? AND day = ?";
-                SqliteDb::Statement(db, sql.c_str())
-                    .Bind(1, static_cast<qint64>(r.chars))
-                    .Bind(2, static_cast<qint64>(r.chars))
-                    .Bind(3, *r.session_id)
-                    .Bind(4, day)
-                    .Run();
-            }
+            TakeOutOfDaily(db, *r.session_id, ReadingRules::ReadingDay(r.ts), r.chars, r.choice,
+                           r.reread);
+            Unsee(db, game, r.source_id);
         }
     }
     transaction.Commit();

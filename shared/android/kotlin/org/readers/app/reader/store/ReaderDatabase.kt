@@ -356,9 +356,14 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         return out
     }
 
+    /** One kept line by its id. */
+    fun lineById(id: Long): BacklogEntry? = queryLines("id = ?", arrayOf(id.toString()), 1).firstOrNull()
+
     /**
-     * Toggles whether a backlog line is counted for reading stats, updating `lines` and `daily`.
-     * Returns true if the line's counted state changed.
+     * Toggles whether a backlog line is counted for reading stats, updating `lines`, `daily` and
+     * `seen` (as [markSeen] does for a line counted when it came). Returns true if the line's
+     * counted state changed. A running game's tracker does not know of it:
+     * ReaderSession.setLineCounted calls this with the tracker saved before and read again after.
      */
     fun toggleLineCounted(id: Long, counted: Boolean): Boolean {
         val db = writableDatabase
@@ -367,10 +372,11 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         var ts = 0L
         var choice = false
         var text = ""
+        var sourceId = ""
         var chars = 0
         var reread = false
         db.rawQuery(
-            "SELECT game, session_id, ts, channel, text, chars, reread FROM lines WHERE id = ?",
+            "SELECT game, session_id, ts, channel, text, chars, reread, source_id FROM lines WHERE id = ?",
             arrayOf(id.toString())
         ).use { c ->
             if (!c.moveToFirst()) return false
@@ -381,6 +387,7 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
             text = c.getString(4)
             chars = c.getInt(5)
             reread = c.getInt(6) != 0
+            sourceId = c.getString(7)
         }
         val wasCounted = sessionId != null && chars > 0
         if (wasCounted == counted) return false
@@ -389,19 +396,9 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         try {
             if (!counted) {
                 db.execSQL("UPDATE lines SET session_id = NULL, chars = 0 WHERE id = ?", arrayOf<Any>(id))
-                if (choice) {
-                    db.execSQL(
-                        "UPDATE daily SET choice_chars = MAX(0, choice_chars - ?) WHERE session_id = ? AND day = ?",
-                        arrayOf<Any>(chars, sessionId!!, day)
-                    )
-                } else {
-                    val kind = if (reread) "reread_chars" else "unique_chars"
-                    db.execSQL(
-                        "UPDATE daily SET chars = MAX(0, chars - ?), $kind = MAX(0, $kind - ?), " +
-                            "lines = MAX(0, lines - 1) WHERE session_id = ? AND day = ?",
-                        arrayOf<Any>(chars, chars, sessionId!!, day)
-                    )
-                }
+                takeOutOfDaily(db, sessionId!!, day, chars, choice, reread)
+                // Not seen this time: met again, it is not a reread of itself.
+                unsee(db, game, sourceId)
             } else {
                 val n = ReadingRules.countCharacters(text)
                 if (n <= 0) return false
@@ -422,9 +419,11 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
                         }
                         db.insert("sessions", null, v)
                     }
+                // Seen now, as a line counted when it came is: a reread when it was seen before.
+                reread = see(db, game, sourceId, ts)
                 db.execSQL(
-                    "UPDATE lines SET session_id = ?, chars = ? WHERE id = ?",
-                    arrayOf<Any>(targetSession, n, id)
+                    "UPDATE lines SET session_id = ?, chars = ?, reread = ? WHERE id = ?",
+                    arrayOf<Any>(targetSession, n, if (reread) 1 else 0, id)
                 )
                 val dChars = if (choice) 0 else n
                 val dUnique = if (!choice && !reread) n else 0
@@ -451,70 +450,82 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         return true
     }
 
+    /** A line that repeats the one just before it ([clearDuplicateLines]). */
+    private data class RepeatedLine(
+        val id: Long,
+        val sessionId: Long?,
+        val ts: Long,
+        val choice: Boolean,
+        val sourceId: String,
+        val chars: Int,
+        val reread: Boolean
+    ) {
+        val counted get() = sessionId != null && chars > 0
+    }
+
     /**
-     * Removes duplicate lines (same speaker and text) for [game], keeping one copy (preferring a
-     * counted copy) and adjusting `daily` totals for any removed counted rows. Returns count removed.
+     * The lines of [game] whose speaker and text are those of the line just before them in its
+     * history: a hook that sent the same line twice. Of each run of such lines one stays, the
+     * first that was counted, else the first. The same words met again later (a reread, a 「はい」)
+     * stay.
      */
-    fun clearDuplicateLines(game: String): Int {
-        data class Row(
-            val id: Long,
-            val sessionId: Long?,
-            val ts: Long,
-            val choice: Boolean,
-            val key: String,
-            val chars: Int,
-            val reread: Boolean
-        )
-        val db = writableDatabase
-        val rows = ArrayList<Row>()
-        val keeper = HashMap<String, Long>()
-        val keeperCounted = HashMap<String, Boolean>()
+    private fun repeatedLines(db: SQLiteDatabase, game: String): List<RepeatedLine> {
+        val out = ArrayList<RepeatedLine>()
+        val run = ArrayList<RepeatedLine>()
+        var runKey = ""
+        fun closeRun() {
+            if (run.size > 1) {
+                val keep = run.indexOfFirst { it.counted }.coerceAtLeast(0)
+                run.forEachIndexed { i, line -> if (i != keep) out.add(line) }
+            }
+            run.clear()
+        }
         db.rawQuery(
-            "SELECT id, session_id, ts, channel, speaker, text, chars, reread FROM lines WHERE game = ? ORDER BY id ASC",
+            "SELECT id, session_id, ts, channel, speaker, text, chars, reread, source_id FROM lines " +
+                "WHERE game = ? ORDER BY id ASC",
             arrayOf(game)
         ).use { c ->
             while (c.moveToNext()) {
-                val sid = if (c.isNull(1)) null else c.getLong(1)
-                val chars = c.getInt(6)
                 val key = "${c.getString(4)}\u001f${c.getString(5)}"
-                val row = Row(
-                    id = c.getLong(0),
-                    sessionId = sid,
-                    ts = c.getLong(2),
-                    choice = c.getString(3) == TextLine.CHANNEL_CHOICE,
-                    key = key,
-                    chars = chars,
-                    reread = c.getInt(7) != 0
+                if (run.isNotEmpty() && key != runKey) closeRun()
+                runKey = key
+                run.add(
+                    RepeatedLine(
+                        id = c.getLong(0),
+                        sessionId = if (c.isNull(1)) null else c.getLong(1),
+                        ts = c.getLong(2),
+                        choice = c.getString(3) == TextLine.CHANNEL_CHOICE,
+                        sourceId = c.getString(8),
+                        chars = c.getInt(6),
+                        reread = c.getInt(7) != 0
+                    )
                 )
-                val isCounted = sid != null && chars > 0
-                if (!keeper.containsKey(key) || (keeperCounted[key] != true && isCounted)) {
-                    keeper[key] = row.id
-                    keeperCounted[key] = isCounted
-                }
-                rows.add(row)
             }
         }
-        val toDelete = rows.filter { keeper[it.key] != it.id }
+        closeRun()
+        return out
+    }
+
+    /** How many lines [clearDuplicateLines] would remove now. */
+    fun duplicateLineCount(game: String): Int = repeatedLines(readableDatabase, game).size
+
+    /**
+     * Removes the lines of [game] whose speaker and text are those of the line just before them
+     * (a hook that sent the same line twice), keeping one of each run (the first counted one, else
+     * the first), and takes the removed counted lines out of `daily` and `seen`. The same words
+     * met again later stay. Returns how many were removed.
+     */
+    fun clearDuplicateLines(game: String): Int {
+        val db = writableDatabase
+        val toDelete = repeatedLines(db, game)
         if (toDelete.isEmpty()) return 0
         db.beginTransaction()
         try {
             for (r in toDelete) {
                 db.delete("lines", "id = ?", arrayOf(r.id.toString()))
-                if (r.sessionId != null && r.chars > 0) {
-                    val day = ReadingRules.readingDay(r.ts)
-                    if (r.choice) {
-                        db.execSQL(
-                            "UPDATE daily SET choice_chars = MAX(0, choice_chars - ?) WHERE session_id = ? AND day = ?",
-                            arrayOf<Any>(r.chars, r.sessionId, day)
-                        )
-                    } else {
-                        val kind = if (r.reread) "reread_chars" else "unique_chars"
-                        db.execSQL(
-                            "UPDATE daily SET chars = MAX(0, chars - ?), $kind = MAX(0, $kind - ?), " +
-                                "lines = MAX(0, lines - 1) WHERE session_id = ? AND day = ?",
-                            arrayOf<Any>(r.chars, r.chars, r.sessionId, day)
-                        )
-                    }
+                if (r.counted) {
+                    takeOutOfDaily(db, r.sessionId!!, ReadingRules.readingDay(r.ts), r.chars, r.choice, r.reread)
+                    unsee(db, game, r.sourceId)
                 }
             }
             db.setTransactionSuccessful()
@@ -522,6 +533,43 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
             db.endTransaction()
         }
         return toDelete.size
+    }
+
+    /** Takes a counted line's characters out of its session's day. */
+    private fun takeOutOfDaily(db: SQLiteDatabase, sessionId: Long, day: String, chars: Int, choice: Boolean, reread: Boolean) {
+        if (choice) {
+            db.execSQL(
+                "UPDATE daily SET choice_chars = MAX(0, choice_chars - ?) WHERE session_id = ? AND day = ?",
+                arrayOf<Any>(chars, sessionId, day)
+            )
+        } else {
+            val kind = if (reread) "reread_chars" else "unique_chars"
+            db.execSQL(
+                "UPDATE daily SET chars = MAX(0, chars - ?), $kind = MAX(0, $kind - ?), " +
+                    "lines = MAX(0, lines - 1) WHERE session_id = ? AND day = ?",
+                arrayOf<Any>(chars, chars, sessionId, day)
+            )
+        }
+    }
+
+    /** One counted presentation of a source fewer in `seen`; gone with the last one. */
+    private fun unsee(db: SQLiteDatabase, game: String, sourceId: String) {
+        db.execSQL("UPDATE seen SET count = count - 1 WHERE game = ? AND source_id = ?", arrayOf<Any>(game, sourceId))
+        db.execSQL("DELETE FROM seen WHERE game = ? AND source_id = ? AND count <= 0", arrayOf<Any>(game, sourceId))
+    }
+
+    /** One counted presentation more in `seen`, as [markSeen] does; true when it was seen before. */
+    private fun see(db: SQLiteDatabase, game: String, sourceId: String, timestamp: Long): Boolean {
+        val seenBefore = db.rawQuery(
+            "SELECT 1 FROM seen WHERE game = ? AND source_id = ?",
+            arrayOf(game, sourceId)
+        ).use { it.moveToFirst() }
+        db.execSQL(
+            "INSERT INTO seen(game, source_id, first_ts, count) VALUES(?, ?, ?, 1) " +
+                "ON CONFLICT(game, source_id) DO UPDATE SET count = count + 1",
+            arrayOf<Any>(game, sourceId, timestamp)
+        )
+        return seenBefore
     }
 
     // ---- ActivityStore ----

@@ -21,14 +21,15 @@ object SteamSettings {
         val switch get() = high == 0.0
     }
 
+    /** The desktop's rows (`home/src/home_window.cpp`, its Controls page): their names, ranges and steps. */
     val ROWS = listOf(
         Row("sensitivity", "Trackpad speed", 1.0, 0.2, 3.0, 0.1),
-        Row("acceleration", "Trackpad acceleration", 1.0, 0.0, 2.0, 0.1),
+        Row("acceleration", "Trackpad acceleration", 1.0, 0.0, 2.0, 0.25),
         Row("scroll", "Scroll speed", 1.0, 0.2, 3.0, 0.1),
-        Row("trackball", "Trackball glide", 1.0),
-        Row("haptics", "Trackpad haptics", 1.0),
-        Row("tick_strength", "Haptic tick strength", 1.0, 0.0, 3.0, 0.1),
-        Row("click_strength", "Haptic click strength", 1.0, 0.0, 3.0, 0.1),
+        Row("trackball", "Pointer rolls on", 1.0),
+        Row("haptics", "Pad ticks", 1.0),
+        Row("tick_strength", "Tick strength", 1.0, 0.0, 3.0, 0.25),
+        Row("click_strength", "Click strength", 1.0, 0.0, 3.0, 0.25),
     )
 
     private const val PREFIX = "furoshiki_steam_"

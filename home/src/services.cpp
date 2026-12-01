@@ -119,14 +119,21 @@ void AskSync(QObject* context, const QStringList& sync_addresses, const QString&
         return;
     }
     auto next = std::make_shared<std::function<void(int)>>();
-    *next = [context, sync_addresses, code, path, done, next, seconds](int at) {
+    // The function holds itself only weakly (a strong hold kept every call's closure for good):
+    // the request on its way holds it until its answer has come.
+    const std::weak_ptr<std::function<void(int)>> weak = next;
+    *next = [context, sync_addresses, code, path, done, weak, seconds](int at) {
+        const std::shared_ptr<std::function<void(int)>> self = weak.lock();
+        if (!self) {
+            return;
+        }
         QString address = sync_addresses[at].trimmed();
         if (!address.contains(QStringLiteral("://"))) {
             address = QStringLiteral("http://") + address;
         }
-        Ask(context, Tidy(address) + path, QByteArray(), code, seconds, [sync_addresses, done, next, at](const Answer& answer) {
+        Ask(context, Tidy(address) + path, QByteArray(), code, seconds, [sync_addresses, done, self, at](const Answer& answer) {
             if (!answer.Ok() && at + 1 < sync_addresses.size()) {
-                (*next)(at + 1);
+                (*self)(at + 1);
                 return;
             }
             done(answer);

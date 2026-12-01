@@ -17,6 +17,7 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="#game-scripts">Game scripts</a> ·
 <a href="#controller-first-experience">Controller reading</a> ·
 <a href="#backlog">Backlog</a> ·
+<a href="#steam-deck">Steam Deck</a> ·
 <a href="#android-dual-screen-ocr-and-gamenative">Android &amp; dual-screen</a> ·
 <a href="#reading-statistics-across-devices">Statistics</a> ·
 <a href="docs/setup.md">Setup</a> ·
@@ -146,6 +147,23 @@ Furoshiki keeps a searchable session **Backlog** of every line read (from game s
 
 <p align="center"><sub>The in-game Backlog overlay showing timestamped lines, Counted/Uncounted badges, and an inline dictionary popup with controller controls.</sub></p>
 
+## Steam Deck
+
+Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.0-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
+
+- **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause timer, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
+- **60 fps GPU popup & background Anki:** Popups are GPU-accelerated on the Deck, and Anki (with AnkiConnect) can auto-launch in the background during Game Mode and sync on exit.
+
+<p align="center"><img src="home/publish/media/deck-shelf-stats-settings.gif" width="760" alt="Browsing the Furoshiki library shelf, Statistics dashboard, and Settings on the Steam Deck"></p>
+
+<p align="center"><sub>Browsing the Library shelf (Kanon on PS2), Statistics, and Settings on the Steam Deck.</sub></p>
+
+<p align="center"><img src="home/publish/media/deck-lookup-backlog.gif" width="760" alt="In-game dictionary lookup and Backlog on the Steam Deck while playing Kanon (PS2)"></p>
+
+<p align="center"><sub>In-game word lookup and Backlog in Kanon (PS2) on the Steam Deck.</sub></p>
+
+See the full [Steam Deck setup guide](docs/steam-deck.md) for installation, AnkiConnect in Game Mode, controls, SD card folders, and launch options.
+
 ## Android dual-screen, OCR, and GameNative
 
 On Android, Furoshiki supports touch, controllers, and dual-screen handhelds such as the AYN Thor. The top display runs your library and game while the lower display shows game details, acts as a trackpad or lower-screen text panel in-game, and holds thumb controls for menus, statistics, and settings.
@@ -195,6 +213,7 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 | Guide | What it covers |
 | --- | --- |
 | [Setup and installation](docs/setup.md) | Downloads, dependencies, Windows/Linux/Android setup, BIOS folders, dictionary import, and Syncthing statistics sharing |
+| [Steam Deck setup guide](docs/steam-deck.md) | Portable SteamOS install, Game Mode artwork, back grips, trackpads, background AnkiConnect, and launch options |
 | [Consoles and supported games](docs/supported-games.md) | Built-in emulator cores and the full list of scripted games by console |
 | [Reading, popups, and controller controls](docs/reading.md) | Dictionary lookups, VNDB character names, Anki cards, backlog, keyboard shortcuts, and full controller reading bindings |
 | [Desktop features, OCR, themes, and settings](docs/desktop.md) | Windows PC game hooks, OCR helper (`meikiocr`, OneOCR, Chrome Screen AI, Google Lens), library themes, CRT filter, and Settings |

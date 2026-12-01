@@ -240,6 +240,19 @@ private:
     QPointer<Home::GameExplainOverlay> explain_overlay;
 #endif
     bool game_picker_replacing{};
+    /// Whether a picker, the Backlog or Explain Line is over the game now, so that the game is
+    /// paused already (asked before the next one is opened).
+    [[nodiscard]] bool MenuOverGame() const;
+    /// The game's picture behind a picker or overlay `over` opening over the game, handed to
+    /// `show`, and the game paused once it is taken (a core such as Vita3K gives none once
+    /// paused). `paused`: another menu over the game has it paused already, and the picture
+    /// that menu took is shown again.
+    void PictureBehind(QWidget* over, bool paused, std::function<void(const QImage&, const QRectF&)> show);
+    /// The picture the first menu over the game took as it opened, and where it stands in the
+    /// screen widget: its sub-pickers, the Backlog and Explain Line, and the Game menu opened
+    /// again stand on it while the game stays paused.
+    QImage menu_picture;
+    QRectF menu_picture_where;
     /// The text panel (the strip of lines) shown or hidden: a shortcut's action.
     void ToggleTextPanel();
     /// The pointer at `at` (the screen widget's units) to the game's screen under it, where

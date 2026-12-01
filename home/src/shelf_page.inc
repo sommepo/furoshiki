@@ -1603,11 +1603,16 @@ bool HomeWindow::ArtMissing(const Game& game) {
     // Missing when there is no cover. A game without a spine of its own has one drawn in its
     // console's look (MadeSpine), and most sources have none: counting it made a game with its
     // cover say "MISSING" (the maintainer, 2026-11-30: "it says box art missing on these when
-    // it's not"). The Game scripts page shows the spines on their own.
-    const QString key = RecordOf(game.id).key, platform = ArtPlatform(game.id);
-    const bool box = (!key.isEmpty() && !platform.isEmpty() && QFileInfo::exists(QStringLiteral(":/covers/%1.%2.jpg").arg(key, platform))) ||
-                     QFileInfo::exists(Art::CoverFile(SharedFolder(), game.id));
-    return !box;
+    // it's not"). The Game scripts page shows the spines on their own. The cover is the one the
+    // shelf draws (TitleCover), its app's too, and the answer is kept: the case stage asks
+    // every frame.
+    const auto known = art_missing.constFind(game.id);
+    if (known != art_missing.constEnd()) {
+        return *known;
+    }
+    const bool missing = TitleCover(game).isNull();
+    art_missing.insert(game.id, missing);
+    return missing;
 }
 
 void HomeWindow::FindArt() {
@@ -1624,6 +1629,7 @@ void HomeWindow::FindArt() {
             // What was drawn of it before goes; the shelf draws it again with what was found.
             covers.remove(Art::CoverFile(SharedFolder(), id));
             covers.remove(Art::SpineFile(SharedFolder(), id));
+            art_missing.remove(id);
             shelf_tints.clear();
             sounds.Play(found ? Sound::Select : Sound::Refuse);
             Say(said);

@@ -147,6 +147,21 @@ class ActivityTracker(
         lastHeartbeat = 0
     }
 
+    /**
+     * Reads the open session's figures and counted sources from the store again, after lines were
+     * counted or taken out by hand there (a backlog line, repeated lines removed). Call [flush]
+     * before changing the store. [takenBack] are the texts of lines taken out, which can be
+     * counted again.
+     */
+    fun reload(takenBack: Collection<String> = emptyList()) {
+        flush()
+        for (text in takenBack) recentTexts.remove(text.trim())
+        val id = sessionId ?: return
+        countedSources.clear()
+        countedSources.addAll(store.sessionSources(id))
+        session = store.sessionCounters(id)
+    }
+
     private fun add(now: Long, delta: ReadingCounters) {
         val day = dayOf(now)
         pending[day] = (pending[day] ?: ReadingCounters()) + delta

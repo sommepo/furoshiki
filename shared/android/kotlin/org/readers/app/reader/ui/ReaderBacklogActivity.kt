@@ -73,7 +73,8 @@ class ReaderBacklogActivity : ReaderScreen() {
                 return true
             }
             if (event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_SELECT || event.keyCode == android.view.KeyEvent.KEYCODE_DEL) {
-                if (event.action == android.view.KeyEvent.ACTION_DOWN) backlog.clearDuplicates()
+                // It asks first; the same key again within a few seconds deletes (BacklogView).
+                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) backlog.clearDuplicates()
                 return true
             }
         }

@@ -36,18 +36,27 @@ else
   # package-linux.sh writes Furoshiki-linux.tar.gz, which the homepage's Files page offers as the
   # Linux package and the Batocera box updates from: the one there before is put back as it was
   # (its time too), so that a Deck package changes nothing for the box.
+  # Only what was moved aside is put back, and the new one taken away only then: with no Linux
+  # package before, the one made now stays. The trap is set before anything is moved, and a folder
+  # left by a run that was killed is put back first.
   keep="$build/package/.linux-before-steamdeck"
-  rm -rf "$keep"
+  put_back() {
+    [ -d "$keep" ] || return 0
+    if [ -e "$keep/Furoshiki-linux.tar.gz" ]; then
+      rm -f "$build/package/Furoshiki-linux.tar.gz" "$build/package/Furoshiki-linux.tar.gz.sha256"
+    fi
+    for kept in "$keep"/*; do
+      [ -e "$kept" ] && mv -f "$kept" "$build/package/"
+    done
+    rmdir "$keep" 2>/dev/null || true
+    return 0
+  }
+  put_back
+  trap put_back EXIT
   if [ -f "$build/package/Furoshiki-linux.tar.gz" ]; then
     mkdir -p "$keep"
     mv "$build/package/Furoshiki-linux.tar.gz"* "$keep/"
   fi
-  put_back() {
-    rm -f "$build/package/Furoshiki-linux.tar.gz" "$build/package/Furoshiki-linux.tar.gz.sha256"
-    [ -d "$keep" ] && mv "$keep"/* "$build/package/" && rmdir "$keep"
-    return 0
-  }
-  trap put_back EXIT
   "$here/package-linux.sh"
 fi
 linux="$build/package/Furoshiki"
@@ -110,18 +119,38 @@ fi
 if [ -z "$anki_started" ]; then
   exec "$here/reader-home" "$@" 2>> "$log_dir/furoshiki-deck.log"
 fi
-status=0
-"$here/reader-home" "$@" 2>> "$log_dir/furoshiki-deck.log" || status=$?
 # Flatpak runs Anki in a scope of its own, so stopping the unit leaves it running: it is asked
 # to close through AnkiConnect (as its own Quit does, with its sync), and stopped after a minute
-# if it has not.
-curl -s -m 5 http://127.0.0.1:8765 -d '{"action":"guiExitAnki","version":6}' >/dev/null 2>&1 || true
-for _ in $(seq 60); do
-  flatpak ps --columns=application 2>/dev/null | grep -qx net.ankiweb.Anki || break
-  sleep 1
+# if it has not. Once only, whichever way this script ends.
+anki_closed=
+close_anki() {
+  [ -n "$anki_closed" ] && return 0
+  anki_closed=1
+  curl -s -m 5 http://127.0.0.1:8765 -d '{"action":"guiExitAnki","version":6}' >/dev/null 2>&1 || true
+  for _ in $(seq 60); do
+    flatpak ps --columns=application 2>/dev/null | grep -qx net.ankiweb.Anki || break
+    sleep 1
+  done
+  flatpak kill net.ankiweb.Anki >/dev/null 2>&1 || true
+  systemctl --user stop furoshiki-anki.service >/dev/null 2>&1 || true
+}
+trap close_anki EXIT
+# Steam's "Exit game" signals the game's processes, this script among them: the signal is passed
+# on to Furoshiki (as TERM: a program started in the background ignores INT), and Anki is closed
+# once Furoshiki has ended.
+child=
+trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; true' TERM INT HUP
+"$here/reader-home" "$@" 2>> "$log_dir/furoshiki-deck.log" &
+child=$!
+status=0
+while :; do
+  status=0
+  wait "$child" || status=$?
+  # A signal ends the wait early: wait again until Furoshiki itself has ended.
+  kill -0 "$child" 2>/dev/null || break
 done
-flatpak kill net.ankiweb.Anki >/dev/null 2>&1 || true
-systemctl --user stop furoshiki-anki.service >/dev/null 2>&1 || true
+trap - TERM INT HUP
+close_anki
 exit "$status"
 SCRIPT
 chmod 755 "$out/furoshiki-deck"
@@ -142,13 +171,17 @@ if [ "${1:-}" = --remove ]; then
 fi
 mkdir -p "$apps" "$icons"
 cp "$here/furoshiki.png" "$icons/furoshiki.png"
+# The desktop entry spec's escaping: in a quoted Exec argument ", `, $ and \ take a backslash,
+# then every backslash is doubled (the escape of all string values, Path's too), and % is %%.
+exec_path="$(printf '%s\n' "$here/furoshiki-deck" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')"
+path_value="$(printf '%s\n' "$here" | sed -e 's/\\/\\\\/g')"
 cat > "$apps/furoshiki.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Furoshiki
 Comment=Read Japanese games
-Exec="$here/furoshiki-deck" %f
-Path=$here
+Exec="$exec_path" %f
+Path=$path_value
 Icon=furoshiki
 Terminal=false
 Categories=Game;Education;

@@ -22,6 +22,7 @@
 #include "screen_filters.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -80,6 +81,9 @@ public:
     bool need_rebuild = false;
     // set when we also need to recreate the surface before rebuilding swapchain
     bool need_surface_recreate = false;
+    // Vertical sync: on, the swapchain presents with FIFO; off, with Mailbox (else Immediate, else
+    // FIFO). Taken from the renderer's pending_vsync, which the settings set.
+    bool vsync = true;
 
     ScreenRenderer(VKState &state);
 
@@ -108,5 +112,18 @@ private:
     bool ensure_swapchain();
     bool rebuild_swapchain_if_visible();
     bool surface_matches_window_size();
+    // The present mode that vsync asks for, among those the surface offers
+    vk::PresentModeKHR choose_present_mode();
+    // Takes a vsync change from the settings; true when the swapchain must be made again for it
+    bool take_vsync_change();
+    // Notes that no surface or swapchain could be made: logged once per kind of failure, and
+    // tried again after a delay that grows up to a few seconds
+    void swapchain_failed(const std::string &kind);
+
+    // When the next try to make a swapchain may be made, after one failed
+    std::chrono::steady_clock::time_point next_swapchain_try{};
+    std::chrono::milliseconds swapchain_retry_delay{ 0 };
+    // The last failure logged (empty: the last try worked)
+    std::string swapchain_failure;
 };
 } // namespace renderer::vulkan

@@ -670,3 +670,87 @@ TEST_CASE("ReaderDatabase: reading time tidied from when the lines came, and put
     // Every session but the open one: none here.
     REQUIRE(f.db.TidyReadingTime(30'000, std::nullopt, session, day_of).sessions == 0);
 }
+
+TEST_CASE("ReaderDatabase: a backlog line counted by hand, with the tracker read again", "[reader][stats]") {
+    // The tracker's own days, as in the program: ToggleLineCounted works out the line's day so.
+    ReaderDatabase db{QStringLiteral(":memory:")};
+    const QString game = QStringLiteral("0100000000000002");
+    ActivityTracker tracker{db, game};
+    const qint64 now = QDateTime(QDate(2026, 11, 2), QTime(12, 0)).toMSecsSinceEpoch();
+    TextLine first = Line(Q(u"こんにちは。"), QStringLiteral("a"));
+    first.timestamp = now;
+    TextLine second = Line(Q(u"さようなら。"), QStringLiteral("b"));
+    second.timestamp = now + 1000;
+    const qint64 id = db.InsertLine(game, first, tracker.OnLine(first, now));
+    db.InsertLine(game, second, tracker.OnLine(second, now + 1000));
+
+    // Taken out while the tracker still holds it unsaved: saved first, then read again.
+    tracker.Flush();
+    REQUIRE(db.ToggleLineCounted(id, false));
+    tracker.Reload({first.text});
+    REQUIRE(tracker.Session()->characters == 5);
+    REQUIRE_FALSE(db.HasSeen(game, QStringLiteral("a")));
+    tracker.Flush();
+    REQUIRE(db.Totals(game) == *tracker.Session());
+    REQUIRE_FALSE(db.ToggleLineCounted(id, false));
+
+    // Shown again in the same session, it counts again, as new text.
+    TextLine again = first;
+    again.timestamp = now + 2000;
+    const LineAccounting accounting = tracker.OnLine(again, now + 2000);
+    REQUIRE(accounting.counted);
+    REQUIRE_FALSE(accounting.reread);
+    db.InsertLine(game, again, accounting);
+
+    // Counted by hand after that: a reread, as its source was seen.
+    tracker.Flush();
+    REQUIRE(db.ToggleLineCounted(id, true));
+    tracker.Reload();
+    REQUIRE(tracker.Session()->reread_characters == 5);
+    tracker.Flush();
+    REQUIRE(db.Totals(game) == *tracker.Session());
+    REQUIRE(db.Totals(game).characters == 15);
+}
+
+TEST_CASE("ReaderDatabase: only a line that repeats the one just before it is a duplicate", "[reader][stats]") {
+    ReaderDatabase db{QStringLiteral(":memory:")};
+    const QString game = QStringLiteral("0100000000000003");
+    const qint64 now = 10 * 24 * Hour;
+    const qint64 session = db.CreateSession(game, now);
+    const auto add = [&](const QString& speaker, const QString& text, const QString& source,
+                         qint64 ts, bool counted) {
+        TextLine line = Line(text, source);
+        line.speaker = speaker;
+        line.timestamp = ts;
+        const int n = ReadingRules::CountCharacters(text);
+        bool reread = false;
+        if (counted) {
+            reread = db.MarkSeen(game, source, ts);
+            ReadingCounters delta;
+            delta.characters = n;
+            delta.unique_characters = reread ? 0 : n;
+            delta.reread_characters = reread ? n : 0;
+            delta.lines = 1;
+            db.AddActivity(session, game, ReadingRules::ReadingDay(ts), delta, ts);
+        }
+        db.InsertLine(game, line,
+                      LineAccounting{n, reread, counted,
+                                     counted ? std::optional<qint64>(session) : std::nullopt});
+    };
+    add({}, Q(u"はい"), QStringLiteral("1"), now, true);
+    add({}, Q(u"はい"), QStringLiteral("2"), now + 1, true);  // the hook sent it twice
+    add({}, Q(u"はい"), QStringLiteral("2"), now + 2, false); // and a third time
+    add({}, Q(u"いいえ"), QStringLiteral("3"), now + 3, true);
+    add({}, Q(u"はい"), QStringLiteral("4"), now + 4, true);  // said again later: stays
+    add(Q(u"彼"), Q(u"いいえ"), QStringLiteral("5"), now + 5, true); // another speaker: stays
+    REQUIRE(db.Totals(game).characters == 12);
+    REQUIRE(db.DuplicateLineCount(game) == 2);
+
+    REQUIRE(db.ClearDuplicateLines(game) == 2);
+    REQUIRE(db.LineCount(game) == 4);
+    REQUIRE(db.Totals(game).characters == 10);
+    REQUIRE(db.HasSeen(game, QStringLiteral("1")));
+    REQUIRE_FALSE(db.HasSeen(game, QStringLiteral("2")));
+    REQUIRE(db.DuplicateLineCount(game) == 0);
+    REQUIRE(db.ClearDuplicateLines(game) == 0);
+}

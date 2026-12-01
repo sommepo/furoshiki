@@ -68,7 +68,9 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
     QStringList expected = voiceless;
     expected << QStringLiteral("SCPS-10053") << QStringLiteral("SCPS-10054")
              << QStringLiteral("SCPS-10131") << QStringLiteral("SCPS-10132")
-             << QStringLiteral("SLPS-00404") << QStringLiteral("SLPS-02296");
+             << QStringLiteral("SLPS-00404") << QStringLiteral("SLPS-02296")
+             << QStringLiteral("SLPS-00102") << QStringLiteral("SLPS-00405")
+             << QStringLiteral("SLPS-01001") << QStringLiteral("SLPS-01002");
     std::sort(expected.begin(), expected.end());
     std::sort(ids.begin(), ids.end());
     REQUIRE(ids == expected);

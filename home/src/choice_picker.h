@@ -46,10 +46,18 @@ public:
     /// A key handed in by the window (a controller's, through its own key handling): true when
     /// the picker took it.
     bool Key(int key);
+    /// Taken or left, and fading out.
+    [[nodiscard]] bool Leaving() const {
+        return leaving;
+    }
     /// Over a game: nothing of the window's grab behind the card (it cannot see what the core
     /// draws), until SetGamePicture hands the game's own picture, at `where` in the window.
     void ClearBehind();
     void SetGamePicture(const QImage& frame, const QRectF& where);
+    /// The game's picture at `where` in a widget of `size` (its device pixels by `ratio`), black
+    /// round it, softened: the ground of the Game menu, the Backlog and Explain Line over a game.
+    /// Null when there is no picture.
+    static QPixmap GameBackdrop(const QImage& frame, const QRectF& where, const QSize& size, qreal ratio);
 
 protected:
     void paintEvent(QPaintEvent* event) override;

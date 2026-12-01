@@ -488,6 +488,66 @@ object ReaderSession {
         main.post { listeners.forEach { it.onActivityChanged() } }
     }
 
+    /**
+     * Counts a backlog line, or takes it out of what was counted, by hand
+     * ([ReaderDatabase.toggleLineCounted]), with what the running game's tracker has not saved yet
+     * saved first and its figures and counted lines read again after, so that the session's
+     * numbers match and nothing is added back later. True if the line's state changed. Waits for
+     * the session's worker: not on the main thread.
+     */
+    fun setLineCounted(context: Context, id: Long, counted: Boolean): Boolean {
+        val db = database(context)
+        return onWorkerAndWait({ db.toggleLineCounted(id, counted) }) {
+            val line = if (counted) null else db.lineById(id)
+            val changed = db.toggleLineCounted(id, counted)
+            if (changed) {
+                // A line taken out can be counted again when the game shows it again.
+                tracker?.reload(listOfNotNull(line?.line?.text))
+                publishActivity()
+            }
+            changed
+        }.also { changed -> if (changed) main.post { listeners.forEach { it.onActivityChanged() } } }
+    }
+
+    /**
+     * Removes the lines of [game] that repeat the line just before them
+     * ([ReaderDatabase.clearDuplicateLines]) the same way: how many were removed. Not on the main
+     * thread.
+     */
+    fun clearDuplicateLines(context: Context, game: String): Int {
+        val db = database(context)
+        return onWorkerAndWait({ db.clearDuplicateLines(game) }) {
+            val removed = db.clearDuplicateLines(game)
+            if (removed > 0) {
+                tracker?.reload()
+                publishActivity()
+            }
+            removed
+        }.also { removed -> if (removed > 0) main.post { listeners.forEach { it.onActivityChanged() } } }
+    }
+
+    /**
+     * Runs [task] on the session's worker, with its tracker's unsaved figures saved first, and
+     * waits for it; [alone] where no game runs here (or its session is ending), with the database
+     * only. What either throws is thrown here.
+     */
+    private fun <T> onWorkerAndWait(alone: () -> T, task: () -> T): T {
+        val executor = worker ?: return alone()
+        val future = try {
+            executor.submit(java.util.concurrent.Callable {
+                tracker?.flush()
+                task()
+            })
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            return alone()
+        }
+        return try {
+            future.get()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
     /** Saves pending activity now, then runs [then] on the main thread. */
     fun flush(then: (() -> Unit)? = null) {
         val executor = worker

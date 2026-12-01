@@ -199,9 +199,9 @@ const reader_core_setting Settings[] = {
     { "psvita.loading_delay", "Loading delay in milliseconds", READER_CORE_SETTING_NUMBER, "0", 0, 30, 1, nullptr, 0 },
     { READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0 },
 };
-// Every setting from the next game, but the volume, the frame limit and the speed.
+// Every setting from the next game, but vertical sync, the frame limit, the volume and the speed.
 constexpr uint32_t AtStart = READER_CORE_SETTING_AT_START;
-const uint32_t SettingFlags[] = { AtStart, AtStart, AtStart, 0, 0, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart,
+const uint32_t SettingFlags[] = { AtStart, AtStart, 0, 0, 0, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart,
     AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, 0 };
 // The choices' names as the pages show them, one list per row of Settings (null: none).
 const char *const AspectLabels[] = { "Automatic", "Stretch" };
@@ -977,6 +977,13 @@ void BeforeSaves(const std::string &id) {
 /// Takes the program's settings into Vita3K's, for the game about to start.
 float VblankSpeed();
 
+/// Whether the screen's refresh paces the picture: the Vertical sync row, at the console's own pace
+/// only. Faster (fast forward, the frame limit off), the refresh would hold the game back.
+bool VsyncWanted(const std::map<std::string, std::string> &settings, float speed) {
+    const auto found = settings.find(VsyncKey);
+    return (found == settings.end() || found->second != "0") && speed == 1.0f;
+}
+
 void ApplyToConfig() {
     std::map<std::string, std::string> settings;
     float speed = 1.0f;
@@ -992,8 +999,7 @@ void ApplyToConfig() {
     };
     auto &cfg = g_emu->cfg;
     cfg.resolution_multiplier = std::clamp(std::stof(value(ResolutionKey, "1")), 1.0f, 8.0f);
-    // At the console's own pace only: faster, the screen's refresh would hold the game back.
-    cfg.v_sync = value(VsyncKey, "1") != "0" && speed == 1.0f;
+    cfg.v_sync = VsyncWanted(settings, speed);
     cfg.audio_volume = std::clamp(std::stoi(value(VolumeKey, "100")), 0, 100);
     cfg.sys_lang = static_cast<int>(value(LanguageKey, "japanese") == "english" ? SCE_SYSTEM_PARAM_LANG_ENGLISH_US : SCE_SYSTEM_PARAM_LANG_JAPANESE);
     const auto on = [&](const char *key, const char *otherwise) { return value(key, otherwise) == "1"; };
@@ -1319,8 +1325,16 @@ void ApplySettings(const reader_core_setting_value *values, uint32_t count) {
         if (std::strcmp(values[i].key, VolumeKey) == 0 && g_game_running.load() != 0)
             g_emu->audio.set_global_volume(std::clamp(std::atof(values[i].value), 0.0, 100.0) / 100.0f);
     }
-    if (g_game_running.load() != 0)
-        g_emu->display.speed = VblankSpeed();
+    if (g_game_running.load() != 0) {
+        const float speed = VblankSpeed();
+        g_emu->display.speed = speed;
+        // Vertical sync follows the row and the speed during the game too: the Vulkan screen
+        // renderer makes its swapchain again with the present mode it asks for.
+        const bool vsync = VsyncWanted(g_settings, speed);
+        g_emu->cfg.current_config.v_sync = vsync;
+        if (g_emu->renderer)
+            g_emu->renderer->set_vsync_state(vsync);
+    }
 }
 
 int32_t LoadGame(const char *game) {

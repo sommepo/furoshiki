@@ -314,4 +314,81 @@ class ReaderDatabaseTest {
         )
         assertEquals(1, db.lookups("死ぬほど", "しぬほと").count)
     }
+
+    @Test
+    fun aBacklogLineCountedByHandWithTheTrackerReadAgain() {
+        // The tracker's own days, as in the app: toggleLineCounted works the line's day out so.
+        val tracker = ActivityTracker(db, game)
+        val t0 = 1_800_000_000_000L
+        val first = line("こんにちは。", "a", t0)
+        val second = line("さようなら。", "b", t0 + 1000)
+        val id = db.insertLine(game, first, tracker.onLine(first, t0))
+        db.insertLine(game, second, tracker.onLine(second, t0 + 1000))
+
+        // Taken out while the tracker still holds it unsaved: saved first, then read again.
+        tracker.flush()
+        assertTrue(db.toggleLineCounted(id, false))
+        tracker.reload(listOf(first.text))
+        assertEquals(5, tracker.session!!.characters)
+        assertFalse(db.hasSeen(game, "a"))
+        tracker.flush()
+        assertEquals(db.totals(game), tracker.session)
+        assertFalse(db.toggleLineCounted(id, false))
+
+        // Shown again in the same session, it counts again, as new text.
+        val again = line("こんにちは。", "a", t0 + 2000)
+        val accounting = tracker.onLine(again, t0 + 2000)
+        assertTrue(accounting.counted)
+        assertFalse(accounting.reread)
+        db.insertLine(game, again, accounting)
+
+        // Counted by hand after that: a reread, as its source was seen.
+        tracker.flush()
+        assertTrue(db.toggleLineCounted(id, true))
+        tracker.reload()
+        assertEquals(5, tracker.session!!.rereadCharacters)
+        tracker.flush()
+        assertEquals(db.totals(game), tracker.session)
+        assertEquals(15, db.totals(game).characters)
+    }
+
+    @Test
+    fun onlyALineThatRepeatsTheOneJustBeforeItIsADuplicate() {
+        val t0 = 1_800_000_000_000L
+        val session = db.createSession(game, t0)
+        fun add(speaker: String, text: String, source: String, ts: Long, counted: Boolean) {
+            val n = org.readers.app.reader.stats.ReadingRules.countCharacters(text)
+            var reread = false
+            if (counted) {
+                reread = db.markSeen(game, source, ts)
+                db.addActivity(
+                    session, game, org.readers.app.reader.stats.ReadingRules.readingDay(ts),
+                    ReadingCounters(
+                        characters = n.toLong(),
+                        uniqueCharacters = if (reread) 0 else n.toLong(),
+                        rereadCharacters = if (reread) n.toLong() else 0,
+                        lines = 1
+                    ),
+                    ts
+                )
+            }
+            db.insertLine(game, line(text, source, ts, speaker = speaker), LineAccounting(n, reread, counted, if (counted) session else null))
+        }
+        add("", "はい", "1", t0, true)
+        add("", "はい", "2", t0 + 1, true) // the hook sent it twice
+        add("", "はい", "2", t0 + 2, false) // and a third time
+        add("", "いいえ", "3", t0 + 3, true)
+        add("", "はい", "4", t0 + 4, true) // said again later: stays
+        add("彼", "いいえ", "5", t0 + 5, true) // another speaker: stays
+        assertEquals(12, db.totals(game).characters)
+        assertEquals(2, db.duplicateLineCount(game))
+
+        assertEquals(2, db.clearDuplicateLines(game))
+        assertEquals(4, db.lineCount(game))
+        assertEquals(10, db.totals(game).characters)
+        assertTrue(db.hasSeen(game, "1"))
+        assertFalse(db.hasSeen(game, "2"))
+        assertEquals(0, db.duplicateLineCount(game))
+        assertEquals(0, db.clearDuplicateLines(game))
+    }
 }

@@ -318,6 +318,43 @@ class HomeActivity : AppCompatActivity() {
     @Volatile
     private var sharedDevices = 0
 
+    /** The other devices' reading in the shared statistics folder, as [sharedFigures] last read it. */
+    private var sharedOthers: Pair<List<SharedStats.Day>, Int> = emptyList<SharedStats.Day>() to 0
+
+    /** The folder and its other files (names, sizes, times) when [sharedOthers] was read. */
+    private var sharedStamp = ""
+
+    /** The folder is looked at again by the next [sharedFigures]: set as the page comes back and as a folder is chosen. */
+    @Volatile
+    private var sharedDue = true
+
+    private val sharedLock = Any()
+
+    /**
+     * This device's reading into the shared statistics folder and every other device's out of it
+     * (SharedStats), at most once each time the page comes back or a folder is chosen: the folder
+     * is on shared storage and slow to read, and the page asks for the figures at every reload.
+     * The other devices' files and the goals are read again only when one of them changed.
+     */
+    private fun sharedFigures(): Pair<List<SharedStats.Day>, Int> {
+        synchronized(sharedLock) {
+            if (!sharedDue) return sharedOthers
+            sharedDue = false
+            SharedStats.writeOwn(this, SharedStats.record(this, database.statsRecord()))
+            val folder = SharedStats.folder(this)
+            val own = SharedStats.deviceId(this) + ".json"
+            val files = folder.listFiles { file -> file.isFile && file.name.endsWith(".json") && file.name != own }
+                ?.sortedBy { it.name }?.joinToString("|") { "${it.name}:${it.length()}:${it.lastModified()}" }.orEmpty()
+            val stamp = folder.path + "|" + files
+            if (stamp != sharedStamp) {
+                SharedStats.takeGoals(this)
+                sharedOthers = SharedStats.others(this)
+                sharedStamp = stamp
+            }
+            return sharedOthers
+        }
+    }
+
     private fun typeStatsFolder() {
         val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
         val field = android.widget.EditText(themed).apply {
@@ -337,8 +374,13 @@ class HomeActivity : AppCompatActivity() {
             .setView(box)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 SharedStats.setFolder(this, field.text.toString())
-                SharedStats.shareGoals(this)
-                callPage("Front.reload()")
+                sharedDue = true
+                // Off the UI thread: the folder is on shared storage. A folder that has goals
+                // already gives them to this device; only one without any takes this device's.
+                Thread({
+                    SharedStats.folderChosen(this)
+                    runOnUiThread { callPage("Front.reload()") }
+                }, "StatsFolder").start()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -551,8 +593,10 @@ class HomeActivity : AppCompatActivity() {
         // cannot turn, so the first never does either (the user, 2026-11-15), whatever the sensor says.
         requestedOrientation = if (wideDevice()) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        showLower()
-        callPage("if (window.Front) Front.reload()")
+        // The shared statistics folder is looked at again with the next figures (sharedFigures).
+        sharedDue = true
+        // One reload: showLower makes one itself when it puts the page on the second display.
+        if (!showLower()) callPage("if (window.Front) Front.reload()")
         if (scanWhenResumed) {
             scanWhenResumed = false
             scanIfDue()
@@ -763,7 +807,8 @@ class HomeActivity : AppCompatActivity() {
     /** Furoshiki is the device's home screen: looked up as the page comes to the front. */
     private var isHome = false
 
-    private fun showLower() {
+    /** Puts the page on the second display where there is one; true when it reloaded the page for that. */
+    private fun showLower(): Boolean {
         if (isHome) {
             // The home screen: the second display has its own page for good (LowerActivity),
             // Android's home of that display. Started here where Android did not start it.
@@ -772,7 +817,7 @@ class HomeActivity : AppCompatActivity() {
             if (there != null) {
                 there.tell()
             } else {
-                val display = secondDisplay() ?: return
+                val display = secondDisplay() ?: return false
                 runCatching {
                     startActivity(
                         Intent(this, LowerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -780,12 +825,13 @@ class HomeActivity : AppCompatActivity() {
                     )
                 }
             }
-            return
+            return false
         }
-        if (lower != null) return
-        val display = secondDisplay() ?: return
+        if (lower != null) return false
+        val display = secondDisplay() ?: return false
         lower = runCatching { LowerPage(display).also { it.show() } }.getOrNull()
         callPage("if (window.Front) { fit(); Front.reload(); }")
+        return true
     }
 
     /** The second display's own page has come: this one is all shelf from here. */
@@ -1145,7 +1191,6 @@ class HomeActivity : AppCompatActivity() {
             return list.toString()
         }
 
-        /** Today, the whole, and the last thirty days. */
         /** A reading goal in characters ("daily", "weekly", "monthly", "yearly"), 0 while not set. */
         @JavascriptInterface
         fun goal(kind: String): Int = getSharedPreferences("home", MODE_PRIVATE).getInt("goal_$kind", 0)
@@ -1165,30 +1210,25 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun askStatsFolder() = runOnUiThread { typeStatsFolder() }
 
+        /** Today, the whole, the last thirty days, a year of days and the games, with the other devices' reading added. */
         @JavascriptInterface
         fun stats(): String {
             val today = ReadingRules.readingDay(System.currentTimeMillis())
-            val counters = { c: io.github.sommepo.furoshiki.reader.stats.ReadingCounters ->
-                JSONObject().put("chars", c.characters).put("activeMs", c.activeMs)
-                    .put("text", SessionSummary.format(c))
-            }
-            val days = JSONArray()
-            for ((day, c) in database.dailyHistory(null, 30)) {
-                days.put(JSONObject().put("day", day).put("chars", c.characters))
+            // The side text is made from the figures as added up, other devices' reading included.
+            val counters = { chars: Long, activeMs: Long ->
+                JSONObject().put("chars", chars).put("activeMs", activeMs)
+                    .put("text", SessionSummary.format(io.github.sommepo.furoshiki.reader.stats.ReadingCounters(activeMs = activeMs, characters = chars)))
             }
             val games = JSONArray()
             for (game in database.gameTotals()) {
-                games.put(counters(game.counters).put("title", game.title).put("id", game.game))
+                games.put(counters(game.counters.characters, game.counters.activeMs).put("title", game.title).put("id", game.game))
             }
-            // A year of days and a little more for the Statistics page: its weeks, streak and peak days.
-            // This device's reading into the shared statistics folder, every other device's out of
-            // it (SharedStats), added to the figures below. Only with access to shared storage.
-            val others = if (hasAccess()) {
-                SharedStats.writeOwn(this@HomeActivity, SharedStats.record(this@HomeActivity, database.statsRecord()))
-                SharedStats.takeGoals(this@HomeActivity)
-                SharedStats.others(this@HomeActivity)
-            } else emptyList<SharedStats.Day>() to 0
+            // The other devices' reading (SharedStats), read from the folder only as it changes.
+            // Only with access to shared storage.
+            val others = if (hasAccess()) sharedFigures() else emptyList<SharedStats.Day>() to 0
             sharedDevices = others.second
+            // Every day read, for the last thirty days, a year of days for the Statistics page
+            // (its weeks, streak and peak days) and the days read.
             val byDay = java.util.TreeMap<String, LongArray>()
             for ((day, c) in database.dailyHistory(null, 100_000)) byDay.getOrPut(day) { LongArray(2) }.let { it[0] += c.characters; it[1] += c.activeMs }
             for (one in others.first) byDay.getOrPut(one.day) { LongArray(2) }.let { it[0] += one.chars; it[1] += one.activeMs }
@@ -1196,15 +1236,20 @@ class HomeActivity : AppCompatActivity() {
                 // The other devices' games beside this one's, added up by ID.
                 val seen = HashMap<String, JSONObject>()
                 for (i in 0 until games.length()) games.getJSONObject(i).let { seen[it.optString("id")] = it }
+                val added = HashSet<String>()
                 for (one in others.first) {
                     val game = seen.getOrPut(one.game) {
-                        JSONObject().put("id", one.game).put("title", one.title).put("chars", 0L).put("activeMs", 0L).put("text", "").also { games.put(it) }
+                        JSONObject().put("id", one.game).put("title", one.title).put("chars", 0L).put("activeMs", 0L).also { games.put(it) }
                     }
                     game.put("chars", game.optLong("chars") + one.chars).put("activeMs", game.optLong("activeMs") + one.activeMs)
+                    added.add(one.game)
                 }
-                days.let { while (it.length() > 0) it.remove(0) }
-                for ((day, sums) in byDay.descendingMap().entries.take(30)) days.put(JSONObject().put("day", day).put("chars", sums[0]))
+                for (id in added) seen[id]?.let { game ->
+                    game.put("text", counters(game.optLong("chars"), game.optLong("activeMs")).getString("text"))
+                }
             }
+            val days = JSONArray()
+            for ((day, sums) in byDay.descendingMap().entries.take(30)) days.put(JSONObject().put("day", day).put("chars", sums[0]))
             val year = JSONArray()
             for ((day, sums) in byDay.descendingMap().entries.take(400)) {
                 year.put(JSONObject().put("day", day).put("chars", sums[0]).put("ms", sums[1]))
@@ -1214,7 +1259,7 @@ class HomeActivity : AppCompatActivity() {
             val otherAll = others.first.fold(longArrayOf(0, 0)) { sum, one -> sum[0] += one.chars; sum[1] += one.activeMs; sum }
             val otherToday = others.first.filter { it.day == today.toString() }.fold(longArrayOf(0, 0)) { sum, one -> sum[0] += one.chars; sum[1] += one.activeMs; sum }
             val withOthers = { c: io.github.sommepo.furoshiki.reader.stats.ReadingCounters, add: LongArray ->
-                counters(c).put("chars", c.characters + add[0]).put("activeMs", c.activeMs + add[1])
+                counters(c.characters + add[0], c.activeMs + add[1])
             }
             return JSONObject().put("today", withOthers(todayOwn, otherToday))
                 .put("total", withOthers(own, otherAll)).put("days", days).put("games", games)

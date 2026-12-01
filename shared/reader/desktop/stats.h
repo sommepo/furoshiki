@@ -192,6 +192,13 @@ public:
     void Flush();
     /// Forgets the open session, for example after the user deleted or cleared it.
     void Reset();
+    /**
+     * Reads the open session's figures and counted sources from the store again, after lines
+     * were counted or taken out by hand there (a backlog line, repeated lines removed). Call
+     * Flush before changing the store. `taken_back` are the texts of lines taken out, which can
+     * be counted again.
+     */
+    void Reload(const QStringList& taken_back = {});
 
 private:
     void Add(qint64 now, const ReadingCounters& delta);

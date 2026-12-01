@@ -60,6 +60,13 @@ object ReaderInput {
                     PopupKeys.inputFrom(pad = true)
                 }
                 if (!ReaderSession.isActive) return false
+                // The cursor's own button stays the cursor's while a popup is open (PopupKeys), the
+                // game paused for the lookup or not; one the cursor does not take goes on to the popup.
+                if (PopupKeys.isOpen && code == HoverCursor.button &&
+                    HoverCursor.onButton(code, true, HoverCursor.SOURCE_KEY)) {
+                    taken.add(code)
+                    return true
+                }
                 // An open popup is modal: the controller's buttons are its own (PopupKeys). Before
                 // the game's test below, as a game paused for the lookup is not "in game": the
                 // shoulders then only marked the popup's tabs and never changed them (the Thor,

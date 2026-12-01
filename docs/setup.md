@@ -46,7 +46,7 @@ No games, BIOS, or firmware files are included. Supply your own dumps along with
 2. Back in Game Mode, start Furoshiki from the library (under Non-Steam). Leave Steam's controller layout as it is: Furoshiki reads the back grips and the trackpads itself.
 3. Set it up as on Linux (above). Game folders can be on the SD card (`/run/media/...`). Desktop Mode is easier for the first setup, as the file chooser wants a keyboard.
 
-Controls: the right trackpad moves the pointer and a firm press clicks; the left trackpad scrolls. L4 pauses the game, L5 the reading timer, R4 opens the Game menu and R5 the backlog (Settings › Controls › Button mapping). For Anki, install Anki from Discover and add AnkiConnect (code 2055492159) once in Desktop Mode; in Game Mode Furoshiki then opens Anki in the background and closes it when you quit (`FUROSHIKI_DECK_ANKI=0 %command%` in Steam's launch options turns that off). For larger menus and popup: `FUROSHIKI_DECK_SCALE=1.25 %command%`.
+Controls: the right trackpad moves the pointer and a firm press clicks; the left trackpad scrolls. L4 pauses the game, L5 the reading timer, R4 opens the Game menu and R5 the backlog (Settings › Controls › Button mapping). For Anki, install Anki from Discover and add AnkiConnect (code 2055492159) once in Desktop Mode; in Game Mode Furoshiki then opens Anki in the background and closes it when you quit (`FUROSHIKI_DECK_ANKI=0 %command%` in Steam's launch options turns that off). For larger menus and popup: `FUROSHIKI_DECK_SCALE=1.25 %command%`. See the [Steam Deck setup guide](steam-deck.md) for the full walkthrough.
 
 ## Setting up on Android
 

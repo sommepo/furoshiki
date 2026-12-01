@@ -6,11 +6,13 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSaveFile>
 #include <QSettings>
 #include <QSysInfo>
@@ -22,6 +24,7 @@ namespace {
 
 const QString KeyFolder = QStringLiteral("stats/shared_folder");
 const QString KeyDevice = QStringLiteral("stats/device_id");
+const QString KeyInstall = QStringLiteral("stats/own_install");
 const QString Format = QStringLiteral("furoshiki.stats");
 
 QString Platform() {
@@ -51,7 +54,24 @@ bool WriteJson(const QString& path, const QJsonObject& object) {
     return file.commit();
 }
 
+/// A copy Syncthing keeps beside a file when two devices changed it (name.sync-conflict-....json):
+/// the same device's reading a second time.
+bool IsConflictCopy(const QFileInfo& info) {
+    return info.fileName().contains(QStringLiteral(".sync-conflict-"));
+}
+
 } // namespace
+
+QString OwnInstall() {
+    return QSettings().value(KeyInstall).toString().trimmed().toLower();
+}
+
+void SetOwnInstall(const QString& install) {
+    const QString clean = install.trimmed().toLower();
+    if (!clean.isEmpty() && clean != OwnInstall()) {
+        QSettings().setValue(KeyInstall, clean);
+    }
+}
 
 QString Folder() {
     const QString chosen = QSettings().value(KeyFolder).toString().trimmed();
@@ -93,7 +113,7 @@ QJsonObject Record(const Library& library) {
     if (name.isEmpty()) {
         name = QSysInfo::machineHostName();
     }
-    return QJsonObject{{QStringLiteral("format"), Format},
+    QJsonObject record{{QStringLiteral("format"), Format},
                        {QStringLiteral("version"), 1},
                        {QStringLiteral("device"), DeviceId()},
                        {QStringLiteral("name"), name},
@@ -101,6 +121,13 @@ QJsonObject Record(const Library& library) {
                        {QStringLiteral("games"), games},
                        {QStringLiteral("systems"), systems},
                        {QStringLiteral("days"), days}};
+    // Which install this is on the save sync service, so that a device that also takes this
+    // reading from there (service-<install>.json) counts it once.
+    const QString install = OwnInstall();
+    if (!install.isEmpty()) {
+        record.insert(QStringLiteral("install"), install);
+    }
+    return record;
 }
 
 bool WriteOwn(const QString& folder, const QJsonObject& record) {
@@ -121,6 +148,7 @@ bool WriteOwn(const QString& folder, const QJsonObject& record) {
 
 int AddOthers(Library& library, const QString& folder) {
     const QString own = DeviceId();
+    const QString own_install = OwnInstall();
     QMap<QString, Day> days;
     for (const Day& day : library.days) {
         days.insert(day.day, day);
@@ -129,9 +157,16 @@ int AddOthers(Library& library, const QString& folder) {
     for (const Game& game : library.games) {
         system_of.insert(game.id, game.system);
     }
-    int added = 0;
+    // Every device's file once: not a sync tool's conflict copy, not this device's reading as the
+    // service has it (written by another device), and a device that writes its own file and is
+    // also taken from the service (its file names its install) by its own file only.
+    QList<QJsonObject> roots;
+    QSet<QString> own_files_installs;
     const QDir dir(folder);
     for (const QFileInfo& info : dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
+        if (IsConflictCopy(info)) {
+            continue;
+        }
         const QJsonObject root = ReadJson(info.absoluteFilePath());
         if (root.value(QStringLiteral("format")).toString() != Format || root.value(QStringLiteral("version")).toInt() > 1) {
             continue;
@@ -140,6 +175,26 @@ int AddOthers(Library& library, const QString& folder) {
         if (device.isEmpty() || device == own) {
             continue;
         }
+        const QString install = root.value(QStringLiteral("install")).toString().toLower();
+        if (!device.startsWith(QStringLiteral("service-")) && !install.isEmpty()) {
+            own_files_installs.insert(install);
+        }
+        roots.append(root);
+    }
+    int added = 0;
+    QSet<QString> devices_added;
+    for (const QJsonObject& root : roots) {
+        const QString device = root.value(QStringLiteral("device")).toString();
+        if (device.startsWith(QStringLiteral("service-"))) {
+            const QString install = device.mid(8).toLower();
+            if ((!own_install.isEmpty() && install == own_install) || own_files_installs.contains(install)) {
+                continue;
+            }
+        }
+        if (devices_added.contains(device)) {
+            continue;
+        }
+        devices_added.insert(device);
         const QJsonObject games = root.value(QStringLiteral("games")).toObject();
         const QJsonObject systems = root.value(QStringLiteral("systems")).toObject();
         for (const QJsonValue& value : root.value(QStringLiteral("days")).toArray()) {
@@ -171,6 +226,7 @@ int AddOthers(Library& library, const QString& folder) {
 }
 
 int TakeFromService(const QString& folder, const QByteArray& stats_json, const QString& own_install) {
+    SetOwnInstall(own_install);
     const QJsonArray devices = QJsonDocument::fromJson(stats_json).object().value(QStringLiteral("devices")).toArray();
     if (devices.isEmpty() || !QDir().mkpath(folder)) {
         return 0;
@@ -197,6 +253,7 @@ int TakeFromService(const QString& folder, const QByteArray& stats_json, const Q
         const QJsonObject made{{QStringLiteral("format"), Format},
                                {QStringLiteral("version"), 1},
                                {QStringLiteral("device"), QStringLiteral("service-") + install},
+                               {QStringLiteral("install"), install},
                                {QStringLiteral("name"), name.isEmpty() ? app : name},
                                {QStringLiteral("platform"), record.value(QStringLiteral("platform")).toString()},
                                {QStringLiteral("from"), QStringLiteral("save sync service")},
@@ -227,6 +284,16 @@ Goals ReadGoals(const QString& folder) {
     goals.yearly = root.value(QStringLiteral("yearly")).toInt();
     goals.written = static_cast<qint64>(root.value(QStringLiteral("written")).toDouble());
     return goals;
+}
+
+bool TakeGoalsOnChoosing(const QString& folder) {
+    if (ReadGoals(folder).written <= 0) {
+        return false;
+    }
+    // HomeWindow::Reload takes goals.json when it was written after this device's goals
+    // ("stats/goals_written"): as if this device had never set any, so the next reload does.
+    QSettings().setValue(QStringLiteral("stats/goals_written"), 0);
+    return true;
 }
 
 bool WriteGoals(const QString& folder, const Goals& goals) {

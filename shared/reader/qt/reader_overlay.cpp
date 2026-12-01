@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <QApplication>
 #include <QFontMetricsF>
 #include <QPainter>
 #include <cmath>
@@ -440,6 +441,13 @@ ReaderOverlay::SessionTheme& HeldSessionTheme() {
 
 void ReaderOverlay::SetSessionTheme(const SessionTheme& theme) {
     HeldSessionTheme() = theme;
+    // Every overlay that shows the session line draws it again in the new look.
+    for (QWidget* widget : QApplication::allWidgets()) {
+        auto* overlay = qobject_cast<ReaderOverlay*>(widget);
+        if (overlay != nullptr && (!overlay->session_line.isEmpty() || overlay->session_paused)) {
+            overlay->update();
+        }
+    }
 }
 
 void ReaderOverlay::SetSessionLine(const QString& text, const QRectF& picture, bool paused,

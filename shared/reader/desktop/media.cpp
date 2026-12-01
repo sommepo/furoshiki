@@ -394,7 +394,9 @@ std::vector<qint16> DecodeOggOpus(const QByteArray& ogg, int& channels) {
                 partial.clear();
             }
         }
-        last_granule = granule;
+        if (granule >= 0) {
+            last_granule = granule; // a page that ends no packet says -1
+        }
         at = body;
     }
     if (packets.size() < 2 || !packets[0].startsWith("OpusHead") || packets[0].size() < 19) {

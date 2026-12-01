@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <exception>
 #include <iterator>
 #include <mutex>
 #include <map>
@@ -395,6 +396,63 @@ ReaderApp::DictionaryLookup& ReaderSession::Lookup() {
 
 void ReaderSession::OnWorker(std::function<void()> task) {
     QMetaObject::invokeMethod(worker_context, std::move(task), Qt::QueuedConnection);
+}
+
+void ReaderSession::OnWorkerAndWait(const std::function<void()>& task) {
+    OpenData();
+    if (QThread::currentThread() == &worker_thread) {
+        task();
+        return;
+    }
+    std::exception_ptr error;
+    QMetaObject::invokeMethod(
+        worker_context,
+        [&task, &error] {
+            try {
+                task();
+            } catch (...) {
+                error = std::current_exception();
+            }
+        },
+        Qt::BlockingQueuedConnection);
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
+bool ReaderSession::SetLineCounted(qint64 id, bool counted) {
+    bool changed = false;
+    OnWorkerAndWait([this, id, counted, &changed] {
+        // What the tracker has not saved yet goes in first, or it would be added on top later.
+        FlushTracker();
+        const std::optional<ReaderApp::BacklogEntry> line = database->LineById(id);
+        changed = database->ToggleLineCounted(id, counted);
+        if (changed && tracker) {
+            // A line taken out can be counted again when the game shows it again.
+            tracker->Reload(!counted && line ? QStringList{line->line.text} : QStringList{});
+            PublishActivity();
+        }
+    });
+    if (changed) {
+        emit ActivityChanged();
+    }
+    return changed;
+}
+
+int ReaderSession::ClearDuplicateLines(const QString& game) {
+    int removed = 0;
+    OnWorkerAndWait([this, &game, &removed] {
+        FlushTracker();
+        removed = database->ClearDuplicateLines(game);
+        if (removed > 0 && tracker) {
+            tracker->Reload();
+            PublishActivity();
+        }
+    });
+    if (removed > 0) {
+        emit ActivityChanged();
+    }
+    return removed;
 }
 
 void ReaderSession::AfterWrites(std::function<void()> task) {

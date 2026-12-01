@@ -282,6 +282,17 @@ QString LookupPopup::Senses(const LookupResult& result) const {
     return out;
 }
 
+namespace {
+/// Each kanji's own term rows (FindTerms of the character alone), for the Kanji tab: a hover
+/// from word to word asked the dictionaries again for every kanji of every word. Kept while a
+/// popup stays open; one opened afresh starts it again, so that dictionaries changed in the
+/// meantime (turned on or off, imported, deleted) are asked anew.
+QHash<QString, QList<ReaderApp::TermEntry>>& KanjiTermCache() {
+    static QHash<QString, QList<ReaderApp::TermEntry>> cache;
+    return cache;
+}
+} // namespace
+
 void LookupPopup::ShowResults(const QList<LookupResult>& results,
                               const QList<ReaderApp::LookupHistory>& history, bool with_where) {
     Clear();
@@ -362,6 +373,10 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
             }
             if (!chars.isEmpty()) {
                 auto& dictionaries = ReaderSession::Instance().Dictionaries();
+                auto& kanji_terms = KanjiTermCache();
+                if (!isVisible() || kanji_terms.size() > 512) {
+                    kanji_terms.clear();
+                }
                 QSet<QString> covered_term_kanji;
                 for (const auto& r : results) {
                     for (const auto& e : r.entries) {
@@ -379,7 +394,11 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
                     }
                     if (!covered_term_kanji.contains(character)) {
                         QList<ReaderApp::TermEntry> term_kanji;
-                        for (const auto& e : dictionaries.FindTerms(QStringList{character})) {
+                        auto found = kanji_terms.constFind(character);
+                        if (found == kanji_terms.constEnd()) {
+                            found = kanji_terms.insert(character, dictionaries.FindTerms(QStringList{character}));
+                        }
+                        for (const auto& e : *found) {
                             if (e.expression == character &&
                                 ReaderApp::PopupModel::KindOf(e, kinds) == QStringLiteral("kanji")) {
                                 term_kanji.append(e);

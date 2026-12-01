@@ -117,7 +117,10 @@ QImage Softened(QImage image) {
 } // namespace
 
 void ChoicePicker::Blur() {
-    // The window as it is, softened.
+    // The window as it is, softened (not drawn with Translucent overlays off).
+    if (!colours.blur) {
+        return;
+    }
     QWidget* window = parentWidget();
     const QPixmap shot = window->grab();
     if (shot.isNull()) {
@@ -133,21 +136,32 @@ void ChoicePicker::ClearBehind() {
 }
 
 void ChoicePicker::SetGamePicture(const QImage& frame, const QRectF& where) {
-    if (frame.isNull() || !where.isValid()) {
+    if (!colours.blur) {
+        return; // with Translucent overlays off nothing of it is drawn
+    }
+    const QPixmap picture = GameBackdrop(frame, where, size(), devicePixelRatioF());
+    if (picture.isNull()) {
         return;
     }
+    behind = picture;
+    update();
+}
+
+QPixmap ChoicePicker::GameBackdrop(const QImage& frame, const QRectF& where, const QSize& size, qreal ratio) {
+    if (frame.isNull() || !where.isValid() || size.isEmpty()) {
+        return {};
+    }
     // The game's picture where the window shows it, black round it (the bars beside a game).
-    const qreal ratio = devicePixelRatioF();
-    QImage canvas(QSize(qRound(width() * ratio), qRound(height() * ratio)), QImage::Format_RGB32);
+    QImage canvas(QSize(qRound(size.width() * ratio), qRound(size.height() * ratio)), QImage::Format_RGB32);
     canvas.fill(Qt::black);
     {
         QPainter painter(&canvas);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         painter.drawImage(QRectF(where.x() * ratio, where.y() * ratio, where.width() * ratio, where.height() * ratio), frame);
     }
-    behind = QPixmap::fromImage(Softened(canvas));
-    behind.setDevicePixelRatio(ratio);
-    update();
+    QPixmap out = QPixmap::fromImage(Softened(canvas));
+    out.setDevicePixelRatio(ratio);
+    return out;
 }
 
 int ChoicePicker::Visible() const {

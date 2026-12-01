@@ -9,8 +9,10 @@
 // Menu" layout with a theme of the user's choice (look.h, themes/; AGENTS.md says how it is
 // drawn), worked with the keys, the pointer or a controller.
 
+#include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <QColor>
 #include <QFont>
 #include <QImage>
@@ -557,8 +559,10 @@ private:
     /// The spine a game stands with: its box's own (built in, or found here), else one made in its
     /// console's look; none for a game of a console with no look here.
     QPixmap ShelfSpine(const Game& game);
-    /// Whether the title in hand lacks a box front or a real spine (made ones do not count).
+    /// Whether the title in hand has no front cover, as TitleCover finds one (spines do not
+    /// count); kept by the game's ID until art is found or the library is read again.
     [[nodiscard]] bool ArtMissing(const Game& game);
+    QHash<QString, bool> art_missing;
     /// Looks for the title in hand's box art (art_fetch.h), and shows it once found.
     void FindArt();
     [[nodiscard]] QString ConsoleOfGame(const Game& game) const;
@@ -836,6 +840,10 @@ private:
     QHash<QString, TrackerTitle> tracker_by_title;
     qint64 tracker_asked{}; ///< When (the page's clock, ms); 0: never
     int shared_devices{}; ///< Other devices found in the shared statistics folder at the last reload
+    /// The daily, weekly, monthly and yearly goals as QSettings has them, read once and again only
+    /// after one is set (the Statistics page asks for them several times a frame).
+    [[nodiscard]] const std::array<int, 4>& Goals() const;
+    mutable std::optional<std::array<int, 4>> goal_cache;
     bool tracker_waiting{};
     double stage_at{};     ///< 0 the shelf, 1 the stage, between them on the way
     QElapsedTimer shelf_clock;

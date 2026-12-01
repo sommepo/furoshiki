@@ -463,7 +463,8 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 
 /* Where color-mix is not known (the Thor's WebView 109): a color-mix with var() in it is only found
    wrong as it is used, and then counts as unset (no ground at all), so the plain colours are given
-   here instead of before it. */
+   here instead of before it. --ground-see and --fold-see (popup.js, seeThroughGround) are the
+   colour's own alpha times --opacity, as the color-mix above gives it. */
 @supports not (color: color-mix(in srgb, red 50%, blue)) {
   .popup { background: var(--ground-see, var(--ground)); --fold: var(--fold-see, var(--raised, rgba(255, 255, 255, 0.08))); }
   .popup.scrolling::-webkit-scrollbar-thumb { background-color: rgba(236, 229, 211, 0.34); }
@@ -999,10 +1000,13 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    * at the same time", "no edge line"): the panel slides and stretches to the next entry as the
    * marks do, and the others step back. Its target box is set once per aim, and each frame animates
    * transform only (GPU-composited; cleared when settled so corners stay crisp).
+   * Since 2026-11-28 (0ac1e7fb48) base.css hides the panel: while it is not displayed nothing is
+   * measured, written or set moving, so a step of the d-pad starts no springs for it.
    */
   function aimEntry(snap) {
     const root = activeRoot();
     liftNode = root.querySelector(":scope > .entry-lift");
+    if (liftNode && getComputedStyle(liftNode).display === "none") liftNode = null;
     const section = chosen >= 0 ? root.querySelector(':scope > .entry[data-index="' + chosen + '"]') : null;
     if (!liftNode || !section) return;
     const first = root.querySelector(":scope > .entry") === section;
@@ -1095,12 +1099,22 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     void section.offsetHeight;
     section.style.transition = "height 0.34s cubic-bezier(0.2, 0.9, 0.25, 1)";
     section.style.height = after + "px";
-    const done = () => {
+    // Each grow ends once, and only its own: a later grow of the same entry is not cut short by
+    // this one's timeout.
+    const growth = (section.growth || 0) + 1;
+    section.growth = growth;
+    let ended = false;
+    const done = (event) => {
+      if (ended || (event && event.target !== section)) return; // a transition inside the entry
+      ended = true;
+      section.removeEventListener("transitionend", done);
+      clearTimeout(timer);
+      if (section.growth !== growth) return;
       section.style.transition = section.style.height = section.style.overflow = "";
       reportSoon();
     };
-    section.addEventListener("transitionend", done, { once: true });
-    setTimeout(done, 450); // a page given no frames is not left at a fixed height
+    section.addEventListener("transitionend", done);
+    const timer = setTimeout(done, 450); // a page given no frames is not left at a fixed height
     reportSoon();
   }
   // A "more" clicked or tapped grows its entry the same way: its height is noted before the
@@ -1181,7 +1195,6 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
       // Turned over as before a redraw, so that a word does not fade in again each time.
       const node = element("span", "tab" + (one.kind === tab ? " on" : "") + (inkedKinds.has(one.kind) ? " inked" : ""));
       node.dataset.kind = one.kind;
-      node.dataset.kind = one.kind;
       node.setAttribute("role", "tab");
       node.appendChild(element("span", "tab-name", labels[one.kind + "s"] || (one.kind === "name" ? null : labels[one.kind]) || KIND_LABELS[one.kind]));
       node.appendChild(element("span", "tab-count", one.kind === "kanji" && one.characters
@@ -1202,26 +1215,47 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   // the window takes the taller of the two heights at once, the box goes from the old height to
   // the new one, and the page says "eased" so that a window that is to be shorter shrinks only then.
   let pageEase = false, easeToEntry = false, heightEase = null, lastFit = 0, lastContent = 0;
+  /** Stops an ease's timer and its wait for the window to grow. */
+  function letGo(state) {
+    clearTimeout(state.timer);
+    if (state.go) window.removeEventListener("resize", state.go);
+  }
+  /**
+   * A running ease ends where it is (a new word, another tab): the box takes its own height
+   * again. [tell]: the app is told, as at an ease's end; not where another ease follows at once.
+   */
+  function cancelEase(tell) {
+    const state = heightEase;
+    if (!state) return;
+    letGo(state);
+    heightEase = null;
+    popup.style.transition = "";
+    popup.style.height = "";
+    if (tell) post({ type: "eased" });
+  }
   function easeHeight(from) {
     if (!pageEase || still || !(from > 0)) return;
-    if (heightEase) clearTimeout(heightEase.timer);
-    const state = { timer: 0, started: false };
+    const before = heightEase;
+    if (before) letGo(before);
+    // A report held back by the ease before is owed by this one.
+    const state = { timer: 0, started: false, go: null, owed: !!(before && before.owed) };
     heightEase = state;
     popup.style.transition = "none";
     popup.style.height = from + "px";
     void popup.offsetHeight;
     const finish = () => {
+      letGo(state);
       if (heightEase !== state) return;
       heightEase = null;
-      window.removeEventListener("resize", go);
       popup.style.transition = "";
       popup.style.height = "";
       post({ type: "eased" });
+      if (state.owed) reportSoon();
     };
     function go() {
+      window.removeEventListener("resize", go);
       if (state.started || heightEase !== state) return;
       state.started = true;
-      window.removeEventListener("resize", go);
       // The height the window will take: the entry's or the whole content's, as the app fits it.
       const asked = (easeToEntry ? Math.min(lastFit || lastContent, lastContent || lastFit) : lastContent) || popup.scrollHeight;
       const to = Math.max(1, Math.min(asked, window.innerHeight));
@@ -1230,6 +1264,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
       clearTimeout(state.timer);
       state.timer = setTimeout(finish, 240);
     }
+    state.go = go;
     if (((easeToEntry ? Math.min(lastFit || lastContent, lastContent || lastFit) : lastContent) || 0) > window.innerHeight + 1) {
       // Taller: once the window has grown (or a moment later, if it cannot).
       window.addEventListener("resize", go);
@@ -1243,6 +1278,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   function choose(kind) {
     if (asking >= 0 || design || kind === tab || !tabs.some((one) => one.kind === kind)) return;
     const heightBefore = popup.offsetHeight;
+    // The new tab's height is measured without the ease before (report below), which then goes
+    // on from where it was.
+    cancelEase(false);
     if (currentPane) {
       currentPane.scrollTop = popup.scrollTop;
       currentPane.chosen = chosen;
@@ -1284,6 +1322,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     rise([state.pane]);
     report(true);
     easeHeight(heightBefore);
+    if (laterTimer) { clearTimeout(laterTimer); laterTimer = 0; } // the old tab's, if still waiting
     scheduleLater();
     post({ type: "tab", kind: kind });
   }
@@ -2078,16 +2117,30 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    * there before, and the popup was solid whatever was set (the maintainer, 2026-11-27).
    */
   let styleEpoch = 0, groundCacheKey = "";
+  /** A colour's red, green, blue and its own alpha (1 where it has none), or null. */
   function parseRgb(color) {
     if (!color) return null;
-    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color);
+    const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color);
     if (hex) {
       let digits = hex[1];
-      if (digits.length === 3) digits = digits.split("").map((one) => one + one).join("");
-      return [0, 2, 4].map((at) => parseInt(digits.substr(at, 2), 16));
+      if (digits.length <= 4) digits = digits.split("").map((one) => one + one).join("");
+      const rgba = [0, 2, 4].map((at) => parseInt(digits.substr(at, 2), 16));
+      rgba.push(digits.length === 8 ? parseInt(digits.substr(6, 2), 16) / 255 : 1);
+      return rgba;
     }
-    const found = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/i.exec(color);
-    return found ? [found[1], found[2], found[3]].map(Number) : null;
+    const found = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?/i.exec(color);
+    if (!found) return null;
+    const alpha = found[4] === undefined ? 1 : Number(found[4]) / (found[5] ? 100 : 1);
+    return [found[1], found[2], found[3]].map(Number).concat(Math.min(1, Math.max(0, alpha)));
+  }
+  /**
+   * [rgba] at [opacity]: its own alpha times the opacity, as color-mix(in srgb, colour p%,
+   * transparent) gives it where it is known (base.css), so that a see-through look (Glass, Kuro)
+   * keeps its own transparency on WebView 109 too.
+   */
+  function seeThrough(rgba, opacity) {
+    const alpha = Math.round(rgba[3] * opacity * 1000) / 1000;
+    return `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${alpha})`;
   }
   function seeThroughGround(root, opacityVal) {
     if (supportsColorMix) return;
@@ -2100,11 +2153,11 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     const rootStyle = getComputedStyle(document.documentElement);
     const ground = popStyle.getPropertyValue("--ground").trim() || rootStyle.getPropertyValue("--ground").trim();
     const rgb = parseRgb(ground);
-    if (rgb) root.setProperty("--ground-see", `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`);
+    if (rgb) root.setProperty("--ground-see", seeThrough(rgb, alpha));
     else root.removeProperty("--ground-see");
     const raised = popStyle.getPropertyValue("--raised").trim() || rootStyle.getPropertyValue("--raised").trim();
     const foldRgb = parseRgb(raised);
-    if (foldRgb) root.setProperty("--fold-see", `rgba(${foldRgb[0]}, ${foldRgb[1]}, ${foldRgb[2]}, ${alpha})`);
+    if (foldRgb) root.setProperty("--fold-see", seeThrough(foldRgb, alpha));
     else root.removeProperty("--fold-see");
   }
 
@@ -2124,7 +2177,11 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     const paneState = currentPane;
     laterTimer = setTimeout(() => {
       laterTimer = 0;
-      if (drawing !== drawn || paneState !== currentPane || !paneState.later.length) return;
+      if (drawing !== drawn) return;
+      // Another tab was chosen while this waited (choose() could not set its own timer): its
+      // entries are filled in instead.
+      if (paneState !== currentPane) { scheduleLater(); return; }
+      if (!paneState.later.length) return;
       if (marking && !still) return;
       const until = performance.now() + 6;
       let ranFirst = false;
@@ -2232,7 +2289,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   }
 
   function draw(fresh) {
-    if (fresh) allFrequencies = false;
+    if (fresh) {
+      allFrequencies = false;
+      cancelEase(true);
+    }
     if (laterTimer) { clearTimeout(laterTimer); laterTimer = 0; }
     clippedParts.clear();
     tabPanes.clear();
@@ -2305,6 +2365,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   /** How tall the popup is, where its buttons are and what it says, for the app. */
   const spent = { marks: 0, report: 0 };
   function report(alreadyPrepared) {
+    // While the page eases the box (Reader.easeInPage) its height is held by the ease, and the
+    // content would be measured as the height in between: the report waits for the ease's end.
+    if (heightEase) { heightEase.owed = true; return; }
     const reportFrom = performance.now();
     if (!alreadyPrepared) {
       clampSenses();
@@ -2983,11 +3046,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
         section.dataset.state = state;
         swapButtons(section, buttons(entry, index));
         // The card was just made: the book lands where the plus was.
-        if (state === "inDeck" && was === "working") {
-          play(section.querySelector(".card.book"), "landing");
-          post({ type: "feedback", kind: "land" });
-        }
+        if (state === "inDeck" && was === "working") play(section.querySelector(".card.book"), "landing");
       });
+      // One tick for the card, however many tabs show its entry.
+      if (state === "inDeck" && was === "working") post({ type: "feedback", kind: "land" });
       reportSoon();
     },
     setUnknown(index, unknown) {
@@ -3000,7 +3062,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     /** Batched Anki state update (Android askAnki): applies all entries in one pass across all built panes. */
     setStates(list) {
       if (!Array.isArray(list) || !list.length) return;
-      let buttonsChanged = false;
+      let buttonsChanged = false, landed = false;
       const sections = new Map();
       popup.querySelectorAll(".entry").forEach((node) => {
         const idx = Number(node.dataset.index);
@@ -3031,17 +3093,20 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
             buttonsChanged = true;
             if (item.state === "inDeck" && was === "working") {
               play(section.querySelector(".card.book"), "landing");
-              post({ type: "feedback", kind: "land" });
+              landed = true;
             }
           });
         }
       });
+      // One tick for the call, however many entries and tabs had a card land.
+      if (landed) post({ type: "feedback", kind: "land" });
       if (buttonsChanged) reportSoon();
     },
     setStyle(id, css) {
       const node = document.getElementById(id);
       if (node) node.textContent = css || "";
-      if (id === "theme" || id === "console") styleEpoch++;
+      // A new ground for the see-through colours (seeThroughGround), the user's CSS included.
+      if (id === "theme" || id === "console" || id === "user") styleEpoch++;
       reportSoon();
       if (design) requestAnimationFrame(placeHandle);
     },

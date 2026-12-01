@@ -14,7 +14,7 @@ class ReaderSettings(context: Context) {
      * A device with a second display (the AYN Thor): it never shows on-screen controls (the
      * maintainer, 2026-11-24: "on screen controls shouldnt appear on dual screen devices ever").
      */
-    val twoScreens: Boolean = hasSecondDisplay(context)
+    val twoScreens: Boolean = secondDisplay(context)
 
     init {
         // The add button's corner, moved to the top right once (the getter does it).
@@ -470,6 +470,38 @@ class ReaderSettings(context: Context) {
     }
 
     companion object {
+        /** [hasSecondDisplay] as last asked, kept up to date by [displayListener]; null until first asked. */
+        @Volatile
+        private var secondDisplayKnown: Boolean? = null
+        private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
+
+        /**
+         * [hasSecondDisplay], asked of the system once a process and then again only when a display
+         * is added, removed or changed, as settings are made often (a game's buttons, its menus).
+         */
+        fun secondDisplay(context: Context): Boolean {
+            secondDisplayKnown?.let { return it }
+            val app = context.applicationContext
+            val answer = hasSecondDisplay(app)
+            synchronized(this) {
+                if (displayListener == null) {
+                    val dm = app.getSystemService(android.hardware.display.DisplayManager::class.java)
+                    if (dm != null) {
+                        val listener = object : android.hardware.display.DisplayManager.DisplayListener {
+                            override fun onDisplayAdded(displayId: Int) { secondDisplayKnown = hasSecondDisplay(app) }
+                            override fun onDisplayRemoved(displayId: Int) { secondDisplayKnown = hasSecondDisplay(app) }
+                            override fun onDisplayChanged(displayId: Int) { secondDisplayKnown = hasSecondDisplay(app) }
+                        }
+                        runCatching { dm.registerDisplayListener(listener, android.os.Handler(android.os.Looper.getMainLooper())) }
+                            .onSuccess { displayListener = listener }
+                    }
+                }
+                // Kept only while the listener keeps it up to date.
+                if (displayListener != null) secondDisplayKnown = answer
+            }
+            return answer
+        }
+
         /** Whether the device has a display of its own besides the one the app is on (Android's presentation displays). */
         fun hasSecondDisplay(context: Context): Boolean = runCatching {
             val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java) ?: return@runCatching false

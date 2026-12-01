@@ -242,6 +242,7 @@ void HomeWindow::ScriptArtNext() {
             script_art_found += found ? 1 : 0;
             covers.remove(Art::CoverFile(SharedFolder(), id));
             covers.remove(Art::SpineFile(SharedFolder(), id));
+            art_missing.remove(id);
             shelf_tints.clear();
             if (scripts_panel) {
                 scripts_panel->RefreshArt();
@@ -267,6 +268,15 @@ void HomeWindow::ScriptArtNext() {
         want.system = LibrarySystemOf(game.console);
         want.vndb = RecordOf(game.id).vndb;
         want.gametdb = RecordOf(game.id).gametdb.value(ArtPlatform(game.id));
+        // The game's file where the library has it, as the shelf's F gives it: a 3DS product
+        // code is read from it, a PSP or Dreamcast disc is known by its file name. A game of
+        // several discs: the first of them with a file.
+        for (const Game& shelved : library.games) {
+            if (shelved.id == game.id && !shelved.path.isEmpty()) {
+                want.path = shelved.path;
+                break;
+            }
+        }
         if (!script_art->Start(want, SharedFolder())) {
             ++script_art_done;
         }

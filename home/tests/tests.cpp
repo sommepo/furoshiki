@@ -2063,6 +2063,21 @@ function handler(regs, index) {
         CHECK(Home::SharedStats::AddOthers(library, folder.path()) == 2);
         CHECK(library.chars == 140);
         CHECK(library.days.size() == 2);
+
+        // Each device once: a synced folder brings back this device's own service file, a
+        // conflict copy, and the JT's own file beside its service file.
+        QFile::copy(folder.filePath(QStringLiteral("service-cccc3333dddd4444.json")),
+                    folder.filePath(QStringLiteral("service-cccc3333dddd4444.sync-conflict-20261130-1.json")));
+        Write(folder.filePath(QStringLiteral("service-1111222233334444.json")),
+              R"({"format": "furoshiki.stats", "version": 1, "device": "service-1111222233334444", "install": "1111222233334444",
+                 "days": [{"day": "2026-11-30", "game": "G1", "chars": 7}]})");
+        Write(folder.filePath(QStringLiteral("jt-device.json")),
+              R"({"format": "furoshiki.stats", "version": 1, "device": "jt-device", "install": "aaaa1111bbbb2222",
+                 "days": [{"day": "2026-11-30", "game": "G1", "chars": 100, "active_ms": 60000}]})");
+        Home::SharedStats::SetOwnInstall(QStringLiteral("1111222233334444"));
+        Home::Library once;
+        CHECK(Home::SharedStats::AddOthers(once, folder.path()) == 2);
+        CHECK(once.chars == 140);
     }
 
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);

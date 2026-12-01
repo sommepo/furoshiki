@@ -951,7 +951,10 @@ MainWindow::MainWindow() {
                                                                      Home::SharedStats::Folder());
             if (!chosen.isEmpty()) {
                 Home::SharedStats::SetFolder(chosen);
-                home->ShareGoals();
+                // The folder's goals win; this device's go there only when it has none.
+                if (!Home::SharedStats::TakeGoalsOnChoosing(chosen)) {
+                    home->ShareGoals();
+                }
                 home->Refresh();
             }
         } else if (row == QStringLiteral("Study tracker")) {
@@ -1735,19 +1738,12 @@ void MainWindow::AskHomeServer(bool say) {
         }
         return;
     }
-    // Which device read each game last, for the stage.
-    const QString own = ReaderUi::ReaderSession::Instance().Settings().StatsInstall();
-    Home::Services::AskSync(this, addresses, code, QStringLiteral("/v1/stats"), [this, own](const Home::Services::Answer& answer) {
-        if (!answer.Ok()) {
-            return;
-        }
-        QHash<QString, QPair<QString, QString>> read;
-        const auto found = Home::Services::ReadElsewhere(answer.body, own);
-        for (auto it = found.constBegin(); it != found.constEnd(); ++it) {
-            read.insert(it.key(), {it->device, it->day});
-        }
-        home->SetElsewhere(read);
-    });
+    // Which device read each game last, for the stage, comes from the same /v1/stats record as
+    // the other devices' statistics (TakeOthersStats, six seconds after the start): asked once
+    // for both. The settings' row asks for it again.
+    if (say) {
+        TakeOthersStats();
+    }
     Home::Services::AskPaired(this, addresses, code, [this, say](int count) {
         if (say) {
             home->Say(count < 0 ? QStringLiteral("Couldn't reach the save sync service")
@@ -3214,8 +3210,21 @@ void MainWindow::TakeOthersStats() {
         return;
     }
     const QString own = ReaderUi::ReaderSession::Instance().Settings().StatsInstall();
+    // This device's own file names its install, so that no other device counts it twice.
+    Home::SharedStats::SetOwnInstall(own);
     Home::Services::AskSync(this, addresses, code, QStringLiteral("/v1/stats"), [this, own](const Home::Services::Answer& answer) {
-        if (answer.Ok() && Home::SharedStats::TakeFromService(Home::SharedStats::Folder(), answer.body, own) > 0) {
+        if (!answer.Ok()) {
+            return;
+        }
+        // Which device read each game last, for the stage (AskHomeServer asked for it on its
+        // own until 2026-11-30: the same megabyte twice at every start).
+        QHash<QString, QPair<QString, QString>> read;
+        const auto found = Home::Services::ReadElsewhere(answer.body, own);
+        for (auto it = found.constBegin(); it != found.constEnd(); ++it) {
+            read.insert(it.key(), {it->device, it->day});
+        }
+        home->SetElsewhere(read);
+        if (Home::SharedStats::TakeFromService(Home::SharedStats::Folder(), answer.body, own) > 0) {
             home->Refresh();
         }
     }, 30); // every device's whole record: a megabyte took 4.4 s over the Deck's Wi-Fi
@@ -3719,6 +3728,11 @@ void MainWindow::PollPads() {
             }
 #endif
             if (backlog_overlay != nullptr && backlog_overlay->isVisible()) {
+                // With its popup open south (A) closes it and east (B) opens or closes "more",
+                // as over the game; the keyboard's Enter and Escape stay as they are.
+                if (backlog_overlay->PopupOpen() && (key == Qt::Key_Return || key == Qt::Key_Escape)) {
+                    key = key == Qt::Key_Return ? Qt::Key_Escape : Qt::Key_Return;
+                }
                 backlog_overlay->Key(key);
                 return;
             }
@@ -4952,17 +4966,58 @@ Home::ChoicePicker::Colours MainWindow::OverlayColours() const {
     return home->ShelfThemeColours(width(), height());
 }
 
+bool MainWindow::MenuOverGame() const {
+    return game_picker != nullptr || backlog_overlay != nullptr
+#ifndef READER_NO_EXPLAIN
+           || explain_overlay != nullptr
+#endif
+        ;
+}
+
+void MainWindow::PictureBehind(QWidget* over, bool paused, std::function<void(const QImage&, const QRectF&)> show) {
+    if (paused) {
+        // The game stands still under another menu, and a paused core may give no picture: the
+        // one taken as the first menu opened. None was taken: a plain dark ground.
+        ReaderUi::ProgramPaused(true);
+        show(menu_picture, menu_picture_where);
+        return;
+    }
+    menu_picture = QImage();
+    menu_picture_where = QRectF();
+    const QPointer<QWidget> owner = over;
+    auto done = std::make_shared<bool>(false);
+    // Paused once the picture is taken: a core that hands its picture over only with its next
+    // frame (Vita3K) has none to give once paused. Not where the menu has closed meanwhile.
+    const auto pause = [owner, done] {
+        if (owner && !*done) {
+            *done = true;
+            ReaderUi::ProgramPaused(true);
+        }
+    };
+    const QPointer<MainWindow> self(this);
+    ReaderUi::GamePicture([self, owner, show = std::move(show), pause](const QImage& frame, const QRectF& where) {
+        if (self && owner) {
+            self->menu_picture = frame;
+            self->menu_picture_where = where;
+            show(frame, where);
+        }
+        pause();
+    });
+    QTimer::singleShot(200, this, pause); // a core that gives no picture: paused all the same
+}
+
 void MainWindow::OpenBacklogOverlay() {
     if (current == nullptr || pages->currentWidget() != screen) {
         ReaderUi::RunBacklogDialog(this);
         return;
     }
-    CloseGamePicker();
     if (backlog_overlay != nullptr) {
+        CloseGamePicker();
         backlog_overlay->Key(Qt::Key_Escape);
         return;
     }
-    ReaderUi::ProgramPaused(true);
+    const bool paused = MenuOverGame();
+    CloseGamePicker();
     auto on_card = [this](const ReaderApp::PresentedLine& line) {
         if (ReaderUi::ReaderController* rc = ReaderUi::GameController()) {
             rc->Lookups().MineSentence(line);
@@ -4973,6 +5028,18 @@ void MainWindow::OpenBacklogOverlay() {
     on_explain = [this](const ReaderApp::PresentedLine& line) { OpenExplainOverlay(line); };
 #endif
     backlog_overlay = Home::GameBacklogOverlay::Open(screen, OverlayColours(), std::move(on_card), std::move(on_explain));
+    const QPointer<Home::GameBacklogOverlay> backlog = backlog_overlay;
+    PictureBehind(backlog, paused, [backlog](const QImage& frame, const QRectF& where) {
+        if (backlog) {
+            backlog->SetGamePicture(frame, where);
+        }
+    });
+    // It follows the window's size.
+    connect(screen, &GameScreen::Resized, backlog_overlay, [this, backlog] {
+        if (backlog) {
+            backlog->setGeometry(screen->rect());
+        }
+    });
     connect(backlog_overlay, &QObject::destroyed, this, [this] {
         const bool other_open = (game_picker != nullptr && game_picker->isVisible())
 #ifndef READER_NO_EXPLAIN
@@ -4992,18 +5059,31 @@ void MainWindow::OpenExplainOverlay(const ReaderApp::PresentedLine& presented) {
         ReaderUi::RunExplainDialog(this);
         return;
     }
-    CloseGamePicker();
     if (explain_overlay != nullptr) {
+        CloseGamePicker();
         explain_overlay->Key(Qt::Key_Escape);
         return;
     }
-    ReaderUi::ProgramPaused(true);
+    const bool paused = MenuOverGame();
+    CloseGamePicker();
     auto on_card = [this](const ReaderApp::PresentedLine& line) {
         if (ReaderUi::ReaderController* rc = ReaderUi::GameController()) {
             rc->Lookups().MineSentence(line);
         }
     };
     explain_overlay = Home::GameExplainOverlay::Open(screen, OverlayColours(), presented, std::move(on_card));
+    const QPointer<Home::GameExplainOverlay> explain = explain_overlay;
+    PictureBehind(explain, paused, [explain](const QImage& frame, const QRectF& where) {
+        if (explain) {
+            explain->SetGamePicture(frame, where);
+        }
+    });
+    // It follows the window's size.
+    connect(screen, &GameScreen::Resized, explain_overlay, [this, explain] {
+        if (explain) {
+            explain->setGeometry(screen->rect());
+        }
+    });
     connect(explain_overlay, &QObject::destroyed, this, [this] {
         const bool other_open = (game_picker != nullptr && game_picker->isVisible()) ||
                                 (backlog_overlay != nullptr && backlog_overlay->isVisible());
@@ -5021,6 +5101,9 @@ void MainWindow::OpenPickerOverlay(const QString& title, const QStringList& labe
     if (labels.isEmpty()) {
         return;
     }
+    // A sub-picker of the Game menu, or the menu opened again from one: the game is paused
+    // already, and the picture the first one took is used again (PictureBehind).
+    const bool paused = MenuOverGame();
     CloseGamePicker();
     // Over a game the game is paused once its picture is taken (below): a core that hands its
     // picture over only with its next frame (Vita3K) has none to give once paused.
@@ -5040,20 +5123,11 @@ void MainWindow::OpenPickerOverlay(const QString& title, const QStringList& labe
         // messes up the background").
         game_picker->ClearBehind();
         const QPointer<Home::ChoicePicker> picker = game_picker;
-        auto paused = std::make_shared<bool>(false);
-        const auto pause = [picker, paused] {
-            if (picker && !*paused) {
-                *paused = true;
-                ReaderUi::ProgramPaused(true);
-            }
-        };
-        ReaderUi::GamePicture([picker, pause](const QImage& frame, const QRectF& where) {
+        PictureBehind(picker, paused, [picker](const QImage& frame, const QRectF& where) {
             if (picker) {
                 picker->SetGamePicture(frame, where);
             }
-            pause();
         });
-        QTimer::singleShot(200, this, pause); // a core that gives no picture: paused all the same
     }
     connect(game_picker, &QObject::destroyed, this, [this] {
         const bool other_open = (backlog_overlay != nullptr && backlog_overlay->isVisible())
@@ -5148,7 +5222,9 @@ void MainWindow::OpenReadingMenu() {
 }
 
 void MainWindow::OpenMenu() {
-    if (game_picker != nullptr && game_picker->isVisible()) {
+    // Open: the same key closes it. One fading out was taken or left: a sub-picker's row back
+    // opens the menu again here.
+    if (game_picker != nullptr && game_picker->isVisible() && !game_picker->Leaving()) {
         CloseGamePicker();
         ReaderUi::ProgramPaused(false);
         screen->setFocus();

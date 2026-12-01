@@ -134,6 +134,17 @@ public:
     /// A line already presented turned out to be the beginning of the next one (text that was
     /// still being written when it was handed over): it is taken back out of what was counted.
     void TakeBack(const ReaderApp::TextLine& line);
+    /**
+     * Counts a backlog line, or takes it out of what was counted, by hand
+     * (ReaderDatabase::ToggleLineCounted), with what the running game's tracker has not saved
+     * yet saved first and its figures and counted lines read again after, so that the session's
+     * numbers match and nothing is added back later. True if the line's state changed. Waits
+     * for the session's worker; a database error is thrown here.
+     */
+    bool SetLineCounted(qint64 id, bool counted);
+    /// Removes the lines of `game` that repeat the line just before them
+    /// (ReaderDatabase::ClearDuplicateLines) the same way: how many were removed.
+    int ClearDuplicateLines(const QString& game);
     /// Ends the session and saves pending activity.
     void Stop();
     /// True while the game is running in front of the user.
@@ -246,6 +257,8 @@ private:
     void Heartbeat();
     /// Runs `task` on the worker thread, after everything queued before it.
     void OnWorker(std::function<void()> task);
+    /// The same, and waits for it; what it throws is thrown here. Main thread.
+    void OnWorkerAndWait(const std::function<void()>& task);
 
     std::unique_ptr<ReaderApp::ReaderSettings> settings;
     std::unique_ptr<ReaderApp::ReaderDatabase> database;
