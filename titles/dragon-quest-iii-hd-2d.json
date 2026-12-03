@@ -7,6 +7,7 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 127659,
  "anilist": null,
  "guide": "dragon-quest-iii-hd-2d",
  "screenscraper": {
@@ -14,5 +15,13 @@
  },
  "gametdb": {
   "swi": "BGX2A"
+ },
+ "jiten_figures": {
+  "difficulty": 1.7,
+  "words": 96403,
+  "decks": [
+   127659
+  ],
+  "fetched": "2026-12-02"
  }
 }

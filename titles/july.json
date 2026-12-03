@@ -12,5 +12,13 @@
  "guide": "july",
  "screenscraper": {
   "drc": 13789
+ },
+ "jiten_figures": {
+  "difficulty": 1.62,
+  "words": 76992,
+  "decks": [
+   133207
+  ],
+  "fetched": "2026-12-02"
  }
 }

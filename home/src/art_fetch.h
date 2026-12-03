@@ -71,6 +71,7 @@ struct Want {
     QString system;         ///< The console, as the library names it
     QString exe_path, exe_name;
     QString vndb;           ///< Its record's VNDB ID ("v12345"), where it has one
+    QString release;        ///< The VNDB release whose box is wanted ("r73212"; a PC game module's), else the best one
     QString path;           ///< The game's file, where the library has it (a 3DS game's product code)
     QString gametdb;        ///< Its record's GameTDB ID of this console, where it has one
 };

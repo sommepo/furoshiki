@@ -7,6 +7,16 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v266",
+ "jiten": 113814,
+ "jiten_note": "Jiten's deck is D.C.II P.C., the edition D.C.II P.S. was made from; P.S. adds scenes, so it has more words than this.",
  "anilist": null,
- "guide": "da-capo-ii"
+ "guide": "da-capo-ii",
+ "jiten_figures": {
+  "difficulty": 2.06,
+  "words": 340784,
+  "decks": [
+   113814
+  ],
+  "fetched": "2026-12-02"
+ }
 }

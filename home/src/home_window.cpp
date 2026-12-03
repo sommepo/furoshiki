@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <QApplication>
 #include <QClipboard>
+#include <QMimeData>
+#include <QProcess>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFile>
@@ -25,6 +27,7 @@
 #include <QUrl>
 #include "core_hooks.h"
 #include "shared_stats.h"
+#include "log_report.h"
 #include "pad_names.h"
 #include "hook_fetch.h"
 #include "hook_processes.h"
@@ -33,6 +36,7 @@
 #include "hook_scripts.h"
 #include "line_feed.h"
 #include "line_titles.h"
+#include "jiten.h"
 #include "ocr_client.h"
 #include "ocr_helper.h"
 #include "window_list.h"
@@ -184,6 +188,7 @@ constexpr SettingRow SettingRows[] = {
     {"Click words in the game's text", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
     {"Look up by pointing", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
     {"Mark the word looked up", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
+    {"Mark colour", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
 #ifndef READER_NO_EXPLAIN
     {"Explain with", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
 #endif
@@ -335,6 +340,7 @@ constexpr SettingRow SettingRows[] = {
     {"Update", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
 #endif
     {"Version", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
+    {"Share log", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Open-source licences", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Setup", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
     {"Exit", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
@@ -369,6 +375,7 @@ constexpr RowLabel RowLabels[] = {
     {"Click words in the game's text", "Click to look up"},
     {"Look up by pointing", "Look up on hover"},
     {"Mark the word looked up", "Highlight looked-up word"},
+    {"Mark colour", "Highlight colour"},
     {"Explain with", "Explain lines with"},
     {"Play by touch", "Click to advance"},
     {"Outline what can be clicked", "Outline clickable text"},
@@ -2269,6 +2276,9 @@ void HomeWindow::Accept() {
         } else if (name == QStringLiteral("Open-source licences")) {
             sounds.Play(Sound::Select);
             OpenLicences();
+        } else if (name == QStringLiteral("Share log")) {
+            sounds.Play(Sound::Select);
+            ShareLog();
         } else if (name == QStringLiteral("Look") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz")
                    || name == QStringLiteral("Daily goal") || SettingRows[srow].host == 1) {
             Key(Qt::Key_Right);
@@ -2362,6 +2372,27 @@ void HomeWindow::Accept() {
         }
         Changed(PartCard | PartList);
     }
+}
+
+void HomeWindow::ShareLog() {
+    // Saved where a browser's downloads go, copied as a file (pasted into Discord or a GitHub
+    // issue as it is), and shown in its folder.
+    const QString path = LogReport::Write();
+    if (path.isEmpty()) {
+        sounds.Play(Sound::Refuse);
+        Say(QStringLiteral("Couldn't write the log"));
+        return;
+    }
+    auto* data = new QMimeData;
+    data->setUrls({QUrl::fromLocalFile(path)});
+    data->setText(QDir::toNativeSeparators(path));
+    QGuiApplication::clipboard()->setMimeData(data);
+#if defined(Q_OS_WIN)
+    QProcess::startDetached(QStringLiteral("explorer.exe"), {QStringLiteral("/select,") + QDir::toNativeSeparators(path)});
+#else
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+#endif
+    Say(QStringLiteral("Log saved to %1 and copied").arg(QDir::toNativeSeparators(path)));
 }
 
 void HomeWindow::OpenLicences() {

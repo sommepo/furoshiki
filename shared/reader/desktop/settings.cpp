@@ -18,6 +18,7 @@ const QString ReaderSettings::KeyScreenText = QStringLiteral("reader_screen_text
 const QString ReaderSettings::KeyScreenTextOutline = QStringLiteral("reader_screen_text_outline");
 const QString ReaderSettings::KeyTouchPlay = QStringLiteral("reader_touch_play");
 const QString ReaderSettings::KeyWordMark = QStringLiteral("reader_word_mark");
+const QString ReaderSettings::KeyWordMarkColour = QStringLiteral("reader_word_mark_colour");
 const QString ReaderSettings::KeyCardCorner = QStringLiteral("reader_card_corner");
 const QString ReaderSettings::KeyCardCornerMoved = QStringLiteral("reader_card_corner_top_right");
 const QString ReaderSettings::KeyPopupScale = QStringLiteral("reader_popup_scale");
@@ -258,8 +259,12 @@ void ReaderSettings::MoveCardCornerOnce() {
 }
 QString ReaderSettings::WordMark() const {
     const QString value = String(KeyWordMark, QStringLiteral("outline"));
-    return value == QStringLiteral("highlight") || value == QStringLiteral("none") ? value
-                                                                                : QStringLiteral("outline");
+    static const QStringList known{QStringLiteral("underline"), QStringLiteral("highlight"), QStringLiteral("marker"),
+                                   QStringLiteral("none")};
+    return known.contains(value) ? value : QStringLiteral("outline");
+}
+QString ReaderSettings::WordMarkColour() const {
+    return String(KeyWordMarkColour, QStringLiteral("default"));
 }
 int ReaderSettings::PopupScale() const {
     return Int(KeyPopupScale, 100, 60, 200);

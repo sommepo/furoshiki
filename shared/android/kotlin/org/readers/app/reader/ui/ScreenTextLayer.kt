@@ -131,10 +131,7 @@ class ScreenTextLayer(
     private var downOnPicture = false
     private val longPress = ViewConfiguration.getLongPressTimeout().toLong()
 
-    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = ReaderStyle.HIGHLIGHT
-    }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** How the looked-up word is marked: one of ReaderSettings.WORD_MARK_…. */
     var markStyle: String = ReaderSettings.WORD_MARK_OUTLINE
         set(value) {
@@ -143,14 +140,16 @@ class ScreenTextLayer(
                 invalidate()
             }
         }
-    private val frameWidth get() = dp(2f)
-    private val framePaint by lazy {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = frameWidth
-            color = (ReaderStyle.HIGHLIGHT and 0x00FFFFFF) or 0xE6000000.toInt()
+    /** The mark's colour by its name (ReaderSettings.wordMarkColour). */
+    var markColour: String = ReaderSettings.WORD_MARK_COLOUR_DEFAULT
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
         }
-    }
+    /** Whether the marked text runs in columns (PlacedText.vertical). */
+    private var marksVertical = false
     private val boxPaint = Paint().apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(1.5f)
@@ -245,6 +244,7 @@ class ScreenTextLayer(
         } else {
             placed.filter { it.presented.backlogId == line.backlogId }.flatMap { it.marks(range) }
         }
+        marksVertical = line != null && placed.firstOrNull { it.presented.backlogId == line.backlogId }?.vertical == true
         if (marks != before || toAnotherWord) {
             glide.setTarget(marks.map { RectF(it.left, it.top, it.right, it.bottom) },
                 toAnotherWord || glide.moving)
@@ -366,25 +366,8 @@ class ScreenTextLayer(
                 }
             }
         }
-        val radius = dp(3f)
-        val alpha = (glide.opacity * 255).toInt()
-        when (markStyle) {
-            ReaderSettings.WORD_MARK_NONE -> Unit
-            ReaderSettings.WORD_MARK_OUTLINE -> {
-                val inset = -frameWidth / 2
-                framePaint.alpha = alpha * 0xE6 / 255
-                for (mark in glide.drawn) {
-                    canvas.drawRoundRect(mark.left + inset, mark.top + inset, mark.right - inset,
-                        mark.bottom - inset, radius, radius, framePaint)
-                }
-            }
-            else -> {
-                markPaint.alpha = alpha * (ReaderStyle.HIGHLIGHT ushr 24) / 255
-                for (mark in glide.drawn) {
-                    canvas.drawRoundRect(mark.left, mark.top, mark.right, mark.bottom, radius, radius, markPaint)
-                }
-            }
-        }
+        WordMarkLook.draw(canvas, glide.drawn, markStyle, WordMarkLook.colourOf(markColour, ReaderStyle.HIGHLIGHT),
+            glide.opacity, marksVertical, resources.displayMetrics.density, markPaint)
     }
 
     private fun dp(value: Float): Float =

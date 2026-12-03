@@ -1295,9 +1295,23 @@ void ReaderSettingsDialog(QWidget* parent) {
           Settings::KeyPopupHideOnExit, settings.PopupHideOnExit());
     choice(text, Tr("Highlight looked-up word"), Settings::KeyWordMark,
            {{Tr("Outline"), QStringLiteral("outline")},
+            {Tr("Underline"), QStringLiteral("underline")},
             {Tr("Highlight"), QStringLiteral("highlight")},
+            {Tr("Marker"), QStringLiteral("marker")},
             {Tr("None"), QStringLiteral("none")}},
            settings.WordMark());
+    choice(text, Tr("Highlight colour"), Settings::KeyWordMarkColour,
+           {{Tr("Default"), QStringLiteral("default")},
+            {Tr("Yellow"), QStringLiteral("yellow")},
+            {Tr("Orange"), QStringLiteral("orange")},
+            {Tr("Red"), QStringLiteral("red")},
+            {Tr("Pink"), QStringLiteral("pink")},
+            {Tr("Violet"), QStringLiteral("violet")},
+            {Tr("Blue"), QStringLiteral("blue")},
+            {Tr("Cyan"), QStringLiteral("cyan")},
+            {Tr("Green"), QStringLiteral("green")},
+            {Tr("White"), QStringLiteral("white")}},
+           settings.WordMarkColour());
     check(text, Tr("Outline clickable text"), Settings::KeyScreenTextOutline,
           settings.ScreenTextOutline());
 

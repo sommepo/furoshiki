@@ -168,6 +168,14 @@ void HomeWindow::HookMatch() {
     h.searched = false;
     h.typed.clear();
     HookGo(Wizard::Match);
+#ifndef HOME_PUBLIC
+    // A game module of Furoshiki's own written for this program needs no scripts fetched.
+    for (const Hooks::Agent::Script& module : Hooks::Agent::Modules()) {
+        if (module.program.compare(QFileInfo(h.program.name).fileName(), Qt::CaseInsensitive) == 0) {
+            return;
+        }
+    }
+#endif
     // The scripts are looked through at once: fetched first where they are not here yet.
     if (!Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(SharedFolder()))) {
         HookFetch(QStringLiteral("scripts"));
@@ -184,6 +192,9 @@ void HomeWindow::HookStep() {
     if ((w.step == Wizard::Script || w.step == Wizard::Match) && !h.listed) {
         h.listed = true;
         h.scripts = Hooks::Agent::List(Hooks::ScriptsFolder(SharedFolder()));
+#ifndef HOME_PUBLIC
+        h.scripts = Hooks::Agent::Modules() + h.scripts;
+#endif
         h.found = Hooks::Agent::Search(h.scripts, h.typed);
         h.matches = Hooks::Agent::Suggest(h.scripts, h.program.name, h.program.path, h.program.window);
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(h.found.size()) - 1));
@@ -304,7 +315,7 @@ void HomeWindow::HookAccept() {
         if (h.fetch.Busy()) {
             return;
         }
-        if (h.scripts.isEmpty() || !Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(shared))) {
+        if (h.scripts.isEmpty() || (!Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(shared)) && !(w.row < h.found.size() && h.found[w.row].module))) {
             HookFetch(QStringLiteral("scripts"));
             return;
         }
@@ -384,6 +395,9 @@ void HomeWindow::HookStart() {
     plan.script = h.script.file;
     plan.title = QStringLiteral("wizard");
     plan.shared = shared;
+    if (hook_stop) {
+        hook_stop(h.program.name, {}); // the library's own hook of this program, if it is read now
+    }
     QString error;
     if (!h.runner.Start(plan, error)) {
         sounds.Play(Sound::Refuse);
@@ -487,10 +501,10 @@ QString HomeWindow::HookTitle(const QString& name) {
     return AddHookTitle(name, hook);
 }
 
-QString HomeWindow::AddHookTitle(const QString& title, const Lines::Title& hook) {
+QString HomeWindow::AddHookTitle(const QString& title, const Lines::Title& hook, const QString& record) {
     const QString folder = SharedFolder();
     Lines::Sources sources = Lines::Load(folder);
-    const QString id = Lines::AddHook(sources, title, hook, RecordNamed(title.trimmed()));
+    const QString id = Lines::AddHook(sources, title, hook, record.isEmpty() ? RecordNamed(title.trimmed()) : record);
     if (id.isEmpty() || !Lines::Save(folder, sources)) {
         sounds.Play(Sound::Refuse);
         Say(id.isEmpty() ? QStringLiteral("Enter a name and choose a text hook and a program first")

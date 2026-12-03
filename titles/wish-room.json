@@ -11,6 +11,15 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v697",
+ "jiten": 114591,
  "anilist": null,
- "guide": "wish-room"
+ "guide": "wish-room",
+ "jiten_figures": {
+  "difficulty": 1.82,
+  "words": 66545,
+  "decks": [
+   114591
+  ],
+  "fetched": "2026-12-02"
+ }
 }

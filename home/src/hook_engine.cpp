@@ -3,6 +3,7 @@
 
 #include "hook_engine.h"
 
+#include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -29,6 +30,21 @@ QString LabelOf(Engine engine) {
 
 QString ThreadKey(const QString& name, const QString& code, quint64 ctx, quint64 ctx2) {
     return QStringLiteral("%1|%2|%3|%4").arg(name, code).arg(ctx & 0xFFFF, 0, 16).arg(ctx2 & 0xFFFF, 0, 16).toUpper();
+}
+
+QList<QRectF> FitView(const QList<QRectF>& boxes, QSize view, QSize client) {
+    if (view.isEmpty() || client.isEmpty()) {
+        return boxes;
+    }
+    const double scale = std::min(static_cast<double>(client.width()) / view.width(), static_cast<double>(client.height()) / view.height());
+    const double w = view.width() * scale / client.width(), h = view.height() * scale / client.height();
+    const double left = (1.0 - w) / 2.0, top = (1.0 - h) / 2.0;
+    QList<QRectF> out;
+    out.reserve(boxes.size());
+    for (const QRectF& box : boxes) {
+        out.append(QRectF(left + box.x() * w, top + box.y() * h, box.width() * w, box.height() * h));
+    }
+    return out;
 }
 
 QString CleanText(const QString& text) {
@@ -103,6 +119,39 @@ std::optional<Event> ReadInjectLine(const QByteArray& raw) {
         event.text = text.toString();
         return event;
     }
+#ifndef HOME_PUBLIC
+    if (cmd == QStringLiteral("furoshiki_line")) {
+        // A game module's page, with its speaker and each code point's box (../../pc/AGENTS.md).
+        const QString text = payload.value(QStringLiteral("text")).toString();
+        if (text.isEmpty()) {
+            return std::nullopt;
+        }
+        Event event = Of(Event::Placed, text);
+        event.thread.key = AgentThread;
+        event.thread.name = QStringLiteral("Module");
+        event.speaker = payload.value(QStringLiteral("speaker")).toString();
+        event.grows = payload.value(QStringLiteral("grows")).toBool();
+        const QJsonArray view = payload.value(QStringLiteral("view")).toArray();
+        event.view = QSize(view.at(0).toInt(), view.at(1).toInt());
+        for (const QJsonValue& value : payload.value(QStringLiteral("boxes")).toArray()) {
+            const QJsonArray b = value.toArray();
+            event.boxes.append(QRectF(b.at(0).toDouble(), b.at(1).toDouble(), b.at(2).toDouble(), b.at(3).toDouble()));
+        }
+        if (event.boxes.size() != text.toUcs4().size()) {
+            event.boxes.clear(); // not one a character: the text without places
+        }
+        return event;
+    }
+    if (cmd == QStringLiteral("furoshiki_screen")) {
+        if (payload.value(QStringLiteral("on")).toBool(true)) {
+            return std::nullopt;
+        }
+        return Of(Event::Cleared, QString());
+    }
+    if (cmd == QStringLiteral("furoshiki_ready")) {
+        return Of(Event::Attached, QStringLiteral("module %1 hooked %2").arg(payload.value(QStringLiteral("module")).toString(), payload.value(QStringLiteral("program")).toString()));
+    }
+#endif
     if (cmd == QStringLiteral("furoshiki_storage")) {
         Event event;
         event.kind = Event::Storage;

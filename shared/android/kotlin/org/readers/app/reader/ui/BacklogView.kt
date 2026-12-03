@@ -92,6 +92,7 @@ class BacklogView(
     init {
         orientation = VERTICAL
         ReaderTextView.markStyle = settings.wordMark
+        ReaderTextView.markColour = settings.wordMarkColour
         val topBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

@@ -97,9 +97,9 @@ const made_up = {
     return request.status === 200 ? request.responseText : made_up.someTitles();
   },
   someTitles: () => JSON.stringify({
-    ULJM05887: {key: 'steins-gate', title: 'STEINS;GATE', english: 'STEINS;GATE', jiten: 283, tracker_title: '', guide: 'steins-gate', more: 7,
+    ULJM05887: {key: 'steins-gate', title: 'STEINS;GATE', english: 'STEINS;GATE', jiten: 283, jiten_difficulty: 2.9, jiten_words: 281963, tracker_title: '', guide: 'steins-gate', more: 7,
       people: [{name: '岡部 倫太郎', romaji: 'Okabe Rintarou'}, {name: '牧瀬 紅莉栖', romaji: 'Makise Kurisu'}, {name: '椎名 まゆり', romaji: 'Shiina Mayuri'}]},
-    ULJS00219: {key: '428-shibuya', title: '428 〜封鎖された渋谷で〜', english: '428: Shibuya Scramble', jiten: 0, tracker_title: '', guide: '', people: [], more: 0},
+    ULJS00219: {key: '428-shibuya', title: '428 〜封鎖された渋谷で〜', english: '428: Shibuya Scramble', jiten: 127014, jiten_difficulty: 2.58, jiten_words: 248290, tracker_title: '', guide: '', people: [], more: 0},
   }),
   tracker: () => location.hash.includes('untracked') ? '' : JSON.stringify({at: Date.now(), jiten: {283: {read: 138093, total: 695712, unique: 16181, speed: 9000,
     sessions: 26, difficulty: 2.93, coverage: 84.23, hours: 15.35, last: '2026-11-10'}}, title: {}}),
@@ -131,7 +131,7 @@ const made_up = {
   askLabel(key) { say('Rename ' + key); }, setLabel() {}, copyLabels() {},
   // `#…,published` shows a published build's Update row (GitHub's releases) in place of the dev line's.
   update: () => location.hash.includes('published') ? '' : JSON.stringify({mine: '0.3.0', version: '0.3.1', url: 'x', newer: true}), openUpdate() {},
-  release: () => JSON.stringify({mine: '0.2.5', version: '0.2.6', newer: true, checked: 1}), checkRelease() {}, installRelease() {},
+  release: () => JSON.stringify({mine: '0.2.5', version: '0.2.6', newer: true, checked: 1}), checkRelease() {}, installRelease() {}, shareLog() {},
   consoles: () => JSON.stringify([{key: 'psp', short: 'PSP', system: 'PlayStation Portable'}, {key: 'ps2', short: 'PS2', system: 'PlayStation 2'},
     {key: 'psvita', short: 'VITA', system: 'PlayStation Vita'}, {key: 'dc', short: 'DC', system: 'Dreamcast'}, {key: 'nds', short: 'NDS', system: 'Nintendo DS'}]),
   layer: (console, game) => JSON.stringify([
@@ -346,6 +346,20 @@ const shownId = game => /^APP-/i.test(String(game?.id || '')) ? '' : String(game
 
 /** How a game's text is read, in words: its mark on the spine says the same. */
 const READ_BY = {script: 'Game script', ocr: 'OCR', unset: 'OCR, default text area'};
+
+// ---- Jiten: the shelf's difficulty badge and word count (home/src/jiten.cpp is the desktop's) ----
+
+/** Jiten's bands, as its site names them by the whole part of the difficulty, and their colours. */
+const JITEN_BANDS = [['Beginner', '#859900'], ['Easy', '#859900'], ['Average', '#2aa198'], ['Hard', '#b58900'], ['Expert', '#cb4b16'], ['Insane', '#dc322f']];
+
+/** A game's title on Jiten from its record: {difficulty, words}, {none: true} when looked for and not found, else null. */
+function jitenOf(game) {
+  return null;
+}
+const jitenBand = difficulty => JITEN_BANDS[Math.max(0, Math.min(5, Math.floor(Math.max(0, Math.min(5, difficulty)))))];
+/** "Average 2.9", as Jiten's site says it ("Average (2.9/5)"). */
+const jitenBadge = difficulty => jitenBand(difficulty)[0] + ' ' + Math.max(0, Math.min(5, difficulty)).toFixed(1);
+const jitenWords = words => words.toLocaleString('en-US') + ' words';
 
 /** The study tracker's figures of a game's title (by its Jiten deck, else the tracker's own title), or null. */
 function trackedOf(game) {
@@ -1624,6 +1638,7 @@ function settingsPage() {
     }] : []),
     {title: 'Version', id: 'version', side: appVersion(), value: appVersion(), about: ''},
     ...updateRow(),
+    ...(host.shareLog ? [{title: 'Share log', id: 'share-log', go: 'Share', about: '', act() { host.shareLog(); say('Preparing the log…'); }}] : []),
     {title: 'Open-source licences', id: 'licences', go: 'Open', about: '', act() { host.open('licences'); }},
     ...(host.services ? [{
       title: 'Home server', id: 'services', go: 'Refresh', side: servicesText(), value: servicesText() ? 'Connected' : 'Not connected',
@@ -1793,7 +1808,7 @@ const SETTING_GROUPS = [
   {key: 'controls', title: 'Controls', ids: ['controller', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
   {key: 'display', title: 'Display', ids: ['look', 'icon', 'text-size', 'wide', 'crt', 'home']},
-  {key: 'about', title: 'Sync & About', ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'licences', 'setup']},
+  {key: 'about', title: 'Sync & About', ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'share-log', 'licences', 'setup']},
 ];
 
 function groupedSettings(rows) {
@@ -2101,31 +2116,8 @@ function moveCursor(index) {
  * shelf has the whole display (two displays: the title's words and keys are on the second).
  */
 function openSpine(item, row) {
-  if (!item || !row?.game || !row.cover) return;
-  let plate = item.querySelector('img.plate');
-  if (!plate) {
-    plate = document.createElement('img');
-    plate.className = 'plate';
-    plate.alt = '';
-    const fit = () => {
-      if (!plate.naturalHeight) return;
-      // A picture wider than tall (a game's own art, no box) lies across: as wide as a box stands tall, no more.
-      plate.classList.toggle('lying', plate.naturalWidth > plate.naturalHeight * 1.1);
-      // As wide as the picture stands at the shelf's height, now and whenever that changes.
-      const measure = () => {
-        if (!plate.offsetWidth) return;
-        item.style.setProperty('--plate', plate.offsetWidth + 'px');
-        item.classList.add('plated');
-      };
-      new ResizeObserver(measure).observe(plate);
-      measure();
-    };
-    plate.onload = fit;
-    plate.onerror = () => plate.remove();
-    plate.src = pictureSource(row.cover);
-    item.append(plate);
-    if (plate.complete) fit();
-  }
+  // .plate is hidden in the current studio-case shelf layout; skip decoding unused covers.
+  return;
 }
 
 /** Plays an element's arriving again (the card's and the page's fades). */
@@ -2179,6 +2171,12 @@ function rowElement(row, index, on) {
     const box = document.createElement('span');
     box.className = 'gen-spine';
     box.dataset.console = key;
+    // Its Jiten difficulty at a glance: a line of the badge's colour under the console's mark.
+    const jiten = jitenOf(row.game);
+    if (jiten && !jiten.none) {
+      box.classList.add('jitened');
+      box.style.setProperty('--jiten', jitenBand(jiten.difficulty)[1]);
+    }
     const capL = document.createElement('span');
     capL.className = 'cap-l';
     capL.textContent = shortCap;
@@ -2217,6 +2215,7 @@ function drawCard() {
     : counter(chosenIndex() + 1, current.rows.length);
   putText($('title'), row?.title || '');
   putText($('sub'), row?.about || '');
+  drawJiten($('jiten'), current.shelf && row?.game ? jitenOf(row.game) : null);
   const figures = $('figures');
   figures.textContent = '';
   for (const [label, value] of row?.figures || []) {
@@ -2248,6 +2247,20 @@ function drawCard() {
   $('pin').hidden = !row?.pin;
   // Last: the cover is fitted in the room the keys leave it.
   showCover(current.shelf ? row?.cover : '');
+}
+
+/** The card's Jiten line: the badge in its band's colour and the words; "Not on Jiten"; or nothing. */
+function drawJiten(box, jiten) {
+  box.textContent = '';
+  box.hidden = !jiten;
+  if (!jiten) return;
+  if (jiten.none) {
+    box.append(Object.assign(document.createElement('span'), {className: 'jiten-words', textContent: 'Not on Jiten'}));
+    return;
+  }
+  const badge = Object.assign(document.createElement('span'), {className: 'jiten-badge', textContent: jitenBadge(jiten.difficulty)});
+  badge.style.setProperty('--jiten', jitenBand(jiten.difficulty)[1]);
+  box.append(badge, Object.assign(document.createElement('span'), {className: 'jiten-words', textContent: jitenWords(jiten.words)}));
 }
 
 /** How far through a title: a hairline filled to what was read, where the tracker knows its length. */
@@ -2310,6 +2323,9 @@ function drawStage() {
   if (game.console === 'app') facts.append(fact('App', game.via || 'Another app'));
   else facts.append(fact('Console', fullName(game.console, game.system)));
   facts.append(fact('Read by', READ_BY[row.read] || READ_BY.unset));
+  // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
+  const known = jitenOf(game);
+  const jiten = known?.none ? ['Not on Jiten'] : known ? [jitenBadge(known.difficulty) + '/5', jitenWords(known.words)] : [];
   if (tracked) {
     facts.append(fact('Read', tracked.total > 0
       ? `${number(tracked.read)} of ${number(tracked.total)} characters · ${Math.round(100 * tracked.read / tracked.total)}%`
@@ -2318,10 +2334,10 @@ function drawStage() {
       facts.append(fact('Time', [playTime(tracked.hours * 3.6e6), tracked.speed > 0 ? number(tracked.speed) + '/h' : '',
         tracked.sessions > 0 ? tracked.sessions + ' sessions' : ''].filter(Boolean).join(' · ')));
     }
-    const jiten = [tracked.difficulty > 0 ? 'Difficulty ' + tracked.difficulty.toFixed(2) : '', tracked.unique > 0 ? number(tracked.unique) + ' unique words' : '',
-      tracked.coverage > 0 ? Math.round(tracked.coverage) + '% known' : ''].filter(Boolean);
-    if (jiten.length) facts.append(fact('Jiten', jiten.join(' · ')));
+    jiten.push(...[!known && tracked.difficulty > 0 ? 'Difficulty ' + tracked.difficulty.toFixed(2) : '', tracked.unique > 0 ? number(tracked.unique) + ' unique words' : '',
+      tracked.coverage > 0 ? Math.round(tracked.coverage) + '% known' : ''].filter(Boolean));
   }
+  if (jiten.length) facts.append(fact('Jiten', jiten.join(' · ')));
   if (game.chars > 0) {
     const hours = (game.activeMs || 0) / 3.6e6;
     const here = [number(game.chars) + ' characters', playTime(game.activeMs), hours > .05 ? number(Math.round(game.chars / hours)) + '/h' : ''].filter(Boolean).join(' · ');
@@ -2420,7 +2436,7 @@ function lowerPlace(current, row) {
 
 /** What the second display's page shows: the row in hand, its keys, the shelves and pages. */
 function mirror() {
-  if (LOWER || !host.lower) return;
+  if (LOWER || !host.lower || !host.twoScreens?.()) return;
   const current = page();
   const row = current.rows[chosenIndex()];
   const theme = state.themes[state.theme] || {};

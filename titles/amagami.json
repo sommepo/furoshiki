@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v1281",
+ "jiten": 113265,
  "anilist": null,
  "guide": "amagami",
  "screenscraper": {
   "ps2": 23415
+ },
+ "jiten_figures": {
+  "difficulty": 1.2,
+  "words": 460919,
+  "decks": [
+   113265
+  ],
+  "fetched": "2026-12-02"
  }
 }

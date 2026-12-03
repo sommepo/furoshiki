@@ -19,5 +19,13 @@
  "guide": null,
  "screenscraper": {
   "ps1": 19256
+ },
+ "jiten_figures": {
+  "difficulty": 2.44,
+  "words": 120841,
+  "decks": [
+   131376
+  ],
+  "fetched": "2026-12-02"
  }
 }

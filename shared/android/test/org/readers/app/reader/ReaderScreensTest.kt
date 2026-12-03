@@ -489,7 +489,8 @@ class ReaderScreensTest {
         assertEquals(
             listOfNotNull(
                 // Reading
-                ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_PANEL_ENABLED,
+                ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR,
+                ReaderSettings.KEY_PANEL_ENABLED,
                 ReaderSettings.KEY_FURIGANA, ReaderSettings.KEY_FONT_SIZE,
                 ReaderSettings.KEY_SCREEN_TEXT_OUTLINE, ReaderSettings.KEY_PANEL_AUTO_HIDE,
                 // (the panel's display only where there is a second one)

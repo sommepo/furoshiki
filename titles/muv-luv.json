@@ -12,5 +12,13 @@
  "guide": "muv-luv",
  "gametdb": {
   "swi": "BF9TA"
+ },
+ "jiten_figures": {
+  "difficulty": 3.25,
+  "words": 358123,
+  "decks": [
+   95422
+  ],
+  "fetched": "2026-12-02"
  }
 }

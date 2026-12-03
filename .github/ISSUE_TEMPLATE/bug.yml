@@ -11,8 +11,8 @@ body:
     id: version
     attributes:
       label: Furoshiki version
-      description: Settings › About, or the file name you downloaded (for example 0.5.0).
-      placeholder: "0.5.0"
+      description: Settings › About, or the file name you downloaded (for example 0.6.2).
+      placeholder: "0.6.2"
     validations:
       required: true
   - type: dropdown
@@ -56,11 +56,12 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Log (Windows and Linux)
+      label: Log
       description: |
-        Furoshiki writes a log while it runs. On Windows it is %LOCALAPPDATA%\Furoshiki\program\furoshiki.log,
-        on Linux ~/.local/share/Furoshiki/program/furoshiki.log. Quit Furoshiki right after the problem, then
-        drag the file here.
+        Right after the problem, open Settings > Sync & About > Share log and drag the file here (on the
+        desktop it is saved to Downloads and copied, so you can paste it; on Android, share it or save it).
+        Passwords, tokens and keys are taken out of it. An older version has no Share log: on Windows the log is
+        %LOCALAPPDATA%\Furoshiki\program\furoshiki.log, on Linux ~/.local/share/Furoshiki/program/furoshiki.log.
   - type: textarea
     id: extra
     attributes:

@@ -87,7 +87,12 @@ bool Runner::Start(const Plan& plan_, QString& error) {
             return false;
         }
         storage = Agent::LoadStorage(plan.shared, plan.title, plan.pid);
+#ifndef HOME_PUBLIC
+        const QString bundle = Agent::IsModule(plan.script) ? Agent::ModuleBundle(plan.script, QString::fromUtf8(host.readAll()), error)
+                                                            : Agent::Bundle(ScriptsFolder(plan.shared), plan.script, QString::fromUtf8(host.readAll()), storage, error);
+#else
         const QString bundle = Agent::Bundle(ScriptsFolder(plan.shared), plan.script, QString::fromUtf8(host.readAll()), storage, error);
+#endif
         if (bundle.isEmpty()) {
             return false;
         }
@@ -213,6 +218,8 @@ void Runner::Read(bool errors) {
 }
 
 void Runner::Say(const QString& text) {
+    // Into the log as well: what a hook says is what a Share log needs when a game misbehaves.
+    qInfo("hook said: %s", qUtf8Printable(text.left(300)));
     said.append(text);
     while (said.size() > 12) {
         said.removeFirst();
@@ -254,6 +261,14 @@ void Runner::Take(const Event& event) {
     case Event::Storage:
         Agent::ApplyStorage(storage, event.which, event.op, event.args);
         storage_dirty = true;
+        return;
+    case Event::Placed:
+        attached = true;
+        threads.Note(event);
+        emit Placed(event);
+        break;
+    case Event::Cleared:
+        emit Cleared();
         return;
     }
     emit Changed();

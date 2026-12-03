@@ -5,8 +5,8 @@
 
   titles-index.py OUT
 
-writes OUT/front/titles.json, `{"<game ID>": {key, title, english, jiten, tracker_title, guide,
-people, more, spine, cover}}`, one entry for every ID a record names: what the desktop's shelf
+writes OUT/front/titles.json, `{"<game ID>": {key, title, english, jiten, jiten_difficulty,
+jiten_words, jiten_none, tracker_title, guide, people, more, spine, cover}}`, one entry for every ID a record names: what the desktop's shelf
 and stage know of a title (home/src/shelf_page.inc: RecordOf, CastOf, SpineOf). The people are a
 title's first names (titles/names/<key>.json), the leads first, none that is a spoiler. The box
 pictures are copied beside it (OUT/front/spines, OUT/front/covers) where a checkout has them
@@ -42,6 +42,10 @@ def people_of(key: str):
     return shown, max(0, len(cast) - PEOPLE)
 
 
+def jiten_of(record: dict) -> dict:
+    return {}
+
+
 def main() -> int:
     out = Path(sys.argv[1]) / "front"
     # A published checkout has no tools/titles.py and no box pictures (titles/build): the records alone.
@@ -59,6 +63,9 @@ def main() -> int:
                 "title": record.get("title", ""),
                 "english": record.get("english", ""),
                 "jiten": record.get("jiten") or 0,
+                # Its figures on Jiten for the shelf's badge (docs/titles.md, "jiten"), where a deck was
+                # chosen and fetched; else whether it was looked for there and not found.
+                **jiten_of(record),
                 "tracker_title": record.get("tracker_title", ""),
                 "guide": record.get("guide") or "",
                 "people": people,

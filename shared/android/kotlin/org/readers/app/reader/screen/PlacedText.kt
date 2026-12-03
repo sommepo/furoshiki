@@ -49,6 +49,27 @@ class PlacedText(
         return if (box.contains(x, y)) Hit.Box(this) else Hit.Outside
     }
 
+    /**
+     * Whether the text runs in columns: most steps from one character to the next go down
+     * (the jump to the next line counts for neither). As WordWalk::Vertical on a computer.
+     */
+    val vertical: Boolean by lazy {
+        var down = 0
+        var along = 0
+        for (i in 1 until characters.size) {
+            val a = characters[i - 1].drawn
+            val b = characters[i].drawn
+            val byX = (b.left + b.right) / 2 - (a.left + a.right) / 2
+            val byY = (b.top + b.bottom) / 2 - (a.top + a.bottom) / 2
+            if (kotlin.math.abs(byY) > kotlin.math.abs(byX) && byY > 0 && byY < b.height * 2) {
+                down++
+            } else if (kotlin.math.abs(byX) > kotlin.math.abs(byY) && byX > 0 && byX < b.width * 2) {
+                along++
+            }
+        }
+        down > along
+    }
+
     /** One rectangle per row for the characters at [range] of the line's text. */
     fun marks(range: IntRange): List<Area> {
         val rows = LinkedHashMap<Int, Area>()

@@ -4,15 +4,15 @@
 
 ## Download
 
-Release **0.6.0** includes Windows, Android, Linux, the Steam Deck, and the optional Windows OCR helper:
+Release **0.6.2** includes Windows, Android, Linux, the Steam Deck, and the optional Windows OCR helper:
 
 | File | Platform | Notes |
 | --- | --- | --- |
-| [Furoshiki-0.6.0-windows.zip](../../../releases/download/v0.6.0/Furoshiki-0.6.0-windows.zip) | Windows 10/11 (64-bit) | Extract anywhere and run `Furoshiki.exe`. |
-| [Furoshiki-0.6.0-linux.tar.gz](../../../releases/download/v0.6.0/Furoshiki-0.6.0-linux.tar.gz) | Linux (64-bit, glibc 2.38+) | Extract anywhere and run `Furoshiki/reader-home`. Requires X11 or Xwayland, OpenGL and Vulkan drivers, and a Japanese font. |
-| [Furoshiki-0.6.0-steamdeck.tar.gz](../../../releases/download/v0.6.0/Furoshiki-0.6.0-steamdeck.tar.gz) | Steam Deck (SteamOS 3) | In Desktop Mode, extract into your home folder and run `Furoshiki/install.sh`: it adds Furoshiki to Steam with its artwork. See [the Steam Deck](#the-steam-deck). |
-| [Furoshiki-0.6.0-android.apk](../../../releases/download/v0.6.0/Furoshiki-0.6.0-android.apk) | Android 10+ (arm64) | Sideload the APK and allow installs from your browser or file manager when prompted. |
-| [Furoshiki-ocr-helper.zip](../../../releases/download/v0.6.0/Furoshiki-ocr-helper.zip) | Windows (optional) | Only needed for OCR on Windows. See [Desktop, OCR, and settings](desktop.md#ocr-on-windows). |
+| [Furoshiki-0.6.2-windows.zip](../../../releases/download/v0.6.2/Furoshiki-0.6.2-windows.zip) | Windows 10/11 (64-bit) | Extract anywhere and run `Furoshiki.exe`. |
+| [Furoshiki-0.6.2-linux.tar.gz](../../../releases/download/v0.6.2/Furoshiki-0.6.2-linux.tar.gz) | Linux (64-bit, glibc 2.38+) | Extract anywhere and run `Furoshiki/reader-home`. Requires X11 or Xwayland, OpenGL and Vulkan drivers, and a Japanese font. |
+| [Furoshiki-0.6.2-steamdeck.tar.gz](../../../releases/download/v0.6.2/Furoshiki-0.6.2-steamdeck.tar.gz) | Steam Deck (SteamOS 3) | In Desktop Mode, extract into your home folder and run `Furoshiki/install.sh`: it adds Furoshiki to Steam with its artwork. See [the Steam Deck](#the-steam-deck). |
+| [Furoshiki-0.6.2-android.apk](../../../releases/download/v0.6.2/Furoshiki-0.6.2-android.apk) | Android 10+ (arm64) | Sideload the APK and allow installs from your browser or file manager when prompted. |
+| [Furoshiki-ocr-helper.zip](../../../releases/download/v0.6.2/Furoshiki-ocr-helper.zip) | Windows (optional) | Only needed for OCR on Windows. See [Desktop, OCR, and settings](desktop.md#ocr-on-windows). |
 
 - **Windows dependencies:** The PS2 and Vita cores require the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). The dictionary popup uses Microsoft WebView2 (preinstalled on Windows 11 and updated Windows 10; falls back to a simpler popup if absent).
 - **Linux:** Settings, dictionaries, saves, and BIOS files live in `~/.local/share/Furoshiki` (place console BIOS files under `program/consoles/<console>/system`).
@@ -42,7 +42,7 @@ No games, BIOS, or firmware files are included. Supply your own dumps along with
 
 ## The Steam Deck
 
-1. In Desktop Mode, extract `Furoshiki-0.6.0-steamdeck.tar.gz` into your home folder (for example `~/Applications`) and, with Steam running, run `Furoshiki/install.sh`. It adds Furoshiki to the desktop's menu and to Steam's library with its artwork. It needs no password and changes nothing of SteamOS.
+1. In Desktop Mode, extract `Furoshiki-0.6.2-steamdeck.tar.gz` into your home folder (for example `~/Applications`) and, with Steam running, run `Furoshiki/install.sh`. It adds Furoshiki to the desktop's menu and to Steam's library with its artwork. It needs no password and changes nothing of SteamOS.
 2. Back in Game Mode, start Furoshiki from the library (under Non-Steam). Leave Steam's controller layout as it is: Furoshiki reads the back grips and the trackpads itself.
 3. Set it up as on Linux (above). Game folders can be on the SD card (`/run/media/...`). Desktop Mode is easier for the first setup, as the file chooser wants a keyboard.
 
@@ -66,3 +66,12 @@ Furoshiki can combine your reading history across Windows, Linux, and Android th
 2. On each device, point Furoshiki to that folder under **Settings › Sync & About › Statistics folder** (or place it at `<shared folder>/stats`).
 
 Each device writes only its own JSON file (`<device-id>.json`) and reads every other device's file to merge totals, streaks, and daily activity, so sync tools never hit file-merge conflicts. Your daily, weekly, monthly, and yearly goals are shared in `goals.json` (newest written wins).
+
+## Reporting a problem
+
+When something goes wrong (a black screen, a game that won't start, a crash), open **Settings › Sync & About › Share log** right after it happens and attach the file to your report:
+
+- **Android:** the share sheet opens with the log as a text file. Send it to Discord, email, or save it.
+- **Windows, Linux, and the Steam Deck:** the log is saved to your Downloads folder as `furoshiki-log-<date>-<time>.txt`, copied so you can paste it straight into Discord or a GitHub issue, and shown in its folder.
+
+The log has Furoshiki's version, your device and system, which BIOS files Furoshiki found, the kinds of game files in each console folder (not the games' names), and what Furoshiki and the emulator wrote during the last runs. Passwords, tokens, and keys you entered in Furoshiki are taken out. Read it before you send it if you want to check.

@@ -8,6 +8,10 @@
  "jellyfin": [],
  "vndb": "v717",
  "jiten": 202,
+ "jiten_also": [
+  250,
+  276
+ ],
  "vndb_also": [
   "v9889",
   "v18267"
@@ -19,5 +23,15 @@
  },
  "gametdb": {
   "swi": "BC9UA"
+ },
+ "jiten_figures": {
+  "difficulty": 2.0,
+  "words": 721928,
+  "decks": [
+   202,
+   250,
+   276
+  ],
+  "fetched": "2026-12-02"
  }
 }

@@ -34,6 +34,7 @@
 .tag.name { border: none; padding: 0; color: var(--text); border-bottom: 1px solid var(--text); border-radius: 0; }
 .tag.role { color: var(--text); }
 .dictionary-name { margin-top: calc(8px * var(--scale)); padding-bottom: 2px; border-bottom: 1px solid var(--rule); }
+.dictionary-name::after { display: none; }
 .senses { margin-top: calc(3px * var(--scale)); }
 .sense { padding-left: 1.6em; margin: 1px 0; }
 .sense > .number { display: inline-block; width: 1.6em; margin: 0 0 0 -1.6em; color: var(--dim); font-size: 1em; text-align: left; }

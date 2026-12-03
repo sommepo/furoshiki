@@ -187,6 +187,7 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
                 draw(Canvas(ground))
             }
             val middle = ground.getPixel(32, 32)
+            ground.recycle()
             fun css(colour: Int) = String.format("#%06x", colour and 0xFFFFFF)
             return ":root { --text: ${css(ReaderStyle.POPUP_TEXT)}; --dim: ${css(ReaderStyle.POPUP_DIM)}; " +
                 "--accent: ${css(ReaderStyle.POPUP_ACCENT)}; --ground: ${if (Color.alpha(middle) > 0) css(middle) else "#f0f0f4"}; " +

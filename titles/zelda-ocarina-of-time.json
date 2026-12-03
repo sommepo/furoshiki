@@ -9,5 +9,13 @@
  "vndb": null,
  "jiten": 159999,
  "anilist": null,
- "guide": "ocarina-of-time-remake"
+ "guide": "ocarina-of-time-remake",
+ "jiten_figures": {
+  "difficulty": 2.59,
+  "words": 154670,
+  "decks": [
+   159999
+  ],
+  "fetched": "2026-12-02"
+ }
 }

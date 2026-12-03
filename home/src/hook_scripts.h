@@ -30,7 +30,23 @@ struct Script {
     QString author;
     QString runs_on;  ///< Its @description's first line: "Yuzu", "PPSSPP x64"
     QString platform; ///< By its file's name: "SWITCH", "PC", "PSP", "PS VITA", "PS2", "3DS"…
+    QString program;  ///< Its @program, the one file it is written for ("Rance10.exe"); most have none
+    bool module{};    ///< One of Furoshiki's own game modules (../pc/), not one of 0xDC00's scripts
+    QString title;    ///< A module's @title: the game's own name, tidy, for the shelf where no title record has it
+    QString release;  ///< A module's @release: the VNDB release ("r73212") of the edition it reads, whose box art is used
 };
+
+#ifndef HOME_PUBLIC
+/// Furoshiki's own PC game modules (../../pc/AGENTS.md), the dev line's only: a script in the
+/// Agent scripts' form, built into the program (":/hooks/games/<slug>/hook.js") or found in
+/// READER_HOME_MODULES (a folder of <slug>/hook.js). A title names one as "module:<slug>". It
+/// runs without Agent's runtime, so it needs no scripts fetched.
+inline const QString ModulePrefix = QStringLiteral("module:");
+[[nodiscard]] QList<Script> Modules();
+[[nodiscard]] bool IsModule(const QString& script);
+/// The one script frida-inject loads for a module: Furoshiki's host, then the module.
+[[nodiscard]] QString ModuleBundle(const QString& script, const QString& host, QString& error);
+#endif
 
 /// A script's header, from its text ("// ==UserScript== … // @name …").
 [[nodiscard]] Script ReadHeader(const QString& file, const QString& source);
@@ -41,7 +57,8 @@ struct Script {
 /// The scripts that look written for this program, the likeliest first (at most `most`): by the
 /// game's ID in its window's title (an emulator shows it), else by its file's name, its folder's
 /// and its window's title against each script's name. A PC game's are PC scripts; an emulator's
-/// the scripts of its console. None where nothing is alike enough.
+/// the scripts of its console. None where nothing is alike enough. A script whose @program is
+/// this program's file comes before all others (the dev line's modules have one).
 [[nodiscard]] QList<Script> Suggest(const QList<Script>& scripts, const QString& program, const QString& path, const QString& window, int most = 6);
 /// Whether Agent's runtime is there: without it no script can run.
 [[nodiscard]] bool HasRuntime(const QString& folder);

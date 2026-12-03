@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v54897",
+ "jiten": 139707,
  "anilist": null,
  "guide": "the-hundred-line",
  "gametdb": {
   "swi": "BE4JA"
+ },
+ "jiten_figures": {
+  "difficulty": 2.23,
+  "words": 994532,
+  "decks": [
+   139707
+  ],
+  "fetched": "2026-12-02"
  }
 }

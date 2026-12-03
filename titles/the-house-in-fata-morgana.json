@@ -7,6 +7,7 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v12402",
+ "jiten": 113564,
  "anilist": null,
  "guide": "the-house-in-fata-morgana",
  "screenscraper": {
@@ -14,5 +15,13 @@
  },
  "gametdb": {
   "swi": "A2MBA"
+ },
+ "jiten_figures": {
+  "difficulty": 2.89,
+  "words": 282492,
+  "decks": [
+   113564
+  ],
+  "fetched": "2026-12-02"
  }
 }

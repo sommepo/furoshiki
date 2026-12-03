@@ -64,6 +64,9 @@ public:
 
 signals:
     void Line(const Home::Hooks::Thread& thread, const QString& text);
+    /// A game module's page with its places (Event::Placed), and its leaving the screen.
+    void Placed(const Home::Hooks::Event& event);
+    void Cleared();
     void Changed();
     /// The engine's process ended (the game closed, the engine failed): `why` for the user.
     void Ended(const QString& why);

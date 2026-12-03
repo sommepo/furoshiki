@@ -81,8 +81,9 @@ public:
 
     /// Where the word being looked up is, in this window's coordinates.
     void SetMarks(const QList<QRectF>& marks_);
-    /// How the marks are drawn: "highlight" (filled), "outline" (framed) or "none".
-    void SetMarkStyle(const QString& style);
+    /// How the marks are drawn (ReaderSettings::WordMark: "outline", "underline", "highlight",
+    /// "marker", "none"), in `colour`; `vertical`: the word's text runs in columns.
+    void SetMarkStyle(const QString& style, const QColor& colour, bool vertical);
     /// What can be clicked, drawn to check that it sits on the game's text (a setting).
     void SetOutlines(const QList<ReaderApp::PlacedText>& texts);
     /// The session so far, shown in the top right corner of `picture`. Empty for none.
@@ -150,6 +151,8 @@ private:
     CrtFrame crt_frame;
     QTimer frame_timer;
     QString mark_style{QStringLiteral("outline")};
+    QColor mark_colour{Style::Accent};
+    bool mark_vertical{};
     QList<QRectF> outline_boxes;
     QList<QRectF> outline_cells;
     QString session_line;

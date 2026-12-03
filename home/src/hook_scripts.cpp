@@ -65,6 +65,12 @@ Script ReadHeader(const QString& file, const QString& source) {
             script.author = QString(value).remove(QLatin1Char('[')).remove(QLatin1Char(']'));
         } else if (key == QStringLiteral("description") && script.runs_on.isEmpty()) {
             script.runs_on = value;
+        } else if (key == QStringLiteral("program") && script.program.isEmpty()) {
+            script.program = value;
+        } else if (key == QStringLiteral("title") && script.title.isEmpty()) {
+            script.title = value;
+        } else if (key == QStringLiteral("release") && script.release.isEmpty()) {
+            script.release = value;
         }
     }
     return script;
@@ -195,6 +201,13 @@ QList<Script> Suggest(const QList<Script>& scripts, const QString& program, cons
     }
     QList<QPair<int, Script>> scored;
     for (const Script& script : scripts) {
+#ifndef HOME_PUBLIC
+        // Written for exactly this program (a module of ../pc/): before anything else.
+        if (!script.program.isEmpty() && script.program.compare(QFileInfo(program).fileName(), Qt::CaseInsensitive) == 0) {
+            scored.append({1000, script});
+            continue;
+        }
+#endif
         // A PC game's: the PC's scripts and those of no console; an emulator's: its console's.
         if (emulator.isEmpty() ? script.platform != QStringLiteral("PC") && script.platform != QStringLiteral("OTHER") : script.platform != emulator) {
             continue;
@@ -228,6 +241,68 @@ QList<Script> Suggest(const QList<Script>& scripts, const QString& program, cons
     }
     return found;
 }
+
+#ifndef HOME_PUBLIC
+namespace {
+/// Where a module's file is: READER_HOME_MODULES first (a checkout's ../pc, for a test or a
+/// module being written), then the program's own copy.
+QString ModuleFile(const QString& slug) {
+    if (slug.isEmpty() || slug.contains(QLatin1Char('/')) || slug.contains(QLatin1Char('\\')) || slug.startsWith(QLatin1Char('.'))) {
+        return {};
+    }
+    const QString folder = qEnvironmentVariable("READER_HOME_MODULES");
+    if (!folder.isEmpty() && QFileInfo::exists(folder + QLatin1Char('/') + slug + QStringLiteral("/hook.js"))) {
+        return folder + QLatin1Char('/') + slug + QStringLiteral("/hook.js");
+    }
+    const QString built = QStringLiteral(":/hooks/games/") + slug + QStringLiteral("/hook.js");
+    return QFileInfo::exists(built) ? built : QString();
+}
+} // namespace
+
+QList<Script> Modules() {
+    QStringList slugs;
+    for (const QString& folder : {qEnvironmentVariable("READER_HOME_MODULES"), QStringLiteral(":/hooks/games")}) {
+        if (folder.isEmpty()) {
+            continue;
+        }
+        for (const QString& slug : QDir(folder).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            if (!slugs.contains(slug) && !ModuleFile(slug).isEmpty()) {
+                slugs.append(slug);
+            }
+        }
+    }
+    QList<Script> found;
+    for (const QString& slug : slugs) {
+        Script script = ReadHeader(ModulePrefix + slug, ReadText(ModuleFile(slug), 4000));
+        if (script.name.isEmpty()) {
+            continue;
+        }
+        script.module = true;
+        script.platform = QStringLiteral("PC");
+        script.author = QStringLiteral("Furoshiki");
+        found.append(script);
+    }
+    return found;
+}
+
+bool IsModule(const QString& script) {
+    return script.startsWith(ModulePrefix);
+}
+
+QString ModuleBundle(const QString& script, const QString& host, QString& error) {
+    const QString file = ModuleFile(script.mid(ModulePrefix.size()));
+    const QString source = file.isEmpty() ? QString() : ReadText(file);
+    if (source.isEmpty()) {
+        error = QStringLiteral("This build of Furoshiki has no game module %1").arg(script.mid(ModulePrefix.size()));
+        return {};
+    }
+    // The host stands in for Agent's runtime's questions; a module asks none, but sends through
+    // it so that each message reaches Furoshiki at once (hooks/agent_host.js).
+    const QJsonObject stores{{QStringLiteral("sessionStorage"), QJsonObject()}, {QStringLiteral("localStorage"), QJsonObject()}};
+    return QStringLiteral("const FILES = {};\nconst MISSION = \"\";\nconst STORAGE = ") + QString::fromUtf8(QJsonDocument(stores).toJson(QJsonDocument::Compact)) +
+           QStringLiteral(";\n") + host + QLatin1Char('\n') + source + QLatin1Char('\n');
+}
+#endif
 
 bool HasRuntime(const QString& folder) {
     return QFileInfo::exists(folder + QLatin1Char('/') + Runtime);

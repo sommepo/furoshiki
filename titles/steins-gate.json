@@ -18,5 +18,13 @@
  },
  "gametdb": {
   "swi": "AMNPA"
+ },
+ "jiten_figures": {
+  "difficulty": 2.9,
+  "words": 281963,
+  "decks": [
+   283
+  ],
+  "fetched": "2026-12-02"
  }
 }

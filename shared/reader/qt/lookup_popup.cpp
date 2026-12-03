@@ -161,6 +161,10 @@ void LookupPopup::Clear() {
     pad_chosen = 0;
     pressed_index = -1;
     pressed_kind = 0;
+    ease_hold = -1;
+    if (ease_hold_timer) {
+        ease_hold_timer->stop();
+    }
     UpdateSpin();
 }
 
@@ -410,8 +414,11 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
                             extra.reading = term_kanji.first().reading;
                             extra.matched_text = character;
                             extra.entries = std::move(term_kanji);
-                            const QByteArray entry_json = ReaderApp::PopupModel::EntryText(
+                            QByteArray entry_json = ReaderApp::PopupModel::EntryText(
                                 extra, {}, kinds, web_pictures, pictures);
+                            if (entry_json.endsWith('}')) {
+                                entry_json.insert(entry_json.size() - 1, ",\"noCard\":true");
+                            }
                             if (!entry_json.isEmpty()) {
                                 model += (model.size() > 1 ? "," : "") + entry_json;
                             }
@@ -909,6 +916,11 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         return;
     }
     if (type == QStringLiteral("size")) {
+        const bool was_layout = web_layout;
+        const int prev_height = web_height;
+        const int prev_fit = web_fit;
+        const int prev_need = web_need;
+        const int prev_hold = ease_hold;
         const int tall_before = WebTall();
         web_height = static_cast<int>(std::ceil(message.value(QStringLiteral("height")).toDouble()));
         const int fit = static_cast<int>(std::ceil(message.value(QStringLiteral("fit")).toDouble(web_height)));
@@ -917,7 +929,7 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         // height: a taller window at once; a shorter one only once the page has eased ("eased",
         // or a moment later), the old height held meanwhile; what is behind the window not drawn
         // while the window is larger than the box.
-        const bool page_eases = !EaseHeight() && message.value(QStringLiteral("ease")).toBool() && web_layout &&
+        const bool page_eases = !EaseHeight() && message.value(QStringLiteral("pageEase")).toBool() && web_layout &&
                                 isVisible();
         if (page_eases) {
             HoldBackdrop(300);
@@ -948,7 +960,12 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         }
         if (page_eases && WebTall() < tall_before) {
             ease_hold = std::max(ease_hold, tall_before);
-            QTimer::singleShot(400, this, [this] { ApplyPendingFit(); });
+            if (ease_hold_timer == nullptr) {
+                ease_hold_timer = new QTimer(this);
+                ease_hold_timer->setSingleShot(true);
+                connect(ease_hold_timer, &QTimer::timeout, this, &LookupPopup::ApplyPendingFit);
+            }
+            ease_hold_timer->start(400);
         }
         web_need = static_cast<int>(std::ceil(message.value(QStringLiteral("need")).toDouble(0)));
         web_scrolled = message.value(QStringLiteral("scrolled")).toInt();
@@ -973,7 +990,10 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
             }
         }
         web_layout = true;
-        emit LayoutChanged();
+        if (!was_layout || web_height != prev_height || web_fit != prev_fit || web_need != prev_need ||
+            ease_hold != prev_hold) {
+            emit LayoutChanged();
+        }
     } else if (type == QStringLiteral("add")) {
         if (GetCardState(index) != CardState::Working) {
             const QJsonValue audio = message.value(QStringLiteral("audio"));
@@ -1008,6 +1028,9 @@ void LookupPopup::HoldBackdrop(int hold_ms) {
 }
 
 void LookupPopup::ApplyPendingFit() {
+    if (ease_hold_timer) {
+        ease_hold_timer->stop();
+    }
     if (ease_hold < 0) {
         return;
     }

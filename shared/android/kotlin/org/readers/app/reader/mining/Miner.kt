@@ -211,18 +211,7 @@ class Miner(context: Context) {
                     // The word as somebody says it, when a field asks for it and the card has a
                     // word: fetched now, and left out when it cannot be had.
                     val wordAudioName = word?.takeIf { CardBuilder.needsWordAudio(templates.values) }?.let {
-                        val file = File.createTempFile("word", ".mp3")
-                        try {
-                            if (WordAudio.fetch(it.expression, it.reading, file)) {
-                                client.storeMedia(file, WordAudio.fileName(it.expression, it.reading))
-                            } else {
-                                null
-                            }
-                        } catch (e: Exception) {
-                            null
-                        } finally {
-                            file.delete()
-                        }
+                        WordAudio.store(client, it.expression, it.reading, MediaCapture.folder(context))
                     }
                     val fields = CardBuilder.build(
                         templates,

@@ -6,6 +6,15 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v7809",
+ "jiten": 127012,
  "anilist": null,
- "guide": null
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 2.12,
+  "words": 258496,
+  "decks": [
+   127012
+  ],
+  "fetched": "2026-12-02"
+ }
 }

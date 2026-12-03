@@ -279,6 +279,7 @@ object Covers {
             val root = entry(sector, 156)
             val game = find(file, root, "PSP_GAME") ?: return null
             val art = find(file, game, "PIC1.PNG") ?: find(file, game, "ICON0.PNG") ?: return null
+            if (art.size <= 0 || art.size > MAX_ISO_READ) return null
             val bytes = ByteArray(art.size)
             file.seek(art.sector * SECTOR.toLong())
             file.readFully(bytes)
@@ -303,6 +304,7 @@ object Covers {
     }
 
     private fun find(file: RandomAccessFile, folder: Entry, name: String): Entry? {
+        if (folder.size <= 0 || folder.size > MAX_ISO_READ) return null
         val bytes = ByteArray(folder.size)
         file.seek(folder.sector * SECTOR.toLong())
         file.readFully(bytes)
@@ -321,4 +323,5 @@ object Covers {
     }
 
     private const val SECTOR = 2048
+    private const val MAX_ISO_READ = 8 * 1024 * 1024
 }

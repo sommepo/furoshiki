@@ -16,6 +16,7 @@
 #include <QPen>
 #include <QRegularExpression>
 #include "reader/qt/reader_overlay.h"
+#include "reader/qt/reader_word_mark.h"
 
 namespace ReaderUi {
 
@@ -398,7 +399,9 @@ void ReaderOverlay::GlideFrame() {
     for (const QRectF& rect : mark_glide.Drawn()) {
         dirty = dirty.united(rect);
     }
-    update(dirty.adjusted(-4, -4, 4, 4).toAlignedRect());
+    // An underline stands outside its row, below it or to its right (reader_word_mark.h: a gap of
+    // 2 and up to 6 thick), so those two sides take more.
+    update(dirty.adjusted(-4, -4, 10, 10).toAlignedRect());
     if (!moving) {
         glide_timer.stop();
         // A mark faded out: the window may go.
@@ -406,11 +409,13 @@ void ReaderOverlay::GlideFrame() {
     }
 }
 
-void ReaderOverlay::SetMarkStyle(const QString& style) {
-    if (mark_style == style) {
+void ReaderOverlay::SetMarkStyle(const QString& style, const QColor& colour, bool vertical) {
+    if (mark_style == style && mark_colour == colour && mark_vertical == vertical) {
         return;
     }
     mark_style = style;
+    mark_colour = colour;
+    mark_vertical = vertical;
     update();
 }
 
@@ -523,23 +528,8 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
         }
     }
 
-    const QList<QRectF> drawn_marks = mark_glide.Drawn();
     painter.setOpacity(mark_glide.Opacity());
-    if (mark_style == QStringLiteral("outline")) {
-        QColor frame = Style::Highlight;
-        frame.setAlpha(0xE6);
-        painter.setPen(QPen(frame, 2.0));
-        painter.setBrush(Qt::NoBrush);
-        for (const QRectF& mark : drawn_marks) {
-            painter.drawRoundedRect(mark.adjusted(-1, -1, 1, 1), 3, 3);
-        }
-    } else if (mark_style != QStringLiteral("none")) {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(Style::Highlight);
-        for (const QRectF& mark : drawn_marks) {
-            painter.drawRoundedRect(mark, 3, 3);
-        }
-    }
+    WordMark::Draw(painter, mark_glide.Drawn(), mark_style, mark_colour, mark_vertical);
     painter.setOpacity(1);
 
     QFont font = painter.font();

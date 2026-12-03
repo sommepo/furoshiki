@@ -7,6 +7,15 @@
  ],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 165570,
  "anilist": null,
- "guide": "fire-emblem-fortunes-weave"
+ "guide": "fire-emblem-fortunes-weave",
+ "jiten_figures": {
+  "difficulty": 3.38,
+  "words": 592804,
+  "decks": [
+   165570
+  ],
+  "fetched": "2026-12-02"
+ }
 }

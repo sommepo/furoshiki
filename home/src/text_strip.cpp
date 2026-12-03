@@ -15,6 +15,8 @@
 #include "reader/desktop/text_line.h"
 #include "reader/qt/host.h"
 #include "reader/qt/lookup_flow.h"
+#include "reader/qt/reader_session.h"
+#include "reader/qt/reader_word_mark.h"
 
 namespace Home {
 
@@ -248,9 +250,13 @@ void TextStrip::paintEvent(QPaintEvent*) {
         p.drawText(QPointF(Side, TextTop + QFontMetricsF(look.text).ascent() * 0.7), QStringLiteral("WAITING FOR TEXT"));
         return;
     }
-    // The word looked up: a rule in the accent under it.
-    for (const QRectF& row : RowsOf(mark_first, mark_last)) {
-        p.fillRect(QRectF(row.left(), row.bottom() - 1, row.width(), 2), look.accent);
+    // The word looked up, marked as the settings say (an underline in the accent by default
+    // before there was a choice). The rows are the text's whole line height: an underline goes
+    // up into them a little.
+    {
+        const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
+        ReaderUi::WordMark::Draw(p, RowsOf(mark_first, mark_last), settings.WordMark(),
+                                 ReaderUi::WordMark::ColourOf(settings.WordMarkColour(), look.accent), false, -3);
     }
     p.setPen(look.ink);
     layout->draw(&p, text_at);

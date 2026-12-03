@@ -12,5 +12,13 @@
  "guide": "remember-11",
  "screenscraper": {
   "ps2": 135223
+ },
+ "jiten_figures": {
+  "difficulty": 2.63,
+  "words": 251619,
+  "decks": [
+   124646
+  ],
+  "fetched": "2026-12-02"
  }
 }

@@ -38,6 +38,7 @@
 #include "reader/qt/reader_pad.h"
 #include "reader/qt/reader_steam.h"
 #include "reader/qt/reader_dialogs.h"
+#include "reader/qt/reader_word_mark.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
 #include "reader/core/engine.h"
@@ -1098,22 +1099,34 @@ QRectF RowOf(const PlacedText& text, const PlacedText::Glyph& glyph) {
 void ReaderController::UpdateMarks() {
     QList<QRectF> marks;
     bool by_cursor = false;
+    // Whether the marked text runs in columns: an underline then goes down its right side.
+    QList<QRectF> cells;
+    const auto cells_of = [&cells](const PlacedText& text) {
+        for (const PlacedText::Glyph& character : text.characters) {
+            cells.append(character.drawn);
+        }
+    };
     const ReadState read_state = ReadingState();
     if ((read_state == ReadState::Text || read_state == ReadState::Popup) && !read_words.at(read_at).place.isNull()) {
         // Reading with the d-pad: the mark is the cursor, on its word whatever the popup found.
         const ReaderApp::WordWalk::Word& word = read_words.at(read_at);
         marks = placed.at(word.text).Marks(word.span.first, word.span.last);
+        cells_of(placed.at(word.text));
         by_cursor = true;
     } else if (mark_line >= 0 && mark_first >= 0) {
         for (const PlacedText& text : std::as_const(placed)) {
             if (text.presented.backlog_id == mark_line) {
                 marks.append(text.Marks(mark_first, mark_last));
+                cells_of(text);
             }
         }
     }
-    const QString style = ReaderSession::Instance().Settings().WordMark();
+    const ReaderApp::ReaderSettings& settings = ReaderSession::Instance().Settings();
+    const QString style = settings.WordMark();
     // The cursor has to be seen, also where the word looked up is not marked.
-    overlay->SetMarkStyle(by_cursor && style == QStringLiteral("none") ? QStringLiteral("outline") : style);
+    overlay->SetMarkStyle(by_cursor && style == QStringLiteral("none") ? QStringLiteral("outline") : style,
+                          WordMark::ColourOf(settings.WordMarkColour(), Style::Accent),
+                          ReaderApp::WordWalk::Vertical(cells));
     overlay->SetMarks(marks);
 }
 

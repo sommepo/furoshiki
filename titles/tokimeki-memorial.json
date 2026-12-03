@@ -7,6 +7,15 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v19",
+ "jiten": 139704,
  "anilist": null,
- "guide": "tokimeki-memorial"
+ "guide": "tokimeki-memorial",
+ "jiten_figures": {
+  "difficulty": 1.13,
+  "words": 141917,
+  "decks": [
+   139704
+  ],
+  "fetched": "2026-12-02"
+ }
 }

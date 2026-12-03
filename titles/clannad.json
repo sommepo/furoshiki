@@ -12,5 +12,13 @@
  "guide": "clannad",
  "screenscraper": {
   "ps2": 23074
+ },
+ "jiten_figures": {
+  "difficulty": 1.81,
+  "words": 579560,
+  "decks": [
+   186
+  ],
+  "fetched": "2026-12-02"
  }
 }

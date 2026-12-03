@@ -5,7 +5,9 @@ package org.readers.app.reader
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.os.Looper
 import android.os.SystemClock
@@ -38,6 +40,7 @@ import org.readers.app.reader.ui.ReaderHost
 import org.readers.app.reader.ui.ReaderOverlay
 import org.readers.app.reader.ui.ReaderTextView
 import org.readers.app.reader.ui.ScreenTextLayer
+import org.readers.app.reader.ui.WordMarkLook
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -256,6 +259,24 @@ class ScreenTextOverlayTest {
         return popup()
     }
 
+    /** The layer alone, drawn once its mark has finished fading in (the glide takes frames 50 ms apart). */
+    private fun drawnLayer(): Bitmap {
+        val bitmap = Bitmap.createBitmap(layer.width, layer.height, Bitmap.Config.ARGB_8888)
+        repeat(40) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            bitmap.eraseColor(0)
+            layer.draw(Canvas(bitmap))
+        }
+        return bitmap
+    }
+
+    /** [actual] is [expected], opaque or nearly, give or take a little on each channel. */
+    private fun assertNear(expected: Int, actual: Int) {
+        val close = Color.alpha(actual) >= 0xF0 &&
+            listOf(Color::red, Color::green, Color::blue).all { kotlin.math.abs(it(expected) - it(actual)) <= 8 }
+        assertTrue("expected #%08X, drawn #%08X".format(expected, actual), close)
+    }
+
     private fun panel(): View = TestSupport.find(root, ReaderTextView::class.java)!!.let {
         it.parent.parent.parent as View
     }
@@ -287,9 +308,26 @@ class ScreenTextOverlayTest {
         assertEquals(scaleX(152f), mark.right, 0.5f)
         assertEquals(scaleY(191f), mark.top, 0.5f)
         assertEquals(scaleY(212f), mark.bottom, 0.5f)
-        // However the mark is drawn, it is the same mark: a frame, or nothing at all.
+        // However the mark is drawn, it is the same mark: a frame, a line, a stroke, or nothing at all.
         layer.markStyle = ReaderSettings.WORD_MARK_OUTLINE
         TestSupport.snapshot(root, 1920, 1080, "screen-text-lookup-outline")
+        // An underline in the colour chosen, under the word and nowhere over it.
+        val middle = ((mark.left + mark.right) / 2).toInt()
+        layer.markStyle = ReaderSettings.WORD_MARK_UNDERLINE
+        layer.markColour = "cyan"
+        var drawn = drawnLayer()
+        TestSupport.snapshot(root, 1920, 1080, "screen-text-lookup-underline")
+        assertNear(WordMarkLook.COLOURS.getValue("cyan"), drawn.getPixel(middle, (mark.bottom + 3 * density).toInt()))
+        assertEquals(0, Color.alpha(drawn.getPixel(middle, ((mark.top + mark.bottom) / 2).toInt())))
+        // A marker's stroke over the lower part of the word, half seen through.
+        layer.markStyle = ReaderSettings.WORD_MARK_MARKER
+        layer.markColour = "pink"
+        drawn = drawnLayer()
+        TestSupport.snapshot(root, 1920, 1080, "screen-text-lookup-marker")
+        val stroke = drawn.getPixel(middle, (mark.top + mark.height * 0.8f).toInt())
+        assertTrue("half seen through: ${Color.alpha(stroke)}", Color.alpha(stroke) in 0x70..0x90)
+        assertEquals(0, Color.alpha(drawn.getPixel(middle, (mark.top + mark.height * 0.3f).toInt())))
+        layer.markColour = ReaderSettings.WORD_MARK_COLOUR_DEFAULT
         layer.markStyle = ReaderSettings.WORD_MARK_NONE
         TestSupport.snapshot(root, 1920, 1080, "screen-text-lookup-unmarked")
         assertEquals(mark, layer.marks.single())

@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 114587,
  "anilist": null,
  "guide": "shenmue-ii",
  "screenscraper": {
   "drc": 13486
+ },
+ "jiten_figures": {
+  "difficulty": 2.57,
+  "words": 324161,
+  "decks": [
+   114587
+  ],
+  "fetched": "2026-12-02"
  }
 }

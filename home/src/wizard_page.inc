@@ -4,7 +4,9 @@
 // Adding a title (docs/furoshiki-3.md, 8; the maintainer, 2026-11-10: "i havent seen anything
 // like a setup wizard yet for hooks/ocr"). From the shelf's last spine, or the pages' Settings:
 // three doors side by side, A a disc or file (a console's folder of games), B a game's window
-// on this computer (read by OCR), C a text hook (lines by WebSocket, or the clipboard); then
+// on this computer (read by OCR), C a text hook (lines by WebSocket, or the clipboard), and on
+// the dev line D a PC game that has a Furoshiki module (../pc/; the maintainer, 2026-12-02: "a
+// D option for PC games ... choose a supported furoshiki hook"); then
 // what that door needs (B: which window, and where in its picture the text is, with a test
 // read), then its name, matched exactly to a title record; then it stands on the shelf. Drawn
 // as the shelf is: type and hairlines, one filled key a screen. Every key a controller has
@@ -13,7 +15,7 @@
 // Part of home_window.cpp, after shelf_page.inc, inside namespace Home.
 
 struct HomeWindow::Wizard {
-    enum Step { Doors, Console, Hook, Helper, Window, Area, Name, Script, Program, Thread, Match, Way, Game, CoreHook };
+    enum Step { Doors, Console, Hook, Helper, Window, Area, Name, Script, Program, Thread, Match, Way, Game, CoreHook, Module };
     Step step{Doors};
     int door{};
     bool helper_only{}; ///< Opened from the Settings' row for the helper alone
@@ -82,6 +84,9 @@ struct HomeWindow::Wizard {
     std::shared_ptr<HookSteps> hook;
     // A game of a core without a script, read by hook (wizard_core_hooks.inc).
     std::shared_ptr<CoreHookSteps> core_hook;
+    // A game module's program running now (D): looked for each second.
+    QList<Hooks::Program> running;
+    qint64 running_at{-100000};
 };
 
 namespace {
@@ -124,8 +129,47 @@ QList<NamedRecord> RecordsLike(const QString& typed) {
     return found;
 }
 
-const char* const DoorLetters[] = {"A", "B", "C"};
-const char* const DoorNames[] = {"DISC OR FILE", "GAME WINDOW", "TEXTHOOKER"};
+const char* const DoorLetters[] = {"A", "B", "C", "D"};
+const char* const DoorNames[] = {"DISC OR FILE", "GAME WINDOW", "TEXTHOOKER", "FUROSHIKI HOOK"};
+#ifdef HOME_PUBLIC
+constexpr int DoorCount = 3;
+#else
+constexpr int DoorCount = 4; // D: a PC game Furoshiki has a module for (the dev line's only)
+
+/// A PC game Furoshiki has a module for, as door D lists it: the module, and what its title
+/// record says of the game (the module's folder is the record's key, ../pc/AGENTS.md).
+struct ModuleGame {
+    Hooks::Agent::Script script;
+    QString record;  ///< The title record's key, where there is one
+    QString name;    ///< The game's own name: the record's, else the module's @title, else its @name
+    QString english; ///< The record's English name
+    QString vndb;
+};
+
+QList<ModuleGame> ModuleGames() {
+    QList<ModuleGame> games;
+    for (const Hooks::Agent::Script& script : Hooks::Agent::Modules()) {
+        ModuleGame game{script, {}, {}, {}, {}};
+        const QString slug = script.file.mid(Hooks::Agent::ModulePrefix.size());
+        for (const NamedRecord& record : AllRecords()) {
+            if (record.key == slug) {
+                game.record = slug;
+                game.name = record.title;
+                game.english = record.english;
+                game.vndb = RecordOf(Lines::GameId(QString(), slug)).vndb;
+            }
+        }
+        if (game.name.isEmpty()) {
+            game.name = script.title.isEmpty() ? script.name : script.title;
+        }
+        games.append(game);
+    }
+    std::sort(games.begin(), games.end(), [](const ModuleGame& a, const ModuleGame& b) {
+        return (a.english.isEmpty() ? a.name : a.english).compare(b.english.isEmpty() ? b.name : b.english, Qt::CaseInsensitive) < 0;
+    });
+    return games;
+}
+#endif
 
 constexpr double WizardTop = 196;     // under the step's question
 constexpr double WizardSide = 850;    // the right column: what is known, and the key
@@ -299,6 +343,10 @@ void HomeWindow::WizardGo(int to) {
         w.typed = w.name;
         w.suggestion = -1;
         break;
+    case Wizard::Module:
+        w.row = 0;
+        w.running_at = -100000;
+        break;
     case Wizard::Helper:
         w.helper_seen = true;
         w.field = (w.service ? w.helper.service_address : w.helper.address).isEmpty() || !w.MoreFields() ? 0 : (w.service ? w.helper.service_token : w.helper.token).isEmpty() ? 2 : 0;
@@ -344,6 +392,12 @@ void HomeWindow::WizardStep() {
             }
         }
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(w.windows.size()) - 1));
+        update();
+    }
+    if (w.step == Wizard::Module && now - w.running_at > 1000) {
+        // Whether each game's program runs now: it is hooked as soon as it is added.
+        w.running_at = now;
+        w.running = Hooks::Programs();
         update();
     }
     if (w.step == Wizard::Area && w.core) {
@@ -455,6 +509,8 @@ void HomeWindow::WizardAccept() {
             w.window = {};
             w.game = {};
             WizardGo(Wizard::Window);
+        } else if (w.door == 3) {
+            WizardGo(Wizard::Module);
         } else {
             HookOpen();
             HookGo(Wizard::Hook);
@@ -610,6 +666,11 @@ void HomeWindow::WizardAccept() {
         }
         WizardGo(Wizard::Name);
         return;
+#ifndef HOME_PUBLIC
+    case Wizard::Module:
+        WizardModule();
+        return;
+#endif
     case Wizard::Name: {
         const QString name = w.name.trimmed();
         if (name.isEmpty()) {
@@ -675,6 +736,7 @@ void HomeWindow::WizardBack() {
         break;
     case Wizard::Way:
     case Wizard::Window:
+    case Wizard::Module:
         w.step = Wizard::Doors;
         break;
     case Wizard::Area:
@@ -720,6 +782,61 @@ void HomeWindow::WizardOcr() {
     HookClose();
     WizardGo(w.client.Configured() ? Wizard::Area : Wizard::Helper);
 }
+
+#ifndef HOME_PUBLIC
+void HomeWindow::WizardModule() {
+    Wizard& w = *wizard;
+    const QList<ModuleGame> games = ModuleGames();
+    if (w.row >= games.size()) {
+        sounds.Play(Sound::Refuse);
+        return;
+    }
+    const ModuleGame& game = games[w.row];
+    // One title a program: a library title already hooked in it is either this module's (it is
+    // that one) or another's, which would leave neither read by itself (Lines::HookedIn).
+    QString id;
+    for (const Lines::Title& known : Lines::Load(SharedFolder()).titles) {
+        if (known.by != QStringLiteral("hook") || known.process.compare(game.script.program, Qt::CaseInsensitive) != 0) {
+            continue;
+        }
+        if (known.script != game.script.file) {
+            sounds.Play(Sound::Refuse);
+            Say(QStringLiteral("%1 is in the library already as %2, read another way. Remove it first").arg(game.script.program, known.title));
+            return;
+        }
+        id = known.id;
+        Say(QStringLiteral("%1 is in the library already").arg(known.title));
+    }
+    QString path;
+    for (const Hooks::Program& one : w.running) {
+        if (one.name.compare(game.script.program, Qt::CaseInsensitive) == 0) {
+            path = one.path; // where it is, for Steam's box art of it
+        }
+    }
+    if (id.isEmpty()) {
+        Lines::Title hook;
+        hook.engine = Hooks::KeyOf(Hooks::Engine::Agent);
+        hook.script = game.script.file;
+        hook.process = game.script.program;
+        hook.path = path;
+        id = AddHookTitle(game.name, hook, game.record);
+        if (id.isEmpty()) {
+            return;
+        }
+    }
+    sounds.Play(Sound::Select);
+    shelf_want = id;
+    shelf_section = 0;
+    shelf_stale = true;
+    shelf_stage = shelf_log = false;
+    CloseWizard();
+    SetPages(false);
+    // Its box art at once, where it has none yet (a test run fetches nothing).
+    if (!dry_run && !QFileInfo::exists(Art::CoverFile(SharedFolder(), id))) {
+        FindArtOf(id, game.name, Lines::System, path);
+    }
+}
+#endif
 
 void HomeWindow::WizardArea(const QRectF& area) {
     Wizard& w = *wizard;
@@ -779,9 +896,16 @@ bool HomeWindow::WizardKey(int key) {
     switch (w.step) {
     case Wizard::Doors:
         if (across) {
-            move(w.door, by, 3);
+            move(w.door, by, DoorCount);
         }
         break;
+#ifndef HOME_PUBLIC
+    case Wizard::Module:
+        if (along) {
+            move(w.row, by, static_cast<int>(ModuleGames().size()));
+        }
+        break;
+#endif
     case Wizard::Console:
         if (along) {
             move(w.row, by, static_cast<int>(consoles.size()));
@@ -1034,7 +1158,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     const QFont key_face = ShelfFont(l.display, 12, 0.16);
 
     // The head: the way back, which door, which step of how many.
-    int steps = w.door == 0 ? 3 : HookStepCount();
+    int steps = w.door == 0 ? 3 : w.door == 3 ? 2 : HookStepCount();
     int step = w.step == Wizard::Doors ? 1 : w.step == Wizard::Name ? steps : w.step == Wizard::Area || w.step == Wizard::Helper ? 4
                : w.step == Wizard::Console || w.step == Wizard::Game ? 3 : 2;
     if (w.door == 1 && (w.step == Wizard::Helper || w.step == Wizard::Area || (w.step == Wizard::Name && w.by_ocr))) {
@@ -1096,6 +1220,11 @@ void HomeWindow::PaintWizard(QPainter& p) {
         question = QStringLiteral("WHERE IS ITS TEXT?");
         keys = QStringLiteral("DRAG OR ← ↑ ↓ → %1   Q E MOVE / RESIZE   SPACE READ AGAIN   ENTER NEXT   ESC BACK").arg(w.sizing ? QStringLiteral("RESIZE") : QStringLiteral("MOVE"));
         key_label = QStringLiteral("USE THIS TEXT AREA");
+        break;
+    case Wizard::Module:
+        question = QStringLiteral("WHICH GAME?");
+        keys = QStringLiteral("↑ ↓ CHOOSE   ENTER ADD GAME   ESC BACK");
+        key_label = QStringLiteral("ADD GAME");
         break;
     case Wizard::Name:
         question = QStringLiteral("WHAT IS IT CALLED?");
@@ -1168,7 +1297,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
 
     if (w.step == Wizard::Doors) {
         // Three doors side by side, a hairline between them; the one in hand in ink, with the key.
-        const double width = (ShelfRight - ShelfLeft) / 3;
+        const double width = (ShelfRight - ShelfLeft) / DoorCount;
         const Lines::Sources sources = Lines::Load(SharedFolder());
         const QList<QPair<QString, QString>> door_facts[] = {
             {{QStringLiteral("TEXT FROM"), QStringLiteral("GAME SCRIPT OR OCR")},
@@ -1178,9 +1307,13 @@ void HomeWindow::PaintWizard(QPainter& p) {
               OcrInUse(sources.ocr).address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(OcrInUse(sources.ocr).address).authority()}},
             {{QStringLiteral("TEXT FROM"), QStringLiteral("TEXTHOOKER")},
              {QStringLiteral("OR FROM"), QStringLiteral("CLIPBOARD")}},
+#ifndef HOME_PUBLIC
+            {{QStringLiteral("TEXT FROM"), QStringLiteral("GAME MODULE")},
+             {QStringLiteral("PC GAMES"), QStringLiteral("%1 SUPPORTED").arg(Hooks::Agent::Modules().size())}},
+#endif
         };
         p.fillRect(QRectF(ShelfLeft, WizardTop, ShelfRight - ShelfLeft, 1), l.rule);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < DoorCount; ++i) {
             const bool on = i == w.door;
             const double left = ShelfLeft + i * width, inner = left + (i == 0 ? 0 : 28), room = width - 28 - (i == 0 ? 0 : 28);
             if (i > 0) {
@@ -1213,6 +1346,47 @@ void HomeWindow::PaintWizard(QPainter& p) {
             }
             shelf_hits.append({QRectF(left, WizardTop, width, bottom - WizardTop), 21, i});
         }
+#ifndef HOME_PUBLIC
+    } else if (w.step == Wizard::Module) {
+        // The PC games Furoshiki has a module for: the game's own name, its program and version.
+        const QList<ModuleGame> games = ModuleGames();
+        const auto runs = [&](const QString& program) {
+            return std::any_of(w.running.begin(), w.running.end(), [&](const Hooks::Program& one) { return one.name.compare(program, Qt::CaseInsensitive) == 0; });
+        };
+        QList<QPair<QString, QString>> list;
+        for (const ModuleGame& game : games) {
+            list.append({game.name, (game.script.program + QStringLiteral(" · ") + game.script.version).toUpper()});
+        }
+        w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(list.size()) - 1));
+        rows(ShelfLeft, table_width, WizardTop + 30, list, w.row, 21);
+        if (games.isEmpty()) {
+            Wrapped(p, body, QRectF(ShelfLeft, WizardTop + 10, table_width, 80), QStringLiteral("THIS BUILD OF FUROSHIKI HAS NO GAME MODULES."), l.muted);
+        } else {
+            const ModuleGame& game = games[w.row];
+            QString engine = game.script.runs_on; // "PC, Rance10.exe (32-bit, AliceSoft System 4)": what follows the program
+            engine = engine.section(QStringLiteral(", "), 1).trimmed();
+            if (engine.startsWith(game.script.program, Qt::CaseInsensitive)) {
+                engine = engine.mid(game.script.program.size()).trimmed();
+            }
+            engine.remove(QRegularExpression(QStringLiteral("^\\(|\\)$")));
+            QList<QPair<QString, QString>> known{{QStringLiteral("TEXT FROM"), QStringLiteral("GAME MODULE")}};
+            if (!game.english.isEmpty()) {
+                known.append({QStringLiteral("GAME"), game.english.toUpper()});
+            }
+            known.append({QStringLiteral("PROGRAM"), game.script.program.toUpper()});
+            known.append({QStringLiteral("VERSION"), game.script.version.toUpper()});
+            if (!engine.isEmpty()) {
+                known.append({QStringLiteral("ENGINE"), engine.toUpper()});
+            }
+            known.append({QStringLiteral("RUNNING NOW"), runs(game.script.program) ? QStringLiteral("YES") : QStringLiteral("NO")});
+            known.append({QStringLiteral("BOX ART"), !game.script.release.isEmpty() ? QStringLiteral("VNDB · ") + game.script.release
+                                                     : !game.vndb.isEmpty() ? QStringLiteral("VNDB · ") + game.vndb : QStringLiteral("SEARCH BY NAME")});
+            const double after = facts(WizardTop + 27, known);
+            Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 120),
+                    QStringLiteral("THE GAME IS READ WHENEVER %1 RUNS, WITH EACH LINE PLACED OVER THE GAME'S OWN TEXT. OTHER VERSIONS OF THE PROGRAM ARE REFUSED.")
+                        .arg(game.script.program.toUpper()), l.muted);
+        }
+#endif
     } else if (w.step == Wizard::Console) {
         QList<QPair<QString, QString>> list;
         for (const PlayConsole& console : consoles) {

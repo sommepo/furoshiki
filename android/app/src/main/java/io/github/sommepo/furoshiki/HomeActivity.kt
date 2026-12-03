@@ -743,8 +743,17 @@ class HomeActivity : AppCompatActivity() {
     /** What the first page last said the second shows: a page shown later starts with it. */
     private var lowerShown = ""
 
-    private fun secondDisplay() = getSystemService(android.hardware.display.DisplayManager::class.java)
-        .getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
+    private fun secondDisplay(): android.view.Display? {
+        val manager = getSystemService(android.hardware.display.DisplayManager::class.java)
+        val main = manager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        return manager.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { d ->
+                d.displayId != android.view.Display.DEFAULT_DISPLAY && d.isValid &&
+                    d.state == android.view.Display.STATE_ON &&
+                    (d.flags and android.view.Display.FLAG_PRIVATE) == 0 &&
+                    d.name != main?.name
+            }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     private inner class LowerPage(display: android.view.Display) : android.app.Presentation(this@HomeActivity, display) {
@@ -1586,6 +1595,16 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun checkRelease() = runOnUiThread { this@HomeActivity.checkRelease(asked = true) }
 
+        /** Share log (LogReport): the report written and the share sheet opened, off the main thread. */
+        @JavascriptInterface
+        fun shareLog() {
+            Thread({
+                val shared = runCatching { LogReport.share(this@HomeActivity) }
+                    .onFailure { android.util.Log.w("Furoshiki", "share log: ${it.message}") }.getOrDefault(false)
+                if (!shared) callPage("say(\"Couldn't write the log\")")
+            }, "ShareLog").start()
+        }
+
         @JavascriptInterface
         fun installRelease() = runOnUiThread { this@HomeActivity.installRelease() }
 
@@ -1725,6 +1744,7 @@ class HomeActivity : AppCompatActivity() {
         fun listenRaw(on: Boolean) {
             rawKeys = on
             triggerDown.fill(false)
+            hatDown.fill(false)
         }
 
         /** What each of [ids] (a JSON list of action ids) is on in [console]'s layer ("" for all consoles). */
@@ -1831,8 +1851,7 @@ class HomeActivity : AppCompatActivity() {
 
         private fun startOnLowerNow(intent: Intent) {
             val lower = LowerActivity.live?.display?.displayId ?: this@HomeActivity.lower?.display?.displayId
-                ?: getSystemService(android.hardware.display.DisplayManager::class.java)
-                    .getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()?.displayId
+                ?: secondDisplay()?.displayId
             if (lower == null || lower == display?.displayId) {
                 startActivity(intent)
                 return
@@ -1852,6 +1871,7 @@ class HomeActivity : AppCompatActivity() {
                 var waited = 0
                 val watch = object : Runnable {
                     override fun run() {
+                        if (isDestroyed || isFinishing) return
                         waited++
                         val open = runCatching {
                             tasks.appTasks.any { it.taskInfo.baseActivity?.className == target || it.taskInfo.topActivity?.className == target }

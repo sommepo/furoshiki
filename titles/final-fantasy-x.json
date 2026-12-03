@@ -7,6 +7,16 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 106004,
+ "jiten_note": "Jiten's deck is the 2001 Final Fantasy X; International is the same game with additions.",
  "anilist": null,
- "guide": "final-fantasy-x"
+ "guide": "final-fantasy-x",
+ "jiten_figures": {
+  "difficulty": 2.68,
+  "words": 44260,
+  "decks": [
+   106004
+  ],
+  "fetched": "2026-12-02"
+ }
 }

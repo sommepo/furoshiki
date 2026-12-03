@@ -9,9 +9,18 @@
  "jellyfin": [],
  "vndb": null,
  "jiten": 359,
+ "jiten_note": "Jiten's deck is the 2004 PC game; the PSP and Vita editions have the same story.",
  "anilist": null,
  "guide": "sora-no-kiseki-fc",
  "screenscraper": {
   "psp": 103341
+ },
+ "jiten_figures": {
+  "difficulty": 3.02,
+  "words": 421531,
+  "decks": [
+   359
+  ],
+  "fetched": "2026-12-02"
  }
 }

@@ -146,6 +146,7 @@ struct TitleRecord {
     qint64 jiten{};
     QString vndb;
     QHash<QString, QString> gametdb; ///< Its games on GameTDB, by console as ArtPlatform names it ("swi", "n3d")
+    Home::Jiten::Figures figures;    ///< Its difficulty and words on Jiten ("jiten_figures"), for the badge
 };
 
 TitleRecord RecordOf(const QString& id) {
@@ -166,6 +167,7 @@ TitleRecord RecordOf(const QString& id) {
                               record.value(QStringLiteral("vndb")).isArray() ? record.value(QStringLiteral("vndb")).toArray().first().toString()
                                                                              : record.value(QStringLiteral("vndb")).toString(),
                               {}};
+            found.figures = Home::Jiten::Of(record);
             const QJsonObject gametdb = record.value(QStringLiteral("gametdb")).toObject();
             for (auto at = gametdb.begin(); at != gametdb.end(); ++at) {
                 found.gametdb.insert(at.key(), at.value().toString());
@@ -417,6 +419,33 @@ QString ShortHours(qint64 ms) {
         return QStringLiteral("%1H").arg(std::lround(h));
     }
     return QStringLiteral("%1H").arg(h, 0, 'f', 1);
+}
+
+/// A title's Jiten badge (docs/titles.md, "jiten"): its difficulty as Jiten's site names it, on its
+/// band's colour, then its words in `muted`; "NOT ON JITEN" for a title looked for there by hand and
+/// not found; nothing for a title no record names or not yet looked for. Returns where it ends.
+double PutJiten(QPainter& p, const QFont& font, double x, double baseline, const Home::Jiten::Figures& figures, const QColor& muted,
+                double room = 1e9) {
+    if (!figures.Known()) {
+        return figures.none ? x + Put(p, font, x, baseline, Paint::Fit(QStringLiteral("NOT ON JITEN"), font, room), muted) : x;
+    }
+    const QFontMetricsF metrics(font);
+    const QString badge = Home::Jiten::BadgeText(figures.difficulty).toUpper();
+    const double cap = metrics.capHeight();
+    const QRectF pill(x, baseline - cap - 4, Advance(font, badge) + 12, cap + 8);
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(Home::Jiten::BandColour(figures.difficulty));
+    p.drawRoundedRect(pill, 2.5, 2.5);
+    p.restore();
+    Put(p, font, x + 6, baseline, badge, QColor(0x002b36));
+    const double words_at = pill.right() + 9;
+    if (words_at >= x + room) {
+        return pill.right();
+    }
+    return words_at + Put(p, font, words_at, baseline,
+                          Paint::Fit(Home::Jiten::WordsText(figures.words).toUpper(), font, x + room - words_at), muted);
 }
 
 /// How a console's Japanese boxes set their spines, for the spines made here where no picture of
@@ -1356,7 +1385,7 @@ void HomeWindow::PaintReadingHud(QPainter& p, const QRectF& picture, const QStri
         p.setPen(Qt::NoPen);
         p.setBrush(ground);
         p.drawRoundedRect(box, 13, 13);
-        PutPadHints(p, tiny, right, box.bottom() - 9, list, ink, muted, QColor(0x0B, 0x0E, 0x14), nullptr);
+        PutPadHints(p, tiny, right, box.bottom() - 9, list, ink, muted, ground, nullptr);
     }
 }
 
@@ -1411,6 +1440,17 @@ QPixmap HomeWindow::TitleCover(const Game& game) {
         box = Cover(Art::CoverFile(SharedFolder(), game.id));
     }
     return box.isNull() ? Cover(game.cover) : box;
+}
+
+QString HomeWindow::ShelfNameOf(const QString& id, const QString& title) const {
+    return ShelfTitleOf(id, title);
+}
+
+QPixmap HomeWindow::TitleCoverOf(const QString& id, const QString& cover) {
+    Game game;
+    game.id = id;
+    game.cover = cover;
+    return TitleCover(game);
 }
 
 QString HomeWindow::ConsoleOfGame(const Game& game) const {
@@ -1615,12 +1655,59 @@ bool HomeWindow::ArtMissing(const Game& game) {
     return missing;
 }
 
+void HomeWindow::AskRemoveTitle() {
+    const QList<ShelfTitle>& titles = ShelfTitles();
+    if (shelf_choice >= titles.size() || titles[shelf_choice].game.app != Lines::AppKey) {
+        sounds.Play(Sound::Refuse);
+        return;
+    }
+    const Game game = titles[shelf_choice].game;
+    const QString name = ShelfName(game.title);
+    OpenChoices(QStringLiteral("Remove %1 from the library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0,
+                [this, game, name](int index) {
+                    if (index != 1) {
+                        return;
+                    }
+                    const QString folder = SharedFolder();
+                    Lines::Sources sources = Lines::Load(folder);
+                    QString process;
+                    for (const Lines::Title& title : sources.titles) {
+                        if (title.id == game.id) {
+                            process = title.process;
+                        }
+                    }
+                    if (!Lines::Remove(sources, game.id) || !Lines::Save(folder, sources)) {
+                        sounds.Play(Sound::Refuse);
+                        Say(QStringLiteral("Couldn't remove %1. Check that Furoshiki's data folder can be written").arg(name));
+                        return;
+                    }
+                    qInfo("library: %s removed", qUtf8Printable(game.id));
+                    if (hook_stop && !process.isEmpty()) {
+                        hook_stop(process, game.id);
+                    }
+                    if (lines_changed) {
+                        lines_changed();
+                    } else {
+                        Lines::WriteApp(folder, sources, QCoreApplication::applicationFilePath(), nullptr);
+                    }
+                    SetStage(false);
+                    ReloadKeepingChoice();
+                    Changed();
+                    // Its lines and reading time stay in the statistics; adding it again brings them back.
+                    Say(QStringLiteral("Removed %1 from the library").arg(name));
+                });
+}
+
 void HomeWindow::FindArt() {
     const QList<ShelfTitle>& titles = ShelfTitles();
     if (shelf_choice >= titles.size()) {
         return;
     }
-    const Game game = titles[shelf_choice].game;
+    const Game& game = titles[shelf_choice].game;
+    FindArtOf(game.id, ShelfName(game.title), game.system, game.path);
+}
+
+void HomeWindow::FindArtOf(const QString& id, const QString& title, const QString& system, const QString& path) {
     if (!art_finder) {
         art_finder = new Art::Finder(this);
         connect(art_finder, &Art::Finder::Done, this, [this](const QString& id, bool found, const QString& said) {
@@ -1640,19 +1727,33 @@ void HomeWindow::FindArt() {
         return;
     }
     Art::Want want;
-    want.game_id = game.id;
-    want.title = ShelfName(game.title);
-    want.english = RecordOf(game.id).english;
-    want.system = game.system;
-    want.vndb = RecordOf(game.id).vndb;
-    want.gametdb = RecordOf(game.id).gametdb.value(ArtPlatform(game.id));
-    want.path = game.path;
+    want.game_id = id;
+    want.title = title;
+    want.english = RecordOf(id).english;
+    want.system = system;
+    want.vndb = RecordOf(id).vndb;
+    want.gametdb = RecordOf(id).gametdb.value(ArtPlatform(id));
+    want.path = path;
     // A title hooked in a program: that program's file, and its whole path where it was kept.
     const Lines::Sources sources = Lines::Load(SharedFolder());
-    for (const Lines::Title& title : sources.titles) {
-        if (title.id == game.id) {
-            want.exe_name = title.process;
-            want.exe_path = title.path;
+    for (const Lines::Title& known : sources.titles) {
+        if (known.id == id) {
+            want.exe_name = known.process;
+            want.exe_path = known.path;
+#ifndef HOME_PUBLIC
+            // A game module's own edition, whose box it is (its @release).
+            if (Hooks::Agent::IsModule(known.script)) {
+                for (const Hooks::Agent::Script& module : Hooks::Agent::Modules()) {
+                    if (module.file == known.script) {
+                        want.release = module.release;
+                        // Added under another name than its record's: the module's record still says which game.
+                        const TitleRecord record = RecordOf(Lines::GameId(QString(), known.script.mid(Hooks::Agent::ModulePrefix.size())));
+                        want.vndb = want.vndb.isEmpty() ? record.vndb : want.vndb;
+                        want.english = want.english.isEmpty() ? record.english : want.english;
+                    }
+                }
+            }
+#endif
         }
     }
     if (want.exe_path.isEmpty() && !want.exe_name.isEmpty()) {
@@ -1661,7 +1762,7 @@ void HomeWindow::FindArt() {
         }
     }
     art_said = QStringLiteral("SEARCHING…");
-    art_said_of = game.id;
+    art_said_of = id;
     art_finder->Start(want, SharedFolder());
     sounds.Play(Sound::Select);
     update();
@@ -2495,6 +2596,12 @@ bool HomeWindow::ShelfKey(int key) {
             FindArt(); // the title in hand's box art, where it lacks some
         }
         return true;
+    case Qt::Key_Delete:
+        if (shelf_stage) {
+            AskRemoveTitle();
+            return true;
+        }
+        return false;
     case Qt::Key_S:
         if (!shelf_stage) {
             shelf_sorting = !shelf_sorting;
@@ -3280,6 +3387,10 @@ void HomeWindow::PaintStats(QPainter& p) {
     const QDate today = QDate::currentDate();
     QHash<QString, qint64> day_chars;
     QHash<QString, qint64> day_ms;
+    QHash<qint64, qint64> jd_chars;
+    day_chars.reserve(library.days.size());
+    day_ms.reserve(library.days.size());
+    jd_chars.reserve(library.days.size());
     qint64 year_chars = 0, year_ms = 0, recent30_chars = 0;
     qint64 period_chars = 0, period_ms = 0;
     int year_active = 0, period_active = 0;
@@ -3311,6 +3422,7 @@ void HomeWindow::PaintStats(QPainter& p) {
         day_ms[d.day] += d.active_ms;
         const QDate dt = QDate::fromString(d.day, Qt::ISODate);
         if (dt.isValid()) {
+            jd_chars[dt.toJulianDay()] += d.chars;
             if (dt.year() == today.year()) {
                 year_chars += d.chars;
                 year_ms += d.active_ms;
@@ -3357,6 +3469,12 @@ void HomeWindow::PaintStats(QPainter& p) {
     for (const Game& g : library.games) {
         if (g.chars > 0 && !seen_titles.contains(g.id)) {
             seen_titles.insert(g.id);
+            ++titles_read;
+        }
+    }
+    for (const GameDay& gd : library.game_days) {
+        if (gd.chars > 0 && !gd.game.isEmpty() && !seen_titles.contains(gd.game)) {
+            seen_titles.insert(gd.game);
             ++titles_read;
         }
     }
@@ -3525,14 +3643,17 @@ void HomeWindow::PaintStats(QPainter& p) {
     // ---- Band 3: 52-Week Dot Heatmap + Daily Seismograph (y = 282..486, dot-free backdrop!) ----
     const int weeks = 52;
     const QDate first_day = today.addDays(-(today.dayOfWeek() - 1) - 7 * (weeks - 1));
+    const qint64 first_jd = first_day.toJulianDay();
+    const qint64 today_jd = today.toJulianDay();
     qint64 max_day = 1;
-    for (QDate d = first_day; d <= today; d = d.addDays(1)) {
-        max_day = std::max(max_day, day_chars.value(d.toString(Qt::ISODate)));
+    for (qint64 jd = first_jd; jd <= today_jd; ++jd) {
+        max_day = std::max(max_day, jd_chars.value(jd));
     }
     const double col_gap = w_all / weeks;
     const double dot_top = 304.0, row_gap = 14.2;
     int last_month = -1;
     QPolygonF wave;
+    wave.reserve(weeks * 7);
     int hovered_dot = -1;
     p.save();
     for (int w = 0; w < weeks; ++w) {
@@ -3542,11 +3663,11 @@ void HomeWindow::PaintStats(QPainter& p) {
             Put(p, tiny, ShelfLeft + w * col_gap, 294, wstart.toString(QStringLiteral("MMM")).toUpper(), l.muted);
         }
         for (int d = 0; d < 7; ++d) {
-            const QDate dt = wstart.addDays(d);
-            if (dt > today) {
+            const qint64 jd = first_jd + w * 7 + d;
+            if (jd > today_jd) {
                 continue;
             }
-            const qint64 ch = day_chars.value(dt.toString(Qt::ISODate));
+            const qint64 ch = jd_chars.value(jd);
             const double norm = std::clamp(static_cast<double>(ch) / max_day, 0.0, 1.0);
             const double dx = ShelfLeft + (w + 0.5) * col_gap;
             const double dy = dot_top + (d + 0.5) * row_gap;
@@ -3555,7 +3676,7 @@ void HomeWindow::PaintStats(QPainter& p) {
             if (!stats_breakdown && ShelfHovered(26, dot_idx)) {
                 hovered_dot = dot_idx;
             }
-            if (dt == today) {
+            if (jd == today_jd) {
                 p.setPen(QPen(l.accent, 2.0));
                 p.setBrush(Qt::NoBrush);
                 p.drawEllipse(QPointF(dx, dy), 5.0, 5.0);
@@ -3840,7 +3961,7 @@ void HomeWindow::PaintStats(QPainter& p) {
         }
 
         p.save();
-        p.fillRect(QRectF(0, 0, SheetW, SheetH), light_ground ? QColor(244, 241, 234, 185) : QColor(8, 10, 16, 185));
+        p.fillRect(QRectF(0, 0, SheetW, SheetH), Faded(l.ground, 0.72));
 
         const double cw = 680.0, ch = 480.0;
         const QRectF card((SheetW - cw) * 0.5, (SheetH - ch) * 0.5, cw, ch);
@@ -4389,6 +4510,14 @@ void HomeWindow::PaintStage(QPainter& p) {
                                  : QStringLiteral("%1 · %2").arg(ocr_games.contains(game.id) ? QStringLiteral("OCR") : QStringLiteral("GAME SCRIPT"),
                                                                    SystemLabel(library, title.system).toUpper())});
     QString from; // whose figures the rows under it are
+    // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
+    QStringList jiten;
+    if (record.figures.Known()) {
+        jiten.append(QStringLiteral("%1/5 · %2").arg(Home::Jiten::BadgeText(record.figures.difficulty).toUpper(),
+                                                     Home::Jiten::WordsText(record.figures.words).toUpper()));
+    } else if (record.figures.none) {
+        jiten.append(QStringLiteral("NOT ON JITEN"));
+    }
     if (tracked != nullptr) {
         from = QStringLiteral("STUDY TRACKER");
         facts.append({QStringLiteral("READ"), tracked->total > 0 ? QStringLiteral("%1 OF %2 CHARACTERS · %3%").arg(CountText(read), CountText(tracked->total))
@@ -4399,8 +4528,7 @@ void HomeWindow::PaintStage(QPainter& p) {
                                                                               tracked->speed > 0 ? QStringLiteral(" · %1 AN HOUR").arg(CountText(tracked->speed)) : QString(),
                                                                               tracked->sessions > 0 ? QStringLiteral(" · %1 SESSIONS").arg(tracked->sessions) : QString())});
         }
-        QStringList jiten;
-        if (tracked->difficulty > 0) {
+        if (tracked->difficulty > 0 && !record.figures.Known()) {
             jiten.append(QStringLiteral("DIFFICULTY %1").arg(tracked->difficulty, 0, 'f', 2));
         }
         if (tracked->unique > 0) {
@@ -4409,14 +4537,14 @@ void HomeWindow::PaintStage(QPainter& p) {
         if (tracked->coverage > 0) {
             jiten.append(QStringLiteral("%1% KNOWN").arg(static_cast<int>(std::lround(tracked->coverage))));
         }
-        if (!jiten.isEmpty()) {
-            facts.append({QStringLiteral("JITEN"), jiten.join(QStringLiteral(" · "))});
-        }
     } else if (game.chars > 0) {
         from = QStringLiteral("THIS DEVICE");
         const double hours = game.active_ms / 3.6e6;
         facts.append({QStringLiteral("READ"), QStringLiteral("%1 CHARACTERS · %2%3").arg(CountText(game.chars), PlayClock(game.active_ms),
                                                                                               hours > 0.05 ? QStringLiteral(" · %1 AN HOUR").arg(CountText(static_cast<qint64>(game.chars / hours))) : QString())});
+    }
+    if (!jiten.isEmpty()) {
+        facts.append({QStringLiteral("JITEN"), jiten.join(QStringLiteral(" · "))});
     }
     if (const auto other = elsewhere.constFind(game.id); other != elsewhere.constEnd() && other->second > game.last_day) {
         // Read on another device since it was read here: its save is fetched as the game starts.
@@ -4494,6 +4622,9 @@ void HomeWindow::PaintStage(QPainter& p) {
                                           {QStringLiteral("↑ LIBRARY"), Qt::Key_Up}, {QStringLiteral("↓ BACKLOG"), Qt::Key_Down}};
     if (art_missing) {
         stage_keys.append({QStringLiteral("F FIND BOX ART"), Qt::Key_F});
+    }
+    if (title.game.app == Lines::AppKey) {
+        stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
     }
     stage_keys.append({QStringLiteral("F2 SETTINGS"), Qt::Key_F2});
     PutKeys(p, tiny, ShelfRight, 674, stage_keys);
@@ -4618,6 +4749,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 p.drawPixmap(picture, spine, QRectF((spine.width() - part.width()) / 2, (spine.height() - part.height()) / 2, part.width(), part.height()));
                 p.fillRect(QRectF(box.left(), box.top(), box.width(), SpinePlate), l.raised);
                 Put(p, tiny, box.center().x() + 0.7, box.top() + 24, number, l.muted, 2);
+                if (const Home::Jiten::Figures figures = RecordOf(game.id).figures; figures.Known()) {
+                    p.fillRect(QRectF(box.center().x() - 6, box.top() + 30, 12, 3), Home::Jiten::BandColour(figures.difficulty));
+                }
                 p.restore();
             }
             p.save();
@@ -4627,6 +4761,10 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             }
             p.fillRect(QRectF(box.left(), box.top(), box.width(), 5), Faded(band, seen));
             Put(p, tiny, box.center().x() + 0.7, box.top() + 28, number, Faded(l.muted, seen), 2);
+            if (const Home::Jiten::Figures figures = RecordOf(game.id).figures; figures.Known()) {
+                // Its Jiten difficulty at a glance: a short bar of the badge's colour.
+                p.fillRect(QRectF(box.center().x() - 6, box.top() + 34, 12, 3), Faded(Home::Jiten::BandColour(figures.difficulty), seen));
+            }
             const double from = box.top() + 46, until = box.bottom() - 16 - Advance(tiny, console) - 14;
             const QColor ink = Faded(l.ink, seen * (0.86 + 0.14 * spine_lift.value(i)));
             const QString name = ShelfTitleOf(game.id, game.title);
@@ -4769,7 +4907,7 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             const TitleReading& reading = ReadingOf(game.id);
             if (!reading.lines.isEmpty()) {
                 const double bm_top = box.top() + 148;
-                const double bm_h = 74;
+                const double bm_h = 64;
                 QLinearGradient bm_bg(tx, bm_top, tx + tw, bm_top);
                 bm_bg.setColorAt(0.0, Faded(l.accent, 0.09));
                 bm_bg.setColorAt(1.0, Faded(l.accent, 0.0));
@@ -4785,6 +4923,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 p.setPen(l.ink);
                 p.drawText(QRectF(tx + 12, bm_top + 24, tw - 16, bm_h - 28), Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, last_line.text);
             }
+
+            // Its difficulty and words on Jiten, over the figures.
+            PutJiten(p, tiny, tx, box.top() + 230, RecordOf(game.id).figures, l.muted, tw);
 
             // 3-column telemetry + segmented 24-dot progress bar.
             const QFont value = ShelfFont(l.mono, 13.5, 0.04);
@@ -5087,6 +5228,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             Put(p, sub, ix, 170, Paint::Fit(ShelfName(game.title), sub, iw), l.muted);
         }
 
+        PutJiten(p, tiny, ix, 189, RecordOf(game.id).figures, l.muted, iw);
         const QString meta = QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
                                       day.isEmpty() ? QStringLiteral("—") : DayText(day, true).toUpper());
@@ -5523,7 +5665,8 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
         const qint64 spent = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
         const int pct = tr != nullptr && tr->total > 0 ? std::clamp(static_cast<int>(std::lround(100.0 * read / tr->total)), 0, 100) : -1;
         const QString sys = SystemLabel(library, t.system).toUpper();
-        Put(p, tiny, ShelfLeft, 504, QStringLiteral("%1 / %2 · %3 · %4").arg(shelf_choice + 1, 2, 10, QLatin1Char('0')).arg(count, 2, 10, QLatin1Char('0')).arg(sys, g.id.toUpper()), l.muted);
+        const double id_end = ShelfLeft + Put(p, tiny, ShelfLeft, 504, QStringLiteral("%1 / %2 · %3 · %4").arg(shelf_choice + 1, 2, 10, QLatin1Char('0')).arg(count, 2, 10, QLatin1Char('0')).arg(sys, g.id.toUpper()), l.muted);
+        PutJiten(p, tiny, id_end + 16, 504, RecordOf(g.id).figures, l.muted, area_w - 360 - (id_end + 16 - ShelfLeft));
         const QString said = ShelfTitleOf(g.id, g.title);
         const bool jp = HasJapanese(said);
         const QFont tface = jp ? ShelfFont(l.text, 28) : ShelfFont(l.display, 26, 0.03);

@@ -291,9 +291,6 @@ object Console {
      */
     const val STATS_APP_KEY = "furoshiki-android"
 
-    init {
-        StatsSync.appKey = STATS_APP_KEY
-    }
     val MEDIA_PREFIX get() = current.mediaPrefix
     const val LOG_TAG = "Furoshiki"
 

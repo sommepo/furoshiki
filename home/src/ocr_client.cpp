@@ -11,6 +11,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QTimer>
 #include <QUrl>
 
@@ -148,9 +149,13 @@ void OcrClient::Wake(std::function<void(bool, const QString&)> then) {
     }
     const int mine = generation;
     waking = true;
-    OcrHelper::Instance().Ensure(helper, [this, mine, then = std::move(then)](bool ok, const QString& what) {
-        if (mine == generation) {
-            waking = false;
+    QPointer<OcrClient> self(this);
+    OcrHelper::Instance().Ensure(helper, [self, mine, then = std::move(then)](bool ok, const QString& what) {
+        if (!self) {
+            return;
+        }
+        if (mine == self->generation) {
+            self->waking = false;
             then(ok, what);
         }
     });
@@ -401,11 +406,16 @@ void OcrClient::AskLines() {
     // At first only how far the lines there go: what was read before is not this reading's.
     const QString path = since < 0 ? QStringLiteral("/api/lines?since=0&limit=1&source=%1").arg(source)
                                    : QStringLiteral("/api/lines?since=%1&wait=%2&source=%3").arg(since).arg(since > 0 ? 20 : 0).arg(source);
+    const int mine = generation;
     const bool first = since < 0;
-    Json(QStringLiteral("GET"), path, {}, 30000, [this, first](bool ok, const QJsonObject& answer, const QString& error) {
+    Json(QStringLiteral("GET"), path, {}, 30000, [this, mine, first](bool ok, const QJsonObject& answer, const QString& error) {
         if (!ok) {
             Say(QStringLiteral("no answer"), error);
-            QTimer::singleShot(RetryMs, this, [this] { AskLines(); });
+            QTimer::singleShot(RetryMs, this, [this, mine] {
+                if (mine == generation) {
+                    AskLines();
+                }
+            });
             return;
         }
         const qint64 before = since;
@@ -423,7 +433,11 @@ void OcrClient::AskLines() {
             }
         }
         // A helper that has no line at all yet cannot wait for one: asked again in a moment.
-        QTimer::singleShot(since > 0 ? 0 : 700, this, [this] { AskLines(); });
+        QTimer::singleShot(since > 0 ? 0 : 700, this, [this, mine] {
+            if (mine == generation) {
+                AskLines();
+            }
+        });
     });
 }
 
@@ -431,12 +445,17 @@ void OcrClient::AskScreen() {
     if (!following) {
         return;
     }
+    const int mine = generation;
     const QString source = QString::fromLatin1(QUrl::toPercentEncoding(helper.source));
     const QString path = screen_seq < 0 ? QStringLiteral("/api/overlay?source=%1").arg(source)
                                         : QStringLiteral("/api/overlay?source=%1&after=%2&wait=20").arg(source).arg(screen_seq);
-    Json(QStringLiteral("GET"), path, {}, 30000, [this](bool ok, const QJsonObject& answer, const QString&) {
+    Json(QStringLiteral("GET"), path, {}, 30000, [this, mine](bool ok, const QJsonObject& answer, const QString&) {
         if (!ok) {
-            QTimer::singleShot(RetryMs, this, [this] { AskScreen(); });
+            QTimer::singleShot(RetryMs, this, [this, mine] {
+                if (mine == generation) {
+                    AskScreen();
+                }
+            });
             return;
         }
         screen_seq = answer.value(QStringLiteral("seq")).toInteger();
@@ -444,7 +463,11 @@ void OcrClient::AskScreen() {
         const bool ours = answer.value(QStringLiteral("source")).toString() == helper.source && !line.isEmpty() &&
                           line.value(QStringLiteral("source")).toString() == helper.source;
         emit OnScreen(ours ? line.value(QStringLiteral("id")).toInteger() : -1);
-        QTimer::singleShot(0, this, [this] { AskScreen(); });
+        QTimer::singleShot(0, this, [this, mine] {
+            if (mine == generation) {
+                AskScreen();
+            }
+        });
     });
 }
 

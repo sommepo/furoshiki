@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v15119",
+ "jiten": 269,
  "anilist": null,
  "guide": "layton-vs-ace-attorney",
  "gametdb": {
   "n3d": "AVSJ"
+ },
+ "jiten_figures": {
+  "difficulty": 2.12,
+  "words": 173835,
+  "decks": [
+   269
+  ],
+  "fetched": "2026-12-02"
  }
 }

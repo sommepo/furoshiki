@@ -6,6 +6,15 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v3112",
+ "jiten": 118954,
  "anilist": null,
- "guide": "nine-hours-nine-persons-nine-doors"
+ "guide": "nine-hours-nine-persons-nine-doors",
+ "jiten_figures": {
+  "difficulty": 2.47,
+  "words": 103360,
+  "decks": [
+   118954
+  ],
+  "fetched": "2026-12-02"
+ }
 }

@@ -48,6 +48,7 @@
 #include "look.h"
 #include "old_settings.h"
 #include "shared_stats.h"
+#include "log_report.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
 #include "services.h"
@@ -62,6 +63,7 @@
 #include "pad_names.h"
 #include "pad_bluetooth.h"
 #include "goal_abacus.h"
+#include "jiten.h"
 
 namespace {
 
@@ -1473,6 +1475,60 @@ server.serve_forever()
         event = ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_storage\",\"which\":\"sessionStorage\",\"op\":\"setItem\",\"args\":[\"k\",\"v\"]}}");
         CHECK(event && event->kind == Event::Storage && event->which == QStringLiteral("sessionStorage") && event->args == QStringList({QStringLiteral("k"), QStringLiteral("v")}));
         CHECK(!ReadInjectLine("") && !ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"loadHtml\"}}"));
+#ifndef HOME_PUBLIC
+        // A game module's own messages (../pc/rance-x/hook.js): a page with its speaker and a box a
+        // code point, a page whose boxes do not match its text, the screen cleared, the module hooked.
+        event = ReadInjectLine(QByteArray(reinterpret_cast<const char*>(
+            u8"{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_line\",\"text\":\"「はい」\",\"speaker\":\"シィル\",\"boxes\":"
+            u8"[[0.1,0.7,0.02,0.04],[0.12,0.7,0.02,0.04],[0.14,0.7,0.02,0.04],[0.16,0.7,0.02,0.04]],\"view\":[1280,720],\"grows\":true}}")));
+        CHECK(event && event->kind == Event::Placed && event->text == U(u8"「はい」") && event->speaker == U(u8"シィル") && event->grows);
+        CHECK(event && event->boxes.size() == 4 && qAbs(event->boxes[1].x() - 0.12) < 1e-9 && event->view == QSize(1280, 720));
+        event = ReadInjectLine(QByteArray(reinterpret_cast<const char*>(
+            u8"{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_line\",\"text\":\"「はい」\",\"speaker\":\"\",\"boxes\":[[0.1,0.7,0.02,0.04]],\"view\":[1280,720]}}")));
+        CHECK(event && event->kind == Event::Placed && event->boxes.isEmpty() && event->speaker.isEmpty() && !event->grows);
+        event = ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_screen\",\"on\":false}}");
+        CHECK(event && event->kind == Event::Cleared);
+        CHECK(!ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_screen\",\"on\":true}}"));
+        event = ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_ready\",\"module\":\"rance-x\",\"program\":\"Rance10.exe 1.04\"}}");
+        CHECK(event && event->kind == Event::Attached && event->text.contains(QStringLiteral("rance-x")));
+        // Its boxes on the game's window: unchanged at the view's own shape, between bars where
+        // the window is taller (a 16:10 screen in full screen) or wider.
+        const QList<QRectF> one{QRectF(0.5, 0.5, 0.1, 0.1)};
+        CHECK(FitView(one, QSize(1280, 720), QSize(640, 360)) == one && FitView(one, QSize(), QSize(640, 360)) == one);
+        const QList<QRectF> tall = FitView(one, QSize(1280, 720), QSize(1920, 1200));
+        CHECK(qAbs(tall[0].x() - 0.5) < 1e-9 && qAbs(tall[0].y() - (0.05 + 0.5 * 0.9)) < 1e-9 && qAbs(tall[0].width() - 0.1) < 1e-9 && qAbs(tall[0].height() - 0.09) < 1e-9);
+        const QList<QRectF> wide = FitView(one, QSize(1280, 720), QSize(2560, 1080));
+        CHECK(qAbs(wide[0].x() - (0.125 + 0.5 * 0.75)) < 1e-9 && qAbs(wide[0].y() - 0.5) < 1e-9 && qAbs(wide[0].width() - 0.075) < 1e-9);
+        // The modules: the built-in one, and one from READER_HOME_MODULES, each suggested first for
+        // its own program, bundled with Furoshiki's host and no Agent runtime.
+        {
+            QTemporaryDir folder;
+            QDir(folder.path()).mkpath(QStringLiteral("test-game"));
+            QFile file(folder.filePath(QStringLiteral("test-game/hook.js")));
+            CHECK(file.open(QIODevice::WriteOnly));
+            file.write("// ==UserScript==\n// @name         [TESTGAME] Test Game\n// @version      1.0\n// @program      TestGame.exe\n// ==/UserScript==\nsend({cmd: 'furoshiki_ready'});\n");
+            file.close();
+            const QByteArray before = qgetenv("READER_HOME_MODULES");
+            qputenv("READER_HOME_MODULES", folder.path().toUtf8());
+            const QList<Agent::Script> modules = Agent::Modules();
+            const auto named = [&](const QString& file) {
+                return std::find_if(modules.begin(), modules.end(), [&](const Agent::Script& s) { return s.file == file; });
+            };
+            CHECK(named(QStringLiteral("module:test-game")) != modules.end() && named(QStringLiteral("module:test-game"))->module &&
+                  named(QStringLiteral("module:test-game"))->program == QStringLiteral("TestGame.exe"));
+            CHECK(named(QStringLiteral("module:rance-x")) != modules.end() && named(QStringLiteral("module:rance-x"))->program == QStringLiteral("Rance10.exe"));
+            const QList<Agent::Script> suggested = Agent::Suggest(modules, QStringLiteral("Rance10.exe"), QStringLiteral("D:/Games/ランス１０/Rance10.exe"), QStringLiteral("ランス１０"));
+            CHECK(!suggested.isEmpty() && suggested[0].file == QStringLiteral("module:rance-x"));
+            const QList<Agent::Script> other = Agent::Suggest(modules, QStringLiteral("Other.exe"), QStringLiteral("C:/Other/Other.exe"), QStringLiteral("Other"));
+            CHECK(std::none_of(other.begin(), other.end(), [](const Agent::Script& s) { return s.module; }));
+            QString error;
+            const QString bundle = Agent::ModuleBundle(QStringLiteral("module:test-game"), QStringLiteral("/* the host */"), error);
+            CHECK(bundle.contains(QStringLiteral("/* the host */")) && bundle.contains(QStringLiteral("furoshiki_ready")) && bundle.contains(QStringLiteral("const STORAGE")) && error.isEmpty());
+            CHECK(Agent::ModuleBundle(QStringLiteral("module:../test-game"), QString(), error).isEmpty() && !error.isEmpty());
+            CHECK(Agent::IsModule(QStringLiteral("module:rance-x")) && !Agent::IsModule(QStringLiteral("PC_x.js")));
+            before.isEmpty() ? qunsetenv("READER_HOME_MODULES") : qputenv("READER_HOME_MODULES", before);
+        }
+#endif
 
         // Textractor's CLI: UTF-16LE, in pieces that cut a character and a line in two; a
         // sentence over two lines; its Console and Clipboard threads.
@@ -2078,6 +2134,93 @@ function handler(regs, index) {
         Home::Library once;
         CHECK(Home::SharedStats::AddOthers(once, folder.path()) == 2);
         CHECK(once.chars == 140);
+    }
+
+    {
+        // Share log: the program's secrets are found by their names and taken out of the log,
+        // with what reads as a password, a token or a key; the rest stays.
+        const QSet<QString> found = Home::LogReport::SecretsIn(QStringLiteral(
+            "[art]\nss_password=hunter2hunter2\nss_user=duarte\n"
+            "{\"token\": \"Zq81KpX0aa77\", \"address\": \"https://example.org:8642\", \"api_key\": \"short\"}"));
+        CHECK(found == QSet<QString>({QStringLiteral("hunter2hunter2"), QStringLiteral("Zq81KpX0aa77"), QStringLiteral("example.org")}));
+        // An address list's hosts, this computer's own left alone; a password of six characters.
+        const QSet<QString> more = Home::LogReport::SecretsIn(QStringLiteral(
+            "{\"addresses\": \"192.168.7.9:8642,box.example.net:8642\", \"address\": \"ws://localhost:6677\", \"password\": \"abc123\"}"));
+        CHECK(more == QSet<QString>({QStringLiteral("192.168.7.9"), QStringLiteral("box.example.net"), QStringLiteral("abc123")}));
+        const QString log = Home::LogReport::Redact(QStringLiteral(
+            "info logged in with Zq81KpX0aa77\n"
+            "info GET https://sync.example/v1/pair?id=7&code=99887766\n"
+            "warning Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\n"
+            "info PCSX2: BIOS scph39001.bin, Japan v1.60\n"), found);
+        CHECK(!log.contains(QStringLiteral("Zq81KpX0aa77")));
+        CHECK(!log.contains(QStringLiteral("99887766")));
+        CHECK(!log.contains(QStringLiteral("eyJhbGciOiJIUzI1NiJ9")));
+        CHECK(log.contains(QStringLiteral("code=[hidden]")));
+        CHECK(log.contains(QStringLiteral("id=7&")));
+        CHECK(log.contains(QStringLiteral("PCSX2: BIOS scph39001.bin, Japan v1.60")));
+        // A name that only ends in "password" (ScreenScraper's sspassword, devpassword), and a kept host.
+        const QString art = Home::LogReport::Redact(QStringLiteral(
+            "warning GET https://api.example/jeuInfos.php?devid=me&devpassword=Pq7xx1&ssid=duarte&sspassword=w0rdw0rd failed\n"
+            "warning Save sync: could not reach box.example.net:8642\n"), more);
+        CHECK(!art.contains(QStringLiteral("Pq7xx1")));
+        CHECK(!art.contains(QStringLiteral("w0rdw0rd")));
+        CHECK(!art.contains(QStringLiteral("box.example.net")));
+        CHECK(art.contains(QStringLiteral("ssid=duarte")));
+        CHECK(Home::LogReport::HideHome(QStringLiteral("C:\\Users\\Mei\\AppData and C:/Users/Mei/Games"), QStringLiteral("C:/Users/Mei")) ==
+              QStringLiteral("~\\AppData and ~/Games"));
+        CHECK(Home::LogReport::HideHome(QStringLiteral("/srv/games"), QStringLiteral("/")) == QStringLiteral("/srv/games"));
+        CHECK(Home::LogReport::LastLines(QStringLiteral("a\nb\nc\n"), 2) == QStringLiteral("(the first 1 lines left out)\nb\nc"));
+        CHECK(Home::LogReport::LastLines(QStringLiteral("a\nb\n"), 5) == QStringLiteral("a\nb"));
+    }
+
+    {
+        // Jiten's badge: the band is the whole part of the difficulty, as Jiten's site names it.
+        CHECK(Home::Jiten::BandName(0.4) == QStringLiteral("Beginner"));
+        CHECK(Home::Jiten::BandName(1.99) == QStringLiteral("Easy"));
+        CHECK(Home::Jiten::BandName(2.0) == QStringLiteral("Average"));
+        CHECK(Home::Jiten::BandName(3.54) == QStringLiteral("Hard"));
+        CHECK(Home::Jiten::BandName(4.2) == QStringLiteral("Expert"));
+        CHECK(Home::Jiten::BandName(5.0) == QStringLiteral("Insane"));
+        CHECK(Home::Jiten::BandName(7.0) == QStringLiteral("Insane"));
+        CHECK(Home::Jiten::BadgeText(2.9) == QStringLiteral("Average 2.9"));
+        CHECK(Home::Jiten::BadgeText(1.96) == QStringLiteral("Easy 2.0")); // as the site rounds it: 1.96 is Easy (2.0/5)
+        CHECK(Home::Jiten::WordsText(1266355) == QStringLiteral("1,266,355 words"));
+        CHECK(Home::Jiten::BandColour(1.2) != Home::Jiten::BandColour(3.2));
+        // A record's figures count only with its deck; one looked for and not found says so.
+        const auto of = [](const char* json) { return Home::Jiten::Of(QJsonDocument::fromJson(json).object()); };
+        const Home::Jiten::Figures known = of(R"({"jiten": 283, "jiten_figures": {"difficulty": 2.9, "words": 281963}})");
+        CHECK(known.Known() && known.difficulty == 2.9 && known.words == 281963 && !known.none);
+        CHECK(!of(R"({"jiten_figures": {"difficulty": 2.9, "words": 281963}})").Known());
+        CHECK(!of(R"({"jiten": 283})").Known());
+        CHECK(of(R"({"jiten_none": "Not on Jiten"})").none);
+        CHECK(!of(R"({})").none && !of(R"({})").Known());
+        // Every title record of a game: a deck chosen and its figures fetched, or why there is none.
+        const QDir records(QStringLiteral(HOME_SOURCE_DIR "/../titles"));
+        int with_figures = 0, games = 0;
+        for (const QString& file : records.entryList({QStringLiteral("*.json")}, QDir::Files)) {
+            QFile data(records.filePath(file));
+            CHECK(data.open(QIODevice::ReadOnly));
+            const QJsonObject record = QJsonDocument::fromJson(data.readAll()).object();
+            const Home::Jiten::Figures figures = Home::Jiten::Of(record);
+            const bool deck = record.value(QStringLiteral("jiten")).toInteger() != 0;
+            if (deck && !figures.Known()) {
+                std::printf("FAILED %s: a Jiten deck without its figures (tools/titles.py jiten fetch)\n", qPrintable(file));
+                ++failures;
+            }
+            if (figures.Known() && (figures.difficulty > 5 || figures.words < 1000)) {
+                std::printf("FAILED %s: Jiten figures that cannot be right\n", qPrintable(file));
+                ++failures;
+            }
+            if (!record.value(QStringLiteral("ids")).toArray().isEmpty()) {
+                ++games;
+                if (!deck && !figures.none) {
+                    std::printf("FAILED %s: not looked up on Jiten (tools/titles.py jiten find)\n", qPrintable(file));
+                    ++failures;
+                }
+            }
+            with_figures += figures.Known() ? 1 : 0;
+        }
+        CHECK(games > 50 && with_figures > 50);
     }
 
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);

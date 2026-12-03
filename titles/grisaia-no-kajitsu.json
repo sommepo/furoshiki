@@ -8,9 +8,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v5154",
+ "jiten": 75,
  "anilist": null,
  "guide": null,
  "screenscraper": {
   "psp": 144200
+ },
+ "jiten_figures": {
+  "difficulty": 2.37,
+  "words": 684949,
+  "decks": [
+   75
+  ],
+  "fetched": "2026-12-02"
  }
 }

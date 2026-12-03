@@ -8,9 +8,18 @@
  "jellyfin": [],
  "vndb": "v147",
  "jiten": 114963,
+ "jiten_note": "Jiten's deck is EVE burst error; PLUS is its PlayStation 2 edition.",
  "anilist": null,
  "guide": "eve-burst-error-plus",
  "screenscraper": {
   "ps2": 128638
+ },
+ "jiten_figures": {
+  "difficulty": 2.45,
+  "words": 262718,
+  "decks": [
+   114963
+  ],
+  "fetched": "2026-12-02"
  }
 }

@@ -80,8 +80,11 @@ public:
     /// a click beside the text goes on, a click on an answer of a choice picks it.
     [[nodiscard]] bool TouchPlay() const;
     /// How the word being looked up is marked in the game's picture: "outline" (a frame
-    /// around it; the first value), "highlight" (a coloured box over it) or "none".
+    /// around it; the first value), "underline" (a line under it), "highlight" (a coloured box
+    /// over it), "marker" (a highlighter's stroke over its lower part) or "none".
     [[nodiscard]] QString WordMark() const;
+    /// The mark's colour: "default" (each surface's own) or a name (reader_word_mark.h).
+    [[nodiscard]] QString WordMarkColour() const;
     /// The corner of each headword's part of the popup where its card buttons stand:
     /// "top_right" (the default), "top_left", "bottom_left" or "bottom_right".
     [[nodiscard]] QString CardCorner() const;
@@ -353,6 +356,7 @@ public:
     static const QString KeyScreenTextOutline;
     static const QString KeyTouchPlay;
     static const QString KeyWordMark;
+    static const QString KeyWordMarkColour;
     static const QString KeyCardCorner;
     /// Set once the kept corner was made the top right (2026-11-24): a later choice stays.
     static const QString KeyCardCornerMoved;

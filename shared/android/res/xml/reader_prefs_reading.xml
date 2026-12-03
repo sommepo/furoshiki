@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What is read and how it is shown: the game's own text, the reading panel, the session line. The first 5 are shown; the rest stand behind "More"
+<!-- What is read and how it is shown: the game's own text, the reading panel, the session line. The first 6 are shown; the rest stand behind "More"
      (initialExpandedChildrenCount), as on Furoshiki's pages on a computer. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:initialExpandedChildrenCount="5">
+    app:initialExpandedChildrenCount="6">
 
     <SwitchPreferenceCompat
         app:key="reader_screen_text"
@@ -17,6 +17,14 @@
         app:entries="@array/reader_word_mark_entries"
         app:entryValues="@array/reader_word_mark_values"
         app:title="@string/reader_pref_word_mark"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_word_mark_colour"
+        app:defaultValue="default"
+        app:entries="@array/reader_word_mark_colour_entries"
+        app:entryValues="@array/reader_word_mark_colour_values"
+        app:title="@string/reader_pref_word_mark_colour"
         app:useSimpleSummaryProvider="true"
         app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat

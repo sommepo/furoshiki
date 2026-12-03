@@ -54,6 +54,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // What the game process says, kept in a file for Share log (LogReport).
+        LogReport.startGameLog(this)
         // On a device with two displays the game never turns with the sensor: the second display
         // cannot, and a game held like a book (Wish Room) turns its own picture (nds.rotation).
         if (getSystemService(DisplayManager::class.java)
@@ -1046,6 +1048,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             code == settings.menuButton || settings.buttonAction(code) != null
     }
 
+    /**
+     * Whether the reader has this trigger now, so that its pull is not the game's. The pointer's
+     * button (L2 unless changed) is the reader's only while the pointer holds it: with the
+     * trackpad always there, or with no text to point at, it is the game's (HoverCursor.onButton).
+     */
+    private fun readerHas(code: Int): Boolean {
+        val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
+        if (code == settings.cursorButton) return io.github.sommepo.furoshiki.reader.cursor.HoverCursor.let { !it.always && it.active }
+        return isShortcut(code)
+    }
+
     // ---- What a button was given on the controller mapping screen (ButtonMap) ----
 
     /** The settings the buttons are read from: made again as the game comes back to the front. */
@@ -1188,8 +1201,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val sides = intArrayOf(KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2)
         for (side in 0..1) {
             val code = sides[side]
+            // Asked only while the trigger is pulled: the answer reads the settings.
+            if (pulled[side] > 0 && readerHas(code)) {
+                pulled[side] = 0
+                continue
+            }
             val own = padPlaces[code]?.singleOrNull() == ButtonMap.PAD_PLACES.indexOf(if (side == 0) "l2" else "r2")
-            if (pulled[side] > 127 && !own && !isShortcut(code)) heldAxes.add(code)
+            if (pulled[side] > 127 && !own) heldAxes.add(code)
         }
         pressPad()
         sendPad()

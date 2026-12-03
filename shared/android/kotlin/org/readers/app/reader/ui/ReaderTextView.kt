@@ -51,11 +51,7 @@ class ReaderTextView @JvmOverloads constructor(
     var markedRange: IntRange? = null
         private set
     private val framePath = android.graphics.Path()
-    private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** The mark as drawn, on its way to the word's rows; and the rows it was last sent to. */
     private val glide = MarkGlide(this)
     private var markTargets: List<RectF> = emptyList()
@@ -137,12 +133,12 @@ class ReaderTextView @JvmOverloads constructor(
         }
         toAnotherWord = false
         glide.frame()
-        val radius = 3f * resources.displayMetrics.density
-        val alpha = glide.opacity
-        if (markStyle == ReaderSettings.WORD_MARK_HIGHLIGHT && glide.visible) {
-            fillPaint.color = wordHighlightColor
-            fillPaint.alpha = ((wordHighlightColor ushr 24) * alpha).toInt()
-            for (row in glide.drawn) canvas.drawRoundRect(row, radius, radius, fillPaint)
+        val density = resources.displayMetrics.density
+        val colour = WordMarkLook.colourOf(markColour, wordHighlightColor)
+        // Filled marks behind the text, lines over it.
+        val behind = WordMarkLook.behindText(markStyle)
+        if (behind && glide.visible) {
+            WordMarkLook.draw(canvas, glide.drawn, markStyle, colour, glide.opacity, false, density, markPaint)
         }
         super.onDraw(canvas)
         if (underlines.isNotEmpty()) {
@@ -158,15 +154,11 @@ class ReaderTextView @JvmOverloads constructor(
                 }
             }
         }
-        if (markStyle == ReaderSettings.WORD_MARK_OUTLINE && glide.visible) {
-            val width = 2f * resources.displayMetrics.density
-            framePaint.strokeWidth = width
-            framePaint.color = (wordHighlightColor and 0x00FFFFFF) or 0xE6000000.toInt()
-            framePaint.alpha = (0xE6 * alpha).toInt()
-            for (row in glide.drawn) {
-                canvas.drawRoundRect(row.left - width / 2, row.top - width / 2, row.right + width / 2,
-                    row.bottom + width / 2, radius, radius, framePaint)
-            }
+        if (!behind && glide.visible) {
+            // A row is the line's whole height: an underline goes up into it a little, where an
+            // Anki word mark's line would be (the looked-up word's own is covered meanwhile).
+            WordMarkLook.draw(canvas, glide.drawn, markStyle, colour, glide.opacity, false, density, markPaint,
+                gap = -1f * density)
         }
     }
 
@@ -363,6 +355,8 @@ class ReaderTextView @JvmOverloads constructor(
     companion object {
         /** How the looked-up word is marked in every reader text view (ReaderSettings.wordMark). */
         @JvmStatic var markStyle: String = ReaderSettings.WORD_MARK_OUTLINE
+        /** Its colour by name, in every reader text view (ReaderSettings.wordMarkColour). */
+        @JvmStatic var markColour: String = ReaderSettings.WORD_MARK_COLOUR_DEFAULT
         const val RUBY_SCALE = 0.5f
     }
 }

@@ -319,6 +319,11 @@ private:
     QRectF place_area{0, 0, 1, 1}; ///< Where in the window the text was last: read there first
     void PlaceHooked(const ReaderApp::PresentedLine& presented);
     void HookedPlaced(const ReaderApp::PresentedLine& presented, bool ok, const QString& seen, const QList<QRectF>& layout);
+    // A game module's line (../pc/, the dev line's): its places are the game's own, sent with it,
+    // laid over the game's window as a core's game's text is. No strip and no OCR.
+    void PlaceModule(const ReaderApp::PresentedLine* presented);
+    QTimer* module_follow{};  ///< Keeps the layer on the window while it moves
+    QRect module_place;
     // A core's game that has no script, read by OCR from the core's own picture (core_ocr.h;
     // line_titles.h, Lines::CoreGame).
     class CoreOcr* core_ocr{};
@@ -342,6 +347,16 @@ private:
     void ShelveOcrGames();
     /// The strip, made once, for whichever source's lines have no place on a screen.
     void MakeStrip();
+    // The companion (companion_window.h): while a title of this computer is read (a hook, a
+    // window read by OCR, lines), the program's window gives way to it, and comes back after.
+    class CompanionWindow* companion{};
+    QTimer* companion_watch{}; ///< A hooked program that closes ends the reading
+    bool companion_attached{}; ///< The hook has been in its program since the reading began
+    bool quitting{};           ///< The window is closing: nothing shows it again
+    void StartCompanion(const Lines::Title& title);
+    void EndCompanion();
+    /// The lookups of the line being read: the layer's over the game, else the strip's.
+    [[nodiscard]] ReaderUi::LookupFlow* ReadingFlow();
     /// A title read by a hook or OCR has begun: its cards take the game window's picture and the
     /// computer's sound (loopback_audio.h), as a core's take the game's.
     void CardsFromWindow();

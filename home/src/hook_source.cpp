@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include "reader/core/audio_tap.h"
 #include "hook_processes.h"
+#include "hook_scripts.h"
 
 namespace Home {
 
@@ -29,6 +30,13 @@ HookSource::HookSource(QObject* parent) : ReaderUi::ReadingSource(parent) {
     look.setInterval(1500);
     connect(&look, &QTimer::timeout, this, &HookSource::Look);
     connect(&runner, &Hooks::Runner::Line, this, &HookSource::Arrived);
+    connect(&runner, &Hooks::Runner::Placed, this, &HookSource::ArrivedPlaced);
+    connect(&runner, &Hooks::Runner::Cleared, this, [this] {
+        if (on_screen) {
+            on_screen = false;
+            emit ScreenChanged();
+        }
+    });
     connect(&runner, &Hooks::Runner::Changed, this, &HookSource::StatusChanged);
     connect(&runner, &Hooks::Runner::Ended, this, [this](const QString& why) {
         if (running) {
@@ -64,6 +72,12 @@ bool HookSource::Start(const Lines::Title& title_, const QString& shared_, QStri
     feeds.clear();
     waiting.clear();
     running = true;
+#ifndef HOME_PUBLIC
+    placing = Hooks::Agent::IsModule(title.script);
+#endif
+    boxes.clear();
+    on_screen = false;
+    placed_last.clear();
     emit Began(title.id, title.title);
     Look();
     look.start();
@@ -172,6 +186,32 @@ void HookSource::Arrived(const Hooks::Thread& thread, const QString& text) {
     if (feed.HasPending()) {
         settle.start();
     }
+}
+
+void HookSource::ArrivedPlaced(const Hooks::Event& event) {
+    if (!running) {
+        return;
+    }
+    // As the game drew it: no joining or cleaning, so that each code point keeps its box. A page
+    // that grew takes back the shorter one handed over before, as the lines' rules do.
+    if (event.grows && !placed_last.isEmpty()) {
+        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(placed_last, 0));
+    }
+    placed_last = event.text;
+    boxes = event.boxes;
+    view = event.view;
+    on_screen = !boxes.isEmpty();
+    ReaderApp::TextLine line = LineOf(event.text, ++sequence);
+    line.speaker = event.speaker;
+    // The first and last boxes in the game's pixels: what a report needs when the layer is off.
+    const auto px = [this](const QRectF& b) {
+        return QStringLiteral("%1,%2 %3x%4").arg(qRound(b.x() * view.width())).arg(qRound(b.y() * view.height())).arg(qRound(b.width() * view.width())).arg(qRound(b.height() * view.height()));
+    };
+    qInfo("hook: placed line, %lld characters, %lld boxes, speaker \"%s\", view %dx%d%s%s", static_cast<long long>(event.text.toUcs4().size()),
+          static_cast<long long>(boxes.size()), qUtf8Printable(event.speaker), view.width(), view.height(), event.grows ? ", grows" : "",
+          boxes.isEmpty() ? "" : qUtf8Printable(QStringLiteral(", first %1, last %2").arg(px(boxes.first()), px(boxes.last()))));
+    emit Line(line);
+    emit ScreenChanged();
 }
 
 void HookSource::SettleAll() {

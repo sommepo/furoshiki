@@ -26,6 +26,7 @@
 .sense > .number { display: inline-block; width: 1.4em; margin: 0 0 0 -1.4em; font-size: 1em; color: var(--accent); font-weight: 700; }
 .glosses .gloss + .gloss::before { content: " / "; color: var(--dim); }
 .dictionary-name { margin-top: 10px; padding-bottom: 3px; border-bottom: 1px solid var(--rule); }
+.dictionary-name::after { display: none; }
 .entry.unknown .headword { background: none; box-shadow: inset 0 -0.12em 0 var(--accent); padding: 0; border-radius: 0; }
 .name-card { gap: calc(16px * var(--scale)); }
 .name-card .portrait { width: calc(80px * var(--scale)); border-radius: calc(6px * var(--scale)); border: 1px solid var(--rule); }

@@ -12,5 +12,13 @@
  "guide": "kanon",
  "screenscraper": {
   "ps2": 483185
+ },
+ "jiten_figures": {
+  "difficulty": 1.56,
+  "words": 225294,
+  "decks": [
+   118876
+  ],
+  "fetched": "2026-12-02"
  }
 }

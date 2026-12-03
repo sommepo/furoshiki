@@ -8,7 +8,10 @@
 #include <QScreen>
 #include "reader/desktop/text_line.h"
 #include "reader/qt/host.h"
+#include "reader/desktop/screen_text.h"
 #include "reader/qt/lookup_flow.h"
+#include "reader/qt/reader_session.h"
+#include "reader/qt/reader_word_mark.h"
 
 namespace Home {
 
@@ -69,7 +72,7 @@ void OcrOverlay::SetLine(const ReaderApp::PresentedLine& presented, const QList<
 }
 
 void OcrOverlay::SetPlace(const QRect& place, bool on_screen) {
-    const bool show = place.isValid() && on_screen && !boxes.isEmpty();
+    const bool show = place.isValid() && on_screen && !boxes.isEmpty() && !hidden;
     if (place.isValid() && geometry() != place) {
         setGeometry(place);
     }
@@ -77,6 +80,15 @@ void OcrOverlay::SetPlace(const QRect& place, bool on_screen) {
         QWidget::show();
         pointer.start();
     } else if (!show && isVisible()) {
+        lookups->Close();
+        pointer.stop();
+        hide();
+    }
+}
+
+void OcrOverlay::SetHidden(bool hidden_) {
+    hidden = hidden_;
+    if (hidden && isVisible()) {
         lookups->Close();
         pointer.stop();
         hide();
@@ -146,13 +158,37 @@ void OcrOverlay::paintEvent(QPaintEvent*) {
     p.setCompositionMode(QPainter::CompositionMode_Source);
     p.fillRect(rect(), Qt::transparent);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    // The word looked up: a rule in the accent under its characters. The text is the game's.
-    for (int offset = std::max(0, mark_first); offset <= mark_last; ++offset) {
-        const QRectF box = BoxOf(offset);
-        if (!box.isEmpty()) {
-            p.fillRect(QRectF(box.left() - 0.5, box.bottom() + 2, box.width() + 1, 2.5), accent);
+    if (mark_first < 0) {
+        return;
+    }
+    // The word looked up, marked as the settings say (an underline in the accent before there was
+    // a choice). The text is the game's: the mark goes over it, a row at a time.
+    QList<QRectF> cells;
+    for (int offset = 0; offset < box_of.size(); ++offset) {
+        cells.append(BoxOf(offset));
+    }
+    const bool vertical = ReaderApp::WordWalk::Vertical(cells);
+    QList<QRectF> rows;
+    for (int offset = mark_first; offset <= mark_last && offset < cells.size(); ++offset) {
+        const QRectF box = cells[offset];
+        if (box.isEmpty() || (!rows.isEmpty() && rows.last() == box)) {
+            continue;
+        }
+        // The same row when the boxes stand side by side across most of their height (width, in columns).
+        const bool same_row = !rows.isEmpty() &&
+                              (vertical ? std::min(rows.last().right(), box.right()) - std::max(rows.last().left(), box.left()) >
+                                              box.width() * 0.5
+                                        : std::min(rows.last().bottom(), box.bottom()) - std::max(rows.last().top(), box.top()) >
+                                              box.height() * 0.5);
+        if (same_row) {
+            rows.last() = rows.last().united(box);
+        } else {
+            rows.append(box);
         }
     }
+    const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
+    ReaderUi::WordMark::Draw(p, rows, settings.WordMark(), ReaderUi::WordMark::ColourOf(settings.WordMarkColour(), accent),
+                             vertical);
 }
 
 } // namespace Home

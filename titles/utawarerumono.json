@@ -8,9 +8,18 @@
  "jellyfin": [],
  "vndb": "v3",
  "jiten": 111914,
+ "jiten_note": "Jiten's deck is the 2002 PC game; 散りゆく者への子守唄 is its PlayStation 2 all-ages edition.",
  "anilist": null,
  "guide": "utawarerumono",
  "screenscraper": {
   "ps2": 127205
+ },
+ "jiten_figures": {
+  "difficulty": 2.53,
+  "words": 110415,
+  "decks": [
+   111914
+  ],
+  "fetched": "2026-12-02"
  }
 }

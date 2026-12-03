@@ -7,9 +7,19 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v31157",
+ "jiten": 148111,
+ "jiten_note": "Jiten's deck is the console arcs of 祭 (the record's VNDB entry), not the PC arcs the game also holds.",
  "anilist": null,
  "guide": "higurashi-matsuri-kakera-asobi",
  "screenscraper": {
   "ps2": 128510
+ },
+ "jiten_figures": {
+  "difficulty": 2.68,
+  "words": 814304,
+  "decks": [
+   148111
+  ],
+  "fetched": "2026-12-02"
  }
 }

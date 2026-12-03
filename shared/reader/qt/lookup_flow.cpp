@@ -717,6 +717,9 @@ void LookupFlow::ShowNotes(int index) {
 
 void LookupFlow::UndoLast() {
     miner.Undo([this](bool undone, const QString& failure) {
+        if (undone) {
+            emit ReaderSession::Instance().CardUndone();
+        }
         if (!notify) {
             return;
         }

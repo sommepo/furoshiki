@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v1299",
+ "jiten": 127014,
  "anilist": null,
  "guide": "428-shibuya",
  "screenscraper": {
   "psp": 28582
+ },
+ "jiten_figures": {
+  "difficulty": 2.58,
+  "words": 248290,
+  "decks": [
+   127014
+  ],
+  "fetched": "2026-12-02"
  }
 }

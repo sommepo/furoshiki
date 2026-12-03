@@ -130,6 +130,7 @@ object ConsoleLook {
     private val OVERLAYS = mapOf(
         "kon" to R.style.ThemeOverlay_Reader_Kon, "mono" to R.style.ThemeOverlay_Reader_Mono,
         "paper" to R.style.ThemeOverlay_Reader_Paper, "solarized" to R.style.ThemeOverlay_Reader_Solarized,
+        "nocturne" to R.style.ThemeOverlay_Reader_Nocturne,
     )
 
     /**

@@ -9,9 +9,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 373,
  "anilist": null,
  "guide": "final-fantasy-vii",
  "screenscraper": {
   "ps1": 19249
+ },
+ "jiten_figures": {
+  "difficulty": 2.15,
+  "words": 104499,
+  "decks": [
+   373
+  ],
+  "fetched": "2026-12-02"
  }
 }

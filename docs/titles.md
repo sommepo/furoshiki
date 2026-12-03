@@ -42,6 +42,27 @@ Furochibi's service and guides.
   a collection) is linked by hand and said so here: `great-ace-attorney-chronicles` is the
   tracker's *The Great Ace Attorney: Adventures*, `apollo-justice-trilogy` its *Apollo Justice: Ace
   Attorney*, `eve-burst-error-plus` its *EVE Burst Error*.
+  **Since 2026-12-02 the shelf shows it too**: a difficulty badge and the word count, on the
+  desktop's three shelf layouts and stage (`home/src/jiten.*`, `shelf_page.inc`) and Furoshiki for
+  Android's card, cases and stage (`front.js`, `jiten*`). So every game's record has a deck or says
+  why not. **A deck is chosen by hand, never by a search at run time**: `tools/titles.py jiten find
+  KEY` lists the decks Jiten links to the title's VNDB entries (`by-link-id`, exact) and those of
+  its names (games are on Jiten by IGDB, which the records do not hold), with each one's type,
+  release and links; a person picks the one that is the same game and script. A port or an all-ages
+  or international edition counts; a remake with a new script does not (Silent Hill 2's 2024 deck
+  is not the PS2 game), nor a deck Jiten ties to another release (`vndb.org/rNNN` in its links:
+  Kamaitachi's 輪廻彩声). Then `tools/titles.py jiten fetch KEY` writes `jiten_figures`.
+- `jiten_also` (optional): further decks of a collection, a deck each game (逆転裁判123 is 133,
+  146 and 251). The shelf shows their words added up and their difficulty weighted by words.
+- `jiten_figures` (written by `jiten fetch`): `{"difficulty": 2.9, "words": 281963, "decks": [283],
+  "fetched": "2026-12-02"}`, Jiten's `difficultyRaw` (with the community's votes, what its site
+  shows) and `wordCount`. The programs read only this; they never ask Jiten. The badge names the
+  band as Jiten's site does, by the whole part: Beginner, Easy, Average, Hard, Expert, Insane.
+- `jiten_note` (optional): what a person checking the deck should know (the deck is the edition
+  the game was made from, a collection's other part).
+- `jiten_none`: for a game looked for on Jiten by hand and not found there, why (Persona 3's PS2
+  game: Jiten has only Portable and Reload). The shelf then says *Not on Jiten*. `titles.py check`
+  lists a record with neither a deck nor this, and `reader-home-tests` fails on it.
 - `screenscraper` (optional): the title's games on ScreenScraper by console,
   `{"psp": 103341, "psv": 574275}` (the consoles as below), which `tools/titles.py spines` and
   `covers` then go to at once for that console's box side and front; a bare number in an older

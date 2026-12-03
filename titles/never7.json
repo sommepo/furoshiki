@@ -12,5 +12,13 @@
  "guide": "never7",
  "screenscraper": {
   "ps2": 127660
+ },
+ "jiten_figures": {
+  "difficulty": 2.13,
+  "words": 401046,
+  "decks": [
+   133168
+  ],
+  "fetched": "2026-12-02"
  }
 }

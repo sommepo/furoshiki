@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v3770",
+ "jiten": 282,
  "anilist": null,
  "guide": "aiyoku-no-eustia",
  "gametdb": {
   "swi": "A73ZA"
+ },
+ "jiten_figures": {
+  "difficulty": 2.97,
+  "words": 399289,
+  "decks": [
+   282
+  ],
+  "fetched": "2026-12-02"
  }
 }

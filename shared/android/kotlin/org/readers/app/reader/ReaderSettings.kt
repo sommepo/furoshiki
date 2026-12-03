@@ -44,12 +44,16 @@ class ReaderSettings(context: Context) {
     /** Draw the outlines of what can be tapped, to check that they sit on the text. */
     val screenTextOutline get() = preferences.getBoolean(KEY_SCREEN_TEXT_OUTLINE, false)
 
-    /** How the word being looked up is marked: "highlight" (a coloured box over it), "outline"
-     *  (a frame around it) or "none". */
+    /** How the word being looked up is marked: "outline" (a frame around it), "underline" (a
+     *  line under it), "highlight" (a coloured box over it), "marker" (a highlighter's stroke over
+     *  its lower part) or "none". */
     val wordMark: String get() = when (val value = preferences.getString(KEY_WORD_MARK, WORD_MARK_OUTLINE)) {
-        WORD_MARK_HIGHLIGHT, WORD_MARK_NONE -> value
+        WORD_MARK_UNDERLINE, WORD_MARK_HIGHLIGHT, WORD_MARK_MARKER, WORD_MARK_NONE -> value
         else -> WORD_MARK_OUTLINE
     }
+
+    /** The mark's colour: "default" (each surface's own) or a name of [ui.WordMarkLook.COLOURS]. */
+    val wordMarkColour: String get() = preferences.getString(KEY_WORD_MARK_COLOUR, WORD_MARK_COLOUR_DEFAULT)!!
 
     /**
      * The corner of each headword's part of the popup where its card buttons stand:
@@ -572,7 +576,11 @@ class ReaderSettings(context: Context) {
         const val KEY_WORD_MARK = "reader_word_mark"
         const val WORD_MARK_HIGHLIGHT = "highlight"
         const val WORD_MARK_OUTLINE = "outline"
+        const val WORD_MARK_UNDERLINE = "underline"
+        const val WORD_MARK_MARKER = "marker"
         const val WORD_MARK_NONE = "none"
+        const val KEY_WORD_MARK_COLOUR = "reader_word_mark_colour"
+        const val WORD_MARK_COLOUR_DEFAULT = "default"
         const val KEY_POPUP_SCALE = "reader_popup_scale"
         const val KEY_POPUP_HEIGHT = "reader_popup_height"
         const val KEY_POPUP_FIT = "reader_popup_fit"
@@ -668,6 +676,8 @@ class ReaderSettings(context: Context) {
         fun fresh(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences(
             context.applicationContext.packageName + "_preferences", Context.MODE_MULTI_PROCESS
         )
+        // The key alone is in every build: SharedStats reads it (empty where nothing sends statistics).
+        const val KEY_STATS_INSTALL = "reader_stats_install"
         const val KEY_IDLE_MINUTES = "reader_idle_minutes"
         const val KEY_SESSION_HUD = "reader_session_hud"
         const val KEY_STATS_STYLE = "reader_stats_style"

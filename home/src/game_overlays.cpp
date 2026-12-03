@@ -838,26 +838,9 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
         p.fillRect(QRectF(track_x, thumb_y, 2.5 * s, thumb_h), colours.accent);
     }
 
-    // Footer bar + clickable/controller hints
+    // Footer bar + clickable/controller hints (buttons right-aligned first so notice never overlaps them)
     const double foot_y = c.bottom() - 48 * s;
     p.fillRect(QRectF(c.left() + 20 * s, foot_y, c.width() - 40 * s, 1), colours.rule);
-    if (!notice.isEmpty()) {
-        p.setFont(meta_font);
-        p.setPen(colours.accent);
-        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, c.width() - 48 * s, 32 * s),
-                   Qt::AlignLeft | Qt::AlignVCenter, notice);
-    } else if (lookups && lookups->IsOpen()) {
-        p.setFont(meta_font);
-        p.setPen(colours.dim);
-        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, 420 * s, 32 * s),
-                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("↑ / ↓ ENTRY  ·  L1 / R1 TAB  ·  Y CARD  ·  B MORE  ·  A CLOSE"));
-    } else {
-        p.setFont(meta_font);
-        p.setPen(colours.dim);
-        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, 360 * s, 32 * s),
-                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("↑ / ↓ LINE  ·  ← / → WORD  ·  L1 / R1 PAGE"));
-    }
-
     struct Hint {
         QString label;
         int key;
@@ -883,9 +866,26 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
         btn_hits.append({br, hints[i].key});
         rx -= bw + 10 * s;
     }
+    const double left_w = std::max(0.0, rx - (c.left() + 24 * s) - 8 * s);
+    if (!notice.isEmpty()) {
+        p.setPen(colours.accent);
+        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, left_w, 32 * s),
+                   Qt::AlignLeft | Qt::AlignVCenter, mfm.elidedText(notice, Qt::ElideRight, left_w));
+    } else if (lookups && lookups->IsOpen()) {
+        p.setPen(colours.dim);
+        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, left_w, 32 * s),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   mfm.elidedText(QStringLiteral("↑ / ↓ ENTRY  ·  L1 / R1 TAB  ·  Y CARD  ·  A MORE  ·  B CLOSE"), Qt::ElideRight, left_w));
+    } else {
+        p.setPen(colours.dim);
+        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, left_w, 32 * s),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   mfm.elidedText(QStringLiteral("↑ / ↓ LINE  ·  ← / → WORD  ·  L1 / R1 PAGE"), Qt::ElideRight, left_w));
+    }
 }
 
 void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
+    const int prev_hover = hover;
     const QRectF lr = ListRect();
     hover = -1;
     int offset = -1;
@@ -916,7 +916,9 @@ void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
         // Off the words a popup that is open stays, unless the reader's settings close it then.
         lookups->PointerMoved(false);
     }
-    update();
+    if (hover != prev_hover) {
+        update();
+    }
 }
 
 void GameBacklogOverlay::mousePressEvent(QMouseEvent* event) {
@@ -1047,6 +1049,7 @@ GameExplainOverlay::GameExplainOverlay(QWidget* over, const ChoicePicker::Colour
     setObjectName(QStringLiteral("game-explain-overlay"));
     setGeometry(over->rect());
     setMouseTracking(true);
+    setCursor(ReaderUi::Style::PointerCursor(ReaderUi::Style::PointerSize(over), over->devicePixelRatioF()));
     setFocusPolicy(Qt::StrongFocus);
     // The game's own picture is handed by the program (SetGamePicture), as the backlog's.
     frames.setInterval(16);
@@ -1387,22 +1390,10 @@ void GameExplainOverlay::paintEvent(QPaintEvent*) {
         p.fillRect(QRectF(track_x, thumb_y, 2.5 * s, thumb_h), colours.accent);
     }
 
-    // Footer
+    // Footer (buttons right-aligned first so notice never overlaps them)
     const double foot_y = c.bottom() - 48 * s;
     p.fillRect(QRectF(c.left() + 20 * s, foot_y, c.width() - 40 * s, 1), colours.rule);
     btn_hits.clear();
-    if (!notice.isEmpty()) {
-        p.setFont(meta_font);
-        p.setPen(colours.accent);
-        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, c.width() - 48 * s, 32 * s),
-                   Qt::AlignLeft | Qt::AlignVCenter, notice);
-    } else {
-        p.setFont(meta_font);
-        p.setPen(colours.dim);
-        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, 260 * s, 32 * s),
-                   Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("↑ / ↓ SCROLL  ·  L1 / R1 PAGE"));
-    }
-
     struct Hint {
         QString label;
         int key;
@@ -1427,6 +1418,16 @@ void GameExplainOverlay::paintEvent(QPaintEvent*) {
         p.drawText(br_hit, Qt::AlignCenter, hints[i].label);
         btn_hits.append({br_hit, hints[i].key});
         rx -= bw + 10 * s;
+    }
+    const double left_w = std::max(0.0, rx - (c.left() + 24 * s) - 8 * s);
+    if (!notice.isEmpty()) {
+        p.setPen(colours.accent);
+        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, left_w, 32 * s),
+                   Qt::AlignLeft | Qt::AlignVCenter, mfm.elidedText(notice, Qt::ElideRight, left_w));
+    } else {
+        p.setPen(colours.dim);
+        p.drawText(QRectF(c.left() + 24 * s, foot_y + 8 * s, left_w, 32 * s),
+                   Qt::AlignLeft | Qt::AlignVCenter, mfm.elidedText(QStringLiteral("↑ / ↓ SCROLL  ·  L1 / R1 PAGE"), Qt::ElideRight, left_w));
     }
 }
 

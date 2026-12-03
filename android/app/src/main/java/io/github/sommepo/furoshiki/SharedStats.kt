@@ -66,8 +66,9 @@ object SharedStats {
             .put("games", own.optJSONObject("games") ?: JSONObject()).put("systems", JSONObject()).put("days", days)
     }
 
-    /** This install's ID on the save sync service, as StatsSync sends it. */
-    private fun ownInstall(context: Context): String = ReaderSettings(context).statsInstall.lowercase()
+    /** This install's ID on the save sync service, as StatsSync sends it (read fresh across processes). */
+    private fun ownInstall(context: Context): String =
+        ReaderSettings.fresh(context).getString(ReaderSettings.KEY_STATS_INSTALL, null).orEmpty().lowercase()
 
     /** Writes the record when it differs from what is there; false when the folder cannot be written. */
     fun writeOwn(context: Context, record: JSONObject): Boolean = runCatching {

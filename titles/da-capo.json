@@ -7,6 +7,16 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v264",
+ "jiten": 113813,
+ "jiten_note": "Jiten's deck is D.C.P.C., the edition D.C.P.S. was made from; P.S. adds scenes, so it has more words than this.",
  "anilist": null,
- "guide": "da-capo"
+ "guide": "da-capo",
+ "jiten_figures": {
+  "difficulty": 2.11,
+  "words": 182470,
+  "decks": [
+   113813
+  ],
+  "fetched": "2026-12-02"
+ }
 }

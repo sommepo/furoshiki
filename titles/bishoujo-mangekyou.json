@@ -9,5 +9,13 @@
  "vndb": "v8038",
  "jiten": 266,
  "anilist": null,
- "guide": null
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 1.44,
+  "words": 69534,
+  "decks": [
+   266
+  ],
+  "fetched": "2026-12-02"
+ }
 }

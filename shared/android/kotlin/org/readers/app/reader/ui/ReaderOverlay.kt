@@ -656,6 +656,8 @@ class ReaderOverlay(
         screenText.outline = settings.screenTextOutline
         screenText.markStyle = settings.wordMark
         ReaderTextView.markStyle = settings.wordMark
+        screenText.markColour = settings.wordMarkColour
+        ReaderTextView.markColour = settings.wordMarkColour
         val top = settings.panelPosition == ReaderSettings.POSITION_TOP
         val edge = if (top) Gravity.TOP else Gravity.BOTTOM
         (panel.layoutParams as LayoutParams).apply {

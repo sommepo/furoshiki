@@ -15,6 +15,8 @@
 #include <optional>
 #include <QByteArray>
 #include <QList>
+#include <QRectF>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 
@@ -54,17 +56,25 @@ struct Event {
         Storage,  ///< An Agent script stored something: `which`, `op`, `args`
         Attached, ///< The engine reached the process
         Gone,     ///< The engine let go of the process
+        Placed,   ///< A game module's page: `text`, `speaker`, a box a code point in `boxes`, `view`
+        Cleared,  ///< A game module's page left the screen
     };
     Kind kind{Said};
     Thread thread;
     QString text;
     QString which, op;
     QStringList args;
+    QString speaker;      ///< Placed: who speaks, empty for narration
+    QList<QRectF> boxes;  ///< Placed: each code point's box, 0-1 of the game's own view
+    QSize view;           ///< Placed: the game's own view in its pixels
+    bool grows{};         ///< Placed: the page handed over before, with more text
 };
 
 /// One line of frida-inject's output with Agent's runtime in the script: a message as JSON
 /// ({"type":"send","payload":{"cmd":"copy","text":…}}, {"type":"error",…}), or a plain line the
-/// script logged. Nothing for a message that is no one's business here.
+/// script logged. Nothing for a message that is no one's business here. On the dev line a game
+/// module's own (../../pc/rance-x/hook.js): "furoshiki_ready", "furoshiki_line" (Placed) and
+/// "furoshiki_screen" (Cleared).
 [[nodiscard]] std::optional<Event> ReadInjectLine(const QByteArray& line);
 
 /// One line of Furoshiki's LunaHook host (hook-helper/luna_host.cpp), UTF-8 JSON:
@@ -111,6 +121,12 @@ public:
 private:
     QList<Thread> threads;
 };
+
+/// A game module's boxes (0-1 of the game's own view, `view` pixels) as 0-1 of its window's
+/// client area (`client` pixels): the view drawn as large as fits, its shape kept, in the middle
+/// (black bars at the sides or top and bottom where the shapes differ). The boxes as they are
+/// where either size is unknown.
+[[nodiscard]] QList<QRectF> FitView(const QList<QRectF>& boxes, QSize view, QSize client);
 
 /// Text an engine handed over, made one sentence a line the way line_feed.h's Normalise does not:
 /// an engine's sentence may hold several lines of a text box, which are one line here.

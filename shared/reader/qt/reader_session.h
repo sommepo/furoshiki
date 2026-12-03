@@ -231,6 +231,11 @@ public:
 
 signals:
     void LinePresented(const ReaderApp::PresentedLine& presented);
+    /// A card went into Anki: its line, and its word for a word card (else empty). Furoshiki's
+    /// companion window lists them.
+    void CardAdded(const QString& sentence, const QString& expression, const QString& reading);
+    /// The last card made was taken out of Anki again.
+    void CardUndone();
     void ProfileStatusChanged();
     /// Totals in the database changed.
     void ActivityChanged();

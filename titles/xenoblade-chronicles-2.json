@@ -7,6 +7,7 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 141247,
  "anilist": null,
  "guide": null,
  "screenscraper": {
@@ -14,5 +15,13 @@
  },
  "gametdb": {
   "swi": "ADENA"
+ },
+ "jiten_figures": {
+  "difficulty": 3.04,
+  "words": 363716,
+  "decks": [
+   141247
+  ],
+  "fetched": "2026-12-02"
  }
 }

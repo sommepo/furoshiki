@@ -289,6 +289,7 @@ struct SteamPad::Private {
     /// state reports is the controller; the others stay silent and cost nothing.
     void Listen(Listener& listener) {
         Bridge::Pad pad;
+        Sink local_sink(owner);
         int tuning_have = -1;
         OVERLAPPED pending{};
         pending.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -312,7 +313,7 @@ struct SteamPad::Private {
                 }
             }
             TakeTuning(pad, tuning_have);
-            if (!pad.Report(report, got, sink)) {
+            if (!pad.Report(report, got, local_sink)) {
                 continue;
             }
             Bridge::Pulse pulse{};

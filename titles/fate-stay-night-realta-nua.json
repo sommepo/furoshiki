@@ -6,6 +6,16 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v11",
+ "jiten": 233,
+ "jiten_note": "Jiten's deck is the 2004 PC Fate/stay night; Realta Nua is its all-ages edition with the same story.",
  "anilist": null,
- "guide": null
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 3.74,
+  "words": 694250,
+  "decks": [
+   233
+  ],
+  "fetched": "2026-12-02"
+ }
 }

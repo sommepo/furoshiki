@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v33133",
+ "jiten": 155692,
  "anilist": null,
  "guide": "twilight-syndrome-tansaku-hen",
  "screenscraper": {
   "ps1": 130940
+ },
+ "jiten_figures": {
+  "difficulty": 2.38,
+  "words": 35032,
+  "decks": [
+   155692
+  ],
+  "fetched": "2026-12-02"
  }
 }

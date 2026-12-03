@@ -51,6 +51,7 @@
 #include "ocr_helper.h"
 #include "line_titles.h"
 #include "text_strip.h"
+#include "companion_window.h"
 #include "reader/qt/lookup_flow.h"
 #include "reader/qt/reader_controller.h"
 #include "reader/qt/reader_pad.h"
@@ -1209,6 +1210,16 @@ MainWindow::MainWindow() {
                       [] { ReaderUi::LookupPopup::SetPadInUse(false); });
     // The titles read from lines, listed as a console's games are; the page's own commands for them.
     home->SetLinesChanged([this] { WriteLinesFile(); });
+    home->SetHookStop([this](const QString& process, const QString& id) {
+        if (hook == nullptr || !hook->Running() || hook->Of().process.compare(process, Qt::CaseInsensitive) != 0 ||
+            (!id.isEmpty() && hook->GameId() != id)) {
+            return;
+        }
+        qInfo("hook: %s stopped, %s", qUtf8Printable(hook->Of().process), id.isEmpty() ? "the wizard hooks it" : "taken off the library");
+        EndLines();
+        // Not seen: once the wizard is closed its title is read again by itself (WatchHooks).
+        hooks_seen.remove(process.toLower());
+    });
     // A console's games that no script reads, for the wizard's way of reading one by hook.
     home->SetUnscriptedGames([this](const QString& key) {
         QList<HomeWindow::UnscriptedGame> games;
@@ -1462,6 +1473,8 @@ MainWindow::MainWindow() {
 }
 
 MainWindow::~MainWindow() {
+    delete companion; // a window of its own, not a child of this one
+    companion = nullptr;
     if (home != nullptr) {
         home->SetDictionaries(nullptr);
         home->SetScripts(nullptr);
@@ -1501,11 +1514,18 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     // Why the program ends, for a log that otherwise stops as a crash would (2026-11-20).
     qInfo("quitting: the window %s%s", event->spontaneous() ? "was closed by Windows or its close button" : "was closed by the program",
           current != nullptr && current->session && current->session->Running() ? ", a game running" : "");
+    // The window may be hidden behind the companion: ending the reading must not show it again,
+    // and the program ends all the same (Qt ends it on a visible window's close only).
+    quitting = true;
+    const bool hidden = !isVisible();
     EndLines();
     if (current != nullptr && current->session && current->session->Running()) {
         current->session->Stop();
     }
     QMainWindow::closeEvent(event);
+    if (hidden && event->isAccepted()) {
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+    }
 }
 
 void MainWindow::LoadAllCores() {
@@ -2178,9 +2198,10 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
     }
     if ((!by_ocr && lines != nullptr && lines->Running() && lines->GameId() == title->id && lines->By() == title->by) ||
         (by_ocr && ocr != nullptr && ocr->Running() && ocr->GameId() == title->id)) {
-        // It is being read: its strip comes to the front.
+        // It is being read: its strip and the companion come to the front.
         strip->show();
         strip->raise();
+        StartCompanion(*title);
         return true;
     }
     // One thing is read at a time.
@@ -2266,6 +2287,7 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
     strip->Place();
     strip->show();
     home->Notify(QStringLiteral("%1 · %2").arg(title->title, by_ocr ? ocr->Said() : lines->Said()));
+    StartCompanion(*title);
     return true;
 }
 
@@ -2273,8 +2295,11 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
 
 bool MainWindow::ReadHook(const Lines::Title& title, QString& error) {
     if (hook != nullptr && hook->Running() && hook->GameId() == title.id) {
-        strip->show();
-        strip->raise();
+        if (!hook->Placing()) {
+            strip->show();
+            strip->raise();
+        }
+        StartCompanion(title);
         return true;
     }
     if (current != nullptr && current->session && current->session->Running()) {
@@ -2298,6 +2323,42 @@ bool MainWindow::ReadHook(const Lines::Title& title, QString& error) {
     ReaderUi::LookupPopup::SetConsoleKey(QStringLiteral("lines"));
     if (!hook->Start(title, SharedFolder(), error)) {
         return false;
+    }
+    if (hook->Placing()) {
+        // A game module: its lines come with every character's place on the game's screen, and
+        // the reader's layer lies over the game's own text, as over a core's game. No strip and
+        // no OCR placing.
+        if (placer != nullptr) {
+            placer->Set({});
+        }
+        if (overlay == nullptr) {
+            overlay = new OcrOverlay(this);
+        }
+        overlay->SetAccent(home->LookOfStrip().accent);
+        overlay->SetLine({}, {});
+        overlay->SetPlace({}, false);
+        module_place = QRect();
+        if (module_follow == nullptr) {
+            module_follow = new QTimer(this);
+            module_follow->setInterval(400);
+            connect(module_follow, &QTimer::timeout, this, [this] {
+                if (hook == nullptr || !hook->Running() || !hook->Placing()) {
+                    module_follow->stop();
+                    return;
+                }
+                PlaceModule(nullptr);
+            });
+            connect(hook, &HookSource::ScreenChanged, this, [this] {
+                if (hook->Placing()) {
+                    PlaceModule(nullptr);
+                }
+            });
+        }
+        module_follow->start();
+        strip->hide();
+        home->Notify(QStringLiteral("%1 · %2").arg(title.title, hook->Said()));
+        StartCompanion(title);
+        return true;
     }
     // With an OCR helper, the hooked text is also laid over the game's own: invisibly, to be
     // pointed at there as in a game a core plays.
@@ -2324,6 +2385,7 @@ bool MainWindow::ReadHook(const Lines::Title& title, QString& error) {
     strip->Place();
     strip->show();
     home->Notify(QStringLiteral("%1 · %2").arg(title.title, hook->Said()));
+    StartCompanion(title);
     return true;
 }
 
@@ -2588,6 +2650,10 @@ void MainWindow::MakeStrip() {
         if (lines != nullptr && lines->Running()) {
             strip->SetLine(presented);
         } else if (hook != nullptr && hook->Running()) {
+            if (hook->Placing()) {
+                PlaceModule(&presented);
+                return;
+            }
             strip->SetLine(presented);
             PlaceHooked(presented);
         } else if (ocr != nullptr && ocr->Running()) {
@@ -2659,16 +2725,248 @@ void MainWindow::HookedPlaced(const ReaderApp::PresentedLine& presented, bool ok
     overlay->SetPlace(Windows::Place(window), !window.title.isEmpty());
 }
 
+void MainWindow::PlaceModule(const ReaderApp::PresentedLine* presented) {
+    if (overlay == nullptr || hook == nullptr || !hook->Running()) {
+        return;
+    }
+    const Windows::Entry window = Windows::Find(GameWindow());
+    const QRect place = window.title.isEmpty() ? QRect() : Windows::Place(window);
+    if (presented != nullptr) {
+        overlay->SetLine(*presented, Hooks::FitView(hook->Boxes(), hook->View(), place.size()));
+        qInfo("hook: module line laid over the game, %lld boxes, window \"%s\" at %d,%d %dx%d", static_cast<long long>(hook->Boxes().size()),
+              qUtf8Printable(window.title), place.x(), place.y(), place.width(), place.height());
+    } else if (place.size() != module_place.size() && !overlay->Line().line.text.isEmpty()) {
+        // The window took another size: the line's boxes fitted to it again.
+        overlay->SetLine(overlay->Line(), Hooks::FitView(hook->Boxes(), hook->View(), place.size()));
+    }
+    module_place = place;
+    overlay->SetPlace(place, !place.isEmpty() && hook->OnScreen());
+}
+
 void MainWindow::PlaceOverlay() {
     if (overlay != nullptr && ocr != nullptr) {
         overlay->SetPlace(ocr->Place(), ocr->Running() && ocr->OnScreen());
     }
 }
 
+// ---- The companion (companion_window.h) ----
+
+ReaderUi::LookupFlow* MainWindow::ReadingFlow() {
+    const bool on_layer = overlay != nullptr && ((hook != nullptr && hook->Running() && hook->Placing()) || (ocr != nullptr && ocr->Running()));
+    if (on_layer) {
+        return &overlay->Lookups();
+    }
+    return strip != nullptr ? &strip->Lookups() : nullptr;
+}
+
+void MainWindow::StartCompanion(const Lines::Title& title) {
+    const bool by_hook = hook != nullptr && hook->Running() && hook->GameId() == title.id;
+    const bool by_ocr = !by_hook && ocr != nullptr && ocr->Running() && ocr->GameId() == title.id;
+    const bool by_lines = !by_hook && !by_ocr && lines != nullptr && lines->Running() && lines->GameId() == title.id;
+    if (!by_hook && !by_ocr && !by_lines) {
+        return;
+    }
+    if (companion == nullptr) {
+        companion = new CompanionWindow;
+        // What the popup's card says, in the companion's bar too.
+        connect(&ReaderUi::ReaderSession::Instance(), &ReaderUi::ReaderSession::LinePresented, companion, [this](const ReaderApp::PresentedLine& presented) {
+            if (companion->isVisible() && !presented.line.IsChoice()) {
+                companion->AddLine(presented);
+            }
+        });
+        connect(&ReaderUi::ReaderSession::Instance(), &ReaderUi::ReaderSession::CardAdded, companion,
+                [this](const QString& sentence, const QString& expression, const QString& reading) {
+                    if (companion->isVisible()) {
+                        companion->AddCard(sentence, expression, reading);
+                    }
+                });
+        connect(&ReaderUi::ReaderSession::Instance(), &ReaderUi::ReaderSession::CardUndone, companion, [this] { companion->TakeCard(); });
+        companion_watch = new QTimer(this);
+        companion_watch->setInterval(1500);
+        connect(companion_watch, &QTimer::timeout, this, [this] {
+            // The hooked game closed after it was read: the reading ends with it, and the library
+            // comes back (WatchHooks hooks it again when it next starts).
+            if (hook == nullptr || !hook->Running() || companion == nullptr || !companion->isVisible()) {
+                return;
+            }
+            if (hook->Engine().Attached()) {
+                companion_attached = true;
+            } else if (companion_attached && !Hooks::ProgramNamed(hook->Of().process)) {
+                qInfo("companion: %s closed, the reading ends", qUtf8Printable(hook->Of().process));
+                EndLines();
+            }
+        });
+    }
+    // How a card ended (and other words of the lookups) shows in the companion's bar too.
+    if (strip != nullptr) {
+        strip->Lookups().notify = [this](const QString& text) {
+            strip->Say(text);
+            if (companion != nullptr && companion->isVisible()) {
+                companion->Say(text);
+            }
+        };
+    }
+    if (overlay != nullptr) {
+        overlay->Lookups().notify = [this](const QString& text) {
+            if (companion != nullptr && companion->isVisible()) {
+                companion->Say(text);
+            } else {
+                home->Notify(text);
+            }
+        };
+    }
+    const HomeWindow::ScreenLook screen_look = home->LookOfScreen();
+    const HomeWindow::StripLook strip_look = home->LookOfStrip();
+    companion->SetLook({screen_look.ground, screen_look.raised, screen_look.ink, screen_look.muted, screen_look.accent, screen_look.rule,
+                        screen_look.font, strip_look.text});
+
+    CompanionWindow::Actions actions;
+    const QString source = by_hook ? QStringLiteral("HOOK") : by_ocr ? QStringLiteral("OCR") : QStringLiteral("LINES");
+    actions.info = [this, by_hook, by_ocr]() {
+        CompanionWindow::Info info;
+        if (by_hook && hook != nullptr && hook->Running()) {
+            const Hooks::Runner& runner = hook->Engine();
+            const QString program = hook->Of().process;
+            info.state = runner.Running() && runner.Attached() ? CompanionWindow::Info::Reading
+                         : !runner.Fault().isEmpty()            ? CompanionWindow::Info::Fault
+                                                                : CompanionWindow::Info::Waiting;
+            info.words = info.state == CompanionWindow::Info::Reading ? QStringLiteral("HOOKED")
+                         : info.state == CompanionWindow::Info::Fault ? QStringLiteral("STOPPED")
+                                                                      : QStringLiteral("WAITING FOR %1").arg(program.toUpper());
+            QString script = hook->Of().script;
+            if (script.startsWith(QStringLiteral("module:"))) {
+                script = script.mid(7) + QStringLiteral(" module");
+            }
+            info.rows = {{QStringLiteral("Program"), program},
+                         {QStringLiteral("Script"), script.isEmpty() ? hook->Label() : script},
+                         {QStringLiteral("Text hook"), runner.Running() ? runner.Status() : hook->Said()},
+                         {QStringLiteral("Lines"), QString::number(hook->Handed())}};
+            info.said = runner.Said();
+            if (!runner.Fault().isEmpty() && !info.said.contains(runner.Fault())) {
+                info.said.append(runner.Fault());
+            }
+        } else if (by_ocr && ocr != nullptr && ocr->Running()) {
+            const QString said = ocr->Said();
+            const bool waiting = said.startsWith(QStringLiteral("Waiting"));
+            info.state = waiting ? CompanionWindow::Info::Waiting : CompanionWindow::Info::Reading;
+            info.words = waiting ? QStringLiteral("WAITING FOR THE WINDOW") : QStringLiteral("READING BY OCR");
+            info.rows = {{QStringLiteral("Window"), ocr->Of().window}, {QStringLiteral("OCR"), ocr->Status()}};
+            info.said = {said};
+        } else if (lines != nullptr && lines->Running()) {
+            info.state = CompanionWindow::Info::Reading;
+            info.words = lines->Describe().label.toUpper();
+            info.rows = {{QStringLiteral("From"), lines->Describe().label}, {QStringLiteral("Status"), lines->Status()}};
+            info.said = {lines->Said()};
+        }
+        return info;
+    };
+    actions.card = [this] {
+        const auto& current_line = ReaderUi::ReaderSession::Instance().Current();
+        ReaderUi::LookupFlow* flow = ReadingFlow();
+        if (!current_line || flow == nullptr) {
+            companion->Say(QStringLiteral("No line yet"));
+            return;
+        }
+        flow->MineSentence(*current_line);
+    };
+    actions.undo = [this] {
+        if (ReaderUi::LookupFlow* flow = ReadingFlow()) {
+            flow->UndoLast();
+        }
+    };
+    actions.library = [this] {
+        home->ShowAsSet();
+        raise();
+        activateWindow();
+    };
+    actions.stop = [this] { EndLines(); };
+    actions.stop_label = by_hook ? QStringLiteral("STOP HOOK") : QStringLiteral("STOP READING");
+    actions.restart_label = by_hook ? QStringLiteral("RELOAD SCRIPT") : by_ocr ? QStringLiteral("RESTART") : QStringLiteral("RECONNECT");
+    actions.restart = [this, title] {
+        // Stopped and read again: the script and the program's bytes are read afresh.
+        EndLines();
+        QString error;
+        if (!ReadLines(Lines::PathOf(title), error)) {
+            home->Notify(error);
+            if (companion != nullptr && companion->isVisible()) {
+                companion->Say(error);
+            }
+        }
+    };
+#ifndef READER_NO_EXPLAIN
+    actions.explain = [this] { ReaderUi::RunExplainDialog(companion); };
+#endif
+    actions.title_id = title.id;
+#ifndef READER_NO_SAVE_SYNC
+    actions.guide_service = Home::Services::Of(QStringLiteral("furochibi"));
+    actions.game_id = title.id;
+#endif
+    if (overlay != nullptr && (by_ocr || (by_hook && hook->Placing()))) {
+        actions.layer_label = QStringLiteral("LAYER");
+        actions.layer_on = [this] { return overlay != nullptr && !overlay->Hidden(); };
+        actions.set_layer = [this](bool on) {
+            overlay->SetHidden(!on);
+            if (hook != nullptr && hook->Running() && hook->Placing()) {
+                PlaceModule(nullptr);
+            } else {
+                PlaceOverlay();
+            }
+        };
+    } else if (strip != nullptr) {
+        actions.layer_label = QStringLiteral("TEXT PANEL");
+        actions.layer_on = [this] { return strip != nullptr && strip->isVisible(); };
+        actions.set_layer = [this](bool on) { strip->setVisible(on); };
+    }
+    actions.click_on = [] { return ReaderUi::ReaderSession::Instance().Settings().ScreenText(); };
+    actions.set_click = [](bool on) {
+        auto& s = ReaderUi::ReaderSession::Instance();
+        s.Settings().SetValue(ReaderApp::ReaderSettings::KeyScreenText, on);
+        s.Settings().Sync();
+        s.OnSettingsChanged();
+    };
+    if (overlay != nullptr) {
+        overlay->SetHidden(false); // a new reading shows its layer
+    }
+    const bool shown = companion->isVisible();
+    companion->Begin(home->ShelfNameOf(title.id, title.title), home->TitleCoverOf(title.id, Lines::CoverOf(SharedFolder(), title.id)), source, actions);
+    if (const auto& current_line = ReaderUi::ReaderSession::Instance().Current()) {
+        companion->AddLine(*current_line);
+    }
+    companion_attached = false;
+    companion_watch->start();
+    if (!shown) {
+        companion->Place();
+        companion->show();
+    }
+    companion->raise();
+    // The program's own window gives way: the game is another program's window.
+    hide();
+    qInfo("companion: %s read by %s", qUtf8Printable(title.title), qUtf8Printable(source));
+}
+
+void MainWindow::EndCompanion() {
+    if (companion == nullptr || !companion->isVisible()) {
+        return;
+    }
+    companion_watch->stop();
+    companion->hide();
+    // The library comes back, unless another title is being read already (a restart, another
+    // title of the same program).
+    QTimer::singleShot(0, this, [this] {
+        const bool reading = (hook != nullptr && hook->Running()) || (ocr != nullptr && ocr->Running()) || (lines != nullptr && lines->Running());
+        if (!reading && !isVisible() && !quitting) {
+            home->ShowAsSet();
+            raise();
+            activateWindow();
+        }
+    });
+}
+
 void MainWindow::EndLines() {
     const bool from_lines = lines != nullptr && lines->Running(), from_window = ocr != nullptr && ocr->Running();
     const bool from_hook = hook != nullptr && hook->Running();
     if (!from_lines && !from_window && !from_hook) {
+        EndCompanion();
         return;
     }
     if (from_hook) {
@@ -2687,6 +2985,7 @@ void MainWindow::EndLines() {
         PlaceOverlay();
     }
     strip->hide();
+    EndCompanion();
     WriteLinesFile();
     SendStats();
 }
@@ -2745,6 +3044,30 @@ bool MainWindow::LinesCommand(const QString& word, const QString& rest) {
         }
     } else if (word == QStringLiteral("lines-stop")) {
         EndLines();
+    } else if (word == QStringLiteral("companion-say")) {
+        // What the companion shows, for a test to read in the log.
+        if (companion != nullptr) {
+            qInfo("companion: %s, %s; library %s, strip %s, layer %s", companion->isVisible() ? "shown" : "hidden", qUtf8Printable(companion->Describe()),
+                  isVisible() ? "shown" : "hidden", strip != nullptr && strip->isVisible() ? "shown" : "hidden",
+                  overlay != nullptr && overlay->isVisible() ? "shown" : "hidden");
+        } else {
+            qInfo("companion: none; library %s", isVisible() ? "shown" : "hidden");
+        }
+    } else if (word == QStringLiteral("companion-press")) {
+        // companion-press NAME: a click on that control of the companion.
+        if (companion == nullptr || !companion->Press(rest.trimmed())) {
+            qWarning("companion-press: no control \"%s\"", qUtf8Printable(rest.trimmed()));
+        }
+    } else if (word == QStringLiteral("companion-fold")) {
+        // companion-fold open|bar: unfolded or folded at once, without the movement.
+        if (companion != nullptr) {
+            companion->SetOpen(rest.trimmed() == QStringLiteral("open"), false);
+        }
+    } else if (word == QStringLiteral("companion-picture")) {
+        // companion-picture FILE: the companion as it is drawn now.
+        if (companion != nullptr && !companion->grab().save(rest.trimmed())) {
+            qWarning("companion-picture: couldn't write %s", qUtf8Printable(rest.trimmed()));
+        }
     } else if (word == QStringLiteral("clipboard")) {
         QGuiApplication::clipboard()->setText(rest);
     } else if (word == QStringLiteral("strip-lookup")) {
@@ -2913,6 +3236,12 @@ void MainWindow::ToggleTextPanel() {
 
 void MainWindow::ToggleGuide() {
 #ifndef READER_NO_SAVE_SYNC
+    if (companion != nullptr && companion->isVisible()) {
+        // A title of this computer: the guide is the companion's tab.
+        companion->SetOpen(true);
+        companion->SetTab(CompanionWindow::Guide);
+        return;
+    }
     if (current == nullptr || pages->currentWidget() != screen) {
         return;
     }
@@ -2926,6 +3255,10 @@ void MainWindow::ToggleGuide() {
 
 void MainWindow::GuideDone() {
 #ifndef READER_NO_SAVE_SYNC
+    if (companion != nullptr && companion->isVisible()) {
+        companion->GuideTick();
+        return;
+    }
     if (guide_overlay != nullptr) {
         guide_overlay->Done();
     }
@@ -3167,7 +3500,8 @@ void MainWindow::FindGames() {
                 const QString name = ConsoleFull(key, key.toUpper());
                 const qsizetype have = own_games[key].size();
                 const qsizetype without = std::count_if(unread.cbegin(), unread.cend(), [&](const HomeWindow::UnreadGame& game) { return game.console == key; });
-                home->Say(have > 0      ? (have == 1 ? QStringLiteral("1 %1 game in the library") : QStringLiteral("%2 %1 games in the library").arg(have)).arg(name)
+                home->Say(have > 0      ? (have == 1 ? QStringLiteral("1 %1 game in the library").arg(name)
+                                                     : QStringLiteral("%1 %2 games in the library").arg(have).arg(name))
                           : without > 0 ? QStringLiteral("No %1 game there has a game script yet. Install game scripts in Settings, Consoles, or add one game to read by OCR").arg(name)
                                         : QStringLiteral("No %1 games found in the game folders").arg(name));
             }
@@ -4683,12 +5017,16 @@ void MainWindow::OpenPadSetup(const QString& key, const QString& name, int repor
             SetStoredLayout(key, family);
             qInfo("controllers: layout %s set up for %s", qPrintable(Home::PadNames::LayoutKey(family)), qPrintable(PadInUseName()));
         },
-        [this, key](bool set_up) {
+        [this, key, over_game](bool set_up) {
             if (!key.isEmpty() && StoredLayout(key) < 0) {
                 pad_setup_skipped.insert(key); // closed without an answer: asked again next time
             }
             ReaderUi::CaptureBackButtons({});
-            home->setFocus();
+            if (over_game && screen) {
+                screen->setFocus();
+            } else {
+                home->setFocus();
+            }
             if (set_up) {
                 OpenControllerMap(true); // on its Shortcuts
             }

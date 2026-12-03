@@ -35,6 +35,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Network)
 add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp src/play_settings.h
 	# Reading statistics shared between devices through a synced folder.
 	src/shared_stats.cpp src/shared_stats.h
+	# The log a user sends with a bug report (Settings, Share log).
+	src/log_report.cpp src/log_report.h
 	src/popup_style.cpp src/popup_style.h
 	src/popup_controls.cpp src/popup_controls.h
 	# The popup made by hand in its customiser, without CSS (docs/furoshiki-3.md, 15).
@@ -54,6 +56,8 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	# the WebSocket they come over, the titles read that way.
 	src/line_feed.cpp src/line_feed.h
 	src/line_titles.cpp src/line_titles.h
+	# A title's figures on Jiten from its record: the shelf's difficulty badge and word count.
+	src/jiten.cpp src/jiten.h
 	src/ws_client.cpp src/ws_client.h
 	# A window of this computer read by OCR: the windows there are and their pictures, and the
 	# OCR helper's client (Furochibi's service, at an address that is the device's setting).
@@ -97,6 +101,15 @@ qt_add_resources(home_core "icon" PREFIX "/icon" BASE "${CMAKE_CURRENT_SOURCE_DI
 # How a console's page groups its core's settings (cores/setting_groups.json), the Android app's alike.
 qt_add_resources(home_core "setting_groups" PREFIX "/cores" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../cores" FILES ../cores/setting_groups.json)
 qt_add_resources(home_core "hooks" PREFIX "/hooks" BASE "${CMAKE_CURRENT_SOURCE_DIR}/hooks" FILES hooks/agent_host.js)
+# The dev line's own PC game modules (../pc/<game>/hook.js, ../pc/AGENTS.md), built in as
+# :/hooks/games/<game>/hook.js. A published build has none, and pc/ is not in the public tree.
+if(NOT HOME_PUBLIC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../pc")
+	file(GLOB home_game_modules RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../pc" CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../pc/*/hook.js")
+	if(home_game_modules)
+		list(TRANSFORM home_game_modules PREPEND "../pc/" OUTPUT_VARIABLE home_game_module_files)
+		qt_add_resources(home_core "games" PREFIX "/hooks/games" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../pc" FILES ${home_game_module_files})
+	endif()
+endif()
 if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/pairing.cpp src/pairing.h)
 endif()
@@ -435,7 +448,7 @@ if(HOME_CORES)
 	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/crt_layers.cpp src/crt_layers.h
 		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp src/settings_crt.cpp
 		src/reader_rows.cpp src/reader_rows.h
-		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h
+		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h src/companion_window.cpp src/companion_window.h
 		src/ocr_source.cpp src/ocr_source.h src/core_ocr.cpp src/core_ocr.h src/ocr_overlay.cpp src/ocr_overlay.h src/global_key.cpp src/global_key.h src/choice_picker.cpp src/choice_picker.h src/game_overlays.cpp src/game_overlays.h src/controller_map.cpp src/controller_map.h src/controller_screen.cpp src/controller_screen.h
 		src/pad_setup.cpp src/pad_setup.h
 		src/pad_shortcuts.cpp src/pad_shortcuts.h

@@ -45,7 +45,7 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
             r.run()
         }, "ReaderMediaKeep").apply { priority = Thread.MIN_PRIORITY }
     }
-    private val directory = File(context.cacheDir, "reader/media").apply { mkdirs() }
+    private val directory = folder(context)
     private val pending = HashMap<Long, Runnable>()
     private val captured = LinkedHashSet<Long>()
 
@@ -284,7 +284,9 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
                     keptClips.remove(oldest)
                     evicted.add(oldest)
                 }
-                if (evicted.isNotEmpty()) keeping.execute { for (id in evicted) clipFileFor(id).delete() }
+                // Not after release(): a clip that was still being encoded as the game ended comes here late,
+                // and a shut-down executor throws on the main thread. The cache is emptied at the next start.
+                if (evicted.isNotEmpty() && !keeping.isShutdown) keeping.execute { for (id in evicted) clipFileFor(id).delete() }
             }
         }
     }
@@ -394,6 +396,13 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
     }
 
     companion object {
+        /**
+         * The card media folder: where a file for a card is made before Anki takes it. One of the
+         * two folders the app may hand other apps files from (res/xml/reader_file_paths.xml), so
+         * a file AnkiDroid is to read must be made here.
+         */
+        fun folder(context: Context) = File(context.cacheDir, "reader/media").apply { mkdirs() }
+
         private const val LINE_SETTLE_MS = 1500L
         private const val JPEG_QUALITY = 88
         private const val CHANNELS = 2

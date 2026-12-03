@@ -7,9 +7,23 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v3696",
+ "jiten": 131674,
+ "jiten_also": [
+  131629
+ ],
+ "jiten_note": "with be holds two games: My Merry May and My Merry Maybe, a deck each on Jiten.",
  "anilist": null,
  "guide": null,
  "screenscraper": {
   "psp": 144545
+ },
+ "jiten_figures": {
+  "difficulty": 2.21,
+  "words": 528229,
+  "decks": [
+   131674,
+   131629
+  ],
+  "fetched": "2026-12-02"
  }
 }

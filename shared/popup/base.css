@@ -81,7 +81,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   border-radius: 4px;
   padding: 0 3px;
 }
-.popup.no-mark .entry.unknown .headword { background: none; box-shadow: none; padding: 0; }
+.popup.no-mark .entry.unknown .headword { background: none; box-shadow: none; padding: 0; text-decoration: none; border-bottom: none; color: inherit; }
 .tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .tag { font-size: calc(11px * var(--scale)); color: var(--dim); }
 .tag-name::after { content: " "; }
@@ -349,7 +349,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .sc .sc-img.gloss-image-container.natural { width: auto; height: auto; }
 .sc .gloss-image { display: block; width: 100%; height: 100%; max-width: 100%; object-fit: contain; }
 .sc .sc-img.natural .gloss-image { width: auto; height: auto; }
-.sc .gloss-image-container[data-sc-appearance="auto"]:not(.no-background) { background: color-mix(in srgb, #ffffff 92%, transparent); border-radius: 2px; }
+.sc .gloss-image-container[data-sc-appearance="auto"]:not(.no-background) { background: rgba(255, 255, 255, 0.92); border-radius: 2px; }
 /* A monochrome picture (a rare character's glyph) in the text's colour. */
 .sc .gloss-image-mask { display: block; width: 100%; height: 100%; background-color: currentColor;
   -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
@@ -454,14 +454,18 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    here instead of before it. --ground-see and --fold-see (popup.js, seeThroughGround) are the
    colour's own alpha times --opacity, as the color-mix above gives it. */
 @supports not (color: color-mix(in srgb, red 50%, blue)) {
-  .popup { background: var(--ground-see, var(--ground)); --fold: var(--fold-see, var(--raised, rgba(255, 255, 255, 0.08))); }
-  .popup.scrolling::-webkit-scrollbar-thumb { background-color: rgba(236, 229, 211, 0.34); }
-  .popup::-webkit-scrollbar-thumb:active { background-color: rgba(236, 229, 211, 0.52); }
-  .kanji-chip { border-color: var(--edge); background: var(--box); }
-  .kanji-chip.active { border-color: var(--accent); background: rgba(217, 71, 43, 0.24); }
+  .popup { background: var(--ground-see, var(--ground)); --fold: var(--fold-see, var(--raised, rgba(128, 128, 128, 0.14))); }
+  .popup.scrolling::-webkit-scrollbar-thumb { background-color: rgba(128, 128, 128, 0.42); }
+  .popup::-webkit-scrollbar-thumb:active { background-color: rgba(128, 128, 128, 0.62); }
+  .kanji-chip { border: 1px solid var(--edge); background: var(--box); }
+  .kanji-chip.active { border-color: var(--accent); background: rgba(128, 128, 128, 0.24); }
   .popup.folder .kanji-chip, .popup.folder .kanji-chip.active { border-color: transparent; background: none; }
   .entry.unknown .headword { background: rgba(127, 127, 127, 0.25); box-shadow: none; }
-  .tag.name { border-color: var(--accent); }
-  .card { border-color: var(--edge); }
-  .about, .sc [data-sc-content="example-sentence"] { color: var(--text); }
+  /* The whole border, not its colour alone: a border shorthand with a color-mix in it counts as
+     unset here, so its style is "none" and a colour by itself draws nothing. */
+  .tag.name { border: 1px solid var(--accent); }
+  .card, .card.book { border: 1px solid var(--edge); }
+  .name-card .portrait { border: 1px solid var(--edge); background: rgba(128, 128, 128, 0.12); }
+  .alias { background: rgba(128, 128, 128, 0.12); border: 1px solid var(--edge); }
+  .about, .sc [data-sc-content="example-sentence"], .sc [data-sc-content="examples"], .sc [data-sc-content="example"] { color: var(--text); }
 }

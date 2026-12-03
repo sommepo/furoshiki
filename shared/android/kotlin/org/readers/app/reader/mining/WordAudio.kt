@@ -8,6 +8,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import org.readers.app.reader.ReaderLog
+import org.readers.app.reader.anki.AnkiClient
 
 /**
  * The word of a card as somebody says it: a recording from JapanesePod101's dictionary, the
@@ -68,6 +70,36 @@ object WordAudio {
         if (!isRecording(bytes)) return false
         into.writeBytes(bytes!!)
         return true
+    }
+
+    /**
+     * Puts the recording of the word into Anki and returns the name Anki keeps it under. Null
+     * when the dictionary has none, cannot be reached or Anki did not take the file: the card is
+     * then made without it, and the log says which it was.
+     *
+     * The file on its way is made in [folder], which must be a folder the app may hand other
+     * apps files from (the card media folder, res/xml/reader_file_paths.xml). AnkiDroid is
+     * handed the file itself; one made anywhere else is refused before it reaches AnkiDroid,
+     * which is how every card made through AnkiDroid went without this recording until
+     * 2026-12-03.
+     */
+    fun store(client: AnkiClient, expression: String, reading: String, folder: File): String? {
+        var file: File? = null
+        return try {
+            folder.mkdirs()
+            file = File.createTempFile("word", ".mp3", folder)
+            if (fetch(expression, reading, file)) {
+                client.storeMedia(file, fileName(expression, reading))
+            } else {
+                ReaderLog.info("Word audio: no recording to be had for this card's word")
+                null
+            }
+        } catch (e: Exception) {
+            ReaderLog.warning("Word audio: not put on the card: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        } finally {
+            file?.delete()
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =

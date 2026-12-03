@@ -115,34 +115,43 @@ public:
         QDir().mkpath(data_folder);
         const std::wstring folder = QDir::toNativeSeparators(data_folder).toStdWString();
         QPointer<WebView2Popup> self(this);
-        Loader()(nullptr, folder.c_str(), nullptr,
-                 new EnvironmentDone([self, window](HRESULT result, ICoreWebView2Environment* environment) {
-                     if (!self) {
-                         return S_OK;
-                     }
-                     if (FAILED(result) || !environment) {
-                         self->Received(QStringLiteral("{\"type\":\"failed\"}"));
-                         return result;
-                     }
-                     return environment->CreateCoreWebView2Controller(
-                         window, new ControllerDone([self](HRESULT made, ICoreWebView2Controller* made_controller) {
-                             if (!self) {
-                                 if (made_controller) {
-                                     made_controller->Close();
-                                 }
-                                 return S_OK;
-                             }
-                             if (SUCCEEDED(made) && made_controller) {
-                                 self->Start(made_controller);
-                             } else {
-                                 self->Received(QStringLiteral("{\"type\":\"failed\"}"));
-                             }
-                             return made;
-                         }));
-                 }));
+        auto* env_done = new EnvironmentDone([self, window](HRESULT result, ICoreWebView2Environment* environment) {
+            if (!self) {
+                return S_OK;
+            }
+            if (FAILED(result) || !environment) {
+                self->Received(QStringLiteral("{\"type\":\"failed\"}"));
+                return result;
+            }
+            auto* ctrl_done = new ControllerDone([self](HRESULT made, ICoreWebView2Controller* made_controller) {
+                if (!self) {
+                    if (made_controller) {
+                        made_controller->Close();
+                    }
+                    return S_OK;
+                }
+                if (SUCCEEDED(made) && made_controller) {
+                    self->Start(made_controller);
+                } else {
+                    self->Received(QStringLiteral("{\"type\":\"failed\"}"));
+                }
+                return made;
+            });
+            const HRESULT hr = environment->CreateCoreWebView2Controller(window, ctrl_done);
+            ctrl_done->Release();
+            return hr;
+        });
+        Loader()(nullptr, folder.c_str(), nullptr, env_done);
+        env_done->Release();
     }
 
     ~WebView2Popup() override {
+        if (webview && has_message_token) {
+            webview->remove_WebMessageReceived(message_token);
+        }
+        if (controller && has_focus_token) {
+            controller->remove_GotFocus(focus_token);
+        }
         if (controller) {
             controller->Close();
             controller->Release();
@@ -184,46 +193,46 @@ private:
             settings->put_IsZoomControlEnabled(FALSE);
             settings->Release();
         }
-        EventRegistrationToken token{};
         // A click in the page gives it the keyboard; the game keeps the keyboard: it goes back to
         // the window under the popup at once.
         using FocusHeard = Callback<ICoreWebView2FocusChangedEventHandler, ICoreWebView2Controller*, IUnknown*>;
         QPointer<WebView2Popup> self(this);
-        controller->add_GotFocus(new FocusHeard([self](ICoreWebView2Controller*, IUnknown*) {
-                                     if (!self) {
-                                         return S_OK;
-                                     }
-                                     QMetaObject::invokeMethod(
-                                         self,
-                                         [self] {
-                                             if (!self) {
-                                                 return;
-                                             }
-                                             QWidget* popup = self->window();
-                                             QWidget* owner = popup ? popup->parentWidget() : nullptr;
-                                             if (owner) {
-                                                 const HWND game = reinterpret_cast<HWND>(owner->window()->winId());
-                                                 SetForegroundWindow(game);
-                                                 ::SetFocus(game);
-                                             }
-                                         },
-                                         Qt::QueuedConnection);
-                                     return S_OK;
-                                 }),
-                                 &token);
-        webview->add_WebMessageReceived(
-            new MessageHeard([self](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) {
-                if (!self) {
-                    return S_OK;
-                }
-                LPWSTR text = nullptr;
-                if (SUCCEEDED(args->TryGetWebMessageAsString(&text)) && text) {
-                    self->Received(QString::fromWCharArray(text));
-                    CoTaskMemFree(text);
-                }
+        auto* focus_handler = new FocusHeard([self](ICoreWebView2Controller*, IUnknown*) {
+            if (!self) {
                 return S_OK;
-            }),
-            &token);
+            }
+            QMetaObject::invokeMethod(
+                self,
+                [self] {
+                    if (!self) {
+                        return;
+                    }
+                    QWidget* popup = self->window();
+                    QWidget* owner = popup ? popup->parentWidget() : nullptr;
+                    if (owner) {
+                        const HWND game = reinterpret_cast<HWND>(owner->window()->winId());
+                        SetForegroundWindow(game);
+                        ::SetFocus(game);
+                    }
+                },
+                Qt::QueuedConnection);
+            return S_OK;
+        });
+        has_focus_token = SUCCEEDED(controller->add_GotFocus(focus_handler, &focus_token));
+        focus_handler->Release();
+        auto* msg_handler = new MessageHeard([self](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) {
+            if (!self) {
+                return S_OK;
+            }
+            LPWSTR text = nullptr;
+            if (SUCCEEDED(args->TryGetWebMessageAsString(&text)) && text) {
+                self->Received(QString::fromWCharArray(text));
+                CoTaskMemFree(text);
+            }
+            return S_OK;
+        });
+        has_message_token = SUCCEEDED(webview->add_WebMessageReceived(msg_handler, &message_token));
+        msg_handler->Release();
         Place();
         controller->put_IsVisible(TRUE);
         const std::wstring page = QString::fromUtf8(PopupPage).toStdWString();
@@ -241,6 +250,10 @@ private:
 
     ICoreWebView2Controller* controller{};
     ICoreWebView2* webview{};
+    EventRegistrationToken focus_token{};
+    EventRegistrationToken message_token{};
+    bool has_focus_token{};
+    bool has_message_token{};
 };
 
 } // namespace

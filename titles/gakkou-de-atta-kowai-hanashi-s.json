@@ -7,9 +7,19 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v745",
+ "jiten": 163052,
+ "jiten_note": "Jiten's deck is the 1995 Super Famicom game (the same VNDB entry); S is its PlayStation edition with added stories.",
  "anilist": null,
  "guide": null,
  "screenscraper": {
   "ps1": 130781
+ },
+ "jiten_figures": {
+  "difficulty": 2.05,
+  "words": 531875,
+  "decks": [
+   163052
+  ],
+  "fetched": "2026-12-02"
  }
 }

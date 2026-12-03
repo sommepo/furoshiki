@@ -93,7 +93,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   border-radius: 4px;
   padding: 0 3px;
 }
-.popup.no-mark .entry.unknown .headword { background: none; box-shadow: none; padding: 0; }
+.popup.no-mark .entry.unknown .headword { background: none; box-shadow: none; padding: 0; text-decoration: none; border-bottom: none; color: inherit; }
 .tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .tag { font-size: calc(11px * var(--scale)); color: var(--dim); }
 .tag-name::after { content: " "; }
@@ -361,7 +361,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .sc .sc-img.gloss-image-container.natural { width: auto; height: auto; }
 .sc .gloss-image { display: block; width: 100%; height: 100%; max-width: 100%; object-fit: contain; }
 .sc .sc-img.natural .gloss-image { width: auto; height: auto; }
-.sc .gloss-image-container[data-sc-appearance="auto"]:not(.no-background) { background: color-mix(in srgb, #ffffff 92%, transparent); border-radius: 2px; }
+.sc .gloss-image-container[data-sc-appearance="auto"]:not(.no-background) { background: rgba(255, 255, 255, 0.92); border-radius: 2px; }
 /* A monochrome picture (a rare character's glyph) in the text's colour. */
 .sc .gloss-image-mask { display: block; width: 100%; height: 100%; background-color: currentColor;
   -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
@@ -466,16 +466,20 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    here instead of before it. --ground-see and --fold-see (popup.js, seeThroughGround) are the
    colour's own alpha times --opacity, as the color-mix above gives it. */
 @supports not (color: color-mix(in srgb, red 50%, blue)) {
-  .popup { background: var(--ground-see, var(--ground)); --fold: var(--fold-see, var(--raised, rgba(255, 255, 255, 0.08))); }
-  .popup.scrolling::-webkit-scrollbar-thumb { background-color: rgba(236, 229, 211, 0.34); }
-  .popup::-webkit-scrollbar-thumb:active { background-color: rgba(236, 229, 211, 0.52); }
-  .kanji-chip { border-color: var(--edge); background: var(--box); }
-  .kanji-chip.active { border-color: var(--accent); background: rgba(217, 71, 43, 0.24); }
+  .popup { background: var(--ground-see, var(--ground)); --fold: var(--fold-see, var(--raised, rgba(128, 128, 128, 0.14))); }
+  .popup.scrolling::-webkit-scrollbar-thumb { background-color: rgba(128, 128, 128, 0.42); }
+  .popup::-webkit-scrollbar-thumb:active { background-color: rgba(128, 128, 128, 0.62); }
+  .kanji-chip { border: 1px solid var(--edge); background: var(--box); }
+  .kanji-chip.active { border-color: var(--accent); background: rgba(128, 128, 128, 0.24); }
   .popup.folder .kanji-chip, .popup.folder .kanji-chip.active { border-color: transparent; background: none; }
   .entry.unknown .headword { background: rgba(127, 127, 127, 0.25); box-shadow: none; }
-  .tag.name { border-color: var(--accent); }
-  .card { border-color: var(--edge); }
-  .about, .sc [data-sc-content="example-sentence"] { color: var(--text); }
+  /* The whole border, not its colour alone: a border shorthand with a color-mix in it counts as
+     unset here, so its style is "none" and a colour by itself draws nothing. */
+  .tag.name { border: 1px solid var(--accent); }
+  .card, .card.book { border: 1px solid var(--edge); }
+  .name-card .portrait { border: 1px solid var(--edge); background: rgba(128, 128, 128, 0.12); }
+  .alias { background: rgba(128, 128, 128, 0.12); border: 1px solid var(--edge); }
+  .about, .sc [data-sc-content="example-sentence"], .sc [data-sc-content="examples"], .sc [data-sc-content="example"] { color: var(--text); }
 }
 </style>
 <style id="console"></style>
@@ -879,7 +883,14 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     const above = row && getComputedStyle(row).position === "sticky" ? row.offsetHeight : 0;
     const first = root.querySelector(".entry") === section;
     easeUntil = performance.now() + 600; // the host brings the height to the entry smoothly
-    glide(first ? 0 : Math.max(0, top - above - 2));
+    stepping = true;
+    const landed = () => {
+      if (!stepping) return;
+      stepping = false;
+      restTop = popup.scrollTop;
+    };
+    glide(first ? 0 : Math.max(0, top - above - 2), landed);
+    setTimeout(landed, 400);
   }
 
   /** The popup's scroll taken to [to] in about a tenth of a second (at once where motion is unwanted). */
@@ -1215,6 +1226,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   // the window takes the taller of the two heights at once, the box goes from the old height to
   // the new one, and the page says "eased" so that a window that is to be shorter shrinks only then.
   let pageEase = false, easeToEntry = false, heightEase = null, lastFit = 0, lastContent = 0;
+  // True for the one report a tab's change sends before its ease starts: the app reads it as
+  // "an ease follows" (the size message's pageEase), and keeps the taller window until "eased".
+  let easeComing = false;
   /** Stops an ease's timer and its wait for the window to grow. */
   function letGo(state) {
     clearTimeout(state.timer);
@@ -1320,7 +1334,11 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     pin();
     placePaneMarks(true);
     rise([state.pane]);
+    // The same test as easeHeight's: this report is the only one the app gets before the ease
+    // (report waits while one runs), so it has to say that one follows.
+    easeComing = pageEase && !still && heightBefore > 0;
     report(true);
+    easeComing = false;
     easeHeight(heightBefore);
     if (laterTimer) { clearTimeout(laterTimer); laterTimer = 0; } // the old tab's, if still waiting
     scheduleLater();
@@ -2144,6 +2162,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   }
   function seeThroughGround(root, opacityVal) {
     if (supportsColorMix) return;
+    // Reader.setStyle calls this with nothing: the page's own style, and the opacity as it is set.
+    root = root || document.documentElement.style;
+    if (opacityVal === undefined) opacityVal = root.getPropertyValue("--opacity").trim();
     const key = styleEpoch + ":" + (opacityVal || "");
     if (key === groundCacheKey) return;
     groundCacheKey = key;
@@ -2239,7 +2260,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
       const head = () => {
         const cur = current();
         if (!asCharacter) section.insertBefore(headline(cur), section.firstChild);
-        if (!cur.kanji) placeButtons(section, buttons(cur, index));
+        if (!cur.kanji && !cur.noCard) placeButtons(section, buttons(cur, index));
       };
       const isVisibleCard = !deck || entryKanji === activeKanji;
       const headNow = isVisibleCard && heads < EAGER_HEADS;
@@ -2386,12 +2407,14 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     const frame = popup.offsetHeight - popup.clientHeight;
     const style = getComputedStyle(popup);
     const under = parseFloat(style.paddingBottom) || 0;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    const popupBox = popup.getBoundingClientRect();
     const entries = shownEntries();
     const hand = chosen >= 0 ? chosen : follow;
     const section = entries.find((node) => Number(node.dataset.index) === hand) || entries[0];
     let fit = content, need = 0;
     if (section) {
-      const box = popup.getBoundingClientRect();
+      const box = popupBox;
       const place = section.getBoundingClientRect();
       const card = section.closest(".kanji-card.on");
       const deck = card ? card.closest(".kanji-deck") : null;
@@ -2402,15 +2425,16 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
       } else {
         const row = popup.querySelector(".tabs");
         const stickyTab = (row && getComputedStyle(row).position === "sticky") ? row.offsetHeight : 0;
-        const top = section === entries[0] ? 0 : place.top - box.top + popup.scrollTop - stickyTab - (parseFloat(style.paddingTop) || 0);
+        const top = section === entries[0] ? 0 : place.top - box.top + popup.scrollTop - stickyTab - padTop;
         fit = Math.ceil(place.bottom - box.top + popup.scrollTop - top + under + frame);
       }
       const first = section.querySelector(".sense, .name-card, .kanji, .forms");
       if (first) {
         const line = parseFloat(getComputedStyle(first).lineHeight) || 20;
-        const startTop = section === entries[0] ? 0 : place.top - box.top + popup.scrollTop - (parseFloat(style.paddingTop) || 0);
-        const start = first.getBoundingClientRect().top - box.top + popup.scrollTop - startTop;
-        need = Math.ceil(Math.min(fit, start + Math.min(first.getBoundingClientRect().height, line * 2) + under + frame));
+        const firstRect = first.getBoundingClientRect();
+        const startTop = section === entries[0] ? 0 : place.top - box.top + popup.scrollTop - padTop;
+        const start = firstRect.top - box.top + popup.scrollTop - startTop;
+        need = Math.ceil(Math.min(fit, start + Math.min(firstRect.height, line * 2) + under + frame));
       }
     } else if (popup.firstElementChild) {
       need = content; // a message
@@ -2421,8 +2445,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     post({ type: "size", width: popup.offsetWidth, height: content, fit: fit, need: need, entries: entries.length, tabs: tabs.length,
            rail: !!activeRoot().querySelector(":scope > .kanji-rail"),
            scrolled: popup.scrollTop, boxes: boxes, ease: performance.now() < easeUntil,
-           radius: parseFloat(getComputedStyle(popup).borderTopLeftRadius) || 0,
-           box: popup.getBoundingClientRect().height });
+           pageEase: easeComing,
+           radius: parseFloat(style.borderTopLeftRadius) || 0,
+           box: popupBox.height });
     spent.report = performance.now() - reportFrom;
   }
 
@@ -2435,17 +2460,25 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    */
   function clampSenses() {
     if (popup.dataset.glossary !== "compact") return;
-    activeRoot().querySelectorAll(".sense.laid-out:not(.open):not(.clipped):not(.uncut)").forEach((item) => {
-      // Yomitan-style gloss lists (JMdict, Jitendex) are already a line a sense in compact: such a
-      // dictionary's several senses in one block are not cut.
+    const candidates = Array.from(activeRoot().querySelectorAll(".sense.laid-out:not(.open):not(.clipped):not(.uncut)"));
+    if (!candidates.length) return;
+    // Two passes: measure all items first, then mutate classes/DOM so Blink doesn't reflow per sense.
+    const uncut = [];
+    const clip = [];
+    for (const item of candidates) {
       if (item.querySelector('[data-sc-content="glossary"]')) {
-        item.classList.add("uncut");
-        return;
+        uncut.push(item);
+      } else if (item.scrollHeight > item.clientHeight + 4) {
+        clip.push(item);
       }
-      if (item.scrollHeight <= item.clientHeight + 4) return;
+    }
+    for (const item of uncut) item.classList.add("uncut");
+    const moreLabel = (model.labels && model.labels.more) || "more";
+    const moreKey = keyOf("more");
+    for (const item of clip) {
       item.classList.add("clipped");
-      const more = element("div", "link more sense-more", (model.labels && model.labels.more) || "more");
-      if (keyOf("more")) more.appendChild(keyMark(keyOf("more")));
+      const more = element("div", "link more sense-more", moreLabel);
+      if (moreKey) more.appendChild(keyMark(moreKey));
       more.addEventListener("click", (event) => {
         event.stopPropagation();
         item.classList.remove("clipped");
@@ -2454,7 +2487,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
         reportSoon();
       });
       item.after(more);
-    });
+    }
   }
 
   function reportSoon() {
@@ -2464,15 +2497,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   }
 
   let scrollReportTimer = 0;
-  if (isAndroid) {
-    // On Android, don't flood the JS bridge with size reports on every scroll frame.
-    popup.addEventListener("scroll", () => {
-      clearTimeout(scrollReportTimer);
-      scrollReportTimer = setTimeout(reportSoon, 120);
-    }, { passive: true });
-  } else {
-    popup.addEventListener("scroll", reportSoon);
-  }
+  popup.addEventListener("scroll", () => {
+    clearTimeout(scrollReportTimer);
+    scrollReportTimer = setTimeout(reportSoon, isAndroid ? 120 : 60);
+  }, { passive: true });
 
   /**
    * The height follows the entry as the popup is scrolled (look.fit, the "fit height to entry"
@@ -2490,7 +2518,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   }
   function settled() {
     if (touching || stepping || asking >= 0 || !(model.look || {}).fit) return;
-    if (!isAndroid && chosen >= 0) return;
+    if (!isAndroid && popup.classList.contains("pad") && chosen >= 0) return;
     const entries = Array.from(activeRoot().querySelectorAll(".entry"));
     const moved = popup.scrollTop - restTop;
     if (entries.length < 2 || Math.abs(moved) < 12) return;
@@ -2539,7 +2567,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     const box = popup.getBoundingClientRect();
     const padTop = parseFloat(getComputedStyle(popup).paddingTop) || 0;
     follow = Number(section.dataset.index);
-    if (isAndroid && chosen >= 0) chooseEntry(follow, false);
+    if (chosen >= 0) chooseEntry(follow, false);
     const top = target === 0 ? 0 : section.getBoundingClientRect().top - box.top + popup.scrollTop - padTop;
     easeUntil = performance.now() + 600;
     stepping = true;
@@ -2553,7 +2581,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     setTimeout(landed, 400); // a page that is given no frames (hidden) is not left stepping
     reportSoon();
   }
-  popup.addEventListener("scroll", () => { if (!stepping) settleSoon(); });
+  popup.addEventListener("scroll", () => { if (!stepping) settleSoon(); }, { passive: true });
   popup.addEventListener("touchstart", () => { touching = true; clearTimeout(settling); }, { passive: true });
   const lifted = () => { touching = false; settleSoon(); };
   popup.addEventListener("touchend", lifted, { passive: true });
@@ -2725,10 +2753,12 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
       const done = () => {
         handle.removeEventListener("pointermove", move);
         handle.removeEventListener("pointerup", done);
+        handle.removeEventListener("pointercancel", done);
         post({ type: "valueDone", key: size.key });
       };
       handle.addEventListener("pointermove", move);
       handle.addEventListener("pointerup", done);
+      handle.addEventListener("pointercancel", done);
     });
     document.body.appendChild(handle);
   }
@@ -2805,6 +2835,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     const done = () => {
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerup", done);
+      document.removeEventListener("pointercancel", done);
       if (!dragging) return;
       nodes().forEach((node) => node.classList.remove("design-dragging"));
       if (marker) { marker.remove(); marker = null; }
@@ -2812,6 +2843,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
     };
     document.addEventListener("pointermove", move);
     document.addEventListener("pointerup", done);
+    document.addEventListener("pointercancel", done);
   }, true);
   window.Reader = {
     ask(index) {
@@ -3106,7 +3138,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
       const node = document.getElementById(id);
       if (node) node.textContent = css || "";
       // A new ground for the see-through colours (seeThroughGround), the user's CSS included.
-      if (id === "theme" || id === "console" || id === "user") styleEpoch++;
+      if (id === "theme" || id === "console" || id === "user") {
+        styleEpoch++;
+        seeThroughGround();
+      }
       reportSoon();
       if (design) requestAnimationFrame(placeHandle);
     },
@@ -3199,7 +3234,7 @@ static const PopupTheme PopupThemes[] = {
   --box: transparent; --box-pressed: #33333c; --sign: #7fd08a; --book: #8fb8ff;
 }
 .popup { border: 1px solid #3a3a44; padding: calc(4px * var(--scale)) calc(7px * var(--scale)); font-size: calc(12px * var(--scale)); line-height: 1.3; }
-.entry { padding: 2px calc(26px * var(--scale)) 2px 0; }
+.entry { padding: 2px 0; }
 .entry + .entry { border-top: 1px dotted #3a3a44; }
 .head { gap: 0 0.45em; }
 .headword { font-size: calc(14px * var(--scale)); font-weight: 700; color: #fff; }
@@ -3219,12 +3254,9 @@ static const PopupTheme PopupThemes[] = {
 .glosses .gloss + .gloss::before { content: "; "; }
 .dictionary-name { display: inline; margin-right: 0.4em; }
 .senses + .dictionary-name::before { content: " "; white-space: pre; }
-.dictionary-name::after { content: ":"; }
+.dictionary-name::after { content: ":"; background: none; height: auto; opacity: 1; flex: none; }
 .forms { display: none; }
 .entry.unknown .headword { background: none; box-shadow: none; padding: 0; color: var(--accent); }
-.card-buttons { position: absolute; right: 0; top: 2px; margin: 0; }
-.popup[data-corner^="top"] .entry { display: block; }
-.popup[data-corner^="top"] .card-buttons { position: absolute; }
 .card { width: calc(20px * var(--scale)); height: calc(20px * var(--scale)); border: none; }
 .entry.all .sense.later { display: inline; }
 .name-card { gap: calc(7px * var(--scale)); margin: 2px 0; }
@@ -3466,6 +3498,7 @@ static const PopupTheme PopupThemes[] = {
 .tag.name { border: none; padding: 0; color: var(--text); border-bottom: 1px solid var(--text); border-radius: 0; }
 .tag.role { color: var(--text); }
 .dictionary-name { margin-top: calc(8px * var(--scale)); padding-bottom: 2px; border-bottom: 1px solid var(--rule); }
+.dictionary-name::after { display: none; }
 .senses { margin-top: calc(3px * var(--scale)); }
 .sense { padding-left: 1.6em; margin: 1px 0; }
 .sense > .number { display: inline-block; width: 1.6em; margin: 0 0 0 -1.6em; color: var(--dim); font-size: 1em; text-align: left; }
@@ -3589,6 +3622,7 @@ static const PopupTheme PopupThemes[] = {
 .sense > .number { display: inline-block; width: 1.4em; margin: 0 0 0 -1.4em; font-size: 1em; color: var(--accent); font-weight: 700; }
 .glosses .gloss + .gloss::before { content: " / "; color: var(--dim); }
 .dictionary-name { margin-top: 10px; padding-bottom: 3px; border-bottom: 1px solid var(--rule); }
+.dictionary-name::after { display: none; }
 .entry.unknown .headword { background: none; box-shadow: inset 0 -0.12em 0 var(--accent); padding: 0; border-radius: 0; }
 .name-card { gap: calc(16px * var(--scale)); }
 .name-card .portrait { width: calc(80px * var(--scale)); border-radius: calc(6px * var(--scale)); border: 1px solid var(--rule); }
@@ -3656,6 +3690,7 @@ static const PopupTheme PopupThemes[] = {
 .tag.name { color: var(--accent); border: none; padding: 0; }
 .tag.role { color: var(--accent); }
 .dictionary-name { margin: 8px 0 3px; padding-bottom: 2px; border-bottom: 1px solid var(--rule); }
+.dictionary-name::after { display: none; }
 .sense { padding-left: 1.5em; margin: 2px 0; font-size: calc(14px * var(--scale)); line-height: 1.55; }
 .sense > .number { display: inline-block; width: 1.5em; margin: 0 0 0 -1.5em; color: var(--accent); font-size: 1em; font-feature-settings: "tnum" 1; }
 .glosses .gloss + .gloss::before { content: " ・ "; color: var(--dim); }

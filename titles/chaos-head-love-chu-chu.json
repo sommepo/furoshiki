@@ -9,5 +9,13 @@
  "vndb": "v3091",
  "jiten": 146254,
  "anilist": null,
- "guide": "chaos-head-love-chu-chu"
+ "guide": "chaos-head-love-chu-chu",
+ "jiten_figures": {
+  "difficulty": 2.17,
+  "words": 138745,
+  "decks": [
+   146254
+  ],
+  "fetched": "2026-12-02"
+ }
 }

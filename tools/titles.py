@@ -23,6 +23,11 @@ The format is docs/titles.md. Commands:
   titles.py build [KEY...] [--out DIR] [--public] [--quiet]
                                       one Yomitan dictionary per title (名前 · <title>),
                                       names-KEY.zip; --public leaves out the notes (descriptions)
+  titles.py jiten find [KEY...]       Jiten decks that may be each title's (linked to its VNDB entry,
+                                      or of its name), for a person to choose; writes nothing.
+                                      Without keys, only titles that have no `jiten` yet
+  titles.py jiten fetch [KEY...]      the figures of each record's decks (`jiten`, `jiten_also`)
+                                      written into it as `jiten_figures`, for the shelf's badge
   titles.py check [--service URL]     profiles without a title, names not checked, guides
                                       without a title, and with --service Furochibi's OCR
                                       games without one; exits 1 if a game has no title
@@ -1204,6 +1209,11 @@ def cmd_check(args) -> int:
     for key, rec in recs.items():
         if not isinstance(rec.get("lines", False), bool):
             print(f'bad record: {key}: "lines" is true or left out')
+        # Jiten: a deck chosen by hand (and its figures fetched), or why there is none.
+        if rec.get("jiten") and not rec.get("jiten_figures"):
+            print(f"no Jiten figures: {key} (titles.py jiten fetch {key})")
+        if not rec.get("jiten") and not rec.get("jiten_none"):
+            print(f"not looked up on Jiten: {key} (titles.py jiten find {key})")
         for i in rec.get("ids", []):
             if i not in known and not (no_switch and re.fullmatch(r"01[0-9A-F]{14}", i)):
                 print(f"no profile: {key} lists {i}")
@@ -1213,6 +1223,118 @@ def cmd_check(args) -> int:
             print(f"guide without a title: {g}")
     unmapped = check_service(args.service, recs) if getattr(args, "service", None) else []
     return 1 if missing or unmapped else 0
+
+
+# ---------------------------------------------------------------- Jiten
+
+JITEN_API = "https://api.jiten.moe/api/media-deck"
+JITEN_TYPES = {6: "game", 7: "visual novel"}
+_jiten_last = 0.0
+
+
+def jiten(path: str):
+    """GET one of Jiten's media-deck addresses, politely (a third of a second apart)."""
+    global _jiten_last
+    wait = 0.35 - (time.monotonic() - _jiten_last)
+    if wait > 0:
+        time.sleep(wait)
+    req = urllib.request.Request(JITEN_API + path, headers={"User-Agent": "furoshiki-titles"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as answer:
+            return json.load(answer)
+    finally:
+        _jiten_last = time.monotonic()
+
+
+def jiten_deck(deck: int) -> dict:
+    """What the shelf shows of one deck, and what a person needs to check it is the title's."""
+    main = jiten(f"/{deck}/detail")["data"]["mainDeck"]
+    return {
+        "deck": deck,
+        "title": main.get("originalTitle") or "",
+        "english": main.get("englishTitle") or "",
+        "type": JITEN_TYPES.get(main.get("mediaType"), f'type {main.get("mediaType")}'),
+        "released": (main.get("releaseDate") or "")[:10],
+        "words": int(main.get("wordCount") or 0),
+        # Jiten's own figure, the community's votes counted: what its site shows ("Average (2.9/5)").
+        "difficulty": round(float(main.get("difficultyRaw") if main.get("difficultyRaw", -1) >= 0 else main.get("difficulty") or 0), 2),
+        "links": [link.get("url", "") for link in main.get("links", []) if link.get("linkType") in (2, 8)],
+    }
+
+
+def jiten_decks(rec: dict) -> list[int]:
+    deck = rec.get("jiten")
+    return ([int(deck)] if deck else []) + [int(d) for d in rec.get("jiten_also", [])]
+
+
+def jiten_figures(decks: list[dict]) -> dict:
+    """One title's figures from its decks: the words of all, the difficulty of each weighted by
+    its words (a collection's games are read one after another)."""
+    words = sum(d["words"] for d in decks)
+    difficulty = sum(d["difficulty"] * d["words"] for d in decks) / words if words else decks[0]["difficulty"]
+    return {"difficulty": round(difficulty, 2), "words": words, "decks": [d["deck"] for d in decks],
+            "fetched": dt.date.today().isoformat()}
+
+
+def print_deck(d: dict, mark: str = "") -> None:
+    print(f'  {mark}{d["deck"]:>7}  {d["type"]:<12} {d["released"] or "?":<10}  {d["title"]}'
+          f'{" / " + d["english"] if d["english"] else ""}')
+    print(f'           {d["words"]:,} words, difficulty {d["difficulty"]}  {" ".join(d["links"])}')
+
+
+def cmd_jiten(args) -> int:
+    """`find`: each title's candidate decks, for a person to choose from; `fetch`: the figures of
+    the decks the records name, written into them as `jiten_figures`."""
+    recs = records()
+    keys = args.keys or list(recs)
+    unknown = [k for k in keys if k not in recs]
+    if unknown:
+        print("no such title: " + " ".join(unknown))
+        return 1
+    if args.action == "find":
+        for key in keys:
+            rec = recs[key]
+            if rec.get("jiten") and not args.keys:
+                continue
+            print(f'{key}: {rec.get("title", "")}  (vndb {", ".join(vndb_ids(rec)) or "none"})')
+            seen: set[int] = set()
+            # Decks Jiten links to one of the title's VNDB entries: the first to look at.
+            for vid in vndb_ids(rec):
+                for deck in jiten(f"/by-link-id/2/{vid}"):
+                    if deck not in seen:
+                        seen.add(deck)
+                        print_deck(jiten_deck(deck), "vndb ")
+            # Games are on Jiten by IGDB, which the records do not name: their names are searched.
+            for name in dict.fromkeys(n for n in (rec.get("title"), rec.get("english")) if n):
+                found = jiten("/get-media-decks?" + urllib.parse.urlencode({"titleFilter": name, "limit": 8}))
+                for item in found.get("data", []) if isinstance(found, dict) else found:
+                    if item.get("mediaType") in JITEN_TYPES and item["deckId"] not in seen:
+                        seen.add(item["deckId"])
+                        print_deck(jiten_deck(item["deckId"]), "name ")
+            if not seen:
+                print("  nothing found")
+        return 0
+    changed = 0
+    for key in keys:
+        rec = recs[key]
+        decks = jiten_decks(rec)
+        if not decks:
+            continue
+        found = [jiten_deck(d) for d in decks]
+        for d in found:
+            print_deck(d, f"{key}: ")
+            # A visual novel's deck links the title's own VNDB entry; say so when it does not.
+            vn_links = {u.rsplit("/", 1)[-1] for u in d["links"] if "vndb.org/v" in u}
+            if vn_links and vndb_ids(rec) and not vn_links & set(vndb_ids(rec)):
+                print(f'  ! deck {d["deck"]} links {", ".join(sorted(vn_links))}, not the title\'s VNDB entries')
+        figures = jiten_figures(found)
+        if {k: v for k, v in (rec.get("jiten_figures") or {}).items() if k != "fetched"} != \
+                {k: v for k, v in figures.items() if k != "fetched"}:
+            rec["jiten_figures"] = figures
+            write_json(TITLES / f"{key}.json", rec)
+            changed += 1
+    print(f"{changed} record(s) written")
+    return 0
 
 
 def check_service(base: str, recs: dict) -> list[str]:
@@ -1252,6 +1374,8 @@ def main(argv: list[str]) -> int:
     pt = sub.add_parser("portraits"); pt.add_argument("keys", nargs="*"); pt.set_defaults(fn=cmd_portraits)
     sp = sub.add_parser("spines"); sp.add_argument("keys", nargs="*"); sp.set_defaults(fn=cmd_spines)
     cv = sub.add_parser("covers"); cv.add_argument("keys", nargs="*"); cv.set_defaults(fn=cmd_covers)
+    j = sub.add_parser("jiten"); j.add_argument("action", choices=["find", "fetch"]); j.add_argument("keys", nargs="*")
+    j.set_defaults(fn=cmd_jiten)
     c = sub.add_parser("check"); c.add_argument("--service", metavar="URL",
         help="also a Furochibi service at URL: its OCR games without a title")
     c.set_defaults(fn=cmd_check)

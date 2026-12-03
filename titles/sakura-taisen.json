@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v952",
+ "jiten": 129968,
  "anilist": null,
  "guide": "sakura-taisen",
  "screenscraper": {
   "drc": 13733
+ },
+ "jiten_figures": {
+  "difficulty": 1.33,
+  "words": 126015,
+  "decks": [
+   129968
+  ],
+  "fetched": "2026-12-02"
  }
 }

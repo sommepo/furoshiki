@@ -12,6 +12,11 @@
   "v715",
   "v716"
  ],
+ "jiten": 133,
+ "jiten_also": [
+  146,
+  251
+ ],
  "anilist": null,
  "guide": "phoenix-wright-ace-attorney-trilogy",
  "screenscraper": {
@@ -20,5 +25,15 @@
  "gametdb": {
   "swi": "AN3NA",
   "n3d": "BHDJ"
+ },
+ "jiten_figures": {
+  "difficulty": 1.82,
+  "words": 522777,
+  "decks": [
+   133,
+   146,
+   251
+  ],
+  "fetched": "2026-12-02"
  }
 }

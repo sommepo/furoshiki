@@ -7,9 +7,18 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v33134",
+ "jiten": 155690,
  "anilist": null,
  "guide": "twilight-syndrome-kyuumei-hen",
  "screenscraper": {
   "ps1": 130938
+ },
+ "jiten_figures": {
+  "difficulty": 2.36,
+  "words": 56113,
+  "decks": [
+   155690
+  ],
+  "fetched": "2026-12-02"
  }
 }

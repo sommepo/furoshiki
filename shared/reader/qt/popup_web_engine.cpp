@@ -44,7 +44,6 @@ public:
     explicit WebEnginePopup(QWidget* parent) : PopupWeb(parent), view{new QWebEngineView(this)} {
         auto* page = new ConsolePage(view, [this](const QString& text) { Received(text); });
         page->setBackgroundColor(Qt::transparent);
-        page->settings()->setAttribute(QWebEngineSettings::ShowScrollBars, false);
         view->setPage(page);
         view->setContextMenuPolicy(Qt::NoContextMenu);
         // Never the keyboard: the game keeps it.

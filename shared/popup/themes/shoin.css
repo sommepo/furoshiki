@@ -30,6 +30,7 @@
 .tag.name { color: var(--accent); border: none; padding: 0; }
 .tag.role { color: var(--accent); }
 .dictionary-name { margin: 8px 0 3px; padding-bottom: 2px; border-bottom: 1px solid var(--rule); }
+.dictionary-name::after { display: none; }
 .sense { padding-left: 1.5em; margin: 2px 0; font-size: calc(14px * var(--scale)); line-height: 1.55; }
 .sense > .number { display: inline-block; width: 1.5em; margin: 0 0 0 -1.5em; color: var(--accent); font-size: 1em; font-feature-settings: "tnum" 1; }
 .glosses .gloss + .gloss::before { content: " ・ "; color: var(--dim); }

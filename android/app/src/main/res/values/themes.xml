@@ -99,31 +99,58 @@
         <item name="isLightTheme">false</item>
     </style>
     <style name="ThemeOverlay.Reader.Paper" parent="">
-        <item name="colorPrimary">#1f3a8a</item>
+        <item name="colorPrimary">#237a52</item>
         <item name="colorOnPrimary">#e8e3d6</item>
         <item name="colorPrimaryContainer">#dcd6c6</item>
-        <item name="colorOnPrimaryContainer">#121212</item>
-        <item name="colorSecondary">#6d6a61</item>
+        <item name="colorOnPrimaryContainer">#18362a</item>
+        <item name="colorSecondary">#587366</item>
         <item name="colorOnSecondary">#e8e3d6</item>
         <item name="colorSecondaryContainer">#dcd6c6</item>
-        <item name="colorOnSecondaryContainer">#121212</item>
-        <item name="colorTertiary">#1f3a8a</item>
+        <item name="colorOnSecondaryContainer">#18362a</item>
+        <item name="colorTertiary">#237a52</item>
         <item name="android:colorBackground">#e8e3d6</item>
         <item name="colorSurface">#e8e3d6</item>
-        <item name="colorOnSurface">#121212</item>
-        <item name="colorOnSurfaceVariant">#6d6a61</item>
+        <item name="colorOnSurface">#18362a</item>
+        <item name="colorOnSurfaceVariant">#587366</item>
         <item name="colorSurfaceVariant">#dcd6c6</item>
         <item name="colorSurfaceContainer">#dcd6c6</item>
         <item name="colorSurfaceContainerHigh">#dcd6c6</item>
         <item name="colorSurfaceContainerHighest">#cfc8b6</item>
-        <item name="colorOutline">#a8a49b</item>
-        <item name="colorOutlineVariant">#a8a49b</item>
-        <item name="android:textColorPrimary">#121212</item>
-        <item name="android:textColorSecondary">#6d6a61</item>
-        <item name="android:textColorHint">#6d6a61</item>
-        <item name="android:editTextColor">#121212</item>
-        <item name="colorControlNormal">#6d6a61</item>
+        <item name="colorOutline">#95a69c</item>
+        <item name="colorOutlineVariant">#95a69c</item>
+        <item name="android:textColorPrimary">#18362a</item>
+        <item name="android:textColorSecondary">#587366</item>
+        <item name="android:textColorHint">#587366</item>
+        <item name="android:editTextColor">#18362a</item>
+        <item name="colorControlNormal">#587366</item>
         <item name="isLightTheme">true</item>
+    </style>
+    <style name="ThemeOverlay.Reader.Nocturne" parent="">
+        <item name="colorPrimary">#60a5fa</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#0c1222</item>
+        <item name="colorOnPrimaryContainer">#ffffff</item>
+        <item name="colorSecondary">#889bc0</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="colorSecondaryContainer">#0c1222</item>
+        <item name="colorOnSecondaryContainer">#ffffff</item>
+        <item name="colorTertiary">#60a5fa</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="colorSurface">#000000</item>
+        <item name="colorOnSurface">#ffffff</item>
+        <item name="colorOnSurfaceVariant">#889bc0</item>
+        <item name="colorSurfaceVariant">#0c1222</item>
+        <item name="colorSurfaceContainer">#0c1222</item>
+        <item name="colorSurfaceContainerHigh">#0c1222</item>
+        <item name="colorSurfaceContainerHighest">#162038</item>
+        <item name="colorOutline">#2c3e5e</item>
+        <item name="colorOutlineVariant">#2c3e5e</item>
+        <item name="android:textColorPrimary">#ffffff</item>
+        <item name="android:textColorSecondary">#889bc0</item>
+        <item name="android:textColorHint">#889bc0</item>
+        <item name="android:editTextColor">#ffffff</item>
+        <item name="colorControlNormal">#889bc0</item>
+        <item name="isLightTheme">false</item>
     </style>
     <style name="ThemeOverlay.Reader.Solarized" parent="">
         <item name="colorPrimary">#b58900</item>

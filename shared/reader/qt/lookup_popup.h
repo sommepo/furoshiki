@@ -276,6 +276,7 @@ private:
     void HoldBackdrop(int hold_ms = 150);
     /// The height the window keeps while the page eases its box down (Reader.easeInPage); -1 none.
     int ease_hold{-1};
+    QTimer* ease_hold_timer{};
     void ApplyPendingFit();
     [[nodiscard]] int WebTall() const; ///< the height the page asks for
     bool anchor_bottom{}; ///< the popup above its word: the page keeps its box to the bottom edge

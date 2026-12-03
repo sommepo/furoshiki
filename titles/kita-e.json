@@ -12,5 +12,13 @@
  "guide": "kita-e",
  "screenscraper": {
   "drc": 13831
+ },
+ "jiten_figures": {
+  "difficulty": 1.55,
+  "words": 87452,
+  "decks": [
+   131370
+  ],
+  "fetched": "2026-12-02"
  }
 }

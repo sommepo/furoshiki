@@ -12,5 +12,13 @@
  "guide": "danganronpa-v3",
  "screenscraper": {
   "swi": 359755
+ },
+ "jiten_figures": {
+  "difficulty": 2.16,
+  "words": 474237,
+  "decks": [
+   113260
+  ],
+  "fetched": "2026-12-02"
  }
 }

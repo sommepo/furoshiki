@@ -1,0 +1,21 @@
+{
+ "title": "魔法使いの夜",
+ "english": "Witch on the Holy Night",
+ "ids": [
+  "010012A017F18000"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v777",
+ "jiten": 114122,
+ "anilist": null,
+ "guide": "mahoutsukai-no-yoru",
+ "jiten_figures": {
+  "difficulty": 3.57,
+  "words": 236955,
+  "decks": [
+   114122
+  ],
+  "fetched": "2026-12-02"
+ }
+}

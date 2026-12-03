@@ -7,9 +7,19 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": null,
+ "jiten": 128047,
+ "jiten_note": "Jiten's deck is the 2020 HD Remaster, made from the Maniax edition this game is.",
  "anilist": null,
  "guide": "shin-megami-tensei-nocturne",
  "screenscraper": {
   "ps2": 22003
+ },
+ "jiten_figures": {
+  "difficulty": 3.21,
+  "words": 97919,
+  "decks": [
+   128047
+  ],
+  "fetched": "2026-12-02"
  }
 }

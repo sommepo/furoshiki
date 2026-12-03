@@ -1,0 +1,20 @@
+{
+ "title": "ランス１０ -決戦-",
+ "english": "Rance X -Kessen-",
+ "ids": [],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v20802",
+ "jiten": 107256,
+ "anilist": null,
+ "guide": null,
+ "lines": true,
+ "jiten_figures": {
+  "difficulty": 2.82,
+  "words": 1266355,
+  "decks": [
+   107256
+  ],
+  "fetched": "2026-12-02"
+ }
+}

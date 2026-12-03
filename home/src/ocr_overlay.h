@@ -40,6 +40,12 @@ public:
     [[nodiscard]] const ReaderApp::PresentedLine& Line() const {
         return line;
     }
+    /// Kept hidden whatever its place says (the companion's Layer switch), or shown again where
+    /// the next SetPlace puts it.
+    void SetHidden(bool hidden);
+    [[nodiscard]] bool Hidden() const {
+        return hidden;
+    }
     [[nodiscard]] ReaderUi::LookupFlow& Lookups() {
         return *lookups;
     }
@@ -64,6 +70,7 @@ private:
     int mark_first{-1}, mark_last{-1};
     int hovered{-1};
     QTimer pointer;
+    bool hidden{};
     std::unique_ptr<ReaderUi::LookupFlow> lookups;
 };
 

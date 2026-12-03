@@ -73,6 +73,10 @@ public:
     }
     /// Shows the window as the setting (and --window) say.
     void ShowAsSet();
+    /// What the shelf calls a title, and the front of its box (else its own picture's file):
+    /// the companion's head (companion_window.h).
+    [[nodiscard]] QString ShelfNameOf(const QString& id, const QString& title) const;
+    [[nodiscard]] QPixmap TitleCoverOf(const QString& id, const QString& cover);
     /// Who plays a game in this program (the cores: main_window.h): asked with the game's app
     /// and file before that app is started; true when it took the game.
     void SetCorePlayer(std::function<bool(const QString& app, const QString& path)> player) {
@@ -324,6 +328,12 @@ public:
     void SetLinesChanged(std::function<void()> changed) {
         lines_changed = std::move(changed);
     }
+    /// Stops reading a title by a hook in `process` (any title there, or only the one of `id`):
+    /// before the wizard hooks that program itself, and when the title is taken off the library.
+    /// Two copies of a script in one game see each other's hooks and the second refuses to run.
+    void SetHookStop(std::function<void(const QString& process, const QString& id)> stop) {
+        hook_stop = std::move(stop);
+    }
     /// A script's words the page does not know go here (the program's: lines-say, strip-lookup).
     /// The first steps (welcome_page.inc): a dictionary, the games, Anki. Opened by itself on a
     /// first start with nothing set up (WelcomeIfFirst, once the program's parts are in place),
@@ -565,6 +575,11 @@ private:
     QHash<QString, bool> art_missing;
     /// Looks for the title in hand's box art (art_fetch.h), and shows it once found.
     void FindArt();
+    /// Box art for the title `id` (its name, console and file as the library has them).
+    void FindArtOf(const QString& id, const QString& title, const QString& system, const QString& path);
+    /// The title in hand taken off the library, once the user says so: a title Furoshiki reads
+    /// by a hook, OCR or lines sent to it (the PC's and those on an emulator's shelf).
+    void AskRemoveTitle();
     [[nodiscard]] QString ConsoleOfGame(const Game& game) const;
     void SetShelfSection(int section);
     /// A shelf's games as they are listed (0: every console's), unsorted; none past the last.
@@ -585,6 +600,8 @@ private:
     /// The licences of what the program is made of: NOTICES.txt beside it (a published build),
     /// else its licenses folder, opened by the system.
     void OpenLicences();
+    /// Share log (Settings › Sync & About): the report written (log_report.h), copied and shown.
+    void ShareLog();
     [[nodiscard]] int SortFirst() const;
     void SortFirstStep(int steps);
     void PaintSortLine(QPainter& p, double baseline);
@@ -600,6 +617,10 @@ private:
     void WizardArea(const QRectF& area);
     /// The chosen window is read by OCR: the helper's settings first where it has none.
     void WizardOcr();
+#ifndef HOME_PUBLIC
+    /// Door D: the game module chosen is added as a title, with its name and box art.
+    void WizardModule();
+#endif
     /// A script's: the game window whose title has `words` is the one in hand.
     void WizardChooseWindow(const QString& words);
     /// The chosen window's program: how it is read, an Agent script for it first (wizard_hooks.inc).
@@ -629,7 +650,8 @@ public:
     std::function<QList<UnscriptedGame>(const QString&)> unscripted_games;
     /// Adds a title read by a hook Furoshiki starts (line_titles.h; `hook` has its engine,
     /// script, program and threads). Its ID, or nothing when it could not be added.
-    QString AddHookTitle(const QString& title, const Lines::Title& hook);
+    /// `record`: its title record's key, where it is known (else the record named `title`, if one is).
+    QString AddHookTitle(const QString& title, const Lines::Title& hook, const QString& record = {});
 private:
     [[nodiscard]] bool HookStepOn() const;
     void HookOpen();
@@ -925,6 +947,7 @@ private:
     QList<UnreadGame> unread_games;
     QSet<QString> ocr_games;
     std::function<void()> lines_changed;
+    std::function<void(const QString&, const QString&)> hook_stop;
     std::function<bool(const QString&, const QString&)> script_commands;
     std::function<int()> pad_style;
     std::function<void()> keyboard_used;

@@ -678,10 +678,11 @@ void ReaderSession::PublishScreenTexts([[maybe_unused]] const QList<ReaderApp::P
 #endif
 }
 
-void ReaderSession::PublishCard([[maybe_unused]] const ReaderApp::PresentedLine& presented,
-                                [[maybe_unused]] const std::optional<ReaderApp::LookupResult>& word,
+void ReaderSession::PublishCard(const ReaderApp::PresentedLine& presented,
+                                const std::optional<ReaderApp::LookupResult>& word,
                                 [[maybe_unused]] qint64 note,
                                 [[maybe_unused]] const QByteArray& picture) {
+    emit CardAdded(presented.line.text, word ? word->expression : QString(), word ? word->DisplayReading() : QString());
 #ifndef READER_NO_TEXT_SERVER
     if (!hook_server) {
         return;

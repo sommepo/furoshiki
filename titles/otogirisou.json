@@ -7,9 +7,19 @@
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v661",
+ "jiten": 127015,
+ "jiten_note": "Jiten's deck is the 1992 Super Famicom game (the same VNDB entry); 蘇生篇 is its PlayStation remake.",
  "anilist": null,
  "guide": null,
  "screenscraper": {
   "ps1": 131540
+ },
+ "jiten_figures": {
+  "difficulty": 1.89,
+  "words": 104648,
+  "decks": [
+   127015
+  ],
+  "fetched": "2026-12-02"
  }
 }

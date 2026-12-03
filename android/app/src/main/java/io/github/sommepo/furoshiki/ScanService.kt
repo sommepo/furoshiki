@@ -271,11 +271,14 @@ class ScanService : Service() {
             return out
         }
 
+        @Volatile
+        private var cachedRecords: Map<String, String>? = null
+
         /** Each game ID's title record (the app's titles.json, tools/titles-index.py), or none. */
-        fun records(context: android.content.Context): Map<String, String> = runCatching {
+        fun records(context: android.content.Context): Map<String, String> = cachedRecords ?: runCatching {
             val all = JSONObject(context.assets.open("front/titles.json").bufferedReader().use { it.readText() })
             all.keys().asSequence().associateWith { all.getJSONObject(it).optString("key", it) }
-        }.getOrDefault(emptyMap())
+        }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) cachedRecords = it }
 
         /**
          * The discs of the game listed at [path] in [listed] (a console's list), in order: its

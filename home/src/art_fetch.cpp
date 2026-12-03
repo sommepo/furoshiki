@@ -686,7 +686,7 @@ void Finder::Releases(const QString& vn) {
     const QString platform = VndbPlatform(want.system);
     const QJsonObject query{{QStringLiteral("filters"), QJsonArray{QStringLiteral("and"), QJsonArray{QStringLiteral("vn"), QStringLiteral("="), QJsonArray{QStringLiteral("id"), QStringLiteral("="), vn}},
                                                                QJsonArray{QStringLiteral("platform"), QStringLiteral("="), platform}}},
-                            {QStringLiteral("fields"), QStringLiteral("languages.lang,platforms,images{type,url,dims,sexual}")},
+                            {QStringLiteral("fields"), QStringLiteral("id,languages.lang,platforms,images{type,url,dims,sexual}")},
                             {QStringLiteral("results"), 100}};
     QNetworkRequest request = Request(VndbApi + QStringLiteral("release"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
@@ -706,7 +706,9 @@ void Finder::Releases(const QString& vn) {
             if (!platforms.contains(platform)) {
                 continue; // only this console's boxes, never another's
             }
-            const int rank = (japanese ? 2 : 0) + (platforms.size() == 1 ? 1 : 0);
+            // The edition a game module names (its @release) before any other.
+            const bool named = !want.release.isEmpty() && release.value(QStringLiteral("id")).toString() == want.release;
+            const int rank = (named ? 4 : 0) + (japanese ? 2 : 0) + (platforms.size() == 1 ? 1 : 0);
             for (const QJsonValue& picture : release.value(QStringLiteral("images")).toArray()) {
                 const QJsonObject image = picture.toObject();
                 if (image.value(QStringLiteral("sexual")).toDouble() >= 1) {

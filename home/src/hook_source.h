@@ -56,13 +56,33 @@ public:
     [[nodiscard]] qint64 Handed() const {
         return sequence;
     }
+    /// Whether this title's lines come with their places (a game module of ../pc/, the dev
+    /// line's): its layer over the game, no strip and no OCR.
+    [[nodiscard]] bool Placing() const {
+        return placing;
+    }
+    /// The places of the line handed over last, a box a code point, 0-1 of the game's own view.
+    [[nodiscard]] const QList<QRectF>& Boxes() const {
+        return boxes;
+    }
+    /// The game's own view, in its pixels, that the boxes are of.
+    [[nodiscard]] QSize View() const {
+        return view;
+    }
+    /// Whether that line is on the game's screen now.
+    [[nodiscard]] bool OnScreen() const {
+        return on_screen;
+    }
 
 signals:
     void StatusChanged();
+    /// The line handed over last came onto the screen or left it.
+    void ScreenChanged();
 
 private:
     void Look();
     void Arrived(const Hooks::Thread& thread, const QString& text);
+    void ArrivedPlaced(const Hooks::Event& event);
     void HandOver(const Lines::Feed::Out& out);
     void SettleAll();
     [[nodiscard]] bool Chosen(const Hooks::Thread& thread) const;
@@ -75,6 +95,10 @@ private:
     QString waiting; ///< Why it is not hooked now
     bool running{};
     qint64 sequence{};
+    bool placing{}, on_screen{};
+    QList<QRectF> boxes;
+    QSize view;
+    QString placed_last; ///< The text of the placed line handed over last, for a page that grows
 };
 
 } // namespace Home
