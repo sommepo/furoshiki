@@ -1018,6 +1018,7 @@ void HomeWindow::ShelfMove(int by) {
 
 void HomeWindow::SetShelfSection(int section) {
     const int count = static_cast<int>(ShelfSections().size()) + 1;
+    const int dir = section > shelf_section ? 1 : -1;
     section = ((section % count) + count) % count;
     if (section == shelf_section) {
         return;
@@ -1029,7 +1030,7 @@ void HomeWindow::SetShelfSection(int section) {
         lift_old = ShelfSnapshot();
         lift_t = 0;
     }
-    lift_dir = section > shelf_section ? 1 : -1;
+    lift_dir = dir;
     shelf_stage = false;
     shelf_section = section;
     shelf_stale = true;
@@ -5145,9 +5146,75 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
     p.save();
     p.translate(tab_body_dx, 0);
 
-    // ---- The title in hand (y = 84..292) ----
+    // ---- Console navigation header (y = 65..129) ----
+    const int section_count = static_cast<int>(sections.size()) + 1;
     const double hero_in = std::clamp(enter * 1.4, 0.0, 1.0);
     const double hero_dx = (1 - enter) * flow_dir * 110;
+    {
+        auto short_name = [&](int sec) {
+            return sec == 0 ? QStringLiteral("ALL") : SystemLabel(library, sections.value(sec - 1)).toUpper();
+        };
+        const double cx = (ShelfLeft + ShelfRight) * 0.5;
+        const QFont nav_face = ShelfFont(l.display, 12.5, 0.14);
+        const QFont arrow_face = ShelfFont(l.mono, 11, 0.0);
+        const QFont head_face = ShelfFont(l.display, 22, 0.14);
+
+        if (section_count > 1) {
+            const int prev_sec = (shelf_section + section_count - 1) % section_count;
+            const int next_sec = (shelf_section + 1) % section_count;
+            const QString prev_lbl = short_name(prev_sec);
+            const QString next_lbl = short_name(next_sec);
+
+            const bool prev_hot = ShelfHovered(11, Qt::Key_Left);
+            const QRectF prev_pill(ShelfLeft, 86, 26, 18);
+            p.save();
+            p.setPen(Qt::NoPen);
+            p.setBrush(prev_hot ? l.accent : l.ink);
+            p.drawRoundedRect(prev_pill, 9, 9);
+            p.restore();
+            Put(p, arrow_face, prev_pill.center().x(), prev_pill.center().y() + 4.0, QStringLiteral("←"), l.ground, 2);
+            const double pw = Put(p, nav_face, ShelfLeft + 34, 99, prev_lbl, prev_hot ? l.ink : l.muted);
+            shelf_hits.append({QRectF(ShelfLeft - 4, 74, 34 + pw + 14, 42), 11, Qt::Key_Left});
+
+            const bool next_hot = ShelfHovered(11, Qt::Key_Right);
+            const QRectF next_pill(ShelfRight - 26, 86, 26, 18);
+            p.save();
+            p.setPen(Qt::NoPen);
+            p.setBrush(next_hot ? l.accent : l.ink);
+            p.drawRoundedRect(next_pill, 9, 9);
+            p.restore();
+            Put(p, arrow_face, next_pill.center().x(), next_pill.center().y() + 4.0, QStringLiteral("→"), l.ground, 2);
+            const double nw = Put(p, nav_face, ShelfRight - 34, 99, next_lbl, next_hot ? l.ink : l.muted, 1);
+            shelf_hits.append({QRectF(ShelfRight - 34 - nw - 10, 74, 34 + nw + 14, 42), 11, Qt::Key_Right});
+        }
+
+        const QString cur_short = short_name(shelf_section);
+        const QString cur_full = shelf_section == 0 ? QStringLiteral("ALL CONSOLES") : sections.value(shelf_section - 1).toUpper();
+        const QString cur_sub = QStringLiteral("%1 · %2 %3").arg(cur_full).arg(count).arg(count == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
+        p.save();
+        p.setOpacity(p.opacity() * hero_in);
+        p.translate((1 - enter) * flow_dir * 28, 0);
+        PutHalo(p, head_face, cx, 95, cur_short, l.ink, l.accent, dots_time, light_ground, 2);
+        Put(p, tiny, cx, 111, cur_sub, l.muted, 2);
+        p.restore();
+
+        if (section_count > 1) {
+            const double pip_w = section_count > 12 ? 12.0 : 18.0;
+            const double pip_gap = 5.0;
+            const double total_w = section_count * pip_w + (section_count - 1) * pip_gap;
+            const double start_x = cx - total_w * 0.5;
+            for (int i = 0; i < section_count; ++i) {
+                const double px = start_x + i * (pip_w + pip_gap);
+                const bool on = i == shelf_section;
+                const bool hot = ShelfHovered(10, i);
+                p.fillRect(QRectF(px, 119, pip_w, 3), on ? l.accent : (hot ? l.ink : Faded(l.rule, 0.9)));
+                shelf_hits.append({QRectF(px - 2, 113, pip_w + 4, 15), 10, i});
+            }
+        }
+        p.fillRect(QRectF(ShelfLeft, 129, w_all, 1), l.rule);
+    }
+
+    // ---- The title in hand (y = 136..322) ----
     // Its cover and the one it takes over from: each where the stack has it, the cover moving
     // further than the words beside it (two depths), tipped a little by the stack's speed.
     const double tilt = std::clamp(-flow_pos.speed * 2.6, -14.0, 14.0);
@@ -5159,7 +5226,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         }
         const ShelfTitle& title = titles[idx];
         const QPixmap cover = TitleCover(title.game);
-        const QRectF plate(-80, -99, 160, 198);
+        const QRectF plate(-72, -88, 144, 176);
         QRectF dst = plate;
         if (!cover.isNull()) {
             const double sc = std::min(plate.width() / cover.width(), plate.height() / cover.height());
@@ -5168,7 +5235,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         p.save();
         p.setOpacity(p.opacity() * alpha);
         QTransform at;
-        at.translate(ShelfLeft + 14 + 80 + hero_dx * 1.25, 185 + d * 72 - 12 * open);
+        at.translate(ShelfLeft + 14 + 72 + hero_dx * 1.25, 229 + d * 64 - 10 * open);
         if (std::fabs(tilt) > 0.05) {
             at.rotate(tilt, Qt::XAxis);
         }
@@ -5205,12 +5272,12 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
     const double text_d = shelf_choice - pos;
     p.save();
     p.setOpacity(p.opacity() * std::clamp(1 - std::fabs(text_d) * 1.6, 0.0, 1.0) * hero_in);
-    p.translate(hero_dx * 0.7, text_d * 26 - 6 * open);
+    p.translate(hero_dx * 0.7, text_d * 24 - 6 * open);
     if (shelf_choice < count) {
         const ShelfTitle& title = titles[shelf_choice];
         const Game& game = title.game;
         const QString console = SystemLabel(library, title.system).toUpper();
-        const double ix = ShelfLeft + 202;
+        const double ix = ShelfLeft + 186;
         const double iw = ShelfRight - 220 - ix - 20;
         const TrackerTitle* tracked = TrackerOf(game.id);
         const qint64 read = tracked != nullptr ? tracked->read : game.chars;
@@ -5218,21 +5285,21 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         const QString day = tracked != nullptr ? std::max(tracked->last, game.last_day) : game.last_day;
         const int pct = tracked != nullptr && tracked->total > 0 ? std::clamp(static_cast<int>(std::lround(100.0 * read / tracked->total)), 0, 100) : -1;
 
-        Put(p, tiny, ix, 104, QStringLiteral("%1 / %2 · %3 · %4").arg(shelf_choice + 1, 2, 10, QLatin1Char('0')).arg(count, 2, 10, QLatin1Char('0')).arg(console, game.id.toUpper()), l.muted);
+        Put(p, tiny, ix, 152, QStringLiteral("%1 / %2 · %3 · %4").arg(shelf_choice + 1, 2, 10, QLatin1Char('0')).arg(count, 2, 10, QLatin1Char('0')).arg(console, game.id.toUpper()), l.muted);
         const QString said = ShelfTitleOf(game.id, game.title);
         const bool jp = HasJapanese(said);
-        const QFont tface = jp ? ShelfFont(l.text, 28) : ShelfFont(l.display, 26, 0.03);
-        PutHalo(p, tface, ix, 146, Paint::Fit(jp ? said : said.toUpper(), tface, iw), l.ink, l.accent, dots_time, light_ground);
+        const QFont tface = jp ? ShelfFont(l.text, 26) : ShelfFont(l.display, 24, 0.03);
+        PutHalo(p, tface, ix, 190, Paint::Fit(jp ? said : said.toUpper(), tface, iw), l.ink, l.accent, dots_time, light_ground);
         if (!jp && HasJapanese(game.title)) {
-            const QFont sub = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 13);
-            Put(p, sub, ix, 170, Paint::Fit(ShelfName(game.title), sub, iw), l.muted);
+            const QFont sub = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 12.5);
+            Put(p, sub, ix, 212, Paint::Fit(ShelfName(game.title), sub, iw), l.muted);
         }
 
-        PutJiten(p, tiny, ix, 189, RecordOf(game.id).figures, l.muted, iw);
+        PutJiten(p, tiny, ix, 229, RecordOf(game.id).figures, l.muted, iw);
         const QString meta = QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
                                       day.isEmpty() ? QStringLiteral("—") : DayText(day, true).toUpper());
-        Put(p, mono, ix, 208, Paint::Fit(meta, mono, iw), l.ink);
+        Put(p, mono, ix, 247, Paint::Fit(meta, mono, iw), l.ink);
         const int dots_n = 28;
         const int lit_dots = pct >= 0 ? std::clamp(pct * dots_n / 100, 0, dots_n)
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
@@ -5240,21 +5307,21 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         p.setPen(Qt::NoPen);
         for (int d = 0; d < dots_n; ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 4) ? l.accent : l.ink) : Faded(l.muted, 0.26));
-            p.drawEllipse(QPointF(ix + 3 + d * 11.0, 232), 2.8, 2.8);
+            p.drawEllipse(QPointF(ix + 3 + d * 11.0, 269), 2.8, 2.8);
         }
         p.restore();
         const TitleReading& reading = ReadingOf(game.id);
         if (!reading.lines.isEmpty()) {
             const QFont jp_face = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 12.5);
-            Put(p, jp_face, ix, 268, Paint::Fit(reading.lines.last().text, jp_face, iw), Faded(l.ink, 0.72));
+            Put(p, jp_face, ix, 301, Paint::Fit(reading.lines.last().text, jp_face, iw), Faded(l.ink, 0.72));
         }
 
-        const QRectF ckey(ShelfRight - 210, 134, 210, 42);
+        const QRectF ckey(ShelfRight - 210, 178, 210, 40);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
         Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"), Qt::white, 2);
         if (reading.line_count > 0) {
-            const QRectF bkey(ShelfRight - 210, 188, 210, 40);
+            const QRectF bkey(ShelfRight - 210, 228, 210, 38);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
             p.setBrush(Qt::NoBrush);
             p.drawRect(bkey.adjusted(0.5, 0.5, -0.5, -0.5));
@@ -5262,19 +5329,19 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             Put(p, key_face, bkey.center().x(), bkey.center().y() + 4.0, QStringLiteral("BACKLOG"), l.ink, 2);
         }
     } else {
-        PutHalo(p, ShelfFont(l.display, 26, 0.03), ShelfLeft, 152, QStringLiteral("ADD GAME"), l.ink, l.accent, dots_time, light_ground);
-        Put(p, mono, ShelfLeft, 184, QStringLiteral("Press Enter to add a game from file, window, or texthooker"), l.muted);
+        PutHalo(p, ShelfFont(l.display, 26, 0.03), ShelfLeft, 196, QStringLiteral("ADD GAME"), l.ink, l.accent, dots_time, light_ground);
+        Put(p, mono, ShelfLeft, 228, QStringLiteral("Press Enter to add a game from file, window, or texthooker"), l.muted);
     }
     p.restore();
-    p.fillRect(QRectF(ShelfLeft, 298, w_all, 1), l.rule);
+    p.fillRect(QRectF(ShelfLeft, 326, w_all, 1), l.rule);
 
-    // ---- The stack of cases (y = 308..632, seven rows shown) ----
+    // ---- The stack of cases (y = 334..628, seven rows shown) ----
     const int total = count + 1; // and the case that adds a game
     const int shown = 7;
-    const double row_h = 44.0, top_y = 310.0;
+    const double row_h = 42.0, top_y = 334.0;
     const double list_top = flow_list.at;
     p.save();
-    p.setClipRect(QRectF(ShelfLeft - 30, 300, w_all + 60, shown * row_h + 4), Qt::IntersectClip);
+    p.setClipRect(QRectF(ShelfLeft - 30, 328, w_all + 60, shown * row_h + 6), Qt::IntersectClip);
     // The mark of the title in hand glides between the rows on the same spring as the stack.
     const double mark_y = top_y + (pos - list_top) * row_h;
     {
@@ -5290,7 +5357,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         }
         p.restore();
     }
-    const double case_h = 32; // the spine's height on the sheet, at its most
+    const double case_h = 30; // the spine's height on the sheet, at its most
     const int from = std::max(0, static_cast<int>(std::floor(list_top)) - 1);
     const int to = std::min(total - 1, static_cast<int>(std::ceil(list_top)) + shown);
     for (int idx = from; idx <= to; ++idx) {
@@ -5319,9 +5386,9 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         p.translate(dx, 0);
         const QString num = QStringLiteral("%1").arg(idx + 1, 2, 10, QLatin1Char('0'));
         if (on) {
-            PutHalo(p, tiny, ShelfLeft + 10, ry + 26, num, l.ink, l.accent, dots_time, light_ground);
+            PutHalo(p, tiny, ShelfLeft + 10, ry + 25, num, l.ink, l.accent, dots_time, light_ground);
         } else {
-            Put(p, tiny, ShelfLeft + 10, ry + 26, num, l.muted);
+            Put(p, tiny, ShelfLeft + 10, ry + 25, num, l.muted);
         }
         const double x0 = ShelfLeft + 110 + pull;
         const double sh = case_h - 6 + 6 * closeness;
@@ -5329,7 +5396,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             const ShelfTitle& t = titles[idx];
             const Game& g = t.game;
             const QFont sys_face = ShelfFont(l.display, 9.5, 0.08);
-            Put(p, sys_face, ShelfLeft + 48, ry + 26, Paint::Fit(SystemLabel(library, t.system).toUpper(), sys_face, 56), l.muted);
+            Put(p, sys_face, ShelfLeft + 48, ry + 25, Paint::Fit(SystemLabel(library, t.system).toUpper(), sys_face, 56), l.muted);
             QColor tint;
             const QPixmap laid = CaseSpine(g, case_h * device, &tint);
             double len = 300;
@@ -5370,18 +5437,18 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             if (room > 50) {
                 const QString label = Paint::Fit(ShelfTitleOf(g.id, g.title), row_face, room);
                 if (on) {
-                    PutHalo(p, row_face, lx, ry + 27, label, l.ink, l.accent, dots_time, light_ground);
+                    PutHalo(p, row_face, lx, ry + 26, label, l.ink, l.accent, dots_time, light_ground);
                 } else {
-                    Put(p, row_face, lx, ry + 27, label, Faded(l.ink, 0.72));
+                    Put(p, row_face, lx, ry + 26, label, Faded(l.ink, 0.72));
                 }
             }
-            Put(p, tiny, ShelfRight - 250, ry + 26, g.id.toUpper(), l.muted, 1);
+            Put(p, tiny, ShelfRight - 250, ry + 25, g.id.toUpper(), l.muted, 1);
             const TrackerTitle* tr = TrackerOf(g.id);
             const qint64 ch = tr != nullptr ? tr->read : g.chars;
             const qint64 ms = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
             const QString dy = tr != nullptr ? std::max(tr->last, g.last_day) : g.last_day;
-            Put(p, mono, ShelfRight - 170, ry + 26, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : QStringLiteral("—"), on ? l.ink : l.muted, 1);
-            Put(p, mono, ShelfRight - 6, ry + 26, dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
+            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : QStringLiteral("—"), on ? l.ink : l.muted, 1);
+            Put(p, mono, ShelfRight - 6, ry + 25, dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
         } else {
             // The case that adds a game: an empty one, drawn in outline.
             const QRectF ghost(x0, yc - sh / 2, 260, sh);
@@ -5391,9 +5458,9 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             p.drawRect(ghost.adjusted(0.5, 0.5, -0.5, -0.5));
             const QString add_lbl = QStringLiteral("＋ ADD GAME");
             if (on) {
-                PutHalo(p, row_face, ghost.left() + 16, ry + 27, add_lbl, l.ink, l.accent, dots_time, light_ground);
+                PutHalo(p, row_face, ghost.left() + 16, ry + 26, add_lbl, l.ink, l.accent, dots_time, light_ground);
             } else {
-                Put(p, row_face, ghost.left() + 16, ry + 27, add_lbl, l.muted);
+                Put(p, row_face, ghost.left() + 16, ry + 26, add_lbl, l.muted);
             }
         }
         p.fillRect(QRectF(ShelfLeft, ry + row_h - 1, w_all, 1), Faded(l.rule, 0.45));
