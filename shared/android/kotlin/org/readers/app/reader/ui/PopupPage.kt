@@ -36,6 +36,9 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        // A word's recording is played by the page when the app hands it over, which is after
+        // the press that asked for it (and without one where words are said as the popup opens).
+        settings.mediaPlaybackRequiresUserGesture = false
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         overScrollMode = OVER_SCROLL_NEVER

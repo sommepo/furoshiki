@@ -381,6 +381,52 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
+README = ROOT / "home" / "publish" / "README.md"
+
+
+def title_page(rec: dict) -> str | None:
+    """A page about the game for a reader of the README: its VNDB entry, or where VNDB has none
+    (it lists visual novels only) its ScreenScraper page, by the ids the record already keeps."""
+    if rec.get("vndb"):
+        return "https://vndb.org/" + rec["vndb"]
+    for game in (rec.get("screenscraper") or {}).values():
+        return f"https://www.screenscraper.fr/gameinfos.php?gameid={game}"
+    return None
+
+
+def cmd_readme_links(args) -> int:
+    """Makes each game's name in the public README's table of supported games a link to its
+    page (title_page), found by the IDs in the row's last cell. `--check` only says what it
+    would change. A row whose IDs no title has, or whose title has no page, is left and said."""
+    by_id = {i.upper(): r for r in records().values() for i in r.get("ids", [])}
+    lines = README.read_text(encoding="utf-8").split("\n")
+    changed = 0
+    for n, line in enumerate(lines):
+        cells = line.split(" | ")
+        if not line.startswith("| ") or len(cells) != 4 or cells[1] in ("Game", "---"):
+            continue
+        ids = re.findall(r"[A-Za-z0-9-]{4,}", cells[3])
+        rec = next((by_id[i.upper()] for i in ids if i.upper() in by_id), None)
+        page = title_page(rec) if rec else None
+        name = re.sub(r"^\[(.*)\]\(https?://[^)]*\)", r"\1", cells[1])
+        note = ""
+        if (m := re.search(r" \((Windows only for now|Android)\)$", name)):
+            name, note = name[:m.start()], m.group(0)
+        if not page:
+            print(f"  no page: {name}" + ("" if rec else " (no title has its IDs)"))
+            continue
+        shown = name.replace("[", "\\[").replace("]", "\\]") if "[" in name and "\\[" not in name else name
+        cells[1] = f"[{shown}]({page}){note}"
+        new = " | ".join(cells)
+        if new != line:
+            lines[n] = new
+            changed += 1
+    print(f"{changed} rows {'would change' if args.check else 'changed'}")
+    if changed and not args.check:
+        README.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return 0
+
+
 def cmd_search(args) -> int:
     text = " ".join(args.text)
     filters: list = ["search", "=", text]
@@ -1360,6 +1406,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list").set_defaults(fn=cmd_list)
+    rl = sub.add_parser("readme-links"); rl.add_argument("--check", action="store_true"); rl.set_defaults(fn=cmd_readme_links)
     s = sub.add_parser("search"); s.add_argument("text", nargs="+"); s.add_argument("--platform")
     s.add_argument("--results", type=int, default=10); s.add_argument("--page", type=int, default=1)
     s.add_argument("--key"); s.set_defaults(fn=cmd_search)

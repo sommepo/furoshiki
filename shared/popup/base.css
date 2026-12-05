@@ -366,11 +366,19 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .pitch-text { white-space: nowrap; letter-spacing: 0.02em; }
 .pitch-text .mora { display: inline-block; padding-top: 1px; border-top: 1.5px solid transparent; }
 .pitch-text .mora.high { border-top-color: currentColor; }
-.pitch-text .mora.high.end { border-right: 1.5px solid currentColor; padding-right: 1px; }
-/* look.pitch "over": the line over the reading itself, in the reading's own colour and size. */
+.pitch-text .mora { position: relative; }
+/* Where the pitch falls: a short hook down from the line, not a line as tall as the kana
+   (a tester, 2026-12-04: "the drop is a little too long", beside Hoshi Reader's). */
+.pitch-text .mora.high.end { padding-right: 2.5px; }
+.pitch-text .mora.high.end::after { content: ""; position: absolute; top: 0; right: 0; width: 1.5px;
+  height: 0.4em; background: currentColor; }
+/* look.pitch "over": the line over the reading itself, in the reading's own colour and size;
+   the word's other falls beside it look the same (.pitch-accent.over, as .reading). */
+.pitch-accent.over { color: var(--dim); font-size: calc(11px * var(--scale)); }
 .pitch-text.over { letter-spacing: inherit; }
 .pitch-text.over .mora { padding-top: 0.08em; border-top-width: max(1px, 0.09em); }
-.pitch-text.over .mora.high.end { border-right-width: max(1px, 0.09em); padding-right: 0.04em; }
+.pitch-text.over .mora.high.end { padding-right: calc(max(1px, 0.09em) + 0.04em); }
+.pitch-text.over .mora.high.end::after { width: max(1px, 0.09em); }
 .headword rt .pitch-text.over .mora { line-height: 1.25; }
 .more-frequencies { cursor: pointer; }
 .sense.empty { display: none; }
@@ -469,3 +477,73 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   .alias { background: rgba(128, 128, 128, 0.12); border: 1px solid var(--edge); }
   .about, .sc [data-sc-content="example-sentence"], .sc [data-sc-content="examples"], .sc [data-sc-content="example"] { color: var(--text); }
 }
+
+/* A dictionary folded to its name and the start of its first meaning (look.fold, look.folds): a
+   tap on the name opens it, a tap on an open one's name folds it. Only a folded one has the mark. */
+.dictionary-name[data-fold] { cursor: pointer; }
+.dictionary-name.folded { display: flex; align-items: baseline; gap: 0.6em; }
+.dictionary-name.folded::before, .dictionary-name.folded::after { content: none; display: none; }
+.dictionary-name.folded .dictionary-label { flex: none; }
+.dictionary-name.folded .dictionary-label::before {
+  content: ""; display: inline-block; width: 0; height: 0; margin-right: 0.45em; vertical-align: 0.05em;
+  border-left: 0.4em solid currentColor; border-top: 0.3em solid transparent; border-bottom: 0.3em solid transparent; opacity: 0.75;
+}
+/* The dictionary the d-pad's left and right are on (Reader.kanjiStep outside the Kanji tab): a
+   tint in the accent drawn round it, which moves nothing. East's mark goes with it. */
+.popup.pad .dictionary-name.pad-at {
+  color: var(--text); border-radius: calc(4px * var(--scale));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: 0 0 0 calc(3px * var(--scale)) color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.popup.pad .dictionary-name > .key-mark { flex: none; }
+.popup.pad.choosing .entry:not(.chosen) .dictionary-name .key-mark { display: none; }
+/* On Android without a controller every dictionary's name is a row a finger can hit: the
+   collapsed ones a list of rows with a hairline between them. */
+html.android .popup:not(.pad) .dictionary-name[data-fold] { min-height: 32px; box-sizing: border-box; }
+html.android .popup:not(.pad) .dictionary-name.folded {
+  min-height: 40px; align-items: center; margin: 0; padding-block: 0;
+  font-size: calc(12px * var(--scale)); border-bottom: none;
+  border-top: 1px solid color-mix(in srgb, var(--edge, currentColor) 70%, transparent);
+}
+html.android .popup:not(.pad) .dictionary-name.folded + :not(.dictionary-name.folded) {
+  border-top: 1px solid color-mix(in srgb, var(--edge, currentColor) 70%, transparent);
+}
+html.android .popup:not(.pad) .dictionary-name[data-fold]:active { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.fold-preview {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-transform: none; letter-spacing: 0; font-weight: normal; color: var(--dim); opacity: 0.9;
+}
+/* The one number for a word that several lists rank (look.frequency): the lists are a tap away. */
+.tag.frequency.combined.more-frequencies { cursor: pointer; }
+/* A word met before, its meaning kept back until asked (look.recall). */
+.entry.recall > .senses, .entry.recall > .dictionary-name, .entry.recall > .name-card,
+.entry.recall > .forms, .entry.recall > .more:not(.recall-more) { display: none; }
+
+/* The words that led to a word looked up inside the popup: each is a step back. */
+.trail { display: flex; align-items: center; gap: calc(5px * var(--scale)); margin: 0 0 calc(6px * var(--scale));
+  padding-bottom: calc(5px * var(--scale)); border-bottom: 1px solid var(--rule, rgba(128,128,128,.35));
+  font-size: calc(12px * var(--scale)); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.trail-back { all: unset; cursor: pointer; flex: none; width: calc(22px * var(--scale)); height: calc(22px * var(--scale));
+  line-height: calc(20px * var(--scale)); text-align: center; font-size: calc(17px * var(--scale)); color: var(--accent);
+  border: 1px solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.trail-step { cursor: pointer; flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; color: var(--accent); }
+.trail-gap { flex: none; opacity: .6; }
+.trail-here { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--text, inherit); }
+.senses .link, .kanji .link { cursor: pointer; }
+
+/* The speaker by a word: its recording, played by the page. */
+.say { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: calc(24px * var(--scale)); height: calc(24px * var(--scale)); margin: 0 calc(2px * var(--scale));
+  border-radius: 50%; color: var(--dim); vertical-align: middle; box-sizing: border-box; }
+.say svg { width: calc(16px * var(--scale)); height: calc(16px * var(--scale)); fill: currentColor; }
+.say:hover, .say[data-state="playing"] { color: var(--accent); }
+.say[data-state="working"] { opacity: .45; }
+.say[data-state="none"] { opacity: .3; cursor: default; }
+.say[data-state="none"] svg { fill: none; stroke: currentColor; stroke-width: 1.5; }
+/* Its controller button (L3), at its corner as on the card buttons; on the chosen entry only. */
+.popup.pad .say { position: relative; overflow: visible; }
+.popup.pad .say .key-mark {
+  position: absolute; right: calc(-8px * var(--scale)); bottom: calc(-6px * var(--scale));
+  box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
+}
+.popup.pad.choosing .entry:not(.chosen) .say .key-mark { display: none; }

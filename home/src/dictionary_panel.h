@@ -54,8 +54,19 @@ public:
     /// sheet (its modifiers "ctrl" or "shift").
     void Search(const QString& text);
     void ChooseKind(const QString& kind);
+    /// The type given to what is marked (else the row in hand), as the actions' Type… does:
+    /// "words", "grammar", "kanji", "names", or anything else for automatic.
+    void SetType(const QString& type);
+    /// What the marked (else the row in hand) are on Anki cards, as the actions' Anki cards… does:
+    /// "monolingual", "bilingual", "exclude", "none", or anything else for automatic.
+    void SetCards(const QString& category);
     void ClickAt(const QPointF& sheet, const QString& modifiers);
+    void HoverAt(const QPointF& sheet); ///< The pointer moved there, no button held (a page script's)
     void DragAt(const QPointF& from, const QPointF& to);
+    /// A drag taken at `from` and held at `to` (page scripts: a picture of it, a wait while it scrolls).
+    void HoldAt(const QPointF& from, const QPointF& to);
+    /// The drag held let go where it is.
+    void Release();
 
     /// The page's choices over the window (HomeWindow::OpenChoices).
     std::function<void(const QString& title, const QStringList& said, int now, std::function<void(int)> take)> ask;
@@ -63,6 +74,11 @@ public:
     std::function<void(int sound)> sound;
     /// The import's chooser (files or a folder).
     std::function<void()> import_ask;
+    /// A file chosen for the setup (`save`: where to write it), handed to `take`; nothing if none is.
+    std::function<void(bool save, std::function<void(const QString&)> take)> setup_file;
+    /// The dictionaries' setup written to `path`, or read from it and applied (dictionary_setup.h).
+    void ExportSetup(const QString& path);
+    void ImportSetup(const QString& path);
     /// A click on the list: it has the page's keys now.
     std::function<void()> entered;
     std::function<void(const QString&)> say;
@@ -85,10 +101,29 @@ private:
     struct Hit {
         QRectF area; ///< In the sheet's units, from the panel's corner
         std::function<void()> act;
+        int column{-1};  ///< A row's cell (a Column), or -1
+        qint64 id{-1};   ///< That row's dictionary
     };
+    /// The cells a click sets, for one row or every marked one.
+    enum Column { PopupColumn, LanguageColumn, CollapsibleColumn, SwitchColumn };
 
     [[nodiscard]] static Kind KindOf(const DictionaryEntry& entry);
     [[nodiscard]] static QString KindName(Kind kind);
+    /// Those of `ids` whose type the user may choose (the popup's tab for their entries).
+    [[nodiscard]] QList<qint64> TypeTarget(const QList<qint64>& ids) const;
+    /// Asks the type of those: Automatic, Words, Grammar, Kanji, Names.
+    void AskType(const QList<qint64>& ids);
+    /// Asks how those stand in the popup: Automatic, Always expanded, Always collapsed.
+    void AskFold(const QList<qint64>& ids);
+    /// CHECK FOR UPDATES with no dictionary that knows where its updates are: import them again.
+    void AskReimport();
+    /// One dictionary's own name in the popup (css false) or its own CSS, typed in a small window.
+    void AskOwn(qint64 id, bool css);
+    /// Those of `ids` that have definitions a card could take.
+    [[nodiscard]] QList<qint64> CardsTarget(const QList<qint64>& ids) const;
+    [[nodiscard]] bool CardsUsed() const;
+    /// Asks what those are on Anki cards: Automatic, No category, Monolingual, Bilingual, Never on cards.
+    void AskCards(const QList<qint64>& ids);
     void Filter();
     [[nodiscard]] QList<qint64> Target() const;
     [[nodiscard]] QList<qint64> Order() const; ///< The others' order, names dictionaries left out
@@ -112,6 +147,9 @@ private:
     [[nodiscard]] int RowAt(double y) const;
     [[nodiscard]] QPointF Sheet(const QPointF& at) const;
     void PlaceSearch();
+    /// The toolbar's two widest buttons' words, short where the room is tight (`tight`).
+    [[nodiscard]] static QString UpdatesWord(bool short_words);
+    [[nodiscard]] static QString RecommendedWord(bool short_words);
     [[nodiscard]] double Width() const;
     [[nodiscard]] double Height() const;
 
@@ -128,18 +166,40 @@ private:
     qint64 anchor{-1}; ///< Where a Shift range starts
     int kind{-1};      ///< A Kind, or -1: all but the names dictionaries
     State state{AnyState};
+    QString cards; ///< A card category as a filter ("monolingual", "bilingual", "exclude"), or empty: any
     int first{};       ///< The first row shown
     QList<Hit> hits;
     int hover_hit{-1};
     int hover_row{-1};
+    /// The column of the cell under the pointer when that cell's row is one of several marked:
+    /// the same cell of every marked row is lit, as a click there sets them all (a Column, or -1).
+    int hover_column{-1};
+    bool tight{}; ///< The toolbar's words short, so that the search keeps room (PlaceSearch)
     // A drag of rows to another place in the order.
     QPointF press_at;
     qint64 press_id{-1};
     bool dragging{};
     int drop_gap{-1};
     bool drag_said{};
+    // The drag drawn live (the maintainer, 2026-12-05: "dragging dict order on android is easier
+    // than on windows"): the rows taken follow the pointer, the others slide aside to show where
+    // they will land, and the list scrolls by itself while the pointer is held at either end.
+    QList<qint64> drag_ids;      ///< The rows taken: the marked ones with the one pressed, else that one
+    QList<qint64> drag_rest;     ///< The shown rows without them, in order
+    int rest_gap{-1};            ///< Where in `drag_rest` they will land
+    double drag_y{};             ///< The pointer's height in the sheet
+    double drag_grab{};          ///< Where in its row the row pressed was taken
+    QHash<qint64, double> slide; ///< Each row's drawn place, in rows, easing to its own
+    QTimer drag_tick;            ///< While dragging: the scroll and the rows' places, by the clock
+    qint64 drag_last{};          ///< The tick before, in milliseconds
+    double scroll_carry{};       ///< Rows of scroll owed, between ticks
+    void BeginDrag();
+    void DragStep();
+    void EndDrag(bool drop); ///< The rows set down where the gap is (drop), or put back
+    [[nodiscard]] int DragSlots() const { return static_cast<int>(drag_rest.size()) + 1; }
     QTimer converting_check;
     bool problems_open{}; ///< The last import's problems, in full, over the list
+    bool updates_open{};  ///< Pending dictionary updates previewed before installing
     // Each dictionary shown as it comes in (the maintainer's recording, 2026-11-23): what was there
     // when the import began, and what came since, marked NEW until the result is put away.
     bool importing{};

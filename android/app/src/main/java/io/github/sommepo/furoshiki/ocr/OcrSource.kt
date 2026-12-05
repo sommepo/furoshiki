@@ -78,6 +78,10 @@ class OcrSource(
 
     @Volatile
     private var reading = false // a read in flight (main thread sets, worker clears)
+    @Volatile
+    private var movingSeen = -1L
+    @Volatile
+    private var audioBegan = -1L
     private var sequence = 0L
     private var lastText = ""
 
@@ -121,6 +125,8 @@ class OcrSource(
             settings = now
             backoff.answered()
             watch.forget()
+            movingSeen = -1L
+            audioBegan = -1L
         }
     }
 
@@ -130,6 +136,8 @@ class OcrSource(
         game = areas.of(gameId)
         recorded = true
         watch.forget()
+        movingSeen = -1L
+        audioBegan = -1L
         lastText = ""
         if (!game.on) clearPlacement()
     }
@@ -155,6 +163,8 @@ class OcrSource(
             frames.copy(LOOK_WIDTH) { bitmap ->
                 if (bitmap == null) return@copy
                 val now = SystemClock.uptimeMillis()
+                val audioAtLook = frames.audioPosition()
+                val rate = frames.audioSampleRate()
                 val look = game.always
                 val over = drawn()
                 val hidden = if (over.isEmpty()) null else hiddenCells(picture, look, over)
@@ -164,17 +174,36 @@ class OcrSource(
                     } finally {
                         bitmap.recycle()
                     }
+                    val startedAt = watch.changeStartedAt
+                    if (startedAt >= 0L && startedAt != movingSeen) {
+                        // Record where the game's sound was when the text box first began changing
+                        // (minus half the polling interval), rather than after settle + OCR delay.
+                        movingSeen = startedAt
+                        audioBegan = if (audioAtLook >= 0L) {
+                            (audioAtLook - rate.toLong() * LOOK_MS / 2000L).coerceAtLeast(0L)
+                        } else {
+                            -1L
+                        }
+                    } else if (verdict == OcrWatch.Verdict.WAIT && startedAt < 0L) {
+                        movingSeen = -1L
+                        audioBegan = -1L
+                    }
                     when (verdict) {
                         // Something in the area moves (a bobbing mark, a character behind the text): the
                         // places and the popup stay until a reading says the text itself is other
                         // (the maintainer, 2026-11-17: lookups "very very intermittently" on a still line).
                         OcrWatch.Verdict.CHANGED -> Unit
-                        OcrWatch.Verdict.READ -> main.post {
-                            when {
-                                // The app's own marks lie over the text: read once they are gone.
-                                hidden?.any { it } == true && overText(picture, look) -> watch.forget()
-                                backoff.mayAsk(SystemClock.uptimeMillis()) -> copyAndRead(look, asked = false)
-                                else -> watch.forget()
+                        OcrWatch.Verdict.READ -> {
+                            val startAudio = if (audioBegan >= 0L) audioBegan else audioAtLook
+                            movingSeen = -1L
+                            audioBegan = -1L
+                            main.post {
+                                when {
+                                    // The app's own marks lie over the text: read once they are gone.
+                                    hidden?.any { it } == true && overText(picture, look) -> watch.forget()
+                                    backoff.mayAsk(SystemClock.uptimeMillis()) -> copyAndRead(look, asked = false, startAudio = startAudio)
+                                    else -> watch.forget()
+                                }
                             }
                         }
                         OcrWatch.Verdict.WAIT -> Unit
@@ -242,12 +271,12 @@ class OcrSource(
     // ---- Reading ----
 
     /** A copy of the whole picture, then [look] read in it. Main thread. */
-    private fun copyAndRead(look: List<OcrArea>, asked: Boolean) {
+    private fun copyAndRead(look: List<OcrArea>, asked: Boolean, startAudio: Long = -1L) {
         if (reading || stopped || look.isEmpty()) return
         val picture = frames.picture() ?: return
         reading = true
-        // Where the game's sound is as the line is read: a card's audio from there.
-        val audio = frames.audioPosition()
+        // Where the game's sound was when the line began changing (or now for a manual read).
+        val audio = if (!asked && startAudio >= 0L) startAudio else frames.audioPosition()
         frames.copy(FULL_WIDTH) { bitmap ->
             if (bitmap == null) {
                 reading = false

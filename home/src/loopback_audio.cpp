@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <QtGlobal>
 #include <vector>
 #include "reader/core/audio_tap.h"
@@ -13,6 +14,9 @@
 #include <windows.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include <dlfcn.h>
+#include <QByteArray>
 #endif
 
 namespace Home {
@@ -45,7 +49,7 @@ Loopback::~Loopback() {
 }
 
 bool Loopback::Start() {
-#ifdef _WIN32
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
     if (running.load()) {
         return true;
     }
@@ -164,6 +168,75 @@ void Loopback::Run() {
         Sleep(10);
     }
     done();
+#elif defined(__linux__) && !defined(__ANDROID__)
+    // PulseAudio's simple API (PipeWire answers it as well): the default output's monitor, what it
+    // plays, recorded as the history keeps it (16-bit stereo at its rate). Loaded when it is
+    // needed, so that nothing is linked to it.
+    struct SampleSpec {
+        int format;
+        std::uint32_t rate;
+        std::uint8_t channels;
+    };
+    struct BufferAttr {
+        std::uint32_t maxlength;
+        std::uint32_t tlength;
+        std::uint32_t prebuf;
+        std::uint32_t minreq;
+        std::uint32_t fragsize;
+    };
+    using New = void* (*)(const char*, const char*, int, const char*, const char*, const SampleSpec*, const void*, const BufferAttr*, int*);
+    using Read = int (*)(void*, void*, std::size_t, int*);
+    using Free = void (*)(void*);
+    void* library = dlopen("libpulse-simple.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (library == nullptr && qEnvironmentVariableIsSet("READER_HOME_PULSE_LIB")) {
+        const QByteArray file = qgetenv("READER_HOME_PULSE_LIB") + "/libpulse-simple.so.0";
+        library = dlopen(file.constData(), RTLD_NOW | RTLD_LOCAL);
+    }
+    const auto open = library != nullptr ? reinterpret_cast<New>(dlsym(library, "pa_simple_new")) : nullptr;
+    const auto read = library != nullptr ? reinterpret_cast<Read>(dlsym(library, "pa_simple_read")) : nullptr;
+    const auto close = library != nullptr ? reinterpret_cast<Free>(dlsym(library, "pa_simple_free")) : nullptr;
+    constexpr int Record = 2, Signed16 = 3; // PA_STREAM_RECORD, PA_SAMPLE_S16LE
+    constexpr unsigned Rate = Reader::AudioTap::SampleRate;
+    const SampleSpec spec{Signed16, Rate, 2};
+    // Keep server-side monitor buffering short (20 ms) so AudioTap::Position() stays tight to real time.
+    const std::uint32_t frag_bytes = static_cast<std::uint32_t>((Rate / 50) * 2 * sizeof(qint16));
+    const BufferAttr attr{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, frag_bytes};
+    int error = 0;
+    void* stream = open != nullptr && read != nullptr && close != nullptr
+                       ? open(nullptr, "Furoshiki", Record, "@DEFAULT_MONITOR@", "Card audio", &spec, nullptr, &attr, &error)
+                       : nullptr;
+    if (stream == nullptr) {
+        qWarning("loopback: the computer's sound can't be recorded (%s)", library == nullptr ? "no libpulse-simple" : "no monitor of the output");
+        if (library != nullptr) {
+            dlclose(library);
+        }
+        running = false;
+        return;
+    }
+    qInfo("loopback: recording what the default output plays");
+    std::vector<qint16> chunk(static_cast<std::size_t>(Rate / 50) * 2); // 20 ms
+    const auto start = std::chrono::steady_clock::now();
+    unsigned long long pushed = 0;
+    while (!stop.load()) {
+        if (read(stream, chunk.data(), chunk.size() * sizeof(qint16), &error) < 0) {
+            break;
+        }
+        const unsigned long long frames = chunk.size() / 2;
+        // An output that slept gives nothing for a while: the quiet is put in before what comes,
+        // so that the history keeps time.
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const auto due = static_cast<unsigned long long>(seconds * Rate);
+        if (due > pushed + frames + Rate / 10) {
+            const std::vector<qint16> quiet(static_cast<std::size_t>(due - pushed - frames) * 2, 0);
+            Reader::AudioTap::Instance().Push(quiet.data(), due - pushed - frames);
+            pushed = due - frames;
+        }
+        Reader::AudioTap::Instance().Push(chunk.data(), frames);
+        pushed += frames;
+    }
+    close(stream);
+    dlclose(library);
+    running = false;
 #endif
 }
 

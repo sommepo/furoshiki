@@ -3,6 +3,8 @@
 
 #include "hook_fetch.h"
 
+#include "pc_launch.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -35,11 +37,20 @@ QString Address(const QString& key) {
         return qEnvironmentVariable("READER_HOME_FRIDA_URL",
                                     QStringLiteral("https://github.com/frida/frida/releases/download/%1/frida-inject-%1-%2").arg(FridaVersion, OnWindows ? QStringLiteral("windows-x86_64.exe.xz") : QStringLiteral("linux-x86_64.xz")));
     }
+    if (key == QStringLiteral("frida-wine")) {
+        // Windows' frida-inject, for a Windows game that Wine or Proton runs on Linux.
+        return qEnvironmentVariable("READER_HOME_FRIDA_WINE_URL",
+                                    QStringLiteral("https://github.com/frida/frida/releases/download/%1/frida-inject-%1-windows-x86_64.exe.xz").arg(FridaVersion));
+    }
     if (key == QStringLiteral("textractor")) {
         return QStringLiteral("https://github.com/Artikash/Textractor/releases/download/v%1/Textractor-%1-Zip-Version-English-Only.zip").arg(TextractorVersion);
     }
     if (key == QStringLiteral("luna")) {
         return QStringLiteral("https://github.com/HIllya51/LunaTranslator/releases/download/v%1/LunaTranslator_x64.zip").arg(LunaVersion);
+    }
+    if (key == QStringLiteral("proton")) {
+        return qEnvironmentVariable("READER_HOME_PROTON_URL",
+                                    QStringLiteral("https://github.com/GloriousEggroll/proton-ge-custom/releases/download/%1/%1-x86_64.tar.gz").arg(PcLaunch::ProtonRelease));
     }
     if (key == QStringLiteral("luna-tables")) {
         // LunaHook's tables of games on emulators, its source as it is now (core_hooks.h).
@@ -140,6 +151,17 @@ QString FridaInject(const QString& shared) {
     return {};
 }
 
+QString FridaInjectForWine(const QString& shared) {
+    const QString name = QStringLiteral("frida-inject.exe");
+    for (const QString& file : {qEnvironmentVariable("READER_HOME_FRIDA_INJECT_EXE"), QCoreApplication::applicationDirPath() + QStringLiteral("/hooks/") + name,
+                                HooksFolder(shared) + QStringLiteral("/frida-%1/").arg(FridaVersion) + name}) {
+        if (!file.isEmpty() && QFileInfo(file).isFile()) {
+            return file;
+        }
+    }
+    return {};
+}
+
 QStringList TextractorCommand(const QString& shared, bool is32) {
     if (const QStringList standin = Words("READER_HOME_TEXTRACTOR_CLI"); !standin.isEmpty()) {
         return standin;
@@ -177,11 +199,18 @@ Kit KitOf(const QString& key) {
         return {key, QStringLiteral("Frida %1 (frida-inject)").arg(FridaVersion), Address(key), OnWindows ? QStringLiteral("20 MB") : QStringLiteral("18.5 MB"),
                 QStringLiteral("Frida's authors, wxWindows Library Licence 3.1")};
     }
+    if (key == QStringLiteral("frida-wine")) {
+        return {key, QStringLiteral("Frida %1 (frida-inject for Windows games)").arg(FridaVersion), Address(key), QStringLiteral("20 MB"),
+                QStringLiteral("Frida's authors, wxWindows Library Licence 3.1")};
+    }
     if (key == QStringLiteral("textractor")) {
         return {key, QStringLiteral("Textractor %1").arg(TextractorVersion), Address(key), QStringLiteral("35 MB"), QStringLiteral("Artikash, GPL-3.0")};
     }
     if (key == QStringLiteral("luna")) {
         return {key, QStringLiteral("LunaHook (LunaTranslator %1)").arg(LunaVersion), Address(key), QStringLiteral("67 MB"), QStringLiteral("HIllya51, GPL-3.0")};
+    }
+    if (key == QStringLiteral("proton")) {
+        return {key, PcLaunch::ProtonRelease, Address(key), QStringLiteral("600 MB"), QStringLiteral("GloriousEggroll and Valve, BSD-3-Clause and the licences of Wine and its parts")};
     }
     if (key == QStringLiteral("luna-tables")) {
         return {key, QStringLiteral("LunaHook's list for emulators"), Address(key), QStringLiteral("0.5 MB"), QStringLiteral("HIllya51 and contributors, GPL-3.0")};
@@ -195,6 +224,9 @@ bool CanFetch(const QString& key) {
     }
     if (key == QStringLiteral("frida")) {
         return !OnWindows; // Windows has no xz: frida-inject.exe comes with the package
+    }
+    if (key == QStringLiteral("proton") || key == QStringLiteral("frida-wine")) {
+        return !OnWindows; // Windows games need neither there
     }
     return OnWindows && (key == QStringLiteral("textractor") || key == QStringLiteral("luna"));
 }
@@ -259,7 +291,21 @@ bool Fetch::Start(const QString& key_, const QString& shared_) {
     if (key == QStringLiteral("scripts")) {
         QDir().mkpath(work + QStringLiteral("/scripts"));
         steps.append({QStringLiteral("Extracting scripts"), QString(), {got, work + QStringLiteral("/scripts")}}); // here, by Unzip
-    } else if (key == QStringLiteral("frida")) {
+    } else if (key == QStringLiteral("proton")) {
+        // Checked against the release's own sum before it is unpacked (1.6 GB).
+        const QString tarball = work + QStringLiteral("/%1-x86_64.tar.gz").arg(PcLaunch::ProtonRelease);
+        steps[0].arguments[6] = tarball;
+        steps[0].what = QStringLiteral("Downloading %1 (600 MB)").arg(PcLaunch::ProtonRelease);
+        const QString sum = kit.from.left(kit.from.size() - QStringLiteral(".tar.gz").size()) + QStringLiteral(".sha512sum");
+        steps.append({QStringLiteral("Downloading its checksum"), QStringLiteral("curl"),
+                      {QStringLiteral("-fsSL"), QStringLiteral("--retry"), QStringLiteral("2"), QStringLiteral("--connect-timeout"), QStringLiteral("20"), QStringLiteral("-o"),
+                       work + QStringLiteral("/proton.sha512sum"), sum}});
+        steps.append({QStringLiteral("Checking %1").arg(PcLaunch::ProtonRelease), QStringLiteral("sh"),
+                      {QStringLiteral("-c"), QStringLiteral("cd \"$0\" && sha512sum -c proton.sha512sum"), work}});
+        QDir().mkpath(work + QStringLiteral("/files"));
+        steps.append({QStringLiteral("Unpacking %1").arg(PcLaunch::ProtonRelease), QStringLiteral("tar"),
+                      {QStringLiteral("-xzf"), tarball, QStringLiteral("-C"), work + QStringLiteral("/files")}});
+    } else if (key == QStringLiteral("frida") || key == QStringLiteral("frida-wine")) {
         QFile::remove(got + QStringLiteral(".xz"));
         steps[0].arguments[6] = got + QStringLiteral(".xz");
         steps.append({QStringLiteral("Extracting frida-inject"), QStringLiteral("xz"), {QStringLiteral("-d"), QStringLiteral("-f"), got + QStringLiteral(".xz")}});
@@ -335,8 +381,24 @@ bool Fetch::Finish(QString& why) {
         why = QStringLiteral("LunaHook's list downloaded");
         return true;
     }
-    if (key == QStringLiteral("frida")) {
-        const QString folder = hooks + QStringLiteral("/frida-%1").arg(FridaVersion), file = folder + QStringLiteral("/frida-inject") + Exe;
+    if (key == QStringLiteral("proton")) {
+        // The release's one folder ("GE-Proton11-16" or with "-x86_64"), with its proton script.
+        const QStringList made = QDir(work + QStringLiteral("/files")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (made.size() != 1 || !QFileInfo(work + QStringLiteral("/files/") + made.first() + QStringLiteral("/proton")).isFile()) {
+            why = QStringLiteral("The downloaded file isn't Proton. Try again.");
+            return false;
+        }
+        QDir().mkpath(PcLaunch::ProtonFolder(shared));
+        if (!swap(work + QStringLiteral("/files/") + made.first(), PcLaunch::ProtonFolder(shared) + QLatin1Char('/') + made.first())) {
+            why = QStringLiteral("Couldn't save Proton to %1. Check folder permissions and try again.").arg(PcLaunch::ProtonFolder(shared));
+            return false;
+        }
+        why = QStringLiteral("%1 downloaded").arg(PcLaunch::ProtonRelease);
+        return true;
+    }
+    if (key == QStringLiteral("frida") || key == QStringLiteral("frida-wine")) {
+        const QString folder = hooks + QStringLiteral("/frida-%1").arg(FridaVersion);
+        const QString file = folder + QStringLiteral("/frida-inject") + (key == QStringLiteral("frida-wine") ? QStringLiteral(".exe") : Exe);
         QDir().mkpath(folder);
         QFile::remove(file);
         if (!QFile::rename(work + QStringLiteral("/download"), file)) {

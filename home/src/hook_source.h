@@ -52,6 +52,10 @@ public:
     [[nodiscard]] const Hooks::Runner& Engine() const {
         return runner;
     }
+    /// Whether Furoshiki's popup over the game has the controller (Hooks::Runner::SetPadHeld).
+    void SetPadHeld(bool held) {
+        runner.SetPadHeld(held);
+    }
     /// How many lines were handed to the reader.
     [[nodiscard]] qint64 Handed() const {
         return sequence;
@@ -83,7 +87,7 @@ private:
     void Look();
     void Arrived(const Hooks::Thread& thread, const QString& text);
     void ArrivedPlaced(const Hooks::Event& event);
-    void HandOver(const Lines::Feed::Out& out);
+    void HandOver(const QString& thread_key, const Lines::Feed::Out& out);
     void SettleAll();
     [[nodiscard]] bool Chosen(const Hooks::Thread& thread) const;
 
@@ -91,6 +95,8 @@ private:
     Lines::Title title;
     QString shared;
     QHash<QString, Lines::Feed> feeds;
+    QHash<QString, qint64> pending_audio; ///< AudioTap position when each thread's pending line began
+    QHash<QString, qint64> handed_audio;  ///< AudioTap position of each thread's last handed line
     QTimer settle, look;
     QString waiting; ///< Why it is not hooked now
     bool running{};
@@ -98,7 +104,8 @@ private:
     bool placing{}, on_screen{};
     QList<QRectF> boxes;
     QSize view;
-    QString placed_last; ///< The text of the placed line handed over last, for a page that grows
+    QString placed_last;    ///< The text of the placed line handed over last, for a page that grows
+    qint64 placed_audio{-1}; ///< AudioTap position when the current placed page began
 };
 
 } // namespace Home

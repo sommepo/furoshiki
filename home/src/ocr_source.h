@@ -15,6 +15,7 @@
 #include <QTimer>
 #include "line_titles.h"
 #include "ocr_client.h"
+#include "ocr_gate.h"
 #include "reader/qt/reader_session.h"
 #include "window_list.h"
 
@@ -80,13 +81,18 @@ private:
     void Tick();
 
     OcrClient client;
+    OcrGate::Gate gate;
     QTimer tick;
     Lines::Title title;
+    QList<QRectF> watched;
     Windows::Entry window;
     bool running{};
     bool window_there{};
     qint64 sequence{};
-    QHash<qint64, QString> handed; ///< The helper's line IDs handed over, and their text
+    qint64 began_seen{-1};
+    qint64 audio_began{-1};
+    QHash<qint64, QString> handed;       ///< The helper's line IDs handed over, and their text
+    QHash<qint64, qint64> handed_audio;  ///< Audio start position per helper line ID, for replacements
     qint64 last_id{-1};
     QList<QRectF> boxes;
     bool on_screen{};

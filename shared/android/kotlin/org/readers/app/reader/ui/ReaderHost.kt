@@ -55,6 +55,22 @@ class ReaderHost(
     override fun openAnkiSetup() = open(AnkiSetupActivity::class.java)
 
     /**
+     * Why a card could not be made, with a button that opens Anki setup: the game is left as it is
+     * for any of the reader's screens ([open]), so it stands still behind the setup.
+     */
+    override fun offerAnkiSetup(message: String): Boolean {
+        if (activity.isFinishing || activity.isDestroyed) return false
+        return runCatching {
+            MaterialAlertDialogBuilder(themed)
+                .setTitle(R.string.reader_card_failed_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.reader_card_open_anki_setup) { _, _ -> openAnkiSetup() }
+                .setNegativeButton(R.string.reader_card_not_now, null)
+                .show()
+        }.isSuccess
+    }
+
+    /**
      * Asks what the running game's cards do with their line's audio: what Reader settings say
      * for every game, or this game's own answer.
      */

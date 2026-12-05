@@ -19,7 +19,9 @@ namespace {
 /// asked. No Anki is involved.
 class Stand : public QThread {
 public:
-    explicit Stand(QByteArray reply_) : reply{std::move(reply_)} {
+    explicit Stand(QByteArray reply_) : Stand(QList<QByteArray>{std::move(reply_)}) {}
+    /// Answers one request with each of `replies_`, in turn.
+    explicit Stand(QList<QByteArray> replies_) : replies{std::move(replies_)} {
         server.listen(QHostAddress::LocalHost, 0);
         port = server.serverPort();
         server.moveToThread(this);
@@ -30,34 +32,40 @@ public:
     }
 
     int port{};
+    /// The last request.
     QByteArray request;
+    int answered{};
 
 protected:
     void run() override {
-        if (!server.waitForNewConnection(5000)) {
-            return;
+        for (const QByteArray& reply : replies) {
+            if (!server.waitForNewConnection(5000)) {
+                break;
+            }
+            request.clear();
+            QTcpSocket* socket = server.nextPendingConnection();
+            while (!request.contains("\r\n\r\n") && socket->waitForReadyRead(5000)) {
+                request += socket->readAll();
+            }
+            const qsizetype head = request.indexOf("\r\n\r\n") + 4;
+            const qsizetype at = request.toLower().indexOf("content-length:");
+            const qsizetype length =
+                request.mid(at + 15, request.indexOf('\r', at) - at - 15).trimmed().toLongLong();
+            while (request.size() < head + length && socket->waitForReadyRead(5000)) {
+                request += socket->readAll();
+            }
+            socket->write(reply);
+            socket->waitForBytesWritten(5000);
+            socket->disconnectFromHost();
+            delete socket;
+            ++answered;
         }
-        QTcpSocket* socket = server.nextPendingConnection();
-        while (!request.contains("\r\n\r\n") && socket->waitForReadyRead(5000)) {
-            request += socket->readAll();
-        }
-        const qsizetype head = request.indexOf("\r\n\r\n") + 4;
-        const qsizetype at = request.toLower().indexOf("content-length:");
-        const qsizetype length =
-            request.mid(at + 15, request.indexOf('\r', at) - at - 15).trimmed().toLongLong();
-        while (request.size() < head + length && socket->waitForReadyRead(5000)) {
-            request += socket->readAll();
-        }
-        socket->write(reply);
-        socket->waitForBytesWritten(5000);
-        socket->disconnectFromHost();
-        delete socket;
         server.close();
     }
 
 private:
     QTcpServer server;
-    QByteArray reply;
+    QList<QByteArray> replies;
 };
 
 QByteArray Ok(const QByteArray& body) {
@@ -303,4 +311,26 @@ TEST_CASE("AnkiConnectClient: a note is taken back out", "[reader][anki]") {
     // Nothing to take back: nothing is asked.
     AnkiConnectClient nowhere(QStringLiteral("http://127.0.0.1:1"), QString());
     nowhere.DeleteNotes({});
+}
+
+TEST_CASE("AnkiConnectClient: the browser is asked again while Anki is busy", "[reader][anki]") {
+    {
+        // AnkiConnect Extended refuses guiBrowse while any request of its own runs.
+        Stand stand({Ok(R"({"result": null, "error": "A collection operation is active."})"),
+                     Ok(R"({"result": null, "error": "A collection operation is active."})"),
+                     Ok(R"({"result": [1496198395707], "error": null})")});
+        AnkiConnectClient client(Url(stand));
+        client.ShowNotes({1496198395707});
+        stand.wait();
+        REQUIRE(stand.answered == 3);
+        REQUIRE(Sent(stand).value(QStringLiteral("action")).toString() == QStringLiteral("guiBrowse"));
+    }
+    {
+        // Any other error is said at once.
+        Stand stand(Ok(R"({"result": null, "error": "collection is not available"})"));
+        AnkiConnectClient client(Url(stand));
+        REQUIRE_THROWS_AS(client.ShowNotes({12}), AnkiError);
+        stand.wait();
+        REQUIRE(stand.answered == 1);
+    }
 }

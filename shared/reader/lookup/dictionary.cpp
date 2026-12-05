@@ -12,6 +12,7 @@
 #include <sqlite3.h>
 #include <zlib.h>
 #include "reader/lookup/dictionary.h"
+#include "reader/lookup/spellings.h"
 
 namespace ReaderLookup {
 
@@ -91,6 +92,10 @@ std::vector<std::u16string> Variants(const std::u16string& source) {
             }
         }
         add(lower);
+    }
+    for (const std::u16string& other : ReaderSpellings::Others(source)) {
+        add(other);
+        add(JapaneseText::KatakanaToHiragana(other));
     }
     return out;
 }
@@ -277,7 +282,7 @@ bool JapaneseText::IsTermChar(char32_t cp) {
                             (cp >= U'ａ' && cp <= U'ｚ');
     const bool latin = cp >= 0xC0 && cp <= 0x24F && cp != 0xD7 && cp != 0xF7;
     const bool greek_cyrillic = (cp >= 0x370 && cp <= 0x3FF) || (cp >= 0x400 && cp <= 0x4FF);
-    const bool half_width_kana = cp >= 0xFF66 && cp <= 0xFF9D;
+    const bool half_width_kana = (cp >= 0xFF66 && cp <= 0xFF9F) || cp == 0x3099 || cp == 0x309A;
     return ascii || full_width || latin || greek_cyrillic || half_width_kana;
 }
 

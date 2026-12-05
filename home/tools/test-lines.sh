@@ -21,8 +21,15 @@ mkdir -p "$home/data/program" "$home/config"
 if [ -n "${READER_LINES_DICT:-}" ]; then
   cp "$READER_LINES_DICT" "$home/data/reader_dict.db"
 fi
+# A reader_dict.db is moved to the dictionary engine as the program starts, and the box that says
+# so takes the keys while it is up: the script waits for the move and puts the box away first.
+moved="wait 1"
+if [ -n "${READER_LINES_DICT:-}" ]; then
+  moved=$'wait 5000\ndictionaries-moved-hide\nwait 300'
+fi
 cat > "$home/lines.script" <<X
 wait 400
+$moved
 lines-address ws://127.0.0.1:$port
 lines-add websocket 雨の山道
 wait 300

@@ -152,6 +152,7 @@ object DictionaryConversion {
                                 val told = object : DictionaryNative.Progress {
                                     override fun step(done: Int, total: Int) { state = state.copy(step = done, steps = total) }
                                     override fun keepGoing() = !stopping
+                                    override fun beforeJoin() {}
                                 }
                                 // Read by the engine straight from the SQLite file (Dict::SqliteSource): what
                                 // the app's SQLite has pending is written into the file first. It was written

@@ -51,8 +51,9 @@ QColor WithAlpha(QColor colour, double alpha) {
 
 ChoicePicker* ChoicePicker::Open(QWidget* over, const QString& title, const QStringList& choices, int now,
                                  const Colours& colours, std::function<void(int)> picked,
-                                 std::function<void(int)> focused, const QRect& keep_clear) {
-    auto* picker = new ChoicePicker(over, title, choices, now, colours, std::move(picked), std::move(focused), keep_clear);
+                                 std::function<void(int)> focused, const QRect& keep_clear,
+                                 const QString& note) {
+    auto* picker = new ChoicePicker(over, title, choices, now, colours, std::move(picked), std::move(focused), keep_clear, note);
     picker->show();
     picker->raise();
     picker->setFocus(Qt::PopupFocusReason);
@@ -61,9 +62,10 @@ ChoicePicker* ChoicePicker::Open(QWidget* over, const QString& title, const QStr
 
 ChoicePicker::ChoicePicker(QWidget* over, const QString& title_, const QStringList& choices_, int now_,
                            const Colours& colours_, std::function<void(int)> picked_,
-                           std::function<void(int)> focused_, const QRect& keep_clear_)
+                           std::function<void(int)> focused_, const QRect& keep_clear_,
+                           const QString& note_)
     // None in use (-1, a list of actions): no mark, the first in hand.
-    : QWidget(over), title(title_), choices(choices_), now(now_ < 0 ? -1 : std::min(now_, std::max(0, static_cast<int>(choices_.size()) - 1))),
+    : QWidget(over), title(title_), note(note_), choices(choices_), now(now_ < 0 ? -1 : std::min(now_, std::max(0, static_cast<int>(choices_.size()) - 1))),
       chosen(std::max(now, 0)), colours(colours_), picked(std::move(picked_)), focused(std::move(focused_)), keep_clear(keep_clear_) {
     Scale = colours.scale > 0 ? colours.scale : 1;
     setObjectName(QStringLiteral("choice-picker"));
@@ -164,9 +166,27 @@ QPixmap ChoicePicker::GameBackdrop(const QImage& frame, const QRectF& where, con
     return out;
 }
 
+double ChoicePicker::NoteHeight(double card_width) const {
+    if (note.isEmpty()) {
+        return 0;
+    }
+    QFont font = colours.row;
+    if (font.pixelSize() > 0) {
+        font.setPixelSize(std::max(1, static_cast<int>(std::lround(font.pixelSize() * 0.85))));
+    } else if (font.pointSizeF() > 0) {
+        font.setPointSizeF(font.pointSizeF() * 0.85);
+    }
+    const QRectF bounds = QFontMetricsF(font).boundingRect(
+        QRectF(0, 0, std::max(120.0, card_width - 2 * Side()), 400 * Scale),
+        Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, note);
+    return bounds.height() + 24 * Scale;
+}
+
 int ChoicePicker::Visible() const {
-    const double ceiling = keep_clear.isEmpty() ? height() * 0.74 : std::max(Head() + RowHeight() + Foot(), keep_clear.top() - 28.0 * Scale);
-    const double room = ceiling - Head() - Foot();
+    const double w = std::clamp(note.isEmpty() ? 400 * Scale : 480 * Scale, 400 * Scale, std::max(400 * Scale, width() * 0.7));
+    const double extra = NoteHeight(w);
+    const double ceiling = keep_clear.isEmpty() ? height() * 0.74 : std::max(Head() + extra + RowHeight() + Foot(), keep_clear.top() - 28.0 * Scale);
+    const double room = ceiling - Head() - extra - Foot();
     return std::clamp(static_cast<int>(room / RowHeight()), 1, std::max(1, static_cast<int>(choices.size())));
 }
 
@@ -177,8 +197,11 @@ QRectF ChoicePicker::Card() const {
     for (const QString& choice : choices) {
         widest = std::max(widest, row.horizontalAdvance(choice) + 2 * Side() + 44 * Scale);
     }
+    if (!note.isEmpty()) {
+        widest = std::max(widest, 480 * Scale);
+    }
     const double w = std::clamp(widest, 400 * Scale, std::max(400 * Scale, width() * 0.7));
-    const double h = Head() + Visible() * RowHeight() + Foot();
+    const double h = Head() + NoteHeight(w) + Visible() * RowHeight() + Foot();
     if (!keep_clear.isEmpty()) {
         const double top_y = std::max(16.0 * Scale, (keep_clear.top() - 16.0 * Scale - h) / 2.0);
         return {(width() - w) / 2, top_y, w, h};
@@ -188,7 +211,8 @@ QRectF ChoicePicker::Card() const {
 
 int ChoicePicker::RowAt(const QPointF& at) const {
     const QRectF card = Card();
-    const QRectF list(card.left(), card.top() + Head(), card.width(), Visible() * RowHeight());
+    const double note_h = NoteHeight(card.width());
+    const QRectF list(card.left(), card.top() + Head() + note_h, card.width(), Visible() * RowHeight());
     if (!list.contains(at)) {
         return -1;
     }
@@ -362,15 +386,30 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
     p.setPen(QPen(WithAlpha(colours.rule, 0.8), 1));
     p.drawPath(outline);
 
-    // The title, and a rule under it.
+    // The title, a note if given, and a rule under each.
     p.setFont(colours.title);
     p.setPen(colours.dim);
     p.drawText(QRectF(card.left() + Side(), card.top(), card.width() - 2 * Side(), Head()), Qt::AlignLeft | Qt::AlignVCenter,
                title.toUpper());
     p.fillRect(QRectF(card.left() + Side(), card.top() + Head() - 1, card.width() - 2 * Side(), 1), colours.rule);
 
+    const double note_h = NoteHeight(card.width());
+    if (note_h > 0) {
+        QFont note_font = colours.row;
+        if (note_font.pixelSize() > 0) {
+            note_font.setPixelSize(std::max(1, static_cast<int>(std::lround(note_font.pixelSize() * 0.85))));
+        } else if (note_font.pointSizeF() > 0) {
+            note_font.setPointSizeF(note_font.pointSizeF() * 0.85);
+        }
+        p.setFont(note_font);
+        p.setPen(colours.txt);
+        p.drawText(QRectF(card.left() + Side(), card.top() + Head() + 10 * Scale, card.width() - 2 * Side(), note_h - 20 * Scale),
+                   Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignVCenter, note);
+        p.fillRect(QRectF(card.left() + Side(), card.top() + Head() + note_h - 1, card.width() - 2 * Side(), 1), WithAlpha(colours.rule, 0.5));
+    }
+
     // The rows, clipped to the list.
-    const QRectF list(card.left(), card.top() + Head(), card.width(), Visible() * RowHeight());
+    const QRectF list(card.left(), card.top() + Head() + note_h, card.width(), Visible() * RowHeight());
     p.save();
     p.setClipRect(list);
     p.setFont(colours.row);

@@ -167,8 +167,18 @@ class ReaderScreensTest {
         assertTrue(text(activity).contains("2 terms"))
         assertTrue(text(activity).contains("2026-10"))
 
-        // Switch the first one off.
-        TestSupport.find(root(activity), MaterialSwitch::class.java)!!.performClick()
+        // Faster imports: on at first, and what its switch is set to is kept.
+        val settings = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val faster = TestSupport.find(root(activity), MaterialSwitch::class.java) { it.text.toString() == "Faster imports" }!!
+        assertTrue(faster.isChecked)
+        faster.performClick()
+        assertTrue(!settings.getBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, true))
+        assertEquals(1, DictionaryImporter.sideBySide(context))
+        faster.performClick()
+        assertTrue(settings.getBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, true))
+
+        // Switch the first one off (a row's switch has no words of its own).
+        TestSupport.find(root(activity), MaterialSwitch::class.java) { it.text.isNullOrEmpty() }!!.performClick()
         TestSupport.await("switch stored") { !store.database.dictionaries().first { it.title == "Test Dict" }.enabled }
 
         // Mark the second and send it to the top; undo it, and redo it.
@@ -286,6 +296,55 @@ class ReaderScreensTest {
     fun dictionaryManagerExplainsAnEmptyList() {
         val activity = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
         TestSupport.await("empty hint") { text(activity).contains("No dictionaries yet") }
+    }
+
+    @Test
+    fun ankiSetupDoesNotSaveANoteTypeWithNoFieldFilled() {
+        // A note type whose field names the app does not know got an empty mapping saved without a
+        // word, and a game then only said to set up Anki. Now Save says what to do, and saves nothing.
+        val server = AnkiConnectStub().also { stub = it }
+        server.decks = listOf("Default", "日本語::Vocab")
+        server.models = mapOf("Basic" to listOf("Front", "Back"), "Vokabeln" to listOf("Wort", "Satz", "Bild"))
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
+            .putString(ReaderSettings.KEY_ANKICONNECT_URL, server.url)
+            .apply()
+        val activity = Robolectric.buildActivity(AnkiSetupActivity::class.java).setup().get()
+        TestSupport.await("connection") { text(activity).contains("Connected: 2 decks, 2 note types") }
+        val spinners = ArrayList<Spinner>()
+        fun collect(v: View) {
+            if (v is Spinner) spinners.add(v)
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(root(activity))
+        spinners[0].setSelection(1) // 日本語::Vocab
+        spinners[1].setSelection(1) // Vokabeln
+        TestSupport.await("fields of the note type") { text(activity).contains("Bild") }
+
+        button(activity, "Save").performClick()
+        TestSupport.idle()
+        val warning = ShadowDialog.getLatestDialog() as AlertDialog
+        assertTrue(warning.isShowing)
+        assertEquals(
+            "Cards made now would be empty, so nothing was saved. Choose which field gets the word: tap + next to that field and pick {expression}. Then tap Save.",
+            warning.findViewById<TextView>(android.R.id.message)!!.text.toString()
+        )
+        assertEquals("nothing saved", "", ReaderSettings(context).ankiModel)
+        assertFalse(activity.isFinishing)
+        confirmDialog()
+
+        // The field for the word filled in: saved.
+        val label = TestSupport.find(root(activity), TextView::class.java) { it.text.toString() == "Wort" && it !is EditText }!!
+        val box = label.parent as android.view.ViewGroup
+        val row = box.getChildAt(box.indexOfChild(label) + 1) as android.view.ViewGroup
+        (row.getChildAt(0) as EditText).setText("{expression}")
+        button(activity, "Save").performClick()
+        TestSupport.idle()
+        val settings = ReaderSettings(context)
+        assertEquals("Vokabeln", settings.ankiModel)
+        assertEquals("日本語::Vocab", settings.ankiDeck)
+        assertEquals("{expression}", CardBuilder.parseMapping(settings.ankiFieldMap)["Wort"])
+        assertTrue(activity.isFinishing)
     }
 
     @Test
@@ -497,7 +556,7 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_PANEL_POSITION, ReaderSettings.KEY_PANEL_HEIGHT,
                 ReaderSettings.KEY_PANEL_OPACITY, ReaderSettings.KEY_SHOW_CHOICES, ReaderSettings.KEY_REREAD_COLOUR,
                 ReaderSettings.KEY_SESSION_HUD, ReaderSettings.KEY_STATS_STYLE, ReaderSettings.KEY_STATS_PAUSED,
-                ReaderSettings.KEY_IDLE_MINUTES, ReaderSettings.KEY_CLIPBOARD_AUTO,
+                ReaderSettings.KEY_IDLE_MINUTES, ReaderSettings.KEY_CLIPBOARD_AUTO, ReaderSettings.KEY_SCAN_REPLACEMENTS,
                 // Popup
                 // Corners and opacity stand right after the theme since the settings were tidied (0.7.24).
                 ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
@@ -506,7 +565,10 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_POPUP_MARK_UNKNOWN, ReaderSettings.KEY_POPUP_AUTOHIDE,
                 ReaderSettings.KEY_CARD_CORNER,
                 ReaderSettings.KEY_POPUP_WIDTH, ReaderSettings.KEY_POPUP_GLOSSARY,
-                ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH, ReaderSettings.KEY_POPUP_HIDE_TAGS,
+                ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH,
+                ReaderSettings.KEY_POPUP_FOLD, ReaderSettings.KEY_POPUP_FREQUENCY, ReaderSettings.KEY_POPUP_RECALL,
+                ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_SOURCES,
+                ReaderSettings.KEY_POPUP_HIDE_TAGS,
                 ReaderSettings.KEY_POPUP_PORTRAIT, ReaderSettings.KEY_POPUP_LOOKUPS, ReaderSettings.KEY_POPUP_CSS,
                 "reader_popup_import", "reader_popup_export",
                 // Cards
@@ -676,5 +738,94 @@ class ReaderScreensTest {
                 it.text.toString() == "No lines yet" && it.visibility == View.VISIBLE
             } != null
         }
+    }
+
+    @Test
+    fun dictionariesAndAnkiSetupHandleFoldResizeWithoutRestartAndDismissDialogsOnDestroy() {
+        val pm = context.packageManager
+        val required = android.content.pm.ActivityInfo.CONFIG_ORIENTATION or
+            android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE or
+            android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or
+            android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT
+        for (cls in listOf(DictionaryManagerActivity::class.java, AnkiSetupActivity::class.java)) {
+            val info = pm.getActivityInfo(android.content.ComponentName(context, cls), 0)
+            assertEquals(
+                "${cls.simpleName} must handle fold/split-screen configChanges without restarting",
+                required,
+                info.configChanges and required
+            )
+        }
+
+        // DictionaryManagerActivity: open a dialog, resize via configurationChange without restart, then destroy and verify dialog dismissed.
+        val dictController = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup()
+        val dictActivity = dictController.get()
+        TestSupport.await("dictionaries screen ready") { text(dictActivity).contains("No dictionaries yet") }
+        button(dictActivity, "?").performClick()
+        TestSupport.idle()
+        val dictDialog = ShadowDialog.getLatestDialog()
+        assertNotNull("tip dialog should open", dictDialog)
+        assertTrue(dictDialog!!.isShowing)
+        val folded = android.content.res.Configuration(dictActivity.resources.configuration).apply {
+            screenWidthDp = 360
+            screenHeightDp = 740
+            smallestScreenWidthDp = 360
+            screenLayout = (screenLayout and android.content.res.Configuration.SCREENLAYOUT_SIZE_MASK.inv()) or
+                android.content.res.Configuration.SCREENLAYOUT_SIZE_NORMAL
+        }
+        dictController.configurationChange(folded)
+        assertFalse("activity must not recreate on fold resize", dictActivity.isDestroyed)
+        dictController.destroy()
+        assertFalse("open dialog in DictionaryManagerActivity must be dismissed in onDestroy", dictDialog.isShowing)
+
+        // AnkiSetupActivity: open a ReaderSheet, resize via configurationChange without restart, then destroy and verify sheet dismissed.
+        val ankiController = Robolectric.buildActivity(AnkiSetupActivity::class.java).setup()
+        val ankiActivity = ankiController.get()
+        TestSupport.await("anki setup ready") { text(ankiActivity).contains("Add cards to") }
+        (button(ankiActivity, "Add cards to").parent as View).performClick()
+        TestSupport.idle()
+        val sheetDialog = ShadowDialog.getLatestDialog()
+        assertNotNull("Anki target sheet should open", sheetDialog)
+        assertTrue(sheetDialog!!.isShowing)
+        ankiController.configurationChange(folded)
+        assertFalse("AnkiSetupActivity must not recreate on fold resize", ankiActivity.isDestroyed)
+        ankiController.destroy()
+        assertFalse("open sheet in AnkiSetupActivity must be dismissed in onDestroy", sheetDialog.isShowing)
+    }
+
+    @Test
+    fun dictionaryManagerImportSetupReadsOffMainThreadAndSurvivesDestroy() {
+        installDictionary("SampleDict")
+        val controller = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup()
+        val activity = controller.get()
+        TestSupport.await("dictionary row loaded") { text(activity).contains("SampleDict") }
+
+        val setupJson = org.readers.app.reader.dict.DictionarySetup.write(
+            listOf(org.readers.app.reader.dict.DictionarySetup.Installed(1L, "SampleDict", "2026-10", true, false)),
+            { org.readers.app.reader.dict.DictionarySetup.Own() },
+            "2026-12-05T00:00:00Z"
+        )
+        val uri = android.net.Uri.parse("content://test/setup.json")
+        val readCalled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val readOnMainThread = java.util.concurrent.atomic.AtomicBoolean(false)
+        val raw = setupJson.toByteArray(Charsets.UTF_8)
+        val stream = object : java.io.ByteArrayInputStream(raw) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (readCalled.compareAndSet(false, true)) {
+                    readOnMainThread.set(Thread.currentThread() == android.os.Looper.getMainLooper().thread)
+                }
+                return super.read(b, off, len)
+            }
+        }
+        org.robolectric.Shadows.shadowOf(activity.contentResolver).registerInputStream(uri, stream)
+
+        val importSetup = DictionaryManagerActivity::class.java.getDeclaredMethod("importSetup", android.net.Uri::class.java)
+        importSetup.isAccessible = true
+        importSetup.invoke(activity, uri)
+
+        TestSupport.await("setup file read") { readCalled.get() }
+        assertFalse("importSetup must read its file off the main thread", readOnMainThread.get())
+        val expected = context.getString(R.string.reader_dict_setup_imported_one)
+        TestSupport.await("setup status updated") { text(activity).contains(expected) }
+        controller.destroy()
     }
 }

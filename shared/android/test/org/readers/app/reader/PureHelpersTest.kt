@@ -62,6 +62,77 @@ class PureHelpersTest {
     }
 
     @Test
+    fun recoversLateStartsSoftEdgesShortLinesBgmAndCleanCutoffs() {
+        val rate = 48000
+        fun addTone(samples: ShortArray, fromMs: Int, toMs: Int, freqHz: Double, leftLevel: Int, rightLevel: Int) {
+            for (i in fromMs * rate / 1000 until toMs * rate / 1000) {
+                val s = kotlin.math.sin(i * 2.0 * kotlin.math.PI * freqHz / rate)
+                val l = (samples[i * 2].toInt() + (leftLevel * s).toInt()).coerceIn(-32768, 32767)
+                val r = (samples[i * 2 + 1].toInt() + (rightLevel * s).toInt()).coerceIn(-32768, 32767)
+                samples[i * 2] = l.toShort()
+                samples[i * 2 + 1] = r.toShort()
+            }
+        }
+
+        // 1. Late start recovery via anchor lookback (voice began 350 ms before anchor at 600 ms).
+        run {
+            val clip = ShortArray(rate * 4 * 2)
+            addTone(clip, 250, 1800, 600.0, 6000, 6000)
+            val out = PcmTools.trimToVoice(clip, 2, rate, PcmTools.VoiceTrimOptions(anchorFrame = rate * 600 / 1000))
+            val ms = out.size / 2 * 1000.0 / rate
+            assertTrue("expected ~2030 ms, got $ms", ms > 1900.0 && ms < 2200.0)
+        }
+
+        // 2. Unvoiced line after a voiced line in lookback returns empty.
+        run {
+            val clip = ShortArray(rate * 3 * 2)
+            addTone(clip, 50, 450, 500.0, 6000, 6000)
+            val out = PcmTools.trimToVoice(clip, 2, rate, PcmTools.VoiceTrimOptions(anchorFrame = rate * 600 / 1000))
+            assertEquals(0, out.size)
+        }
+
+        // 3. Short 0.5 s voice inside a 20 s clip is preserved instead of dropped by 95th percentile.
+        run {
+            val clip = ShortArray(rate * 20 * 2)
+            addTone(clip, 400, 900, 600.0, 7000, 7000)
+            val out = PcmTools.trimToVoice(clip, 2, rate, PcmTools.VoiceTrimOptions())
+            val ms = out.size / 2 * 1000.0 / rate
+            assertTrue("expected ~980 ms, got $ms", ms > 850.0 && ms < 1250.0)
+        }
+
+        // 4. Voice over continuous BGM trims off trailing BGM.
+        run {
+            val clip = ShortArray(rate * 10 * 2)
+            addTone(clip, 0, 10000, 80.0, 2500, 2500)
+            addTone(clip, 0, 10000, 500.0, 1500, -1500)
+            addTone(clip, 0, 10000, 440.0, 1000, 1000)
+            addTone(clip, 500, 2500, 700.0, 2600, 2600)
+            val out = PcmTools.trimToVoice(clip, 2, rate, PcmTools.VoiceTrimOptions())
+            val ms = out.size / 2 * 1000.0 / rate
+            assertTrue("expected ~2500 ms, got $ms", ms > 2100.0 && ms < 3100.0)
+        }
+
+        // 5. Bounded end drops short next-line bleed after a pause.
+        run {
+            val clip = ShortArray(rate * 3400 / 1000 * 2)
+            addTone(clip, 200, 2100, 600.0, 6000, 6000)
+            addTone(clip, 3100, 3400, 650.0, 6000, 6000)
+            val out = PcmTools.trimToVoice(clip, 2, rate, PcmTools.VoiceTrimOptions(boundedEnd = true))
+            val ms = out.size / 2 * 1000.0 / rate
+            assertTrue("expected ~2380 ms, got $ms", ms > 2150.0 && ms < 2600.0)
+        }
+
+        // 6. Fixed lead-in (trimStart = false) keeps frame 0 and still trims the end.
+        run {
+            val clip = ShortArray(rate * 6 * 2)
+            addTone(clip, 800, 2200, 600.0, 6000, 6000)
+            val out = PcmTools.trimToVoice(clip, 2, rate, PcmTools.VoiceTrimOptions(trimStart = false, trimEnd = true))
+            val ms = out.size / 2 * 1000.0 / rate
+            assertTrue("expected ~2480 ms, got $ms", ms > 2350.0 && ms < 2700.0)
+        }
+    }
+
+    @Test
     fun fadesBothEnds() {
         val samples = ShortArray(200) { 1000 }
         PcmTools.fadeEdges(samples, 2, 10)

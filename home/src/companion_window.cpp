@@ -165,7 +165,11 @@ CompanionWindow::CompanionWindow(QWidget* parent)
     tick.setInterval(1000);
     connect(&tick, &QTimer::timeout, this, [this] { Tick(); });
     const QSettings settings;
-    open = settings.value(QStringLiteral("companion/open"), true).toBool();
+    // Unfolded at first, unless the screen is too short to hold it (the Steam Deck's desktop:
+    // it covered most of the game, 2026-12-03); the user's own choice is kept after.
+    const QScreen* screen = QGuiApplication::primaryScreen();
+    const bool fits = screen == nullptr || screen->availableGeometry().height() >= OpenHeight + 24;
+    open = settings.value(QStringLiteral("companion/open"), fits).toBool();
     on_top = settings.value(QStringLiteral("companion/pin"), true).toBool();
     tab = static_cast<Tab>(std::clamp(settings.value(QStringLiteral("companion/tab"), 0).toInt(), 0, 3));
     openness = open ? 1 : 0;

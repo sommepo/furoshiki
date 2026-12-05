@@ -29,7 +29,13 @@ data class DictionaryInfo(
      */
     val scope: List<String> = emptyList(),
     /** Characters of its kanji banks (the engine's only). */
-    val kanjiCount: Long = 0
+    val kanjiCount: Long = 0,
+    /**
+     * Where a newer revision is asked for and fetched (its index.json's indexUrl and downloadUrl;
+     * the engine's only). Empty for a dictionary that does not say it can be updated.
+     */
+    val indexUrl: String = "",
+    val downloadUrl: String = ""
 )
 
 /** One dictionary row for a term. [glossaryJson] is the entry's glossary array as JSON. */
@@ -358,7 +364,8 @@ class DictionaryDatabase(
             return DictionaryNative.records(DictionaryNative.dictionaries(engine)).filter { it.size >= 12 }.map { f ->
                 DictionaryInfo(
                     f[0].toLong(), f[1], f[2], f[3], f[4], f[5], f[6].toInt(), f[7] == "1",
-                    f[8].toLong(), f[9].toLong(), scopeList(f[10]), f[11].toLong()
+                    f[8].toLong(), f[9].toLong(), scopeList(f[10]), f[11].toLong(),
+                    f.getOrElse(12) { "" }, f.getOrElse(13) { "" }
                 )
             }
         }

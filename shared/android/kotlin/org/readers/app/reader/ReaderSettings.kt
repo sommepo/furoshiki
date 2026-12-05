@@ -108,6 +108,10 @@ class ReaderSettings(context: Context) {
      */
     val shelfTheme: String? get() = preferences.getString(KEY_SHELF_THEME, null)
 
+    /** What the user said dictionaries are on Anki cards, by title (DictionaryCategories). */
+    val dictionaryCategories: Map<String, String> get() =
+        org.readers.app.reader.dict.DictionaryCategories.parse(preferences.getString(KEY_DICTIONARY_CATEGORIES, null))
+
     /** The kinds the user gave dictionaries, by title (DictionaryKinds): the popup's tabs. */
     val dictionaryKinds: Map<String, String> get() =
         org.readers.app.reader.dict.DictionaryKinds.parse(preferences.getString(KEY_DICTIONARY_KINDS, null))
@@ -145,12 +149,47 @@ class ReaderSettings(context: Context) {
     /** The widest the popup may be, in dp (240 to 900); 0: the default (400). */
     val popupWidth: Int get() = preferences.getInt(KEY_POPUP_WIDTH, 0).coerceIn(0, 900).let { if (it == 0) 0 else maxOf(240, it) }
 
+    /**
+     * How many of a word's dictionaries the popup opens at first, the rest folded to a line each:
+     * -1 by itself (the first two of more than three), 0 all of them, 1 to 9.
+     */
+    val popupFold: Int get() = (preferences.getString(KEY_POPUP_FOLD, "-1")?.toIntOrNull() ?: -1).coerceIn(-1, 9)
+
+    /** A word's frequency: "auto" (one rank from the lists that rank it, the lists a tap away) or "lists". */
+    val popupFrequency: String get() = if (preferences.getString(KEY_POPUP_FREQUENCY, "auto") == "lists") "lists" else "auto"
+
+    /** Whose meaning is kept back until asked: "off", "anki" (words in Anki) or "seen" (looked up before). */
+    val popupRecall: String get() = preferences.getString(KEY_POPUP_RECALL, "off").let { if (it == "anki" || it == "seen") it!! else "off" }
+
+    /** Dictionaries always open or always folded in the popup: a JSON object, title → "open" or "folded". */
+    val dictionaryFolds: org.json.JSONObject get() =
+        runCatching { org.json.JSONObject(preferences.getString(KEY_DICTIONARY_FOLDS, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
+
+    /** A dictionary's name in the popup where the user gave it one: a JSON object, title → name. */
+    val dictionaryNames: org.json.JSONObject get() =
+        runCatching { org.json.JSONObject(preferences.getString(KEY_DICTIONARY_NAMES, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
+
+    /** A dictionary's own CSS, for its meanings alone, after its stylesheet: a JSON object, title → CSS. */
+    val dictionaryCss: org.json.JSONObject get() =
+        runCatching { org.json.JSONObject(preferences.getString(KEY_DICTIONARY_CSS, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
+
     /** Those as the page takes them (Reader.show's "look"; shared/popup/README.md). */
     val popupLook: org.json.JSONObject get() = org.json.JSONObject()
         .put("opacity", popupOpacity).put("radius", popupRadius).put("compact", popupCompact)
         .put("hideTags", popupHideTags).put("portrait", popupPortrait)
         .put("glossary", popupGlossary).put("pitch", popupPitch).put("width", popupWidth)
         .put("fit", popupFitEntry)
+        .put("fold", popupFold).put("folds", dictionaryFolds).put("frequency", popupFrequency).put("recall", popupRecall)
+        .put("audio", popupAudio).put("names", dictionaryNames)
+
+    /** The speaker by a word in the popup: "button", "auto" (said as the popup opens) or "off". */
+    val popupAudio: String get() = preferences.getString(KEY_POPUP_AUDIO, "button").let { if (it == "auto" || it == "off") it!! else "button" }
+
+    /** Where a word's recording is asked for, a line each, in order (WordAudio.sourcesOf); empty: JapanesePod101. */
+    val wordAudioSources: String get() = preferences.getString(KEY_WORD_AUDIO_SOURCES, "")!!
+
+    /** The Local Audio Server add-on's file on this device, asked before every other source (WordAudio.fromLocal); empty: none. */
+    val wordAudioLocal: String get() = preferences.getString(KEY_WORD_AUDIO_LOCAL, "")!!
 
     /** The user's own CSS for the popup page, applied after its theme (shared/popup/README.md). */
     val popupCss: String get() = preferences.getString(KEY_POPUP_CSS, "")!!
@@ -354,6 +393,9 @@ class ReaderSettings(context: Context) {
     val textHookSpeaker get() = preferences.getBoolean(KEY_HOOK_SPEAKER, false)
     val clipboardAuto get() = preferences.getBoolean(KEY_CLIPBOARD_AUTO, false)
 
+    /** Text replacements made before a lookup, a line a rule (dict/ScanText). */
+    val scanReplacements: String get() = preferences.getString(KEY_SCAN_REPLACEMENTS, "")!!
+
 
     // ---- Mining ----
     /** The controller button that pauses and resumes the statistics; -1 for none. */
@@ -444,6 +486,12 @@ class ReaderSettings(context: Context) {
     val ankiConnectUrl get() = preferences.getString(KEY_ANKICONNECT_URL, "")!!
     val ankiConnectKey get() = preferences.getString(KEY_ANKICONNECT_KEY, "")!!
     val ankiAllowDuplicates get() = preferences.getBoolean(KEY_ANKI_DUPLICATES, false)
+
+    /**
+     * A card asked for a word Anki has already brings that note up to date (the line, its
+     * picture and audio, whatever this lookup has) where duplicates are not allowed.
+     */
+    val ankiUpdateExisting get() = preferences.getBoolean(KEY_ANKI_UPDATE_EXISTING, false)
 
     /** A word counts as known when any deck has it, not only the one cards go to. */
     val ankiDuplicatesAnywhere get() = preferences.getBoolean(KEY_ANKI_DUPLICATES_ANYWHERE, false)
@@ -606,6 +654,7 @@ class ReaderSettings(context: Context) {
         const val POPUP_THEME_AUTO = "auto"
         const val KEY_SHELF_THEME = "reader_shelf_theme"
         const val KEY_DICTIONARY_KINDS = "reader_dictionary_kinds"
+        const val KEY_DICTIONARY_CATEGORIES = "reader_dictionary_categories"
 
         /**
          * The popup's look for a home page theme: Kon's own Kon, Solarized's dark Solarized, Paper's
@@ -625,6 +674,15 @@ class ReaderSettings(context: Context) {
         const val KEY_POPUP_COMPACT = "reader_popup_compact"
         const val KEY_POPUP_GLOSSARY = "reader_popup_glossary"
         const val KEY_POPUP_PITCH = "reader_popup_pitch"
+        const val KEY_POPUP_FOLD = "reader_popup_fold"
+        const val KEY_POPUP_FREQUENCY = "reader_popup_frequency"
+        const val KEY_POPUP_RECALL = "reader_popup_recall"
+        const val KEY_POPUP_AUDIO = "reader_popup_audio"
+        const val KEY_WORD_AUDIO_SOURCES = "reader_word_audio_sources"
+        const val KEY_WORD_AUDIO_LOCAL = "reader_word_audio_local"
+        const val KEY_DICTIONARY_FOLDS = "reader_dictionary_folds"
+        const val KEY_DICTIONARY_NAMES = "reader_dictionary_names"
+        const val KEY_DICTIONARY_CSS = "reader_dictionary_css"
         const val KEY_POPUP_WIDTH = "reader_popup_width"
         const val KEY_POPUP_HIDE_TAGS = "reader_popup_hide_tags"
         const val KEY_POPUP_PORTRAIT = "reader_popup_portrait"
@@ -687,6 +745,7 @@ class ReaderSettings(context: Context) {
         const val KEY_HOOK_FORMAT = "reader_texthook_format"
         const val KEY_HOOK_SPEAKER = "reader_texthook_speaker"
         const val KEY_CLIPBOARD_AUTO = "reader_clipboard_auto"
+        const val KEY_SCAN_REPLACEMENTS = "reader_scan_replacements"
         const val KEY_CAPTURE_AUDIO = "reader_capture_audio"
         const val KEY_AUDIO_MAX = "reader_audio_max_seconds"
         const val KEY_AUDIO_LEAD = "reader_audio_lead_ms"
@@ -708,6 +767,7 @@ class ReaderSettings(context: Context) {
         const val KEY_ANKICONNECT_KEY = "reader_ankiconnect_key"
         const val KEY_ANKI_DUPLICATES = "reader_anki_duplicates"
         const val KEY_ANKI_DUPLICATES_ANYWHERE = "reader_anki_duplicates_anywhere"
+        const val KEY_ANKI_UPDATE_EXISTING = "reader_anki_update_existing"
         const val KEY_ANKI_KEY_FIELD = "reader_anki_key_field"
         const val KEY_ANKI_ADDRESS_FIELD = "reader_anki_address_field"
 

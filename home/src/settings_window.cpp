@@ -97,7 +97,7 @@ SettingsWindow::SettingsWindow(QWidget* parent, PlaySettings& play_, const QList
       hooks{std::move(hooks_)} {
     setWindowTitle(QStringLiteral("Settings"));
     setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-    resize(980, 680);
+    resize(1020, 680);
     tabs = new QTabWidget(this);
     // Each tab is one editor that a row of the settings pages opens (the rest are rows there).
     tabs->addTab(PopupTab(), QStringLiteral("Popup"));
@@ -260,6 +260,26 @@ void SettingsWindow::AddSettingRow(QFormLayout* form, const PlaySetting& setting
         form->addRow(label, box);
         return;
     }
+    if (setting.kind == PlaySetting::Text) {
+        auto* edit = new QPlainTextEdit(this);
+        edit->setPlainText(own ? play.Raw(key, layer.console, layer.game) : QString());
+        if (!next.isEmpty()) {
+            edit->setPlaceholderText(same.arg(next));
+        } else if (key == QStringLiteral("popup.audio_sources")) {
+            edit->setPlaceholderText(QStringLiteral("jpod"));
+        } else if (key == QStringLiteral("popup.replacements")) {
+            edit->setPlaceholderText(QStringLiteral("pattern => replacement"));
+        }
+        edit->setFixedHeight(78);
+        connect(edit, &QPlainTextEdit::textChanged, this, [this, edit, key, layer] {
+            if (!filling) {
+                const QString text = edit->toPlainText();
+                Set(key, text.trimmed().isEmpty() ? QString() : text, layer);
+            }
+        });
+        form->addRow(label, edit);
+        return;
+    }
     auto* box = new QComboBox(this);
     box->addItem(same.arg(Shown(setting, next)), QString());
     const QStringList values = setting.kind == PlaySetting::Switch ? QStringList{QStringLiteral("1"), QStringLiteral("0")}
@@ -344,11 +364,12 @@ QWidget* SettingsWindow::PopupTab() {
 
     // The preview, drawn as the popup is.
     auto* right = new QWidget(split);
+    right->setMinimumWidth(360);
     auto* right_layout = new QVBoxLayout(right);
     right_layout->addWidget(new QLabel(QStringLiteral("Preview"), right));
     preview = ReaderUi::PopupWeb::Create(right, ReaderUi::ReaderSession::DataDirectory() + QStringLiteral("/webview2"));
     if (preview) {
-        preview->setMinimumSize(380, 320);
+        preview->setMinimumSize(360, 320);
         right_layout->addWidget(preview, 1);
     } else {
         auto* none = new QLabel(QStringLiteral("Preview not available on this computer."),
@@ -356,8 +377,11 @@ QWidget* SettingsWindow::PopupTab() {
         none->setWordWrap(true);
         right_layout->addWidget(none, 1);
     }
+    split->setCollapsible(0, false);
+    split->setCollapsible(1, false);
     split->setStretchFactor(0, 3);
-    split->setStretchFactor(1, 3);
+    split->setStretchFactor(1, 2);
+    split->setSizes({560, 420});
     auto* layout = new QVBoxLayout(page);
     layout->addLayout(top);
     layout->addWidget(split, 1);
@@ -475,6 +499,7 @@ void ShowColour(QPushButton* button, const QString& value) {
 
 QWidget* SettingsWindow::CustomiserPanel(QWidget* parent) {
     auto* box = new QWidget(parent);
+    box->setMinimumWidth(520);
     auto* layout = new QVBoxLayout(box);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* head = new QHBoxLayout;
@@ -490,7 +515,7 @@ QWidget* SettingsWindow::CustomiserPanel(QWidget* parent) {
     layout->addLayout(head);
     auto* middle = new QHBoxLayout;
     design_elements = new QListWidget(box);
-    design_elements->setFixedWidth(180);
+    design_elements->setFixedWidth(165);
     auto* shows = new QListWidgetItem(QStringLiteral("Show"), design_elements);
     shows->setData(Qt::UserRole, QStringLiteral("settings"));
     for (const PopupDesign::Element& element : PopupDesign::Elements()) {
@@ -512,6 +537,7 @@ QWidget* SettingsWindow::CustomiserPanel(QWidget* parent) {
     settings_scroll->setFrameShape(QFrame::NoFrame);
     settings_scroll->setWidget(settings_page);
     inspector_stack = new QStackedWidget(box);
+    inspector_stack->setMinimumWidth(340);
     inspector_stack->addWidget(scroll);
     inspector_stack->addWidget(settings_scroll);
     middle->addWidget(inspector_stack, 1);

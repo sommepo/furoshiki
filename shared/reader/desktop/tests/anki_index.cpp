@@ -71,6 +71,8 @@ public:
 
     /// Replies a multi request with bare results, as an AnkiConnect older than version 5 does.
     std::atomic<bool> bare_multi{false};
+    /// A notesInfo for more notes than this is answered as too large to read (0: any number).
+    std::atomic<int> most_notes{0};
 
 protected:
     void run() override {
@@ -91,6 +93,21 @@ protected:
                 request += socket->readAll();
             }
             const QJsonObject sent = QJsonDocument::fromJson(request.mid(head)).object();
+            const int most = most_notes.load();
+            if (most > 0 && sent.value(QStringLiteral("action")).toString() == QStringLiteral("notesInfo") &&
+                sent.value(QStringLiteral("params")).toObject().value(QStringLiteral("notes")).toArray().size() > most) {
+                {
+                    QMutexLocker lock(&mutex);
+                    ++asked[QStringLiteral("tooLarge")];
+                }
+                // Notes with long definitions: an answer longer than the client reads.
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                              QByteArray::number(AnkiConnectClient::MaxReplyBytes + 1) + "\r\n\r\n");
+                socket->waitForBytesWritten(5000);
+                socket->disconnectFromHost();
+                delete socket;
+                continue;
+            }
             const QByteArray body = QJsonDocument(Answer(sent)).toJson(QJsonDocument::Compact);
             socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
                           QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -307,8 +324,68 @@ TEST_CASE("AnkiConnectClient: several words asked in one request", "[reader][ank
         REQUIRE(found == QList<QList<qint64>>{{1}, {}, {2}});
         REQUIRE(anki.Count(QStringLiteral("multi")) == 1);
     }
+    // Duplicate key values (for example multiple readings of the same expression) are searched once.
+    anki.bare_multi = false;
+    anki.ResetCounts();
+    {
+        AnkiConnectClient client(anki.Url());
+        const QList<QList<qint64>> found = client.FindNotesEach(
+            Deck, Field, {Q(u"死ぬ"), Q(u"死"), Q(u"死ぬ"), Q(u"死ぬ")});
+        REQUIRE(found == QList<QList<qint64>>{{2}, {}, {2}, {2}});
+        REQUIRE(anki.Count(QStringLiteral("multi")) == 1);
+        REQUIRE(anki.Count(QStringLiteral("findNotes")) == 2);
+    }
     AnkiConnectClient client(anki.Url());
     REQUIRE(client.FindNotesEach(Deck, Field, {}).isEmpty());
     REQUIRE(AnkiSearch::HasField(Deck, QStringLiteral("My:Word")) ==
             QStringLiteral("\"deck:Mining\" \"My\\:Word:_*\""));
+}
+
+TEST_CASE("AnkiConnectClient: read timeout reports action details and TimedOut", "[reader][anki]") {
+    // Open TCP server that accepts a connection and sends zero bytes, mimicking a stalled AnkiConnect.
+    QTcpServer silent;
+    REQUIRE(silent.listen(QHostAddress::LocalHost, 0));
+    const QString url = QStringLiteral("http://127.0.0.1:%1").arg(silent.serverPort());
+    bool caught = false;
+    try {
+        AnkiConnectClient client(url, {}, 1000, 150);
+        (void)client.Version();
+    } catch (const AnkiError& error) {
+        caught = true;
+        REQUIRE(error.TimedOut());
+        const QString what = QString::fromUtf8(error.what());
+        REQUIRE(what.contains(QStringLiteral("version")));
+        REQUIRE(what.contains(QStringLiteral("no answer in time")));
+    }
+    REQUIRE(caught);
+
+    // Refused connection must NOT report TimedOut (Anki is closed, not slow).
+    bool refused = false;
+    try {
+        AnkiConnectClient closed(QStringLiteral("http://127.0.0.1:1"), {}, 500, 500);
+        (void)closed.Version();
+    } catch (const AnkiError& error) {
+        refused = true;
+        REQUIRE_FALSE(error.TimedOut());
+    }
+    REQUIRE(refused);
+}
+
+TEST_CASE("AnkiIndex: a page too large to read is asked for again in halves", "[reader][anki]") {
+    FakeAnki anki;
+    for (int i = 1; i <= 120; ++i) {
+        anki.Set(i, Deck, QStringLiteral("word%1").arg(i));
+    }
+    anki.most_notes = 30;
+    AnkiIndex index;
+    REQUIRE_FALSE(index.ReadyFor(SourceAt(anki)));
+    AnkiConnectClient client(anki.Url());
+    index.Fill(client, SourceAt(anki), 1000, {});
+    REQUIRE(index.ReadyFor(SourceAt(anki)));
+    REQUIRE(index.Find(SourceAt(anki), QStringLiteral("word1")).answer == AnkiIndex::Answer::Present);
+    REQUIRE(index.Find(SourceAt(anki), QStringLiteral("word120")).answer == AnkiIndex::Answer::Present);
+    REQUIRE(index.Find(SourceAt(anki), QStringLiteral("word121")).answer == AnkiIndex::Answer::Absent);
+    // 200, 100 and 50 were too many; then pages of 25 for the 120 notes.
+    REQUIRE(anki.Count(QStringLiteral("tooLarge")) == 3);
+    REQUIRE(anki.Count(QStringLiteral("notesInfo")) == 5);
 }

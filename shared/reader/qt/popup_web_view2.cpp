@@ -141,6 +141,11 @@ public:
             ctrl_done->Release();
             return hr;
         });
+        // A word's recording is played by the page once the program hands it over, also where
+        // words are said as the popup opens: no press in the page is asked for first.
+        if (qEnvironmentVariableIsEmpty("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")) {
+            qputenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required");
+        }
         Loader()(nullptr, folder.c_str(), nullptr, env_done);
         env_done->Release();
     }

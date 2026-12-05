@@ -402,7 +402,8 @@ private:
 
 DictionaryImporter::Result DictionaryImporter::Import(const QString& archive_path,
                                                       const Progress& progress,
-                                                      const KeepGoing& keep_going) {
+                                                      const KeepGoing& keep_going,
+                                                      qint64 replace_id) {
     QElapsedTimer whole;
     whole.start();
     // A zip among the program's own files (":/reader/names/...", a game's names dictionary) is
@@ -428,19 +429,44 @@ DictionaryImporter::Result DictionaryImporter::Import(const QString& archive_pat
                 return failed;
             }
         }
-        Result result = ImportTimed(path, progress, keep_going);
+        Result result = ImportTimed(path, progress, keep_going, replace_id);
         QFile::remove(path);
         result.total_ms = whole.elapsed();
         return result;
     }
-    Result result = ImportTimed(archive_path, progress, keep_going);
+    Result result = ImportTimed(archive_path, progress, keep_going, replace_id);
     result.total_ms = whole.elapsed();
     return result;
 }
 
+QJsonObject DictionaryImporter::IndexOf(const QString& archive_path) {
+    Dict::ZipArchive zip;
+    std::string unused;
+    if (!zip.Open(archive_path.toStdString(), unused)) {
+        return {};
+    }
+    QString index_name;
+    for (const Dict::ZipArchive::Entry& entry : zip.Entries()) {
+        const QString name = QString::fromStdString(entry.name);
+        if ((name == QStringLiteral("index.json") || name.endsWith(QStringLiteral("/index.json"))) &&
+            (index_name.isEmpty() || name.size() < index_name.size())) {
+            index_name = name;
+        }
+    }
+    if (index_name.isEmpty()) {
+        return {};
+    }
+    try {
+        return QJsonDocument::fromJson(ReadEntry(zip, index_name)).object();
+    } catch (const ImportFailure&) {
+        return {};
+    }
+}
+
 DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archive_path,
                                                            const Progress& progress,
-                                                           const KeepGoing& keep_going) {
+                                                           const KeepGoing& keep_going,
+                                                           qint64 replace_id) {
 #ifdef READER_DICT_ENGINE
     if (Dict::Library* engine = database.Engine()) {
         Dict::ImportOptions options;
@@ -476,12 +502,15 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
             }
         };
         options.keep_going = keep_going;
+        options.before_join = before_join;
+        options.replace_id = replace_id;
         const Dict::ImportResult imported = engine->Import(archive_path.toStdString(), options);
         Result result;
         result.ok = imported.ok;
         result.engine = true;
         result.not_dictionary = imported.not_dictionary;
         result.already_there = imported.already_there;
+        result.update_address_added = imported.update_address_added;
         result.title = QString::fromStdString(imported.title);
         result.error = QString::fromStdString(imported.error);
         if (imported.ok) {
@@ -588,10 +617,18 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
             QMutexLocker lock(&database.Mutex());
             SqliteDb& db = database.Db();
             {
-                SqliteDb::Statement exists(db, "SELECT 1 FROM dictionaries WHERE title = ?");
-                if (exists.Bind(1, title).Step()) {
-                    result.already_there = true;
-                    throw ImportFailure{QStringLiteral("\"%1\" is already installed").arg(title)};
+                if (replace_id > 0) {
+                    SqliteDb::Statement exists(db, "SELECT 1 FROM dictionaries WHERE title = ? AND id != ?");
+                    if (exists.Bind(1, title).Bind(2, replace_id).Step()) {
+                        result.already_there = true;
+                        throw ImportFailure{QStringLiteral("\"%1\" is already installed").arg(title)};
+                    }
+                } else {
+                    SqliteDb::Statement exists(db, "SELECT 1 FROM dictionaries WHERE title = ?");
+                    if (exists.Bind(1, title).Step()) {
+                        result.already_there = true;
+                        throw ImportFailure{QStringLiteral("\"%1\" is already installed").arg(title)};
+                    }
                 }
             }
 
@@ -600,12 +637,22 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
             // to disk each time the page cache filled, and Windows' flush made 大辞泉 take minutes.
             SqliteDb::Transaction transaction(db);
         int priority = 0;
-        {
+        qint64 replace_enabled = 1;
+        if (replace_id > 0) {
+            SqliteDb::Statement old_row(db, "SELECT priority, enabled FROM dictionaries WHERE id = ?");
+            if (!old_row.Bind(1, replace_id).Step()) {
+                throw ImportFailure{QStringLiteral("The dictionary to replace is no longer installed")};
+            }
+            priority = static_cast<int>(old_row.Int(0));
+            replace_enabled = old_row.Int(1);
+        } else {
             SqliteDb::Statement next(db, "SELECT COALESCE(MAX(priority), -1) + 1 FROM dictionaries");
             if (next.Step()) {
                 priority = static_cast<int>(next.Int(0));
             }
         }
+        const QString insert_title =
+            replace_id > 0 ? QStringLiteral("\x01replacing:%1:%2").arg(replace_id).arg(title) : title;
         {
             SqliteDb::Statement insert(
                 db, "INSERT INTO dictionaries(title, revision, author, description, "
@@ -615,7 +662,7 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
             for (const QJsonValue& game : index.value(QStringLiteral("furoshikiScope")).toArray()) {
                 scope.append(game.toString());
             }
-            insert.Bind(1, title)
+            insert.Bind(1, insert_title)
                 .Bind(2, index.value(QStringLiteral("revision")).toString())
                 .Bind(3, index.value(QStringLiteral("author")).toString())
                 .Bind(4, index.value(QStringLiteral("description")).toString())
@@ -743,8 +790,26 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
             }
         }
 
-        SqliteDb::Statement counts(db, "UPDATE dictionaries SET terms = ?, metas = ? WHERE id = ?");
-        counts.Bind(1, result.terms).Bind(2, result.metas).Bind(3, dictionary_id).Run();
+        wanted();
+        if (replace_id > 0) {
+            for (const char* sql : {"DELETE FROM terms WHERE dict = ?", "DELETE FROM term_meta WHERE dict = ?",
+                                    "DELETE FROM media WHERE dict = ?", "DELETE FROM dictionaries WHERE id = ?"}) {
+                SqliteDb::Statement remove(db, sql);
+                remove.Bind(1, replace_id).Run();
+            }
+            SqliteDb::Statement finish(
+                db, "UPDATE dictionaries SET title = ?, priority = ?, enabled = ?, terms = ?, metas = ? WHERE id = ?");
+            finish.Bind(1, title)
+                .Bind(2, priority)
+                .Bind(3, replace_enabled)
+                .Bind(4, result.terms)
+                .Bind(5, result.metas)
+                .Bind(6, dictionary_id)
+                .Run();
+        } else {
+            SqliteDb::Statement counts(db, "UPDATE dictionaries SET terms = ?, metas = ? WHERE id = ?");
+            counts.Bind(1, result.terms).Bind(2, result.metas).Bind(3, dictionary_id).Run();
+        }
         const qint64 written = clock.nsecsElapsed();
         transaction.Commit();
         result.ok = true;
@@ -772,6 +837,55 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
         result.media = 0;
     }
     return result;
+}
+
+QString ApplyDictionaryUpdate(
+    DictionaryDatabase& database, qint64 old_id, const QString& old_title, const QString& old_revision,
+    const QString& archive_path, const DictionaryImporter::Progress& progress,
+    const DictionaryImporter::KeepGoing& keep_going,
+    const std::function<void(const QString& from, const QString& to)>& on_renamed) {
+    struct RemoveArchive {
+        QString path;
+        ~RemoveArchive() {
+            QFile::remove(path);
+        }
+    } cleanup{archive_path};
+    const QJsonObject index = DictionaryImporter::IndexOf(archive_path);
+    const QString title = index.value(QStringLiteral("title")).toString().trimmed();
+    if (title.isEmpty()) {
+        return QStringLiteral("%1: the download is not a dictionary").arg(old_title);
+    }
+    const QJsonValue rev_val = index.value(QStringLiteral("revision"));
+    QString rev_text;
+    if (rev_val.isString()) {
+        rev_text = rev_val.toString().trimmed();
+    } else if (rev_val.isDouble()) {
+        const double n = rev_val.toDouble();
+        const qint64 whole = static_cast<qint64>(n);
+        rev_text = static_cast<double>(whole) == n ? QString::number(whole) : QString::number(n);
+    }
+    if (rev_text == old_revision.trimmed()) {
+        return QStringLiteral("%1: already the newest revision").arg(old_title);
+    }
+    const QList<DictionaryInfo> before = database.Dictionaries();
+    const auto old = std::find_if(before.cbegin(), before.cend(), [&](const auto& info) { return info.id == old_id; });
+    if (old == before.cend()) {
+        return QStringLiteral("%1: no longer installed").arg(old_title);
+    }
+    if (title != old->title &&
+        std::any_of(before.cbegin(), before.cend(), [&](const auto& info) { return info.title == title; })) {
+        return QStringLiteral("%1: %2 is already installed").arg(old_title, title);
+    }
+    const QString prev_title = old->title;
+    DictionaryImporter importer(database);
+    const DictionaryImporter::Result result = importer.Import(archive_path, progress, keep_going, old_id);
+    if (!result.ok) {
+        return QStringLiteral("%1: couldn't import the new revision (%2)").arg(old_title, result.error);
+    }
+    if (title != prev_title && on_renamed) {
+        on_renamed(prev_title, title);
+    }
+    return {};
 }
 
 } // namespace ReaderApp

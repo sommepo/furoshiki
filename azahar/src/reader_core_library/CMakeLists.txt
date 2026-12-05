@@ -21,6 +21,15 @@ if (ANDROID)
     # OpenGL ES on the app's Surface.
     set_target_properties(citra_libretro PROPERTIES PREFIX "lib")
     target_link_libraries(citra_libretro PRIVATE EGL GLESv3 android log)
+    if (ENABLE_VULKAN)
+        # Azahar's Vulkan renderer as a choice beside OpenGL ES (picture.renderer): the host's
+        # Vulkan side shows its picture on the app's Surface (cores/libretro/vulkan_host.h).
+        target_sources(citra_libretro PRIVATE
+            ${READER_CORES_DIR}/libretro/vulkan_host.cpp
+            ${READER_CORES_DIR}/libretro/vulkan_host.h)
+        target_compile_definitions(citra_libretro PRIVATE READER_LIBRETRO_VULKAN)
+        target_link_libraries(citra_libretro PRIVATE vulkan)
+    endif()
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/exports.map" "{ global: reader_core_get; local: *; };\n")
     target_link_options(citra_libretro PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_BINARY_DIR}/exports.map"
         "-Wl,-z,max-page-size=16384")

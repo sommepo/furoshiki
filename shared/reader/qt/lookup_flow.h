@@ -6,8 +6,10 @@
 #include <atomic>
 #include <functional>
 #include <optional>
+#include <QCache>
 #include <QHash>
 #include <QList>
+#include <QMutex>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -15,6 +17,7 @@
 #include <QString>
 #include <QThreadPool>
 #include <QTimer>
+#include "reader/desktop/scan_text.h"
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/reader_database.h"
 #include "reader/desktop/screen_text.h"
@@ -98,6 +101,7 @@ public:
         CardWithAudio, ///< west: a card with it (the popup's left plus)
         ToggleMore,    ///< east: expand/collapse "more" and <details> on the chosen entry
         Close,         ///< south
+        Say,           ///< a stick's click (L3): the chosen entry's word said aloud
     };
     /// Does what `key` does in the open popup; false when no popup is open.
     bool OnPad(PadKey key);
@@ -160,12 +164,44 @@ private:
         QHash<int, QList<qint64>> notes;
         /// Its word was counted as looked up (CountLookup).
         bool counted{};
+        /// Where the game's own word ends, while the popup shows a word looked up inside it.
+        int root_last{-1};
+        /// What was looked up where the settings' rules changed the line's text (scan_text.h).
+        std::optional<ReaderApp::ScanText::Replaced> replaced;
+        /// How much of the line a match of `length` characters stands for.
+        [[nodiscard]] int LineLength(qsizetype length) const {
+            return replaced ? replaced->SourceLength(static_cast<int>(length)) : static_cast<int>(length);
+        }
     };
+    /// A word the popup showed before another was looked up inside it, and the text looked up
+    /// to show it (null: the game's line).
+    struct Step {
+        QString word;
+        QString text;
+        bool whole{};
+    };
+    QList<Step> trail;
+    QString scan_rules_text;
+    QList<ReaderApp::ScanText::Rule> scan_rules;
+    QString inside_text;
+    bool inside_whole{};
+    QString shown_word;
+    /// Looks up `text` in the open popup: `step` 1 for a word clicked in a meaning, -1 for a step back.
+    void LookInside(const QString& text, int step, bool whole = false, int back_to = -1);
+    void Back(int to);
+    /// Fetches the `index`th word's recording and hands it to the popup's page to play.
+    void Say(int index);
+    void OnInsideDone(int request, const QString& text, int step, bool whole, int back_to,
+                      const std::optional<ReaderApp::ScanText::Replaced>& replaced,
+                      const QList<ReaderApp::LookupResult>& results,
+                      const QList<ReaderApp::LookupHistory>& history);
 
     void OnLookupDone(int request, const ReaderApp::PresentedLine& presented, int offset,
                       bool quiet, bool has_dictionaries,
+                      const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                       const QList<ReaderApp::LookupResult>& results,
                       const QList<ReaderApp::LookupHistory>& history);
+    void Keep(const QString& kept_as, const QList<ReaderApp::LookupResult>& results);
     void AskAnki();
     /// Places and shows the popup with what it has been given.
     void ShowNow();
@@ -216,6 +252,10 @@ private:
     /// Counts lookups: only the latest one's result is shown, and one that is no longer the
     /// latest when its turn on the worker comes is not made (read there).
     std::atomic<int> asked{};
+    /// Whole lookups kept by the dictionaries' state, the game and the text (48 MB of their
+    /// definitions at the most): a word hovered again is not looked up again. Used on the worker.
+    QMutex hover_mutex;
+    QCache<QString, QList<ReaderApp::LookupResult>> hovers{48 * 1024 * 1024};
 
     /// A card that waits for the answer about its audio.
     struct Asked {

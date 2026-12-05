@@ -1,0 +1,15 @@
+Recommended dictionaries
+
+Furoshiki can download these two dictionaries when you ask it to (Dictionaries, "Download recommended dictionaries"). They are not part of the app: each is fetched from its own project's releases on GitHub and stays the work of its authors.
+
+Jitendex (words)
+By Stephen Kraus. https://jitendex.org
+Built from JMdict, a project of the Electronic Dictionary Research and Development Group (EDRDG). https://www.edrdg.org
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). https://creativecommons.org/licenses/by-sa/4.0/
+
+KANJIDIC for Yomitan (kanji)
+From the yomidevs/jmdict-yomitan project. https://github.com/yomidevs/jmdict-yomitan
+Built from KANJIDIC2, a project of the Electronic Dictionary Research and Development Group (EDRDG). https://www.edrdg.org/wiki/index.php/KANJIDIC_Project
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). https://creativecommons.org/licenses/by-sa/4.0/
+
+This publication has included material from the JMdict (EDICT, etc.) and KANJIDIC dictionary files in accordance with the licence provisions of the Electronic Dictionaries Research Group. See http://www.edrdg.org/

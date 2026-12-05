@@ -208,6 +208,7 @@ Library Load(const QString& folder) {
                 game.title = game.path.isEmpty() ? game.id : QFileInfo(game.path).completeBaseName();
             }
             game.cover = entry.value(QStringLiteral("cover")).toString();
+            game.script = entry.value(QStringLiteral("script")).toBool(true);
             if (game.id.isEmpty() || (game.path.isEmpty() && NeedsFile(app))) {
                 continue;
             }

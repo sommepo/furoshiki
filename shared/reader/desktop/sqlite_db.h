@@ -68,6 +68,9 @@ public:
 
     /// Opens (and creates) the file. Throws when it cannot.
     void Open(const QString& path);
+    /// Opens a file that is someone else's (a local audio collection), to read only. Throws when
+    /// it cannot.
+    void OpenReadOnly(const QString& path);
     void Close();
     [[nodiscard]] bool IsOpen() const {
         return handle != nullptr;

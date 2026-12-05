@@ -43,6 +43,19 @@ void SqliteDb::Open(const QString& path) {
     Exec("PRAGMA synchronous=NORMAL");
 }
 
+void SqliteDb::OpenReadOnly(const QString& path) {
+    Close();
+    const QByteArray utf8 = path.toUtf8();
+    if (sqlite3_open_v2(utf8.constData(), &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK) {
+        const std::string message =
+            std::string("Cannot open ") + utf8.constData() + ": " + (handle ? sqlite3_errmsg(handle) : "out of memory");
+        sqlite3_close(handle);
+        handle = nullptr;
+        throw SqliteError(message);
+    }
+    sqlite3_busy_timeout(handle, 2000);
+}
+
 void SqliteDb::Close() {
     if (handle) {
         sqlite3_close(handle);

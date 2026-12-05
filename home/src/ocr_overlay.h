@@ -13,6 +13,8 @@
 
 #include <memory>
 #include <QColor>
+#include <QImage>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QWidget>
 #include "reader/desktop/screen_text.h"
@@ -37,6 +39,14 @@ public:
     /// Where the window's picture is on the screen, and whether the line stands in it now:
     /// shown only with both.
     void SetPlace(const QRect& place, bool on_screen);
+    /// The window the layer lies over (Windows::Entry's handle), and the app Steam started its
+    /// program as (0 when it did not). Under gamescope the layer and its popup are marked as
+    /// that window's each time they are shown (x11_windows.h, ShowOver), or gamescope would not
+    /// draw them over it.
+    void SetGame(quintptr window, quint32 steam_app);
+    [[nodiscard]] quintptr Game() const {
+        return game;
+    }
     [[nodiscard]] const ReaderApp::PresentedLine& Line() const {
         return line;
     }
@@ -46,6 +56,20 @@ public:
     [[nodiscard]] bool Hidden() const {
         return hidden;
     }
+    /// Whether the popup is up over the game.
+    [[nodiscard]] bool PopupShown();
+    /// The popup and the word's mark out of sight for a moment (true) and back as they were
+    /// (false), the popup kept open: gamescope's screenshot, a card's picture, shows what is laid
+    /// over the game (2026-12-03, a card made on the Deck had the popup in its picture). The layer
+    /// stays.
+    void OutOfSight(bool away);
+    /// Under gamescope: the game's window pictured while nothing of the layer was over it, of the
+    /// line shown now; null when there is none yet. A card takes it, so that the popup need not go
+    /// out of sight for its picture (the maintainer, 2026-12-03: "the popup disappearing is a bit
+    /// jarring"). Taken once the line has been up a second and the popup is closed (TakeClean).
+    [[nodiscard]] QImage CleanPicture() const {
+        return clean_line == line.backlog_id ? clean : QImage();
+    }
     [[nodiscard]] ReaderUi::LookupFlow& Lookups() {
         return *lookups;
     }
@@ -54,14 +78,28 @@ public:
     bool LookUpAt(int offset, bool quiet = false);
     /// The character under a point of the screen: its offset in the line, or -1.
     [[nodiscard]] int OffsetAt(const QPoint& global) const;
+    /// What the layer holds, for a test to read in the log: its place, where the first placed
+    /// character's middle is on the screen, the pointer and the character under it, the popup.
+    [[nodiscard]] QString Describe() const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
     void Hover();
+    /// The clean picture of the line shown, taken now; the popup waits until it is.
+    void TakeClean();
+    /// Under gamescope: marks the layer and the popup, once each is on the display. The popup is
+    /// marked again as the pointer comes onto it and leaves it: on it, it takes the pointer (its
+    /// buttons, its scrolling) and the keyboard; elsewhere the keys are the game's.
+    void JoinGame();
     /// Where the character at `offset` is drawn, in this window; empty when it has no place.
     [[nodiscard]] QRectF BoxOf(int offset) const;
+    /// The blur behind a see-through popup, as over a core's game (ReaderController::
+    /// UpdateBackdrop): the game's window pictured once the popup shows and again for each line
+    /// (Windows::GrabLater: by the compositor where the window's own picture is black), blurred,
+    /// and the part the popup stands on handed to it.
+    void UpdateBackdrop();
 
     QColor accent{0xff, 0x4d, 0x2e};
     ReaderApp::PresentedLine line;
@@ -71,7 +109,23 @@ private:
     int hovered{-1};
     QTimer pointer;
     bool hidden{};
+    bool away{};       ///< Out of sight for a picture (OutOfSight)
+    bool away_popup{}; ///< The popup was up when it went
+    QImage clean;           ///< CleanPicture
+    qint64 clean_line{-1};  ///< The line it is of
+    bool picturing{};       ///< TakeClean's picture is being taken: no popup meanwhile
+    QElapsedTimer line_up;  ///< Since the line came
+    quintptr game{};
+    quint32 game_app{};
+    bool joins{};            ///< The display is gamescope's and the layer draws with X11
+    quintptr layer_joined{}; ///< The layer's window that is marked since it was last shown (Qt may make it anew)
+    quintptr popup_joined{}; ///< The popup's window that is marked since it was last shown
+    bool popup_over{};       ///< It is marked as gamescope's override window (the pointer is on it)
     std::unique_ptr<ReaderUi::LookupFlow> lookups;
+    QImage backdrop;          ///< The game's window, small and blurred; null until pictured
+    QRect backdrop_at;        ///< Where the popup stood when it was last handed its part
+    bool backdrop_wanted{};   ///< A picture is due (the popup came up, or a new line)
+    bool backdrop_asking{};
 };
 
 } // namespace Home

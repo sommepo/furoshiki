@@ -28,6 +28,9 @@ interface OcrFrames {
 
     /** Where the game's sound is now, for a card's audio; -1 where nothing records it. */
     fun audioPosition(): Long = -1L
+
+    /** Sample rate of [audioPosition], in frames per second. */
+    fun audioSampleRate(): Int = 48_000
 }
 
 /** The game's surface in Furoshiki's own game screen. */
@@ -53,4 +56,6 @@ class SurfaceFrames(private val surface: SurfaceView) : OcrFrames {
     }
 
     override fun audioPosition(): Long = runCatching { ReaderNative.audioPosition() }.getOrDefault(-1L)
+
+    override fun audioSampleRate(): Int = runCatching { ReaderNative.audioSampleRate() }.getOrDefault(48_000)
 }

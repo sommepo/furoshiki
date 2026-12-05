@@ -11,6 +11,7 @@ a core runs its console's game and answers the reader's questions about it.
 | `test/test_core.cpp` | A core of a made-up console, for the program's tests (`home/tests/cores_test.cpp`). The smallest example of what a core does. |
 | `../station/reader/core_library/` | **Station Reader's core**, `reader_core_station` (2026-10-21): the first core of a real emulator, the example for one with no libretro build (`station/AGENTS.md` says how it is built). |
 | `libretro/libretro_core.*` | **The libretro host**: the frontend inside a core made from an emulator's libretro build (linked into the same module). It runs the game on a thread of its own, makes an OpenGL context in the program's window (EGL on X11, WGL on Windows) with a framebuffer for the emulator, draws the picture letterboxed through the reader's CRT shader at the window's size (in the console's shape, or the one `picture.aspect` chooses), hands the sound to the program (`play`), reads the program's controller as libretro's joypad, keeps savestates, maps settings onto core options. A fork's glue fills a `ReaderLibretro::Glue`. |
+| `libretro/vulkan_host.*` | **The libretro host's Vulkan side**, on Android (2026-12-04): for a core that asks for a Vulkan context (`RETRO_HW_CONTEXT_VULKAN`). The instance, the device (made by the core through libretro's negotiation interface), a swapchain on each of the app's Surfaces, the core's finished picture copied into them (`vkCmdBlitImage`), and pictures read back for cards. Built where a core's CMake defines `READER_LIBRETRO_VULKAN` (Azahar's on Android). No shader of the host's is drawn there: a core that wants the CRT picture draws it itself (`Glue::crt_in_core`). |
 | `../armsx2/ARMSX2/app/src/main/cpp/reader/core_library/` | **ARMSX2 Reader's core**, `reader_core_armsx2` (2026-11-02), for Android alone: `armsx2_core.cpp` is PCSX2 Reader's glue (below) on ARMSX2's emulator, a window on the app's Surface, Oboe for its sound, the memory card code taken from `../pcsx2/reader/core`. The same interface as PCSX2's, with OpenGL ES where that has Vulkan. |
 | `../pcsx2/reader/core_library/` | **PCSX2 Reader's core**, `reader_core_pcsx2` (2026-10-22): PCSX2 without its Qt frontend, a glue of its own (`pcsx2_core.cpp`, PCSX2's `Host` as its `gsrunner` has it), built with clang (clang-cl for Windows). A CPU thread for each game, ended at `stop` (`pcsx2/READER.md`, "A core of Furoshiki"). |
 | `../eden/src/reader_core_library/` | **Eden Reader's core**, `reader_core_eden` (2026-10-21): a glue of its own like Station's (Eden has no libretro build), made from the fork's headless harness and `yuzu_cmd`: Eden's system without a frontend, its Vulkan renderer drawing into the program's window (an `EmuWindow` of the native window, the CRT picture in it), the program's controller on Eden's virtual gamepad, Eden's sound played by its own SDL. Eden's reader calls go through its own `emulator.h`, as Azahar's do (`eden/AGENTS.md`, "A core of Furoshiki"). |
@@ -130,6 +131,23 @@ out in a core build (Flycast's renderer is told no; PPSSPP's presentation leaves
 OpenGL ES context, and follows the Surface as the app goes to the back and returns: the context
 stays with all the emulator made in it, and only where it draws changes. One core a process there.
 PPSSPP's and Flycast's cores are built for it (each fork's `tools/reader/build-core-android.sh`).
+
+**A core may draw with Vulkan there instead** (2026-12-04, `libretro/vulkan_host.*`, asked for
+because a phone's OpenGL ES driver drew the 3DS's textures wrong where its Vulkan did not). The
+core asks for `RETRO_HW_CONTEXT_VULKAN` and gives a negotiation interface; the host makes the
+instance and lets the core make the device, answers `GET_HW_RENDER_INTERFACE`, and each frame
+copies the image the core set (`set_image`) into a swapchain on the Surface: the part and the
+place `Present` works out, the lower screen on the second display's swapchain, black around it.
+A Surface that goes and comes back gets a new swapchain; the device stays. The picture is handed
+over upright (no pre-rotation): on a screen that is turned, Android turns it. The queue is locked
+around every submit, as the core submits from threads of its own. Only Azahar's core is built with
+it (`-DENABLE_VULKAN=ON` and `READER_LIBRETRO_VULKAN`), its renderer a setting (`picture.renderer`,
+OpenGL unless chosen). PPSSPP's and Flycast's libretro builds have a Vulkan side too, which
+would need the host's CRT shader in Vulkan first. Seen on a Lenovo Y700 (Adreno 750, one
+display): a 3DS game drawn at full pace, the Surface lost and given back, the tablet turned.
+**Never run**: the second display's swapchain, `VulkanHost::Read` (a grab of the picture or the
+window: Furoshiki for Android takes its pictures from the Surface itself and asks for none), the
+device made without a negotiation interface, a driver that is not Qualcomm's.
 
 ## What a fork does to become a core
 

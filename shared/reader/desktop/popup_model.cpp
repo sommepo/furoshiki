@@ -693,8 +693,13 @@ QJsonObject Entry(const LookupResult& result, const QString& history, const QHas
     }
     QJsonArray frequencies;
     for (const Frequency& frequency : result.frequencies) {
-        frequencies.append(QJsonObject{{QStringLiteral("dictionary"), frequency.dictionary},
-                                       {QStringLiteral("value"), frequency.display}});
+        QJsonObject one{{QStringLiteral("dictionary"), frequency.dictionary},
+                        {QStringLiteral("value"), frequency.display}};
+        // The figure of a list that ranks words (1 the commonest), for the page's one combined rank.
+        if (frequency.rank_based && frequency.value && *frequency.value > 0) {
+            one.insert(QStringLiteral("rank"), *frequency.value);
+        }
+        frequencies.append(one);
     }
     QJsonObject entry{{QStringLiteral("expression"), result.expression},
                       {QStringLiteral("matched"), result.matched_text},

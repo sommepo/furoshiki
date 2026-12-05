@@ -127,9 +127,9 @@ const reader_core_setting CoreSettings[] = {
     {"ps1.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "nearest", 0, 0, 0, READER_CHOICES(FilterChoices)},
     {"ps1.pgxp", "PGXP geometry correction", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
     {"ps1.widescreen", "Widescreen", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {"ps1.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"ps1.fast_boot", "Skip startup screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {"ps1.region", "Region", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(RegionChoices)},
-    {"ps1.cd_speed", "Disc reading speed", READER_CORE_SETTING_CHOICE, "1", 0, 0, 0, READER_CHOICES(CdSpeedChoices)},
+    {"ps1.cd_speed", "Disc read speed", READER_CORE_SETTING_CHOICE, "1", 0, 0, 0, READER_CHOICES(CdSpeedChoices)},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
@@ -169,11 +169,11 @@ const char* const FastmemValues[] = {"Off", "Disabled", "Lookup table", "LUT", "
 const char* const MsaaValues[] = {"Off", "1", "2x MSAA", "2", "4x MSAA", "4", "8x MSAA", "8",
                                   "2x SSAA", "2s", "4x SSAA", "4s", "8x SSAA", "8s", nullptr};
 const char* const DownsampleValues[] = {"Off", "Disabled", "Box", "Box", "Adaptive", "Adaptive", nullptr};
-const char* const CropValues[] = {"None", "None", "Overscan", "Overscan", "All borders", "Borders", nullptr};
+const char* const CropValues[] = {"Off", "None", "Overscan", "Overscan", "All borders", "Borders", nullptr};
 const char* const SeekValues[] = {"1x", "1", "2x", "2", "3x", "3", "4x", "4", "5x", "5", "6x", "6", "7x", "7",
                                   "8x", "8", "9x", "9", "10x", "10", "Instant", "0", nullptr};
-const char* const BufferValues[] = {"1024", "1024", "2048", "2048", "3072", "3072", "4096", "4096", "8192", "8192",
-                                    nullptr};
+const char* const BufferValues[] = {"1024 samples", "1024", "2048 samples", "2048", "3072 samples", "3072",
+                                    "4096 samples", "4096", "8192 samples", "8192", nullptr};
 const char* const ScreenFilterValues[] = {"Nearest", "false", "Bilinear", "true", nullptr};
 const IniSetting IniSettings[] = {
     {"ps1.cpu_mode", "CPU emulation", "CPU", "ExecutionMode", 's', nullptr, CpuModeValues},
@@ -193,23 +193,23 @@ const IniSetting IniSettings[] = {
     {"ps1.pgxp_culling", "Culling correction", "GPU", "PGXPCulling", 'b', "1", nullptr},
     {"ps1.pgxp_textures", "Texture correction", "GPU", "PGXPTextureCorrection", 'b', "1", nullptr},
     {"ps1.pgxp_vertex_cache", "Vertex cache", "GPU", "PGXPVertexCache", 'b', "0", nullptr},
-    {"ps1.pgxp_cpu", "CPU mode", "GPU", "PGXPCPU", 'b', "0", nullptr},
+    {"ps1.pgxp_cpu", "PGXP CPU mode", "GPU", "PGXPCPU", 'b', "0", nullptr},
     {"ps1.pgxp_projection", "Preserve projection precision", "GPU", "PGXPPreserveProjFP", 'b', "0", nullptr},
     {"ps1.pgxp_depth", "Depth buffer", "GPU", "PGXPDepthBuffer", 'b', "0", nullptr},
     {"ps1.crop", "Crop", "Display", "CropMode", 's', "Overscan", CropValues},
     {"ps1.force_4_3_24bit", "4:3 for 24-bit video", "Display", "Force4_3For24Bit", 'b', "0", nullptr},
     {"ps1.linear_filtering", "Screen filter", "Display", "LinearFiltering", 's', "true", ScreenFilterValues},
     {"ps1.integer_scaling", "Integer scaling", "Display", "IntegerScaling", 'b', "0", nullptr},
-    {"ps1.all_frames", "Show every frame", "Display", "DisplayAllFrames", 'b', "0", nullptr},
-    {"ps1.host_refresh", "Sync to the screen's refresh rate", "Main", "SyncToHostRefreshRate", 'b', "0", nullptr},
+    {"ps1.all_frames", "Display all frames", "Display", "DisplayAllFrames", 'b', "0", nullptr},
+    {"ps1.host_refresh", "Sync to display refresh rate", "Main", "SyncToHostRefreshRate", 'b', "0", nullptr},
     {"ps1.cd_seek", "Disc seek speed", "CDROM", "SeekSpeedup", 'i', "1", SeekValues},
-    {"ps1.cd_thread", "Read the disc on its own thread", "CDROM", "ReadThread", 'b', "1", nullptr},
-    {"ps1.cd_to_ram", "Load the disc into memory", "CDROM", "LoadImageToRAM", 'b', "0", nullptr},
+    {"ps1.cd_thread", "Threaded disc reading", "CDROM", "ReadThread", 'b', "1", nullptr},
+    {"ps1.cd_to_ram", "Preload disc to RAM", "CDROM", "LoadImageToRAM", 'b', "0", nullptr},
     {"ps1.region_check", "Disc region check", "CDROM", "RegionCheck", 'b', "0", nullptr},
     {"ps1.mute_cd", "Mute CD audio", "CDROM", "MuteCDAudio", 'b', "0", nullptr},
     {"ps1.audio_buffer", "Buffer size", "Audio", "BufferSize", 'i', "2048", BufferValues},
     {"ps1.audio_resampling", "Resampling", "Audio", "Resampling", 'b', "1", nullptr},
-    {"ps1.audio_sync", "Sync to the sound", "Audio", "Sync", 'b', "1", nullptr},
+    {"ps1.audio_sync", "Sync to audio", "Audio", "Sync", 'b', "1", nullptr},
 };
 const char* const OverclockChoices[] = {"50%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%"};
 

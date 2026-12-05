@@ -68,6 +68,115 @@ class DeinflectorTest {
         assertReaches("行っちゃった", "行く", v5)
     }
 
+    /** A tester's line, 2026-12-04: 練習でもしよっかな was read as 知る. */
+    @Test
+    fun casualVolitional() {
+        assertReaches("しよっか", "する", WordClass.VS)
+        assertReaches("しよ", "する", WordClass.VS)
+        assertReaches("勉強しよっか", "勉強する", WordClass.VS)
+        assertReaches("行こっか", "行く", WordClass.V5)
+        assertReaches("飲もっか", "飲む", WordClass.V5)
+        assertReaches("食べよっか", "食べる", WordClass.V1)
+        assertReaches("こよっか", "くる", WordClass.VK)
+        assertReaches("来よっか", "来る", WordClass.VK)
+    }
+
+    /** Speech as games write it, 2026-12-05: casual, rough, Kansai and old forms. */
+    @Test
+    fun spokenAndOldForms() {
+        assertReaches("行きゃ", "行く", WordClass.V5)
+        assertReaches("食べりゃ", "食べる", WordClass.V1)
+        assertReaches("すりゃ", "する", WordClass.VS)
+        assertReaches("話しゃ", "話す", WordClass.V5)
+        assertReaches("行くまい", "行く", WordClass.V5)
+        assertReaches("食べまい", "食べる", WordClass.V1)
+        assertReaches("食べるまい", "食べる", WordClass.V1)
+        assertReaches("あるまい", "ある", WordClass.V5)
+        assertReaches("行かねば", "行く", WordClass.V5)
+        assertReaches("せねば", "する", WordClass.VS)
+        assertReaches("行かざる", "行く", WordClass.V5)
+        assertReaches("食べざる", "食べる", WordClass.V1)
+        assertReaches("行かむ", "行く", WordClass.V5)
+        assertReaches("泣かんばかり", "泣く", WordClass.V5)
+        assertReaches("行かんとする", "行く", WordClass.V5)
+        assertReaches("行かんとした", "行く", WordClass.V5)
+        assertReaches("食べやがる", "食べる", WordClass.V1)
+        assertReaches("行きやがった", "行く", WordClass.V5)
+        assertReaches("しやがって", "する", WordClass.VS)
+        assertReaches("見てやがる", "見る", WordClass.V1)
+        assertReaches("行きやしない", "行く", WordClass.V5)
+        assertReaches("ありゃしない", "ある", WordClass.V5)
+        assertReaches("食べやしません", "食べる", WordClass.V1)
+        assertReaches("ありはしなかった", "ある", WordClass.V5)
+        assertReaches("すげえ", "すごい", WordClass.ADJ_I)
+        assertReaches("うめぇ", "うまい", WordClass.ADJ_I)
+        assertReaches("たけー", "たかい", WordClass.ADJ_I)
+        assertReaches("はええ", "はやい", WordClass.ADJ_I)
+        assertReaches("つええ", "つよい", WordClass.ADJ_I)
+        assertReaches("わりい", "わるい", WordClass.ADJ_I)
+        assertReaches("さみぃ", "さむい", WordClass.ADJ_I)
+        assertReaches("高え", "高い", WordClass.ADJ_I)
+        assertReaches("凄ぇ", "凄い", WordClass.ADJ_I)
+        assertReaches("悪ぃ", "悪い", WordClass.ADJ_I)
+        assertReaches("うるせえ", "うるさい", WordClass.ADJ_I)
+        assertReaches("分かんない", "分かる", WordClass.V5)
+        assertReaches("つまんねえ", "つまる", WordClass.V5)
+        assertReaches("知んなかった", "知る", WordClass.V5)
+        assertReaches("食べらんない", "食べる", WordClass.V1)
+        assertReaches("してん", "する", WordClass.VS)
+        assertReaches("読んでん", "読む", WordClass.V5)
+        assertReaches("すんな", "する", WordClass.VS)
+        assertReaches("ふざけんな", "ふざける", WordClass.V1)
+        assertReaches("触んな", "触る", WordClass.V5)
+        assertReaches("食べへん", "食べる", WordClass.V1)
+        assertReaches("行かへん", "行く", WordClass.V5)
+        assertReaches("行けへん", "行く", WordClass.V5)
+        assertReaches("見いひん", "見る", WordClass.V1)
+        assertReaches("できひん", "できる", WordClass.V1)
+        assertReaches("せえへん", "する", WordClass.VS)
+        assertReaches("しいひん", "する", WordClass.VS)
+        assertReaches("けえへん", "くる", WordClass.VK)
+        assertReaches("こーへん", "くる", WordClass.VK)
+        assertReaches("行かへんかった", "行く", WordClass.V5)
+        assertReaches("買うて", "買う", WordClass.V5)
+        assertReaches("言うた", "言う", WordClass.V5)
+        assertReaches("問うた", "問う", WordClass.V5)
+        assertReaches("こうて", "かう", WordClass.V5)
+        assertReaches("もろうた", "もらう", WordClass.V5)
+        assertReaches("ゆうた", "いう", WordClass.V5)
+        assertReaches("しもうた", "しまう", WordClass.V5)
+        assertReaches("会うたら", "会う", WordClass.V5)
+        assertReaches("買うている", "買う", WordClass.V5)
+        assertReaches("高うて", "高い", WordClass.ADJ_I)
+        assertReaches("たこうて", "たかい", WordClass.ADJ_I)
+        assertReaches("高う", "高い", WordClass.ADJ_I)
+        assertReaches("よろしゅう", "よろしい", WordClass.ADJ_I)
+        assertReaches("高うない", "高い", WordClass.ADJ_I)
+        assertReaches("ようない", "よい", WordClass.ADJ_I)
+        assertReaches("嬉しゅうて", "嬉しい", WordClass.ADJ_I)
+        assertReaches("いらっしゃいます", "いらっしゃる", WordClass.V5)
+        assertReaches("くださいました", "くださる", WordClass.V5)
+        assertReaches("おっしゃい", "おっしゃる", WordClass.V5)
+        assertReaches("ございません", "ござる", WordClass.V5)
+    }
+
+    /** Endings that plain words share must not be read as inflections. */
+    @Test
+    fun plainWordsStayPlain() {
+        for ((source, term) in listOf(
+            "こえ" to "こい",
+            "いえ" to "いい",
+            "いい" to "うい",
+            "しい" to "すい",
+            "のう" to "ない",
+            "よう" to "よい",
+            "ここ" to "こく",
+            "はや" to "はう"
+        )) {
+            assertTrue("$source must not reduce to $term", Deinflector().deinflect(source).none { it.term == term })
+        }
+    }
+
     @Test
     fun irregularVerbs() {
         for (form in listOf("した", "して", "しない", "します", "しよう", "すれば", "される", "させる", "している", "しなかった", "せず", "しちゃった", "したい")) {

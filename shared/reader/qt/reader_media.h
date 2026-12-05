@@ -84,7 +84,9 @@ public:
      * is nothing audible, or when the audio is no longer there.
      */
     void AudioClip(qint64 backlog_id, qint64 start, std::optional<qint64> end,
-                   std::function<void(const Clip&)> callback);
+                   std::function<void(const Clip&)> callback,
+                   std::optional<qint64> floor = std::nullopt,
+                   bool single_utterance = true);
 
     /**
      * Keeps the clip of a line that has just given way to the next one: its audio from `start`
@@ -92,7 +94,8 @@ public:
      * The backlog plays it again and a card made from that line later gets it, after the
      * history has moved past it. The most recent KeptClipLines lines keep theirs.
      */
-    void KeepClip(qint64 backlog_id, qint64 start, qint64 end);
+    void KeepClip(qint64 backlog_id, qint64 start, qint64 end,
+                  std::optional<qint64> floor = std::nullopt);
     /// Whether a line's clip is kept.
     [[nodiscard]] bool HasKeptClip(qint64 backlog_id) const {
         return kept_clips.contains(backlog_id);
@@ -104,7 +107,8 @@ public:
      */
     enum class Played { Yes, NoAudio, NoDevice };
     void PlayLine(qint64 backlog_id, qint64 start, std::optional<qint64> end,
-                  std::function<void(Played)> callback);
+                  std::function<void(Played)> callback,
+                  std::optional<qint64> floor = std::nullopt);
     void StopPlaying();
     [[nodiscard]] bool IsPlaying() const;
 
@@ -113,7 +117,7 @@ public:
 private:
     void CaptureInto(qint64 backlog_id);
     [[nodiscard]] QString FileFor(qint64 backlog_id) const;
-    [[nodiscard]] qint64 ClipStart(qint64 start) const;
+    [[nodiscard]] qint64 ClipStart(qint64 start, std::optional<qint64> floor = std::nullopt) const;
 
     ReaderApp::ReaderSettings& settings;
     QString directory;
@@ -151,7 +155,8 @@ public:
         /// Cancelled: the user was asked about the audio and called the card off.
         /// Queued: no Anki answered at any of its addresses; the card is kept on this computer
         /// and sent when one does.
-        enum class Kind { Added, Exists, Failed, Cancelled, Queued };
+        /// Updated: Anki had the word, and its newest note was brought up to date with this line.
+        enum class Kind { Added, Exists, Updated, Failed, Cancelled, Queued };
         Kind kind{Kind::Failed};
         /// Added: the new note. Exists: the notes Anki has already.
         QList<qint64> notes;
@@ -213,7 +218,7 @@ public:
     };
     void Confirm(const ReaderApp::PresentedLine& presented,
                  const QList<ReaderApp::LookupResult>& words, int first,
-                 std::function<void(const Confirmed&)> callback);
+                 std::function<void(const Confirmed&)> callback, int root_last = -1);
     /**
      * Takes the card made last back out of Anki (once: the one before it stays). `undone` is
      * false with no failure when there is none to take back. Main thread.
@@ -234,10 +239,14 @@ private:
     /// Reads the deck into the copy on this computer, without holding up either.
     QThreadPool indexer;
     std::atomic<bool> stopping{false};
+    /// Drops stale queued Confirm checks when the user moves on to another word.
+    std::atomic<int> confirm_generation{0};
     /// Tries the cards that wait, now and then.
     QTimer retry;
     /// Reads the deck into the copy when that is due (any thread; `key` is AnkiConnect's).
-    void KeepIndex(const ReaderApp::AnkiIndex::Source& source, const QString& key);
+    /// When `source.field` is empty and `model` is given, resolves the first field with a 30 s client.
+    void KeepIndex(const ReaderApp::AnkiIndex::Source& source, const QString& key,
+                   const QString& model = {}, bool ignore_quiet = false);
 };
 
 /**

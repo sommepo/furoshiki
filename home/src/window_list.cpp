@@ -3,15 +3,26 @@
 
 #include "window_list.h"
 
+#include <memory>
+#include <utility>
+
+#include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QPixmap>
+#include <QPointer>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QScreen>
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include "x11_windows.h"
 #endif
 
 namespace Home::Windows {
@@ -115,7 +126,16 @@ QList<Entry> List() {
 #ifdef _WIN32
     EnumWindows(Each, reinterpret_cast<LPARAM>(static_cast<void*>(&found)));
 #endif
-    found.append(Fakes());
+    const QList<Entry> fakes = Fakes();
+#ifndef _WIN32
+    // An X display's windows, unless a test's stand-ins take their place.
+    if (fakes.isEmpty()) {
+        for (const X11::Window& window : X11::Windows()) {
+            found.append({window.title, window.id, QString()});
+        }
+    }
+#endif
+    found.append(fakes);
 #ifndef _WIN32
     // The program's own window is no game: it stands in for one only where a test asks for it.
     if (own_grab && qEnvironmentVariableIntValue("READER_HOME_OWN_WINDOW") != 0) {
@@ -160,6 +180,122 @@ QImage Grab(const Entry& window) {
 #endif
 }
 
+namespace {
+/// Whether a picture is all but black (a window whose drawing X cannot see).
+bool Blank(const QImage& picture) {
+    if (picture.isNull()) {
+        return true;
+    }
+    for (int y = 1; y < 8; ++y) {
+        for (int x = 1; x < 8; ++x) {
+            const QRgb pixel = picture.pixel(picture.width() * x / 8, picture.height() * y / 8);
+            if (qRed(pixel) + qGreen(pixel) + qBlue(pixel) > 24) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool taking = false;
+/// Who else asked while a picture was being taken: they are handed the same one.
+QList<std::function<void(const QImage&)>> waiting;
+} // namespace
+
+void GrabLater(const Entry& window, QObject* owner, std::function<void(const QImage&)> done) {
+    QImage picture = Grab(window);
+#ifdef _WIN32
+    done(picture);
+#else
+    if (!window.file.isEmpty() || !Blank(picture)) {
+        done(picture);
+        return;
+    }
+    if (taking) {
+        waiting.append(std::move(done));
+        return;
+    }
+    // A tool of the compositor's writes the picture to a file.
+    static int count = 0;
+    const QString file = QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
+                         QStringLiteral("/furoshiki-picture-%1-%2.png").arg(QCoreApplication::applicationPid()).arg(++count);
+    QString program;
+    QStringList arguments;
+    if (X11::Gamescope() && !QStandardPaths::findExecutable(QStringLiteral("gamescopectl")).isEmpty()) {
+        // The window gamescope shows, at its own size, without what is laid over it.
+        program = QStringLiteral("gamescopectl");
+        arguments = {QStringLiteral("screenshot"), file};
+    } else if (!qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && !QStandardPaths::findExecutable(QStringLiteral("spectacle")).isEmpty()) {
+        // KDE's: the active window, which is the game (Furoshiki's windows take no focus).
+        program = QStringLiteral("spectacle");
+        arguments = {QStringLiteral("-b"), QStringLiteral("-n"), QStringLiteral("-a"), QStringLiteral("-o"), file};
+    } else {
+        done(picture);
+        return;
+    }
+    taking = true;
+    auto* process = new QProcess(owner);
+    process->setStandardOutputFile(QProcess::nullDevice());
+    process->setStandardErrorFile(QProcess::nullDevice());
+    // gamescopectl asks and comes back before the file is written: the file is waited for (until
+    // its size stays) for up to four seconds.
+    auto* poll = new QTimer(owner);
+    poll->setInterval(100);
+    auto tries = std::make_shared<int>(0);
+    auto size = std::make_shared<qint64>(-1);
+    const auto finish = [process, poll, file](const QImage& got, const std::function<void(const QImage&)>& hand) {
+        poll->stop();
+        poll->deleteLater();
+        process->deleteLater();
+        QFile::remove(file);
+        taking = false;
+        const QList<std::function<void(const QImage&)>> others = std::exchange(waiting, {});
+        hand(got);
+        for (const auto& other : others) {
+            other(got);
+        }
+    };
+    QObject::connect(poll, &QTimer::timeout, owner, [=] {
+        const QFileInfo info(file);
+        const qint64 now = info.exists() ? info.size() : -1;
+        if (now > 0 && now == *size && process->state() == QProcess::NotRunning) {
+            QImageReader reader(file);
+            const QImage got = reader.read().convertToFormat(QImage::Format_RGB32);
+            finish(got.isNull() ? picture : got, done);
+            return;
+        }
+        *size = now;
+        if (++*tries > 40) {
+            finish(picture, done);
+        }
+    });
+    // Its owner gone first (the program closing), the next asks are not kept waiting for ever.
+    QObject::connect(poll, &QObject::destroyed, [] {
+        taking = false;
+        waiting.clear();
+    });
+    process->start(program, arguments);
+    poll->start();
+#endif
+}
+
+namespace {
+/// The system's pixels to Qt's: by the scale of the screen the window's middle is on.
+QRect InQt(const QPoint& corner, const QSize& size) {
+    const QPoint middle(corner.x() + size.width() / 2, corner.y() + size.height() / 2);
+    for (const QScreen* screen : QGuiApplication::screens()) {
+        const double scale = screen->devicePixelRatio();
+        const QRect area = screen->geometry();
+        const QRect native(area.x(), area.y(), static_cast<int>(area.width() * scale), static_cast<int>(area.height() * scale));
+        if (native.contains(middle)) {
+            return QRect(area.x() + static_cast<int>((corner.x() - area.x()) / scale), area.y() + static_cast<int>((corner.y() - area.y()) / scale),
+                         static_cast<int>(size.width() / scale), static_cast<int>(size.height() / scale));
+        }
+    }
+    return QRect(corner, size);
+}
+} // namespace
+
 QRect Place(const Entry& window) {
     if (!window.file.isEmpty()) {
         const QStringList parts = qEnvironmentVariable("READER_HOME_FAKE_WINDOW_PLACE").split(QLatin1Char(','));
@@ -172,20 +308,11 @@ QRect Place(const Entry& window) {
     if (!IsWindow(handle) || IsIconic(handle) || !GetClientRect(handle, &inside) || !ClientToScreen(handle, &corner)) {
         return {};
     }
-    // The system's pixels to Qt's: by the scale of the screen the window's middle is on.
-    const QPoint middle(corner.x + inside.right / 2, corner.y + inside.bottom / 2);
-    for (const QScreen* screen : QGuiApplication::screens()) {
-        const double scale = screen->devicePixelRatio();
-        const QRect area = screen->geometry();
-        const QRect native(area.x(), area.y(), static_cast<int>(area.width() * scale), static_cast<int>(area.height() * scale));
-        if (native.contains(middle)) {
-            return QRect(area.x() + static_cast<int>((corner.x - area.x()) / scale), area.y() + static_cast<int>((corner.y - area.y()) / scale),
-                         static_cast<int>(inside.right / scale), static_cast<int>(inside.bottom / scale));
-        }
-    }
-    return QRect(corner.x, corner.y, inside.right, inside.bottom);
+    return InQt(QPoint(corner.x, corner.y), QSize(inside.right, inside.bottom));
 #else
-    return {};
+    // An X display's window (a game under Wine or Proton, x11_windows.h).
+    const QRect place = X11::Place(static_cast<quint32>(window.handle));
+    return place.isEmpty() ? QRect() : InQt(place.topLeft(), place.size());
 #endif
 }
 

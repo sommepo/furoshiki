@@ -63,7 +63,7 @@ const reader_core_setting Settings[] = {
     {"nds.gap", "Screen gap", READER_CORE_SETTING_NUMBER, "0", 0, 126, 2, nullptr, 0},
     {"nds.language", "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
     // Off: the console's own menu first (with its BIOS and firmware in the system folder).
-    {"nds.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"nds.fast_boot", "Skip startup screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
@@ -278,7 +278,7 @@ const char* const SmallScreenValues[] = {"Bottom", "Bottom", "Top", "Top", "Both
 const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"nds.audio_bitrate", "Bit depth", "melonds_audio_bitrate", "Automatic", BitrateValues},
     {"nds.audio_interpolation", "Interpolation", "melonds_audio_interpolation", "Cubic", InterpolationValues},
-    {"nds.hybrid_small", "Small screen in hybrid layout", "melonds_hybrid_small_screen", "Bottom", SmallScreenValues},
+    {"nds.hybrid_small", "Hybrid small screen", "melonds_hybrid_small_screen", "Bottom", SmallScreenValues},
 };
 
 /// Always so here: melonDS's software renderer (the host draws its picture), on a thread of its

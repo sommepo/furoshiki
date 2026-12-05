@@ -151,6 +151,30 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         }
     }
 
+    override fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {
+        val note = Uri.withAppendedPath(NOTES_URI, noteId.toString())
+        val (typeId, had, hadTags) = guard { resolver.query(note, arrayOf("mid", "flds", "tags"), null, null, null) }?.use { c ->
+            if (c.moveToFirst()) Triple(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty()) else null
+        } ?: throw AnkiException("AnkiDroid no longer has this note")
+        val names = models().firstOrNull { it.id == typeId }?.fields
+            ?: throw AnkiException("AnkiDroid did not say what fields this note has")
+        val values = had.split(FIELD_SEPARATOR).toMutableList()
+        while (values.size < names.size) values += ""
+        for ((name, value) in fields) {
+            val at = names.indexOf(name)
+            if (at >= 0) values[at] = value
+        }
+        val allTags = (hadTags.split(' ') + tags.map { it.trim().replace(' ', '_') }).filter { it.isNotBlank() }.distinct()
+        val changed = ContentValues().apply {
+            put("flds", values.joinToString(FIELD_SEPARATOR))
+            put("tags", allTags.joinToString(" "))
+        }
+        val rows = guard { resolver.update(note, changed, null, null) }
+        if (rows <= 0) throw AnkiException("AnkiDroid did not update the note")
+        unsynced = true
+        afterAdd?.invoke(context)
+    }
+
     override fun showNotes(noteIds: List<Long>) {
         if (noteIds.isEmpty()) return
         // AnkiDroid opens its card browser for this address (the same one AnkiConnect Android

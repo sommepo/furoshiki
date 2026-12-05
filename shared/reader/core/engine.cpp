@@ -835,10 +835,24 @@ void Engine::Emit(TextEvent event) {
     }
     event.sequence = next_sequence++;
     event.frame = frame;
-    event.audio_position = AudioTap::Instance().Position();
+    const u64 now_audio = AudioTap::Instance().Position();
+    event.audio_position = now_audio;
     event.window = SanitizeUtf8(event.window);
     const bool choice = event.channel == "choice";
     const bool kept = quiet && !choice;
+    if (!choice && !kept && !event.window.empty() && AudioTap::Instance().IsEnabled()) {
+        // Most game profiles close the previous line's layout as soon as the new line begins
+        // typing out (when the character starts speaking) and emit only once typing has settled.
+        // Backdate audio_position to that close within a bounded typing window so the start of
+        // the new voice is not lost and the previous line's clip ends before it.
+        const auto prev = windows.find(event.window);
+        constexpr u64 MaxCloseBacktrack = static_cast<u64>(AudioTap::SampleRate) * 2500 / 1000;
+        if (prev != windows.end() && prev->second.has_closed_audio && !prev->second.choice &&
+            !prev->second.quiet && now_audio >= prev->second.closed_audio_position &&
+            (now_audio - prev->second.closed_audio_position) <= MaxCloseBacktrack) {
+            event.audio_position = prev->second.closed_audio_position;
+        }
+    }
     texts_emitted.fetch_add(1, std::memory_order_relaxed);
     if (choice) {
         choices_emitted.fetch_add(1, std::memory_order_relaxed);
@@ -889,6 +903,7 @@ bool Engine::ShowLayout(TextLayout layout) {
         }
     }
     known.shown = true;
+    known.has_closed_audio = false;
     if (known.quiet) {
         if (last_quiet && last_quiet->sequence == known.sequence) {
             last_quiet_layout = std::move(layout);
@@ -914,6 +929,10 @@ void Engine::CloseLayout(const std::string& window_) {
         return;
     }
     it->second.shown = false;
+    if (!it->second.choice && !it->second.quiet && AudioTap::Instance().IsEnabled()) {
+        it->second.closed_audio_position = AudioTap::Instance().Position();
+        it->second.has_closed_audio = true;
+    }
     if (it->second.quiet) {
         if (last_quiet && last_quiet->sequence == it->second.sequence) {
             last_quiet_layout.reset();

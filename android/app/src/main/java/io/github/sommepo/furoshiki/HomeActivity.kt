@@ -124,6 +124,7 @@ class HomeActivity : AppCompatActivity() {
         // Once the page is in front (onResume): a service may not be started before (the Thor with
         // its display off, 2026-11-24: the page started by an intent ended at once).
         scanWhenResumed = true
+        hadAccess = hasAccess()
         homeAsked(intent)
         playPinned(intent)
         openAsked(intent)
@@ -427,6 +428,16 @@ class HomeActivity : AppCompatActivity() {
             startCompanion(path, game)
             return
         }
+        // A console without its BIOS: said here, in a box that stays until it is dismissed, with
+        // the folder and the kind of file. The game's process is not started for it.
+        Bios.problem(this, console)?.let { problem ->
+            if (isFinishing || isDestroyed) return
+            androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+                .setMessage(problem)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            return
+        }
         startActivity(
             HomeScreen.apart(
                 this,
@@ -597,6 +608,16 @@ class HomeActivity : AppCompatActivity() {
         sharedDue = true
         // One reload: showLower makes one itself when it puts the page on the second display.
         if (!showLower()) callPage("if (window.Front) Front.reload()")
+        // File access just given (Android's switch, from the first screen or the setup's games
+        // step): the games are looked for at once, and what was found is said. Before, a user who
+        // then skipped the folders step saw an empty library until a restart or "Scan for games".
+        val access = hasAccess()
+        if (access && !hadAccess) {
+            scanWhenResumed = false
+            callPage("if (window.Front) Front.granted()")
+            scan()
+        }
+        hadAccess = access
         if (scanWhenResumed) {
             scanWhenResumed = false
             scanIfDue()
@@ -637,6 +658,9 @@ class HomeActivity : AppCompatActivity() {
 
     @Volatile private var scriptsOpened = false
     private var scanWhenResumed = false
+
+    /** Whether the app had file access when the page was last in front: a change to yes starts a scan. */
+    private var hadAccess = false
     @Volatile private var scriptsBefore = 0L
 
     /**
@@ -702,7 +726,7 @@ class HomeActivity : AppCompatActivity() {
                 asked && newer == null -> callPage("say('Furoshiki is up to date')")
                 newer != null && (asked || !Updater.told(this, newer)) -> {
                     Updater.markTold(this, newer)
-                    callPage("say(${JSONObject.quote("Furoshiki ${newer.version} is available in Settings › About")})")
+                    callPage("say(${JSONObject.quote("Furoshiki ${newer.version} is available in Settings › Sync & About")})")
                 }
             }
             callPage("if (window.Front) Front.reload()")
@@ -729,7 +753,7 @@ class HomeActivity : AppCompatActivity() {
                 Updater.install(applicationContext, release) { percent -> callPage("say(${JSONObject.quote("Downloading update… $percent%")})") }
             }.onFailure {
                 android.util.Log.w("Updater", "update failed", it)
-                callPage("say(${JSONObject.quote("Couldn't download the update: ${it.message ?: "no answer"}. Try again from Settings › About.")})")
+                callPage("say(${JSONObject.quote("Couldn't download the update: ${it.message ?: "no answer"}. Try again from Settings › Sync & About.")})")
             }
             updating = false
         }
@@ -1199,6 +1223,44 @@ class HomeActivity : AppCompatActivity() {
             }
             return list.toString()
         }
+
+        /**
+         * The consoles whose BIOS is missing or still zipped, each with what to do about it
+         * (Bios.problem): the page says it on those consoles' games and in the setup's games step.
+         */
+        @JavascriptInterface
+        fun bios(): String {
+            val out = JSONObject()
+            for (key in Places.BIOS_FOLDERS.keys) {
+                if (key !in Places.CORES) continue
+                runCatching { Bios.problem(this@HomeActivity, key) }.getOrNull()?.let { out.put(key, it) }
+            }
+            return out.toString()
+        }
+
+        /**
+         * The kinds of file a scan takes as games, by console: what each emulator said of itself at
+         * the last scan (`types` in core-<key>.json, which ScanService goes by). Empty before a first scan.
+         */
+        @JavascriptInterface
+        fun gameTypes(): String {
+            val list = JSONArray()
+            for (key in Places.CORES.keys) {
+                val types = runCatching { JSONObject(Places.coreFile(this@HomeActivity, key).readText()).getJSONArray("types") }.getOrNull() ?: continue
+                list.put(JSONObject().put("name", Places.shortName(key)).put("types", types))
+            }
+            return list.toString()
+        }
+
+        /**
+         * Whether a dictionary is installed (a game's names dictionary apart): the setup's
+         * dictionary step is done only then, or when it is skipped. The library is shared with the
+         * game's process and read again when that one changed it (shared/dict/library.cpp).
+         */
+        @JavascriptInterface
+        fun hasDictionary(): Boolean = runCatching {
+            io.github.sommepo.furoshiki.reader.dict.DictionaryStore.get(applicationContext).database.dictionaries().any { it.scope.isEmpty() }
+        }.getOrDefault(false)
 
         /** A reading goal in characters ("daily", "weekly", "monthly", "yearly"), 0 while not set. */
         @JavascriptInterface
@@ -1827,6 +1889,16 @@ class HomeActivity : AppCompatActivity() {
             // "Search settings": the reader's settings with the search asked at once.
             if (screen == "find") {
                 startOnLower(HomeScreen.apart(this@HomeActivity, ReaderSettingsActivity.findIntent(this@HomeActivity)))
+                return
+            }
+            // The setup's "Download recommended dictionaries": the dictionaries screen, the download started.
+            if (screen == "dictionaries:recommended") {
+                startOnLower(
+                    HomeScreen.apart(
+                        this@HomeActivity,
+                        Intent(this@HomeActivity, DictionaryManagerActivity::class.java).putExtra(DictionaryManagerActivity.EXTRA_RECOMMENDED, true)
+                    )
+                )
                 return
             }
             val activity = when (screen) {

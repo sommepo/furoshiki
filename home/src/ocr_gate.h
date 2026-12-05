@@ -41,6 +41,11 @@ public:
     void Reset() {
         *this = Gate(tail_ms, keep_ms);
     }
+    /// Marks the current line as delivered so the next change begins a fresh timestamp even within `tail_ms`.
+    void ResetChange() {
+        changed_at = -1;
+        began_at = -1;
+    }
     /// When the change that goes on now (or went on last) began; -1: none yet.
     [[nodiscard]] qint64 BeganAt() const {
         return began_at;

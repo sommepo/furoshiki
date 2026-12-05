@@ -44,6 +44,10 @@ struct DictionaryInfo {
     qint64 media{};
     /// Characters of its kanji banks (the engine's only).
     qint64 kanji_count{};
+    /// Where a newer revision is asked for and fetched (the engine's only); empty for a
+    /// dictionary that does not say it can be updated.
+    QString index_url;
+    QString download_url;
 };
 
 /// One dictionary row for a term. `glossary_json` is the entry's glossary array as JSON.
@@ -183,6 +187,11 @@ public:
     [[nodiscard]] QHash<QString, QString> Styles();
     /// Called by the importer after a dictionary came in (what is kept of the list is stale).
     void Changed();
+    /// A number that grows whenever the dictionaries change (one added, removed, switched, moved,
+    /// given to a game): what is kept from a lookup is good while it stays the same.
+    [[nodiscard]] quint64 Changes() const {
+        return change_count.load();
+    }
 
     /// A dictionary's scope as stored: "|ID|ID|" (upper case), or "" for every game.
     [[nodiscard]] static QString ScopeText(const QStringList& games);
@@ -236,6 +245,7 @@ private:
     std::thread converter;
     QMutex mutex;
     bool styles_known{};
+    std::atomic<quint64> change_count{};
     QHash<QString, QString> styles;
     /// Pictures lately shown, as data addresses, by dictionary and path: a dictionary's few
     /// icons appear in most of its entries, and each was read and encoded again every time.
@@ -301,6 +311,15 @@ public:
      */
     [[nodiscard]] static std::optional<qint64> HarmonicRank(const QList<Frequency>& frequencies);
 
+    /// For a dictionary cross-reference link (`whole` true), keeps only matches covering the whole
+    /// link text when any exist, falling back to `results` otherwise.
+    [[nodiscard]] static QList<LookupResult> FilterWholeMatch(const QList<LookupResult>& results,
+                                                              const QString& text);
+
+    /// Whether, among words of the same length and inflections, the more common comes first
+    /// (by HarmonicRank) before the dictionaries' order is asked. On; the tests turn it off.
+    bool sort_by_frequency{true};
+
 private:
     DictionaryDatabase& database;
     Deinflector deinflector;
@@ -330,6 +349,9 @@ public:
         /// Not ok because a dictionary of that title is installed already: a batch (a folder
         /// imported again) passes it by and says how many, not each as a problem.
         bool already_there{};
+        /// Already installed, and its update address was added from this file so it can now check
+        /// for updates.
+        bool update_address_added{};
         /// How long it took, for the log (Summary): in all, waiting for the banks to be read,
         /// writing them, and the commit; the threads that read and the bank text read.
         qint64 total_ms{};
@@ -377,17 +399,35 @@ public:
 
     explicit DictionaryImporter(DictionaryDatabase& database_) : database{database_} {}
 
+    /// With the engine: called when the files are written, before the dictionary joins the
+    /// library (Dict::ImportOptions::before_join), for imports that run side by side.
+    std::function<void()> before_join;
+
     [[nodiscard]] Result Import(const QString& archive_path, const Progress& progress = {},
-                                const KeepGoing& keep_going = {});
+                                const KeepGoing& keep_going = {}, qint64 replace_id = 0);
+
+    /// The index.json of the dictionary in `archive_path` (its title, revision...), or an empty
+    /// object where the file is no Yomitan dictionary: looked at before an update takes the
+    /// installed one out.
+    [[nodiscard]] static QJsonObject IndexOf(const QString& archive_path);
 
 private:
     [[nodiscard]] Result ImportTimed(const QString& archive_path, const Progress& progress,
-                                     const KeepGoing& keep_going);
+                                     const KeepGoing& keep_going, qint64 replace_id);
 
 public:
 
 private:
     DictionaryDatabase& database;
 };
+
+/// Replaces an installed dictionary with a downloaded archive, removing `archive_path` afterwards.
+/// Calls `on_renamed(old_title, new_title)` only after a successful update that changed the title.
+/// Returns an error message on failure, or an empty string on success.
+[[nodiscard]] QString ApplyDictionaryUpdate(
+    DictionaryDatabase& database, qint64 old_id, const QString& old_title, const QString& old_revision,
+    const QString& archive_path, const DictionaryImporter::Progress& progress = {},
+    const DictionaryImporter::KeepGoing& keep_going = {},
+    const std::function<void(const QString& from, const QString& to)>& on_renamed = {});
 
 } // namespace ReaderApp

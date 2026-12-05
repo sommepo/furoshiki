@@ -64,6 +64,16 @@ std::vector<qint16> PcmTools::TrimTrailingSilence(const std::vector<qint16>& inp
 std::vector<qint16> PcmTools::TrimToVoice(const std::vector<qint16>& input, int channels,
                                           int rate, int threshold, int padding_ms,
                                           qint64* first_frame) {
+    VoiceTrimOptions options;
+    options.threshold = threshold;
+    options.lead_padding_ms = padding_ms;
+    options.tail_padding_ms = padding_ms;
+    return TrimToVoice(input, channels, rate, options, first_frame);
+}
+
+std::vector<qint16> PcmTools::TrimToVoice(const std::vector<qint16>& input, int channels,
+                                          int rate, const VoiceTrimOptions& options,
+                                          qint64* first_frame) {
     if (first_frame) {
         *first_frame = 0;
     }
@@ -71,54 +81,266 @@ std::vector<qint16> PcmTools::TrimToVoice(const std::vector<qint16>& input, int 
         return {};
     }
     const qint64 frames = static_cast<qint64>(input.size()) / channels;
-    const qint64 window = std::max<qint64>(rate / 50, 1);
+    const qint64 anchor = std::clamp<qint64>(options.anchor_frame, 0, frames);
+    const auto fallback = [&]() -> std::vector<qint16> {
+        // Without a clear voice/background separation (steady BGM or very short clip), do not
+        // dump the entire pre-line lookback buffer; keep a small cushion before `anchor`, or keep
+        // from 0 when the user asked for a fixed lead-in.
+        const qint64 cushion = static_cast<qint64>(rate) * 100 / 1000;
+        const qint64 from = options.trim_start && anchor > 0 ? std::max<qint64>(anchor - cushion, 0) : 0;
+        std::vector<qint16> slice(input.begin() + from * channels, input.begin() + frames * channels);
+        if (options.trim_end) {
+            slice = TrimTrailingSilence(slice, channels, options.threshold,
+                                        static_cast<int>(static_cast<qint64>(rate) * options.tail_padding_ms / 1000));
+        }
+        if (!slice.empty() && first_frame) {
+            *first_frame = from;
+        }
+        return slice;
+    };
+
+    const qint64 window = std::max<qint64>(rate / 50, 1); // 20 ms
     const qint64 windows = frames / window;
     if (windows < 4) {
-        return TrimTrailingSilence(input, channels, threshold, rate * padding_ms / 1000);
+        return fallback();
     }
-    // Each window's loudness: the root mean square of its samples, all channels.
+
+    // Speech-band (200-3400 Hz) energy on the mid/mono signal attenuates bass/rumble/cymbals and
+    // wide stereo BGM while keeping human voices (including deep male voices) intact. Also keep
+    // full-band RMS so low-frequency-only clips are not mistaken for silence.
+    constexpr double Pi = 3.14159265358979323846;
+    const double hp_alpha = 1.0 / (1.0 + 2.0 * Pi * 200.0 / static_cast<double>(rate));
+    const double lp_w = 2.0 * Pi * 3400.0 / static_cast<double>(rate);
+    const double lp_alpha = lp_w / (1.0 + lp_w);
+    double prev_x = 0.0;
+    double prev_hp = 0.0;
+    double prev_lp = 0.0;
+
     std::vector<double> loud(static_cast<std::size_t>(windows));
+    std::vector<double> full(static_cast<std::size_t>(windows));
     for (qint64 w = 0; w < windows; ++w) {
-        double sum = 0;
-        const qint64 from = w * window * channels;
-        const qint64 count = window * channels;
-        for (qint64 i = 0; i < count; ++i) {
-            const double v = input[static_cast<std::size_t>(from + i)];
-            sum += v * v;
+        double bp_sum = 0.0;
+        double full_sum = 0.0;
+        const qint64 base = w * window;
+        for (qint64 f = 0; f < window; ++f) {
+            const std::size_t at = static_cast<std::size_t>((base + f) * channels);
+            double mono = 0.0;
+            for (int c = 0; c < channels; ++c) {
+                const double v = input[at + static_cast<std::size_t>(c)];
+                mono += v;
+                full_sum += v * v;
+            }
+            mono /= static_cast<double>(channels);
+            const double hp = hp_alpha * (prev_hp + mono - prev_x);
+            const double lp = prev_lp + lp_alpha * (hp - prev_lp);
+            prev_x = mono;
+            prev_hp = hp;
+            prev_lp = lp;
+            bp_sum += lp * lp;
         }
-        loud[static_cast<std::size_t>(w)] = std::sqrt(sum / static_cast<double>(count));
+        loud[static_cast<std::size_t>(w)] = std::sqrt(bp_sum / static_cast<double>(window));
+        full[static_cast<std::size_t>(w)] =
+            std::sqrt(full_sum / static_cast<double>(window * channels));
     }
+
+    // Measure peak from a fixed top duration (~100 ms, 5th loudest 20 ms window) rather than a
+    // percentage of the clip so short lines inside a 20 s buffer are never drowned out by silence
+    // while single 20-40 ms clicks are still ignored.
+    const std::size_t peak_rank = std::min<std::size_t>(loud.size() / 2, 4);
     std::vector<double> sorted = loud;
     std::sort(sorted.begin(), sorted.end());
     const double quiet = sorted[sorted.size() / 10];
-    const double peak = sorted[sorted.size() * 95 / 100];
-    if (peak <= threshold / 3.0) {
+    const double peak = sorted[sorted.size() - 1 - peak_rank];
+
+    std::vector<double> full_sorted = full;
+    std::sort(full_sorted.begin(), full_sorted.end());
+    const double full_peak = full_sorted[full_sorted.size() - 1 - peak_rank];
+    const double abs_high = options.threshold / 3.0;
+    const double abs_low = options.threshold / 6.0;
+    if (full_peak <= abs_high) {
         return {};
     }
-    // Nothing stands out of the clip's own quiet: sound all through, kept as it is.
-    if (peak < quiet * 2.5) {
-        return std::vector<qint16>(input.begin(), input.begin() + frames * channels);
+    if (peak <= abs_high) {
+        // Sound exists only outside the speech band (for example low-frequency SFX).
+        return fallback();
     }
-    const double gate = std::max({quiet * 2.5, peak * 0.06, threshold / 3.0});
-    constexpr qint64 Run = 3;
-    qint64 first = -1;
-    qint64 last = -1;
+    // Steady music or ambience without clear speech bursts standing above it.
+    if (peak < quiet * 1.8) {
+        return fallback();
+    }
+
+    // Dual-threshold hysteresis: confirm real speech with `high_gate` (>= 60 ms run), then
+    // expand each island's edges down to `low_gate` across brief stop-consonant closures (<= 40 ms)
+    // so quiet opening consonants and soft trailing syllables are preserved.
+    const double high_gate = std::max({quiet * 1.8, peak * 0.06, abs_high});
+    const double low_gate = std::max({quiet * 1.25, peak * 0.02, abs_low});
+    constexpr qint64 ConfirmRun = 3; // 60 ms
+    constexpr qint64 ClosureBridge = 2; // 40 ms
+
+    struct Island {
+        qint64 start;
+        qint64 end; // inclusive window index
+    };
+    std::vector<Island> islands;
     qint64 run = 0;
-    for (qint64 w = 0; w < windows; ++w) {
-        run = loud[static_cast<std::size_t>(w)] > gate ? run + 1 : 0;
-        if (run >= Run) {
-            if (first < 0) {
-                first = w - Run + 1;
+    qint64 seed_start = -1;
+    const auto add_seed = [&](qint64 s, qint64 e) {
+        // Expand left while within ClosureBridge of a window above low_gate.
+        qint64 gap = 0;
+        for (qint64 w = s - 1; w >= 0; --w) {
+            if (loud[static_cast<std::size_t>(w)] > low_gate) {
+                s = w;
+                gap = 0;
+            } else if (++gap > ClosureBridge) {
+                break;
             }
-            last = w;
+        }
+        // Expand right similarly.
+        gap = 0;
+        for (qint64 w = e + 1; w < windows; ++w) {
+            if (loud[static_cast<std::size_t>(w)] > low_gate) {
+                e = w;
+                gap = 0;
+            } else if (++gap > ClosureBridge) {
+                break;
+            }
+        }
+        if (!islands.empty() && s <= islands.back().end + 1 + ClosureBridge) {
+            islands.back().end = std::max(islands.back().end, e);
+        } else {
+            islands.push_back(Island{s, e});
+        }
+    };
+    for (qint64 w = 0; w < windows; ++w) {
+        if (loud[static_cast<std::size_t>(w)] > high_gate) {
+            if (++run == ConfirmRun) {
+                seed_start = w - ConfirmRun + 1;
+            }
+        } else {
+            if (seed_start >= 0) {
+                add_seed(seed_start, w - 1);
+                seed_start = -1;
+            }
+            run = 0;
         }
     }
-    if (first < 0) {
+    if (seed_start >= 0) {
+        add_seed(seed_start, windows - 1);
+    }
+    if (islands.empty()) {
         return {};
     }
-    const qint64 padding = static_cast<qint64>(rate) * padding_ms / 1000;
-    const qint64 begin = std::max<qint64>(first * window - padding, 0);
-    const qint64 end = std::min<qint64>((last + 1) * window + padding, frames);
+
+    const qint64 anchor_w = std::clamp<qint64>(anchor / window, 0, windows);
+    std::size_t first_idx = islands.size();
+    if (options.trim_start) {
+        // Prefer an utterance already speaking across `anchor_w` (recovers late start timestamps
+        // into the lookback buffer without grabbing a separate earlier line).
+        for (std::size_t i = 0; i < islands.size(); ++i) {
+            if (islands[i].start <= anchor_w && islands[i].end >= anchor_w) {
+                first_idx = i;
+                break;
+            }
+        }
+        if (first_idx == islands.size()) {
+            // Otherwise take the first speech starting at or after `anchor_w`.
+            for (std::size_t i = 0; i < islands.size(); ++i) {
+                if (islands[i].start >= anchor_w) {
+                    first_idx = i;
+                    break;
+                }
+            }
+        }
+        if (first_idx == islands.size()) {
+            // Everything at/after the line's start was silent (e.g. unvoiced line after a voiced
+            // line in lookback): do not steal the previous line's voice.
+            return {};
+        }
+        // Skip a brief leading UI click (< 160 ms) separated by >= 400 ms from real speech (>= 300 ms).
+        while (first_idx + 1 < islands.size()) {
+            const Island& cur = islands[first_idx];
+            const Island& next = islands[first_idx + 1];
+            const qint64 cur_len = cur.end - cur.start + 1;
+            const qint64 gap = next.start - cur.end - 1;
+            const qint64 next_len = next.end - next.start + 1;
+            if (cur_len < 8 && gap >= 20 && next_len >= 15 && next.start - anchor_w <= 150) {
+                ++first_idx;
+            } else {
+                break;
+            }
+        }
+    } else {
+        // User requested a fixed lead-in: keep from 0, anchor end-trimming on the line's speech.
+        for (std::size_t i = 0; i < islands.size(); ++i) {
+            if (islands[i].end >= anchor_w) {
+                first_idx = i;
+                break;
+            }
+        }
+        if (first_idx == islands.size()) {
+            first_idx = 0;
+        }
+    }
+
+    // Choose the sentence cutoff point: merge internal clause pauses, stop before long post-line
+    // silence (trailing SFX/BGM swells) or a short click/next-line bleed pressed against the end.
+    std::size_t last_idx = islands.size() - 1;
+    if (options.trim_end) {
+        if (!options.single_utterance) {
+            last_idx = islands.size() - 1;
+        } else {
+            constexpr qint64 MaxInternalGap = 90; // 1800 ms
+            constexpr qint64 TailBleedGap = 25;   // 500 ms
+            const qint64 tail_bleed_max = options.bounded_end ? 20 : 8; // 400 ms bounded / 160 ms unbounded
+            last_idx = first_idx;
+            qint64 spoken = islands[first_idx].end - islands[first_idx].start + 1;
+            for (std::size_t i = first_idx + 1; i < islands.size(); ++i) {
+                const qint64 gap = islands[i].start - islands[last_idx].end - 1;
+                const qint64 len = islands[i].end - islands[i].start + 1;
+                const bool at_tail = i + 1 == islands.size() && islands[i].end >= windows - 5;
+                if (spoken >= 12 && gap >= MaxInternalGap) {
+                    // Long silence after confirmed speech: only keep a much longer later segment
+                    // if what came before was tiny (< 400 ms, e.g. a sound effect before speech).
+                    if (spoken < 20 && len >= spoken * 3 && !at_tail) {
+                        last_idx = i;
+                        spoken += len;
+                        continue;
+                    }
+                    break;
+                }
+                if (spoken >= 12 && at_tail && gap >= TailBleedGap && len <= tail_bleed_max) {
+                    // Short burst at the very end after a clear pause: advance click or next-line bleed.
+                    break;
+                }
+                last_idx = i;
+                spoken += len;
+            }
+        }
+    }
+
+    const qint64 lead_pad = static_cast<qint64>(rate) * options.lead_padding_ms / 1000;
+    const qint64 tail_pad = static_cast<qint64>(rate) * options.tail_padding_ms / 1000;
+    qint64 begin = 0;
+    if (options.trim_start) {
+        begin = std::max<qint64>(islands[first_idx].start * window - lead_pad, 0);
+        // Never let lead padding step back into a skipped earlier line or UI click.
+        if (first_idx > 0) {
+            const qint64 prev_end = (islands[first_idx - 1].end + 1) * window;
+            begin = std::max(begin, prev_end);
+        }
+    }
+    qint64 end = frames;
+    if (options.trim_end) {
+        end = std::min<qint64>((islands[last_idx].end + 1) * window + tail_pad, frames);
+        // Never let tail padding step forward into a dropped click or next-line bleed.
+        if (last_idx + 1 < islands.size()) {
+            const qint64 next_start = islands[last_idx + 1].start * window;
+            end = std::min(end, next_start);
+        }
+    }
+    if (begin >= end) {
+        return {};
+    }
     if (first_frame) {
         *first_frame = begin;
     }

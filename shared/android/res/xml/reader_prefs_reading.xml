@@ -135,4 +135,9 @@
         app:defaultValue="false"
         app:title="@string/reader_pref_clipboard_auto"
         app:iconSpaceReserved="false" />
+    <EditTextPreference
+        app:key="reader_scan_replacements"
+        app:defaultValue=""
+        app:title="@string/reader_pref_scan_replacements"
+        app:iconSpaceReserved="false" />
 </PreferenceScreen>

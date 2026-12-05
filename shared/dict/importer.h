@@ -18,6 +18,10 @@ struct Written {
     std::string title;
     std::string revision;
     std::string author;
+    /// Where a newer revision is asked for and fetched (its index.json's indexUrl and
+    /// downloadUrl), for a dictionary that says it can be updated (isUpdatable); else empty.
+    std::string index_url;
+    std::string download_url;
     std::string description;
     std::string frequency_mode;
     std::string scope;

@@ -70,6 +70,7 @@
 #include "choice_picker.h"
 #include "services.h"
 #include "look_paint.h"
+#include "shelf_time.h"
 #include "reader/desktop/settings.h" // the popup's look follows the shelf's (SetShelfTheme)
 
 #ifdef _WIN32
@@ -82,6 +83,8 @@ namespace {
 
 /// What the shelf calls a game (shelf_page.inc).
 QString ShelfTitleOf(const QString& id, const QString& title);
+bool JapaneseTitles();
+void SetJapaneseTitles(bool on);
 
 // The look ("Save Menu", after the save screens of the visual novels of around 2000): on a
 // sheet of 1280x720, a tab with the page's name at the top left and a clock at the top
@@ -184,6 +187,12 @@ struct SettingRow {
     /// Stands behind its page's "More" row: what few change.
     bool more;
 };
+#ifdef HOME_PUBLIC
+constexpr const char* AboutSection = "About";
+#else
+constexpr const char* AboutSection = "Sync & About";
+#endif
+
 constexpr SettingRow SettingRows[] = {
     {"Click words in the game's text", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
     {"Look up by pointing", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
@@ -234,10 +243,17 @@ constexpr SettingRow SettingRows[] = {
     {"Pitch accent", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Definition layout", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Meanings before \"more\"", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
+    {"Collapse dictionaries", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
+    {"Frequency", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
+    {"Hide meanings", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Hide grammar tags", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Highlight words not in Anki", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Lookup count", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Character portraits", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
+    {"Word audio", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
+#ifndef HOME_PUBLIC
+    {"Offline word audio", "", nullptr, 0, 0, 0, 0, "Popup", 2, true},
+#endif
     {"Add button's corner", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Close after", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
     {"Close when the pointer leaves", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
@@ -254,6 +270,7 @@ constexpr SettingRow SettingRows[] = {
     {"Add a title", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     // Where Find box art and the Game scripts page look (art_fetch.h, Sources).
     {"Sort by", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Game titles", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from VNDB", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from public collections", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from ScreenScraper", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
@@ -279,6 +296,7 @@ constexpr SettingRow SettingRows[] = {
     {"Trackpad acceleration", "", "acceleration", 0.0, 2.0, 0.25, 1.0, "Controls", 0, true},
     {"Scroll speed", "", "scroll", 0.2, 3.0, 0.1, 1.0, "Controls", 0, true},
     {"Pointer rolls on", "", "trackball", 0, 0, 0, 1, "Controls", 0, true},
+    {"Glide length", "", "glide", 0.25, 2.0, 0.25, 1.0, "Controls", 0, true},
     // The pads' motors: the Steam Controller's, and the Steam Deck's since 2026-11-30.
     {"Pad ticks", "", "haptics", 0, 0, 0, 1, "Controls", 0, true},
     {"Tick strength", "", "tick_strength", 0.0, 3.0, 0.25, 1.0, "Controls", 0, true},
@@ -287,6 +305,8 @@ constexpr SettingRow SettingRows[] = {
     // Keys: what each does, said once (the controller's own are the Controller page's rows).
     {"A card of the sentence", "Ctrl+D", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"A card of the word looked up", "Ctrl+W", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Play word audio", "Ctrl+P · Controller: L3", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Go through a word's dictionaries", "Controller: D-pad left and right, B opens or closes", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Take the last card back", "Ctrl+Z", nullptr, 0, 0, 0, 0, "Keys", 0, false},
 #ifndef READER_NO_EXPLAIN
     {"Explain the line", "Ctrl+E", nullptr, 0, 0, 0, 0, "Keys", 0, false},
@@ -322,28 +342,28 @@ constexpr SettingRow SettingRows[] = {
     {"CRT picture", "", nullptr, 0, 0, 0, 0, "Display", 2, false},
     {"Full screen", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Menu sounds", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
-    // Sync & About: save sync, accounts, updates, and program info.
+    // Sync & About (About in public builds): save sync, accounts, updates, and program info.
 #ifndef READER_NO_SAVE_SYNC
-    {"Save sync", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
+    {"Save sync", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
 #endif
 #ifdef HOME_TRACKER // the study tracker is the dev line's (CMakeLists.txt): no row where nothing asks it
-    {"Study tracker", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
+    {"Study tracker", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
 #endif
 #ifndef HOME_PUBLIC
-    {"Home server's services", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
+    {"Home server's services", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
 #endif
-    {"Statistics folder", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
-    {"RetroAchievements", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
-    {"Discord status", "", nullptr, 0, 0, 0, 0, "Sync & About", 1, false},
-    {"Discord application ID", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
+    {"Statistics folder", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
+    {"RetroAchievements", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
+    {"Discord status", "", nullptr, 0, 0, 0, 0, AboutSection, 1, false},
+    {"Discord application ID", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
 #ifndef HOME_PUBLIC
-    {"Update", "", nullptr, 0, 0, 0, 0, "Sync & About", 2, false},
+    {"Update", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
 #endif
-    {"Version", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
-    {"Share log", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
-    {"Open-source licences", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
-    {"Setup", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
-    {"Exit", "", nullptr, 0, 0, 0, 0, "Sync & About", 0, false},
+    {"Version", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
+    {"Share log", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
+    {"Open-source licences", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
+    {"Setup", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
+    {"Exit", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
     {"Fuzz", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
     {"Moving cursor", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
     // The Developer page (renaming labels) is gone from every build, by the maintainer's word
@@ -360,7 +380,7 @@ bool IsSetting(int row, const char* name) {
 }
 
 /// The shelf's settings pages, in their order.
-constexpr const char* SettingSections[] = {"Library", "Text & OCR", "Popup", "Anki", "Controls", "Keys", "Display", "Sync & About"};
+constexpr const char* SettingSections[] = {"Library", "Text & OCR", "Popup", "Anki", "Controls", "Keys", "Display", AboutSection};
 
 /// What a row is called on the shelf's pages, where that is not its name in the table (the
 /// maintainer, 2026-11-11: labels that say what the row does, and no "reader" in them). The
@@ -1281,6 +1301,8 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 value = full_screen ? QStringLiteral("ON") : QStringLiteral("OFF");
             } else if (name == QStringLiteral("Sort by")) {
                 value = SortNames().value(SortFirst());
+            } else if (name == QStringLiteral("Game titles")) {
+                value = JapaneseTitles() ? QStringLiteral("JAPANESE FIRST") : QStringLiteral("ENGLISH FIRST");
             } else if (name == QStringLiteral("Box art from VNDB")) {
                 value = Art::LoadSources().vndb ? QStringLiteral("ON") : QStringLiteral("OFF");
             } else if (name == QStringLiteral("Box art from public collections")) {
@@ -1620,6 +1642,66 @@ QString HomeWindow::LayerGame() const {
     return console_game > 0 && console_game <= games.size() ? games[console_game - 1].id : QString();
 }
 
+void HomeWindow::AskSystemFiles(const QString& console, const QString& title, const QString& note) {
+    if (!console_setup) {
+        return;
+    }
+    // System files: the BIOS, firmware or keys the user has, copied where the core looks.
+    QString name = console.toUpper();
+    for (const PlayConsole& one : std::as_const(consoles)) {
+        name = one.key == console ? one.name : name;
+    }
+    const QString full = ConsoleFull(console, name);
+    const ConsoleSetup setup = console_setup(console);
+    const bool page = title == QStringLiteral("System files");
+    const bool vita = console == QStringLiteral("psvita");
+    const QString chooser_title = page ? QStringLiteral("Choose %1 system files").arg(full)
+                                  : vita ? QStringLiteral("Choose the %1 firmware file").arg(full)
+                                         : QStringLiteral("Choose the %1 BIOS file").arg(full);
+    const auto add_files = [this, setup, chooser_title] {
+        if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+            Say(QStringLiteral("Couldn't open the file chooser: there is no display."));
+            return;
+        }
+        const QStringList files = QFileDialog::getOpenFileNames(this, chooser_title, QDir::homePath());
+        int copied = 0;
+        QString failed;
+        QDir().mkpath(setup.system_folder);
+        for (const QString& file : files) {
+            const QString base = QFileInfo(file).fileName();
+            const QString target = setup.system_folder + QLatin1Char('/') + base;
+            if (QFileInfo::exists(target)) {
+                Say(QStringLiteral("%1 is already there.").arg(base));
+                continue;
+            }
+            if (QFile::copy(file, target)) {
+                ++copied;
+            } else {
+                failed = base;
+            }
+        }
+        if (copied > 0) {
+            sounds.Play(Sound::Select);
+            Say((copied == 1 ? QStringLiteral("1 file added to %1.") : QStringLiteral("%1 files added to %2.").arg(copied)).arg(QDir::toNativeSeparators(setup.system_folder)));
+        } else if (!failed.isEmpty()) {
+            Say(QStringLiteral("Couldn't copy %1 to %2. Check folder permissions and try again.").arg(failed, QDir::toNativeSeparators(setup.system_folder)));
+        }
+        Changed();
+    };
+    // Asked for by a game that needs it: said as what it is.
+    const QString add_label = page ? QStringLiteral("Add files…") : vita ? QStringLiteral("Add firmware file…") : QStringLiteral("Add BIOS file…");
+    OpenChoices(title, {add_label, QStringLiteral("Open folder")}, 0,
+                [this, setup, add_files](int index) {
+                    if (index == 0) {
+                        QTimer::singleShot(0, this, add_files);
+                    } else {
+                        QDir().mkpath(setup.system_folder);
+                        QDesktopServices::openUrl(QUrl::fromLocalFile(setup.system_folder));
+                    }
+                },
+                {}, false, note);
+}
+
 void HomeWindow::ConsoleHeadAction(int row, bool remove) {
     const QString console = LayerConsole();
     if (console.isEmpty() || play == nullptr) {
@@ -1680,36 +1762,7 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
             }
         });
     } else if (row == 3 && !remove && console_setup) {
-        // System files: the BIOS, firmware or keys the user has, copied where the core looks.
-        const ConsoleSetup setup = console_setup(console);
-        const auto add_files = [this, setup, full] {
-            const QStringList files = QFileDialog::getOpenFileNames(
-                this, QStringLiteral("Choose the %1 BIOS, firmware or keys").arg(full), QDir::homePath());
-            int copied = 0;
-            QDir().mkpath(setup.system_folder);
-            for (const QString& file : files) {
-                const QString target = setup.system_folder + QLatin1Char('/') + QFileInfo(file).fileName();
-                if (QFileInfo::exists(target)) {
-                    Say(QStringLiteral("%1 is already there").arg(QFileInfo(file).fileName()));
-                    continue;
-                }
-                copied += QFile::copy(file, target) ? 1 : 0;
-            }
-            if (copied > 0) {
-                sounds.Play(Sound::Select);
-                Say((copied == 1 ? QStringLiteral("1 file added to %1") : QStringLiteral("%1 files added to %2").arg(copied)).arg(QDir::toNativeSeparators(setup.system_folder)));
-            }
-            Changed();
-        };
-        OpenChoices(QStringLiteral("System files"), {QStringLiteral("Add files…"), QStringLiteral("Open folder")}, 0,
-                    [this, setup, add_files](int index) {
-                        if (index == 0) {
-                            QTimer::singleShot(0, this, add_files);
-                        } else {
-                            QDir().mkpath(setup.system_folder);
-                            QDesktopServices::openUrl(QUrl::fromLocalFile(setup.system_folder));
-                        }
-                    });
+        AskSystemFiles(console, QStringLiteral("System files"));
     } else if (row == 4 && !remove) {
         if (scripts != nullptr) {
             sounds.Play(Sound::Select);
@@ -1789,14 +1842,44 @@ void HomeWindow::Say(const QString& text) {
     Changed(PartTabs);
 }
 
+bool HomeWindow::PadIsOurs() const {
+    if (pc_game_in_front) {
+        return true;
+    }
+    if (!running.isEmpty()) {
+        return false;
+    }
+    // Any window of Furoshiki's in front keeps it. Only this one did: a click on the popup's
+    // speaker made the popup the window in front, the controller was let go, and with it the
+    // pointer that could have clicked back into the game (the maintainer, 2026-12-05).
+    bool ours = isActiveWindow() || QApplication::activeWindow() != nullptr;
+#ifdef _WIN32
+    if (!ours) {
+        // The popup's page is a window of WebView2's own processes inside ours: what is in front
+        // is the popup itself then, or a window it belongs to.
+        if (HWND front = GetForegroundWindow(); front != nullptr) {
+            HWND root = GetAncestor(front, GA_ROOTOWNER);
+            DWORD process = 0;
+            GetWindowThreadProcessId(root != nullptr ? root : front, &process);
+            ours = process == GetCurrentProcessId();
+        }
+    }
+#endif
+    static int said = -1;
+    if (said != (ours ? 1 : 0)) {
+        said = ours ? 1 : 0;
+        qInfo("Steam Controller: %s", ours ? "Furoshiki's" : "let go, another program is in front");
+    }
+    return ours;
+}
+
 void HomeWindow::Step() {
     if (notice_until != 0 && clock.elapsed() > notice_until) {
         notice_until = 0;
         notice.clear();
         Changed(PartTabs);
     }
-    // The controller is this window's while it is the one in use and nothing it started runs.
-    pad.SetActive(running.isEmpty() && isActiveWindow());
+    pad.SetActive(PadIsOurs());
     if (shelf_on) {
         ShelfStep();
         return;
@@ -1988,6 +2071,9 @@ void HomeWindow::Key(int key) {
     if (conversion_box && conversion_box->Key(key)) {
         return; // the dictionaries' move said over the window: its keys first
     }
+    if (over_key && over_key(key)) {
+        return; // the Anki setup over the pages: the keys are its own
+    }
     if (picker != nullptr) {
         picker->Key(key); // every choice of a setting is up: the keys are its own
         return;
@@ -2054,6 +2140,15 @@ void HomeWindow::Key(int key) {
         }
         if (IsSetting(srow, "Sort by")) {
             SortFirstStep(key == Qt::Key_Left ? -1 : 1);
+            sounds.Play(Sound::Move);
+            Changed();
+            return;
+        }
+        if (IsSetting(srow, "Game titles")) {
+            // English or Japanese first on the shelf (ShelfTitleOf); the order by name follows.
+            SetJapaneseTitles(!JapaneseTitles());
+            QSettings().setValue(QStringLiteral("library/titles"), JapaneseTitles() ? QStringLiteral("japanese") : QStringLiteral("english"));
+            shelf_stale = true;
             sounds.Play(Sound::Move);
             Changed();
             return;
@@ -2270,6 +2365,9 @@ void HomeWindow::Accept() {
                 Slide(srow, 1);
                 sounds.Play(Sound::Select);
             }
+        } else if (name == QStringLiteral("Game titles")) {
+            Key(Qt::Key_Right);
+            return;
         } else if (name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") || name == QStringLiteral("Sort by")) {
             Key(Qt::Key_Right);
             return;
@@ -3652,7 +3750,8 @@ void HomeWindow::paintEvent(QPaintEvent*) {
         }
         Pace(took.nsecsElapsed() / 1e6);
         if (TraceFrames()) {
-            Trace().Frame(took.nsecsElapsed() / 1e6, ", shelf");
+            // With how far the Settings and Statistics pages have come: a change of tab's length.
+            Trace().Frame(took.nsecsElapsed() / 1e6, qPrintable(QStringLiteral(", shelf, pages %1 stats %2").arg(pages_at, 0, 'f', 3).arg(stats_at, 0, 'f', 3)));
         }
         return;
     }
@@ -4006,9 +4105,19 @@ void HomeWindow::NextScriptLine() {
         QImage canvas(this->screen() ? this->screen()->geometry().size() : QSize(1280, 720), QImage::Format_RGB32);
         canvas.fill(Qt::black);
         QPainter painter(&canvas);
-        // This page's window under the others.
+        // This page's window under the others, then the windows, then the tool windows (the text
+        // strip), a lookup's popup last: the list itself comes in no set order.
         QList<QWidget*> tops = QApplication::topLevelWidgets();
-        std::stable_partition(tops.begin(), tops.end(), [this](QWidget* top) { return top == window(); });
+        const auto layer = [this](const QWidget* top) {
+            if (top == window()) {
+                return 0;
+            }
+            if (top->windowType() != Qt::Tool) {
+                return 1;
+            }
+            return top->windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus) ? 3 : 2;
+        };
+        std::stable_sort(tops.begin(), tops.end(), [&layer](const QWidget* a, const QWidget* b) { return layer(a) < layer(b); });
         for (QWidget* top : tops) {
             if (top->isVisible() && !top->isMinimized()) {
                 painter.drawPixmap(top->frameGeometry().topLeft(), top->grab());
@@ -4063,12 +4172,31 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("reload")) {
         ReloadKeepingChoice();
         Changed();
+    } else if (word == QStringLiteral("start")) {
+        // start TITLE|ID: a game of the library started as the shelf starts it (a PC title's
+        // program too, pc_launch.h).
+        Reload();
+        for (const Game& game : library.games) {
+            if (game.title == rest || game.id == rest) {
+                if (!core_player || !core_player(game.app, game.path)) {
+                    Say(QStringLiteral("Couldn't start %1").arg(rest));
+                }
+                break;
+            }
+        }
     } else if (word == QStringLiteral("lines-add")) {
         // lines-add websocket|clipboard TITLE: what the Settings page's rows do, without their window.
         AddLinesTitle(rest.section(QLatin1Char(' '), 0, 0), rest.section(QLatin1Char(' '), 1));
     } else if (word == QStringLiteral("dictionaries")) {
         // The settings at Dictionaries, as the Quick menu's Dictionaries… opens them.
         ShowDictionaries();
+    } else if (word == QStringLiteral("dictionaries-moved-hide")) {
+        // The box that says the dictionaries are being moved to the engine, put away as Escape
+        // does (the move goes on): while it is up the keys are its own, not the page's. A test
+        // that brings a reader_dict.db says this before its first key.
+        if (conversion_box) {
+            conversion_box->Key(Qt::Key_Escape);
+        }
     } else if (word == QStringLiteral("grab-all")) {
         // The program's whole window, with what stands over the page (the conversion's strip).
         repaint();
@@ -4090,6 +4218,14 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("dictionaries-kind") && dictionary_panel) {
         // A kind as the filter (Words, Grammar, Kanji, Frequency, Pitch, Names), or none: all.
         dictionary_panel->ChooseKind(rest);
+    } else if (word == QStringLiteral("dictionaries-type") && dictionary_panel) {
+        // The type (the popup's tab) of what is marked, else the row in hand: Words, Grammar,
+        // Kanji, Names, or Automatic.
+        dictionary_panel->SetType(rest);
+    } else if (word == QStringLiteral("dictionaries-cards") && dictionary_panel) {
+        // What the marked (else the row in hand) are on Anki cards: monolingual, bilingual,
+        // exclude, or none.
+        dictionary_panel->SetCards(rest);
     } else if (word == QStringLiteral("dictionaries-click") && dictionary_panel) {
         // dictionaries-click X Y [ctrl|shift]: a click on the list, at a place of the sheet
         // measured from the list's corner (at 440, 92 of the page).
@@ -4097,11 +4233,41 @@ void HomeWindow::NextScriptLine() {
         if (parts.size() >= 2) {
             dictionary_panel->ClickAt(QPointF(parts[0].toDouble(), parts[1].toDouble()), parts.value(2));
         }
+    } else if (word == QStringLiteral("dictionaries-hover") && dictionary_panel) {
+        // dictionaries-hover X Y: the pointer over the list there, no button held (as above).
+        const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            dictionary_panel->HoverAt(QPointF(parts[0].toDouble(), parts[1].toDouble()));
+        }
     } else if (word == QStringLiteral("dictionaries-drag") && dictionary_panel) {
         // dictionaries-drag X1 Y1 X2 Y2: rows dragged on the list (its corner's measures, as above).
         const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (parts.size() >= 4) {
             dictionary_panel->DragAt(QPointF(parts[0].toDouble(), parts[1].toDouble()), QPointF(parts[2].toDouble(), parts[3].toDouble()));
+        }
+    } else if (word == QStringLiteral("dictionaries-hold") && dictionary_panel) {
+        // dictionaries-hold X1 Y1 X2 Y2: a drag taken from X1 Y1 and held at X2 Y2, not let go
+        // (a picture of the drag, a wait while it scrolls); dictionaries-release lets it go there.
+        const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 4) {
+            dictionary_panel->HoldAt(QPointF(parts[0].toDouble(), parts[1].toDouble()), QPointF(parts[2].toDouble(), parts[3].toDouble()));
+        }
+    } else if (word == QStringLiteral("dictionaries-release") && dictionary_panel) {
+        dictionary_panel->Release();
+    } else if (word == QStringLiteral("dictionaries-setup-export") && dictionary_panel) {
+        // dictionaries-setup-export PATH and dictionaries-setup-import PATH: the page's SETUP…
+        // without its file chooser.
+        dictionary_panel->ExportSetup(rest);
+    } else if (word == QStringLiteral("dictionaries-setup-import") && dictionary_panel) {
+        dictionary_panel->ImportSetup(rest);
+    } else if (word == QStringLiteral("dictionaries-updates")) {
+        // dictionaries-updates check|apply: the page's Check for updates, and its Update N.
+        if (dictionaries != nullptr) {
+            if (rest == QStringLiteral("apply")) {
+                dictionaries->ApplyUpdates();
+            } else {
+                dictionaries->CheckUpdates();
+            }
         }
     } else if (word == QStringLiteral("dictionaries-import")) {
         // dictionaries-import PATH|PATH...: files or folders, as the page's Import takes them,
@@ -4160,6 +4326,8 @@ void HomeWindow::NextScriptLine() {
             AddWindowTitle(names.section(QLatin1Char('|'), 1), names.section(QLatin1Char('|'), 0, 0),
                            QRectF(parts[0].toDouble(), parts[1].toDouble(), parts[2].toDouble(), parts[3].toDouble()));
         }
+    } else if (script_more && script_more(word, rest)) {
+        // A word of a box over the pages (anki-open, anki-click X Y, anki-set WHAT VALUE).
     } else if (word == QStringLiteral("quit")) {
         window()->close();
         return;
@@ -4186,7 +4354,7 @@ bool HomeWindow::OpenPick(int row) {
 }
 
 void HomeWindow::OpenChoices(const QString& title, const QStringList& said, int now, std::function<void(int)> take,
-                             std::function<void(int)> focus, bool keep_preview) {
+                             std::function<void(int)> focus, bool keep_preview, const QString& note) {
     if (said.isEmpty()) {
         return;
     }
@@ -4227,7 +4395,7 @@ void HomeWindow::OpenChoices(const QString& title, const QStringList& said, int 
     sounds.Play(Sound::Select);
     const QRect keep_clear = keep_preview && !popup_preview_said.isEmpty() ? popup_preview_said : QRect();
     picker_keeps_preview = !keep_clear.isEmpty();
-    picker = ChoicePicker::Open(this, title, said, now, colours, std::move(take), std::move(focus), keep_clear);
+    picker = ChoicePicker::Open(this, title, said, now, colours, std::move(take), std::move(focus), keep_clear, note);
     if (picker_keeps_preview && popup_preview) {
         connect(picker, &QObject::destroyed, this, [this] {
             picker_keeps_preview = false;

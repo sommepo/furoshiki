@@ -62,6 +62,8 @@ private:
     QString by, id, title;
     bool running{};
     qint64 sequence{};
+    qint64 pending_audio{-1};
+    qint64 handed_audio{-1};
 };
 
 } // namespace Home

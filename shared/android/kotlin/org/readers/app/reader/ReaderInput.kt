@@ -71,7 +71,7 @@ object ReaderInput {
                 // the game's test below, as a game paused for the lookup is not "in game": the
                 // shoulders then only marked the popup's tabs and never changed them (the Thor,
                 // 2026-11-27).
-                if (PopupKeys.isOpen && (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK ||
+                if (PopupKeys.isOpen && (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_P ||
                         code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
                         code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                     PopupKeys.onKey(code, true)

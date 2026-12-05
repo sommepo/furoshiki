@@ -67,6 +67,62 @@ class WordAudioTest {
     }
 
     @Test
+    fun sourcesAreTriedInOrderAListIsFollowedAndARecordingHadIsKept() {
+        assertEquals(listOf("jpod"), WordAudio.sourcesOf(""))
+        assertEquals(
+            listOf("http://localhost:5050/?term={term}&reading={reading}", "jpod"),
+            WordAudio.sourcesOf("# mine\n http://localhost:5050/?term={term}&reading={reading} \n\njpod")
+        )
+        assertTrue(WordAudio.allowed("https://example.org/a.mp3"))
+        assertTrue(WordAudio.allowed("http://192.168.1.20:5050/x"))
+        assertTrue(WordAudio.allowed("http://172.20.0.3/x"))
+        assertFalse(WordAudio.allowed("http://example.org/a.mp3"))
+        assertFalse(WordAudio.allowed("file:///etc/passwd"))
+        assertEquals(
+            "http://localhost:5050/?term=%E8%A9%B1&reading=%E3%81%AF%E3%81%AA%E3%81%97",
+            WordAudio.addressOf("http://localhost:5050/?term={term}&reading={reading}", "話", "はなし")
+        )
+        assertEquals(null, WordAudio.addressOf("ftp://x/{term}", "話", ""))
+        assertEquals("audio/ogg", WordAudio.typeOf("OggS....".toByteArray()))
+        assertEquals("audio/mpeg", WordAudio.typeOf("ID3.....".toByteArray()))
+
+        val recording = ByteArray(4096) { 'r'.code.toByte() }
+        val asked = ArrayList<String>()
+        WordAudio.fetcher = { address ->
+            asked += address
+            when {
+                address.startsWith("http://localhost:5050/?term=") ->
+                    ("{\"type\":\"audioSourceList\",\"audioSources\":[{\"name\":\"a\",\"url\":\"http://evil.example/x.mp3\"}," +
+                        "{\"name\":\"b\",\"url\":\"http://localhost:5050/b.mp3\"}]}").toByteArray()
+                address == "http://localhost:5050/b.mp3" -> recording
+                else -> null
+            }
+        }
+        val cache = java.nio.file.Files.createTempDirectory("word-audio").toFile()
+        try {
+            val sources = listOf("https://nothing.example/{term}", "http://localhost:5050/?term={term}&reading={reading}", "jpod")
+            assertTrue(recording.contentEquals(WordAudio.recording("話", "はなし", sources, cache)))
+            // The first source had nothing, the list's first address may not be asked, the second is.
+            assertEquals(3, asked.size)
+            assertEquals("http://localhost:5050/b.mp3", asked.last())
+            // The second time nothing is asked: the recording is in the folder.
+            asked.clear()
+            assertTrue(recording.contentEquals(WordAudio.recording("話", "はなし", sources, cache)))
+            assertTrue(asked.isEmpty())
+            assertEquals(null, WordAudio.recording("無い", "ない", listOf("https://nothing.example/{term}"), cache))
+        } finally {
+            cache.deleteRecursively()
+        }
+        // Path spaces use %20 (matching desktop), HTML error pages are rejected, and leading-whitespace JSON is parsed.
+        assertEquals("http://localhost:5050/a%20b.mp3", WordAudio.addressOf("http://localhost:5050/{term}.mp3", "a b", ""))
+        assertFalse(WordAudio.isRecording(("<!DOCTYPE html><html><body>" + " ".repeat(300) + "</body></html>").toByteArray()))
+        val spacedJson = ("\n  {\"type\":\"audioSourceList\",\"audioSources\":[{\"url\":\"http://localhost:5050/b.mp3\"}]}" +
+            " ".repeat(260)).toByteArray()
+        WordAudio.fetcher = { addr -> if (addr == "http://localhost:5050/b.mp3") recording else spacedJson }
+        assertTrue(recording.contentEquals(WordAudio.recording("別", "べつ", listOf("http://localhost:5050/?term={term}"), null)))
+    }
+
+    @Test
     fun theSameWordIsKeptUnderTheSameName() {
         val name = WordAudio.fileName("作り話", "つくりばなし")
         assertTrue(name.matches(Regex("reader_word_[0-9a-f]{16}\\.mp3")))

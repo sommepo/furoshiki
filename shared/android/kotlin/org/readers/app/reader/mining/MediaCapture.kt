@@ -115,7 +115,7 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         if (!settings.captureAudio || start < 0 || backlogId < 0 || holding == backlogId) return
         val rate = ReaderNative.audioSampleRate()
         val from = clipStart(start, rate)
-        val to = from + settings.audioClipMaxSeconds.toLong() * rate
+        val to = start + settings.audioClipMaxSeconds.toLong() * rate
         if (ReaderNative.audioPosition() < to) return
         holding = backlogId
         background.execute {
@@ -129,8 +129,15 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         }
     }
 
-    private fun clipStart(start: Long, rate: Int): Long =
-        (start - settings.audioLeadMs.toLong() * rate / 1000).coerceAtLeast(0)
+    private fun clipStart(start: Long, rate: Int, floor: Long? = null): Long = when {
+        settings.audioLeadMs > 0 ->
+            (start - settings.audioLeadMs.toLong() * rate / 1000).coerceAtLeast(0)
+        settings.audioVoiceTrim -> {
+            val earliest = floor?.coerceIn(0, start) ?: 0L
+            (start - VOICE_LOOKBACK_MS * rate / 1000).coerceAtLeast(earliest)
+        }
+        else -> start.coerceAtLeast(0)
+    }
 
     /**
      * Encodes the emulated audio of line [backlogId] between two history positions as an .m4a
@@ -138,7 +145,16 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
      * length and trailing silence is removed. The callback receives null when there is nothing
      * audible, or when the audio is no longer there.
      */
-    override fun audioClip(backlogId: Long, start: Long, end: Long?, callback: (File?) -> Unit) {
+    override fun audioClip(backlogId: Long, start: Long, end: Long?, callback: (File?) -> Unit) =
+        audioClip(backlogId, start, end, null, callback)
+
+    override fun audioClip(
+        backlogId: Long,
+        start: Long,
+        end: Long?,
+        floor: Long?,
+        callback: (File?) -> Unit
+    ) {
         if (settings.captureAudio && backlogId in keptClips) {
             // Kept as the line gave way to the next: a copy, as a card's clip is deleted once
             // sent. A line counts as kept only once its file is written.
@@ -158,13 +174,16 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
             return
         }
         val rate = ReaderNative.audioSampleRate()
-        val from = clipStart(start, rate)
-        val limit = from + settings.audioClipMaxSeconds.toLong() * rate
+        val from = clipStart(start, rate, floor)
+        val anchor = (start - from).coerceAtLeast(0L).toInt()
+        val limit = start + settings.audioClipMaxSeconds.toLong() * rate
+        val boundedEnd = end != null
         val to = minOf(end ?: ReaderNative.audioPosition(), limit)
-        val voice = settings.audioVoiceTrim && settings.audioLeadMs == 0
+        val voice = settings.audioVoiceTrim
+        val trimStart = settings.audioLeadMs == 0
         background.execute {
             val file = encodeClip(
-                backlogId, from, to, rate, voice, CHANNELS, CARD_BIT_RATE,
+                backlogId, from, to, anchor, rate, voice, trimStart, boundedEnd, CHANNELS, CARD_BIT_RATE,
                 File(directory, "clip-${System.currentTimeMillis()}.m4a")
             )
             main.post { callback(file) }
@@ -180,8 +199,11 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         backlogId: Long,
         from: Long,
         to: Long,
+        anchor: Int,
         rate: Int,
         voice: Boolean,
+        trimStart: Boolean,
+        boundedEnd: Boolean,
         channels: Int,
         bitRate: Int,
         output: File
@@ -190,21 +212,42 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         var samples = ReaderNative.readAudio(from, to, actual)
         if (samples == null || actual[0] > from) {
             // The history has moved past the start of the line: use what was kept.
-            val kept = held?.takeIf { it.backlogId == backlogId && it.from == from }
+            val kept = held?.takeIf { it.backlogId == backlogId && from >= it.from }
             if (kept != null) {
-                val wanted = ((to - from) * CHANNELS).coerceIn(0L, kept.samples.size.toLong()).toInt()
-                samples = kept.samples.copyOf(wanted)
+                val skip = ((from - kept.from) * CHANNELS).toInt()
+                val avail = (kept.samples.size - skip).coerceAtLeast(0)
+                val wanted = ((to - from) * CHANNELS).coerceIn(0L, avail.toLong()).toInt()
+                samples = if (wanted > 0) kept.samples.copyOfRange(skip, skip + wanted) else null
             }
         }
         if (samples == null || samples.size < rate / 5 * CHANNELS) {
             null
         } else {
-            // Cut to what is said; a lead the user asked for is theirs to keep (then only
-            // the end is cut).
+            // Cut to what is said (a lead the user asked for is theirs to keep, while the end is
+            // still cut to the voice), or to the last sound when voice trim is off.
             val trimmed = if (voice) {
-                PcmTools.trimToVoice(samples, CHANNELS, rate, SILENCE_THRESHOLD, 180)
+                PcmTools.trimToVoice(
+                    samples,
+                    CHANNELS,
+                    rate,
+                    PcmTools.VoiceTrimOptions(
+                        threshold = SILENCE_THRESHOLD,
+                        leadPaddingMs = VOICE_LEAD_PADDING_MS,
+                        tailPaddingMs = VOICE_TAIL_PADDING_MS,
+                        anchorFrame = anchor,
+                        trimStart = trimStart,
+                        trimEnd = true,
+                        boundedEnd = boundedEnd,
+                        singleUtterance = true,
+                    )
+                )
             } else {
-                PcmTools.trimTrailingSilence(samples, CHANNELS, SILENCE_THRESHOLD, rate / 4)
+                PcmTools.trimTrailingSilence(
+                    samples,
+                    CHANNELS,
+                    SILENCE_THRESHOLD,
+                    (rate.toLong() * VOICE_TAIL_PADDING_MS / 1000).toInt()
+                )
             }
             if (trimmed.size < rate / 5 * CHANNELS) {
                 null
@@ -263,17 +306,22 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
      * take to read, so the clip cannot wait for a replay to be encoded: it is encoded now, on the
      * low-priority [keeping] thread.
      */
-    fun keepClip(backlogId: Long, start: Long, end: Long) {
+    fun keepClip(backlogId: Long, start: Long, end: Long, floor: Long? = null) {
         if (!settings.captureAudio || backlogId < 0 || start < 0 || end <= start) return
         if (backlogId in keptClips || backlogId in beingKept) return
         val rate = ReaderNative.audioSampleRate()
-        val from = clipStart(start, rate)
-        val to = minOf(end, from + settings.audioClipMaxSeconds.toLong() * rate)
-        val voice = settings.audioVoiceTrim && settings.audioLeadMs == 0
+        val from = clipStart(start, rate, floor)
+        val anchor = (start - from).coerceAtLeast(0L).toInt()
+        val to = minOf(end, start + settings.audioClipMaxSeconds.toLong() * rate)
+        val voice = settings.audioVoiceTrim
+        val trimStart = settings.audioLeadMs == 0
         beingKept.add(backlogId)
         keeping.execute {
             // Written in place: the line counts as kept only once its file is whole.
-            val clip = encodeClip(backlogId, from, to, rate, voice, 1, KEPT_BIT_RATE, clipFileFor(backlogId))
+            val clip = encodeClip(
+                backlogId, from, to, anchor, rate, voice, trimStart, boundedEnd = true,
+                1, KEPT_BIT_RATE, clipFileFor(backlogId)
+            )
             main.post {
                 beingKept.remove(backlogId)
                 if (clip == null) return@post
@@ -297,14 +345,14 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
      * played; it is not called when another play or a stop came first. Whatever was playing is
      * stopped first.
      */
-    fun playLine(backlogId: Long, start: Long, end: Long?, callback: (Boolean) -> Unit) {
+    fun playLine(backlogId: Long, start: Long, end: Long?, floor: Long? = null, callback: (Boolean) -> Unit) {
         stopPlaying()
         val generation = playGeneration
         if (backlogId !in keptClips && start < 0) {
             callback(false)
             return
         }
-        audioClip(backlogId, start, end) { clip ->
+        audioClip(backlogId, start, end, floor) { clip ->
             if (generation != playGeneration) {
                 // Another play or a stop came while this clip was made.
                 clip?.delete()
@@ -408,6 +456,9 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         private const val CHANNELS = 2
         private const val OUTPUT_RATE = 48_000
         private const val SILENCE_THRESHOLD = 180
+        private const val VOICE_LOOKBACK_MS = 600L
+        private const val VOICE_LEAD_PADDING_MS = 200
+        private const val VOICE_TAIL_PADDING_MS = 280
         private const val CARD_BIT_RATE = 96_000
 
         /** A kept clip is for hearing a line again: one channel at half a card's rate is enough. */

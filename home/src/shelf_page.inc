@@ -147,6 +147,7 @@ struct TitleRecord {
     QString vndb;
     QHash<QString, QString> gametdb; ///< Its games on GameTDB, by console as ArtPlatform names it ("swi", "n3d")
     Home::Jiten::Figures figures;    ///< Its difficulty and words on Jiten ("jiten_figures"), for the badge
+    QString japanese;                ///< Its own title ("title"), as the game is called in Japan
 };
 
 TitleRecord RecordOf(const QString& id) {
@@ -168,6 +169,7 @@ TitleRecord RecordOf(const QString& id) {
                                                                              : record.value(QStringLiteral("vndb")).toString(),
                               {}};
             found.figures = Home::Jiten::Of(record);
+            found.japanese = record.value(QStringLiteral("title")).toString();
             const QJsonObject gametdb = record.value(QStringLiteral("gametdb")).toObject();
             for (auto at = gametdb.begin(); at != gametdb.end(); ++at) {
                 found.gametdb.insert(at.key(), at.value().toString());
@@ -263,9 +265,29 @@ QString EnglishTitle(const QString& id) {
     return RecordOf(id).english;
 }
 
+/// Settings › Library › Game titles (`library/titles`: "english", the default, or "japanese").
+bool japanese_titles = false;
+bool JapaneseTitles() {
+    return japanese_titles;
+}
+void SetJapaneseTitles(bool on) {
+    japanese_titles = on;
+}
+
 /// What the shelf calls a game: its English title; else what its own title says in brackets in
-/// Latin letters; else its title without the brackets (Japanese, in the text face).
+/// Latin letters; else its title without the brackets (Japanese, in the text face). With Game
+/// titles set to Japanese (a tester, 2026-12-04: "an option to make it so the native/japanese
+/// title of a game were prioritized in the library"): its title record's own title; else its own
+/// title where that is Japanese; else as above.
 QString ShelfTitleOf(const QString& id, const QString& title) {
+    if (japanese_titles) {
+        if (const QString japanese = RecordOf(id).japanese; !japanese.isEmpty()) {
+            return japanese;
+        }
+        if (HasJapanese(title)) {
+            return ShelfName(title);
+        }
+    }
     const QString english = EnglishTitle(id);
     if (!english.isEmpty()) {
         return english;
@@ -419,6 +441,44 @@ QString ShortHours(qint64 ms) {
         return QStringLiteral("%1H").arg(std::lround(h));
     }
     return QStringLiteral("%1H").arg(h, 0, 'f', 1);
+}
+
+/// The mark of a game that no game script reads and OCR does not read either (the maintainer,
+/// 2026-12-04: "show all and show an icon with 'No game script found'"): a page with a line struck
+/// through it in `mark`, then the words in `muted` where `words` is set. `x` is its left edge, or
+/// its middle with `centred` (a closed spine's, which has no room for words). Returns where it ends.
+double PutNoScript(QPainter& p, const QFont& font, double x, double baseline, const QColor& mark, const QColor& muted, bool words = true,
+                   double room = 1e9, bool centred = false) {
+    const double cap = QFontMetricsF(font).capHeight();
+    const double tall = cap + 4, wide = std::round(tall * 0.78), fold = tall * 0.34;
+    const double left = centred ? x - wide / 2 : x, top = baseline - cap - 2;
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    QPen pen(mark, 1.25);
+    pen.setJoinStyle(Qt::MiterJoin);
+    pen.setCapStyle(Qt::FlatCap);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    QPainterPath page;
+    page.moveTo(left, top);
+    page.lineTo(left + wide - fold, top);
+    page.lineTo(left + wide, top + fold);
+    page.lineTo(left + wide, top + tall);
+    page.lineTo(left, top + tall);
+    page.closeSubpath();
+    page.moveTo(left + wide - fold, top);
+    page.lineTo(left + wide - fold, top + fold);
+    page.lineTo(left + wide, top + fold);
+    p.drawPath(page);
+    pen.setWidthF(1.5);
+    p.setPen(pen);
+    p.drawLine(QPointF(left - 2.5, top + tall + 1.5), QPointF(left + wide + 2.5, top - 1.5));
+    p.restore();
+    if (!words || centred) {
+        return left + wide + 2.5;
+    }
+    const double at = left + wide + 8;
+    return at + Put(p, font, at, baseline, Paint::Fit(QStringLiteral("NO GAME SCRIPT FOUND"), font, room - (at - x)), muted);
 }
 
 /// A title's Jiten badge (docs/titles.md, "jiten"): its difficulty as Jiten's site names it, on its
@@ -834,6 +894,7 @@ void HomeWindow::ShelfLoad() {
     show_stats_tab = settings.value(QStringLiteral("shelf/show_stats"), true).toBool();
     overlay_blur = settings.value(QStringLiteral("shelf/overlay_blur"), true).toBool();
     shelf_layout = std::clamp(settings.value(QStringLiteral("shelf/layout"), 0).toInt(), 0, 2);
+    SetJapaneseTitles(settings.value(QStringLiteral("library/titles")).toString() == QStringLiteral("japanese"));
     dots_mode = static_cast<int>((QDateTime::currentMSecsSinceEpoch() ^ reinterpret_cast<quintptr>(this)) % 3);
     if (dots_mode < 0) {
         dots_mode = -dots_mode;
@@ -1216,7 +1277,8 @@ void HomeWindow::PaintSortLine(QPainter& p, double baseline) {
         x += 22;
     }
     // Only the way out; the line says itself (the maintainer, 2026-11-10: "don't explain sort on the page").
-    PutKeys(p, tiny, ShelfRight, baseline, {{QStringLiteral("ESC DONE"), Qt::Key_Escape}});
+    // It is the mouse's way out too, so it stays with a keyboard, as a button.
+    PutKeys(p, tiny, ShelfRight, baseline, {{QStringLiteral("ESC DONE"), Qt::Key_Escape}}, true);
 }
 
 namespace {
@@ -1337,7 +1399,8 @@ void HomeWindow::PutFoot(QPainter& p, const QFont& font, const QString& keys) {
     const ShelfLook& l = *shelf_look;
     const int style = PadStyle();
     if (style < 0) {
-        Put(p, font, ShelfRight, 674, keys, l.muted, 1);
+        // With a keyboard the foot has no line of keys (the maintainer, 2026-12-04: "the bottom
+        // right keyboard shortcuts should go, from all screens"). A controller's buttons stay.
         return;
     }
     QList<PadHint> hints;
@@ -1390,7 +1453,7 @@ void HomeWindow::PaintReadingHud(QPainter& p, const QRectF& picture, const QStri
     }
 }
 
-double HomeWindow::PutKeys(QPainter& p, const QFont& font, double right, double baseline, const QList<QPair<QString, int>>& keys) {
+double HomeWindow::PutKeys(QPainter& p, const QFont& font, double right, double baseline, const QList<QPair<QString, int>>& keys, bool button) {
     const ShelfLook& l = *shelf_look;
     if (const int style = PadStyle(); style >= 0) {
         // A controller is the input: its buttons, by the letters on them. A hint of one key
@@ -1418,11 +1481,17 @@ double HomeWindow::PutKeys(QPainter& p, const QFont& font, double right, double 
         }
         return begins;
     }
+    if (!button) {
+        // With a keyboard the foot has no line of keys (PutFoot): nothing is drawn or clicked.
+        return right;
+    }
     for (int i = static_cast<int>(keys.size()) - 1; i >= 0; --i) {
-        const double width = Advance(font, keys[i].first);
+        // A button for the mouse says what it does, not its key ("DONE" for "ESC DONE").
+        const QString said = keys[i].first.section(QLatin1Char(' '), 1).isEmpty() ? keys[i].first : keys[i].first.section(QLatin1Char(' '), 1);
+        const double width = Advance(font, said);
         const double left = right - width;
         const double lit = keys[i].second >= 0 ? Ease(11, keys[i].second & 0xffff, ShelfHovered(11, keys[i].second)) : 0;
-        Put(p, font, left, baseline, keys[i].first, Mix(l.muted, l.ink, lit));
+        Put(p, font, left, baseline, said, Mix(l.muted, l.ink, lit));
         if (keys[i].second >= 0) {
             shelf_hits.append({QRectF(left - 6, baseline - 18, width + 12, 28), 11, keys[i].second});
         }
@@ -2822,26 +2891,38 @@ void HomeWindow::SetStage(bool on) {
 void HomeWindow::PaintShelf() {
     const ShelfLook& l = *shelf_look;
     ShelfTitles();
-    // The open spine goes to the chosen one, and the stage comes and goes, by the clock.
-    // After the page stood still, the first frame of a move is one frame on, not the time since
-    // the last frame: else that frame ate a tenth of a second of every glide's start.
+    // The open spine goes to the chosen one, and the stage comes and goes, by the clock: a step
+    // is the real time since the last frame, however long a frame takes to draw. A machine that
+    // draws slowly shows fewer frames of a move, never a longer move (the maintainer, 2026-12-04:
+    // "it should be instant with animation no matter the user's hardware"). Until that day a
+    // frame that came more than 50 ms after the last counted as a sixtieth of a second, taken
+    // for the page having stood still: where a frame took 100 ms to draw, a change of tab of a
+    // third of a second took two seconds, with the pages one over the other.
+    // The first frame of a move, after the page stood still, is one frame on, not the time since
+    // the last frame (else it ate a tenth of a second of every glide's start): as long as a frame
+    // takes to draw here (frame_cost), since it is seen only once it is drawn.
     const double since = shelf_clock.isValid() ? shelf_clock.nsecsElapsed() / 1e9 : 0;
-    const double dt = since > 0.05 ? 1.0 / 60 : since;
+    const bool moved = shelf_gliding || shelf_busy || FlowMoving(); // as the last frame left it
+    const double dt = ShelfTimeStep(since, moved, frame_cost);
     shelf_clock.restart();
+    shelf_gliding = false;
     const bool still = SystemWantsStillness();
-    const auto glide = [&](double& at, double to, double time) {
-        at = still || std::fabs(to - at) < 0.002 ? to : at + (to - at) * (1 - std::exp(-dt / time));
+    // `snap`: how near its end a glide is put there. A whole page that comes or goes is there
+    // at a fiftieth: the rest of its way cannot be seen, and both pages were drawn for it.
+    const auto glide = [&](double& at, double to, double time, double snap = 0.002) {
+        at = still || std::fabs(to - at) < snap ? to : at + (to - at) * (1 - std::exp(-dt / time));
+        shelf_gliding = shelf_gliding || at != to;
     };
     glide(shelf_at, shelf_choice, ShelfGlide);
-    glide(stage_at, shelf_stage ? 1 : 0, 0.085);
-    glide(pages_at, shelf_pages ? 1 : 0, 0.085);
-    glide(stats_at, shelf_stats ? 1 : 0, 0.085);
+    glide(stage_at, shelf_stage ? 1 : 0, 0.085, 0.02);
+    glide(pages_at, shelf_pages ? 1 : 0, 0.085, 0.02);
+    glide(stats_at, shelf_stats ? 1 : 0, 0.085, 0.02);
     glide(stats_range_at, static_cast<double>(stats_range), 0.075);
-    glide(log_at, shelf_log ? 1 : 0, 0.085);
+    glide(log_at, shelf_log ? 1 : 0, 0.085, 0.02);
     if (dots_on && !still) {
-        dots_time += dt * 0.8;
+        dots_time += std::min(since, 0.1) * 0.8; // the dots drift by the clock too
     }
-    glide(wizard_at, wizard_on ? 1 : 0, 0.085);
+    glide(wizard_at, wizard_on ? 1 : 0, 0.085, 0.02);
     glide(lift_t, 1, 0.075);
     glide(floor_at, shelf_section, 0.06);
     StepFlow(dt);
@@ -4508,8 +4589,10 @@ void HomeWindow::PaintStage(QPainter& p) {
     facts.append({QStringLiteral("TEXT FROM"),
                   !way.isEmpty() ? Lines::ReadByOf(game.path)
                                  // A game no script reads is read from the emulator's own picture.
-                                 : QStringLiteral("%1 · %2").arg(ocr_games.contains(game.id) ? QStringLiteral("OCR") : QStringLiteral("GAME SCRIPT"),
-                                                                   SystemLabel(library, title.system).toUpper())});
+                                 : QStringLiteral("%1 · %2").arg(ocr_games.contains(game.id) ? QStringLiteral("OCR")
+                                                                 : game.script                  ? QStringLiteral("GAME SCRIPT")
+                                                                                                : QStringLiteral("NO GAME SCRIPT FOUND"),
+                                                                 SystemLabel(library, title.system).toUpper())});
     QString from; // whose figures the rows under it are
     // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
     QStringList jiten;
@@ -4732,6 +4815,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
         p.fillRect(box, l.raised);
         const QString number = QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0'));
         const QString console = SystemLabel(library, title.system).toUpper();
+        // No game script reads it and OCR does not either: marked, closed and open.
+        const bool no_script = !game.script && !ocr_games.contains(game.id) && Lines::WayOf(game.path).isEmpty();
+        const double mark_room = no_script ? 18 : 0; // on a closed spine: under its number
 
         if (open < 0.98) {
             // Closed: its cover's own colour as a band, its number, its name set down it.
@@ -4744,14 +4830,17 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 p.save();
                 p.setClipRect(box, Qt::IntersectClip);
                 p.setOpacity(p.opacity() * seen);
-                const QRectF picture = box.adjusted(0, SpinePlate, 0, 0);
+                const QRectF picture = box.adjusted(0, SpinePlate + mark_room, 0, 0);
                 const double scale = std::max(picture.width() / spine.width(), picture.height() / spine.height());
                 const QSizeF part(picture.width() / scale, picture.height() / scale);
                 p.drawPixmap(picture, spine, QRectF((spine.width() - part.width()) / 2, (spine.height() - part.height()) / 2, part.width(), part.height()));
-                p.fillRect(QRectF(box.left(), box.top(), box.width(), SpinePlate), l.raised);
+                p.fillRect(QRectF(box.left(), box.top(), box.width(), SpinePlate + mark_room), l.raised);
                 Put(p, tiny, box.center().x() + 0.7, box.top() + 24, number, l.muted, 2);
                 if (const Home::Jiten::Figures figures = RecordOf(game.id).figures; figures.Known()) {
                     p.fillRect(QRectF(box.center().x() - 6, box.top() + 30, 12, 3), Home::Jiten::BandColour(figures.difficulty));
+                }
+                if (no_script) {
+                    PutNoScript(p, tiny, box.center().x(), box.top() + 50, l.accent, l.muted, false, 1e9, true);
                 }
                 p.restore();
             }
@@ -4766,7 +4855,10 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 // Its Jiten difficulty at a glance: a short bar of the badge's colour.
                 p.fillRect(QRectF(box.center().x() - 6, box.top() + 34, 12, 3), Faded(Home::Jiten::BandColour(figures.difficulty), seen));
             }
-            const double from = box.top() + 46, until = box.bottom() - 16 - Advance(tiny, console) - 14;
+            if (no_script) {
+                PutNoScript(p, tiny, box.center().x(), box.top() + 54, Faded(l.accent, seen), l.muted, false, 1e9, true);
+            }
+            const double from = box.top() + 46 + mark_room, until = box.bottom() - 16 - Advance(tiny, console) - 14;
             const QColor ink = Faded(l.ink, seen * (0.86 + 0.14 * spine_lift.value(i)));
             const QString name = ShelfTitleOf(game.id, game.title);
             if (HasJapanese(name)) {
@@ -4863,7 +4955,11 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             double at = tx + Put(p, small, tx, box.top() + 36, number, l.accent);
             // What reads it: a core and its console, or lines and how they come.
             const QString way = Lines::WayOf(game.path);
-            Put(p, small, at, box.top() + 36, way.isEmpty() ? QStringLiteral(" · ") + console + (ocr_games.contains(game.id) ? QStringLiteral(" · OCR") : QString()) : QStringLiteral(" · ") + Lines::ReadByOf(game.path), l.muted);
+            at += Put(p, small, at, box.top() + 36, way.isEmpty() ? QStringLiteral(" · ") + console + (ocr_games.contains(game.id) ? QStringLiteral(" · OCR") : QString()) : QStringLiteral(" · ") + Lines::ReadByOf(game.path), l.muted);
+            if (no_script) {
+                at += Put(p, small, at, box.top() + 36, QStringLiteral(" · "), l.muted);
+                PutNoScript(p, small, at + 2, box.top() + 36, l.accent, l.muted, true, tx + tw - at - 2);
+            }
 
             // Its name, as large as the column and two lines let it be, with Strong Halo.
             const bool light_ground = l.ground.lightness() > 140;
@@ -5040,17 +5136,20 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             const double at = tx + Put(p, small, tx, box.top() + 36, QStringLiteral("＋"), l.accent);
             Put(p, small, at, box.top() + 36, count == 0 ? QStringLiteral(" · LIBRARY IS EMPTY") : QStringLiteral(" · NEW"), l.muted);
             Put(p, ShelfFont(l.display, 32, 0.02), tx, box.top() + 104, QStringLiteral("ADD GAME"), l.ink);
-            // Games found in the game folders that no script reads are not on the shelf: say so,
-            // and where scripts come from (an empty library said nothing, 2026-11-21).
+            // Games found in the game folders that no script reads (on the shelf since 2026-12-04,
+            // marked): how they can be read, and where scripts come from.
             QString hint;
-            if (!unread_games.isEmpty()) {
+            if (!unread_games.isEmpty() && scripts != nullptr && scripts->Work().busy) {
+                // Their scripts are being looked for and installed (ScriptShelf::InstallFound).
+                hint = unread_games.size() == 1 ? QStringLiteral("1 game found. Getting its game script…")
+                                                : QStringLiteral("%1 games found. Getting their game scripts…").arg(unread_games.size());
+            } else if (!unread_games.isEmpty()) {
                 hint = unread_games.size() == 1
-                           ? QStringLiteral("1 game in your game folders has no game script yet.")
-                           : QStringLiteral("%1 games in your game folders have no game script yet.").arg(unread_games.size());
-                hint += QStringLiteral(" Install game scripts in Settings › Game scripts, or add a game to read by OCR.");
+                           ? QStringLiteral("1 game in the library has no game script yet. Add game can read it by OCR. New game scripts are listed in Settings › Game scripts.")
+                           : QStringLiteral("%1 games in the library have no game script yet. Add game can read them by OCR. New game scripts are listed in Settings › Game scripts.")
+                                 .arg(unread_games.size());
             } else if (count == 0) {
-                hint = QStringLiteral("Install game scripts in Settings › Game scripts, then choose the folder "
-                                      "your games are in.");
+                hint = QStringLiteral("Press Add to choose a games folder, a single game file, or a PC window. Game scripts for found games install automatically.");
             }
             if (!hint.isEmpty()) {
                 p.setFont(ShelfFont(l.mono, 11.5, 0.03));
@@ -5058,7 +5157,7 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 p.drawText(QRectF(tx, box.top() + 132, tw, box.bottom() - 190 - (box.top() + 132)),
                            Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, hint);
             }
-            const QList<QPair<QString, QString>> doors = {{QStringLiteral("DISC OR FILE"), QStringLiteral("EMULATOR")},
+            const QList<QPair<QString, QString>> doors = {{QStringLiteral("FOLDER, DISC OR FILE"), QStringLiteral("EMULATOR")},
                                                           {QStringLiteral("GAME WINDOW"), QStringLiteral("TEXT HOOK · OCR")},
                                                           {QStringLiteral("TEXTHOOKER"), QStringLiteral("OR CLIPBOARD")}};
             double y = box.bottom() - 150;
@@ -5115,10 +5214,36 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
     double x = ShelfLeft;
     x += Put(p, small, x, 674, shelf_section == 0 ? QStringLiteral("ALL") : SystemLabel(library, sections.value(shelf_section - 1)).toUpper(), l.ink);
     Put(p, small, x, 674, QStringLiteral(" · %1 OF %2").arg(shelf_section + 1).arg(sections.size() + 1), l.muted);
+    if (!unread_games.isEmpty() && scripts != nullptr && scripts->Work().busy) {
+        // Game scripts are being fetched for the games found: a mark that hums and a few words,
+        // in the middle of the foot (the maintainer, 2026-12-04: "nothing here indicates games are
+        // being fetched, maybe a lightly animating humming icon, with a brief message at the bottom").
+        const QFont say = ShelfFont(l.text, 14);
+        const QString words = QStringLiteral("Getting game scripts");
+        const double wide = Advance(say, words);
+        const double mark = 22, left = SheetW / 2 - (mark + 10 + wide) / 2;
+        PaintHum(p, QRectF(left, 676 - 15, mark, 16), l.accent);
+        Put(p, say, left + mark + 10, 676, words, l.ink);
+        return;
+    }
     PutKeys(p, tiny, ShelfRight, 674,
             {{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ CONSOLE"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
              {QStringLiteral("→ BROWSE"), Qt::Key_Right}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
              {QStringLiteral("ESC QUIT"), Qt::Key_Escape}});
+}
+
+void HomeWindow::PaintHum(QPainter& p, const QRectF& box, const QColor& colour) {
+    // Five bars that rise and fall a little, each a moment after the one before: work going on
+    // quietly. Still where nothing moves (a picture for a test, less motion asked for).
+    const int bars = 5;
+    const double gap = 2, wide = (box.width() - gap * (bars - 1)) / bars;
+    const double turn = shelf_still ? 0.25 : static_cast<double>(QDateTime::currentMSecsSinceEpoch() % 1600) / 1600.0;
+    for (int i = 0; i < bars; ++i) {
+        const double wave = 0.5 + 0.5 * std::sin((turn - i * 0.14) * 2 * 3.14159265358979);
+        const double tall = box.height() * (0.3 + 0.7 * wave);
+        p.fillRect(QRectF(box.left() + i * (wide + gap), box.center().y() - tall / 2, wide, tall), Faded(colour, 0.55 + 0.45 * wave));
+    }
+    shelf_busy = shelf_busy || !shelf_still;
 }
 
 void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
@@ -5295,7 +5420,11 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             Put(p, sub, ix, 212, Paint::Fit(ShelfName(game.title), sub, iw), l.muted);
         }
 
-        PutJiten(p, tiny, ix, 229, RecordOf(game.id).figures, l.muted, iw);
+        const double jiten_end = PutJiten(p, tiny, ix, 229, RecordOf(game.id).figures, l.muted, iw);
+        if (!game.script && !ocr_games.contains(game.id) && Lines::WayOf(game.path).isEmpty()) {
+            const double at = jiten_end > ix ? jiten_end + 16 : ix;
+            PutNoScript(p, tiny, at, 229, l.accent, l.muted, true, iw - (at - ix));
+        }
         const QString meta = QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
                                       day.isEmpty() ? QStringLiteral("—") : DayText(day, true).toUpper());
@@ -5733,7 +5862,10 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
         const int pct = tr != nullptr && tr->total > 0 ? std::clamp(static_cast<int>(std::lround(100.0 * read / tr->total)), 0, 100) : -1;
         const QString sys = SystemLabel(library, t.system).toUpper();
         const double id_end = ShelfLeft + Put(p, tiny, ShelfLeft, 504, QStringLiteral("%1 / %2 · %3 · %4").arg(shelf_choice + 1, 2, 10, QLatin1Char('0')).arg(count, 2, 10, QLatin1Char('0')).arg(sys, g.id.toUpper()), l.muted);
-        PutJiten(p, tiny, id_end + 16, 504, RecordOf(g.id).figures, l.muted, area_w - 360 - (id_end + 16 - ShelfLeft));
+        const double jiten_end = PutJiten(p, tiny, id_end + 16, 504, RecordOf(g.id).figures, l.muted, area_w - 360 - (id_end + 16 - ShelfLeft));
+        if (!g.script && !ocr_games.contains(g.id) && Lines::WayOf(g.path).isEmpty()) {
+            PutNoScript(p, tiny, jiten_end + (jiten_end > id_end + 16 ? 16 : 0), 504, l.accent, l.muted, true, ShelfLeft + area_w - 360 - jiten_end - 16);
+        }
         const QString said = ShelfTitleOf(g.id, g.title);
         const bool jp = HasJapanese(said);
         const QFont tface = jp ? ShelfFont(l.text, 28) : ShelfFont(l.display, 26, 0.03);

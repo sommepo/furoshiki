@@ -20,6 +20,7 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/settings.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -245,6 +246,103 @@ TEST_CASE("Dictionary: duplicates and broken archives are refused", "[reader][di
     REQUIRE(f.lookup.Lookup(Q(u"良い")).isEmpty());
 }
 
+TEST_CASE("Dictionary engine: one imported again learns where its updates are", "[reader][dictionary]") {
+#ifdef READER_DICT_ENGINE
+    // Imported before update addresses were kept: a file without them stands in for it. Imported
+    // again, it is refused as installed and keeps everything, but now knows its addresses, also
+    // when the library is opened again.
+    Fixture f;
+    const QString bank = Q(uR"([["良い","よい","","adj-i",1,["good"],1,""]])");
+    const std::string folder = f.folder.filePath(QStringLiteral("update-library")).toStdString();
+    const QString old_zip = f.Archive(QStringLiteral("old.zip"), {{QStringLiteral("index.json"), Q(uR"({"title":"Upd","format":3,"revision":"r1"})")},
+                                                                {QStringLiteral("term_bank_1.json"), bank}});
+    const QString new_zip = f.Archive(
+        QStringLiteral("new.zip"),
+        {{QStringLiteral("index.json"),
+          Q(uR"({"title":"Upd","format":3,"revision":"r1","isUpdatable":true,"indexUrl":"https://example.org/index.json","downloadUrl":"https://example.org/upd.zip"})")},
+         {QStringLiteral("term_bank_1.json"), bank}});
+    {
+        Dict::Library library(folder);
+        REQUIRE(library.Import(old_zip.toStdString()).ok);
+        REQUIRE(library.Dictionaries().front().index_url.empty());
+        const Dict::ImportResult again = library.Import(new_zip.toStdString());
+        REQUIRE_FALSE(again.ok);
+        REQUIRE(again.already_there);
+        REQUIRE(again.update_address_added);
+        REQUIRE(library.Dictionaries().size() == 1);
+        REQUIRE(library.Dictionaries().front().index_url == "https://example.org/index.json");
+        REQUIRE(library.Dictionaries().front().download_url == "https://example.org/upd.zip");
+        REQUIRE_FALSE(library.Import(new_zip.toStdString()).update_address_added); // once
+    }
+    Dict::Library reopened(folder);
+    REQUIRE(reopened.Dictionaries().front().index_url == "https://example.org/index.json");
+    REQUIRE(reopened.Dictionaries().front().download_url == "https://example.org/upd.zip");
+    REQUIRE_FALSE(reopened.FindTerms({"良い"}).empty());
+
+    // DictionaryImporter::Result must propagate update_address_added so the desktop UI can report it.
+    {
+        const QString importer_folder = f.folder.filePath(QStringLiteral("importer-update-link"));
+        DictionaryDatabase engine_db(QStringLiteral("engine:") + importer_folder);
+        DictionaryImporter engine_importer(engine_db);
+        REQUIRE(engine_importer.Import(old_zip).ok);
+        const DictionaryImporter::Result reimported = engine_importer.Import(new_zip);
+        REQUIRE_FALSE(reimported.ok);
+        REQUIRE(reimported.already_there);
+        REQUIRE(reimported.update_address_added);
+        const DictionaryImporter::Result third = engine_importer.Import(new_zip);
+        REQUIRE_FALSE(third.ok);
+        REQUIRE(third.already_there);
+        REQUIRE_FALSE(third.update_address_added);
+    }
+
+    // An older info.json without the keys whose description mentions "downloadUrl" / "indexUrl",
+    // or one with compact spacing ("indexUrl":""), must still write valid JSON with both URLs.
+    const std::string edge_folder = f.folder.filePath(QStringLiteral("update-edge-library")).toStdString();
+    const QString tricky_title = Q(uR"(辞書 "indexUrl" & "downloadUrl")");
+    const QString old_tricky = f.Archive(
+        QStringLiteral("old_tricky.zip"),
+        {{QStringLiteral("index.json"),
+          Q(uR"({"title":"辞書 \"indexUrl\" & \"downloadUrl\"","format":3,"revision":"r1","description":"downloadUrl"})")},
+         {QStringLiteral("term_bank_1.json"), bank}});
+    const QString new_tricky = f.Archive(
+        QStringLiteral("new_tricky.zip"),
+        {{QStringLiteral("index.json"),
+          Q(uR"({"title":"辞書 \"indexUrl\" & \"downloadUrl\"","format":3,"revision":"r1","isUpdatable":true,"indexUrl":"https://example.org/t.json","downloadUrl":"https://example.org/t.zip"})")},
+         {QStringLiteral("term_bank_1.json"), bank}});
+    {
+        Dict::Library library(edge_folder);
+        REQUIRE(library.Import(old_tricky.toStdString()).ok);
+        // Strip indexUrl/downloadUrl from info.json to mimic a pre-0.7.0 import (0.6.1 wrote neither key).
+        const QString info_path = QString::fromStdString(edge_folder) + QLatin1Char('/') +
+                                  QString::fromStdString(library.Dictionaries().front().folder) +
+                                  QStringLiteral("/info.json");
+        QFile file(info_path);
+        REQUIRE(file.open(QIODevice::ReadOnly));
+        QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        obj.remove(QStringLiteral("indexUrl"));
+        obj.remove(QStringLiteral("downloadUrl"));
+        REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+        file.close();
+
+        Dict::Library watcher(edge_folder);
+        REQUIRE(watcher.Dictionaries().front().index_url.empty());
+        const Dict::ImportResult again = library.Import(new_tricky.toStdString());
+        REQUIRE(again.already_there);
+        REQUIRE(again.update_address_added);
+        REQUIRE(watcher.Dictionaries().front().index_url == "https://example.org/t.json");
+        REQUIRE(watcher.Dictionaries().front().download_url == "https://example.org/t.zip");
+    }
+    Dict::Library edge_reopened(edge_folder);
+    REQUIRE(edge_reopened.Dictionaries().front().title == tricky_title.toStdString());
+    REQUIRE(edge_reopened.Dictionaries().front().index_url == "https://example.org/t.json");
+    REQUIRE(edge_reopened.Dictionaries().front().download_url == "https://example.org/t.zip");
+#else
+    SKIP("the dictionary engine is not built");
+#endif
+}
+
 TEST_CASE("Dictionary: a cancelled import leaves the database unchanged", "[reader][dictionary]") {
     Fixture f;
     const auto result = f.importer.Import(f.Main(), {}, [] { return false; });
@@ -294,6 +392,58 @@ TEST_CASE("Dictionary: kana matches by reading, katakana as written", "[reader][
     REQUIRE(f.lookup.Lookup(Q(u"マリアだ")).at(0).expression == Q(u"マリア"));
     REQUIRE(f.lookup.Lookup(Q(u"マリアだ")).at(0).DisplayReading().isEmpty());
     REQUIRE(f.lookup.Lookup(Q(u"これは")).at(0).expression == Q(u"これ"));
+}
+
+TEST_CASE("Dictionary: other spellings of a word are found", "[reader][dictionary]") {
+    Fixture f;
+    REQUIRE(f.importer.Import(f.Main()).ok);
+    const auto first = [&f](const char16_t* text) { return f.lookup.Lookup(Q(text)).value(0); };
+    // Drawn out for emphasis.
+    REQUIRE(first(u"たかーい！").expression == Q(u"高い"));
+    REQUIRE(first(u"たかーい！").matched_text == Q(u"たかーい"));
+    REQUIRE(first(u"タカーーイ").expression == Q(u"高い"));
+    REQUIRE(first(u"たかいぃ").matched_text == Q(u"たかいぃ"));
+    // Old kanji and old kana.
+    REQUIRE(first(u"讀んだ").expression == Q(u"読む"));
+    REQUIRE(first(u"讀んだ").matched_text == Q(u"讀んだ"));
+    REQUIRE(first(u"買ふ").expression == Q(u"買う"));
+    REQUIRE(first(u"買ひます").expression == Q(u"買う"));
+    REQUIRE(first(u"買はず").expression == Q(u"買う"));
+    // Half-width kana.
+    REQUIRE(first(u"ﾏﾘｱだ").expression == Q(u"マリア"));
+    REQUIRE(first(u"ﾀﾍﾞﾙ").expression == Q(u"食べる"));
+    // Spoken forms, through the same search.
+    REQUIRE(first(u"買うて").expression == Q(u"買う"));
+    REQUIRE(first(u"たけえ").expression == Q(u"高い"));
+    REQUIRE(first(u"高え").expression == Q(u"高い"));
+    REQUIRE(first(u"読みゃ").expression == Q(u"読む"));
+}
+
+TEST_CASE("Dictionary: a long vowel mark alone is nobody's reading", "[reader][dictionary]") {
+    // Encyclopedias give thousands of articles the reading "ー": a hover on ー in a word read
+    // them all, and none is the word under the pointer.
+    Fixture f;
+    REQUIRE(f.importer
+                .Import(f.Archive(QStringLiteral("marks.zip"),
+                                  {{QStringLiteral("index.json"), Q(uR"({"title":"Marks","revision":"1","format":3})")},
+                                   {QStringLiteral("term_bank_1.json"),
+                                    Q(uR"([["伸ばし棒","ー","n","",5,["an article"],1,""],
+                ["中黒","・","n","",5,["another article"],2,""],
+                ["ー","","n","",1,["long vowel mark"],3,""],
+                ["ラーメン","","n","",9,["ramen"],4,""]])")}}))
+                .ok);
+    REQUIRE(Expressions(f.lookup.Lookup(Q(u"ーメン"))) == QStringList{Q(u"ー")});
+    REQUIRE(f.lookup.Lookup(Q(u"・メン")).isEmpty());
+    REQUIRE(f.lookup.Lookup(Q(u"ラーメン")).at(0).expression == Q(u"ラーメン"));
+}
+
+TEST_CASE("Dictionary: a change to the dictionaries is counted", "[reader][dictionary]") {
+    Fixture f;
+    REQUIRE(f.importer.Import(f.Main()).ok);
+    // A change to the dictionaries is counted: what was kept of a hover is not used after it.
+    const quint64 before = f.db.Changes();
+    REQUIRE(f.importer.Import(f.Names()).ok);
+    REQUIRE(f.db.Changes() != before);
 }
 
 TEST_CASE("Dictionary: the scan stops at punctuation", "[reader][dictionary]") {
@@ -367,6 +517,46 @@ TEST_CASE("Dictionary: frequencies and pitch are those of the right reading",
     REQUIRE(DictionaryLookup::HarmonicRank(
                 {Frequency{QStringLiteral("a"), QStringLiteral("800"), 800.0, true},
                  Frequency{QStringLiteral("b"), QStringLiteral("1500"), 1500.0, true}}) == 1043);
+}
+
+TEST_CASE("Dictionary: of two words of the same length, the more common comes first",
+          "[reader][dictionary]") {
+    Fixture f;
+    // こんにち is listed first and scored the same: the dictionary alone would put it first.
+    REQUIRE(f.importer.Import(f.Archive(
+                QStringLiteral("today.zip"),
+                {{QStringLiteral("index.json"), Q(uR"({"title":"Today","revision":"1","format":3})")},
+                 {QStringLiteral("term_bank_1.json"),
+                  Q(uR"([["今日","こんじつ","n","",10,["this day"],0,""],
+                ["今日","こんにち","n","",10,["these days"],1,""],
+                ["今日","きょう","n","",10,["today"],2,""],
+                ["今日は","こんにちは","int","",10,["hello"],3,""]])")}}))
+                .ok);
+    const auto readings = [&f](const QString& text) {
+        QStringList out;
+        for (const LookupResult& result : f.lookup.Lookup(text)) {
+            out.append(result.reading);
+        }
+        return out;
+    };
+    const QStringList unsorted = readings(Q(u"今日"));
+    REQUIRE(unsorted.indexOf(Q(u"こんにち")) < unsorted.indexOf(Q(u"きょう")));
+
+    REQUIRE(f.importer.Import(f.Archive(
+                QStringLiteral("today-freq.zip"),
+                {{QStringLiteral("index.json"),
+                  Q(uR"({"title":"Today Freq","revision":"1","format":3,"frequencyMode":"rank-based"})")},
+                 {QStringLiteral("term_meta_bank_1.json"),
+                  Q(uR"([["今日","freq",{"reading":"きょう","frequency":120}],
+                ["今日","freq",{"reading":"こんにち","frequency":9000}]])")}}))
+                .ok);
+    // The more common first; one no frequency dictionary lists (こんじつ) after those it lists.
+    REQUIRE(readings(Q(u"今日")) == QStringList{Q(u"きょう"), Q(u"こんにち"), Q(u"こんじつ")});
+    // The longer match still comes first, whatever its frequency.
+    REQUIRE(readings(Q(u"今日は")).first() == Q(u"こんにちは"));
+
+    f.lookup.sort_by_frequency = false;
+    REQUIRE(readings(Q(u"今日")) == unsorted);
 }
 
 TEST_CASE("Dictionary: order, enabling and deletion are respected", "[reader][dictionary]") {
@@ -784,4 +974,149 @@ TEST_CASE("Dictionary engine: two processes share one library", "[reader][dictio
 #else
     SKIP("the dictionary engine is not built");
 #endif
+}
+
+TEST_CASE("Dictionary: failed or cancelled update keeps the old dictionary, order, switch and settings",
+          "[reader][dictionary]") {
+    const auto run = [](const QString& backend_path) {
+        QTemporaryDir folder;
+        DictionaryDatabase db(backend_path.isEmpty() ? QStringLiteral(":memory:")
+                                                     : QStringLiteral("engine:") + folder.filePath(backend_path));
+        DictionaryImporter importer(db);
+        DictionaryLookup lookup(db);
+        ReaderSettings settings(folder.filePath(QStringLiteral("reader.ini")));
+        const auto archive = [&](const QString& name, const Files& files) {
+            const QString path = folder.filePath(name);
+            QFile::remove(path);
+            QuaZip zip(path);
+            REQUIRE(zip.open(QuaZip::mdCreate));
+            for (const auto& [entry, content] : files) {
+                QuaZipFile file(&zip);
+                REQUIRE(file.open(QIODevice::WriteOnly, QuaZipNewInfo(entry)));
+                file.write(content.toUtf8());
+                file.close();
+            }
+            zip.close();
+            return path;
+        };
+
+        REQUIRE(importer.Import(archive(QStringLiteral("first.zip"),
+                                        {{QStringLiteral("index.json"), Q(uR"({"title":"First","revision":"1","format":3})")},
+                                         {QStringLiteral("term_bank_1.json"), Q(uR"([["犬","いぬ","n","",10,["dog"],1,""]])")}}))
+                    .ok);
+        REQUIRE(importer.Import(archive(QStringLiteral("target-v1.zip"),
+                                        {{QStringLiteral("index.json"), Q(uR"({"title":"Target","revision":"1","format":3})")},
+                                         {QStringLiteral("term_bank_1.json"), Q(uR"([["猫","ねこ","n","",10,["old cat"],1,""]])")}}))
+                    .ok);
+        REQUIRE(importer.Import(archive(QStringLiteral("last.zip"),
+                                        {{QStringLiteral("index.json"), Q(uR"({"title":"Last","revision":"1","format":3})")},
+                                         {QStringLiteral("term_bank_1.json"), Q(uR"([["鳥","とり","n","",10,["bird"],1,""]])")}}))
+                    .ok);
+        db.Compact();
+
+        const DictionaryInfo target = db.Dictionaries().at(1);
+        db.SetEnabled(target.id, false);
+        settings.SetDictionaryName(QStringLiteral("Target"), QStringLiteral("T"));
+        settings.SetDictionaryCss(QStringLiteral("Target"), QStringLiteral("p{color:red}"));
+        settings.SetDictionaryFold(QStringLiteral("Target"), QStringLiteral("folded"));
+        settings.SetDictionaryKind(QStringLiteral("Target"), QStringLiteral("word"));
+        settings.SetDictionaryCategory(QStringLiteral("Target"), QStringLiteral("bilingual"));
+        settings.Sync();
+
+        // 1. Corrupt archive fails: old dictionary, order, switch, terms and settings stay intact.
+        const QString broken = archive(QStringLiteral("broken-v2.zip"),
+                                       {{QStringLiteral("index.json"), Q(uR"({"title":"Target","revision":"2","format":3})")},
+                                        {QStringLiteral("term_bank_1.json"), QStringLiteral(R"([["猫","ねこ")")}});
+        const QString fail_err = ApplyDictionaryUpdate(
+            db, target.id, target.title, target.revision, broken, {}, {},
+            [&](const QString& from, const QString& to) { settings.CarryDictionarySettings(from, to); });
+        REQUIRE_FALSE(fail_err.isEmpty());
+        REQUIRE_FALSE(QFileInfo::exists(broken));
+        const QList<DictionaryInfo> after_fail = db.Dictionaries();
+        REQUIRE(after_fail.size() == 3);
+        REQUIRE(after_fail.at(0).title == QStringLiteral("First"));
+        REQUIRE(after_fail.at(1).title == QStringLiteral("Target"));
+        REQUIRE(after_fail.at(2).title == QStringLiteral("Last"));
+        REQUIRE(after_fail.at(1).revision == QStringLiteral("1"));
+        REQUIRE_FALSE(after_fail.at(1).enabled);
+        REQUIRE(settings.DictionaryNames().value(QStringLiteral("Target")).toString() == QStringLiteral("T"));
+        REQUIRE(settings.DictionaryFolds().value(QStringLiteral("Target")).toString() == QStringLiteral("folded"));
+
+        // 2. Cancelled mid-import: old dictionary, order, switch, terms and settings stay intact.
+        const QString v2 = archive(QStringLiteral("valid-v2.zip"),
+                                   {{QStringLiteral("index.json"), Q(uR"({"title":"Target","revision":"2","format":3})")},
+                                    {QStringLiteral("term_bank_1.json"), Q(uR"([["猫","ねこ","n","",10,["cat v2"],1,""]])")}});
+        const QString cancel_err = ApplyDictionaryUpdate(
+            db, target.id, target.title, target.revision, v2, {}, [] { return false; },
+            [&](const QString& from, const QString& to) { settings.CarryDictionarySettings(from, to); });
+        REQUIRE_FALSE(cancel_err.isEmpty());
+        REQUIRE_FALSE(QFileInfo::exists(v2));
+        const QList<DictionaryInfo> after_cancel = db.Dictionaries();
+        REQUIRE(after_cancel.size() == 3);
+        REQUIRE(after_cancel.at(1).title == QStringLiteral("Target"));
+        REQUIRE(after_cancel.at(1).revision == QStringLiteral("1"));
+        REQUIRE_FALSE(after_cancel.at(1).enabled);
+
+        // 3. Successful same-title update keeps place and switch and replaces entries.
+        const QString v2_ok = archive(QStringLiteral("ok-v2.zip"),
+                                      {{QStringLiteral("index.json"), Q(uR"({"title":"Target","revision":"2","format":3})")},
+                                       {QStringLiteral("term_bank_1.json"), Q(uR"([["猫","ねこ","n","",10,["cat v2"],1,""]])")}});
+        REQUIRE(ApplyDictionaryUpdate(
+                    db, target.id, target.title, target.revision, v2_ok, {}, {},
+                    [&](const QString& from, const QString& to) { settings.CarryDictionarySettings(from, to); })
+                    .isEmpty());
+        REQUIRE_FALSE(QFileInfo::exists(v2_ok));
+        const QList<DictionaryInfo> after_v2 = db.Dictionaries();
+        REQUIRE(after_v2.size() == 3);
+        REQUIRE(after_v2.at(0).title == QStringLiteral("First"));
+        REQUIRE(after_v2.at(1).title == QStringLiteral("Target"));
+        REQUIRE(after_v2.at(2).title == QStringLiteral("Last"));
+        REQUIRE(after_v2.at(1).revision == QStringLiteral("2"));
+        REQUIRE_FALSE(after_v2.at(1).enabled);
+
+        // 4. Successful renamed-title update carries settings and keeps place and switch.
+        const QString v3_ok = archive(
+            QStringLiteral("ok-v3.zip"),
+            {{QStringLiteral("index.json"), Q(uR"({"title":"Target [2026-12-01]","revision":"3","format":3})")},
+             {QStringLiteral("term_bank_1.json"), Q(uR"([["猫","ねこ","n","",10,["cat v3"],1,""]])")}});
+        REQUIRE(ApplyDictionaryUpdate(
+                    db, after_v2.at(1).id, after_v2.at(1).title, after_v2.at(1).revision, v3_ok, {}, {},
+                    [&](const QString& from, const QString& to) { settings.CarryDictionarySettings(from, to); })
+                    .isEmpty());
+        const QList<DictionaryInfo> after_v3 = db.Dictionaries();
+        REQUIRE(after_v3.size() == 3);
+        REQUIRE(after_v3.at(0).title == QStringLiteral("First"));
+        REQUIRE(after_v3.at(1).title == QStringLiteral("Target [2026-12-01]"));
+        REQUIRE(after_v3.at(2).title == QStringLiteral("Last"));
+        REQUIRE(after_v3.at(1).revision == QStringLiteral("3"));
+        REQUIRE_FALSE(after_v3.at(1).enabled);
+        db.SetEnabled(after_v3.at(1).id, true);
+        const QList<LookupResult> found = lookup.Lookup(Q(u"猫"));
+        REQUIRE_FALSE(found.isEmpty());
+        REQUIRE(found.first().entries.first().glossary_json.contains(QStringLiteral("cat v3")));
+        REQUIRE(settings.DictionaryNames().value(QStringLiteral("Target [2026-12-01]")).toString() == QStringLiteral("T"));
+        REQUIRE_FALSE(settings.DictionaryNames().contains(QStringLiteral("Target")));
+        REQUIRE(settings.DictionaryFolds().value(QStringLiteral("Target [2026-12-01]")).toString() == QStringLiteral("folded"));
+        REQUIRE(settings.DictionaryCategories().value(QStringLiteral("Target [2026-12-01]")) == QStringLiteral("bilingual"));
+    };
+
+    run({});
+#ifdef READER_DICT_ENGINE
+    run(QStringLiteral("engine-lib"));
+#endif
+}
+
+TEST_CASE("DictionaryLookup: whole-link filtering keeps exact matches and falls back when none match",
+          "[reader][dictionary]") {
+    LookupResult whole{Q(u"天気予報"), Q(u"てんきよほう"), Q(u"天気予報"), {}, {}, {}, {}};
+    LookupResult prefix{Q(u"天気"), Q(u"てんき"), Q(u"天気"), {}, {}, {}, {}};
+    const QList<LookupResult> both{whole, prefix};
+
+    const QList<LookupResult> exact = DictionaryLookup::FilterWholeMatch(both, Q(u"天気予報"));
+    REQUIRE(exact.size() == 1);
+    REQUIRE(exact.first().expression == Q(u"天気予報"));
+
+    // Falls back to prefix matches when the full string has no exact entry.
+    const QList<LookupResult> fallback = DictionaryLookup::FilterWholeMatch(both, Q(u"天気予報を"));
+    REQUIRE(fallback.size() == 2);
 }

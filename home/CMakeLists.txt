@@ -58,10 +58,13 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	src/line_titles.cpp src/line_titles.h
 	# A title's figures on Jiten from its record: the shelf's difficulty badge and word count.
 	src/jiten.cpp src/jiten.h
+	# The dictionaries' setup as a file that goes between devices (the Dictionaries page's SETUP…).
+	src/dictionary_setup.cpp src/dictionary_setup.h
 	src/ws_client.cpp src/ws_client.h
 	# A window of this computer read by OCR: the windows there are and their pictures, and the
 	# OCR helper's client (Furochibi's service, at an address that is the device's setting).
 	src/window_list.cpp src/window_list.h
+	src/x11_windows.cpp src/x11_windows.h
 	src/ocr_client.cpp src/ocr_client.h
 	# A core's own picture read by OCR: when a picture is worth sending, and where its text is on the screens.
 	src/ocr_gate.cpp src/ocr_gate.h
@@ -74,6 +77,7 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	src/hook_scripts.cpp src/hook_scripts.h
 	src/hook_processes.cpp src/hook_processes.h
 	src/hook_fetch.cpp src/hook_fetch.h
+	src/pc_launch.cpp src/pc_launch.h
 	src/hook_runner.cpp src/hook_runner.h
 	# Games of the cores read by hook (docs/core-hooks.md): LunaHook's and Agent's knowledge of a
 	# game on an emulator turned into a hook description the reader's engine runs.
@@ -91,6 +95,19 @@ if(NOT HOME_PUBLIC)
 endif()
 target_include_directories(home_core PUBLIC src)
 target_link_libraries(home_core PUBLIC Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
+# The windows of an X display (Linux, src/x11_windows.*): where a game that Wine or Proton runs
+# is on the screen. Without libxcb the program is built as before and follows no such window.
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+	find_path(HOME_XCB_INCLUDE xcb/xcb.h)
+	find_library(HOME_XCB_LIBRARY xcb)
+	if(HOME_XCB_INCLUDE AND HOME_XCB_LIBRARY)
+		target_include_directories(home_core PRIVATE "${HOME_XCB_INCLUDE}")
+		target_link_libraries(home_core PRIVATE "${HOME_XCB_LIBRARY}")
+		target_compile_definitions(home_core PRIVATE HOME_X11)
+	else()
+		message(STATUS "Furoshiki: libxcb not found, so a game's window on an X display is not followed")
+	endif()
+endif()
 if(WIN32)
 	target_link_libraries(home_core PRIVATE setupapi cfgmgr32) # pad_bluetooth.cpp
 endif()
@@ -445,7 +462,7 @@ if(HOME_CORES)
 		endif()
 	endif()
 
-	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/crt_layers.cpp src/crt_layers.h
+	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/anki_box.cpp src/anki_box.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/crt_layers.cpp src/crt_layers.h
 		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp src/settings_crt.cpp
 		src/reader_rows.cpp src/reader_rows.h
 		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h src/companion_window.cpp src/companion_window.h
@@ -453,6 +470,7 @@ if(HOME_CORES)
 		src/pad_setup.cpp src/pad_setup.h
 		src/pad_shortcuts.cpp src/pad_shortcuts.h
 		src/hook_source.cpp src/hook_source.h
+		src/pc_keys.cpp src/pc_keys.h
 		# The computer's sound for those titles' cards, without OBS (Windows' WASAPI loopback).
 		src/loopback_audio.cpp src/loopback_audio.h)
 	target_link_libraries(reader-home PRIVATE home_reader)

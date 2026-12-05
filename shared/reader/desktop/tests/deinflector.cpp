@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <tuple>
 #include <utility>
 #include <catch2/catch_test_macros.hpp>
 #include "reader/desktop/deinflector.h"
@@ -95,6 +96,21 @@ TEST_CASE("Deinflector: godan verbs of every ending", "[reader][deinflector]") {
     RequireAll(deinflector, Q(u"行く"), v5, {u"行った", u"行って", u"行っちゃった"});
 }
 
+TEST_CASE("Deinflector: the casual volitional", "[reader][deinflector]") {
+    // A tester's line, 2026-12-04: 練習でもしよっかな was read as 知る.
+    const Deinflector deinflector;
+    REQUIRE(Reaches(deinflector, Q(u"しよっか"), Q(u"する"), WordClass::VS));
+    REQUIRE(Reaches(deinflector, Q(u"しよ"), Q(u"する"), WordClass::VS));
+    REQUIRE(Reaches(deinflector, Q(u"勉強しよっか"), Q(u"勉強する"), WordClass::VS));
+    REQUIRE(Reaches(deinflector, Q(u"行こっか"), Q(u"行く"), WordClass::V5));
+    REQUIRE(Reaches(deinflector, Q(u"飲もっか"), Q(u"飲む"), WordClass::V5));
+    REQUIRE(Reaches(deinflector, Q(u"食べよっか"), Q(u"食べる"), WordClass::V1));
+    REQUIRE(Reaches(deinflector, Q(u"こよっか"), Q(u"くる"), WordClass::VK));
+    REQUIRE(Reaches(deinflector, Q(u"来よっか"), Q(u"来る"), WordClass::VK));
+    // A godan verb's bare stem is no rule: ここ is not 扱く.
+    REQUIRE_FALSE(Reaches(deinflector, Q(u"ここ"), Q(u"こく"), WordClass::V5));
+}
+
 TEST_CASE("Deinflector: irregular verbs", "[reader][deinflector]") {
     const Deinflector deinflector;
     for (const char16_t* form : {u"した", u"して", u"しない", u"します", u"しよう", u"すれば",
@@ -154,4 +170,110 @@ TEST_CASE("Deinflector: dictionary rules are parsed", "[reader][deinflector]") {
     REQUIRE(WordClass::Parse(QStringLiteral("adj-i")) == WordClass::ADJ_I);
     REQUIRE(WordClass::Parse(QString()) == 0);
     REQUIRE(WordClass::Parse(QStringLiteral("n")) == 0);
+}
+
+// Speech as games write it, 2026-12-05: casual, rough, Kansai and old forms.
+TEST_CASE("Deinflector: spoken and old forms", "[deinflector]") {
+    const Deinflector deinflector;
+    const std::initializer_list<std::tuple<const char16_t*, const char16_t*, int>> cases = {
+        {u"行きゃ", u"行く", WordClass::V5},
+        {u"食べりゃ", u"食べる", WordClass::V1},
+        {u"すりゃ", u"する", WordClass::VS},
+        {u"話しゃ", u"話す", WordClass::V5},
+        {u"行くまい", u"行く", WordClass::V5},
+        {u"食べまい", u"食べる", WordClass::V1},
+        {u"食べるまい", u"食べる", WordClass::V1},
+        {u"あるまい", u"ある", WordClass::V5},
+        {u"行かねば", u"行く", WordClass::V5},
+        {u"せねば", u"する", WordClass::VS},
+        {u"行かざる", u"行く", WordClass::V5},
+        {u"食べざる", u"食べる", WordClass::V1},
+        {u"行かむ", u"行く", WordClass::V5},
+        {u"泣かんばかり", u"泣く", WordClass::V5},
+        {u"行かんとする", u"行く", WordClass::V5},
+        {u"行かんとした", u"行く", WordClass::V5},
+        {u"食べやがる", u"食べる", WordClass::V1},
+        {u"行きやがった", u"行く", WordClass::V5},
+        {u"しやがって", u"する", WordClass::VS},
+        {u"見てやがる", u"見る", WordClass::V1},
+        {u"行きやしない", u"行く", WordClass::V5},
+        {u"ありゃしない", u"ある", WordClass::V5},
+        {u"食べやしません", u"食べる", WordClass::V1},
+        {u"ありはしなかった", u"ある", WordClass::V5},
+        {u"すげえ", u"すごい", WordClass::ADJ_I},
+        {u"うめぇ", u"うまい", WordClass::ADJ_I},
+        {u"たけー", u"たかい", WordClass::ADJ_I},
+        {u"はええ", u"はやい", WordClass::ADJ_I},
+        {u"つええ", u"つよい", WordClass::ADJ_I},
+        {u"わりい", u"わるい", WordClass::ADJ_I},
+        {u"さみぃ", u"さむい", WordClass::ADJ_I},
+        {u"高え", u"高い", WordClass::ADJ_I},
+        {u"凄ぇ", u"凄い", WordClass::ADJ_I},
+        {u"悪ぃ", u"悪い", WordClass::ADJ_I},
+        {u"うるせえ", u"うるさい", WordClass::ADJ_I},
+        {u"分かんない", u"分かる", WordClass::V5},
+        {u"つまんねえ", u"つまる", WordClass::V5},
+        {u"知んなかった", u"知る", WordClass::V5},
+        {u"食べらんない", u"食べる", WordClass::V1},
+        {u"してん", u"する", WordClass::VS},
+        {u"読んでん", u"読む", WordClass::V5},
+        {u"すんな", u"する", WordClass::VS},
+        {u"ふざけんな", u"ふざける", WordClass::V1},
+        {u"触んな", u"触る", WordClass::V5},
+        {u"食べへん", u"食べる", WordClass::V1},
+        {u"行かへん", u"行く", WordClass::V5},
+        {u"行けへん", u"行く", WordClass::V5},
+        {u"見いひん", u"見る", WordClass::V1},
+        {u"できひん", u"できる", WordClass::V1},
+        {u"せえへん", u"する", WordClass::VS},
+        {u"しいひん", u"する", WordClass::VS},
+        {u"けえへん", u"くる", WordClass::VK},
+        {u"こーへん", u"くる", WordClass::VK},
+        {u"行かへんかった", u"行く", WordClass::V5},
+        {u"買うて", u"買う", WordClass::V5},
+        {u"言うた", u"言う", WordClass::V5},
+        {u"問うた", u"問う", WordClass::V5},
+        {u"こうて", u"かう", WordClass::V5},
+        {u"もろうた", u"もらう", WordClass::V5},
+        {u"ゆうた", u"いう", WordClass::V5},
+        {u"しもうた", u"しまう", WordClass::V5},
+        {u"会うたら", u"会う", WordClass::V5},
+        {u"買うている", u"買う", WordClass::V5},
+        {u"高うて", u"高い", WordClass::ADJ_I},
+        {u"たこうて", u"たかい", WordClass::ADJ_I},
+        {u"高う", u"高い", WordClass::ADJ_I},
+        {u"よろしゅう", u"よろしい", WordClass::ADJ_I},
+        {u"高うない", u"高い", WordClass::ADJ_I},
+        {u"ようない", u"よい", WordClass::ADJ_I},
+        {u"嬉しゅうて", u"嬉しい", WordClass::ADJ_I},
+        {u"いらっしゃいます", u"いらっしゃる", WordClass::V5},
+        {u"くださいました", u"くださる", WordClass::V5},
+        {u"おっしゃい", u"おっしゃる", WordClass::V5},
+        {u"ございません", u"ござる", WordClass::V5},
+    };
+    for (const auto& [form, term, word_class] : cases) {
+        INFO(Q(form).toStdString() << " should reduce to " << Q(term).toStdString());
+        REQUIRE(Reaches(deinflector, Q(form), Q(term), word_class));
+    }
+}
+
+// Endings that plain words share must not be read as inflections.
+TEST_CASE("Deinflector: plain words stay plain", "[deinflector]") {
+    const Deinflector deinflector;
+    const std::initializer_list<std::pair<const char16_t*, const char16_t*>> cases = {
+        {u"こえ", u"こい"},
+        {u"いえ", u"いい"},
+        {u"いい", u"うい"},
+        {u"しい", u"すい"},
+        {u"のう", u"ない"},
+        {u"よう", u"よい"},
+        {u"ここ", u"こく"},
+        {u"はや", u"はう"},
+    };
+    for (const auto& [form, term] : cases) {
+        INFO(Q(form).toStdString() << " must not reduce to " << Q(term).toStdString());
+        const QList<Deinflection> results = deinflector.Deinflect(Q(form));
+        REQUIRE(std::none_of(results.begin(), results.end(),
+                             [&](const Deinflection& d) { return d.term == Q(term); }));
+    }
 }

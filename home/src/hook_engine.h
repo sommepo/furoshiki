@@ -77,6 +77,25 @@ struct Event {
 /// "furoshiki_screen" (Cleared).
 [[nodiscard]] std::optional<Event> ReadInjectLine(const QByteArray& line);
 
+/// frida-inject's output as it comes through a terminal (a Windows game under Wine: docs/hooks.md,
+/// "Windows games on Linux"): the terminal's own sequences (the cursor hidden and shown round
+/// every write) taken out of a line, and a long message that the script's host sent in parts
+/// ("furoshiki_part", hooks/agent_host.js) joined again. Take gives the line to read, or nothing
+/// while a message's parts are still coming. A line that is neither comes back as it was.
+class InjectLines {
+public:
+    [[nodiscard]] std::optional<QByteArray> Take(const QByteArray& line);
+    void Clear() {
+        parts.clear();
+        id = 0;
+    }
+
+private:
+    QByteArray parts;
+    qint64 id{};
+    int next{1};
+};
+
 /// One line of Furoshiki's LunaHook host (hook-helper/luna_host.cpp), UTF-8 JSON:
 ///   {"text":"…","name":"…","code":"…","pid":1,"addr":"1F","ctx":"2A","ctx2":"0"}
 ///   {"thread":"new", …the same without text}   {"said":"…"}   {"fault":"…"}

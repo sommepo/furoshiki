@@ -54,6 +54,7 @@ add_library(reader_desktop STATIC
     ${READER_SHARED}/reader/desktop/text_line.cpp
     ${READER_SHARED}/reader/desktop/text_line.h
     ${READER_SHARED}/reader/desktop/word_audio.cpp
+    ${READER_SHARED}/reader/desktop/scan_text.cpp
     ${READER_SHARED}/reader/desktop/explain.cpp
     ${READER_SHARED}/reader/desktop/explain.h
     ${READER_SHARED}/reader/desktop/word_audio.h

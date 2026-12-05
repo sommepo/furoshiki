@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <catch2/catch_test_macros.hpp>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -33,7 +34,8 @@ TEST_CASE("PopupModel: what the popup page draws for a headword", "[reader][popu
     result.expression = Q(u"死ぬほど");
     result.reading = Q(u"しぬほど");
     result.reasons = {QStringLiteral("masu")};
-    result.frequencies = {Frequency{QStringLiteral("JPDB"), QStringLiteral("7621"), 7621.0, true}};
+    result.frequencies = {Frequency{QStringLiteral("JPDB"), QStringLiteral("7621"), 7621.0, true},
+                          Frequency{QStringLiteral("Narou"), QStringLiteral("305 uses"), 305.0, false}};
     result.pitches = {PitchAccent{QStringLiteral("NHK"), Q(u"しぬほど"), {0, 2}}};
     result.entries = {
         Sense(QStringLiteral("JMdict"), QStringLiteral("1 exp"), QStringLiteral(R"(["to death","to distraction"])")),
@@ -48,6 +50,9 @@ TEST_CASE("PopupModel: what the popup page draws for a headword", "[reader][popu
     REQUIRE(entry.value(QStringLiteral("pitches")).toArray().at(0).toString() == QStringLiteral("[0,2]"));
     REQUIRE(entry.value(QStringLiteral("frequencies")).toArray().at(0).toObject().value(QStringLiteral("value")).toString() ==
             QStringLiteral("7621"));
+    // A list that ranks words says its rank for the page's one combined rank; a count of uses does not.
+    REQUIRE(entry.value(QStringLiteral("frequencies")).toArray().at(0).toObject().value(QStringLiteral("rank")).toDouble() == 7621.0);
+    REQUIRE_FALSE(entry.value(QStringLiteral("frequencies")).toArray().at(1).toObject().contains(QStringLiteral("rank")));
     REQUIRE(entry.value(QStringLiteral("state")).toString() == QStringLiteral("add"));
 
     const QJsonArray senses = entry.value(QStringLiteral("senses")).toArray();
@@ -229,6 +234,30 @@ TEST_CASE("ReaderSettings: the popup's look follows the shelf's theme unless cho
     REQUIRE(ReaderSettings::ResolvePopupTheme(QStringLiteral("auto")) == QStringLiteral("console"));
 }
 
+TEST_CASE("ReaderSettings: a dictionary's kind is given and taken back", "[reader][popup]") {
+    QTemporaryDir folder;
+    ReaderSettings settings(folder.filePath(QStringLiteral("reader.ini")));
+    REQUIRE(settings.DictionaryKinds().isEmpty());
+    settings.SetDictionaryKind(Q(u"Namegen (no kana)"), QStringLiteral("name"));
+    settings.SetDictionaryKind(QStringLiteral("Dict A"), QStringLiteral("grammar"));
+    REQUIRE(settings.DictionaryKinds().value(Q(u"Namegen (no kana)")) == QStringLiteral("name"));
+    REQUIRE(settings.DictionaryKinds().size() == 2);
+    // Automatic again, and a kind that is none: the choice is taken back.
+    settings.SetDictionaryKind(QStringLiteral("Dict A"), QString());
+    settings.SetDictionaryKind(Q(u"Namegen (no kana)"), QStringLiteral("pitch"));
+    REQUIRE(settings.DictionaryKinds().isEmpty());
+    settings.SetDictionaryCategory(QStringLiteral("Dict A"), QStringLiteral("monolingual"));
+    settings.SetDictionaryCategory(QStringLiteral("Dict B"), QStringLiteral("exclude"));
+    settings.SetDictionaryCategory(QStringLiteral("Dict C"), QStringLiteral("nonsense"));
+    REQUIRE(settings.DictionaryCategories().size() == 2);
+    REQUIRE(settings.DictionaryCategories().value(QStringLiteral("Dict B")) == QStringLiteral("exclude"));
+    settings.SetDictionaryCategory(QStringLiteral("Dict A"), QStringLiteral("none"));
+    REQUIRE(settings.DictionaryCategories().value(QStringLiteral("Dict A")) == QStringLiteral("none"));
+    settings.SetDictionaryCategory(QStringLiteral("Dict A"), QString());
+    REQUIRE(settings.DictionaryCategories().size() == 1);
+    REQUIRE(settings.DictionaryKinds().isEmpty());
+}
+
 // Not run by default: what the page is handed for real lookups in a real database, for pictures
 // of the popup (each word's model as one JSON object a line, with the dictionaries' styles).
 //   READER_MODEL_DB=reader_dict.db READER_MODEL_WORDS="ぶつぶつ,客" READER_MODEL_OUT=models.jsonl \
@@ -312,6 +341,36 @@ TEST_CASE("PopupModel: lookup timing with a real library", "[.lookup]") {
         std::sort(times.begin(), times.end());
         return times;
     };
+    // READER_LOOKUP_SLOWEST=N: the N slowest scans by name, with what each found, to see what a
+    // slow hover is made of.
+    if (const int slowest = qEnvironmentVariableIntValue("READER_LOOKUP_SLOWEST"); slowest > 0) {
+        for (const QString& scan : scans) {
+            (void)lookup.Lookup(scan, max);
+        }
+        struct Slow {
+            double ms;
+            QString scan;
+            qsizetype results;
+            qsizetype senses;
+        };
+        std::vector<Slow> all;
+        for (const QString& scan : scans) {
+            QElapsedTimer timer;
+            timer.start();
+            const QList<LookupResult> results = lookup.Lookup(scan, max);
+            const double ms = timer.nsecsElapsed() / 1e6;
+            qsizetype senses = 0;
+            for (const LookupResult& result : results) {
+                senses += result.entries.size();
+            }
+            all.push_back({ms, scan, results.size(), senses});
+        }
+        std::sort(all.begin(), all.end(), [](const Slow& a, const Slow& b) { return a.ms > b.ms; });
+        for (int i = 0; i < slowest && i < static_cast<int>(all.size()); ++i) {
+            std::printf("slow: %.2f ms, %lld results, %lld senses: %s\n", all[i].ms, static_cast<long long>(all[i].results),
+                        static_cast<long long>(all[i].senses), qPrintable(all[i].scan));
+        }
+    }
     QElapsedTimer first;
     first.start();
     (void)lookup.Lookup(scans.first(), max);

@@ -5,6 +5,8 @@
 
 #include <QPointer>
 #include "controller_map.h"
+#include "pc_keys.h"
+#include "anki_box.h"
 #include "dictionary_shelf.h"
 #include "game_overlays.h"
 #include "script_shelf.h"
@@ -171,6 +173,12 @@ private:
     [[nodiscard]] QString PopupPageKey(const QString& row) const;
     /// The settings window (settings_window.h), made when it is first opened.
     void OpenSettings(const QString& tab = {});
+#ifndef HOME_PUBLIC
+    /// Settings › Popup › Offline word audio: the Local Audio Server add-on's file chosen, or
+    /// none (WordAudio::FromLocal); what the row says of it.
+    void ChooseLocalAudio();
+    [[nodiscard]] static QString LocalAudioSaid(const QString& path);
+#endif
     /// The settings: the shelf's pages, over the game when one plays (it stands still meanwhile).
     void ShowSettingsPages();
     /// Asks the paired save sync service for the user's other services (services.h); `say`: and
@@ -191,6 +199,7 @@ private:
     /// A game of a console the program plays, as its own file of that console names it.
     struct OwnGame {
         QString id, title, path;
+        bool script{true}; ///< A game script reads it; false: listed all the same, with a mark
     };
     /// Looks (in the background) for each console's games: in the folders of the games the
     /// apps' files name, the folders the settings name, and where games were played; each file
@@ -217,6 +226,9 @@ private:
     void SetPopupKeys();
     /// The triggers by the controller's own words (LT RT, L2 R2, ZL ZR).
     [[nodiscard]] QStringList TriggerWords() const;
+    /// The controller button that says the popup's word: the stick click that neither starts
+    /// reading (`start_mask`, SDL bits) nor goes into the popup; -1 when both are taken.
+    [[nodiscard]] static int SayButton(uint32_t start_mask);
     /// The controller's own word for its Select button (View, Share, −).
     [[nodiscard]] QString SelectWord() const;
     /// What starts reading, as the settings have it, in the controller's words.
@@ -232,7 +244,8 @@ private:
 #ifndef READER_NO_EXPLAIN
     void OpenExplainOverlay(const ReaderApp::PresentedLine& presented);
 #endif
-    void OpenPickerOverlay(const QString& title, const QStringList& labels, int now, std::function<void(int)> picked);
+    void OpenPickerOverlay(const QString& title, const QStringList& labels, int now, std::function<void(int)> picked,
+                           const QString& note = {});
     void CloseGamePicker();
     QPointer<Home::ChoicePicker> game_picker;
     QPointer<Home::GameBacklogOverlay> backlog_overlay;
@@ -308,6 +321,17 @@ private:
     QSet<QString> hooks_seen;
     bool ReadHook(const Lines::Title& title, QString& error);
     void WatchHooks();
+    // A PC title's program started from the library (pc_launch.h).
+    /// Starts the title's program unless it runs: found, then Proton (fetched once, after asking).
+    /// False while the page asks something first (the companion waits until it is answered).
+    bool StartPcProgram(const Lines::Title& title);
+    /// The title's program file kept in the library once it is seen running.
+    void RememberPcProgram();
+    /// GE-Proton fetched, then the title `id` read (and its program started).
+    void FetchForPc(const QString& id, const QString& key);
+    class QObject* proton_fetch{}; ///< Hooks::Fetch of GE-Proton, while one runs
+    QString pc_waiting;            ///< The title whose program starts once Proton is here
+    QSet<QString> pc_remembered;   ///< Titles whose program's file was looked at this run
     class TextStrip* strip{};
     /// A window read by OCR (ocr_source.h), and the reader's layer over that window.
     class OcrSource* ocr{};
@@ -352,6 +376,7 @@ private:
     class CompanionWindow* companion{};
     QTimer* companion_watch{}; ///< A hooked program that closes ends the reading
     bool companion_attached{}; ///< The hook has been in its program since the reading began
+    bool companion_on{}; ///< A title of this computer is read with the companion (shown, or out of sight under gamescope)
     bool quitting{};           ///< The window is closing: nothing shows it again
     void StartCompanion(const Lines::Title& title);
     void EndCompanion();
@@ -366,6 +391,7 @@ private:
     void PlaceOverlay();
 
     HomeWindow* home{};
+    QPointer<Home::AnkiBox> anki_box; ///< Settings › Anki › Anki setup, drawn over the pages
     /// The popup's live preview on the home page's Popup settings (HomeWindow::SetPopupPreview):
     /// the reader's popup page with a sample entry, as the settings now have it.
     ReaderUi::PopupWeb* popup_preview{};
@@ -406,6 +432,9 @@ private:
     /// What the controller in use calls its buttons (pad_names.h); the Steam Controller's
     /// when it was the last pressed.
     [[nodiscard]] Home::PadNames::Names NamesInUse() const;
+    /// A title of another program's is being read (a PC game by hook or OCR, lines sent to us):
+    /// that program, not Furoshiki, is the one played.
+    [[nodiscard]] bool OtherProgramRead() const;
     Home::PadNames::Names pad_names = Home::PadNames::OfFamily(Home::PadNames::Xbox);
     /// A controller's key for what is kept of it (its layout): its Bluetooth address where
     /// Windows says one ("bt-E417D85A6799"), else SDL's GUID and name, hashed.
@@ -434,6 +463,9 @@ private:
     uint32_t steam_buttons{};
     int steam_axes[6]{};
     bool steam_seen{};
+    bool pc_pad_kept{};          ///< The popup over a PC game has the controller (PollPads)
+    bool pc_was_front{};         ///< A PC game Furoshiki reads was in front at the last look
+    Home::PcKeys::Player pc_keys; ///< The Steam Controller's buttons as that game's keys
     bool steam_last{}; ///< The Steam Controller (the bridge) was pressed after any of SDL's
     bool reader_installed{};
     PlaySettings play_settings;     ///< program/settings.json in Furoshiki's folder
@@ -463,7 +495,31 @@ private:
     QString playing_id;             ///< Its ID, once known (identify, or the core's game_loaded)
     QString console_folder;         ///< program/consoles/<key> of the running core
     int state_slot{1};
-    int pointer_screen{-1};         ///< The game's screen the pointer was last on              ///< The savestate slot chosen last (F5 and F8 use it)
+    // Resume reading (2026-12-03): the game's state kept when it is quit, in a slot beyond the
+    // ten the picker shows, and loaded when the game is started again.
+    static constexpr int ResumeSlot = 99;
+    bool resume_pending{false};     ///< The game just started may go on from its resume state
+    bool resume_skip{false};        ///< This start is from the beginning: nothing loaded
+    QString playing_app;            ///< The app Play was asked for, to start the game again
+    std::function<void(bool)> resume_saved; ///< Waiting for the resume state's state_done
+    [[nodiscard]] bool ResumeOn() const;
+    [[nodiscard]] QString ResumeNote() const;
+    [[nodiscard]] qint64 NewestSave() const;
+    bool SaveResume();
+    void NoteResume();
+    void LoadResume();
+    /// Whether the player is asked: on quitting, whether the place is kept; on starting, whether
+    /// the game goes on from it.
+    [[nodiscard]] bool ResumeAsks() const;
+    /// When the resume state that this game can go on from was saved (ms), or 0: none it can.
+    [[nodiscard]] qint64 ResumeReady() const;
+    void OfferResume();
+    int say_pad_button{7};       ///< SayButton for the reading start in use (7: SDL's left stick, the usual one)
+    bool resume_declined{false}; ///< The next stop keeps no place: "Quit without saving"
+    bool quit_answered{false};   ///< The question on closing the window has been answered
+    void StopGame();
+    void StartOver();
+    int pointer_screen{-1};         ///< The game's screen the pointer was last on
     QList<PlayConsole> consoles;    ///< What each core here says of its console
     std::map<QString, QString> system_folders; ///< By console: the system folder its core was given
     /// What a console needs of the user's (its BIOS, keys) and whether it is there.

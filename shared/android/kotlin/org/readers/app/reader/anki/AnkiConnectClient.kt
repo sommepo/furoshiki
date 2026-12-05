@@ -73,6 +73,16 @@ class AnkiConnectClient(
             ?: throw AnkiException("Anki did not create the note")
     }
 
+    override fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {
+        if (fields.isNotEmpty()) {
+            val note = JSONObject().put("id", noteId).put("fields", JSONObject(fields as Map<*, *>))
+            invoke("updateNoteFields", JSONObject().put("note", note))
+        }
+        if (tags.isNotEmpty()) {
+            invoke("addTags", JSONObject().put("notes", JSONArray(listOf(noteId))).put("tags", tags.joinToString(" ")))
+        }
+    }
+
     override fun findNotes(deck: String?, field: String, value: String): List<Long> =
         findNotesWhere(AnkiSearch.fieldIs(deck, field, value))
 

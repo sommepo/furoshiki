@@ -21,4 +21,11 @@ interface CardMedia {
      * ([end] null: until now), as a clip in a new file. Null when nothing audible is there.
      */
     fun audioClip(backlogId: Long, start: Long, end: Long?, callback: (File?) -> Unit)
+
+    /**
+     * Same as [audioClip], with [floor] bounding pre-start lookback so it does not cross into an
+     * earlier line.
+     */
+    fun audioClip(backlogId: Long, start: Long, end: Long?, floor: Long?, callback: (File?) -> Unit) =
+        audioClip(backlogId, start, end, callback)
 }

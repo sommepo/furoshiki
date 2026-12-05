@@ -103,6 +103,9 @@ class OcrWatch(
     private var movingSince = -1L
     private var toldChanged = false
 
+    /** When the current change began (same clock as `now`), or -1 while idle. */
+    val changeStartedAt: Long get() = movingSince
+
     /**
      * A look at the area at [now] (milliseconds, any clock that only goes forward). The cells
      * [hidden] says (a layer of the app's own lies over them in the picture) count as unchanged.

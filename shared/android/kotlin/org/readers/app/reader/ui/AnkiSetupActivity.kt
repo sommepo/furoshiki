@@ -4,22 +4,21 @@
 package org.readers.app.reader.ui
 
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.CheckBox
+import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.Spinner
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.widget.SwitchCompat
+import com.google.android.material.color.MaterialColors
 import java.util.concurrent.Executors
 import org.readers.app.R
 import org.readers.app.reader.ReaderSettings
@@ -27,34 +26,69 @@ import org.readers.app.reader.anki.AnkiClient
 import org.readers.app.reader.anki.AnkiConnectClient
 import org.readers.app.reader.anki.AnkiDroidClient
 import org.readers.app.reader.anki.CardBuilder
+import org.readers.app.reader.dict.DictionaryCategories
+import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.mining.Miner
 
 /**
  * Chooses where cards go (AnkiDroid here, or Anki on a computer through AnkiConnect), the deck,
  * the note type and what each of its fields receives.
+ *
+ * Drawn as the settings are (the maintainer, 2026-12-04: "we need to make the anki setup screens
+ * for handlebars etc in our native look"): a row a value, its name at the left and what it is set
+ * to at the right, a hairline under each; a tap opens a sheet in the screen's own colours
+ * ([ReaderSheet]) to choose or type. A field's sheet has its content to type and, under it, the
+ * markers with what each gives: a tap puts one in. What few users change (tags, duplicates) is
+ * under More. Nothing is written before Save, but the destination and its address, which Connect
+ * keeps.
  */
 class AnkiSetupActivity : ReaderScreen() {
     override val titleRes = R.string.reader_anki_setup
 
     private val worker = Executors.newSingleThreadExecutor()
+
+    /** Each installed dictionary of terms has a marker of its own ({single-glossary-...}); read once, off the main thread. */
+    @Volatile
+    private var dictionaryMarkers: List<Pair<String, String>> = emptyList()
+    /** The dictionaries of terms that are on, in the user's order, by what they are on cards. */
+    @Volatile
+    private var ofCategory: Map<String?, List<String>> = emptyMap()
     private lateinit var settings: ReaderSettings
 
-    private lateinit var targets: RadioGroup
-    private lateinit var connectBox: LinearLayout
-    private lateinit var urlField: EditText
-    private lateinit var keyField: EditText
+    /** A row of the screen: its name, and what it is set to. */
+    private class Row(val view: View, val name: TextView, val value: TextView)
+
+    private lateinit var targetRow: Row
+    private lateinit var urlRow: Row
+    private lateinit var keyRow: Row
+    private lateinit var connectRow: Row
     private lateinit var status: TextView
-    private lateinit var deckSpinner: Spinner
-    private lateinit var modelSpinner: Spinner
+    private lateinit var deckRow: Row
+    private lateinit var modelRow: Row
+    private lateinit var fieldsHead: View
     private lateinit var fieldsBox: LinearLayout
-    private lateinit var tagsField: EditText
-    private lateinit var duplicates: CheckBox
-    private lateinit var anywhere: CheckBox
+    private lateinit var categoriesNote: TextView
+    private lateinit var moreRow: Row
+    private lateinit var moreBox: LinearLayout
+    private lateinit var tagsRow: Row
+    private lateinit var duplicatesSwitch: SwitchCompat
+    private lateinit var anywhereSwitch: SwitchCompat
+    private lateinit var updateSwitch: SwitchCompat
+
+    // What the screen shows, written by Save.
+    private var target = ReaderSettings.ANKI_ANKIDROID
+    private var url = ""
+    private var key = ""
+    private var tags = ""
+    private var deck: String? = null
+    private var connected = false
 
     private var client: AnkiClient? = null
     private var decks: List<String> = emptyList()
     private var models: List<String> = emptyList()
-    private val fieldEditors = LinkedHashMap<String, EditText>()
+    /** The shown note type's fields, in Anki's order, with what each receives. */
+    private val templates = LinkedHashMap<String, String>()
+    private val fieldValues = HashMap<String, TextView>()
 
     /** Templates per note type while the screen is open, so switching type keeps what was typed. */
     private val drafts = HashMap<String, Map<String, String>>()
@@ -62,84 +96,149 @@ class AnkiSetupActivity : ReaderScreen() {
 
     private val askPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) connect() else status.setText(R.string.reader_ankidroid_permission)
+            if (granted) connect() else say(getString(R.string.reader_ankidroid_permission))
         }
+
+    private fun colour(attribute: Int) = MaterialColors.getColor(content, attribute)
+
+    /** The screen's faces, as it was dressed: a sheet over it is drawn in the same. */
+    private fun sheet(title: CharSequence, capitals: Boolean = true) =
+        ReaderSheet(this, title, targetRow.name.typeface, targetRow.value.typeface, capitals)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = ReaderSettings(this)
-        val column = scrollingColumn()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4f), 0, dp(24f))
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(column, ViewGroup.LayoutParams(MATCH, WRAP))
+        content.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        column.addView(heading(getString(R.string.reader_anki_target)))
-        targets = RadioGroup(this)
-        targets.addView(radio(ID_ANKIDROID, R.string.reader_anki_target_ankidroid))
-        targets.addView(radio(ID_ANKICONNECT, R.string.reader_anki_target_ankiconnect))
-        targets.addView(radio(ID_NONE, R.string.reader_anki_target_none))
-        column.addView(targets)
-
-        connectBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        urlField = field(R.string.reader_anki_url_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        keyField = field(0, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        connectBox.addView(note(getString(R.string.reader_anki_url)))
-        connectBox.addView(urlField)
-        connectBox.addView(note(getString(R.string.reader_anki_key)))
-        connectBox.addView(keyField)
-        column.addView(connectBox)
-
-        column.addView(
-            Button(this).apply {
-                setText(R.string.reader_anki_connect)
-                isAllCaps = false
-                setOnClickListener { connect() }
-            },
-            LinearLayout.LayoutParams(WRAP, WRAP)
-        )
-        status = note("").apply { setPadding(0, dp(4f), 0, dp(4f)) }
+        targetRow = row(column, getString(R.string.reader_anki_target)) { chooseTarget() }
+        urlRow = row(column, getString(R.string.reader_anki_url)) {
+            type(getString(R.string.reader_anki_url), url, getString(R.string.reader_anki_url_hint),
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) {
+                url = it.trim()
+                connected = false
+                refresh()
+            }
+        }
+        keyRow = row(column, getString(R.string.reader_anki_key)) {
+            type(getString(R.string.reader_anki_key), key, getString(R.string.reader_anki_optional),
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) {
+                key = it
+                connected = false
+                refresh()
+            }
+        }
+        connectRow = row(column, getString(R.string.reader_anki_connection)) { connect() }
+        status = note("").apply {
+            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+            visibility = View.GONE
+        }
         column.addView(status)
+        deckRow = row(column, getString(R.string.reader_anki_deck)) {
+            choose(getString(R.string.reader_anki_deck), decks, deck) {
+                deck = it
+                refresh()
+            }
+        }
+        modelRow = row(column, getString(R.string.reader_anki_model)) {
+            choose(getString(R.string.reader_anki_model), models, shownModel) { loadFields(it) }
+        }
 
-        column.addView(heading(getString(R.string.reader_anki_deck)))
-        deckSpinner = Spinner(this)
-        column.addView(deckSpinner)
-        column.addView(heading(getString(R.string.reader_anki_model)))
-        modelSpinner = Spinner(this)
-        column.addView(modelSpinner)
-
-        column.addView(heading(getString(R.string.reader_anki_fields)))
-        column.addView(note(getString(R.string.reader_anki_fields_help)))
-        column.addView(
-            Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-                setText(R.string.reader_anki_suggest)
-                isAllCaps = false
+        // The fields' head: its name in the screen's small capitals, and at its right the way to
+        // fill them from their names again.
+        fieldsHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20f), dp(22f), dp(8f), dp(2f))
+            addView(capitals(getString(R.string.reader_anki_fields)), LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(capitals(getString(R.string.reader_anki_suggest)).apply {
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                isFocusable = true
+                isClickable = true
+                setBackgroundResource(ripple())
                 setOnClickListener { suggest() }
-            },
-            LinearLayout.LayoutParams(WRAP, WRAP)
-        )
+            })
+        }
+        column.addView(fieldsHead)
         fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(fieldsBox)
+        categoriesNote = note("").apply {
+            setPadding(dp(20f), dp(10f), dp(20f), 0)
+            visibility = View.GONE
+        }
+        column.addView(categoriesNote)
 
-        column.addView(heading(getString(R.string.reader_anki_tags)))
-        tagsField = field(0, InputType.TYPE_CLASS_TEXT)
-        column.addView(tagsField)
-        duplicates = CheckBox(this).apply { setText(R.string.reader_anki_allow_duplicates) }
-        column.addView(duplicates)
-        anywhere = CheckBox(this).apply { setText(R.string.reader_anki_duplicates_anywhere) }
-        column.addView(anywhere)
+        column.addView(spacer(14f))
+        moreRow = row(column, getString(R.string.reader_anki_more)) {
+            moreBox.visibility = if (moreBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            refresh()
+        }
+        moreBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        column.addView(moreBox)
+        tagsRow = row(moreBox, getString(R.string.reader_anki_tags)) {
+            // What a tag can take from the line read, as buttons, as on the desktop's Anki setup.
+            type(getString(R.string.reader_anki_tags), tags, "furoshiki {source} {console} {speaker}",
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                words = listOf(
+                    getString(R.string.reader_anki_tag_game) to "{source}",
+                    getString(R.string.reader_anki_tag_console) to "{console}",
+                    getString(R.string.reader_anki_tag_speaker) to "{speaker}",
+                )) {
+                tags = it.trim()
+                refresh()
+            }
+        }
+        duplicatesSwitch = switchRow(moreBox, getString(R.string.reader_anki_allow_duplicates))
+        anywhereSwitch = switchRow(moreBox, getString(R.string.reader_anki_duplicates_anywhere))
+        updateSwitch = switchRow(moreBox, getString(R.string.reader_anki_update_existing))
 
-        column.addView(spacer(12f))
-        column.addView(
-            Button(this).apply {
-                setText(R.string.reader_anki_save)
-                isAllCaps = false
-                setOnClickListener { save() }
+        // Save stays at the screen's foot, whatever the list is scrolled to.
+        content.addView(
+            View(this).apply { setBackgroundColor(colour(com.google.android.material.R.attr.colorOutlineVariant)) },
+            LinearLayout.LayoutParams(MATCH, 1)
+        )
+        content.addView(
+            LinearLayout(this).apply {
+                gravity = Gravity.END
+                setPadding(dp(20f), dp(10f), dp(20f), dp(10f))
+                addView(capitals(getString(R.string.reader_anki_save)).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    gravity = Gravity.CENTER
+                    minimumHeight = dp(42f)
+                    setPadding(dp(26f), 0, dp(26f), 0)
+                    setTextColor(colour(com.google.android.material.R.attr.colorOnPrimary))
+                    setBackgroundColor(colour(com.google.android.material.R.attr.colorPrimary))
+                    isFocusable = true
+                    isClickable = true
+                    setOnClickListener { save() }
+                })
             },
-            LinearLayout.LayoutParams(WRAP, WRAP)
+            LinearLayout.LayoutParams(MATCH, WRAP)
         )
 
         restore()
-        targets.setOnCheckedChangeListener { _, _ -> onTargetChanged() }
-        onTargetChanged()
+        refresh()
+        worker.execute {
+            val terms = runCatching {
+                DictionaryStore.get(applicationContext).database.dictionaries().filter { it.termCount > 0 }
+            }.getOrDefault(emptyList())
+            // Not a game's own names dictionary: there is one a game, and {name-glossary} is theirs.
+            dictionaryMarkers = CardBuilder.singleGlossaryMarkers(terms.filter { it.scope.isEmpty() }.map { it.title })
+            val chosen = settings.dictionaryCategories
+            ofCategory = terms.filter { it.enabled }
+                .groupBy({ DictionaryCategories.of(it.title, chosen, it.scope.isNotEmpty()) }, { it.title })
+            runOnUiThread { if (!isDestroyed) sayCategories() }
+        }
         // Connect right away where that takes nothing from the user. Asking for access to
-        // AnkiDroid is their move: it waits for the Connect button.
+        // AnkiDroid is their move: it waits for a tap on Connection.
         connect(mayAsk = false)
     }
 
@@ -148,72 +247,217 @@ class AnkiSetupActivity : ReaderScreen() {
         super.onDestroy()
     }
 
-    private fun radio(id: Int, label: Int) = RadioButton(this).apply {
-        this.id = id
-        setText(label)
+    // ---- The screen's rows ----
+
+    private fun ripple(): Int {
+        val value = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
+        return value.resourceId
     }
 
-    private fun field(hint: Int, type: Int) = EditText(this).apply {
-        if (hint != 0) setHint(hint)
-        inputType = type
-        isSingleLine = true
+    /** Words in the screen's small tracked capitals (the id is the one the screen dresses in that face). */
+    private fun capitals(said: CharSequence) = TextView(this).apply {
+        id = android.R.id.summary
+        text = said
+        isAllCaps = true
+        letterSpacing = .1f
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(colour(com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
 
-    private fun currentTarget(): String = when (targets.checkedRadioButtonId) {
-        ID_ANKIDROID -> ReaderSettings.ANKI_ANKIDROID
-        ID_ANKICONNECT -> ReaderSettings.ANKI_ANKICONNECT
-        else -> ReaderSettings.ANKI_NONE
+    /** A row as the settings draw one (layout/shelf_preference): the name, what it is set to, a hairline. */
+    private fun row(into: LinearLayout, name: CharSequence, widget: View? = null, tap: () -> Unit): Row {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52f)
+            setPadding(dp(20f), 0, dp(20f), 0)
+            isFocusable = true
+            isClickable = true
+            setBackgroundResource(ripple())
+            setOnClickListener { tap() }
+        }
+        val title = TextView(this).apply {
+            text = name
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(colour(com.google.android.material.R.attr.colorOnSurface))
+            setPadding(0, dp(12f), 0, dp(12f))
+        }
+        val value = capitals("").apply {
+            letterSpacing = .08f
+            gravity = Gravity.END
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        line.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
+        line.addView(value, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(18f) })
+        if (widget != null) {
+            line.addView(widget, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(14f) })
+        }
+        val whole = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        whole.addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
+        whole.addView(
+            View(this).apply { setBackgroundColor(colour(com.google.android.material.R.attr.colorOutlineVariant)) },
+            LinearLayout.LayoutParams(MATCH, 1).apply {
+                marginStart = dp(20f)
+                marginEnd = dp(20f)
+            }
+        )
+        into.addView(whole, LinearLayout.LayoutParams(MATCH, WRAP))
+        return Row(whole, title, value)
+    }
+
+    private fun switchRow(into: LinearLayout, name: CharSequence): SwitchCompat {
+        val switch = SwitchCompat(this).apply {
+            isClickable = false
+            isFocusable = false
+        }
+        row(into, name, switch) { switch.isChecked = !switch.isChecked }
+        return switch
+    }
+
+    /** A value typed in a sheet. */
+    private fun type(title: String, value: String, hint: String, type: Int, help: String? = null,
+                     words: List<Pair<String, String>> = emptyList(), take: (String) -> Unit) {
+        val sheet = sheet(title)
+        if (help != null) sheet.note(help)
+        val editor = sheet.edit(value, hint, type)
+        if (words.isNotEmpty()) sheet.toggles(words)
+        editor.setOnEditorActionListener { _, _, _ ->
+            take(editor.text.toString())
+            sheet.dismiss()
+            true
+        }
+        sheet.button(getString(android.R.string.cancel))
+        sheet.button(getString(android.R.string.ok), strong = true) { take(editor.text.toString()) }
+        showSheet(sheet)
+    }
+
+    /** One of Anki's names chosen in a sheet; without a connection the tap asks for one. */
+    private fun choose(title: String, from: List<String>, now: String?, take: (String) -> Unit) {
+        if (from.isEmpty()) {
+            connect()
+            return
+        }
+        val sheet = sheet(title)
+        for (one in from) sheet.row(one, chosen = one == now) { take(one) }
+        showSheet(sheet)
+    }
+
+    private fun chooseTarget() {
+        val sheet = sheet(getString(R.string.reader_anki_target))
+        fun one(value: String, label: Int) = sheet.row(getString(label), chosen = target == value) {
+            if (target != value) {
+                target = value
+                connected = false
+                client = null
+                say("")
+                refresh()
+                connect()
+            }
+        }
+        one(ReaderSettings.ANKI_ANKIDROID, R.string.reader_anki_target_ankidroid)
+        one(ReaderSettings.ANKI_ANKICONNECT, R.string.reader_anki_target_ankiconnect)
+        one(ReaderSettings.ANKI_NONE, R.string.reader_anki_target_none)
+        showSheet(sheet)
+    }
+
+    private fun targetName(): String = getString(
+        when (target) {
+            ReaderSettings.ANKI_ANKIDROID -> R.string.reader_anki_target_ankidroid
+            ReaderSettings.ANKI_ANKICONNECT -> R.string.reader_anki_target_ankiconnect
+            else -> R.string.reader_anki_target_none
+        }
+    )
+
+    /** What is said under Connection: a fault, or what the user is to do. Empty: nothing. */
+    private fun say(said: CharSequence) {
+        status.text = said
+        status.visibility = if (said.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** Every row's value and whether it is there, from what the screen holds. */
+    private fun refresh() {
+        val off = target == ReaderSettings.ANKI_NONE
+        val computer = target == ReaderSettings.ANKI_ANKICONNECT
+        targetRow.value.text = targetName()
+        urlRow.view.visibility = if (computer) View.VISIBLE else View.GONE
+        keyRow.view.visibility = if (computer) View.VISIBLE else View.GONE
+        urlRow.value.isAllCaps = false
+        urlRow.value.text = url
+        keyRow.value.text = if (key.isEmpty()) getString(R.string.reader_anki_optional) else "•".repeat(key.length.coerceAtMost(12))
+        for (row in listOf(connectRow, deckRow, modelRow)) row.view.visibility = if (off) View.GONE else View.VISIBLE
+        if (off) status.visibility = View.GONE
+        deckRow.value.isAllCaps = false
+        modelRow.value.isAllCaps = false
+        deckRow.value.text = deck ?: getString(R.string.reader_anki_not_chosen)
+        modelRow.value.text = shownModel ?: getString(R.string.reader_anki_not_chosen)
+        val fields = !off && templates.isNotEmpty()
+        fieldsHead.visibility = if (fields) View.VISIBLE else View.GONE
+        fieldsBox.visibility = if (fields) View.VISIBLE else View.GONE
+        for ((name, view) in fieldValues) {
+            val content = templates[name].orEmpty()
+            view.text = content.ifEmpty { "–" }
+            view.alpha = if (content.isEmpty()) .5f else 1f
+        }
+        moreRow.view.visibility = if (off) View.GONE else View.VISIBLE
+        if (off) moreBox.visibility = View.GONE
+        // What is behind it, until it is opened.
+        moreRow.value.text = if (moreBox.visibility == View.VISIBLE) "" else
+            getString(R.string.reader_anki_tags) + " · " + getString(R.string.reader_anki_duplicates_short)
+        tagsRow.value.isAllCaps = false
+        tagsRow.value.text = tags
+        sayCategories()
     }
 
     private fun restore() {
-        targets.check(
-            when (settings.ankiTransport) {
-                ReaderSettings.ANKI_ANKICONNECT -> ID_ANKICONNECT
-                ReaderSettings.ANKI_NONE -> ID_NONE
-                else -> ID_ANKIDROID
-            }
-        )
-        urlField.setText(settings.ankiConnectUrl)
-        keyField.setText(settings.ankiConnectKey)
-        tagsField.setText(settings.ankiTags)
-        duplicates.isChecked = settings.ankiAllowDuplicates
-        anywhere.isChecked = settings.ankiDuplicatesAnywhere
+        target = when (settings.ankiTransport) {
+            ReaderSettings.ANKI_ANKICONNECT -> ReaderSettings.ANKI_ANKICONNECT
+            ReaderSettings.ANKI_NONE -> ReaderSettings.ANKI_NONE
+            else -> ReaderSettings.ANKI_ANKIDROID
+        }
+        url = settings.ankiConnectUrl
+        key = settings.ankiConnectKey
+        tags = settings.ankiTags
+        deck = settings.ankiDeck.ifEmpty { null }
+        duplicatesSwitch.isChecked = settings.ankiAllowDuplicates
+        anywhereSwitch.isChecked = settings.ankiDuplicatesAnywhere
+        updateSwitch.isChecked = settings.ankiUpdateExisting
         if (settings.ankiModel.isNotEmpty()) {
             drafts[settings.ankiModel] = CardBuilder.parseMapping(settings.ankiFieldMap)
         }
-    }
-
-    private fun onTargetChanged() {
-        connectBox.visibility = if (currentTarget() == ReaderSettings.ANKI_ANKICONNECT) View.VISIBLE else View.GONE
     }
 
     // ---- Connecting ----
 
     /**
      * Connects to where cards go. With [mayAsk], AnkiDroid's permission dialog is shown if
-     * access was not given yet; without it, the status line says to press Connect.
+     * access was not given yet; without it, the line under Connection says to tap it.
      */
     private fun connect(mayAsk: Boolean = true) {
-        val target = currentTarget()
         client = null
+        connected = false
         if (mayAsk) rememberTarget()
         when (target) {
             ReaderSettings.ANKI_NONE -> {
-                status.text = ""
+                say("")
+                refresh()
                 return
             }
 
             ReaderSettings.ANKI_ANKIDROID -> {
                 if (!AnkiDroidClient.isInstalled(this)) {
-                    status.setText(R.string.reader_ankidroid_missing)
+                    say(getString(R.string.reader_ankidroid_missing))
+                    setConnection(R.string.reader_anki_not_connected)
                     return
                 }
                 if (checkSelfPermission(AnkiDroidClient.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
                     if (mayAsk) {
                         askPermission.launch(AnkiDroidClient.PERMISSION)
                     } else {
-                        status.setText(R.string.reader_ankidroid_permission)
+                        say(getString(R.string.reader_ankidroid_permission))
                     }
+                    setConnection(R.string.reader_anki_not_connected)
                     return
                 }
             }
@@ -221,61 +465,55 @@ class AnkiSetupActivity : ReaderScreen() {
         val candidate: AnkiClient = if (target == ReaderSettings.ANKI_ANKIDROID) {
             AnkiDroidClient(applicationContext)
         } else {
-            val url = urlField.text.toString().trim()
             if (url.isEmpty()) {
-                if (mayAsk) status.setText(R.string.reader_anki_url_missing)
+                if (mayAsk) say(getString(R.string.reader_anki_url_missing))
+                setConnection(R.string.reader_anki_not_connected)
                 return
             }
-            AnkiConnectClient(url, keyField.text.toString())
+            AnkiConnectClient(url, key)
         }
-        status.setText(R.string.reader_anki_connecting)
+        say("")
+        setConnection(R.string.reader_anki_connecting)
+        val asked = target
         worker.execute {
             val result = runCatching { candidate.deckNames() to candidate.modelNames() }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || asked != target) return@runOnUiThread
                 result.onSuccess { (deckNames, modelNames) ->
                     client = candidate
+                    connected = true
                     decks = deckNames
                     models = modelNames
-                    status.text = getString(R.string.reader_anki_connected, decks.size, models.size)
-                    fillSpinners()
+                    connectRow.value.text = getString(R.string.reader_anki_connected_short)
+                    // The deck and the note type saved, where Anki has them; else its first.
+                    deck = deck?.takeIf { it in decks } ?: decks.firstOrNull()
+                    val model = settings.ankiModel.takeIf { it in models } ?: shownModel?.takeIf { it in models } ?: models.firstOrNull()
+                    refresh()
+                    if (model != null) loadFields(model)
                 }.onFailure {
-                    status.text = getString(R.string.reader_anki_connect_failed, it.message ?: "")
+                    setConnection(R.string.reader_anki_not_connected)
+                    say(getString(R.string.reader_anki_connect_failed, it.message ?: ""))
                 }
             }
         }
     }
 
+    private fun setConnection(said: Int) {
+        connectRow.value.text = getString(said)
+        refresh()
+    }
+
     /**
-     * Keeps the choice of destination and its address as soon as Connect is pressed: it should
+     * Keeps the choice of destination and its address as soon as Connection is tapped: it should
      * not be lost because the connection failed or the screen was left without saving.
      */
     private fun rememberTarget() {
         settings.preferences.edit()
-            .putString(ReaderSettings.KEY_ANKI_TRANSPORT, currentTarget())
-            .putString(ReaderSettings.KEY_ANKICONNECT_URL, urlField.text.toString().trim())
-            .putString(ReaderSettings.KEY_ANKICONNECT_KEY, keyField.text.toString())
+            .putString(ReaderSettings.KEY_ANKI_TRANSPORT, target)
+            .putString(ReaderSettings.KEY_ANKICONNECT_URL, url)
+            .putString(ReaderSettings.KEY_ANKICONNECT_KEY, key)
             .apply()
     }
-
-    private fun fillSpinners() {
-        deckSpinner.adapter = adapter(decks)
-        decks.indexOf(settings.ankiDeck).takeIf { it >= 0 }?.let(deckSpinner::setSelection)
-        modelSpinner.adapter = adapter(models)
-        modelSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                loadFields(models[position])
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-        models.indexOf(settings.ankiModel).takeIf { it >= 0 }?.let(modelSpinner::setSelection)
-    }
-
-    private fun adapter(items: List<String>) =
-        ArrayAdapter(this, android.R.layout.simple_spinner_item, items).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
 
     // ---- Fields ----
 
@@ -287,70 +525,120 @@ class AnkiSetupActivity : ReaderScreen() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 result.onSuccess { showFields(model, it) }
-                    .onFailure { status.text = getString(R.string.reader_anki_connect_failed, it.message ?: "") }
+                    .onFailure { say(getString(R.string.reader_anki_connect_failed, it.message ?: "")) }
             }
         }
     }
 
     private fun showFields(model: String, fields: List<String>) {
         shownModel = model
-        val templates = drafts[model] ?: CardBuilder.suggestMapping(fields)
+        val known = drafts[model] ?: CardBuilder.suggestMapping(fields)
+        templates.clear()
+        for (name in fields) templates[name] = known[name] ?: ""
         fieldsBox.removeAllViews()
-        fieldEditors.clear()
+        fieldValues.clear()
         for (name in fields) {
-            fieldsBox.addView(note(name).apply { setPadding(0, dp(8f), 0, 0) })
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val editor = field(0, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-            editor.setText(templates[name] ?: "")
-            row.addView(editor, LinearLayout.LayoutParams(0, WRAP, 1f))
-            row.addView(
-                ImageButton(this, null, android.R.attr.borderlessButtonStyle).apply {
-                    setImageResource(R.drawable.ic_reader_x_add)
-                    contentDescription = getString(R.string.reader_anki_marker_pick)
-                    setOnClickListener { pickMarker(it, editor) }
-                },
-                LinearLayout.LayoutParams(dp(44f), dp(44f))
-            )
-            fieldsBox.addView(row)
-            fieldEditors[name] = editor
+            val row = row(fieldsBox, name) { editField(name) }
+            // A marker is written as it is: no capitals, and in the ink (it is the row's content).
+            row.value.isAllCaps = false
+            row.value.letterSpacing = 0f
+            row.value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            row.value.setTextColor(colour(com.google.android.material.R.attr.colorOnSurface))
+            fieldValues[name] = row.value
+        }
+        refresh()
+    }
+
+    /**
+     * A field's sheet: its content to type, and under it the markers, each with what it gives. A
+     * tap puts one in where the cursor is and the sheet stays, so several go in one field; what
+     * few users need (a category's definitions, one dictionary's) is behind "More markers…".
+     */
+    private fun editField(name: String) {
+        val sheet = sheet(name, capitals = false)
+        val editor = sheet.edit(templates[name].orEmpty(), "{expression}")
+        addMarkers(sheet, editor, more = false)
+        sheet.button(getString(R.string.reader_anki_done), strong = true)
+        sheet.onDismiss = {
+            templates[name] = editor.text.toString().trim()
+            refresh()
+        }
+        showSheet(sheet)
+    }
+
+    private fun addMarkers(sheet: ReaderSheet, editor: EditText, more: Boolean) {
+        val (advanced, common) = CardBuilder.MARKERS.partition { it.first.contains("lingual-definition") }
+        for ((marker, description) in if (more) advanced + dictionaryMarkers else common) {
+            sheet.row("{$marker}", description, code = true, stay = true) {
+                editor.text.replace(editor.selectionStart.coerceAtLeast(0), editor.selectionEnd.coerceAtLeast(0), "{$marker}")
+            }
+        }
+        if (!more) {
+            sheet.row(getString(R.string.reader_anki_marker_more), stay = true) {
+                val further = sheet(getString(R.string.reader_anki_marker_more_title))
+                addMarkers(further, editor, more = true)
+                further.button(getString(R.string.reader_anki_done), strong = true)
+                showSheet(further)
+            }
         }
     }
 
-    // A list in a dialog, not a menu at the button: a menu's rows are one line each, and a
-    // marker with what it is ("{sentence-furigana-html}  The line with ...") was cut off on a phone.
-    private fun pickMarker(@Suppress("UNUSED_PARAMETER") anchor: View, editor: EditText) {
-        val rows = CardBuilder.MARKERS.map { (marker, description) -> "{$marker}\n$description" }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.reader_anki_marker_pick)
-            .setItems(rows.toTypedArray()) { _, which ->
-                val marker = "{${CardBuilder.MARKERS[which].first}}"
-                val at = editor.selectionStart.coerceAtLeast(0)
-                editor.text.insert(at, marker)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    /**
+     * Under the fields: which dictionaries {monolingual-definition} and {bilingual-definition}
+     * take from, in the user's order, and a word when a field uses one no dictionary is set to.
+     */
+    private fun sayCategories() {
+        val used = templates.values.joinToString(" ")
+        val lines = ArrayList<String>()
+        // Said only to a user whose fields take a category's definitions: nobody else needs it.
+        val any = used.contains("{monolingual-definition") || used.contains("{bilingual-definition")
+        fun line(category: String, name: Int) {
+            if (!any) return
+            val titles = ofCategory[category].orEmpty()
+            if (titles.isNotEmpty()) lines.add(getString(name) + ": " + titles.joinToString(", "))
+            else if (used.contains("{$category-definition")) lines.add(getString(R.string.reader_anki_no_category, getString(name)))
+        }
+        line(DictionaryCategories.MONOLINGUAL, R.string.reader_dict_cards_monolingual)
+        line(DictionaryCategories.BILINGUAL, R.string.reader_dict_cards_bilingual)
+        ofCategory[DictionaryCategories.EXCLUDE].orEmpty().takeIf { it.isNotEmpty() && (any || used.contains("glossary")) }
+            ?.let { lines.add(getString(R.string.reader_dict_cards_exclude) + ": " + it.joinToString(", ")) }
+        categoriesNote.text = lines.joinToString("\n")
+        categoriesNote.visibility = if (lines.isEmpty() || target == ReaderSettings.ANKI_NONE) View.GONE else View.VISIBLE
     }
 
     private fun rememberDraft() {
         val model = shownModel ?: return
-        drafts[model] = fieldEditors.mapValues { it.value.text.toString() }
+        drafts[model] = LinkedHashMap(templates)
     }
 
     private fun suggest() {
-        val suggestion = CardBuilder.suggestMapping(fieldEditors.keys.toList())
-        for ((name, editor) in fieldEditors) editor.setText(suggestion[name] ?: "")
+        val suggestion = CardBuilder.suggestMapping(templates.keys.toList())
+        for (name in templates.keys.toList()) templates[name] = suggestion[name] ?: ""
+        refresh()
     }
 
     private fun save() {
         rememberDraft()
+        // A note type with no field filled in (none of its field names was recognised, and none
+        // was filled by hand) would make empty cards, and a game would only say "set up Anki".
+        // Not saved: said here, with what to do.
+        val shown = shownModel
+        if (shown != null && target != ReaderSettings.ANKI_NONE && !CardBuilder.hasFilledField(drafts[shown].orEmpty())) {
+            val sheet = sheet(getString(R.string.reader_anki_fields_empty_title))
+            sheet.note(getString(R.string.reader_anki_fields_empty))
+            sheet.button(getString(android.R.string.ok), strong = true)
+            showSheet(sheet)
+            return
+        }
         val editor = settings.preferences.edit()
-        editor.putString(ReaderSettings.KEY_ANKI_TRANSPORT, currentTarget())
-        editor.putString(ReaderSettings.KEY_ANKICONNECT_URL, urlField.text.toString().trim())
-        editor.putString(ReaderSettings.KEY_ANKICONNECT_KEY, keyField.text.toString())
-        editor.putString(ReaderSettings.KEY_ANKI_TAGS, tagsField.text.toString().trim())
-        editor.putBoolean(ReaderSettings.KEY_ANKI_DUPLICATES, duplicates.isChecked)
-        editor.putBoolean(ReaderSettings.KEY_ANKI_DUPLICATES_ANYWHERE, anywhere.isChecked)
-        (deckSpinner.selectedItem as? String)?.let { editor.putString(ReaderSettings.KEY_ANKI_DECK, it) }
+        editor.putString(ReaderSettings.KEY_ANKI_TRANSPORT, target)
+        editor.putString(ReaderSettings.KEY_ANKICONNECT_URL, url)
+        editor.putString(ReaderSettings.KEY_ANKICONNECT_KEY, key)
+        editor.putString(ReaderSettings.KEY_ANKI_TAGS, tags)
+        editor.putBoolean(ReaderSettings.KEY_ANKI_DUPLICATES, duplicatesSwitch.isChecked)
+        editor.putBoolean(ReaderSettings.KEY_ANKI_DUPLICATES_ANYWHERE, anywhereSwitch.isChecked)
+        editor.putBoolean(ReaderSettings.KEY_ANKI_UPDATE_EXISTING, updateSwitch.isChecked)
+        if (connected) deck?.let { editor.putString(ReaderSettings.KEY_ANKI_DECK, it) }
         val model = shownModel
         if (model != null) {
             editor.putString(ReaderSettings.KEY_ANKI_MODEL, model)
@@ -359,7 +647,7 @@ class AnkiSetupActivity : ReaderScreen() {
                 CardBuilder.mappingToJson(drafts[model].orEmpty())
             )
             // Anki tells notes apart by their first field; that is what "already there" goes by.
-            fieldEditors.keys.firstOrNull()?.let { first ->
+            templates.keys.firstOrNull()?.let { first ->
                 editor.putString(ReaderSettings.KEY_ANKI_KEY_FIELD, ReaderSettings.keyFieldValue(model, first))
             }
         }
@@ -367,11 +655,5 @@ class AnkiSetupActivity : ReaderScreen() {
         Miner.forget()
         Toast.makeText(this, R.string.reader_anki_saved, Toast.LENGTH_SHORT).show()
         finish()
-    }
-
-    private companion object {
-        val ID_ANKIDROID = R.id.reader_anki_target_ankidroid
-        val ID_ANKICONNECT = R.id.reader_anki_target_ankiconnect
-        val ID_NONE = R.id.reader_anki_target_none
     }
 }

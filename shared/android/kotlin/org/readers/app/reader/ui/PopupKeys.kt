@@ -78,6 +78,10 @@ object PopupKeys {
             layer.close()
             return true
         }
+        if (code == KeyEvent.KEYCODE_P) {
+            layer.sayChosen() // a keyboard's: the controller's marks stay as they were
+            return true
+        }
         inputFrom(pad = true)
         when (buttonOf(code)) {
             "north" -> layer.mineWord(audio = false)
@@ -86,6 +90,7 @@ object PopupKeys {
             "south" -> layer.close()
         }
         when (code) {
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> layer.sayChosen()
             KeyEvent.KEYCODE_BUTTON_L1 -> layer.tab(-1)
             KeyEvent.KEYCODE_BUTTON_R1 -> layer.tab(1)
             KeyEvent.KEYCODE_DPAD_LEFT -> layer.kanjiStep(-1)

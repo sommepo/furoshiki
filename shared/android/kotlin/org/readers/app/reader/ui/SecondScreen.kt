@@ -202,7 +202,7 @@ class SecondScreen(
             backlogView?.release()
             slot.removeAllViews()
             val themed = ContextThemeWrapper(context, R.style.Theme_Reader)
-            val view = BacklogView(themed, game, searchable = false, live = true) { host.openDictionaries() }.apply {
+            val view = BacklogView(themed, game, searchable = false, live = true, offerAnkiSetup = { host.offerAnkiSetup(it) }) { host.openDictionaries() }.apply {
                 setBackgroundColor(MaterialColors.getColor(themed, com.google.android.material.R.attr.colorSurface, Color.BLACK))
                 isClickable = true
             }

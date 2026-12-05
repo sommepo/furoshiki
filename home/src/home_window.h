@@ -36,8 +36,9 @@
 #include "sounds.h"
 #include "steam_pad.h"
 
+#include "dictionary_panel.h"
+
 namespace Home {
-class DictionaryPanel;
 class DictionaryConversionStrip;
 class DictionaryConversionBox;
 class ScriptsPanel;
@@ -104,6 +105,7 @@ public:
         QString system_folder; ///< Where the console's BIOS, firmware or keys go
         QString status;        ///< What is there, or what is missing, in a few words
         bool ready{true};      ///< Nothing missing that its games need
+        bool zipped{};         ///< Only an archive (.zip/.7z/.rar) is in the folder
     };
     void SetConsoleSetup(std::function<ConsoleSetup(const QString& console)> setup,
                          std::function<void(const QString& console)> folders_changed) {
@@ -170,6 +172,16 @@ public:
     void SetSettingStep(std::function<void(const QString& row, int step)> step) {
         setting_step = std::move(step);
     }
+    /// A box of the program's over the pages (the Anki setup, anki_box.h): its keys first,
+    /// whether it is up, the pages' look when that changes, and script words the pages do not know.
+    std::function<bool(int key)> over_key;
+    std::function<bool()> over_open;
+    std::function<void(const DictionaryPanel::Style& style)> page_dressed;
+    std::function<bool(const QString& word, const QString& rest)> script_more;
+    /// The Anki setup was put away: the first steps go on from it, the page says its row again.
+    void AnkiClosed();
+    /// 0 a move, 1 a choice taken, 2 back, 3 refused: the pages' sounds, for such a box.
+    void PlayPageSound(int which);
     /// The choices of a row of the program's that is a choice, as the pages say them, and which
     /// is in use (-1 when the row is no choice); the picker takes one by stepping to it.
     void SetSettingChoices(std::function<std::pair<QStringList, int>(const QString& row)> choices) {
@@ -195,8 +207,20 @@ public:
     /// Steam Controller is the game's (Steam(), its ButtonChanged and AxisChanged).
     void SetPlaying(bool on) {
         playing_game = on;
-        pad.SetGameMode(on);
+        pad.SetGameMode(on || pc_game_in_front);
     }
+    /// A PC game Furoshiki reads is the window in front (pc_keys.h): the Steam Controller stays
+    /// Furoshiki's beside it, and its buttons are the game's (ButtonChanged, AxisChanged).
+    void SetPcGameInFront(bool on) {
+        if (on != pc_game_in_front) {
+            pc_game_in_front = on;
+            pad.SetGameMode(playing_game || on);
+            pad.SetActive(PadIsOurs());
+        }
+    }
+    /// Whether the Steam Controller is Furoshiki's: nothing it started runs and one of its own
+    /// windows is in front (this one, the lookup popup, a dialog), or a PC game it reads is.
+    [[nodiscard]] bool PadIsOurs() const;
     [[nodiscard]] SteamPad& Steam() {
         return pad;
     }
@@ -217,6 +241,10 @@ public:
     /// The study tracker's address ("http://host:8788"; empty: none), a setting of this device.
     /// Says `text` along the page's foot for a few seconds.
     void Say(const QString& text);
+    /// A short list of actions over the page (as Game folders' picker), for the program's rows.
+    void Choose(const QString& title, const QStringList& said, std::function<void(int)> take) {
+        OpenChoices(title, said, 0, std::move(take));
+    }
     /// Which other device read each game last, and when (services.h): said on a title's stage
     /// where that is later than this device's own last day.
     void SetElsewhere(QHash<QString, QPair<QString, QString>> read) {
@@ -230,6 +258,10 @@ public:
     void SetDictionaries(DictionaryShelf* shelf);
     /// The settings pages at Dictionaries, its rows in hand (the Quick menu's Dictionaries…).
     void ShowDictionaries();
+    /// A console's system files (its BIOS, firmware or keys) asked for under `title`: files chosen
+    /// and copied where its emulator looks, or its folder opened. The Consoles page's row, and
+    /// what a game that cannot start without them brings up.
+    void AskSystemFiles(const QString& console, const QString& title, const QString& note = {});
     /// The settings pages at a named section (e.g. "Popup"), its rows in hand.
     void ShowSettingsSection(const QString& section);
     /// The Consoles page at one console's layer and one of its games (the Game menu's Game settings).
@@ -365,6 +397,10 @@ public:
     /// Says something at the foot of the page for a few seconds.
     void Notify(const QString& text) {
         Say(text);
+    }
+    /// A question on the page, in its own look: `take` hears the index of the choice taken.
+    void Ask(const QString& title, const QStringList& choices, std::function<void(int)> take) {
+        OpenChoices(title, choices, 0, std::move(take));
     }
 
 protected:
@@ -555,7 +591,11 @@ private:
     [[nodiscard]] bool ShelfHovered(int kind, int index) const { return shelf_hover_kind == kind && shelf_hover_index == index; }
     /// Keys along a page's foot, right-aligned at `right`: each a word the pointer can take
     /// (a key of -1 is only said). Returns where the first begins.
-    double PutKeys(QPainter& p, const QFont& font, double right, double baseline, const QList<QPair<QString, int>>& keys);
+    /// With a keyboard nothing is drawn (no line of keys at the foot) unless `button`: a way out
+    /// the mouse needs, said without its key.
+    double PutKeys(QPainter& p, const QFont& font, double right, double baseline, const QList<QPair<QString, int>>& keys, bool button = false);
+    /// A small mark of work going on: bars that rise and fall.
+    void PaintHum(QPainter& p, const QRectF& box, const QColor& colour);
     /// A wizard step's foot: its keys as one line ("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK"), or, while
     /// a controller is the input, the same with the controller's buttons.
     void PutFoot(QPainter& p, const QFont& font, const QString& keys);
@@ -812,6 +852,7 @@ private:
     QHash<quint32, Eased> eased; ///< What comes and goes softly, by what it is (EaseKey)
     int ease_frame{};
     bool shelf_busy{};           ///< Something of the pages or the wizard is still moving
+    bool shelf_gliding{};        ///< A glide of PaintShelf's own was not at its end after the last frame
     int pages_first{};           ///< The first row shown
     double pages_first_at{};     ///< Where the list stands on its way there
     double pages_bar_at{};       ///< Where the mark of the row in hand stands, in rows
@@ -924,6 +965,7 @@ private:
     int place_tries{};     ///< Looks still to be taken for the started app's window
     bool dry_run{};
     bool playing_game{}; ///< A game plays over this page (SetPlaying)
+    bool pc_game_in_front{}; ///< SetPcGameInFront
     bool window_forced{};  ///< --window: never full screen
     int wheel_rest{};      ///< A wheel's turn not yet a whole step (1/8 degree)
     /// The CONSOLES page: the settings shown for the layer chosen (all consoles, or one).
@@ -987,7 +1029,7 @@ private:
     bool OpenPick(int row);
     /// A picker of these choices over the window, in the page's colours (OpenPick's).
     void OpenChoices(const QString& title, const QStringList& said, int now, std::function<void(int)> take,
-                     std::function<void(int)> focus = {}, bool keep_preview = false);
+                     std::function<void(int)> focus = {}, bool keep_preview = false, const QString& note = {});
     /// The Dictionaries page (home_dictionaries.inc): a list of its own over the page's place for
     /// rows (dictionary_panel.h), placed and dressed as the page is drawn.
     void DictionaryImportAsk();
@@ -1009,6 +1051,7 @@ private:
     QList<ScriptGame> script_art_queue;
     int script_art_done{}, script_art_total{}, script_art_found{};
     QString dictionary_style; ///< What the panel was dressed for last (theme and scale)
+    bool anki_from_welcome{}; ///< The Anki setup was opened by the first steps, which wait for it
     QPointer<ChoicePicker> picker;
     std::function<bool(const QString&)> setting_is_set;
     std::function<void(const QString&)> setting_reset;

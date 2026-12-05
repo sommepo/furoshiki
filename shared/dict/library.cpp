@@ -363,7 +363,7 @@ void Library::LoadLocked(bool have_lock) {
     const fs::path root = PathOf(folder);
     // Read before the files, so that a change made meanwhile is seen at the next call.
     seen_state = StateOf(root);
-    // A dictionary's folder never changes once imported: what is open already is kept.
+    // A dictionary's binary tables never change once imported; info.json may later learn update addresses.
     std::unordered_map<std::string, std::unique_ptr<Loaded>> open;
     for (auto& loaded : dictionaries) {
         open.emplace(loaded->info.folder, std::move(loaded));
@@ -398,6 +398,13 @@ void Library::LoadLocked(bool have_lock) {
                         std::unique_ptr<Loaded> same = std::move(kept->second);
                         same->info.id = loaded->info.id;
                         same->info.enabled = loaded->info.enabled;
+                        if (same->info.index_url.empty()) {
+                            Json::Value info;
+                            if (Json::Parse(ReadFile(root / PathOf(loaded->info.folder) / "info.json"), info)) {
+                                same->info.index_url = info.String("indexUrl");
+                                same->info.download_url = info.String("downloadUrl");
+                            }
+                        }
                         dictionaries.push_back(std::move(same));
                         continue;
                     }
@@ -409,6 +416,8 @@ void Library::LoadLocked(bool have_lock) {
                     loaded->info.title = info.String("title");
                     loaded->info.revision = info.String("revision");
                     loaded->info.author = info.String("author");
+                    loaded->info.index_url = info.String("indexUrl");
+                    loaded->info.download_url = info.String("downloadUrl");
                     loaded->info.description = info.String("description");
                     loaded->info.frequency_mode = info.String("frequencyMode");
                     loaded->info.scope = info.String("scope");
@@ -714,6 +723,44 @@ void Library::Delete(const std::vector<std::int64_t>& ids) {
     }
 }
 
+bool Library::AddUpdateAddressesLocked(const std::string& title, const std::string& index_url, const std::string& download_url) {
+    // The maintainer, 2026-12-05: Check for updates with no dictionary that knows where its
+    // updates are "should prompt user to reimport, since it's a new feature". A dictionary
+    // imported again is refused as installed, so this is where it learns its addresses.
+    bool added = false;
+    for (auto& loaded : dictionaries) {
+        if (loaded->info.title != title || !loaded->info.index_url.empty() || !loaded->info.scope.empty()) {
+            continue;
+        }
+        Detail::Written written;
+        written.title = loaded->info.title;
+        written.revision = loaded->info.revision;
+        written.author = loaded->info.author;
+        written.index_url = index_url;
+        written.download_url = download_url;
+        written.description = loaded->info.description;
+        written.frequency_mode = loaded->info.frequency_mode;
+        written.scope = loaded->info.scope;
+        written.styles = loaded->info.styles;
+        written.terms = loaded->info.terms;
+        written.metas = loaded->info.metas;
+        written.media = loaded->info.media;
+        written.kanji = loaded->info.kanji;
+        const fs::path path = PathOf(folder) / PathOf(loaded->info.folder) / "info.json";
+        if (!WriteWhole(path, Detail::InfoJson(written, loaded->info.id))) {
+            continue;
+        }
+        loaded->info.index_url = index_url;
+        loaded->info.download_url = download_url;
+        added = true;
+        break;
+    }
+    if (added) {
+        SaveLocked();
+    }
+    return added;
+}
+
 ImportResult Library::Import(const std::string& zip_path, const ImportOptions& options) {
     return ImportWith(options, [&zip_path](const std::string& folder, const ImportOptions& given,
                                            const std::function<bool(const std::string&)>& taken) {
@@ -738,11 +785,12 @@ ImportResult Library::ImportWith(
     // Its id is taken when it joins the library (another process may import meanwhile).
     const std::string temporary = ".import-" + std::to_string(random()) + "-" + std::to_string(random());
     const fs::path work = root / temporary;
-    const auto taken = [this](const std::string& title) {
+    const auto taken = [this, replace_id = options.replace_id](const std::string& title) {
         std::lock_guard lock(mutex);
         RefreshLocked();
-        return std::any_of(dictionaries.begin(), dictionaries.end(),
-                           [&title](const auto& loaded) { return loaded->info.title == title; });
+        return std::any_of(dictionaries.begin(), dictionaries.end(), [&title, replace_id](const auto& loaded) {
+            return loaded->info.title == title && (replace_id <= 0 || loaded->info.id != replace_id);
+        });
     };
     ImportOptions given = options;
     if (const char* ahead = std::getenv("FUROSHIKI_DICT_AHEAD_MB")) { // for the benches
@@ -759,17 +807,46 @@ ImportResult Library::ImportWith(
     if (!written.ok) {
         fs::remove_all(work, error);
         result.error = written.error;
+        if (written.already_there && !written.index_url.empty() && options.replace_id <= 0) {
+            std::lock_guard lock(mutex);
+            ProcessLock shared(folder);
+            RefreshLocked(true);
+            result.update_address_added = AddUpdateAddressesLocked(written.title, written.index_url, written.download_url);
+        }
+        return result;
+    }
+    if (options.before_join) {
+        options.before_join();
+    }
+    if (options.keep_going && !options.keep_going()) {
+        fs::remove_all(work, error);
+        result.error = "Import cancelled";
         return result;
     }
     std::lock_guard lock(mutex);
     ProcessLock shared(folder);
     RefreshLocked(true);
-    if (std::any_of(dictionaries.begin(), dictionaries.end(),
-                    [&](const auto& loaded) { return loaded->info.title == written.title; })) {
+    if (std::any_of(dictionaries.begin(), dictionaries.end(), [&](const auto& loaded) {
+            return loaded->info.title == written.title &&
+                   (options.replace_id <= 0 || loaded->info.id != options.replace_id);
+        })) {
         fs::remove_all(work, error);
         result.already_there = true;
         result.error = "\"" + written.title + "\" is already installed";
+        if (!written.index_url.empty() && options.replace_id <= 0) {
+            result.update_address_added = AddUpdateAddressesLocked(written.title, written.index_url, written.download_url);
+        }
         return result;
+    }
+    auto old_it = dictionaries.end();
+    if (options.replace_id > 0) {
+        old_it = std::find_if(dictionaries.begin(), dictionaries.end(),
+                              [&](const auto& loaded) { return loaded->info.id == options.replace_id; });
+        if (old_it == dictionaries.end()) {
+            fs::remove_all(work, error);
+            result.error = "The dictionary to replace is no longer installed";
+            return result;
+        }
     }
     const std::int64_t id = next_id;
     if (!WriteWhole(work / "info.json", Detail::InfoJson(written, id))) {
@@ -795,6 +872,8 @@ ImportResult Library::ImportWith(
     loaded->info.title = written.title;
     loaded->info.revision = written.revision;
     loaded->info.author = written.author;
+    loaded->info.index_url = written.index_url;
+    loaded->info.download_url = written.download_url;
     loaded->info.description = written.description;
     loaded->info.frequency_mode = written.frequency_mode;
     loaded->info.scope = written.scope;
@@ -803,15 +882,32 @@ ImportResult Library::ImportWith(
     loaded->info.metas = written.metas;
     loaded->info.media = written.media;
     loaded->info.kanji = written.kanji;
-    dictionaries.push_back(std::move(loaded));
+    std::unique_ptr<Loaded> replaced;
+    fs::path replaced_folder;
+    if (old_it != dictionaries.end()) {
+        loaded->info.enabled = (*old_it)->info.enabled;
+        replaced_folder = root / PathOf((*old_it)->info.folder);
+        replaced = std::move(*old_it);
+        *old_it = std::move(loaded);
+    } else {
+        dictionaries.push_back(std::move(loaded));
+    }
     const std::int64_t saved_next_id = next_id;
     next_id = id + 1;
     if (!SaveLocked()) {
-        dictionaries.pop_back();
+        if (replaced) {
+            *old_it = std::move(replaced);
+        } else {
+            dictionaries.pop_back();
+        }
         next_id = saved_next_id;
         fs::remove_all(root / name, error);
         result.error = "Couldn't save the dictionary list (is the disk full?)";
         return result;
+    }
+    if (replaced) {
+        replaced.reset(); // unmap the old files before removing their folder
+        fs::remove_all(replaced_folder, error);
     }
     result.ok = true;
     result.id = id;
@@ -825,6 +921,39 @@ ImportResult Library::ImportWith(
 void Library::UseLibraryIndex(bool use) {
     std::lock_guard lock(mutex);
     use_library_index = use;
+}
+
+/// A key that is no reading: nothing but long-vowel marks, middle dots, dashes and spaces. Some
+/// dictionaries put "ー" where an entry has no reading (two Pixiv dictionaries: 9,128 entries
+/// each), so that a scan beginning with ー found them all (18,271 rows, 20 ms, 24 entries shown
+/// that have nothing to do with it). Such a key finds terms by their expression only.
+bool Library::FillerReading(std::string_view key) {
+    static const std::string_view fillers[] = {"\xE3\x83\xBC", // ー
+                                               "\xEF\xBD\xB0", // ｰ
+                                               "\xE3\x83\xBB", // ・
+                                               "\xE3\x80\x9C", // 〜
+                                               "\xEF\xBD\x9E", // ～
+                                               "\xE2\x80\x95", // ―
+                                               "\xEF\xBC\x8D", // －
+                                               "\xE3\x80\x80", // an ideographic space
+                                               "-", "~", " "};
+    if (key.empty()) {
+        return false;
+    }
+    while (!key.empty()) {
+        bool found = false;
+        for (const std::string_view filler : fillers) {
+            if (key.starts_with(filler)) {
+                key.remove_prefix(filler.size());
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::vector<Term> Library::FindTerms(const std::vector<std::string>& keys, const std::string& game) {
@@ -895,6 +1024,9 @@ std::vector<Term> Library::FindTerms(const std::vector<std::string>& keys, const
         }
         for (const bool by_reading : {false, true}) {
             for (std::size_t k = 0; k < chunk.size(); ++k) {
+                if (by_reading && FillerReading(chunk[k])) {
+                    continue;
+                }
                 for (const auto& [id, item] : found[k]) {
                     const Loaded& loaded = *usable.at(id);
                     if (item >= loaded.entries.count) {

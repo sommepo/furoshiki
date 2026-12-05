@@ -289,6 +289,9 @@ private:
     /// The sound converted to the reader's rate (ConsoleTraits::AudioSampleRate).
     std::vector<int16_t> resampled;
     double resample_phase{};
+    int16_t resample_last[2]{};
+    bool has_resample_last{};
+    uint32_t resample_rate{};
 };
 
 } // namespace Home

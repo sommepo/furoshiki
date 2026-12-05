@@ -55,6 +55,8 @@ private:
         std::u16string suffix_out;
         int class_in;
         int class_out;
+        /// The ending counts only right after a kanji: 高え, but not こえ.
+        bool after_kanji{false};
     };
 
     void Apply(const std::vector<int>& candidates, const Deinflection& current,

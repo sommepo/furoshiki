@@ -215,7 +215,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 Log.w("Updater", "install failed ($status): $message")
                 val said = if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
                     "Couldn't install the update: this copy of Furoshiki was signed differently. Install the new version by hand."
-                else "Couldn't install the update. Try again from Settings › About."
+                else "Couldn't install the update. Try again from Settings › Sync & About."
                 Toast.makeText(context, said, Toast.LENGTH_LONG).show()
             }
         }

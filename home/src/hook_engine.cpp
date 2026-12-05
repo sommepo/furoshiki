@@ -77,6 +77,47 @@ Event TextOn(const QString& name, const QString& code, quint32 pid, quint64 addr
 }
 } // namespace
 
+std::optional<QByteArray> InjectLines::Take(const QByteArray& raw) {
+    QByteArray line = raw;
+    // ESC [ ... and a letter: what a terminal is told, never part of a message (JSON writes an
+    // escape character inside a string as \u001b).
+    for (qsizetype at = line.indexOf("\x1b["); at >= 0; at = line.indexOf("\x1b[", at)) {
+        qsizetype end = at + 2;
+        while (end < line.size() && (line[end] < 0x40 || line[end] > 0x7e)) {
+            ++end;
+        }
+        line.remove(at, end < line.size() ? end - at + 1 : line.size() - at);
+    }
+    line = line.trimmed();
+    if (!line.startsWith('{') || !line.contains("\"furoshiki_part\"")) {
+        return line;
+    }
+    const QJsonObject part = QJsonDocument::fromJson(line).object().value(QStringLiteral("payload")).toObject();
+    if (part.value(QStringLiteral("cmd")).toString() != QStringLiteral("furoshiki_part")) {
+        return line; // a game's own words
+    }
+    const qint64 of_message = static_cast<qint64>(part.value(QStringLiteral("id")).toDouble());
+    const int n = part.value(QStringLiteral("n")).toInt(), of = part.value(QStringLiteral("of")).toInt();
+    if (n == 1) {
+        parts.clear();
+        id = of_message;
+        next = 1;
+    }
+    if (of_message != id || n != next || of < n) {
+        // A part out of its place: the message is lost, and the next one starts clean.
+        Clear();
+        return std::nullopt;
+    }
+    parts += part.value(QStringLiteral("data")).toString().toLatin1();
+    next = n + 1;
+    if (n < of) {
+        return std::nullopt;
+    }
+    const QByteArray whole = parts;
+    Clear();
+    return whole;
+}
+
 std::optional<Event> ReadInjectLine(const QByteArray& raw) {
     const QByteArray line = raw.trimmed();
     if (line.isEmpty()) {

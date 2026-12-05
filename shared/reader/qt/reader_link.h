@@ -37,6 +37,9 @@ struct Game {
     QString title;
     QString path;
     QString cover; ///< A picture's file, or empty
+    /// False for a game no game script reads, which Furoshiki lists all the same (its own
+    /// lists only; the file then says "script": false).
+    bool script{true};
 };
 
 /// The folder shared with Reader Home: READER_HOME_DIR when set (tests), else "reader-home"

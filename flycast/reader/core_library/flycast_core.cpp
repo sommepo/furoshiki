@@ -117,7 +117,7 @@ const reader_core_setting Settings[] = {
 const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
 const char* const RegionLabels[] = {"Automatic", "Japan", "USA", "Europe"};
 const char* const LanguageLabels[] = {"Japanese", "English", "German", "French", "Spanish", "Italian"};
-const char* const WidescreenLabels[] = {"Off", "Cheats", "Hack", "Hack, fill the window"};
+const char* const WidescreenLabels[] = {"Off", "Cheats", "Hack", "Hack (fill window)"};
 const char* const FilterLabels[] = {"Automatic", "Nearest", "Linear"};
 const char* const* const SettingLabels[] = {nullptr, AspectLabels, nullptr, nullptr, RegionLabels, LanguageLabels,
                                             WidescreenLabels, FilterLabels, nullptr, nullptr, nullptr};
@@ -450,7 +450,8 @@ const char* const AlphaValues[] = {"Per strip", "per-strip (fast, least accurate
 const char* const BufferValues[] = {"512 MB", "512MB", "1 GB", "1GB", "2 GB", "2GB", "4 GB", "4GB", nullptr};
 const char* const LayerValues[] = {"8", "8", "16", "16", "32", "32", "64", "64", "96", "96", "128", "128", nullptr};
 const char* const AnisotropicValues[] = {"Off", "off", "2x", "2", "4x", "4", "8x", "8", "16x", "16", nullptr};
-const char* const SkipValues[] = {"Off", "disabled", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5", "6", "6", nullptr};
+const char* const SkipValues[] = {"Off", "disabled", "1 frame", "1", "2 frames", "2", "3 frames", "3",
+                                  "4 frames", "4", "5 frames", "5", "6 frames", "6", nullptr};
 const char* const ClockValues[] = {"50%", "100", "55%", "110", "60%", "120", "65%", "130", "70%", "140", "75%", "150", "80%", "160", "85%", "170", "90%", "180", "95%", "190", "100%", "200", "105%", "210", "110%", "220", "115%", "230", "120%", "240", "125%", "250", "130%", "260", "135%", "270", "140%", "280", "145%", "290", "150%", "300", "155%", "310", "160%", "320", "165%", "330", "170%", "340", "175%", "350", "180%", "360", "185%", "370", "190%", "380", "195%", "390", "200%", "400", "205%", "410", "210%", "420", "215%", "430", "220%", "440", "225%", "450", "230%", "460", "235%", "470", "240%", "480", "245%", "490", "250%", "500", nullptr};
 
 const ReaderLibretro::OptionSetting OptionSettings[] = {
@@ -460,13 +461,13 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"dc.oit_buffer", "Transparency buffer", "reicast_oit_abuffer_size", "512 MB", BufferValues},
     {"dc.oit_layers", "Transparent layers", "reicast_oit_layers", "32", LayerValues},
     {"dc.framebuffer", "Full framebuffer emulation", "reicast_emulate_framebuffer", "0", OnOff},
-    {"dc.render_to_texture", "Render to texture buffer", "reicast_enable_rttb", "0", OnOff},
+    {"dc.render_to_texture", "Render-to-texture buffer", "reicast_enable_rttb", "0", OnOff},
     {"dc.mipmapping", "Mipmapping", "reicast_mipmapping", "1", OnOff},
     {"dc.fog", "Fog", "reicast_fog", "1", OnOff},
     {"dc.modifier_volumes", "Modifier volumes", "reicast_volume_modifier_enable", "1", OnOff},
     {"dc.anisotropic", "Anisotropic filtering", "reicast_anisotropic_filtering", "4x", AnisotropicValues},
     {"dc.pvr2_filter", "PowerVR2 post-processing", "reicast_pvr2_filtering", "0", OnOff},
-    {"dc.bleeding_edge", "Fix upscaling edges", "reicast_fix_upscale_bleeding_edge", "1", OnOff},
+    {"dc.bleeding_edge", "Fix upscaling edge bleeding", "reicast_fix_upscale_bleeding_edge", "1", OnOff},
     {"dc.depth_interpolation", "Native depth interpolation", "reicast_native_depth_interpolation", "0", OnOff},
     {"dc.delay_swap", "Delay frame swapping", "reicast_delay_frame_swapping", "1", OnOff},
     {"dc.detect_rate", "Detect frame rate changes", "reicast_detect_vsync_swap_interval", "0", OnOff},
@@ -478,7 +479,7 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"dc.fast_loading", "Fast disc loading", "reicast_gdrom_fast_loading", "0", OnOff},
     {"dc.ram_32mb", "32 MB RAM", "reicast_dc_32mb_mod", "0", OnOff},
     {"dc.dsp", "DSP emulation", "reicast_enable_dsp", "1", OnOff},
-    {"dc.vmu_sound", "VMU sounds", "reicast_vmu_sound", "0", OnOff},
+    {"dc.vmu_sound", "VMU sound", "reicast_vmu_sound", "0", OnOff},
 };
 
 /// Always so here: the emulation inside retro_run on the core's thread (the reader's frame and

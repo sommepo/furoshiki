@@ -84,6 +84,7 @@ private:
     qint64 began_seen{-1};
     qint64 audio_began{-1}; ///< Where the game's sound was when the boxes began to change
     QHash<qint64, QString> handed;
+    QHash<qint64, qint64> handed_audio; ///< Audio start position kept per helper line ID, for replacements
     qint64 last_id{-1};
     QList<QRectF> boxes;
     bool on_screen{}, placed{};

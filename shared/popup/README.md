@@ -94,10 +94,14 @@ To match Yomitan, Hoshi, and Hachidori's CSS rendering without forcing a compact
   each render in their own direction.
 - **Pitch accent** (`pitchAccents`, per reading; `pitches` remains as text): `look.pitch` is
   `"over"` (the default since 2026-11-23: a line over the reading's kana in the furigana, the
-  reading beside the word, or a kana word itself, `.pitch-text.over`; additional positions appear
-  beside the word in `"text"` style), `"graph"` (a dot per mora, particle as a triangle, last high
+  reading beside the word, or a kana word itself, `.pitch-text.over`; a word with a reading
+  of its own that has several positions has no line on its reading: all of them stand in one
+  row beside the word, alike, `.pitch-accent.over` in the reading's look, and the reading beside
+  the word is left out, since 2026-12-04; a kana word keeps the first on itself), `"graph"` (a dot per mora, particle as a triangle, last high
   mora open: `.pitch-accent` > `svg.pitch-graph`), `"text"` (reading with drop marker:
-  `.pitch-text` > `.mora.high`, `.end`), `"number"` (`[0]`), `"all"` (graph, reading with drop,
+  `.pitch-text` > `.mora.high`, `.end`, whose `::after` is the short hook where the pitch falls
+  (0.4em, since 2026-12-04; a tester found a line as tall as the kana too long); with it and with `"all"` the readings written with their
+  pitch stand in place of the plain reading beside the word, which is not said twice), `"number"` (`[0]`), `"all"` (graph, reading with drop,
   and number, with ꜜ at the drop), or `"off"`. Duplicate positions are merged, listing the
   dictionaries that report each one in its tooltip. Yomitan's high/low strings (`"LHHL"`) are
   converted to numeric positions.
@@ -107,6 +111,38 @@ To match Yomitan, Hoshi, and Hachidori's CSS rendering without forcing a compact
 - **`look.width`**: the widest the popup may be, in px at 100 % (280 to 1000; dp on Android, 240
   to 900); 0, the default: 480 px on a computer, 400 dp on Android (the classic popup keeps 420 and
   340). The app sizes its window by it; the page does not read it.
+
+## Folded dictionaries, one rank, meanings kept back (2026-12-05)
+
+For people with many dictionaries (a tester: scrolling through them on a phone held sideways is
+hard), made to need no setting up. All three are the page's; the apps only pass the settings.
+
+- **`look.fold`**: how many of a word's dictionaries start expanded. `-1` (default): up to three
+  dictionaries all stay expanded; with four or more, the first two stay expanded and the rest
+  collapse to one line showing the dictionary name and the start of its first meaning
+  (`.dictionary-name.folded` > `.fold-preview`). `0`: all expanded. `1` to `9`: that many
+  expanded. **`look.folds`** (`{title: "open" | "folded"}`, stored in `reader_dictionary_folds`,
+  set on each app's Dictionaries page under "Collapsible dictionary" / "Collapsible dictionaries…")
+  forces one dictionary to always expand or always collapse. A word never shows with every
+  dictionary collapsed: the first one with a match expands. Tapping a collapsed name expands it,
+  tapping an expanded name collapses it, and manual toggles last until the page reloads. A
+  collapsed dictionary's senses are not built until expanded. Expanding uses the same growth
+  animation and controller button as "more" (`Reader.toggleMore`, marked on the first collapsed
+  dictionary). With a controller (the maintainer, 2026-12-05), D-pad left and right move between
+  dictionaries of the chosen word outside the Kanji tab (`Reader.kanjiStep` falls back to
+  `stepDictionary`; `.dictionary-name.pad-at` tints the selected header with the east button
+  mark): pressing east expands or collapses that dictionary, while up and down still move between
+  words. On Android without a controller, each dictionary header is at least 40px tall for touch.
+- **`look.frequency`**: `"auto"` (default) combines two or more ranked lists into a single
+  `Rank N` tag using the harmonic mean of their ranks (each frequency's `rank`, supplied by the
+  apps for non-occurrence frequency lists). Tapping the tag expands every list beside it.
+  `"lists"` shows every list at once, as before. Words ranked by only one list show as before
+  either way. `labels.rank` supplies the "Rank" label.
+- **`look.recall`**: `"off"` (default), `"anki"`, or `"seen"`. A word in Anki
+  (`state === "inDeck"`, applied both on initial draw and when Anki status arrives asynchronously
+  via `Reader.setBox` or `Reader.setStates`), or with `"seen"` any word looked up before
+  (`history`), hides its definitions behind a "Show meaning" link (`labels.recall`,
+  `.entry.recall`, `.recall-more`) so the reader can test recall first. It opens like "more".
 
 ## Speed with many dictionaries (2026-11-23)
 
@@ -144,7 +180,9 @@ entry's first sense). Each sense says its dictionary's `kind` (`"word"`, `"gramm
 a sense with `"name": true` is a name); an entry is in every tab it has senses of, with those
 senses only (its card buttons in each). The rule for a dictionary's kind, the same on both
 platforms (`DictionaryKinds.kt`, `PopupModel::KindOf`): the kind the user gave it (Android's
-dictionaries page: a tap on its name; `reader_dictionary_kinds`, a JSON object title → kind);
+dictionaries page: a tap on its name; Furoshiki's Dictionaries page: *Type…* among a row's
+actions, and the page's TYPE column says the same kind since 2026-12-04;
+`reader_dictionary_kinds`, a JSON object title → kind);
 the running game's names dictionary: names; its title: `grammar|文法|文型|語法|DOJG|Bunpro` →
 grammar, `JMnedict|人名` → names, `kanji|漢字|字典` → kanji for an entry of one character (a
 compound there is a word); else words.
@@ -362,3 +400,40 @@ motion itself only on a device.
   popup's height. The size message says `rail` (the kanji rail is shown), so the desktop's backlog
   sends left and right to it.
 
+
+## Looking up words inside meanings, and word audio (2026-12-05)
+
+- **Looked up in place.** Tapping or clicking Japanese text inside a meaning posts
+  `{type:"lookup", text, whole}`: up to 24 characters from the tapped character to the end of its
+  block (or the full selection or cross-reference text when present). The app looks it up and
+  updates the popup with `trail` (previous words, starting with the game's word) and `here` (the
+  current word), drawn as a breadcrumb row at the top. Clicking a breadcrumb or the back arrow
+  posts `{type:"back", to}` (without `to`: one step back). A lookup with no matches leaves the
+  popup unchanged. Mining a word looked up inside a meaning keeps the game's sentence and marks
+  the original word. `look.inside: "off"` disables this; plain-text clicks are ignored while a
+  controller (`pad`) is active.
+- **Hover lookup with a mouse** (the maintainer, 2026-12-05: "yes add hover"). `model.hover` uses
+  the app's hover setting (`"always"`, `"shift"`, or `"off"`; sent by desktop only so touch
+  screens still tap). Resting the mouse for 180 ms on Japanese text inside a meaning triggers a
+  lookup, skipping dictionary links (which still require a click). After each new result, the
+  pointer must move at least 6 px before triggering another lookup so shifting content does not
+  chain lookups under a stationary cursor.
+- **Word audio.** A speaker icon beside each word posts `{type:"say", index}`; the app replies via
+  `Reader.said(index, address)` with a `data:` URI to play, or `""` if no source has a recording
+  (which dims the speaker). The page caches recordings in memory and the app caches them on disk
+  so repeated plays need no network request. `look.audio` can be `"button"` (default), `"auto"`
+  (plays the first entry 350 ms after the popup opens so passing hovers do not trigger audio), or
+  `"off"`. Audio sources come from `WordAudio` (the "Audio sources" setting, one per line in
+  priority order: `jpod`, or a URL containing `{term}` and `{reading}` returning audio or a
+  Yomitan `audioSourceList` JSON response).
+
+**Dictionary cross-references** (`<a>` elements in structured content, such as "→筋書き") use the
+same lookup path, reading `data-query` (from the link's `query` parameter) or the link text, and
+work even when a controller is active. **The speaker icon** appears on "word" and "name" entries.
+
+## Custom dictionary names and CSS (2026-12-05)
+
+`look.names` maps `{title: name}`: when set (via "Name in the popup…" on the Dictionaries page),
+the custom name replaces the dictionary's title in popup headings and frequency badges. Custom
+per-dictionary CSS ("Custom CSS…", stored by title in `reader_dictionary_css`) is appended after
+that dictionary's own stylesheet in `styles`, so the page scopes it to that dictionary's entries.

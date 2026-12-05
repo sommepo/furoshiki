@@ -30,6 +30,7 @@ const QString ReaderSettings::KeyPopupMarkUnknown = QStringLiteral("reader_popup
 const QString ReaderSettings::KeyPopupLookups = QStringLiteral("reader_popup_lookups");
 const QString ReaderSettings::KeyPopupTheme = QStringLiteral("reader_popup_theme");
 const QString ReaderSettings::KeyDictionaryKinds = QStringLiteral("reader_dictionary_kinds");
+const QString ReaderSettings::KeyDictionaryCategories = QStringLiteral("reader_dictionary_categories");
 const QString ReaderSettings::KeyPopupCss = QStringLiteral("reader_popup_css");
 const QString ReaderSettings::KeyPopupOpacity = QStringLiteral("reader_popup_opacity");
 const QString ReaderSettings::KeyPopupRadius = QStringLiteral("reader_popup_radius");
@@ -38,6 +39,16 @@ const QString ReaderSettings::KeyPopupHideTags = QStringLiteral("reader_popup_hi
 const QString ReaderSettings::KeyPopupPortrait = QStringLiteral("reader_popup_portrait");
 const QString ReaderSettings::KeyPopupGlossary = QStringLiteral("reader_popup_glossary");
 const QString ReaderSettings::KeyPopupPitch = QStringLiteral("reader_popup_pitch");
+const QString ReaderSettings::KeyPopupFold = QStringLiteral("reader_popup_fold");
+const QString ReaderSettings::KeyPopupFrequency = QStringLiteral("reader_popup_frequency");
+const QString ReaderSettings::KeyPopupRecall = QStringLiteral("reader_popup_recall");
+const QString ReaderSettings::KeyPopupAudio = QStringLiteral("reader_popup_audio");
+const QString ReaderSettings::KeyWordAudioSources = QStringLiteral("reader_word_audio_sources");
+const QString ReaderSettings::KeyWordAudioLocal = QStringLiteral("reader_word_audio_local");
+const QString ReaderSettings::KeyScanReplacements = QStringLiteral("reader_scan_replacements");
+const QString ReaderSettings::KeyDictionaryNames = QStringLiteral("reader_dictionary_names");
+const QString ReaderSettings::KeyDictionaryCss = QStringLiteral("reader_dictionary_css");
+const QString ReaderSettings::KeyDictionaryFolds = QStringLiteral("reader_dictionary_folds");
 const QString ReaderSettings::KeyPopupWidth = QStringLiteral("reader_popup_width");
 const QString ReaderSettings::KeyHoverLookup = QStringLiteral("reader_hover_lookup");
 const QString ReaderSettings::KeyCursorButton = QStringLiteral("reader_cursor_button");
@@ -86,6 +97,7 @@ const QString ReaderSettings::KeyAnkiTags = QStringLiteral("reader_anki_tags");
 const QString ReaderSettings::KeyAnkiConnectUrl = QStringLiteral("reader_ankiconnect_url");
 const QString ReaderSettings::KeyAnkiConnectKey = QStringLiteral("reader_ankiconnect_key");
 const QString ReaderSettings::KeyAnkiDuplicates = QStringLiteral("reader_anki_duplicates");
+const QString ReaderSettings::KeyAnkiUpdateExisting = QStringLiteral("reader_anki_update_existing");
 const QString ReaderSettings::KeyAnkiDuplicatesAnywhere =
     QStringLiteral("reader_anki_duplicates_anywhere");
 const QString ReaderSettings::KeyAnkiKeyField = QStringLiteral("reader_anki_key_field");
@@ -302,6 +314,141 @@ QHash<QString, QString> ReaderSettings::DictionaryKinds() const {
     }
     return out;
 }
+void ReaderSettings::SetDictionaryKind(const QString& title, const QString& kind) {
+    static const QStringList known{QStringLiteral("word"), QStringLiteral("grammar"), QStringLiteral("kanji"),
+                                   QStringLiteral("name")};
+    QJsonObject kinds = QJsonDocument::fromJson(String(KeyDictionaryKinds, {}).toUtf8()).object();
+    if (known.contains(kind)) {
+        kinds.insert(title, kind);
+    } else {
+        kinds.remove(title);
+    }
+    SetFileValue(KeyDictionaryKinds, QString::fromUtf8(QJsonDocument(kinds).toJson(QJsonDocument::Compact)));
+}
+int ReaderSettings::PopupFold() const {
+    bool ok = false;
+    const int value = String(KeyPopupFold, QStringLiteral("-1")).toInt(&ok);
+    return ok ? std::clamp(value, -1, 9) : -1;
+}
+QString ReaderSettings::PopupFrequency() const {
+    return String(KeyPopupFrequency, QStringLiteral("auto")) == QStringLiteral("lists") ? QStringLiteral("lists")
+                                                                                        : QStringLiteral("auto");
+}
+QString ReaderSettings::PopupRecall() const {
+    const QString value = String(KeyPopupRecall, QStringLiteral("off"));
+    return value == QStringLiteral("anki") || value == QStringLiteral("seen") ? value : QStringLiteral("off");
+}
+QString ReaderSettings::PopupAudio() const {
+    const QString value = String(KeyPopupAudio, QStringLiteral("button"));
+    return value == QStringLiteral("auto") || value == QStringLiteral("off") ? value : QStringLiteral("button");
+}
+QString ReaderSettings::WordAudioSources() const {
+    return String(KeyWordAudioSources, {});
+}
+QString ReaderSettings::WordAudioLocal() const {
+    return String(KeyWordAudioLocal, {});
+}
+QString ReaderSettings::ScanReplacements() const {
+    return String(KeyScanReplacements, {});
+}
+QJsonObject ReaderSettings::DictionaryFolds() const {
+    QJsonObject out;
+    const QJsonObject folds = QJsonDocument::fromJson(String(KeyDictionaryFolds, {}).toUtf8()).object();
+    for (auto it = folds.begin(); it != folds.end(); ++it) {
+        const QString fold = it.value().toString();
+        if (fold == QStringLiteral("open") || fold == QStringLiteral("folded")) {
+            out.insert(it.key(), fold);
+        }
+    }
+    return out;
+}
+void ReaderSettings::SetDictionaryFold(const QString& title, const QString& fold) {
+    QJsonObject folds = DictionaryFolds();
+    if (fold == QStringLiteral("open") || fold == QStringLiteral("folded")) {
+        folds.insert(title, fold);
+    } else {
+        folds.remove(title);
+    }
+    SetFileValue(KeyDictionaryFolds, QString::fromUtf8(QJsonDocument(folds).toJson(QJsonDocument::Compact)));
+}
+QJsonObject ReaderSettings::DictionaryNames() const {
+    return QJsonDocument::fromJson(String(KeyDictionaryNames, {}).toUtf8()).object();
+}
+QJsonObject ReaderSettings::DictionaryCss() const {
+    return QJsonDocument::fromJson(String(KeyDictionaryCss, {}).toUtf8()).object();
+}
+void ReaderSettings::SetDictionaryName(const QString& title, const QString& name) {
+    QJsonObject names = DictionaryNames();
+    if (name.trimmed().isEmpty() || name.trimmed() == title) {
+        names.remove(title);
+    } else {
+        names.insert(title, name.trimmed());
+    }
+    SetFileValue(KeyDictionaryNames, QString::fromUtf8(QJsonDocument(names).toJson(QJsonDocument::Compact)));
+}
+void ReaderSettings::SetDictionaryCss(const QString& title, const QString& css) {
+    QJsonObject all = DictionaryCss();
+    if (css.trimmed().isEmpty()) {
+        all.remove(title);
+    } else {
+        all.insert(title, css.trimmed());
+    }
+    SetFileValue(KeyDictionaryCss, QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Compact)));
+}
+namespace {
+const QStringList& KnownCategories() {
+    static const QStringList known{QStringLiteral("monolingual"), QStringLiteral("bilingual"), QStringLiteral("exclude"),
+                                   QStringLiteral("none")};
+    return known;
+}
+} // namespace
+QHash<QString, QString> ReaderSettings::DictionaryCategories() const {
+    QHash<QString, QString> out;
+    const QJsonObject categories = QJsonDocument::fromJson(String(KeyDictionaryCategories, {}).toUtf8()).object();
+    for (auto it = categories.begin(); it != categories.end(); ++it) {
+        if (KnownCategories().contains(it.value().toString())) {
+            out.insert(it.key(), it.value().toString());
+        }
+    }
+    return out;
+}
+void ReaderSettings::SetDictionaryCategory(const QString& title, const QString& category) {
+    QJsonObject categories = QJsonDocument::fromJson(String(KeyDictionaryCategories, {}).toUtf8()).object();
+    if (KnownCategories().contains(category)) {
+        categories.insert(title, category);
+    } else {
+        categories.remove(title);
+    }
+    SetFileValue(KeyDictionaryCategories, QString::fromUtf8(QJsonDocument(categories).toJson(QJsonDocument::Compact)));
+}
+void ReaderSettings::CarryDictionarySettings(const QString& from, const QString& to) {
+    if (from.isEmpty() || to.isEmpty() || from == to) {
+        return;
+    }
+    const QJsonObject names = DictionaryNames(), css = DictionaryCss(), folds = DictionaryFolds();
+    const QHash<QString, QString> kinds = DictionaryKinds(), categories = DictionaryCategories();
+    if (names.contains(from) && !names.contains(to)) {
+        SetDictionaryName(to, names.value(from).toString());
+        SetDictionaryName(from, QString());
+    }
+    if (css.contains(from) && !css.contains(to)) {
+        SetDictionaryCss(to, css.value(from).toString());
+        SetDictionaryCss(from, QString());
+    }
+    if (folds.contains(from) && !folds.contains(to)) {
+        SetDictionaryFold(to, folds.value(from).toString());
+        SetDictionaryFold(from, QString());
+    }
+    if (kinds.contains(from) && !kinds.contains(to)) {
+        SetDictionaryKind(to, kinds.value(from));
+        SetDictionaryKind(from, QString());
+    }
+    if (categories.contains(from) && !categories.contains(to)) {
+        SetDictionaryCategory(to, categories.value(from));
+        SetDictionaryCategory(from, QString());
+    }
+    Sync();
+}
 int ReaderSettings::PopupOpacity() const {
     const int value = Int(KeyPopupOpacity, 90, 0, 100); // 90 by default since 2026-11-15
     return value == 0 ? 0 : std::max(20, value);
@@ -346,7 +493,14 @@ QJsonObject ReaderSettings::PopupLook() const {
                        {QStringLiteral("pitch"), PopupPitch()},
                        {QStringLiteral("width"), PopupWidth()},
                        // The height follows the entry scrolled to (popup.js, settled).
-                       {QStringLiteral("fit"), PopupFitEntry()}};
+                       {QStringLiteral("fit"), PopupFitEntry()},
+                       // Dictionaries folded to a line, one combined rank, meanings kept back (popup.js).
+                       {QStringLiteral("fold"), PopupFold()},
+                       {QStringLiteral("folds"), DictionaryFolds()},
+                       {QStringLiteral("frequency"), PopupFrequency()},
+                       {QStringLiteral("recall"), PopupRecall()},
+                       {QStringLiteral("audio"), PopupAudio()},
+                       {QStringLiteral("names"), DictionaryNames()}};
 }
 QString ReaderSettings::PopupLookups() const {
     const QString value = String(KeyPopupLookups, QStringLiteral("count"));
@@ -665,6 +819,9 @@ QString ReaderSettings::AnkiConnectKey() const {
 }
 bool ReaderSettings::AnkiAllowDuplicates() const {
     return Bool(KeyAnkiDuplicates, false);
+}
+bool ReaderSettings::AnkiUpdateExisting() const {
+    return Bool(KeyAnkiUpdateExisting, false);
 }
 bool ReaderSettings::AnkiDuplicatesAnywhere() const {
     return Bool(KeyAnkiDuplicatesAnywhere, false);

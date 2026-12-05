@@ -46,6 +46,23 @@ void HomeWindow::SetDictionaries(DictionaryShelf* shelf) {
             sounds.Play(sounds_of[std::clamp(which, 0, 3)]);
         };
         dictionary_panel->import_ask = [this] { DictionaryImportAsk(); };
+        dictionary_panel->setup_file = [this](bool save, std::function<void(const QString&)> take) {
+            if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+                Say(QStringLiteral("Couldn't open the file chooser: there is no display"));
+                return;
+            }
+            QSettings settings;
+            const QString last = settings.value(QStringLiteral("dictionaries/last_setup"), QDir::homePath()).toString();
+            const QString filter = QStringLiteral("Dictionary setup (*.json);;All files (*)");
+            const QString path = save ? QFileDialog::getSaveFileName(this, QStringLiteral("Export dictionary setup"),
+                                                                     QDir(last).filePath(QStringLiteral("furoshiki-dictionaries.json")), filter)
+                                      : QFileDialog::getOpenFileName(this, QStringLiteral("Import dictionary setup"), last, filter);
+            if (path.isEmpty()) {
+                return;
+            }
+            settings.setValue(QStringLiteral("dictionaries/last_setup"), QFileInfo(path).absolutePath());
+            take(path);
+        };
         dictionary_panel->entered = [this] {
             if (!pages_rows) {
                 pages_rows = true;
@@ -316,6 +333,22 @@ bool HomeWindow::DictionariesShown() const {
     return axis_choice >= 0 && axis_choice < items.size() && items[axis_choice].kind == Item::Dictionaries;
 }
 
+void HomeWindow::AnkiClosed() {
+    if (anki_from_welcome) {
+        anki_from_welcome = false;
+        if (wizard_on && setting_value && !setting_value(QStringLiteral("Anki")).startsWith(QStringLiteral("NOT SET"))) {
+            WelcomeNext();
+        }
+    }
+    setFocus();
+    update();
+}
+
+void HomeWindow::PlayPageSound(int which) {
+    static constexpr Sound sounds_of[] = {Sound::Move, Sound::Select, Sound::Back, Sound::Refuse};
+    sounds.Play(sounds_of[std::clamp(which, 0, 3)]);
+}
+
 void HomeWindow::PlaceDictionaries(bool there) {
     // Over the page's place for rows, once the page is at rest; dressed in the page's look.
     if (!dictionary_panel && !scripts_panel) {
@@ -351,6 +384,9 @@ void HomeWindow::PlaceDictionaries(bool there) {
             }
             if (conversion_box) {
                 conversion_box->SetStyle(style);
+            }
+            if (page_dressed) {
+                page_dressed(style);
             }
         }
         if (conversion_strip) {

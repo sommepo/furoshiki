@@ -69,6 +69,174 @@ TEST_CASE("PcmTools: a clip is cut to what is said in it", "[reader][media]") {
     REQUIRE(PcmTools::TrimToVoice(hiss, 2, Rate, 180, 150).empty());
 }
 
+TEST_CASE("PcmTools: voice trim recovers late starts, soft edges, short lines, BGM and clean cutoffs",
+          "[reader][media]") {
+    constexpr int Rate = 48000;
+    const auto add_tone = [](std::vector<qint16>& samples, int from_ms, int to_ms, double freq_hz,
+                             int left_level, int right_level) {
+        const int a = from_ms * Rate / 1000;
+        const int b = to_ms * Rate / 1000;
+        for (int i = a; i < b; ++i) {
+            const double s = std::sin(i * 2.0 * 3.141592653589793 * freq_hz / Rate);
+            const int l = std::clamp(static_cast<int>(samples[i * 2]) + static_cast<int>(left_level * s),
+                                     -32768, 32767);
+            const int r = std::clamp(static_cast<int>(samples[i * 2 + 1]) + static_cast<int>(right_level * s),
+                                     -32768, 32767);
+            samples[i * 2] = static_cast<qint16>(l);
+            samples[i * 2 + 1] = static_cast<qint16>(r);
+        }
+    };
+
+    // 1. Late start recovery: anchor sits at 600 ms (lookback = [0, 600 ms)), voice actually began
+    //    at 250 ms (350 ms before anchor) and ended at 1800 ms.
+    {
+        std::vector<qint16> clip(Rate * 4 * 2, 0);
+        add_tone(clip, 250, 1800, 600.0, 6000, 6000);
+        VoiceTrimOptions opts;
+        opts.anchor_frame = Rate * 600 / 1000;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(first_ms < 120.0); // recovered before 250 ms + 200 ms padding
+        REQUIRE(end_ms > 2000.0);
+        REQUIRE(end_ms < 2200.0);
+    }
+
+    // 2. Previous line in lookback does NOT bleed into current line; padding stays clear of it.
+    {
+        std::vector<qint16> clip(Rate * 4 * 2, 0);
+        add_tone(clip, 50, 480, 500.0, 6000, 6000);   // previous line ended 120 ms before anchor
+        add_tone(clip, 700, 2000, 650.0, 6000, 6000); // current line starts 100 ms after anchor
+        VoiceTrimOptions opts;
+        opts.anchor_frame = Rate * 600 / 1000;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(first_ms >= 480.0); // never steps back into previous line
+        REQUIRE(first_ms <= 700.0);
+        REQUIRE(end_ms > 2200.0);
+        REQUIRE(end_ms < 2400.0);
+    }
+
+    // 3. Unvoiced line after a voiced line in lookback returns empty rather than stealing old audio.
+    {
+        std::vector<qint16> clip(Rate * 3 * 2, 0);
+        add_tone(clip, 50, 450, 500.0, 6000, 6000);
+        VoiceTrimOptions opts;
+        opts.anchor_frame = Rate * 600 / 1000;
+        REQUIRE(PcmTools::TrimToVoice(clip, 2, Rate, opts).empty());
+    }
+
+    // 4. Soft opening consonant (3.5% of peak) and soft trailing syllable after a 20 ms stop closure.
+    {
+        std::vector<qint16> clip(Rate * 4 * 2, 0);
+        add_tone(clip, 800, 1000, 1200.0, 420, 420);   // quiet onset (~3.5% of 12000)
+        add_tone(clip, 1000, 2000, 600.0, 12000, 12000);
+        add_tone(clip, 2020, 2220, 1400.0, 420, 420);  // quiet ending after 20 ms closure
+        VoiceTrimOptions opts;
+        opts.lead_padding_ms = 100;
+        opts.tail_padding_ms = 100;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(first_ms <= 740.0);  // includes soft onset at 800 ms + padding
+        REQUIRE(end_ms >= 2280.0);   // includes soft ending at 2220 ms + padding
+    }
+
+    // 5. Short 0.5 s voice inside a 20 s clip (2.5% of duration: used to fail 95th percentile!).
+    {
+        std::vector<qint16> clip(Rate * 20 * 2, 0);
+        add_tone(clip, 400, 900, 600.0, 7000, 7000);
+        VoiceTrimOptions opts;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double seconds = static_cast<double>(out.size()) / 2 / Rate;
+        REQUIRE(seconds > 0.85);
+        REQUIRE(seconds < 1.25);
+    }
+
+    // 6. Voice over continuous BGM (bass + moderate stereo music): trailing BGM is trimmed off.
+    {
+        std::vector<qint16> clip(Rate * 10 * 2, 0);
+        // 80 Hz bass + opposing-phase stereo pad at 500 Hz (cancelled in mid) + moderate mono BGM at 440 Hz.
+        add_tone(clip, 0, 10000, 80.0, 2500, 2500);
+        add_tone(clip, 0, 10000, 500.0, 1500, -1500);
+        add_tone(clip, 0, 10000, 440.0, 1000, 1000);
+        // Mono voice from 0.5 s to 2.5 s at amplitude 2600 over the BGM.
+        add_tone(clip, 500, 2500, 700.0, 2600, 2600);
+        VoiceTrimOptions opts;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(first_ms < 400.0);
+        REQUIRE(end_ms > 2600.0);
+        REQUIRE(end_ms < 3200.0); // 7 seconds of trailing BGM cleanly removed
+    }
+
+    // 7. Cutoff drops next-line bleed pressed against a bounded end, and drops SFX after a long pause.
+    {
+        std::vector<qint16> clip(Rate * 3400 / 1000 * 2, 0);
+        add_tone(clip, 200, 2100, 600.0, 6000, 6000);  // line 1
+        add_tone(clip, 3100, 3400, 650.0, 6000, 6000); // 300 ms bleed of line 2 after 1.0 s gap
+        VoiceTrimOptions opts;
+        opts.bounded_end = true;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(end_ms > 2300.0);
+        REQUIRE(end_ms < 2600.0); // next-line bleed cleanly cut off
+    }
+    {
+        std::vector<qint16> clip(Rate * 8 * 2, 0);
+        add_tone(clip, 200, 1200, 600.0, 6000, 6000);  // clause 1
+        add_tone(clip, 2200, 3200, 600.0, 6000, 6000); // clause 2 after 1.0 s dramatic pause (kept!)
+        add_tone(clip, 6000, 6600, 700.0, 6000, 6000); // unrelated SFX after 2.8 s silence (dropped!)
+        VoiceTrimOptions opts;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(end_ms > 3350.0);
+        REQUIRE(end_ms < 3700.0);
+    }
+
+    // 8. User-requested lead-in (trim_start = false): keeps frame 0 while still cutting the end.
+    {
+        std::vector<qint16> clip(Rate * 6 * 2, 0);
+        add_tone(clip, 800, 2200, 600.0, 6000, 6000);
+        VoiceTrimOptions opts;
+        opts.trim_start = false;
+        opts.trim_end = true;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double end_ms = static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(first == 0);
+        REQUIRE(end_ms > 2350.0);
+        REQUIRE(end_ms < 2700.0);
+    }
+
+    // 9. Joined multi-line card (single_utterance = false): preserves reading pauses between lines.
+    {
+        std::vector<qint16> clip(Rate * 10 * 2, 0);
+        add_tone(clip, 400, 1800, 600.0, 6000, 6000);
+        add_tone(clip, 4800, 6400, 650.0, 6000, 6000); // 3.0 s pause between two joined lines
+        VoiceTrimOptions opts;
+        opts.single_utterance = false;
+        qint64 first = -1;
+        const auto out = PcmTools::TrimToVoice(clip, 2, Rate, opts, &first);
+        const double first_ms = static_cast<double>(first) * 1000.0 / Rate;
+        const double end_ms = first_ms + static_cast<double>(out.size()) / 2 * 1000.0 / Rate;
+        REQUIRE(first_ms < 300.0);
+        REQUIRE(end_ms > 6550.0);
+        REQUIRE(end_ms < 6900.0);
+    }
+}
+
 TEST_CASE("PcmTools: the edges are faded", "[reader][media]") {
     std::vector<qint16> samples(16, 1000);
     PcmTools::FadeEdges(samples, 2, 2);

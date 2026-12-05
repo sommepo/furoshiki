@@ -27,6 +27,7 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/text_line.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/qt/host.h"
 #include "reader/qt/lookup_popup.h"
 #include "reader/qt/popup_web.h"
 #include "reader/qt/reader_session.h"
@@ -132,6 +133,17 @@ LookupPopup::Corner LookupPopup::CornerOf(const QString& value) {
         return Corner::TopLeft;
     }
     return Corner::TopRight;
+}
+
+void LookupPopup::Said(int index, const QString& address) {
+    if (web) {
+        web->Call(QStringLiteral("Reader.said(%1, \"%2\")").arg(index).arg(address));
+    }
+}
+
+void LookupPopup::SetTrail(const QStringList& words, const QString& here) {
+    trail = words;
+    trail_here = here;
 }
 
 void LookupPopup::SetAllowDuplicates(bool allow) {
@@ -741,6 +753,12 @@ void LookupPopup::PadToggleMore() {
     }
 }
 
+void LookupPopup::PadSay() {
+    if (web) {
+        web->Call(QStringLiteral("Reader.sayChosen()"));
+    }
+}
+
 void LookupPopup::PadEntry(int step) {
     if (web) {
         ShowPad();
@@ -831,6 +849,9 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         {QStringLiteral("look"), look},
         {QStringLiteral("console"), ConsoleKeyHeld()},
         {QStringLiteral("game"), ReaderSession::Instance().GameKey()},
+        // A word in a meaning is looked up on hover too, as the reader's hover setting says
+        // ("always", "shift", "off"; the maintainer, 2026-12-05: "yes add hover").
+        {QStringLiteral("hover"), ReaderSession::Instance().Settings().HoverLookup()},
 
         // A controller: the d-pad goes from entry to entry, and its buttons are marked.
         {QStringLiteral("choose"), true},
@@ -843,12 +864,19 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
                      {QStringLiteral("forms"), tr("forms")},
                      {QStringLiteral("more"), tr("more")},
                      {QStringLiteral("dictionaries"), tr("Open dictionaries")},
+                     {QStringLiteral("back"), tr("Back")},
+                     {QStringLiteral("say"), tr("Play audio")},
+                     {QStringLiteral("noAudio"), tr("No recording")},
                      {QStringLiteral("listen"), tr("Listen")},
                      {QStringLiteral("stop"), tr("Stop")},
                      {QStringLiteral("keep"), tr("With audio")},
                      {QStringLiteral("drop"), tr("Without audio")}}}};
     if (!message.isEmpty()) {
         model.insert(QStringLiteral("message"), message);
+    }
+    if (!trail.isEmpty()) {
+        model.insert(QStringLiteral("trail"), QJsonArray::fromStringList(trail));
+        model.insert(QStringLiteral("here"), trail_here);
     }
     if (!pictures.isEmpty()) {
         model.insert(QStringLiteral("pictures"), pictures);
@@ -858,7 +886,13 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
     }
     // The dictionaries' own stylesheets (styles.css), each for its own senses: only when they
     // are not what the page has (it keeps them, scoped, between lookups).
-    const QHash<QString, QString> styles = ReaderSession::Instance().Dictionaries().Styles();
+    QHash<QString, QString> styles = ReaderSession::Instance().Dictionaries().Styles();
+    // The user's CSS for a dictionary comes after that dictionary's own.
+    const QJsonObject own_css = ReaderSession::Instance().Settings().DictionaryCss();
+    for (auto it = own_css.begin(); it != own_css.end(); ++it) {
+        const QString before = styles.value(it.key());
+        styles.insert(it.key(), before.isEmpty() ? it.value().toString() : before + QLatin1Char('\n') + it.value().toString());
+    }
     if (!web_styles_sent || styles != web_styles) {
         model.insert(QStringLiteral("styles"), StylesOf(styles));
         web_styles = styles;
@@ -1003,6 +1037,15 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         emit NotesRequested(index);
     } else if (type == QStringLiteral("dictionaries")) {
         emit DictionariesRequested();
+    } else if (type == QStringLiteral("say")) {
+        emit SayRequested(index);
+    } else if (type == QStringLiteral("lookup")) {
+        const QString text = message.value(QStringLiteral("text")).toString();
+        if (!text.isEmpty()) {
+            emit LookInsideRequested(text, message.value(QStringLiteral("whole")).toBool());
+        }
+    } else if (type == QStringLiteral("back")) {
+        emit BackRequested(message.value(QStringLiteral("to")).toInt(-1));
     } else if (type == QStringLiteral("listen")) {
         emit ListenRequested();
     } else if (type == QStringLiteral("keep")) {
@@ -1064,6 +1107,7 @@ void LookupPopup::SetAnchorBottom(bool bottom) {
 
 void LookupPopup::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
+    NoteGeometry();
     if (web) {
         web->setGeometry(rect());
     }
@@ -1072,8 +1116,45 @@ void LookupPopup::resizeEvent(QResizeEvent* event) {
     }
 }
 
+void LookupPopup::moveEvent(QMoveEvent* event) {
+    QWidget::moveEvent(event);
+    NoteGeometry();
+}
+
+void LookupPopup::NoteGeometry() {
+    const QRect now = geometry();
+    if (isVisible() && last_geometry.isValid() && now != last_geometry) {
+        const QPoint at = PointerPosition();
+        if (now.contains(at)) {
+            kept = QRect();
+        } else if (last_geometry.contains(at)) {
+            kept = last_geometry; // it left the pointer behind
+        } else if (!kept.contains(at)) {
+            kept = QRect();
+        }
+    }
+    last_geometry = now;
+}
+
+bool LookupPopup::Covers(const QPoint& global) const {
+    if (!isVisible()) {
+        return false;
+    }
+    if (geometry().contains(global)) {
+        kept = QRect();
+        return true;
+    }
+    if (kept.isValid() && kept.contains(global)) {
+        return true;
+    }
+    kept = QRect();
+    return false;
+}
+
 void LookupPopup::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    kept = QRect();
+    last_geometry = geometry();
     UpdateBackdropBlur();
     HoldBackdrop();
 }

@@ -85,6 +85,33 @@ TEST_CASE("CardBuilder: markers of a word card", "[reader][cards]") {
             Q(u"to eat; to live on<br>食物を口に入れる"));
 }
 
+TEST_CASE("CardBuilder: cloze parts, the pitch graph, one frequency list, kanji", "[reader][cards]") {
+    const CardContext card = WordCard();
+    REQUIRE(One(QStringLiteral("{cloze-prefix}|{cloze-body}|{cloze-suffix}"), card) == Q(u"昨日、&lt;魚&gt;を|食べた|。<br>おいしかった"));
+    CardContext sentence = card;
+    sentence.word.reset();
+    sentence.word_first = sentence.word_last = -1;
+    REQUIRE(One(QStringLiteral("{cloze-prefix}|{cloze-body}|{cloze-suffix}"), sentence) == Q(u"昨日、&lt;魚&gt;を食べた。<br>おいしかった||"));
+    REQUIRE(One(QStringLiteral("{single-frequency-f2}"), card) == QStringLiteral("1500"));
+    REQUIRE(One(QStringLiteral("{single-frequency-none}"), card).isEmpty());
+    REQUIRE(CardBuilder::SingleFrequencyMarker(QStringLiteral("JPDB v2")) == QStringLiteral("single-frequency-jpdb-v2"));
+    REQUIRE(One(QStringLiteral("{kanji}"), card) == Q(u"食"));
+    REQUIRE(One(QStringLiteral("{dictionary}"), card) == QStringLiteral("Dict A"));
+    REQUIRE(One(QStringLiteral("{glossary-brief}"), card).contains(QStringLiteral("<li data-dictionary=\"Dict A\">")));
+    REQUIRE_FALSE(One(QStringLiteral("{glossary-brief}"), card).contains(QStringLiteral("<i>(")));
+    REQUIRE(One(QStringLiteral("{glossary-no-dictionary}"), card).contains(QStringLiteral("<i>(v1, vt)</i>")));
+    // きょ is one mora; たべる with a drop after the second: low, high, low, and low after the word.
+    REQUIRE(CardBuilder::MoraCount(Q(u"きょう")) == 2);
+    const QString graph = CardBuilder::PitchGraph(Q(u"たべる"), 2);
+    REQUIRE(graph.contains(QStringLiteral("points=\"10,21 32,7 54,21 76,21\"")));
+    REQUIRE(graph.contains(QStringLiteral("currentColor")));
+    REQUIRE(CardBuilder::PitchGraph(Q(u"さくら"), 0).contains(QStringLiteral("points=\"10,21 32,7 54,7 76,7\"")));
+    REQUIRE(CardBuilder::PitchGraph(Q(u"ねこ"), 1).contains(QStringLiteral("points=\"10,7 32,21 54,21\"")));
+    REQUIRE(CardBuilder::PitchGraph(QString(), 1).isEmpty());
+    // Each pattern once: 2 and 0.
+    REQUIRE(One(QStringLiteral("{pitch-graph}"), card).count(QStringLiteral("<svg")) == 2);
+}
+
 TEST_CASE("CardBuilder: the glossary keeps Yomitan's structure", "[reader][cards]") {
     const CardContext card = WordCard();
     const QString all = One(QStringLiteral("{glossary}"), card);
@@ -173,4 +200,215 @@ TEST_CASE("CardBuilder: the lines before, and the line in English", "[reader][ca
     REQUIRE(One(QStringLiteral("{context}"), card) == Q(u"一つ目<br>二つ&lt;目&gt;<br>の行"));
     REQUIRE(One(QStringLiteral("{previous-sentence}"), card) == Q(u"二つ&lt;目&gt;<br>の行"));
     REQUIRE(One(QStringLiteral("{translation}"), card) == QStringLiteral("I ate fish &amp; rice."));
+}
+
+TEST_CASE("CardBuilder: a first setup's deck and note type", "[reader][cards]") {
+    using namespace ReaderApp;
+    // A deck named for mining before any other; never Default while there is another; Default
+    // when it is all a new collection has.
+    REQUIRE(CardBuilder::ChooseDeck({QStringLiteral("Default"), QStringLiteral("Core 2k"), Q(u"日本語::Mining deck")}) == Q(u"日本語::Mining deck"));
+    REQUIRE(CardBuilder::ChooseDeck({QStringLiteral("Default"), Q(u"日本語::Vocab")}) == Q(u"日本語::Vocab"));
+    REQUIRE(CardBuilder::ChooseDeck({QStringLiteral("Default")}) == QStringLiteral("Default"));
+    REQUIRE(CardBuilder::ChooseDeck({}).isEmpty());
+
+    const QStringList types{QStringLiteral("Basic"), QStringLiteral("Cloze"), QStringLiteral("Lapis"), QStringLiteral("Sentence cards")};
+    const auto fields = [](const QString& type) {
+        return type == QStringLiteral("Lapis")            ? QStringList{QStringLiteral("Expression"), QStringLiteral("ExpressionReading"), QStringLiteral("MainDefinition"), QStringLiteral("Sentence")}
+               : type == QStringLiteral("Sentence cards") ? QStringList{QStringLiteral("Word"), QStringLiteral("Sentence"), QStringLiteral("Picture")}
+               : type == QStringLiteral("Cloze")          ? QStringList{QStringLiteral("Text"), QStringLiteral("Back Extra")}
+                                                          : QStringList{QStringLiteral("Front"), QStringLiteral("Back")};
+    };
+    // The note type most of the deck's notes are.
+    REQUIRE(CardBuilder::ChooseNoteType(types, [](const QString& type) -> qsizetype { return type == QStringLiteral("Sentence cards") ? 40 : type == QStringLiteral("Lapis") ? 3 : 0; }, fields) ==
+            QStringLiteral("Sentence cards"));
+    // An empty deck: the first whose field names say where the word goes.
+    const QString in_empty = CardBuilder::ChooseNoteType(types, [](const QString&) -> qsizetype { return 0; }, fields);
+    REQUIRE_FALSE(in_empty.isEmpty());
+    REQUIRE(CardBuilder::SuggestMapping(fields(in_empty)).values().join(QLatin1Char(' ')).contains(QStringLiteral("{expression}")));
+    // None says: the user chooses.
+    REQUIRE(CardBuilder::ChooseNoteType({QStringLiteral("Cloze")}, [](const QString&) -> qsizetype { return 0; }, fields).isEmpty());
+}
+
+TEST_CASE("CardBuilder: pitch patterns by name", "[reader][cards]") {
+    // The name of one drop, as Yomitan names it.
+    REQUIRE(CardBuilder::PitchCategory(Q(u"さくら"), 0, false) == QStringLiteral("heiban"));
+    REQUIRE(CardBuilder::PitchCategory(Q(u"ねこ"), 1, false) == QStringLiteral("atamadaka"));
+    REQUIRE(CardBuilder::PitchCategory(Q(u"たまご"), 2, false) == QStringLiteral("nakadaka"));
+    REQUIRE(CardBuilder::PitchCategory(Q(u"おとこ"), 3, false) == QStringLiteral("odaka"));
+    // きょ is one mora: 今日 (きょう, 2 morae) with a drop after the second is odaka.
+    REQUIRE(CardBuilder::PitchCategory(Q(u"きょう"), 2, false) == QStringLiteral("odaka"));
+    // っ and ー are a mora each: がっこう has four.
+    REQUIRE(CardBuilder::PitchCategory(Q(u"がっこう"), 3, false) == QStringLiteral("nakadaka"));
+    REQUIRE(CardBuilder::PitchCategory(Q(u"たべる"), 2, true) == QStringLiteral("kifuku"));
+    REQUIRE(CardBuilder::PitchCategory(Q(u"あける"), 0, true) == QStringLiteral("heiban"));
+    REQUIRE(CardBuilder::PitchCategory(Q(u"ねこ"), -1, false).isEmpty());
+
+    // On a card: each pattern once, with a comma and no space; a verb by its entries' word class.
+    CardContext card = WordCard();
+    REQUIRE(One(QStringLiteral("{pitch-categories}"), card) == QStringLiteral("nakadaka,heiban"));
+    card.word->entries[0].rules = QStringLiteral("v1");
+    REQUIRE(One(QStringLiteral("{pitch-categories}"), card) == QStringLiteral("kifuku,heiban"));
+    REQUIRE(One(QStringLiteral("{pitch-accent-categories}"), card) == QStringLiteral("kifuku,heiban"));
+    // A noun that takes する is named as a noun.
+    card.word->entries[0].rules = QStringLiteral("vs");
+    card.word->entries[0].definition_tags = QStringLiteral("n vs");
+    REQUIRE(One(QStringLiteral("{pitch-categories}"), card) == QStringLiteral("nakadaka,heiban"));
+    card.word.reset();
+    REQUIRE(One(QStringLiteral("{pitch-categories}"), card).isEmpty());
+    REQUIRE(CardBuilder::SuggestMapping({QStringLiteral("PitchCategories")}).value(QStringLiteral("PitchCategories")) ==
+            QStringLiteral("{pitch-categories}"));
+}
+
+TEST_CASE("CardBuilder: one dictionary's definitions", "[reader][cards]") {
+    REQUIRE(CardBuilder::SingleGlossaryMarker(QStringLiteral("JMdict (English)")) == QStringLiteral("single-glossary-jmdict-english"));
+    REQUIRE(CardBuilder::SingleGlossaryMarker(QStringLiteral("Jitendex.org [2025-06-01]")) ==
+            QStringLiteral("single-glossary-jitendexorg-2025-06-01"));
+    REQUIRE(CardBuilder::SingleGlossaryMarker(Q(u"明鏡国語辞典　第三版")) == Q(u"single-glossary-明鏡国語辞典-第三版"));
+    REQUIRE(CardBuilder::SingleGlossaryMarker(QStringLiteral("()")).isEmpty());
+    const auto offered = CardBuilder::SingleGlossaryMarkers({QStringLiteral("Dict A"), QStringLiteral("Dict B"), QStringLiteral("dict_a")});
+    REQUIRE(offered.size() == 2);
+    REQUIRE(offered[0].first == QStringLiteral("single-glossary-dict-a"));
+
+    CardContext card = WordCard();
+    card.word->entries[1].dictionary = Q(u"明鏡国語辞典　第三版");
+    const QString first = One(QStringLiteral("{single-glossary-dict-a}"), card);
+    REQUIRE(first.contains(QStringLiteral("to eat")));
+    REQUIRE(first.contains(QStringLiteral("<i>(v1, vt, Dict A)</i>")));
+    REQUIRE_FALSE(first.contains(Q(u"食物")));
+    // A title with digits and Japanese in it is a marker too.
+    const QString second = One(Q(u"a {single-glossary-明鏡国語辞典-第三版} b"), card);
+    REQUIRE(second.startsWith(QStringLiteral("a <div")));
+    REQUIRE(second.endsWith(QStringLiteral("</div> b")));
+    REQUIRE(second.contains(Q(u"食物を口に入れる")));
+    REQUIRE_FALSE(second.contains(QStringLiteral("to eat")));
+    // Without the dictionary's name, and without anything before the definitions.
+    REQUIRE(One(QStringLiteral("{single-glossary-dict-a-no-dictionary}"), card).contains(QStringLiteral("<i>(v1, vt)</i> ")));
+    const QString brief = One(QStringLiteral("{single-glossary-dict-a-brief}"), card);
+    REQUIRE(brief.contains(QStringLiteral("to eat")));
+    REQUIRE_FALSE(brief.contains(QStringLiteral("<i>(")));
+    // A dictionary that has nothing for this word leaves the field empty.
+    REQUIRE(One(QStringLiteral("{single-glossary-dict-c}"), card).isEmpty());
+    REQUIRE(One(QStringLiteral("x{single-glossary-dict-c}y"), card) == QStringLiteral("xy"));
+    REQUIRE(CardBuilder::MarkersIn({Q(u"{single-glossary-明鏡国語辞典-第三版}{audio}")}).contains(QStringLiteral("audio")));
+}
+
+TEST_CASE("CardBuilder: definitions by a dictionary's category", "[reader][cards]") {
+    CardContext card = WordCard();
+    // No dictionary has a category: the markers are known and empty, {glossary} as before.
+    REQUIRE(One(QStringLiteral("x{monolingual-definition}{bilingual-definition-fallback}y"), card) == QStringLiteral("xy"));
+    card.dictionary_categories = {{QStringLiteral("Dict A"), QStringLiteral("bilingual")},
+                                  {QStringLiteral("Dict B"), QStringLiteral("monolingual")}};
+    const QString mono = One(QStringLiteral("{monolingual-definition}"), card);
+    REQUIRE(mono.contains(Q(u"食物を口に入れる")));
+    REQUIRE_FALSE(mono.contains(QStringLiteral("to eat")));
+    REQUIRE(mono.startsWith(QStringLiteral("<div style=\"text-align: left;\" class=\"yomitan-glossary\"><ol><li data-dictionary=\"Dict B\">")));
+    const QString both = One(QStringLiteral("{bilingual-definition}"), card);
+    REQUIRE(both.contains(QStringLiteral("to eat")));
+    REQUIRE_FALSE(both.contains(Q(u"食物")));
+    REQUIRE(One(QStringLiteral("{bilingual-definition-no-dictionary}"), card).contains(QStringLiteral("<i>(v1, vt)</i> ")));
+    REQUIRE_FALSE(One(QStringLiteral("{bilingual-definition-brief}"), card).contains(QStringLiteral("<i>(")));
+    // The other category stands in only for the "-fallback" forms.
+    card.dictionary_categories.remove(QStringLiteral("Dict B"));
+    REQUIRE(One(QStringLiteral("{monolingual-definition}"), card).isEmpty());
+    REQUIRE(One(QStringLiteral("{monolingual-definition-fallback}"), card).contains(QStringLiteral("to eat")));
+    REQUIRE_FALSE(One(QStringLiteral("{monolingual-definition-fallback-brief}"), card).contains(QStringLiteral("<i>(")));
+    REQUIRE(One(QStringLiteral("{monolingual-definition-fallback-no-dictionary}"), card).contains(QStringLiteral("<i>(v1, vt)</i> ")));
+    // Without a choice a dictionary's title says what it is; "none" is the user's word against it.
+    REQUIRE(CardBuilder::CategoryOfTitle(QStringLiteral("JMdict (English)")) == QStringLiteral("bilingual"));
+    REQUIRE(CardBuilder::CategoryOfTitle(QStringLiteral("Jitendex.org [2025-01-01]")) == QStringLiteral("bilingual"));
+    REQUIRE(CardBuilder::CategoryOfTitle(Q(u"大辞林 第四版")) == QStringLiteral("monolingual"));
+    REQUIRE(CardBuilder::CategoryOfTitle(Q(u"明鏡国語辞典 第三版")) == QStringLiteral("monolingual"));
+    REQUIRE(CardBuilder::CategoryOfTitle(QStringLiteral("JMnedict")).isEmpty());
+    REQUIRE(CardBuilder::CategoryOfTitle(Q(u"旺文社漢字典 第四版")).isEmpty());
+    REQUIRE(CardBuilder::CategoryOfTitle(Q(u"日本語文法辞典(全集)")).isEmpty());
+    REQUIRE(CardBuilder::CategoryOfTitle(QStringLiteral("Dict A")).isEmpty());
+    card.dictionary_categories.clear();
+    card.word->entries[1].dictionary = Q(u"大辞林");
+    REQUIRE(One(QStringLiteral("{monolingual-definition}"), card).contains(Q(u"食物を口に入れる")));
+    REQUIRE(One(QStringLiteral("{bilingual-definition-fallback}"), card).contains(Q(u"食物を口に入れる")));
+    card.dictionary_categories = {{Q(u"大辞林"), QStringLiteral("none")}};
+    REQUIRE(One(QStringLiteral("{monolingual-definition}"), card).isEmpty());
+    card.word->entries[1].dictionary = QStringLiteral("Dict B");
+    // A dictionary kept off cards: in no field but its own.
+    card.dictionary_categories = {{QStringLiteral("Dict A"), QStringLiteral("exclude")}};
+    REQUIRE_FALSE(One(QStringLiteral("{glossary}"), card).contains(QStringLiteral("to eat")));
+    REQUIRE(One(QStringLiteral("{glossary}"), card).contains(Q(u"食物")));
+    REQUIRE(One(QStringLiteral("{glossary-first}"), card).contains(Q(u"食物")));
+    REQUIRE_FALSE(One(QStringLiteral("{glossary-plain}"), card).contains(QStringLiteral("to eat")));
+    REQUIRE(One(QStringLiteral("{single-glossary-dict-a}"), card).contains(QStringLiteral("to eat")));
+}
+
+TEST_CASE("CardBuilder: tags with the game, the console and the speaker", "[reader][cards]") {
+    CardContext card = WordCard();
+    card.console = QStringLiteral("PlayStation 2");
+    const QStringList tags{QStringLiteral("furoshiki"), QStringLiteral("{source}"), QStringLiteral("{console}"),
+                           QStringLiteral("by::{speaker}"), QStringLiteral("furoshiki")};
+    CHECK(CardBuilder::Tags(tags, card) ==
+          QStringList{QStringLiteral("furoshiki"), QStringLiteral("Test_&_Game"), QStringLiteral("PlayStation_2"), Q(u"by::成歩堂")});
+    // A marker with nothing for this card: its tag is left out.
+    card.line.speaker.clear();
+    card.console.clear();
+    CHECK(CardBuilder::Tags(tags, card) == QStringList{QStringLiteral("furoshiki"), QStringLiteral("Test_&_Game")});
+    CHECK(CardBuilder::Build({{QStringLiteral("F"), QStringLiteral("{console}")}}, WordCard()).value(QStringLiteral("F")).isEmpty());
+}
+
+TEST_CASE("CardBuilder: definitions from names dictionaries", "[reader][cards]") {
+    CardContext card = WordCard();
+    // No names dictionary among them: empty, and {glossary} as before.
+    REQUIRE(One(QStringLiteral("{name-glossary}"), card).isEmpty());
+    // By its title (JMnedict), by the user's choice, and a game's own names dictionary.
+    card.word->entries[1].dictionary = QStringLiteral("JMnedict");
+    QString names = One(QStringLiteral("{name-glossary}"), card);
+    REQUIRE(names.contains(Q(u"食物")));
+    REQUIRE_FALSE(names.contains(QStringLiteral("to eat")));
+    card.dictionary_kinds = {{QStringLiteral("JMnedict"), QStringLiteral("word")}, {QStringLiteral("Dict A"), QStringLiteral("name")}};
+    names = One(QStringLiteral("{name-glossary}"), card);
+    REQUIRE(names.contains(QStringLiteral("to eat")));
+    REQUIRE_FALSE(names.contains(Q(u"食物")));
+    card.dictionary_kinds.clear();
+    card.word->entries[1].dictionary = QStringLiteral("Dict B");
+    card.word->entries[1].scoped = true;
+    REQUIRE(One(QStringLiteral("{name-glossary}"), card).contains(Q(u"食物")));
+    REQUIRE(One(QStringLiteral("{glossary}"), card).contains(Q(u"食物")));
+    // A scoped names dictionary whose title contains "English" is not auto-classified as bilingual.
+    card.word->entries[1].dictionary = Q(u"名前 · Ace Attorney English");
+    REQUIRE(One(QStringLiteral("{bilingual-definition}"), card).isEmpty());
+}
+
+TEST_CASE("CardBuilder: supplementary-plane kanji in {kanji}", "[reader][cards]") {
+    CardContext card = WordCard();
+    // U+20B9F (𠮟) is a Joyo kanji in CJK Extension B (a UTF-16 surrogate pair in QString).
+    card.word->expression = QString::fromUtf8("\xF0\xA0\xAE\x9F\xE3\x82\x8B\xF0\xA0\xAE\x9F");
+    REQUIRE(One(QStringLiteral("{kanji}"), card) == QString::fromUtf8("\xF0\xA0\xAE\x9F"));
+}
+
+TEST_CASE("CardBuilder: updating an existing card finds notes with Allow duplicates and keeps combined audio fields",
+          "[reader][cards]") {
+    REQUIRE(ShouldFindExisting(Duplicates::Allow, true));
+    REQUIRE_FALSE(ShouldFindExisting(Duplicates::Allow, false));
+    REQUIRE(ShouldFindExisting(Duplicates::RefuseInDeck, false));
+    REQUIRE(ShouldFindExisting(Duplicates::RefuseAnywhere, false));
+
+    const QMap<QString, QString> templates{
+        {QStringLiteral("Expression"), QStringLiteral("{expression}")},
+        {QStringLiteral("Sentence"), QStringLiteral("{sentence}")},
+        {QStringLiteral("Audio"), QStringLiteral("{audio}{word-audio}")},
+        {QStringLiteral("WordAudio"), QStringLiteral("{word-audio}")},
+        {QStringLiteral("WrappedWordAudio"), QStringLiteral("<span>{word-audio}</span>")},
+        {QStringLiteral("Picture"), QStringLiteral("{screenshot}")},
+    };
+    CardContext card = WordCard();
+    card.audio_name = QStringLiteral("clip.ogg");
+    const QMap<QString, QString> updated = CardBuilder::UpdateFields(templates, card, QStringLiteral("Expression"));
+    REQUIRE_FALSE(updated.contains(QStringLiteral("Expression")));
+    REQUIRE(updated.contains(QStringLiteral("Sentence")));
+    REQUIRE(updated.value(QStringLiteral("Audio")) == QStringLiteral("[sound:clip.ogg]"));
+    REQUIRE_FALSE(updated.contains(QStringLiteral("WordAudio")));
+    REQUIRE_FALSE(updated.contains(QStringLiteral("WrappedWordAudio")));
+    REQUIRE_FALSE(updated.contains(QStringLiteral("Picture")));
+
+    // When neither audio nor word audio is present, the combined field renders blank and is skipped.
+    card.audio_name.clear();
+    const QMap<QString, QString> no_audio = CardBuilder::UpdateFields(templates, card, QStringLiteral("Expression"));
+    REQUIRE_FALSE(no_audio.contains(QStringLiteral("Audio")));
 }

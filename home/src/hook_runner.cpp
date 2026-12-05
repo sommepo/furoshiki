@@ -3,14 +3,118 @@
 
 #include "hook_runner.h"
 
+#include <algorithm>
+#include <chrono>
+#include <thread>
+#include <utility>
+#if defined(__linux__)
+#include <csignal>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include "hook_fetch.h"
 #include "hook_scripts.h"
 
 namespace Home::Hooks {
+
+namespace {
+/// One word of a shell's command line, whatever is in it.
+QString ShellWord(const QString& word) {
+    return QLatin1Char('\'') + QString(word).replace(QLatin1Char('\''), QStringLiteral("'\\''")) + QLatin1Char('\'');
+}
+} // namespace
+
+int EndMarkedHooks(qint64 game_pid, const QString& proc) {
+#if defined(__linux__)
+    if (game_pid <= 0) {
+        return 0;
+    }
+    const QByteArray mark = "FUROSHIKI_GAME_PID=" + QByteArray::number(game_pid);
+    QList<pid_t> marked;
+    const QStringList entries = QDir(proc).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& entry : entries) {
+        bool number = false;
+        const qint64 pid = entry.toLongLong(&number);
+        if (!number || pid <= 0 || pid == getpid()) {
+            continue;
+        }
+        QFile environ(proc + QLatin1Char('/') + entry + QStringLiteral("/environ"));
+        if (!environ.open(QIODevice::ReadOnly)) {
+            continue; // another user's, or gone
+        }
+        const QList<QByteArray> words = environ.readAll().split('\0');
+        if (words.contains(mark)) {
+            marked.append(static_cast<pid_t>(pid));
+        }
+    }
+    const int found = static_cast<int>(marked.size());
+    for (const pid_t pid : std::as_const(marked)) {
+        ::kill(pid, SIGTERM);
+    }
+    for (int wait = 0; wait < 20 && !marked.isEmpty(); ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        marked.removeIf([](pid_t pid) { return ::kill(pid, 0) != 0; });
+    }
+    for (const pid_t pid : std::as_const(marked)) {
+        ::kill(pid, SIGKILL);
+    }
+    return found;
+#else
+    Q_UNUSED(game_pid);
+    Q_UNUSED(proc);
+    return 0;
+#endif
+}
+
+WineStart InjectUnderWine(const WineProcess& wine, qint64 pid, const QString& inject, const QString& script, const QString& wrapper, const QString& terminal) {
+    WineStart start;
+    bool prefix = false;
+    // Not the game's preloaded libraries (Steam's overlay: every program started with them
+    // complains on its error output); Wine's own chatter is turned off below; and not what Wine
+    // set for the game's process alone (its connection to the Wine server is a file number that
+    // only that process has: a program started with it never reaches the server).
+    static const QStringList own{QStringLiteral("LD_PRELOAD="),      QStringLiteral("WINEDEBUG="),        QStringLiteral("FUROSHIKI_GAME_PID="),
+                                 QStringLiteral("WINESERVERSOCKET="), QStringLiteral("WINELOADERNOEXEC="), QStringLiteral("WINEPRELOADRESERVE=")};
+    for (const QString& entry : wine.environment) {
+        if (std::any_of(own.begin(), own.end(), [&](const QString& name) { return entry.startsWith(name); })) {
+            continue;
+        }
+        prefix = prefix || entry.startsWith(QStringLiteral("WINEPREFIX="));
+        start.environment.append(entry);
+    }
+    if (!prefix && !wine.prefix.isEmpty()) {
+        start.environment.append(QStringLiteral("WINEPREFIX=") + wine.prefix);
+    }
+    start.environment.append(QStringLiteral("WINEDEBUG=-all"));
+    start.environment.append(QStringLiteral("FUROSHIKI_GAME_PID=%1").arg(pid));
+    // The script by the name Wine has for a file of Linux's: every prefix has all of Linux as Z:.
+    const QString file = QStringLiteral("Z:") + QString(script).replace(QLatin1Char('/'), QLatin1Char('\\'));
+    start.command = {wine.loader, inject, QStringLiteral("-n"), wine.name, QStringLiteral("-s"), file, QStringLiteral("-R"), QStringLiteral("qjs")};
+    if (!wrapper.isEmpty()) {
+        start.command.prepend(wrapper);
+    }
+    if (!terminal.isEmpty()) {
+        // frida-inject.exe under Wine stops at its start without a terminal (it asks Windows for
+        // the console's code page, is refused, and its warning about that ends it: seen on a
+        // Deck, GE-Proton 11, 2026-12-03). script(1) gives it one. A terminal breaks a line at
+        // its width, so it is made as wide as it may be; the host sends longer messages in
+        // parts (hooks/agent_host.js).
+        QStringList words;
+        for (const QString& word : start.command) {
+            words.append(ShellWord(word));
+        }
+        start.command = {terminal, QStringLiteral("-qec"), QStringLiteral("stty cols 32000 rows 50 2>/dev/null; exec ") + words.join(QLatin1Char(' ')), QStringLiteral("/dev/null")};
+    }
+    return start;
+}
 
 Runner::Runner(QObject* parent) : QObject(parent) {
     connect(&process, &QProcess::readyReadStandardOutput, this, [this] { Read(false); });
@@ -69,16 +173,28 @@ bool Runner::Start(const Plan& plan_, QString& error) {
     textractor.Reset();
     out_buffer.clear();
     error_buffer.clear();
+    joined.Clear();
     said.clear();
     fault.clear();
     attached = false;
     stopping = false;
     QStringList command;
     QByteArray input;
+    QString folder;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     if (plan.engine == Engine::Agent) {
-        const QString inject = FridaInject(plan.shared);
+        // A Windows game on Linux (Wine, Proton) is met from inside its Wine, by Windows' engine.
+        const std::optional<WineProcess> wine = WineOf(plan.pid);
+        const QString inject = wine ? FridaInjectForWine(plan.shared) : FridaInject(plan.shared);
+        const QString terminal = wine ? QStandardPaths::findExecutable(QStringLiteral("script")) : QString();
+        if (wine && terminal.isEmpty()) {
+            error = QStringLiteral("Couldn't attach to this Windows game because \"script\" (part of util-linux) is missing. Install util-linux, or use OCR for this game.");
+            return false;
+        }
         if (inject.isEmpty()) {
-            error = QStringLiteral("Hook scripts need frida-inject, which is missing from Furoshiki's hooks folder. Unzip Furoshiki again");
+            error = wine ? QStringLiteral("This game runs under Wine or Proton, and hook scripts need Windows' frida-inject for it. Put frida-inject.exe in %1/frida-%2")
+                               .arg(HooksFolder(plan.shared), FridaVersion)
+                         : QStringLiteral("Hook scripts need frida-inject, which is missing from Furoshiki's hooks folder. Unzip Furoshiki again");
             return false;
         }
         QFile host(QStringLiteral(":/hooks/agent_host.js"));
@@ -87,16 +203,30 @@ bool Runner::Start(const Plan& plan_, QString& error) {
             return false;
         }
         storage = Agent::LoadStorage(plan.shared, plan.title, plan.pid);
+        // Under Wine the engine's output comes through a terminal: the host then writes ASCII
+        // alone and long messages in parts (READER_HOME_HOOK_ASCII: the same anywhere, for a test).
+        QString host_text = (wine || qEnvironmentVariableIntValue("READER_HOME_HOOK_ASCII") != 0 ? QStringLiteral("const FUROSHIKI_ASCII = true;\n") : QString());
+        // The file that says whether Furoshiki has the controller (SetPadHeld), by the name the
+        // game's side has for it: under Wine, Z: and the Linux path.
+        const QString pad_path = HooksFolder(plan.shared) + QStringLiteral("/run/pad-%1").arg(plan.pid);
+        if (OpenPadFile(pad_path)) {
+            const QString in_game = wine ? QStringLiteral("Z:") + QString(pad_path).replace(QLatin1Char('/'), QLatin1Char('\\')) : QDir::toNativeSeparators(pad_path);
+            const QString quoted = QString::fromUtf8(QJsonDocument(QJsonArray{in_game}).toJson(QJsonDocument::Compact));
+            host_text += QStringLiteral("const FUROSHIKI_PAD_FILE = %1[0];\n").arg(quoted);
+        }
+        host_text += QString::fromUtf8(host.readAll());
 #ifndef HOME_PUBLIC
-        const QString bundle = Agent::IsModule(plan.script) ? Agent::ModuleBundle(plan.script, QString::fromUtf8(host.readAll()), error)
-                                                            : Agent::Bundle(ScriptsFolder(plan.shared), plan.script, QString::fromUtf8(host.readAll()), storage, error);
+        const QString bundle = Agent::IsModule(plan.script) ? Agent::ModuleBundle(plan.script, host_text, error) : Agent::Bundle(ScriptsFolder(plan.shared), plan.script, host_text, storage, error);
 #else
-        const QString bundle = Agent::Bundle(ScriptsFolder(plan.shared), plan.script, QString::fromUtf8(host.readAll()), storage, error);
+        const QString bundle = Agent::Bundle(ScriptsFolder(plan.shared), plan.script, host_text, storage, error);
 #endif
         if (bundle.isEmpty()) {
             return false;
         }
-        const QString file = HooksFolder(plan.shared) + QStringLiteral("/run/%1.js").arg(plan.title.isEmpty() ? QStringLiteral("wizard") : plan.title);
+        // Under Wine the file is named to the engine on a Windows command line, where a name
+        // in Japanese depends on the prefix's locale: a plain one there.
+        const QString file = HooksFolder(plan.shared) +
+                             (wine ? QStringLiteral("/run/wine-%1.js").arg(plan.pid) : QStringLiteral("/run/%1.js").arg(plan.title.isEmpty() ? QStringLiteral("wizard") : plan.title));
         QDir().mkpath(QFileInfo(file).path());
         QSaveFile out(file);
         if (!out.open(QIODevice::WriteOnly) || out.write(bundle.toUtf8()) <= 0 || !out.commit()) {
@@ -104,7 +234,23 @@ bool Runner::Start(const Plan& plan_, QString& error) {
             return false;
         }
         // QuickJS, as Agent runs its scripts.
-        command = {inject, QStringLiteral("-p"), QString::number(plan.pid), QStringLiteral("-s"), QDir::toNativeSeparators(file), QStringLiteral("-R"), QStringLiteral("qjs")};
+        if (wine) {
+            // A hook of this game left by a Furoshiki that was ended at once: never two modules.
+            if (const int left = EndMarkedHooks(plan.pid)) {
+                qInfo("hook: ended %d process(es) of a hook of this game left from before", left);
+            }
+            wine_game = plan.pid;
+            const WineStart start = InjectUnderWine(*wine, plan.pid, inject, file, qEnvironmentVariable("READER_HOME_WINE_INJECT"), terminal);
+            command = start.command;
+            environment.clear();
+            for (const QString& entry : start.environment) {
+                environment.insert(entry.section(QLatin1Char('='), 0, 0), entry.section(QLatin1Char('='), 1));
+            }
+            folder = QFileInfo(inject).path();
+            qInfo("hook: %s runs under Wine (%s), prefix %s", qUtf8Printable(wine->name), qUtf8Printable(QFileInfo(wine->loader).fileName()), wine->prefix.isEmpty() ? "not named" : "named");
+        } else {
+            command = {inject, QStringLiteral("-p"), QString::number(plan.pid), QStringLiteral("-s"), QDir::toNativeSeparators(file), QStringLiteral("-R"), QStringLiteral("qjs")};
+        }
         keep.start();
     } else if (plan.engine == Engine::Textractor) {
         command = TextractorCommand(plan.shared, plan.is32);
@@ -128,7 +274,8 @@ bool Runner::Start(const Plan& plan_, QString& error) {
     }
     process.setProgram(command.first());
     process.setArguments(command.mid(1));
-    process.setWorkingDirectory(QFileInfo(command.first()).isAbsolute() ? QFileInfo(command.first()).path() : QString());
+    process.setWorkingDirectory(!folder.isEmpty() ? folder : QFileInfo(command.first()).isAbsolute() ? QFileInfo(command.first()).path() : QString());
+    process.setProcessEnvironment(environment);
     process.start();
     if (!input.isEmpty()) {
         process.write(input);
@@ -137,10 +284,54 @@ bool Runner::Start(const Plan& plan_, QString& error) {
     return true;
 }
 
+bool Runner::OpenPadFile(const QString& path) {
+    ClosePadFile();
+    QDir().mkpath(QFileInfo(path).path());
+    pad_file.setFileName(path);
+    // Not truncated: a game from before may still have it mapped, which Windows refuses to cut.
+    if (!pad_file.open(QIODevice::ReadWrite) || !pad_file.seek(0) || pad_file.write("0", 1) != 1 || !pad_file.flush()) {
+        qWarning("hook: the controller's file %s cannot be written: the game hears the controller with the popup open", qUtf8Printable(path));
+        pad_file.close();
+        return false;
+    }
+    pad_byte = pad_file.map(0, 1);
+    if (pad_byte == nullptr) {
+        qWarning("hook: the controller's file %s cannot be mapped: the game hears the controller with the popup open", qUtf8Printable(path));
+        pad_file.close();
+        return false;
+    }
+    pad_held = false;
+    return true;
+}
+
+void Runner::ClosePadFile() {
+    if (pad_byte != nullptr) {
+        *pad_byte = '0';
+        pad_file.unmap(pad_byte);
+        pad_byte = nullptr;
+    }
+    if (pad_file.isOpen()) {
+        pad_file.close();
+        pad_file.remove(); // a game still mapping it keeps it on Windows: written again next time
+    }
+    pad_held = false;
+}
+
+void Runner::SetPadHeld(bool held) {
+    if (pad_byte == nullptr || held == pad_held) {
+        return;
+    }
+    pad_held = held;
+    *pad_byte = held ? '1' : '0';
+}
+
 void Runner::Stop() {
+    ClosePadFile();
     keep.stop();
     rest.stop();
+    const qint64 under_wine = std::exchange(wine_game, 0);
     if (process.state() == QProcess::NotRunning) {
+        EndMarkedHooks(under_wine);
         return;
     }
     stopping = true;
@@ -157,6 +348,8 @@ void Runner::Stop() {
         process.kill();
         process.waitForFinished(1500);
     }
+    // Under Wine the child is script(1); start.exe and frida-inject.exe are Wine's processes.
+    EndMarkedHooks(under_wine);
     attached = false;
     emit Changed();
 }
@@ -205,8 +398,15 @@ void Runner::Read(bool errors) {
     buffer += bytes;
     qsizetype end;
     while ((end = buffer.indexOf('\n')) >= 0) {
-        const QByteArray line = buffer.left(end);
+        QByteArray line = buffer.left(end);
         buffer.remove(0, end + 1);
+        if (plan.engine == Engine::Agent && !errors) {
+            const std::optional<QByteArray> whole = joined.Take(line);
+            if (!whole) {
+                continue;
+            }
+            line = *whole;
+        }
         std::optional<Event> event = plan.engine == Engine::Luna && !errors ? ReadLunaLine(line) : ReadInjectLine(line);
         if (plan.engine != Engine::Agent && errors && event) {
             event->kind = Event::Said;

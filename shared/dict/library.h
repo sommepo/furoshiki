@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Dict {
@@ -30,6 +31,9 @@ struct DictionaryInfo {
     std::string title;
     std::string revision;
     std::string author;
+    /// Where a newer revision is asked for and fetched; empty for a dictionary that cannot be updated.
+    std::string index_url;
+    std::string download_url;
     std::string description;
     std::string frequency_mode;
     /// "|ID|ID|" (Furoshiki's game IDs, upper case) for a names dictionary, "" for every game.
@@ -51,12 +55,22 @@ struct ImportOptions {
     std::function<void(int done, int total)> progress;
     /// Asked between banks; false cancels the import.
     std::function<bool()> keep_going;
+    /// Called once the dictionary's files are written, before it joins the library: imports that
+    /// run side by side wait here for the ones before them, so that the library keeps their order.
+    std::function<void()> before_join;
+    /// When positive, replaces that installed dictionary: its title may match the replaced one,
+    /// and only once the new revision is written and opened does it take the old one's place and
+    /// enabled state and remove the old files.
+    std::int64_t replace_id = 0;
 };
 
 struct ImportResult {
     bool ok = false;
     bool already_there = false;
     bool not_dictionary = false; ///< the zip has no index.json
+    /// Already there, and the installed one had no update addresses: it has the file's now (a
+    /// dictionary imported before they were kept, imported again to be checked for updates).
+    bool update_address_added = false;
     std::string error;
     std::string title;
     std::int64_t id = 0;
@@ -170,6 +184,8 @@ public:
      * given. In the order SQLite gave them (each key in byte order, by expression then by
      * reading; within a key, by dictionary and entry), so that ranking stays as it was.
      */
+    /// Whether a key is nothing but long-vowel marks, dots and dashes: no reading (FindTerms).
+    [[nodiscard]] static bool FillerReading(std::string_view key);
     [[nodiscard]] std::vector<Term> FindTerms(const std::vector<std::string>& keys, const std::string& game = {});
     /// The definition (glossary JSON) of a term FindTerms gave.
     [[nodiscard]] std::string Definition(std::int64_t dictionary_id, std::uint32_t entry);
@@ -216,6 +232,9 @@ private:
     /// Loads the library again when another process changed it (Android's app and its game
     /// process share one); a few microseconds when nothing changed.
     void RefreshLocked(bool have_lock = false);
+    /// The installed dictionary of `title` given update addresses where it has none (info.json
+    /// and the loaded record); true when one was.
+    bool AddUpdateAddressesLocked(const std::string& title, const std::string& index_url, const std::string& download_url);
     /// What an import that did not finish left (its folder, never listed), unless it may still
     /// be going on in another process.
     void RemoveLeftoversLocked();

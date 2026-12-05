@@ -37,8 +37,15 @@ import org.readers.app.reader.screen.Area
  * for the cards made from the popup and for those made elsewhere on the same screen.
  */
 @SuppressLint("ViewConstructor")
-class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) :
-    FrameLayout(context) {
+class LookupLayer(
+    context: Context,
+    /**
+     * Shows why a card could not be made with a way to open Anki setup (a game's screen: ReaderHost);
+     * true when it did. Without one, or when it says false, the message is a toast.
+     */
+    private val onAnkiSetup: ((String) -> Boolean)? = null,
+    private val onOpenDictionaries: () -> Unit,
+) : FrameLayout(context) {
 
     /** What shows the text a lookup was made in, and can mark the word that was found. */
     interface Target {
@@ -57,8 +64,15 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
         val presented: PresentedLine,
         val offset: Int,
         val target: Target,
-        val word: LookupResult
+        val word: LookupResult,
+        /** How long the game's own word is, where the popup shows a word looked up inside it. */
+        val rootLength: Int = -1,
+        /** What was looked up where the settings' rules changed the line's text (ScanText). */
+        val replaced: org.readers.app.reader.dict.ScanText.Replaced? = null
     ) {
+        /** How much of the line a match of [length] characters stands for. */
+        fun lineLength(length: Int): Int = replaced?.sourceLength(length) ?: length
+
         /** Its word was counted as looked up ([countLookup]). */
         var counted = false
     }
@@ -292,6 +306,9 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
         prompt.onDrop = { answer(false) }
         // The same question in the popup page, where it draws the popup.
         popup.onListen = { listen() }
+        popup.onSay = { index, result -> say(index, result) }
+        popup.onLookInside = { text, whole -> lookInside(text, whole) }
+        popup.onBack = { to -> back(to) }
         popup.onKeep = { answer(true) }
         popup.onDrop = { answer(false) }
         addView(prompt, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -466,13 +483,84 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
      * lookups nobody asked for by hand, such as under a cursor passing over punctuation.
      */
     fun lookup(target: Target, presented: PresentedLine, offset: Int, beside: Anchor, quiet: Boolean = false) {
+        look(target, presented, offset, beside, quiet, null, 0)
+    }
+
+    /** Fetches the word's recording away from the lookups' thread, and hands it to the popup's page to play. */
+    private fun say(index: Int, result: LookupResult) {
+        val request = token
+        var localAudio = ""
+        val sources = org.readers.app.reader.mining.WordAudio.sourcesOf(settings.wordAudioSources, localAudio)
+        val cache = java.io.File(context.cacheDir, "word-audio")
+        voices.execute {
+            val bytes = runCatching {
+                org.readers.app.reader.mining.WordAudio.recording(result.expression, result.reading, sources, cache)
+            }.getOrNull()
+            val address = bytes?.let {
+                "data:" + org.readers.app.reader.mining.WordAudio.typeOf(it) + ";base64," +
+                    android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)
+            }.orEmpty()
+            post { if (request == token) popup.said(index, address) }
+        }
+    }
+
+    /** A word looked up inside the popup: what was looked up to show it (null: the game's line). */
+    private class Step(val word: String, val text: String?, val whole: Boolean = false)
+
+    /** The words that led to the one in the popup, the game's own first. */
+    private val trail = ArrayList<Step>()
+    private var scanRulesText = ""
+    private var scanRules: List<org.readers.app.reader.dict.ScanText.Rule> = emptyList()
+    private var insideText: String? = null
+    private var insideWhole = false
+    private var shownWord = ""
+
+    /** Looks up [text], tapped in a meaning, in the open popup; the popup can go back. */
+    private fun lookInside(text: String, whole: Boolean = false) {
+        val pin = pinned ?: return
+        val beside = anchor ?: return
+        look(pin.target, pin.presented, pin.offset, beside, false, text, 1, whole = whole)
+    }
+
+    /** Back to the word at [to] of the trail, or to the one before (-1). */
+    private fun back(to: Int) {
+        val pin = pinned ?: return
+        val beside = anchor ?: return
+        val index = if (to in trail.indices) to else trail.lastIndex
+        if (index < 0) return
+        val step = trail[index]
+        look(pin.target, pin.presented, pin.offset, beside, false, step.text, -1, whole = step.whole, backTo = index)
+    }
+
+    /**
+     * [inside]: text from a meaning in the open popup, looked up in place of the line's. [step]: 1
+     * for a new word inside the popup (the word shown now joins the trail), -1 for a step back,
+     * 0 for a lookup in the game's text.
+     */
+    private fun look(target: Target, presented: PresentedLine, offset: Int, beside: Anchor, quiet: Boolean,
+                     inside: String?, step: Int, whole: Boolean = false, backTo: Int = -1) {
         val text = presented.line.text
         if (offset !in text.indices) return
+        val forward = step > 0
+        val root = if (step != 0) pinned else null
         // The cursor on its way to the question about a card's audio looks nothing up.
         if (quiet && (prompt.visibility == VISIBLE || askingOnPage)) return
         ReaderSession.noteInteraction()
         val request = ++asked
-        val rest = text.substring(offset)
+        // The settings' text replacements change what is looked up, never the line (ScanText).
+        val rulesText = settings.scanReplacements
+        if (rulesText != scanRulesText) {
+            scanRulesText = rulesText
+            scanRules = org.readers.app.reader.dict.ScanText.parse(rulesText)
+        }
+        val replaced = if (inside == null && scanRules.isNotEmpty()) {
+            org.readers.app.reader.dict.ScanText.apply(text.substring(offset), scanRules)
+        } else null
+        val rest = when {
+            inside != null && scanRules.isNotEmpty() -> org.readers.app.reader.dict.ScanText.apply(inside, scanRules).text
+            inside != null -> inside
+            else -> replaced?.text ?: text.substring(offset)
+        }
         val store = DictionaryStore.get(context)
         val lookups = settings.popupLookups
         val database = ReaderSession.database(context)
@@ -485,7 +573,10 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
             if (request != asked) return@execute
             val hasDictionaries = store.database.hasEnabledDictionaries()
             // The first headwords' definitions before the popup shows, the rest just after.
-            val results = if (hasDictionaries) store.lookup.lookup(rest, game = game, readFirst = READ_FIRST) else emptyList()
+            val rawResults = if (hasDictionaries) store.lookup.lookup(rest, game = game, readFirst = READ_FIRST) else emptyList()
+            val results = if (inside != null && whole) {
+                org.readers.app.reader.dict.DictionaryLookup.filterWholeMatch(rawResults, rest)
+            } else rawResults
             val history = if (lookups == "off") emptyList() else results.map { database.lookups(it.expression, it.reading) }
             val found_at = android.os.SystemClock.elapsedRealtime()
             // The page's model made here too, not on the main thread.
@@ -498,6 +589,17 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
                 ReaderLog.info("[Reader] lookup: ${results.size} results in ${found_at - asked_at} ms, " +
                     "model ready and on the main thread after ${handed_at - asked_at} ms")
                 if (request != asked) return@post
+                // Nothing under a tap inside a meaning or a failed back step: keep popup and trail intact.
+                if (root != null && results.isEmpty()) return@post
+                if (root != null && pinned !== root) return@post
+                if (root == null) trail.clear()
+                else if (forward) trail.add(Step(shownWord, insideText, insideWhole))
+                else if (backTo in 0..trail.size) while (trail.size > backTo) trail.removeAt(trail.lastIndex)
+                insideText = inside
+                insideWhole = whole
+                popup.trail = trail.map { it.word }
+                popup.here = results.firstOrNull()?.expression.orEmpty()
+                shownWord = popup.here
                 if (quiet && hasDictionaries && results.isEmpty()) {
                     // No word here: the popup about the word the cursor came from goes.
                     close()
@@ -505,15 +607,18 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
                 }
                 val shown = ++token
                 anchor = beside
-                pinned?.target?.setHighlight(null)
+                if (root == null) {
+                    pinned?.target?.setHighlight(null)
+                    wordLine = presented
+                    wordRange = offset..offset
+                }
                 pinned = null
-                wordLine = presented
-                wordRange = offset..offset
                 notes.clear()
                 popup.textScale = settings.popupScale
                 popup.theme = settings.popupTheme
                 popup.userCss = settings.popupCss
                 popup.dictionaryKinds = settings.dictionaryKinds
+                popup.dictionaryCss = settings.dictionaryCss.let { css -> css.keys().asSequence().associateWith { css.optString(it) } }
                 // Marked with the controller's buttons only while a controller is the input.
                 popup.pad = PopupKeys.padInUse
                 popup.look = settings.popupLook.apply {
@@ -532,10 +637,21 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
                     )
 
                     else -> {
-                        wordRange = offset until offset + results[0].matchedText.length
-                        target.setHighlight(wordRange)
-                        pinned = Pinned(presented, offset, target, results[0])
-                        popup.allowDuplicates = settings.ankiAllowDuplicates
+                        if (root == null) {
+                            val length = results[0].matchedText.length
+                            wordRange = offset until offset + (replaced?.sourceLength(length) ?: length)
+                            target.setHighlight(wordRange)
+                        }
+                        // A card of a word found inside a meaning keeps the game's line, with
+                        // the game's own word marked in it.
+                        val rootLength = when {
+                            root == null -> -1
+                            inside == null -> -1
+                            root.rootLength >= 0 -> root.rootLength
+                            else -> wordRange.last - wordRange.first + 1
+                        }
+                        pinned = Pinned(presented, offset, target, results[0], rootLength, replaced)
+                        popup.allowDuplicates = settings.ankiAllowDuplicates || settings.ankiUpdateExisting
                         popup.markUnknown = settings.popupMarkUnknown
                         val model_from = android.os.SystemClock.elapsedRealtime()
                         popup.showResults(results, history, lookups == "where", prepared)
@@ -578,6 +694,10 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
         if (askingOnPage) while (asking.isNotEmpty()) answer(null)
         token++
         asked++
+        trail.clear()
+        insideText = null
+        insideWhole = false
+        popup.trail = emptyList()
         pinned?.target?.setHighlight(null)
         pinned = null
         wordLine = null
@@ -603,7 +723,9 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
     private fun askAnki(request: Int, presented: PresentedLine, offset: Int, results: List<LookupResult>) {
         val initial = ArrayList<LookupPopupView.StateUpdate>(results.size)
         for (result in results) {
-            val range = offset until offset + result.matchedText.length
+            val length = pinned?.let { if (it.rootLength >= 0) it.rootLength else it.lineLength(result.matchedText.length) }
+                ?: result.matchedText.length
+            val range = offset until offset + length
             val known = miner.knownNow(presented, result, range)
             // No card can be made: the plus says why when it is pressed.
             if (!known.setUp) {
@@ -624,7 +746,7 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
             )
         }
         popup.setAnkiStates(initial)
-        miner.confirm(presented, results, offset) { confirmed ->
+        miner.confirm(presented, results, offset, pinned?.rootLength ?: -1) { confirmed ->
             // The popup may show other words by now; those were asked about separately.
             if (request != token) return@confirm
             val updates = ArrayList<LookupPopupView.StateUpdate>(results.size)
@@ -675,6 +797,11 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
         if (isOpen) popup.toggleMore()
     }
 
+    /** The chosen entry's word said aloud (PopupKeys: L3, or P on a keyboard). */
+    fun sayChosen() {
+        if (isOpen) popup.sayChosen()
+    }
+
     /** Cycles characters on the Kanji tab (PopupKeys: d-pad Left and Right). */
     fun kanjiStep(step: Int) {
         if (isOpen) popup.kanjiStep(step)
@@ -698,7 +825,7 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
     private fun mine(result: LookupResult, audio: Boolean? = null) {
         val pin = pinned ?: return
         val request = token
-        val range = pin.offset until pin.offset + result.matchedText.length
+        val range = pin.offset until pin.offset + (if (pin.rootLength >= 0) pin.rootLength else pin.lineLength(result.matchedText.length))
         val shown = popup.cardState(result) ?: return
         if (shown == LookupPopupView.CardState.WORKING) return
         // Making the card finds out what Anki has; a card that fails leaves the plus.
@@ -714,11 +841,12 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
             store.lookup.fillIn(listOf(result), store.lookup.readRest(listOf(result)))
         }
         miner.mine(pin.presented, result, range, if (audio == null) wordQuestion(result) else null, audio) { outcome ->
-            report(context, outcome)
+            report(context, outcome, onAnkiSetup)
             if (request != token) return@mine
             val known = when (outcome) {
                 is Miner.Outcome.Added -> notes[result].orEmpty() + outcome.noteId
                 is Miner.Outcome.Exists -> outcome.notes
+                is Miner.Outcome.Updated -> outcome.notes
                 is Miner.Outcome.Failed, Miner.Outcome.Cancelled -> null
             }
             if (known != null) {
@@ -784,6 +912,7 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
         private const val PAGE_WIDTH_DP = 400f
 
         private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "ReaderLookup") }
+        private val voices = Executors.newSingleThreadExecutor { r -> Thread(r, "ReaderWordAudio") }
 
         /** The rectangle of [view] in [layer]'s coordinates. */
         fun areaOf(view: View, layer: View): Area {
@@ -794,16 +923,23 @@ class LookupLayer(context: Context, private val onOpenDictionaries: () -> Unit) 
             return Area(left, top, left + view.width, top + view.height)
         }
 
-        /** Tells the user how a card request ended. One they called off themselves needs no telling. */
-        fun report(context: Context, outcome: Miner.Outcome) {
+        /**
+         * Tells the user how a card request ended. One they called off themselves needs no telling.
+         * A card that failed because Anki is not set up goes to [offerSetup] where there is one: a
+         * box with the reason and a button that opens Anki setup, in place of a toast that only
+         * named a button the game does not have.
+         */
+        fun report(context: Context, outcome: Miner.Outcome, offerSetup: ((String) -> Boolean)? = null) {
+            if (outcome is Miner.Outcome.Failed && outcome.setup && offerSetup?.invoke(outcome.message) == true) return
             val message = when (outcome) {
                 is Miner.Outcome.Added -> context.getString(R.string.reader_card_added)
                 is Miner.Outcome.Exists -> context.getString(R.string.reader_card_exists)
+                is Miner.Outcome.Updated -> context.getString(R.string.reader_card_updated)
                 is Miner.Outcome.Failed -> context.getString(R.string.reader_card_failed, outcome.message)
                 Miner.Outcome.Cancelled -> return
             }
             // A card made is felt, whichever popup or key made it (the page's own ask is the same tick).
-            if (outcome is Miner.Outcome.Added) ReaderHaptics.tick(context, ReaderHaptics.LAND)
+            if (outcome is Miner.Outcome.Added || outcome is Miner.Outcome.Updated) ReaderHaptics.tick(context, ReaderHaptics.LAND)
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }

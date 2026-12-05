@@ -1,5 +1,5 @@
 {
-  "about": "How a console's page groups its core's settings, on the desktop and on Android (cores/README.md, 'Groups'). The groups come in this order after the settings no group lists (the common ones: picture.*, sound.volume), the same on every console; a group a console has only one setting of is shown as that setting.",
+  "about": "How a console's page groups its core's settings, on the desktop and on Android (cores/README.md, 'Groups'). The groups come in this order after the settings no group lists (the common ones: picture.*, sound.volume), the same on every console; every non-empty group is shown as a group so every console has the same layout.",
   "format": 1,
   "groups": [
     {"name": "Display", "keys": [

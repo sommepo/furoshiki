@@ -29,6 +29,7 @@ import io.github.sommepo.furoshiki.reader.ReaderSession
 import io.github.sommepo.furoshiki.reader.ReaderSettings
 import java.io.File
 import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -88,16 +89,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The menu's button, faint in the top right corner: with the on-screen buttons, since a
         // device played by touch has no Select and Start to hold (the old apps' cog).
         val density = resources.displayMetrics.density
-        val menuButton = android.widget.TextView(this).apply {
-            text = "≡"
-            textSize = 20f
-            gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            alpha = .45f
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0x66000000)
-            }
+        // The on-screen buttons in the page's theme (its ground, a hairline of its ink, the accent
+        // under a finger, its small capitals' face), and the menu's button drawn as one of them.
+        val shelf = ShelfLook.of(this)
+        // What is active is white in Kon, as in its popup; another theme's own accent.
+        val touchTop = if (shelf.key == "kon") 0xFFFFFFFF.toInt() else shelf.accent
+        val touchLook = io.github.sommepo.furoshiki.reader.ui.TouchKeyFace.Look(
+            fill = (shelf.ground and 0x00FFFFFF) or (0x99 shl 24),
+            edge = (shelf.ink and 0x00FFFFFF) or (0x55 shl 24),
+            ink = shelf.ink, accent = touchTop, onAccent = shelf.ground,
+            face = ShelfLook.text(this, bold = true), oneInk = false,
+            top = touchTop, cut = true, restAlpha = 1f,
+        )
+        io.github.sommepo.furoshiki.reader.ui.TouchButtons.lookOf = { touchLook }
+        val menuButton = io.github.sommepo.furoshiki.reader.ui.TouchKeyView(
+            this, io.github.sommepo.furoshiki.reader.ui.TouchKeyFace("\u2261", io.github.sommepo.furoshiki.reader.ui.TouchKeyFace.BOX, shelf.ink, touchLook, density, 0f)
+        ).apply {
             contentDescription = getString(R.string.game_menu_title)
             visibility = android.view.View.GONE
             setOnClickListener { showMenu() }
@@ -158,8 +165,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun prepare(key: String): String? {
         val file = Places.CORES[key] ?: return getString(R.string.game_no_emulator)
         val system = Places.system(this, key)
-        Places.BIOS_FOLDERS[key]?.let { folder ->
-            if (Places.bios(this, key) == null) return getString(R.string.game_no_bios, folder)
+        // The page asks before it starts a game (HomeActivity.startGame); this is for a start that
+        // did not come through it. Said in a box that stays, with the folder and the kind of file.
+        Bios.problem(this, key)?.let { problem ->
+            needsBios = true
+            return problem
         }
         // A core's own files. The Dreamcast has none: Flycast plays without a BIOS, on its stand-in.
         CoreAssets.forConsole(this, key)
@@ -200,8 +210,106 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // The game's other discs, for the menu's "Change disc".
             for (other in discPaths.drop(1)) GameNative.addDisc(other)
             ocr?.start()
+            loadResume()
         }
     }
+
+    // ---- Resume reading: the game goes on where it was quit (home/AGENTS.md, "Resume reading") ----
+
+    /** Not for the Switch (Eden has no savestates) nor a core that says it has no slots. */
+    private fun resumes(): Boolean = started && Console.KEY != "switch" && GameNative.stateSlots() > 0
+
+    /** What was noted as the game was quit: its file, and the newest time of the console's saves. */
+    private fun resumeNote(): File {
+        val name = gameId.ifEmpty { File(path).name }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(Places.console(this, Console.KEY, "states"), "resume/$name.json")
+    }
+
+    /** The newest time any save of this console was written: a save newer than the state forbids the state. */
+    private fun newestSave(): Long =
+        File(Places.savedata(this, Console.KEY)).walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: 0L
+
+    /**
+     * The state written as the game is quit, waited for (the core writes it on its own thread, and
+     * only while the game runs: it is let run for that long). On the thread that ends the game.
+     */
+    private fun saveResume(): Boolean {
+        if (!resumes() || resumeDropped) return false
+        val before = GameNative.stateSaved(RESUME_SLOT)
+        GameNative.pause(false)
+        if (!GameNative.saveState(RESUME_SLOT)) return false
+        val until = android.os.SystemClock.uptimeMillis() + RESUME_SAVE_AT_MOST_MS
+        var written = false
+        while (!written && android.os.SystemClock.uptimeMillis() < until) {
+            Thread.sleep(50)
+            val now = GameNative.stateSaved(RESUME_SLOT)
+            // A core that does not tell when a state was written is given a fixed time.
+            written = if (now < 0) android.os.SystemClock.uptimeMillis() > until - RESUME_SAVE_AT_MOST_MS + 1500 else now > 1 && now != before
+        }
+        GameNative.pause(true)
+        Log.i("Furoshiki", "resume: the state was ${if (written) "saved" else "not seen saved"}")
+        return written
+    }
+
+    /** After the core has stopped and written its saves. */
+    private fun noteResume() {
+        runCatching {
+            val note = resumeNote()
+            note.parentFile?.mkdirs()
+            note.writeText(JSONObject().put("path", path).put("saved_ms", System.currentTimeMillis()).put("saves_ms", newestSave()).toString())
+        }.onFailure { Log.w("Furoshiki", "resume: ${it.message}") }
+    }
+
+    /** Shortly after the game has started: its state of the last quit, when nothing forbids it. */
+    private fun loadResume() {
+        if (!resumes()) return
+        val note = runCatching { JSONObject(resumeNote().readText()) }.getOrNull() ?: return
+        val why = when {
+            note.optString("path") != path -> "the note is another file's"
+            GameNative.stateSaved(RESUME_SLOT) == 0L -> "no state"
+            note.optLong("saves_ms") != newestSave() -> "the saves changed since"
+            else -> null
+        }
+        if (why != null) {
+            Log.i("Furoshiki", "resume: not loaded, $why")
+            return
+        }
+        val saved = note.optLong("saved_ms")
+        window.decorView.postDelayed({
+            if (leaving || !started || isFinishing || isDestroyed) return@postDelayed
+            // The player says whether the game goes on from it (the maintainer, 2026-12-05).
+            // Declined, the state stays until the next quit decides.
+            val ask = menu(R.string.game_resume_ask)
+            if (saved > 0) {
+                ask.message(getString(R.string.game_resume_saved,
+                    android.text.format.DateUtils.formatDateTime(this, saved,
+                        android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME)))
+            }
+            ask.row(getString(R.string.game_resume_yes)) { takeResume() }
+                .row(getString(R.string.game_menu_start_over)) { Log.i("Furoshiki", "resume: the saved state was not taken") }
+                .overGame(at = 0)
+        }, RESUME_LOAD_AFTER_MS)
+    }
+
+    private fun takeResume() {
+        if (leaving || !started) return
+        // The note goes before the state is asked for: a state that stops the core is then
+        // not asked for again at the next start. The next quit writes a new one.
+        resumeNote().delete()
+        val asked = GameNative.loadState(RESUME_SLOT)
+        Log.i("Furoshiki", "resume: the state was ${if (asked) "asked for" else "refused"}")
+        if (asked) Toast.makeText(this, R.string.game_resumed, Toast.LENGTH_SHORT).show()
+    }
+
+    /** The menu's row: the note and so the state are let go, and the game is started anew. */
+    private fun startOver() {
+        resumeDropped = true
+        resumeNote().delete()
+        HomeScreen.setNext(this, path, Console.KEY, gameId)
+        leave()
+    }
+
+    private var resumeDropped = false
 
     /** The game's discs: the one started first, then the others in their order (Discs). */
     private var discPaths: List<String> = emptyList()
@@ -239,8 +347,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         GameNative.setSurface(holder.surface, surface.width, surface.height, resources.displayMetrics.density)
     }
 
+    /** Set by [prepare] when the console's BIOS is missing: [fail] then says so until it is dismissed. */
+    @Volatile
+    private var needsBios = false
+
     private fun fail(message: String) {
         Log.e("Furoshiki", message)
+        if (needsBios && !isFinishing && !isDestroyed) {
+            needsBios = false
+            // What to put where is more than a toast's few seconds can be read in.
+            val shown = runCatching {
+                dialog().setMessage(message)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> leave() }
+                    .setOnCancelListener { leave() }
+                    .show()
+            }
+            if (shown.isSuccess) return
+        }
         Toast.makeText(this, getString(R.string.game_failed, message), Toast.LENGTH_LONG).show()
         leave()
     }
@@ -726,6 +849,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // settings, and the whole of Settings as the home screen has it.
         row(R.string.game_menu_game_settings, gameId.isNotEmpty()) { HomeScreen.openFromGame(this, HomeScreen.OPEN_GAME, Console.KEY, gameId) }
         row(R.string.reader_settings) { HomeScreen.openFromGame(this, HomeScreen.OPEN_SETTINGS) }
+        row(R.string.game_menu_start_over, states && resumes()) {
+            menu(R.string.game_start_over_ask)
+                .message(getString(R.string.game_start_over_lost))
+                .row(getString(R.string.game_start_over_yes)) { startOver() }
+                .row(getString(android.R.string.cancel)) {}
+                .overGame(at = 1)
+        }
         row(R.string.game_menu_home) { askQuit() }
         list.overGame()
     }
@@ -737,11 +867,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * Quit game asks first (the maintainer, 2026-11-20): what was not saved in the game is lost,
-     * as nothing here saves a state by itself. Cancel is the row in hand.
+     * Quit game asks first: when resume is on, whether to save a resume state; otherwise warns
+     * that unsaved in-game progress will be lost. Cancel starts focused.
      */
     private fun askQuit() {
         if (leaving) return
+        if (resumes() && !resumeDropped) {
+            // The player says whether this place is kept (the maintainer, 2026-12-05).
+            menu(R.string.game_quit_ask)
+                .row(getString(R.string.game_quit_save)) { leave() }
+                .row(getString(R.string.game_quit_no_save)) {
+                    // No place is kept, an older one neither.
+                    resumeDropped = true
+                    resumeNote().delete()
+                    leave()
+                }
+                .row(getString(android.R.string.cancel)) {}
+                .overGame(at = 2)
+            return
+        }
         menu(R.string.game_quit_ask)
             .message(getString(R.string.game_quit_lost))
             .row(getString(R.string.game_quit_yes)) { leave() }
@@ -978,9 +1122,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             Process.killProcess(Process.myPid())
         }
-        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS)
+        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + if (resumes() && !resumeDropped) RESUME_SAVE_AT_MOST_MS else 0L)
         thread(name = "GameEnd") {
+            val resume = runCatching { saveResume() }.getOrDefault(false)
             if (started) GameNative.stop()
+            if (resume) noteResume()
             runOnUiThread { ReaderSession.stop() }
             ReaderSession.awaitStopped(3000)
             runOnUiThread(go)
@@ -1217,6 +1363,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         /** How long the game may take to stop before it is ended anyway. */
         private const val LEAVE_AT_MOST_MS = 4000L
+        /** Beyond the slots the menu shows: the state of the last quit. The desktop's number. */
+        private const val RESUME_SLOT = 99
+        private const val RESUME_SAVE_AT_MOST_MS = 2500L
+        private const val RESUME_LOAD_AFTER_MS = 600L
 
         const val EXTRA_PATH = "path"
         const val EXTRA_CONSOLE = "console"

@@ -131,21 +131,38 @@ bool Pad::Report(const std::uint8_t* data, std::size_t size, Sink& sink) {
             // Pad units per report; a brisk swipe is some hundreds.
             const double speed = std::sqrt(dx * dx + dy * dy);
             const double gain = scale * (1.0 + tuning.acceleration * std::min(speed / 600.0, 1.0));
-            const double px = dx * gain;
-            const double py = -dy * gain;
+            double px = dx * gain;
+            double py = -dy * gain;
+            const int hold = std::clamp(tuning.lift_hold, 0, static_cast<int>(held.size()));
+            if (hold > 0) {
+                // This move waits; the oldest waiting one is made now.
+                held[held_count++] = {px, py};
+                if (held_count <= hold) {
+                    px = py = 0;
+                } else {
+                    px = held[0][0];
+                    py = held[0][1];
+                    std::move(held.begin() + 1, held.begin() + held_count, held.begin());
+                    --held_count;
+                }
+            }
             velocity_x += (px - velocity_x) * 0.3;
             velocity_y += (py - velocity_y) * 0.3;
-            Point(px, py, sink);
+            if (px != 0 || py != 0) {
+                Point(px, py, sink);
+            }
         }
         rolling = false;
     } else {
         if (right_touched) { // the finger has just left the pad
+            held_count = 0; // the thumb rolling off: never made
             rolling = tuning.trackball &&
                       std::sqrt(velocity_x * velocity_x + velocity_y * velocity_y) > 1.5;
         }
         right_touched = false;
         if (rolling) {
-            const double friction = std::clamp(tuning.friction, 0.5, 0.999);
+            const double glide = std::clamp(tuning.glide, 0.1, 4.0);
+            const double friction = std::clamp(1.0 - (1.0 - tuning.friction) / glide, 0.5, 0.999);
             velocity_x *= friction;
             velocity_y *= friction;
             if (std::fabs(velocity_x) < 0.4 && std::fabs(velocity_y) < 0.4) {

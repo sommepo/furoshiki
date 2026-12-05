@@ -32,6 +32,48 @@ abstract class ReaderScreen : AppCompatActivity() {
 
     protected abstract val titleRes: Int
 
+    private val openDialogs = ArrayList<android.app.Dialog>()
+    private val openSheets = ArrayList<ReaderSheet>()
+
+    /** Shows [dialog] and dismisses it in [onDestroy] so a closing screen never leaks a window. */
+    protected fun <T : android.app.Dialog> showDialog(dialog: T): T {
+        if (isFinishing || isDestroyed) return dialog
+        openDialogs.add(dialog)
+        dialog.setOnDismissListener { openDialogs.remove(dialog) }
+        dialog.show()
+        return dialog
+    }
+
+    protected fun showDialog(builder: com.google.android.material.dialog.MaterialAlertDialogBuilder): androidx.appcompat.app.AlertDialog =
+        showDialog(builder.create())
+
+    /** Shows [sheet], resizes it on configuration changes and dismisses it in [onDestroy]. */
+    protected fun showSheet(sheet: ReaderSheet): ReaderSheet {
+        if (isFinishing || isDestroyed) return sheet
+        openSheets.add(sheet)
+        val previous = sheet.onDismiss
+        sheet.onDismiss = {
+            openSheets.remove(sheet)
+            previous?.invoke()
+        }
+        sheet.show()
+        return sheet
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        openSheets.toList().forEach { it.resize() }
+        content.requestLayout()
+    }
+
+    override fun onDestroy() {
+        openDialogs.toList().forEach { runCatching { if (it.isShowing) it.dismiss() } }
+        openDialogs.clear()
+        openSheets.toList().forEach { runCatching { it.dismiss() } }
+        openSheets.clear()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The console's theme for the reader's pages (ConsoleLook).
         ConsoleLook.theme(this)

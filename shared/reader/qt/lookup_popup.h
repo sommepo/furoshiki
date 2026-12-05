@@ -59,6 +59,11 @@ public:
     void SetTextScale(int percent);
     /// Keep offering the plus beside the book for a word Anki already has.
     void SetAllowDuplicates(bool allow);
+    /// The words that led to the one shown, each looked up inside the one before, and the one
+    /// shown: the page draws them as steps back (BackRequested).
+    void SetTrail(const QStringList& words, const QString& here);
+    /// The answer to SayRequested: the recording as a data: address, or nothing where there is none.
+    void Said(int index, const QString& address);
     /// The corner of each headword's part where its boxes stand.
     enum class Corner { BottomLeft, BottomRight, TopLeft, TopRight };
     void SetCardCorner(Corner corner);
@@ -151,6 +156,14 @@ public:
     /// Where the boxes of result `index` are, in the popup's coordinates. For tests and for
     /// the cursor's clicks.
     [[nodiscard]] QRect AddBox(int index) const;
+    /**
+     * Whether the pointer at `global` is on the popup, or still where the popup was before it
+     * got smaller under the pointer (another tab's shorter list, say): that place counts as the
+     * popup's until the pointer comes onto the popup or leaves the place (the maintainer,
+     * 2026-12-04: after a click on the kanji tab the popup "will then just hide immediately
+     * when moving the mouse").
+     */
+    [[nodiscard]] bool Covers(const QPoint& global) const;
     [[nodiscard]] QRect BookBox(int index) const;
     /// What the popup says, as plain text. For tests.
     [[nodiscard]] QString PlainText() const;
@@ -173,6 +186,8 @@ public:
     /// The kanji before (-1) or the next (1) on the Kanji tab.
     void PadKanji(int step);
     void PadToggleMore();
+    /// The chosen entry's word said aloud, as its speaker would (the page asks for the recording).
+    void PadSay();
     /// How many tabs the popup shows (words, grammar, kanji, names): 0 or 1 is no row of tabs.
     /// Whether the page shows the kanji rail (the Kanji tab of a word of two or more characters):
     /// left and right then go along its characters.
@@ -207,6 +222,13 @@ signals:
     /// and the popup is drawn here from now on.
     void LayoutChanged();
     void ListenRequested();
+    /// The speaker by the `index`th word was pressed (answered with Said).
+    void SayRequested(int index);
+    /// A word in a meaning was clicked: its text from there on.
+    /// A word in a meaning was clicked: text from there on, and whether it is a link's whole text.
+    void LookInsideRequested(const QString& text, bool whole);
+    /// Back to the `to`th word of the trail, or to the one before (-1).
+    void BackRequested(int to);
     void KeepRequested();
     void DropRequested();
 
@@ -218,6 +240,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void moveEvent(QMoveEvent* event) override;
     void showEvent(QShowEvent* event) override;
 
 private:
@@ -266,6 +289,8 @@ private:
     std::vector<Entry> entries;
     int text_scale{100};
     bool allow_duplicates{};
+    QStringList trail;
+    QString trail_here;
     bool mark_unknown{true};
     QJsonObject look;
     /// What is behind the popup, blurred (SetBackdrop).
@@ -285,6 +310,11 @@ private:
     int content_height{};
     int scroll{};
     int last_max_width{};
+    /// Where the popup was before it shrank from under the pointer (Covers), and its place
+    /// when it was last moved or sized.
+    mutable QRect kept;
+    QRect last_geometry;
+    void NoteGeometry();
     int last_max_height{};
     int pressed_index{-1};
     /// The entry the controller is on (PadEntry) in the popup drawn here.

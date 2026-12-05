@@ -58,14 +58,14 @@ inline const char* const TriFilter[] = {"Automatic", "-1", "Off", "0", "Trilinea
                                         "Trilinear (forced)", "2", nullptr};
 inline const char* const Anisotropic[] = {"Off", "0", "2x", "2", "4x", "4", "8x", "8", "16x", "16", nullptr};
 inline const char* const Dithering[] = {"Off", "0", "Scaled", "1", "Unscaled", "2", "Force 32-bit", "3", nullptr};
-inline const char* const Preloading[] = {"None", "0", "Partial", "1", "Full", "2", nullptr};
-inline const char* const Download[] = {"Accurate", "0", "Accurate, full", "1", "No readbacks", "2",
-                                       "Unsynchronized", "3", "Off", "4", nullptr};
+inline const char* const Preloading[] = {"Off", "0", "Partial", "1", "Full", "2", nullptr};
+inline const char* const Download[] = {"Accurate", "0", "Accurate (full)", "1", "No readbacks", "2",
+                                       "Unsynchronised", "3", "Off", "4", nullptr};
 inline const char* const Cas[] = {"Off", "0", "Sharpen only", "1", "Sharpen and resize", "2", nullptr};
 inline const char* const Fxaa[] = {"Off", "0", "FXAA", "1", nullptr};
 inline const char* const HalfPixel[] = {"Off", "0", "Normal (vertex)", "1", "Special (texture)", "2",
                                         "Special (texture, aggressive)", "3", "Align to native", "4",
-                                        "Align to native, with texture offset", "5", nullptr};
+                                        "Align to native (with texture offset)", "5", nullptr};
 inline const char* const RoundSprite[] = {"Off", "0", "Half", "1", "Full", "2", nullptr};
 inline const char* const AutoFlush[] = {"Off", "0", "Sprites only", "1", "All primitives", "2", nullptr};
 inline const char* const BilinearHack[] = {"Automatic", "0", "Force bilinear", "1", "Force nearest", "2", nullptr};
@@ -88,13 +88,13 @@ inline const Row Rows[] = {
     {"ps2.wait_loop", "Wait loop detection", "EmuCore/Speedhacks", "WaitLoop", 'b', "1", nullptr},
     {"ps2.vu_flag", "VU flag optimisation", "EmuCore/Speedhacks", "vuFlagHack", 'b', "1", nullptr},
     {"ps2.fast_cdvd", "Fast disc loading", "EmuCore/Speedhacks", "fastCDVD", 'b', "0", nullptr},
-    {"ps2.precache", "Load the disc into memory", "EmuCore", "CdvdPrecache", 'b', "0", nullptr},
+    {"ps2.precache", "Preload disc to RAM", "EmuCore", "CdvdPrecache", 'b', "0", nullptr},
     {"ps2.ee_cache", "EE cache", "EmuCore/CPU/Recompiler", "EnableEECache", 'b', "0", nullptr},
     {"ps2.fastmem", "Fast memory access", "EmuCore/CPU/Recompiler", "EnableFastmem", 'b', "1", nullptr},
     {"ps2.extra_memory", "128 MB RAM", "EmuCore/CPU", "ExtraMemory", 'b', "0", nullptr},
     {"ps2.game_fixes", "Game fixes", "EmuCore", "EnableGameFixes", 'b', "1", nullptr},
     {"ps2.no_interlacing", "No-interlacing patches", "EmuCore", "EnableNoInterlacingPatches", 'b', "0", nullptr},
-    {"ps2.host_refresh", "Sync to the screen's refresh rate", "EmuCore/GS", "SyncToHostRefreshRate", 'b', "0",
+    {"ps2.host_refresh", "Sync to display refresh rate", "EmuCore/GS", "SyncToHostRefreshRate", 'b', "0",
      nullptr},
     // Display
     {"ps2.deinterlace", "Deinterlacing", "EmuCore/GS", "deinterlace_mode", 'i', "Automatic", Interlace},
@@ -125,9 +125,9 @@ inline const Row Rows[] = {
      0, 10, 1},
     {"ps2.cpu_clut", "Software CLUT render", "EmuCore/GS", "UserHacks_CPUCLUTRender", 'i', "Off", CpuClut},
     {"ps2.gpu_target_clut", "GPU target CLUT", "EmuCore/GS", "UserHacks_GPUTargetCLUTMode", 'i', "Off", TargetClut},
-    {"ps2.skip_draw_start", "Skip draw from", "EmuCore/GS", "UserHacks_SkipDraw_Start", 'n', "0", nullptr, 0, 5000,
+    {"ps2.skip_draw_start", "Skip draw start", "EmuCore/GS", "UserHacks_SkipDraw_Start", 'n', "0", nullptr, 0, 5000,
      1},
-    {"ps2.skip_draw_end", "Skip draw to", "EmuCore/GS", "UserHacks_SkipDraw_End", 'n', "0", nullptr, 0, 5000, 1},
+    {"ps2.skip_draw_end", "Skip draw end", "EmuCore/GS", "UserHacks_SkipDraw_End", 'n', "0", nullptr, 0, 5000, 1},
     {"ps2.auto_flush", "Auto flush", "EmuCore/GS", "UserHacks_AutoFlushLevel", 'i', "Off", AutoFlush},
     {"ps2.cpu_fb_conversion", "CPU framebuffer conversion", "EmuCore/GS", "UserHacks_CPU_FB_Conversion", 'b', "0",
      nullptr},
@@ -140,7 +140,7 @@ inline const Row Rows[] = {
      "UserHacks_DisablePartialInvalidation", 'b', "0", nullptr},
     {"ps2.texture_inside_rt", "Texture inside render target", "EmuCore/GS", "UserHacks_TextureInsideRt", 'i', "Off",
      InsideRt},
-    {"ps2.read_tc_on_close", "Read targets when closing", "EmuCore/GS", "UserHacks_ReadTCOnClose", 'b', "0", nullptr},
+    {"ps2.read_tc_on_close", "Read targets on close", "EmuCore/GS", "UserHacks_ReadTCOnClose", 'b', "0", nullptr},
     {"ps2.estimate_region", "Estimate texture region", "EmuCore/GS", "UserHacks_EstimateTextureRegion", 'b', "0",
      nullptr},
     {"ps2.limit_24bit", "Limit 24-bit depth", "EmuCore/GS", "UserHacks_Limit24BitDepth", 'i', "Off", Limit24},

@@ -49,9 +49,16 @@ rm -rf "$home/scripts"
 if [ -n "${READER_HOOKS_DICT:-}" ]; then
   cp "$READER_HOOKS_DICT" "$home/data/reader_dict.db"
 fi
+# A reader_dict.db is moved to the dictionary engine as the program starts, and the box that says
+# so takes the keys while it is up: the script waits for the move and puts the box away first.
+moved="wait 1"
+if [ -n "${READER_HOOKS_DICT:-}" ]; then
+  moved=$'wait 5000\ndictionaries-moved-hide\nwait 300'
+fi
 theme="${READER_HOOKS_THEME:-mono}"
 cat > "$home/hooks.script" <<X
 wait 400
+$moved
 shelf-theme $theme
 wizard
 key Right

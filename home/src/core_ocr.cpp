@@ -33,6 +33,16 @@ ReaderApp::TextLine LineOf(const QString& text, qint64 sequence, qint64 audio) {
 qint64 AudioNow() {
     return Reader::AudioTap::Instance().IsEnabled() ? static_cast<qint64>(Reader::AudioTap::Instance().Position()) : -1;
 }
+
+/// Half the 250 ms polling interval, subtracted when a change is first noticed.
+qint64 AudioChangeStart() {
+    const qint64 now = AudioNow();
+    if (now < 0) {
+        return -1;
+    }
+    const qint64 half_tick = static_cast<qint64>(Reader::AudioTap::SampleRate) * 125 / 1000;
+    return std::max<qint64>(0, now - half_tick);
+}
 } // namespace
 
 CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
@@ -49,21 +59,36 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
             return;
         }
         auto& session = ReaderUi::ReaderSession::Instance();
-        // A line the game was still writing when it was read: the whole one comes now.
+        // A line the game was still writing when it was read: the whole one comes now. Keep
+        // the earliest audio position from the replaced partial line(s).
+        qint64 inherited_audio = -1;
         for (const qint64 id : replaced) {
             const auto before = handed.constFind(id);
             if (before != handed.constEnd()) {
                 session.TakeBack(LineOf(*before, 0, -1));
                 handed.erase(before);
             }
+            const auto audio_it = handed_audio.constFind(id);
+            if (audio_it != handed_audio.constEnd()) {
+                if (*audio_it >= 0 && (inherited_audio < 0 || *audio_it < inherited_audio)) {
+                    inherited_audio = *audio_it;
+                }
+                handed_audio.erase(audio_it);
+            }
         }
+        const qint64 audio = inherited_audio >= 0 ? inherited_audio : (audio_began >= 0 ? audio_began : AudioNow());
         handed.insert(read.id, read.text);
+        handed_audio.insert(read.id, audio);
         last_id = read.id;
         boxes = read.boxes;
         on_screen = true;
         ++count;
+        // Consume this change timestamp so a rapid next line (< tail_ms later) gets a fresh one.
+        audio_began = -1;
+        began_seen = -1;
+        gate.ResetChange();
         // Its sound begins where the boxes began to change: the reading came a moment later.
-        session.PostLine(LineOf(read.text, ++sequence, audio_began >= 0 ? audio_began : AudioNow()));
+        session.PostLine(LineOf(read.text, ++sequence, audio));
         Place();
     });
     // Whether the line stands on the screen is known here, not asked of the helper: no picture
@@ -74,7 +99,7 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
 bool CoreOcr::Start(const Lines::CoreGame& game_, const Lines::Helper& helper, QString& error) {
     Stop();
     if (Lines::CleanHelperAddress(helper.address).isEmpty()) {
-        error = QStringLiteral("OCR isn't set up yet. Choose where it runs in Settings, Library");
+        error = QStringLiteral("OCR isn't set up yet. Choose where it runs in Settings › Text & OCR.");
         return false;
     }
     if (!game_.area.isValid()) {
@@ -94,6 +119,7 @@ bool CoreOcr::Start(const Lines::CoreGame& game_, const Lines::Helper& helper, Q
     sequence = 0;
     began_seen = audio_began = -1;
     handed.clear();
+    handed_audio.clear();
     last_id = -1;
     boxes.clear();
     on_screen = placed = false;
@@ -143,10 +169,10 @@ void CoreOcr::Took(const QImage& picture, bool always) {
     }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const bool want = gate.Want(OcrGate::Signature(picture, watched), now);
-    if (gate.BeganAt() != began_seen) {
+    if (gate.BeganAt() >= 0 && gate.BeganAt() != began_seen) {
         // Something new comes into the boxes: the line read last is no longer what stands there.
         began_seen = gate.BeganAt();
-        audio_began = AudioNow();
+        audio_began = AudioChangeStart();
         if (on_screen) {
             on_screen = false;
             Place();

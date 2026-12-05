@@ -45,6 +45,7 @@ Bridge::Tuning TuningOf(const QJsonObject& steam) {
     made.acceleration = number("acceleration", made.acceleration, 0.0, 3.0);
     made.scroll_notches *= number("scroll", 1.0, 0.2, 4.0);
     made.trackball = steam.value(QStringLiteral("trackball")).toBool(true);
+    made.glide = number("glide", 1.0, 0.25, 2.0);
     made.haptics = steam.value(QStringLiteral("haptics")).toBool(true);
     made.tick_micros = static_cast<int>(made.tick_micros * number("tick_strength", 1.0, 0.0, 4.0));
     made.click_micros = static_cast<int>(made.click_micros * number("click_strength", 1.0, 0.0, 4.0));
@@ -473,6 +474,12 @@ struct SteamPad::Private {
     // Steam Controller's speed the pointer went too far (the maintainer, 2026-11-30: "working
     // but sensitivity too high"). Its Trackpad speed of 1 is half the Steam Controller's.
     static constexpr double DeckSpeed = 0.5;
+    // Its last reports before a thumb leaves (about 4 ms each) are held back and dropped then:
+    // the thumb rolling off them moved the pointer a long way (Bridge::Tuning::lift_hold).
+    static constexpr int DeckLiftHold = 4;
+    // Its glide after a flick, at Glide length 1, is seven tenths of the Steam Controller's (the
+    // maintainer, 2026-12-03, after the lift fix: "slightly less glidey").
+    static constexpr double DeckGlide = 0.7;
     void TakeDeckTuning() {
         const int now = tuning_count.load();
         if (now == deck_tuning) {
@@ -485,6 +492,8 @@ struct SteamPad::Private {
             made = tuning;
         }
         made.swipe_pixels *= DeckSpeed;
+        made.lift_hold = DeckLiftHold;
+        made.glide *= DeckGlide;
         deck_pad.SetTuning(made);
     }
 

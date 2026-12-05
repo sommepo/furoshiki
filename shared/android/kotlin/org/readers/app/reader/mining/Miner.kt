@@ -38,7 +38,14 @@ class Miner(context: Context) {
 
         /** Nothing was added: Anki has the word already, as [notes]. */
         data class Exists(val notes: List<Long>) : Outcome()
-        data class Failed(val message: String) : Outcome()
+
+        /** Anki had the word: its note [noteId] was brought up to date with this line (the setup's "Update the existing card"). */
+        data class Updated(val noteId: Long, val notes: List<Long>) : Outcome()
+        /**
+         * [setup]: Anki is not ready for cards (AnkiDroid missing or not connected, no deck, note
+         * type or fields chosen), so the message is shown with a way to open Anki setup.
+         */
+        data class Failed(val message: String, val setup: Boolean = false) : Outcome()
 
         /** Nothing was added: the user was asked about the audio and called the card off. */
         object Cancelled : Outcome()
@@ -63,17 +70,18 @@ class Miner(context: Context) {
      */
     fun client(quick: Boolean = false): Pair<AnkiClient?, String?> = when (settings.ankiTransport) {
         ReaderSettings.ANKI_ANKIDROID -> when {
+            // Said in a game, which has no Connect button: each says to open Anki setup.
             !AnkiDroidClient.isInstalled(context) ->
-                null to context.getString(R.string.reader_ankidroid_missing)
+                null to context.getString(R.string.reader_card_ankidroid_missing)
 
             !AnkiDroidClient.hasPermission(context) ->
-                null to context.getString(R.string.reader_ankidroid_permission)
+                null to context.getString(R.string.reader_card_ankidroid_permission)
 
             else -> AnkiDroidClient(context) to null
         }
 
         ReaderSettings.ANKI_ANKICONNECT -> if (settings.ankiConnectUrl.isBlank()) {
-            null to context.getString(R.string.reader_anki_not_configured)
+            null to context.getString(R.string.reader_card_ankiconnect_url_missing)
         } else if (quick) {
             AnkiConnectClient(
                 settings.ankiConnectUrl.trim(),
@@ -106,11 +114,12 @@ class Miner(context: Context) {
         val (client, problem) = client()
         val templates = CardBuilder.parseMapping(settings.ankiFieldMap).filterValues { it.isNotBlank() }
         if (client == null) {
-            callback(Outcome.Failed(problem ?: ""))
+            // Cards switched off is the user's choice; anything else is fixed in Anki setup.
+            callback(Outcome.Failed(problem ?: "", setup = settings.ankiTransport != ReaderSettings.ANKI_NONE))
             return
         }
         if (settings.ankiDeck.isBlank() || settings.ankiModel.isBlank() || templates.isEmpty()) {
-            callback(Outcome.Failed(context.getString(R.string.reader_anki_not_configured)))
+            callback(Outcome.Failed(context.getString(R.string.reader_card_anki_not_configured), setup = true))
             return
         }
 
@@ -135,7 +144,8 @@ class Miner(context: Context) {
             media!!.audioClip(
                 presented.backlogId,
                 presented.line.audioPosition,
-                ReaderSession.audioEndFor(presented.backlogId)
+                ReaderSession.audioEndFor(presented.backlogId),
+                ReaderSession.audioFloorFor(presented.backlogId)
             ) { clip ->
                 if (clip == null || audio != ReaderSettings.CardAudio.ASK || question == null) {
                     send(client, templates, presented, word, wordRange, picture, clip, callback)
@@ -189,19 +199,39 @@ class Miner(context: Context) {
         val scope = scopeDeck()
         val gameTitle = ReaderSession.gameTitle
         val gameUrl = SourceAddress.of(ReaderSession.gameKey)
+        val console = CardBuilder.consoleName(ReaderSettings.console)
+        val dictionaryKinds = settings.dictionaryKinds
+        val dictionaryCategories = settings.dictionaryCategories
         // The field VN Library's media add-on asked an address for, if cards go through it.
         val addressField = (client as? AnkiConnectClient)?.let { settings.ankiAddressField(settings.ankiConnectUrl) }
         worker.execute {
             val outcome = try {
                 val card = CardContext(
-                    presented.line, gameTitle, word, wordRange, gameUrl = gameUrl,
-                    before = linesBefore(templates.values, presented)
+                    presented.line, gameTitle, word, wordRange, gameUrl = gameUrl, console = console,
+                    before = linesBefore(templates.values, presented),
+                    dictionaryKinds = dictionaryKinds,
+                    dictionaryCategories = dictionaryCategories
                 )
                 // Not every Anki refuses a duplicate when asked to (AnkiConnect Android and
-                // AnkiDroid add whatever they are given), so look before sending anything.
-                val key = if (duplicates == Duplicates.ALLOW) null else keyOf(client, model, templates, card)
+                // AnkiDroid add whatever they are given), so look before sending anything, and
+                // always look when Update existing card is on even if Allow duplicates is on.
+                val key = if (CardBuilder.shouldFindExisting(duplicates, settings.ankiUpdateExisting)) {
+                    keyOf(client, model, templates, card)
+                } else null
                 val existing = key?.let { client.findNotes(scope, it.first, it.second) }.orEmpty()
-                if (existing.isNotEmpty()) {
+                if (existing.isNotEmpty() && settings.ankiUpdateExisting) {
+                    index.learn(sourceOf(key!!.first, scope), key.second, existing)
+                    // The newest of them is brought up to date: what this lookup has something
+                    // for, and never the field Anki tells notes apart by or a field whose only
+                    // marker is {word-audio}. A field this lookup has nothing for keeps what it holds.
+                    val stamp = System.currentTimeMillis()
+                    val pictureName = picture?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.jpg") }
+                    val audioName = clip?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.m4a") }
+                    val fields = CardBuilder.updateFields(templates, card.copy(screenshotName = pictureName, audioName = audioName), key.first)
+                    val note = existing.max()
+                    client.updateNote(note, fields, CardBuilder.tags(tags, card))
+                    Outcome.Updated(note, existing)
+                } else if (existing.isNotEmpty()) {
                     index.learn(sourceOf(key!!.first, scope), key.second, existing)
                     Outcome.Exists(existing)
                 } else {
@@ -211,14 +241,17 @@ class Miner(context: Context) {
                     // The word as somebody says it, when a field asks for it and the card has a
                     // word: fetched now, and left out when it cannot be had.
                     val wordAudioName = word?.takeIf { CardBuilder.needsWordAudio(templates.values) }?.let {
-                        WordAudio.store(client, it.expression, it.reading, MediaCapture.folder(context))
+                        var localAudio = ""
+                        WordAudio.store(client, it.expression, it.reading, MediaCapture.folder(context),
+                            WordAudio.sourcesOf(settings.wordAudioSources, localAudio),
+                            java.io.File(context.cacheDir, "word-audio"))
                     }
                     val fields = CardBuilder.build(
                         templates,
                         card.copy(screenshotName = pictureName, audioName = audioName, wordAudioName = wordAudioName)
                     )
                     val added = SourceAddress.addNote(
-                        client, deck, model, fields, tags, duplicates, gameUrl, gameTitle, addressField
+                        client, deck, model, fields, CardBuilder.tags(tags, card), duplicates, gameUrl, gameTitle, addressField
                     )
                     if (added.field != null && added.field != addressField) {
                         settings.rememberAnkiAddressField(settings.ankiConnectUrl, added.field)
@@ -308,7 +341,8 @@ class Miner(context: Context) {
      */
     data class Confirmed(val reached: Boolean, val notes: List<List<Long>?>)
 
-    fun confirm(presented: PresentedLine, words: List<LookupResult>, offset: Int, callback: (Confirmed) -> Unit) {
+    fun confirm(presented: PresentedLine, words: List<LookupResult>, offset: Int,
+                rootLength: Int = -1, callback: (Confirmed) -> Unit) {
         val (client, _) = client(quick = true)
         val model = settings.ankiModel
         val templates = CardBuilder.parseMapping(settings.ankiFieldMap).filterValues { it.isNotBlank() }
@@ -317,7 +351,10 @@ class Miner(context: Context) {
             return
         }
         val scope = scopeDeck()
-        val cards = words.map { cardOf(presented, it, offset until offset + it.matchedText.length) }
+        val cards = words.map {
+            val length = if (rootLength >= 0) rootLength else it.matchedText.length
+            cardOf(presented, it, offset until offset + length)
+        }
         checker.execute {
             val confirmed = try {
                 if (System.currentTimeMillis() < quietUntil) {
@@ -416,7 +453,10 @@ class Miner(context: Context) {
 
     private fun cardOf(presented: PresentedLine, word: LookupResult, wordRange: IntRange?) = CardContext(
         presented.line, ReaderSession.gameTitle, word, wordRange,
-        gameUrl = SourceAddress.of(ReaderSession.gameKey)
+        gameUrl = SourceAddress.of(ReaderSession.gameKey),
+        console = CardBuilder.consoleName(ReaderSettings.console),
+        dictionaryKinds = settings.dictionaryKinds,
+        dictionaryCategories = settings.dictionaryCategories
     )
 
     private fun sourceOf(field: String, scope: String?) = AnkiIndex.Source(

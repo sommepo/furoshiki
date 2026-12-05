@@ -8,11 +8,13 @@
 // host), its output read into threads and their lines (hook_engine.h). The wizard runs one to
 // show the threads; a title read by a hook runs one for as long as its game does.
 
+#include <QFile>
 #include <QJsonObject>
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
 #include "hook_engine.h"
+#include "hook_processes.h"
 
 namespace Home::Hooks {
 
@@ -25,6 +27,27 @@ struct Plan {
     QString title;     ///< Whose storage an Agent script's is ("wizard" before it has a name)
     QString shared;    ///< The shared folder
 };
+
+/// How frida-inject is started against a Windows game that Wine or Proton runs (Linux, the Steam
+/// Deck; docs/hooks.md, "Windows games on Linux"): Windows' frida-inject.exe by the game's own
+/// Wine, in the game's prefix and environment, so that a script meets the game as it does on
+/// Windows. The game is named, not numbered: a process's number in Wine is not Linux's. `wrapper`
+/// (READER_HOME_WINE_INJECT) is a program put in front of the whole command, for a Wine that must
+/// be entered some other way (a container); it finds Linux's number of the game in
+/// FUROSHIKI_GAME_PID. `terminal` is script(1)'s path: the whole command is then run by it with a
+/// terminal, which frida-inject.exe needs under Wine; without one the command is as it is.
+struct WineStart {
+    QStringList command;
+    QStringList environment; ///< "NAME=value" each: the game's, without what is its own only
+};
+[[nodiscard]] WineStart InjectUnderWine(const WineProcess& wine, qint64 pid, const QString& inject, const QString& script, const QString& wrapper, const QString& terminal = {});
+/// Ends every process that carries FUROSHIKI_GAME_PID=`game_pid` in its environment (`proc` is
+/// /proc but in a test): the hook's own under Wine, script(1), start.exe and frida-inject.exe,
+/// which are not all Furoshiki's children, so ending its child leaves the others. One left from
+/// a Furoshiki that was ended at once (SIGTERM: on the Deck, 2026-12-03) kept its module in the
+/// game, and the next Furoshiki would have put a second one in. SIGTERM, then SIGKILL after a
+/// second for any left. How many were found; 0 where there is no /proc.
+int EndMarkedHooks(qint64 game_pid, const QString& proc = QStringLiteral("/proc"));
 
 class Runner : public QObject {
     Q_OBJECT
@@ -61,6 +84,10 @@ public:
     [[nodiscard]] QString Status() const;
     /// For the user: "Connected · 3 texts", "Connecting to the game…", "Stopped: …".
     [[nodiscard]] QString Sentence() const;
+    /// Whether Furoshiki has the controller now (its popup over the game does): the game is
+    /// then told its controller is at rest (hooks/agent_host.js, keepPadFromGame). Said through
+    /// one byte of a file in the hooks' run folder, '1' or '0', which the script maps.
+    void SetPadHeld(bool held);
 
 signals:
     void Line(const Home::Hooks::Thread& thread, const QString& text);
@@ -82,11 +109,19 @@ private:
     Hooks::Threads threads;
     TextractorReader textractor;
     QByteArray out_buffer, error_buffer;
+    InjectLines joined; ///< The engine's output lines through a terminal (a game under Wine)
     QStringList said;
     QString fault;
     bool attached{}, stopping{};
+    qint64 wine_game{}; ///< The game's pid while its hook runs under Wine (EndMarkedHooks)
     QJsonObject storage;
     bool storage_dirty{};
+    QFile pad_file;           ///< SetPadHeld's, while an Agent script runs
+    uchar* pad_byte{};        ///< Its byte, mapped
+    bool pad_held{};
+    /// Makes the file at `path` with '0' in it and maps it; false where it cannot be.
+    bool OpenPadFile(const QString& path);
+    void ClosePadFile();
 };
 
 } // namespace Home::Hooks

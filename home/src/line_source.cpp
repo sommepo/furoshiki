@@ -11,11 +11,15 @@
 namespace Home {
 
 namespace {
-ReaderApp::TextLine LineOf(const QString& text, qint64 sequence) {
+qint64 AudioNow() {
+    return Reader::AudioTap::Instance().IsEnabled() ? static_cast<qint64>(Reader::AudioTap::Instance().Position()) : -1;
+}
+
+ReaderApp::TextLine LineOf(const QString& text, qint64 sequence, qint64 audio) {
     ReaderApp::TextLine line;
     line.sequence = sequence;
-    // Where it is in the computer's sound, as cards cut it (loopback_audio.h), from when it came.
-    line.audio_position = Reader::AudioTap::Instance().IsEnabled() ? std::max<qint64>(0, static_cast<qint64>(Reader::AudioTap::Instance().Position()) - static_cast<qint64>(Lines::Feed::SettleMs) * Reader::AudioTap::SampleRate / 1000) : -1;
+    // Where it is in the computer's sound, as cards cut it (loopback_audio.h), from when the line began.
+    line.audio_position = audio;
     line.channel = ReaderApp::ChannelDialogue();
     line.text = text;
     line.source_id = Lines::SourceId(text);
@@ -48,7 +52,7 @@ bool LineSource::Start(const QString& by_, const QString& id_, const QString& ti
     Stop();
     if (by_ == QStringLiteral("websocket")) {
         if (!client.Open(address)) {
-            error = QStringLiteral("\"%1\" isn't a WebSocket address. Enter one such as ws://localhost:6677 in Settings, Library").arg(address);
+            error = QStringLiteral("\"%1\" isn't a WebSocket address. Enter one such as ws://localhost:6677 in Settings › Text & OCR.").arg(address);
             return false;
         }
     } else if (by_ == QStringLiteral("clipboard")) {
@@ -56,7 +60,7 @@ bool LineSource::Start(const QString& by_, const QString& id_, const QString& ti
         clipboard_seen = QGuiApplication::clipboard()->text();
         clipboard_poll.start();
     } else {
-        error = QStringLiteral("Couldn't read this game: its text source \"%1\" isn't one Furoshiki knows. Add it again").arg(by_);
+        error = QStringLiteral("Couldn't read this game: its text source \"%1\" isn't recognised. Add it again.").arg(by_);
         return false;
     }
     by = by_;
@@ -64,6 +68,8 @@ bool LineSource::Start(const QString& by_, const QString& id_, const QString& ti
     title = title_;
     running = true;
     feed.Reset();
+    pending_audio = -1;
+    handed_audio = -1;
     emit Began(id, title);
     emit StatusChanged();
     return true;
@@ -103,10 +109,16 @@ void LineSource::Arrived(const QString& raw) {
     if (!running) {
         return;
     }
-    for (const Lines::Feed::Out& out : feed.Take(raw, QDateTime::currentMSecsSinceEpoch())) {
+    const bool was_pending = feed.HasPending();
+    const qint64 now_audio = AudioNow();
+    const QList<Lines::Feed::Out> flushed = feed.Take(raw, QDateTime::currentMSecsSinceEpoch());
+    for (const Lines::Feed::Out& out : flushed) {
         HandOver(out);
     }
     if (feed.HasPending()) {
+        if (!was_pending || !flushed.isEmpty()) {
+            pending_audio = now_audio;
+        }
         settle.start();
     }
 }
@@ -114,9 +126,13 @@ void LineSource::Arrived(const QString& raw) {
 void LineSource::HandOver(const Lines::Feed::Out& out) {
     if (out.takes_back) {
         // It was the beginning of this line: not read twice.
-        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(*out.takes_back, 0));
+        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(*out.takes_back, 0, -1));
     }
-    emit Line(LineOf(out.text, ++sequence));
+    const qint64 audio = (out.takes_back && handed_audio >= 0) ? handed_audio
+                                                               : (pending_audio >= 0 ? pending_audio : AudioNow());
+    pending_audio = -1;
+    handed_audio = audio;
+    emit Line(LineOf(out.text, ++sequence, audio));
 }
 
 void LineSource::ClipboardChanged() {

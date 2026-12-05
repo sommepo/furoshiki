@@ -6,6 +6,7 @@
 #include "reader/desktop/japanese_text.h"
 #include "reader/desktop/tests/test_util.h"
 #include "reader/desktop/text_line.h"
+#include "reader/lookup/spellings.h"
 
 using namespace ReaderApp;
 
@@ -84,6 +85,27 @@ TEST_CASE("JapaneseText: scripts and conversions", "[reader][text]") {
     REQUIRE(IsTermChar(U'７'));
     REQUIRE_FALSE(IsTermChar(U'。'));
     REQUIRE_FALSE(IsTermChar(U'　'));
+}
+
+TEST_CASE("Spellings: the other ways a word may be written", "[reader][text]") {
+    using namespace ReaderSpellings;
+    REQUIRE(Tidy(u"ｶﾞｯｺｳ") == u"ガッコウ");
+    REQUIRE(Tidy(u"ﾊﾟﾝとｳﾞｧ") == u"パンとヴァ");
+    REQUIRE(Tidy(u"か\u3099は\u309A") == u"がぱ");
+    REQUIRE(Tidy(u"讀賣と國體、ゐる、こゑ") == u"読売と国体、いる、こえ");
+    REQUIRE(Tidy(u"食べる") == u"食べる");
+    REQUIRE(OldVerbKana(u"言ふ、思ひ、言へば、言はず") == u"言う、思い、言えば、言わず");
+    REQUIRE(OldVerbKana(u"私は行く") == u"私は行く");
+    REQUIRE(Emphatic(u"すっっごーーい", false) == u"すっごーい");
+    REQUIRE(Emphatic(u"すっっごーーい", true) == u"すごい");
+    REQUIRE(Emphatic(u"おいしぃ", false) == u"おいしい");
+    REQUIRE(Emphatic(u"すごぉい", true) == u"すごい");
+    REQUIRE(Emphatic(u"やっぱり", true) == u"やっぱり");
+    REQUIRE(Emphatic(u"ふぁいと", true) == u"ふぁいと");
+    REQUIRE(Emphatic(u"ーっと", true) == u"ーっと");
+    REQUIRE(Others(u"食べる").empty());
+    REQUIRE(Others(u"スゴーイ") == std::vector<std::u16string>{u"すごい"});
+    REQUIRE(Others(u"讀ﾑ") == std::vector<std::u16string>{u"読ム"});
 }
 
 TEST_CASE("JapaneseText: readings sit over the kanji only", "[reader][text]") {

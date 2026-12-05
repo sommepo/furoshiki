@@ -85,6 +85,7 @@
     <string name="reader_card_added">Card added</string>
     <string name="reader_card_failed">Couldn\'t add card: %1$s</string>
     <string name="reader_card_exists">Already in Anki</string>
+    <string name="reader_card_updated">Card updated</string>
     <string name="reader_card_show_failed">Couldn\'t open the card in Anki: %1$s</string>
     <string name="reader_card_audio_game">Card audio for this game</string>
     <!-- What the running game's script offers to do in the game (reader.action): open its chapters, start at one. -->
@@ -104,8 +105,16 @@
     <string name="reader_audio_drop">Without audio</string>
     <string name="reader_anki_not_configured">Set up Anki first</string>
     <string name="reader_anki_disabled">Anki is off</string>
-    <string name="reader_ankidroid_missing">AnkiDroid is not installed. Install it, then tap Connect.</string>
-    <string name="reader_ankidroid_permission">Tap Connect to allow access to AnkiDroid</string>
+    <string name="reader_ankidroid_missing">AnkiDroid is not installed. Install it, then tap Connection.</string>
+    <string name="reader_ankidroid_permission">Tap Connection to allow access to AnkiDroid</string>
+    <!-- Said in a game, where there is no Connection button: with a button that opens Anki setup (Miner.Outcome.Failed.setup). -->
+    <string name="reader_card_ankidroid_missing">AnkiDroid is not installed. Install it, then open Anki setup and tap Connection.</string>
+    <string name="reader_card_ankidroid_permission">AnkiDroid is not connected yet. Open Anki setup and tap Connection.</string>
+    <string name="reader_card_ankiconnect_url_missing">AnkiConnect address is missing. Open Anki setup, enter the address, and tap Connection.</string>
+    <string name="reader_card_anki_not_configured">Anki is not set up yet. Open Anki setup and choose a deck, a note type and its fields.</string>
+    <string name="reader_card_failed_title">Couldn\'t add card</string>
+    <string name="reader_card_open_anki_setup">Open Anki setup</string>
+    <string name="reader_card_not_now">Not now</string>
 
     <!-- Backlog -->
     <string name="reader_backlog_empty">No lines yet</string>
@@ -151,10 +160,41 @@
 
     <!-- Dictionaries -->
     <string name="reader_dict_import">Import…</string>
+    <string name="reader_dict_faster_imports">Faster imports</string>
+    <string name="reader_dict_faster_imports_tip">Imports up to two dictionaries at a time when enough memory is free. Faster, but uses more RAM. Off: one at a time.</string>
+    <!-- The dictionaries' setup as a file (DictionarySetup.kt), the same file as the desktop's. -->
+    <string name="reader_dict_setup">Setup…</string>
+    <string name="reader_dict_setup_export">Export setup…</string>
+    <string name="reader_dict_setup_import">Import setup…</string>
+    <string name="reader_dict_setup_exported">Exported the setup of %1$d dictionaries</string>
+    <string name="reader_dict_setup_exported_one">Exported the setup of 1 dictionary</string>
+    <string name="reader_dict_setup_imported">Setup imported for %1$d dictionaries</string>
+    <string name="reader_dict_setup_imported_one">Setup imported for 1 dictionary</string>
+    <string name="reader_dict_setup_missing">%1$d not installed</string>
+    <string name="reader_dict_setup_left">%1$d not in the file</string>
+    <string name="reader_dict_setup_not_file">This isn\'t a dictionary setup file</string>
+    <string name="reader_dict_setup_none_installed">None of the dictionaries in this file are installed</string>
+    <string name="reader_dict_setup_failed">Couldn\'t read or write the file: %1$s</string>
     <!-- The import's choice, as the desktop's (the maintainer, 2026-11-24: "the import choice should just be \"files\" or \"folders\""). -->
     <string name="reader_dict_import_files">Files</string>
     <string name="reader_dict_import_folders">Folders</string>
-    <string name="reader_dict_none">No dictionaries yet. Import Yomitan dictionaries (.zip).</string>
+    <string name="reader_dict_none">No dictionaries yet. Download the recommended dictionaries, or import Yomitan dictionaries (.zip).</string>
+    <!-- The recommended dictionaries (RecommendedDictionaries.kt): downloaded and imported for a user who has none. -->
+    <string name="reader_dict_recommended">Download recommended dictionaries (about %1$d MB)</string>
+    <string name="reader_dict_recommended_one">Download %1$s (about %2$d MB)</string>
+    <string name="reader_dict_recommended_note">%1$s. Free dictionaries, downloaded from their projects on GitHub.</string>
+    <string name="reader_dict_recommended_note_one">%1$s. Free dictionary, downloaded from its project on GitHub.</string>
+    <string name="reader_dict_recommended_installed">The recommended dictionaries are already installed</string>
+    <string name="reader_dict_download_count">Downloading %1$d of %2$d</string>
+    <string name="reader_dict_download_size">%1$s · %2$d of %3$d MB</string>
+    <string name="reader_dict_download_cancelled">Download cancelled</string>
+    <string name="reader_dict_download_failed_head">Download failed</string>
+    <string name="reader_dict_download_failed">Couldn\'t download %1$s</string>
+    <string name="reader_dict_download_no_connection">No internet connection, or the download was interrupted. Check the connection and try again.</string>
+    <string name="reader_dict_download_no_space">Not enough free space. About %1$d MB is needed. Free some space and try again.</string>
+    <string name="reader_dict_download_refused">The download site did not send the file (%1$s). Try again later, or import a dictionary from a file.</string>
+    <string name="reader_dict_download_other">Couldn\'t download the dictionary. Try again, or import a Yomitan .zip file from your device.</string>
+    <string name="reader_dict_download_retry">Try again</string>
     <!-- The import's card (2026-11-24, the maintainer on the Fold: no progress bar or confirmation
          that the import had happened): how far, the dictionary coming in, then what came of it. -->
     <string name="reader_dict_import_count">Importing %1$d of %2$d</string>
@@ -169,6 +209,10 @@
         <item quantity="other">Imported %1$d dictionaries</item>
     </plurals>
     <string name="reader_dict_import_already">%1$d already installed</string>
+    <plurals name="reader_dict_import_update_links">
+        <item quantity="one">1 can now be checked for updates</item>
+        <item quantity="other">%1$d can now be checked for updates</item>
+    </plurals>
     <string name="reader_dict_import_error">1 error</string>
     <string name="reader_dict_import_errors">%1$d errors</string>
     <string name="reader_dict_import_cancelled">Cancelled</string>
@@ -178,25 +222,45 @@
     <string name="reader_dict_failed">Couldn\'t import: %1$s</string>
     <string name="reader_dict_delete">Delete</string>
     <!-- A dictionary's kind: which tab of the popup its entries are in (DictionaryKinds). -->
-    <string name="reader_dict_kind">Show in popup tab</string>
+    <string name="reader_dict_kind">Popup category</string>
     <string name="reader_dict_kind_auto">Automatic (%1$s)</string>
     <string name="reader_dict_kind_word">Words</string>
     <string name="reader_dict_kind_grammar">Grammar</string>
     <string name="reader_dict_kind_kanji">Kanji</string>
     <string name="reader_dict_kind_name">Names</string>
     <string name="reader_dict_delete_confirm">Delete “%1$s”?</string>
-    <string name="reader_dict_entry_counts">%1$d terms · %2$d extra entries</string>
     <string name="reader_dict_kanji_count">%1$d kanji</string>
-    <string name="reader_dict_kanji_and_meta">%1$d kanji · %2$d extra entries</string>
     <string name="reader_dict_cancel">Cancel</string>
     <string name="reader_dict_folder_none">Import folder: Not set</string>
     <string name="reader_dict_folder_set">Import folder: %1$s</string>
-    <string name="reader_dict_kind_tab">Popup tab: %1$s ›</string>
+    <string name="reader_dict_folder_empty">No dictionaries (.zip) in %1$s</string>
+    <string name="reader_dict_folder_later">%1$s will be imported when this import is done</string>
+    <string name="reader_dict_kind_tab">Popup category: %1$s</string>
+    <string name="reader_dict_entries">%1$s entries</string>
+    <string name="reader_dict_terms">%1$s terms</string>
+    <string name="reader_dict_extra">%1$s frequency or pitch entries</string>
+    <string name="reader_dict_type_extra">Frequency or pitch</string>
+    <string name="reader_dict_more">More…</string>
+    <string name="reader_dict_options">Options for %1$s</string>
+    <string name="reader_anki_marker_more">More markers…</string>
+    <string name="reader_anki_marker_more_title">More markers</string>
+    <string name="reader_dict_cards">Language category</string>
+    <string name="reader_dict_cards_is">Language category: %1$s</string>
+    <string name="reader_dict_cards_none">No category</string>
+    <string name="reader_dict_cards_monolingual">Monolingual</string>
+    <string name="reader_dict_cards_bilingual">Bilingual</string>
+    <string name="reader_dict_cards_exclude">Never on cards</string>
+    <string name="reader_dict_auto">Automatic</string>
+    <string name="reader_dict_kind_many">Popup categories…</string>
+    <string name="reader_dict_cards_many">Language categories…</string>
+    <string name="reader_anki_no_category">No dictionary is set to %1$s. Set one in Dictionaries, or that field stays empty.</string>
+    <string name="reader_dict_marker">Card marker (tap to copy)</string>
+    <string name="reader_dict_marker_copied">Copied</string>
     <string name="reader_dict_enabled">Use %1$s</string>
     <string name="reader_dict_drag">Drag to reorder</string>
-    <string name="reader_dict_sort">Sort by type…</string>
+    <string name="reader_dict_sort">Sort by popup category…</string>
     <string name="reader_dict_sort_words_first">Words, grammar, kanji, names, frequency and pitch</string>
-    <string name="reader_dict_sort_done">Sorted by type</string>
+    <string name="reader_dict_sort_done">Sorted by popup category</string>
     <string name="reader_dict_mark_all">Mark all</string>
     <string name="reader_dict_on">On</string>
     <string name="reader_dict_off">Off</string>
@@ -225,24 +289,35 @@
     <string name="reader_anki_target_ankiconnect">Anki desktop (AnkiConnect)</string>
     <string name="reader_anki_target_none">Off</string>
     <string name="reader_anki_url">AnkiConnect address</string>
-    <string name="reader_anki_url_missing">Enter the AnkiConnect address, then tap Connect</string>
+    <string name="reader_anki_url_missing">Enter the AnkiConnect address, then tap Connection</string>
     <string name="reader_anki_connecting">Connecting…</string>
     <string name="reader_anki_url_hint">http://computer:8765</string>
-    <string name="reader_anki_key">API key (optional)</string>
-    <string name="reader_anki_connect">Connect</string>
+    <string name="reader_anki_key">API key</string>
+    <string name="reader_anki_optional">Optional</string>
+    <string name="reader_anki_connection">Connection</string>
+    <string name="reader_anki_not_connected">Not connected</string>
+    <string name="reader_anki_not_chosen">Not chosen</string>
+    <string name="reader_anki_more">More</string>
+    <string name="reader_anki_duplicates_short">Duplicates</string>
+    <string name="reader_anki_done">Done</string>
+    <string name="reader_anki_tag_game">Game</string>
+    <string name="reader_anki_tag_console">Console</string>
+    <string name="reader_anki_tag_speaker">Speaker</string>
     <string name="reader_anki_deck">Deck</string>
     <string name="reader_anki_model">Note type</string>
     <string name="reader_anki_fields">Fields</string>
-    <string name="reader_anki_fields_help">Use markers like {expression} or {sentence}. Leave a field empty to skip it.</string>
     <string name="reader_anki_suggest">Auto-fill fields</string>
-    <string name="reader_anki_tags">Tags (space separated)</string>
+    <string name="reader_anki_tags">Tags</string>
     <string name="reader_anki_allow_duplicates">Allow duplicate cards</string>
     <string name="reader_anki_duplicates_anywhere">Check duplicates in all decks</string>
+    <string name="reader_anki_update_existing">Update existing card</string>
     <string name="reader_anki_save">Save</string>
     <string name="reader_anki_saved">Saved</string>
-    <string name="reader_anki_connected">Connected: %1$d decks, %2$d note types</string>
+    <!-- Save with every field of the note type empty: nothing is saved, and this says what to do. -->
+    <string name="reader_anki_fields_empty_title">No field is filled in</string>
+    <string name="reader_anki_fields_empty">Cards made now would be empty, so nothing was saved. Choose which field gets the word: tap that field and pick {expression}. Then tap Save.</string>
+    <string name="reader_anki_connected_short">Connected</string>
     <string name="reader_anki_connect_failed">Couldn\'t connect: %1$s</string>
-    <string name="reader_anki_marker_pick">Insert marker</string>
 
     <!-- Preferences: the first page, then one page per section -->
     <string name="reader_pref_category_settings">Settings</string>
@@ -501,6 +576,98 @@
         <item>off</item>
     </string-array>
     <string name="reader_lookup_more">more</string>
+    <string name="reader_lookup_rank">Rank</string>
+    <string name="reader_lookup_recall">Show meaning</string>
+    <string name="reader_lookup_back">Back</string>
+    <string name="reader_lookup_say">Play audio</string>
+    <string name="reader_lookup_no_audio">No recording</string>
+    <string name="reader_pref_popup_fold">Collapse dictionaries</string>
+    <string-array name="reader_popup_fold_entries">
+        <item>Automatic</item>
+        <item>Never</item>
+        <item>After the first</item>
+        <item>After the first two</item>
+        <item>After the first three</item>
+    </string-array>
+    <string-array name="reader_popup_fold_values" translatable="false">
+        <item>-1</item>
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+    <string name="reader_pref_popup_frequency">Frequency</string>
+    <string-array name="reader_popup_frequency_entries">
+        <item>One combined rank</item>
+        <item>Every list</item>
+    </string-array>
+    <string-array name="reader_popup_frequency_values" translatable="false">
+        <item>auto</item>
+        <item>lists</item>
+    </string-array>
+    <string name="reader_pref_popup_recall">Hide meanings</string>
+    <string-array name="reader_popup_recall_entries">
+        <item>Off</item>
+        <item>Words in Anki</item>
+        <item>Words looked up before</item>
+    </string-array>
+    <string-array name="reader_popup_recall_values" translatable="false">
+        <item>off</item>
+        <item>anki</item>
+        <item>seen</item>
+    </string-array>
+    <string name="reader_pref_popup_audio">Word audio</string>
+    <string-array name="reader_popup_audio_entries">
+        <item>Speaker button</item>
+        <item>Play when the popup opens</item>
+        <item>Off</item>
+    </string-array>
+    <string-array name="reader_popup_audio_values" translatable="false">
+        <item>button</item>
+        <item>auto</item>
+        <item>off</item>
+    </string-array>
+    <string name="reader_pref_word_audio_sources">Audio sources</string>
+    <string name="reader_pref_word_audio_local">Offline word audio</string>
+    <string name="reader_word_audio_local_off">Off</string>
+    <string name="reader_word_audio_local_summary">%1$s · %2$s recordings</string>
+    <string name="reader_word_audio_local_broken">%1$s · can\'t be read</string>
+    <string name="reader_word_audio_local_on">Offline word audio on: %1$s recordings</string>
+    <string name="reader_word_audio_local_unreadable">Couldn\'t read %1$s. Choose the android.db made by the Local Audio Server add-on for Anki.</string>
+    <string name="reader_word_audio_local_nowhere">Couldn\'t open that file where it is. Choose it from the device\'s storage in the file picker, not from Recent.</string>
+    <string name="reader_word_audio_local_choose">Choose file…</string>
+    <string name="reader_word_audio_local_turn_off">Turn off</string>
+    <string name="reader_pref_scan_replacements">Text replacements</string>
+    <plurals name="reader_pref_scan_replacements_count">
+        <item quantity="one">%d rule</item>
+        <item quantity="other">%d rules</item>
+    </plurals>
+    <string name="reader_dict_fold_many">Collapsible dictionaries…</string>
+    <string name="reader_dict_updates">Check for updates</string>
+    <string name="reader_dict_updates_checking">Checking for updates…</string>
+    <string name="reader_dict_updates_none">All dictionaries are up to date</string>
+    <plurals name="reader_dict_updates_failed">
+        <item quantity="one">Couldn\'t check %d dictionary for updates</item>
+        <item quantity="other">Couldn\'t check %d dictionaries for updates</item>
+    </plurals>
+    <string name="reader_dict_not_now">Not now</string>
+    <string name="reader_dict_updates_reimport_title">Import again to check for updates</string>
+    <string name="reader_dict_updates_reimport">Dictionaries imported before this version don\'t have update links. Import them again to keep your settings and check for updates. Only dictionaries whose makers publish updates can be checked.</string>
+    <string name="reader_dict_update">Update</string>
+    <string name="reader_dict_update_count">Updating %1$d of %2$d</string>
+    <plurals name="reader_dict_updates_found">
+        <item quantity="one">%d update</item>
+        <item quantity="other">%d updates</item>
+    </plurals>
+    <plurals name="reader_dict_updated">
+        <item quantity="one">Updated %d dictionary</item>
+        <item quantity="other">Updated %d dictionaries</item>
+    </plurals>
+    <string name="reader_dict_rename">Name in the popup…</string>
+    <string name="reader_dict_css">Custom CSS…</string>
+    <string name="reader_dict_fold">Collapsible dictionary</string>
+    <string name="reader_dict_fold_open">Always expanded</string>
+    <string name="reader_dict_fold_folded">Always collapsed</string>
     <string name="reader_pref_popup_css">Custom CSS</string>
     <string name="reader_pref_popup_css_summary"></string>
     <string name="reader_pref_popup_import">Import popup style…</string>

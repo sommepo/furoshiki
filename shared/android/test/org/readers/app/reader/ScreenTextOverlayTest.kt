@@ -824,6 +824,130 @@ class ScreenTextOverlayTest {
     }
 
     @Test
+    fun withUpdateTheExistingCardThePlusBringsTheNoteUpToDate() {
+        val stub = useAnki()
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(ReaderSettings.KEY_ANKI_UPDATE_EXISTING, true).commit()
+        stub.find = { listOf(11L, 12L) }
+        installDictionary()
+        showInGame()
+        centreOf(5).let { (x, y) -> tap(x, y) }
+        awaitPopup("weather")
+        TestSupport.await("the book and the plus") { bookBox() != null && addBox() != null }
+        addBox()!!.performClick()
+        TestSupport.await("the note to be updated") { stub.received("updateNoteFields").isNotEmpty() }
+        val note = stub.received("updateNoteFields").single().getJSONObject("params").getJSONObject("note")
+        assertEquals("the newest of the notes Anki has", 12L, note.getLong("id"))
+        val fields = note.getJSONObject("fields")
+        assertTrue("the line of this lookup", fields.getString("Sentence").contains("<b>"))
+        assertFalse("never the field Anki tells notes apart by", fields.has("Expression"))
+        assertTrue("nothing was added", stub.received("addNote").isEmpty())
+    }
+
+    @Test
+    fun updateExistingCardWorksWithAllowDuplicatesAndKeepsCombinedAudioField() {
+        val stub = useAnki(allowDuplicates = true)
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putBoolean(ReaderSettings.KEY_ANKI_UPDATE_EXISTING, true)
+            .putString(
+                ReaderSettings.KEY_ANKI_FIELDS,
+                """{"Expression":"{expression}","Sentence":"{sentence}","Combined":"{sentence}{word-audio}","WordOnly":"{word-audio}","WrappedWord":"<span>{word-audio}</span>"}"""
+            )
+            .commit()
+        stub.find = { listOf(11L, 12L) }
+        installDictionary()
+        showInGame()
+        centreOf(5).let { (x, y) -> tap(x, y) }
+        awaitPopup("weather")
+        TestSupport.await("the book and the plus") { bookBox() != null && addBox() != null }
+        addBox()!!.performClick()
+        TestSupport.await("the note to be updated or added") {
+            stub.received("updateNoteFields").isNotEmpty() || stub.received("addNote").isNotEmpty()
+        }
+        assertTrue("must update existing note rather than adding a duplicate", stub.received("addNote").isEmpty())
+        val note = stub.received("updateNoteFields").single().getJSONObject("params").getJSONObject("note")
+        assertEquals(12L, note.getLong("id"))
+        val fields = note.getJSONObject("fields")
+        assertTrue("combined field holding {word-audio} alongside other markers must be kept", fields.has("Combined"))
+        assertFalse("pure {word-audio} field must not be overwritten", fields.has("WordOnly"))
+        assertFalse("HTML wrapping only {word-audio} must not overwrite existing word audio", fields.has("WrappedWord"))
+        assertFalse("key field must never be overwritten", fields.has("Expression"))
+    }
+
+    @Test
+    fun duplicateCheckIncludesConsoleWhenFirstFieldUsesConsoleMarker() {
+        val prevConsole = ReaderSettings.console
+        ReaderSettings.console = "ps2"
+        try {
+            val stub = useAnki()
+            PreferenceManager.getDefaultSharedPreferences(activity).edit()
+                .putString(ReaderSettings.KEY_ANKI_FIELDS, """{"Expression":"{expression} ({console})","Sentence":"{sentence}"}""")
+                .commit()
+            installDictionary()
+            showInGame()
+            centreOf(5).let { (x, y) -> tap(x, y) }
+            awaitPopup("weather")
+            TestSupport.await("Anki to be asked about the word") { queries(stub).isNotEmpty() }
+            assertEquals(
+                listOf("\"deck:日本語::Mining\" \"Expression:天気 (PlayStation 2)\""),
+                queries(stub)
+            )
+        } finally {
+            ReaderSettings.console = prevConsole
+        }
+    }
+
+    @Test
+    fun lookInsideRespectsWholeUsesRootLengthInAskAnkiAndKeepsTrailIfBackFails() {
+        val stub = useAnki()
+        // First field uses {sentence}, which bolds the word range. Pre-populate Anki with the
+        // game's 2-character word bolded ("<b>天気</b>"), not a 4-character range ("<b>天気だ。</b>").
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putString(ReaderSettings.KEY_ANKI_FIELDS, """{"Expression":"{sentence}","Sentence":"{expression}"}""")
+            .commit()
+        stub.find = { query ->
+            if (query.contains(":_*")) listOf(77L)
+            else if (query.contains("<b>天気</b>")) listOf(77L)
+            else emptyList()
+        }
+        stub.noteFields = mapOf(77L to mapOf("Expression" to "今日は良い<b>天気</b>だ。散歩に行こう。"))
+        installDictionary(more = """,["天気予報","てんきよほう","n","",12,["weather forecast"],6,""]""")
+        showInGame()
+        centreOf(5).let { (x, y) -> tap(x, y) } // 天気 (2 chars)
+        awaitPopup("weather")
+        TestSupport.await("deck read so knownNow uses AnkiIndex") { bookBox() != null }
+
+        // Look up a cross-reference link with whole = true: only the whole-word match should appear,
+        // not the shorter prefix "天気" ("weather"), and askAnki must keep the game word's rootLength (2).
+        popup().onLookInside?.invoke("天気予報", true)
+        val nested = awaitPopup("weather forecast")
+        assertEquals(listOf("天気"), popup().trail)
+        assertFalse("whole=true must not include shorter prefix match", TestSupport.allText(nested).contains("weather\n"))
+        assertFalse("whole=true must filter out shorter prefix entry", TestSupport.allText(nested).contains("てんき\n"))
+        // Immediately after nested lookup, knownNow with rootLength=2 recognises the note in AnkiIndex.
+        assertNotNull("askAnki must use rootLength so the indexed sentence note matches", bookBox())
+
+        // If a back lookup finds nothing (e.g. dictionary disabled), trail and popup must stay intact.
+        val db = DictionaryStore.get(activity).database
+        val id = db.dictionaries().single().id
+        db.setEnabled(id, false)
+        popup().onBack?.invoke(-1)
+        TestSupport.idle()
+        Thread.sleep(150)
+        TestSupport.idle()
+        assertEquals("failed back lookup must not clear trail", listOf("天気"), popup().trail)
+        assertTrue("failed back lookup must keep current popup", TestSupport.allText(popup()).contains("weather forecast"))
+
+        // Re-enable and go back: returns to the game's word and clears the trail.
+        db.setEnabled(id, true)
+        popup().onBack?.invoke(-1)
+        TestSupport.await("back to game word") {
+            popup().trail.isEmpty() && !TestSupport.allText(popup()).contains("weather forecast") &&
+                TestSupport.allText(popup()).contains("weather")
+        }
+    }
+
+    @Test
     fun aWordAddedElsewhereMeanwhileIsNotAddedAgain() {
         val stub = useAnki()
         var asked = 0

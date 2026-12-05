@@ -165,6 +165,64 @@ TEST_CASE("SteamBridge: the right pad moves the pointer and rolls on, a click is
     REQUIRE(out.said == std::vector<std::string>{"left down", "left up", "right down"});
 }
 
+TEST_CASE("SteamBridge: a held-back thumb's last moves are dropped as it leaves (the Deck)",
+          "[reader][steam]") {
+    const std::uint32_t touch = 0x00200000;
+    // A slow move to the right, then the thumb rolling off: one quick jump to the left in the
+    // last two reports before the pad is let go.
+    const auto play = [&](int hold, Recorder& out) {
+        Pad pad;
+        Tuning tuning;
+        tuning.lift_hold = hold;
+        tuning.trackball = true;
+        pad.SetTuning(tuning);
+        for (int x = 0; x <= 4000; x += 250) {
+            REQUIRE(Feed(pad, out, {.buttons = touch, .right_pad_x = x}));
+        }
+        REQUIRE(Feed(pad, out, {.buttons = touch, .right_pad_x = -6000}));
+        REQUIRE(Feed(pad, out, {.buttons = touch, .right_pad_x = -12000}));
+        for (int i = 0; i < 400; ++i) {
+            REQUIRE(Feed(pad, out, {}));
+        }
+    };
+    Recorder plain, held;
+    play(0, plain);
+    play(4, held);
+    // Without the hold the jump throws the pointer back past where it started; with it the
+    // pointer ends to the right, as the thumb moved it.
+    REQUIRE(plain.moved_x < 0);
+    REQUIRE(held.moved_x > 0);
+}
+
+TEST_CASE("SteamBridge: Glide length makes the roll after a flick shorter or longer",
+          "[reader][steam]") {
+    const std::uint32_t touch = 0x00200000;
+    // The same flick to the right; what the roll adds after the thumb leaves.
+    const auto rolled = [&](double glide) {
+        Pad pad;
+        Recorder out;
+        Tuning tuning;
+        tuning.trackball = true;
+        tuning.glide = glide;
+        pad.SetTuning(tuning);
+        for (int x = -8000; x <= 8000; x += 2000) {
+            REQUIRE(Feed(pad, out, {.buttons = touch, .right_pad_x = x}));
+        }
+        const int at_lift = out.moved_x;
+        for (int i = 0; i < 1000; ++i) {
+            REQUIRE(Feed(pad, out, {}));
+        }
+        return out.moved_x - at_lift;
+    };
+    const int usual = rolled(1.0);
+    const int deck = rolled(0.7);
+    const int longer = rolled(2.0);
+    REQUIRE(usual > 0);
+    REQUIRE(deck < usual);
+    REQUIRE(deck > usual / 2);
+    REQUIRE(longer > usual);
+}
+
 TEST_CASE("SteamBridge: the left pad is the wheel", "[reader][steam]") {
     Pad pad;
     Recorder out;

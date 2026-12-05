@@ -697,6 +697,10 @@ void PresentWindow::Present(Frame* frame) {
         return;
     }
 
+    // Reader fork: the frame's commands are sent by the scheduler's own thread; they are with the
+    // device before the frontend is told of the frame (Furoshiki's host copies it at once).
+    scheduler.WaitWorker();
+
     // CRITICAL: Use persistent struct to avoid stack lifetime issues!
     // RetroArch may cache this pointer for frame duping during pause
     persistent_libretro_image.image_view = static_cast<VkImageView>(frame->image_view);

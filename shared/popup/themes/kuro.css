@@ -12,6 +12,7 @@
 .entry + .entry { border-top: 2px solid #3d3d3d; }
 .headword { font-size: calc(21px * var(--scale)); font-weight: 400; color: #7bc8ff; }
 .reading { color: #ffd75e; font-size: calc(15px * var(--scale)); }
+.pitch-accent.over { color: #ffd75e; font-size: calc(15px * var(--scale)); }
 .reasons { color: #c9a0ff; }
 .pitch { color: #9be29b; }
 .tag { color: #a9a9a9; }

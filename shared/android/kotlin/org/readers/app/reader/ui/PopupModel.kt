@@ -37,7 +37,12 @@ object PopupModel {
         put("pitchAccents", JSONArray(result.pitches.map {
             JSONObject().put("dictionary", it.dictionary).put("reading", it.reading).put("positions", JSONArray(it.positions))
         }))
-        put("frequencies", JSONArray(result.frequencies.map { JSONObject().put("dictionary", it.dictionary).put("value", it.display) }))
+        // "rank": the figure of a list that ranks words (1 the commonest), for the page's one combined rank.
+        put("frequencies", JSONArray(result.frequencies.map { frequency ->
+            JSONObject().put("dictionary", frequency.dictionary).put("value", frequency.display).apply {
+                frequency.value?.takeIf { frequency.rankBased && it > 0 }?.let { put("rank", it) }
+            }
+        }))
         if (!withoutSenses) {
             put("senses", senses(result, kinds))
             put("forms", JSONArray(forms(result)))

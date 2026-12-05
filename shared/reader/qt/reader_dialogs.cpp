@@ -1022,7 +1022,13 @@ void AnkiSetup(QWidget* parent) {
     layout->addWidget(fields, 1);
     auto* fields_empty = new QLabel(Tr("No fields yet"));
     layout->addWidget(fields_empty);
-    auto* suggest = new QPushButton(Tr("Suggest from field names"));
+    // Which dictionaries the {monolingual-definition} and {bilingual-definition} markers take
+    // from, in the user's order, and a word when a field uses one that no dictionary is set to.
+    auto* categories_said = new QLabel;
+    categories_said->setWordWrap(true);
+    categories_said->setTextFormat(Qt::PlainText);
+    layout->addWidget(categories_said);
+    auto* suggest = new QPushButton(Tr("Auto-fill fields"));
     auto* suggest_row = new QHBoxLayout;
     suggest_row->addWidget(suggest);
     suggest_row->addStretch(1);
@@ -1030,14 +1036,19 @@ void AnkiSetup(QWidget* parent) {
 
     auto* form2 = new QFormLayout;
     auto* tags = new QLineEdit(settings.AnkiTags());
+    tags->setPlaceholderText(QStringLiteral("furoshiki {source} {console} {speaker}"));
+    tags->setToolTip(Tr("Words with spaces between. {source} is the game's title, {console} its console, {speaker} who is speaking."));
     form2->addRow(Tr("Tags"), tags);
     layout->addLayout(form2);
     auto* duplicates = new QCheckBox(Tr("Allow duplicate cards"));
     duplicates->setChecked(settings.AnkiAllowDuplicates());
     auto* anywhere = new QCheckBox(Tr("Check for duplicates in all decks"));
     anywhere->setChecked(settings.AnkiDuplicatesAnywhere());
+    auto* update_existing = new QCheckBox(Tr("Update the existing card"));
+    update_existing->setChecked(settings.AnkiUpdateExisting());
     layout->addWidget(duplicates);
     layout->addWidget(anywhere);
+    layout->addWidget(update_existing);
 
     auto* box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     layout->addWidget(box);
@@ -1055,7 +1066,62 @@ void AnkiSetup(QWidget* parent) {
             mapping->insert(fields->item(row, 0)->text(), template_of(row));
         }
     };
-    const auto fill_table = [fields, mapping, field_order, fields_empty] {
+    // Each installed dictionary of terms has a marker of its own ({single-glossary-...}).
+    const auto dictionary_markers = std::make_shared<QList<std::pair<QString, QString>>>();
+    try {
+        QStringList titles;
+        for (const ReaderApp::DictionaryInfo& info : ReaderSession::Instance().Dictionaries().Dictionaries()) {
+            // Not a game's own names dictionary: there is one a game, and {name-glossary} is
+            // their marker (typed by hand, such a dictionary's own still works).
+            if (info.term_count > 0 && info.scope.isEmpty()) {
+                titles.append(info.title);
+            }
+        }
+        *dictionary_markers = ReaderApp::CardBuilder::SingleGlossaryMarkers(titles);
+    } catch (const std::exception&) {
+        // Without the list the common markers are still offered.
+    }
+    const auto of_category = std::make_shared<QHash<QString, QStringList>>();
+    try {
+        const QHash<QString, QString> chosen = settings.DictionaryCategories();
+        for (const ReaderApp::DictionaryInfo& info : ReaderSession::Instance().Dictionaries().Dictionaries()) {
+            if (info.term_count > 0 && info.enabled) {
+                (*of_category)[ReaderApp::CardBuilder::CategoryOf(info.title, chosen, !info.scope.isEmpty())].append(info.title);
+            }
+        }
+    } catch (const std::exception&) {
+        // Without the list nothing is said.
+    }
+    const auto say_categories = [fields, categories_said, of_category, template_of] {
+        QString used;
+        for (int row = 0; row < fields->rowCount(); ++row) {
+            used += template_of(row) + u' ';
+        }
+        // Said only to a user whose fields take a category's definitions: nobody else needs it.
+        QStringList lines;
+        const bool any = used.contains(QStringLiteral("{monolingual-definition")) || used.contains(QStringLiteral("{bilingual-definition"));
+        const auto line = [&](const QString& category, const QString& name) {
+            const QStringList titles = of_category->value(category);
+            const bool wanted = used.contains(u'{' + category + QStringLiteral("-definition"));
+            if (!any) {
+                return;
+            }
+            if (!titles.isEmpty()) {
+                lines.append(name + QStringLiteral(": ") + titles.join(QStringLiteral(", ")));
+            } else if (wanted) {
+                lines.append(Tr("No dictionary is set to %1. Set one in Dictionaries, or that field stays empty.").arg(name));
+            }
+        };
+        line(QStringLiteral("monolingual"), Tr("Monolingual"));
+        line(QStringLiteral("bilingual"), Tr("Bilingual"));
+        const QStringList never = of_category->value(QStringLiteral("exclude"));
+        if (!never.isEmpty() && (any || used.contains(QStringLiteral("glossary")))) {
+            lines.append(Tr("Never on cards") + QStringLiteral(": ") + never.join(QStringLiteral(", ")));
+        }
+        categories_said->setText(lines.join(u'\n'));
+        categories_said->setVisible(!lines.isEmpty());
+    };
+    const auto fill_table = [fields, mapping, field_order, fields_empty, dictionary_markers, say_categories] {
         fields->setRowCount(0);
         QStringList names = *field_order;
         if (names.isEmpty()) {
@@ -1070,14 +1136,28 @@ void AnkiSetup(QWidget* parent) {
             auto* combo = new QComboBox;
             combo->setEditable(true);
             combo->addItem(QString());
-            for (const auto& [marker, description] : ReaderApp::CardBuilder::Markers()) {
+            // The common markers first; under a line the ones for a user with several
+            // dictionaries: a category's definitions, and each dictionary's own.
+            QList<std::pair<QString, QString>> common, more;
+            for (const auto& one : ReaderApp::CardBuilder::Markers()) {
+                (one.first.contains(QStringLiteral("lingual-definition")) ? more : common).append(one);
+            }
+            more += *dictionary_markers;
+            for (const auto& [marker, description] : std::as_const(common)) {
+                combo->addItem(u'{' + marker + u'}');
+                combo->setItemData(combo->count() - 1, description, Qt::ToolTipRole);
+            }
+            combo->insertSeparator(combo->count());
+            for (const auto& [marker, description] : std::as_const(more)) {
                 combo->addItem(u'{' + marker + u'}');
                 combo->setItemData(combo->count() - 1, description, Qt::ToolTipRole);
             }
             combo->setCurrentText(mapping->value(name));
             fields->setCellWidget(row, 1, combo);
+            QObject::connect(combo, &QComboBox::currentTextChanged, fields, [say_categories] { say_categories(); });
         }
         fields_empty->setVisible(fields->rowCount() == 0);
+        say_categories();
     };
     const auto client = [url, key] {
         return ReaderApp::AnkiConnectClient(url->text().trimmed(), key->text(), 4000, 15000);
@@ -1105,21 +1185,46 @@ void AnkiSetup(QWidget* parent) {
             return;
         }
         *field_order = names;
+        // A note type none of whose fields has anything yet (a first setup): what its field
+        // names suggest, as the Suggest button gives, so that a common mining note type needs
+        // no filling in by hand.
+        const bool untouched = std::all_of(names.cbegin(), names.cend(), [&](const QString& field) { return mapping->value(field).isEmpty(); });
+        if (untouched) {
+            const auto suggested = ReaderApp::CardBuilder::SuggestMapping(names);
+            for (auto it = suggested.constBegin(); it != suggested.constEnd(); ++it) {
+                mapping->insert(it.key(), it.value());
+            }
+        }
         fill_table();
     };
     QObject::connect(connect_button, &QPushButton::clicked, &dialog, [&, client, load_fields] {
         QStringList decks;
         QStringList models;
         QString problem;
+        QString first_deck, first_model;
         int version = 0;
+        const bool choose = deck->currentText().trimmed().isEmpty() && model->currentText().trimmed().isEmpty();
         connection->setText(Tr("Connecting…"));
         QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        RunBlocking([&decks, &models, &problem, &version, client] {
+        RunBlocking([&decks, &models, &problem, &version, &first_deck, &first_model, choose, client] {
             try {
                 auto anki = client();
                 version = anki.Version();
                 decks = anki.DeckNames();
                 models = anki.ModelNames();
+                if (choose) {
+                    // Nothing chosen yet: the deck cards are mined into and the note type most
+                    // of its notes are (CardBuilder::ChooseDeck, ChooseNoteType). Shown, not saved.
+                    first_deck = ReaderApp::CardBuilder::ChooseDeck(decks);
+                    first_model = ReaderApp::CardBuilder::ChooseNoteType(
+                        models,
+                        [&](const QString& each) {
+                            return anki.FindNotesWhere(QStringLiteral("\"deck:%1\" \"note:%2\"")
+                                                           .arg(ReaderApp::AnkiSearch::Escape(first_deck), ReaderApp::AnkiSearch::Escape(each)))
+                                .size();
+                        },
+                        [&](const QString& each) { return anki.FieldNames(each); });
+                }
             } catch (const ReaderApp::AnkiError& error) {
                 problem = error.Message();
             }
@@ -1135,10 +1240,14 @@ void AnkiSetup(QWidget* parent) {
                                 .arg(version)
                                 .arg(decks.size())
                                 .arg(models.size()));
-        const QString chosen_deck = deck->currentText();
-        const QString chosen_model = model->currentText();
+        QString chosen_deck = deck->currentText();
+        QString chosen_model = model->currentText();
         decks.sort(Qt::CaseInsensitive);
         models.sort(Qt::CaseInsensitive);
+        if (choose) {
+            chosen_deck = first_deck;
+            chosen_model = first_model;
+        }
         {
             const QSignalBlocker block_deck(deck);
             const QSignalBlocker block_model(model);
@@ -1150,6 +1259,12 @@ void AnkiSetup(QWidget* parent) {
             model->setCurrentText(chosen_model);
         }
         load_fields();
+        if (choose && !chosen_deck.isEmpty() && !chosen_model.isEmpty()) {
+            connection->setText(Tr("Connected. Chosen for you: deck \"%1\", note type \"%2\". Check them and the fields, then Save.")
+                                    .arg(chosen_deck, chosen_model));
+        } else if (choose) {
+            connection->setText(Tr("Connected. Choose the deck and the note type your cards use, then Save."));
+        }
     });
     QObject::connect(model, &QComboBox::activated, &dialog, [load_fields] { load_fields(); });
     QObject::connect(suggest, &QPushButton::clicked, &dialog, [&, fill_table] {
@@ -1172,6 +1287,13 @@ void AnkiSetup(QWidget* parent) {
             const QString name = fields->item(row, 0)->text();
             kept.insert(name, mapping->value(name));
         }
+        // Cards with nothing in them help nobody: said here, while the fields are in front of
+        // the user, instead of at the first card.
+        const bool any = std::any_of(kept.cbegin(), kept.cend(), [](const QString& value) { return !value.trimmed().isEmpty(); });
+        if (enabled->isChecked() && fields->rowCount() > 0 && !any) {
+            connection->setText(Tr("No field has any content yet, so nothing was saved. Choose what goes in at least one field (the word is {expression}), then press Save."));
+            return;
+        }
         settings.SetValue(Settings::KeyAnkiTransport, enabled->isChecked()
                                                           ? QStringLiteral("ankiconnect")
                                                           : QStringLiteral("none"));
@@ -1183,6 +1305,7 @@ void AnkiSetup(QWidget* parent) {
         settings.SetValue(Settings::KeyAnkiTags, tags->text().trimmed());
         settings.SetValue(Settings::KeyAnkiDuplicates, duplicates->isChecked());
         settings.SetValue(Settings::KeyAnkiDuplicatesAnywhere, anywhere->isChecked());
+        settings.SetValue(Settings::KeyAnkiUpdateExisting, update_existing->isChecked());
         // The note type's first field is what Anki tells notes apart by: recorded while it
         // is known, so that asking "does Anki have this word" needs no extra question.
         if (!field_order->isEmpty()) {

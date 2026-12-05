@@ -48,6 +48,14 @@ struct Tuning {
     double scroll_notches = 14; ///< Wheel notches for one swipe down the whole left pad
     bool trackball = true;      ///< After a flick the pointer rolls on; a touch stops it
     double friction = 0.970;    ///< Share of the speed kept each report while rolling
+    /// How far a roll goes against friction's own: 0.5 half as far, 2 twice as far. The
+    /// friction used is 1 - (1 - friction) / glide.
+    double glide = 1.0;
+    /// Reports of the right pad held back before the pointer moves, and dropped when the thumb
+    /// leaves: the Steam Deck's pad reports the thumb rolling off as a last quick move, which
+    /// threw the pointer and set it rolling (the maintainer, 2026-12-03: "when i lift my thumb,
+    /// the pointer moves a lot"). 0 for the Steam Controller.
+    int lift_hold = 0;
     bool haptics = true;        ///< The pads tick under the finger
     double tick_pixels = 45;    ///< Pointer travel for one tick of the right pad
     int tick_micros = 900;      ///< A tick's strength: how long the pad's motor is driven
@@ -124,6 +132,8 @@ private:
     double right_x{}, right_y{};     ///< Smoothed right pad position while touched
     double velocity_x{}, velocity_y{}; ///< Pointer speed in pixels per report, smoothed
     double rest_x{}, rest_y{};       ///< Unsent fractions of a pixel
+    std::array<std::array<double, 2>, 8> held{}; ///< Moves held back (lift_hold), oldest first
+    int held_count{};
     bool rolling{};
     bool left_touched{};
     double left_y{};

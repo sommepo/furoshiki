@@ -42,6 +42,12 @@ class DictionaryLookup(
     private val database: DictionaryDatabase,
     private val deinflector: Deinflector = Deinflector()
 ) {
+    /**
+     * Whether, among words of the same length and inflections, the more common comes first (by
+     * [harmonicRank]) before the dictionaries' order is asked. On; the tests turn it off.
+     */
+    var sortByFrequency = true
+
     private class Candidate(val sourceLength: Int, val deinflection: Deinflection)
 
     /**
@@ -141,19 +147,27 @@ class DictionaryLookup(
 
         val confirmed = headwords.values.filter { it.validated }
         if (confirmed.isEmpty()) return emptyList()
+        // The frequency dictionaries are read for every headword before they are ordered: of
+        // two words of the same length, the more common comes first (今日 as きょう before こんにち).
+        step(2)
+        val metas = database.findMeta(confirmed.map { it.expression }.toSet())
+            .groupBy { it.expression }
+        val ranks = if (sortByFrequency) {
+            confirmed.associateWith { h -> harmonicRank(frequencies(metas[h.expression].orEmpty(), h.reading)) }
+        } else {
+            emptyMap()
+        }
         val ordered = confirmed.sortedWith(
             compareByDescending<Headword> { it.sourceLength }
                 // A name in the running game before any other word of its length.
                 .thenByDescending { h -> h.entries.any { it.scoped } }
                 .thenBy { it.reasons.size }
+                // The more common word first; one no frequency dictionary lists after those listed.
+                .thenBy { h -> ranks[h] ?: Long.MAX_VALUE }
                 .thenBy { h -> h.entries.minOf { it.priority } }
                 .thenByDescending { h -> h.entries.maxOf { it.score } }
                 .thenBy { it.expression }
         ).take(maxResults)
-
-        step(2)
-        val metas = database.findMeta(ordered.map { it.expression }.toSet())
-            .groupBy { it.expression }
         step(3)
         // [readFirst]: only the first headwords' definitions now, the others' by complete().
         val read = database.withGlossaries(ordered.take(readFirst).flatMap { it.entries }.distinctBy { it.id })
@@ -238,6 +252,10 @@ class DictionaryLookup(
         val ascii = JapaneseText.fullWidthToAscii(source)
         out.add(ascii)
         if (ascii.any { it in 'A'..'Z' }) out.add(ascii.lowercase())
+        for (other in JapaneseText.otherSpellings(source)) {
+            out.add(other)
+            out.add(JapaneseText.katakanaToHiragana(other))
+        }
         return out
     }
 
@@ -334,5 +352,9 @@ class DictionaryLookup(
             if (ranks.isEmpty()) return null
             return Math.round(ranks.size / ranks.sumOf { 1.0 / it })
         }
+
+        /** For a dictionary cross-reference link (`whole == true`), keeps only exact matches when any exist. */
+        fun filterWholeMatch(results: List<LookupResult>, text: String): List<LookupResult> =
+            results.filter { it.matchedText == text || it.expression == text || it.reading == text }.ifEmpty { results }
     }
 }

@@ -11,11 +11,15 @@
 namespace Home {
 
 namespace {
-ReaderApp::TextLine LineOf(const QString& text, qint64 sequence) {
+qint64 AudioNow() {
+    return Reader::AudioTap::Instance().IsEnabled() ? static_cast<qint64>(Reader::AudioTap::Instance().Position()) : -1;
+}
+
+ReaderApp::TextLine LineOf(const QString& text, qint64 sequence, qint64 audio) {
     ReaderApp::TextLine line;
     line.sequence = sequence;
-    // Where it is in the computer's sound, as cards cut it (loopback_audio.h), from when it came.
-    line.audio_position = Reader::AudioTap::Instance().IsEnabled() ? std::max<qint64>(0, static_cast<qint64>(Reader::AudioTap::Instance().Position()) - static_cast<qint64>(Lines::Feed::SettleMs) * Reader::AudioTap::SampleRate / 1000) : -1;
+    // Where it is in the computer's sound, as cards cut it (loopback_audio.h), from when the line began.
+    line.audio_position = audio;
     line.channel = ReaderApp::ChannelDialogue();
     line.text = text;
     line.source_id = Lines::SourceId(text);
@@ -70,6 +74,8 @@ bool HookSource::Start(const Lines::Title& title_, const QString& shared_, QStri
     title = title_;
     shared = shared_;
     feeds.clear();
+    pending_audio.clear();
+    handed_audio.clear();
     waiting.clear();
     running = true;
 #ifndef HOME_PUBLIC
@@ -78,6 +84,7 @@ bool HookSource::Start(const Lines::Title& title_, const QString& shared_, QStri
     boxes.clear();
     on_screen = false;
     placed_last.clear();
+    placed_audio = -1;
     emit Began(title.id, title.title);
     Look();
     look.start();
@@ -126,6 +133,9 @@ void HookSource::Look() {
         waiting.clear();
         look.setInterval(1500);
         feeds.clear();
+        pending_audio.clear();
+        handed_audio.clear();
+        placed_audio = -1;
     }
     emit StatusChanged();
 }
@@ -180,10 +190,17 @@ void HookSource::Arrived(const Hooks::Thread& thread, const QString& text) {
         return;
     }
     Lines::Feed& feed = feeds[thread.key];
-    for (const Lines::Feed::Out& out : feed.Take(text, QDateTime::currentMSecsSinceEpoch())) {
-        HandOver(out);
+    const bool was_pending = feed.HasPending();
+    const qint64 now_audio = AudioNow();
+    const QList<Lines::Feed::Out> flushed = feed.Take(text, QDateTime::currentMSecsSinceEpoch());
+    for (const Lines::Feed::Out& out : flushed) {
+        HandOver(thread.key, out);
     }
     if (feed.HasPending()) {
+        // Record when the first chunk of a new pending line arrived (not after later chunks settle).
+        if (!was_pending || !flushed.isEmpty()) {
+            pending_audio.insert(thread.key, now_audio);
+        }
         settle.start();
     }
 }
@@ -193,15 +210,19 @@ void HookSource::ArrivedPlaced(const Hooks::Event& event) {
         return;
     }
     // As the game drew it: no joining or cleaning, so that each code point keeps its box. A page
-    // that grew takes back the shorter one handed over before, as the lines' rules do.
+    // that grew takes back the shorter one handed over before, as the lines' rules do, and keeps
+    // the audio start of the page's first row so multi-row pages do not cut off the opening voice.
     if (event.grows && !placed_last.isEmpty()) {
-        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(placed_last, 0));
+        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(placed_last, 0, -1));
+    }
+    if (!event.grows || placed_audio < 0) {
+        placed_audio = AudioNow();
     }
     placed_last = event.text;
     boxes = event.boxes;
     view = event.view;
     on_screen = !boxes.isEmpty();
-    ReaderApp::TextLine line = LineOf(event.text, ++sequence);
+    ReaderApp::TextLine line = LineOf(event.text, ++sequence, placed_audio);
     line.speaker = event.speaker;
     // The first and last boxes in the game's pixels: what a report needs when the layer is off.
     const auto px = [this](const QRectF& b) {
@@ -216,18 +237,23 @@ void HookSource::ArrivedPlaced(const Hooks::Event& event) {
 
 void HookSource::SettleAll() {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (Lines::Feed& feed : feeds) {
-        if (const auto out = feed.Settle(now)) {
-            HandOver(*out);
+    for (auto it = feeds.begin(); it != feeds.end(); ++it) {
+        if (const auto out = it.value().Settle(now)) {
+            HandOver(it.key(), *out);
         }
     }
 }
 
-void HookSource::HandOver(const Lines::Feed::Out& out) {
+void HookSource::HandOver(const QString& thread_key, const Lines::Feed::Out& out) {
     if (out.takes_back) {
-        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(*out.takes_back, 0));
+        ReaderUi::ReaderSession::Instance().TakeBack(LineOf(*out.takes_back, 0, -1));
     }
-    emit Line(LineOf(out.text, ++sequence));
+    const qint64 prev_audio = handed_audio.value(thread_key, -1);
+    const qint64 pend_audio = pending_audio.contains(thread_key) ? pending_audio.take(thread_key) : -1;
+    const qint64 audio = (out.takes_back && prev_audio >= 0) ? prev_audio
+                                                             : (pend_audio >= 0 ? pend_audio : AudioNow());
+    handed_audio.insert(thread_key, audio);
+    emit Line(LineOf(out.text, ++sequence, audio));
 }
 
 } // namespace Home

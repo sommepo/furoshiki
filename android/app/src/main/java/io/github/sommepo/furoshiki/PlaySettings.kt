@@ -48,7 +48,9 @@ class PlaySetting(
     fun shown(value: String): String = when {
         kind == SWITCH -> if (value == "1") "On" else "Off"
         key == "picture.resolution" -> "$value×"
-        key == "sound.volume" -> "$value%"
+        key == "sound.volume" || key in PERCENT_KEYS -> "$value%"
+        key == "nds.gap" -> if (value.toIntOrNull() == 0) "Off" else "$value px"
+        key == "psvita.loading_delay" -> "$value ms"
         kind == CHOICE -> choiceLabels.getOrNull(choices.indexOf(value))?.takeIf { it.isNotEmpty() } ?: said(value)
         else -> value
     }
@@ -67,6 +69,10 @@ class PlaySetting(
         // The renderer is shown where a core lists it (the old apps had it); the speed is the
         // menu over a game's Fast forward.
         private val NOT_SHOWN = setOf("picture.crt", "emulation.speed")
+        private val PERCENT_KEYS = setOf(
+            "ps2.cas_sharpness", "ps2.shade_brightness", "ps2.shade_contrast",
+            "ps2.shade_saturation", "ps2.shade_gamma", "switch.fsr_sharpness", "switch.sample_shading",
+        )
 
         /** A choice's own word as words, where the core gives it no name: "top_bottom" as "Top bottom". */
         fun said(value: String): String {

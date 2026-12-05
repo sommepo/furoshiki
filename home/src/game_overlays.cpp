@@ -497,7 +497,8 @@ void GameBacklogOverlay::Replay() {
                                              : QStringLiteral("Couldn't play the line: no sound device"));
                         }
                         self->update();
-                    });
+                    },
+                    session.AudioFloorFor(id));
 }
 
 ReaderApp::PresentedLine GameBacklogOverlay::SelectedPresented() const {

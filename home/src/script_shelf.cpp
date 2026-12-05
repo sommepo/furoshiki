@@ -10,6 +10,7 @@
 #include <atomic>
 #include <deque>
 #include <exception>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -21,7 +22,9 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSettings>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
 #include <optional>
 #include "reader/core/console.h"
@@ -283,11 +286,78 @@ public:
                 parts.append(QStringLiteral("cancelled"));
             }
             last = parts.join(QStringLiteral(" · "));
+            if (const QStringList found = std::exchange(found_installing, {}); !found.isEmpty() && problems.isEmpty() && !cancelled) {
+                // Installed without being asked: not again, should the user remove one.
+                QSettings settings;
+                QStringList record = settings.value(QStringLiteral("scripts/installed_by_themselves")).toStringList();
+                record += found;
+                record.removeDuplicates();
+                settings.setValue(QStringLiteral("scripts/installed_by_themselves"), record);
+            }
             if (*installed > 0 && scripts_changed) {
                 scripts_changed();
             }
         });
         Next();
+    }
+
+    bool InstallFound(const QStringList& ids) override {
+        QSettings settings;
+        const QStringList before = settings.value(QStringLiteral("scripts/installed_by_themselves")).toStringList();
+        QStringList fresh;
+        for (const QString& id : ids) {
+            if (!before.contains(id, Qt::CaseInsensitive) && !found_tried.contains(id.toUpper())) {
+                fresh.append(id);
+            }
+        }
+        if (fresh.isEmpty()) {
+            return false;
+        }
+        // The same games as the last time, looked for within the week: the lists are not fetched
+        // at every start for games that have no script.
+        QStringList sorted = fresh;
+        sorted.sort(Qt::CaseInsensitive);
+        const QString key = sorted.join(QLatin1Char('|')).toUpper();
+        const QDateTime looked = settings.value(QStringLiteral("scripts/found_looked_at")).toDateTime();
+        if (!found_asked && settings.value(QStringLiteral("scripts/found_looked_for")).toString() == key && looked.isValid() &&
+            looked.daysTo(QDateTime::currentDateTime()) < 7) {
+            return false;
+        }
+        if (work.busy) {
+            found_waiting = fresh; // once what is going on has ended (Finish)
+            return true;
+        }
+        if (!fetched) {
+            found_waiting = fresh;
+            found_asked = true;
+            FetchLists();
+            return true;
+        }
+        found_asked = false;
+        for (const QString& id : std::as_const(fresh)) {
+            found_tried.insert(id.toUpper());
+        }
+        const bool lists_whole = problems.isEmpty();
+        QStringList wanted;
+        for (const ScriptGame& game : Games()) {
+            if (game.script == ScriptGame::Script::NotInstalled && fresh.contains(game.id, Qt::CaseInsensitive)) {
+                wanted.append(game.id);
+            }
+        }
+        if (lists_whole) {
+            settings.setValue(QStringLiteral("scripts/found_looked_for"), key);
+            settings.setValue(QStringLiteral("scripts/found_looked_at"), QDateTime::currentDateTime());
+        }
+        if (wanted.isEmpty()) {
+            if (lists_whole) {
+                Say(fresh.size() == 1 ? QStringLiteral("No game script yet for 1 game found. Add game can read it by OCR.")
+                                      : QStringLiteral("No game script yet for %1 games found. Add game can read them by OCR.").arg(fresh.size()));
+            }
+            return false;
+        }
+        found_installing = wanted;
+        Install(wanted);
+        return true;
     }
 
     void InstallNames(const QStringList& ids) override {
@@ -504,6 +574,14 @@ private:
             Say(last);
         }
         Changed();
+        if (!found_waiting.isEmpty()) {
+            // The games found in the folders, now that the lists are here or the work has ended.
+            QTimer::singleShot(0, &context, [this] {
+                if (const QStringList ids = std::exchange(found_waiting, {}); !ids.isEmpty()) {
+                    InstallFound(ids);
+                }
+            });
+        }
     }
 
     /// The next job: its file fetched (in the background), then what it does with it.
@@ -688,6 +766,12 @@ private:
     std::deque<Job> queue;
     std::function<void()> names_pending;
     std::function<void()> finally;
+    /// InstallFound: the games it waits to look for (the lists are being fetched, or other work
+    /// is going on), those looked for in this run, and those whose scripts are being installed.
+    QStringList found_waiting;
+    QSet<QString> found_tried;
+    QStringList found_installing;
+    bool found_asked{};
     QHash<QString, List> lists;
     QList<ScriptGame> games;
     std::optional<QSet<QString>> names_installed;

@@ -424,9 +424,11 @@ private:
     struct WindowText {
         u64 sequence{};
         std::size_t code_points{};
-        bool shown{}; ///< A layout was reported and not closed since
-        bool choice{}; ///< The text is a choice's
-        bool quiet{};  ///< The text was kept from the frontend (SetQuiet)
+        bool shown{};             ///< A layout was reported and not closed since
+        bool choice{};            ///< The text is a choice's
+        bool quiet{};             ///< The text was kept from the frontend (SetQuiet)
+        u64 closed_audio_position{}; ///< AudioTap position when this window's layout closed
+        bool has_closed_audio{};  ///< True between CloseLayout and the next ShowLayout/Emit
     };
     std::unordered_map<std::string, WindowText> windows;
     bool quiet{};

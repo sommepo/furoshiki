@@ -23,8 +23,15 @@ import org.json.JSONObject
  */
 class DictionaryImporter(private val database: DictionaryDatabase) {
 
-    /** Why an archive was not imported; [alreadyThere] when the dictionary is installed already. */
-    class ImportException(message: String, val alreadyThere: Boolean = false) : Exception(message)
+    /**
+     * Why an archive was not imported; [alreadyThere] when the dictionary is installed already,
+     * and [updateAddressAdded] when re-importing it saved its update link for the first time.
+     */
+    class ImportException(
+        message: String,
+        val alreadyThere: Boolean = false,
+        val updateAddressAdded: Boolean = false
+    ) : Exception(message)
 
     data class Result(val title: String, val terms: Long, val metas: Long, val media: Long = 0, val kanji: Long = 0)
 
@@ -75,16 +82,18 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
     fun import(
         archive: File,
         progress: (done: Int, total: Int, title: String) -> Unit = { _, _, _ -> },
-        keepGoing: () -> Boolean = { true }
+        keepGoing: () -> Boolean = { true },
+        beforeJoin: () -> Unit = {},
+        replaceId: Long = 0L
     ): Result {
         // Each import's speed, in the app's log, for whoever looks into a slow one.
         val started = System.nanoTime()
         streamed = 0
         fun seconds() = "%.2f".format((System.nanoTime() - started) / 1e9)
         val heap = Runtime.getRuntime().maxMemory() / 1048576
-        if (database.onEngine) return importOnEngine(archive, progress, keepGoing, started)
+        if (database.onEngine) return importOnEngine(archive, progress, keepGoing, started, beforeJoin, replaceId)
         try {
-            val result = importNow(archive, progress, keepGoing)
+            val result = importNow(archive, progress, keepGoing, replaceId)
             org.readers.app.reader.ReaderLog.info(
                 "[Reader] Dictionary imported ${result.title}: ${result.terms} terms, ${result.metas} metas, " +
                     "${result.media} pictures in ${seconds()} s (${archive.name}, ${archive.length() / 1048576} MB; " +
@@ -106,7 +115,9 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         archive: File,
         progress: (done: Int, total: Int, title: String) -> Unit,
         keepGoing: () -> Boolean,
-        started: Long
+        started: Long,
+        beforeJoin: () -> Unit = {},
+        replaceId: Long = 0L
     ): Result {
         // Its title, for the progress shown: index.json only.
         val shownTitle = runCatching {
@@ -120,6 +131,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         val told = object : DictionaryNative.Progress {
             override fun step(done: Int, total: Int) = progress(done, total, shownTitle)
             override fun keepGoing(): Boolean = keepGoing()
+            override fun beforeJoin() = beforeJoin()
         }
         // The engine's threads take this thread's priority: one of Android's background threads
         // (the app's setup, a worker) keeps them on the slow cores, where Jitendex took 5.7 s on
@@ -130,7 +142,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
         val f = try {
             DictionaryNative.records(
-                DictionaryNative.importZip(handle, archive.path, told, threads, engineAheadMb.takeIf { it > 0 } ?: ENGINE_AHEAD_MB)
+                DictionaryNative.importZip(handle, archive.path, told, threads, engineAheadMb.takeIf { it > 0 } ?: ENGINE_AHEAD_MB, replaceId)
             ).firstOrNull().orEmpty()
         } finally {
             android.os.Process.setThreadPriority(before)
@@ -138,9 +150,9 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         database.changed()
         val seconds = "%.2f".format((System.nanoTime() - started) / 1e9)
         if (f.size < 10 || f[0] != "1") {
-            val error = f.getOrNull(3).orEmpty().ifEmpty { "The dictionary engine returned no response" }
-            org.readers.app.reader.ReaderLog.warning("[Reader] Dictionary import of ${archive.name} failed after $seconds s: $error")
-            throw ImportException(error, alreadyThere = f.getOrNull(1) == "1")
+            val failure = engineImportError(f)
+            org.readers.app.reader.ReaderLog.warning("[Reader] Dictionary import of ${archive.name} failed after $seconds s: ${failure.message}")
+            throw failure
         }
         val result = Result(f[4], f[6].toLong(), f[7].toLong(), f[8].toLong(), f[9].toLong())
         org.readers.app.reader.ReaderLog.info(
@@ -158,7 +170,8 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
     private fun importNow(
         archive: File,
         progress: (done: Int, total: Int, title: String) -> Unit,
-        keepGoing: () -> Boolean
+        keepGoing: () -> Boolean,
+        replaceId: Long = 0L
     ): Result {
         ZipFile(archive).use { zip ->
             val entries = zip.entries().toList().filter { !it.isDirectory }
@@ -197,9 +210,12 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             val media = entries.filter { it.name.startsWith(prefix) && MEDIA.containsMatchIn(it.name) }
 
             val db = database.writableDatabase
-            if (db.rawQuery("SELECT 1 FROM dictionaries WHERE title = ?", arrayOf(title))
-                    .use { it.moveToFirst() }
-            ) {
+            val duplicate = if (replaceId > 0L) {
+                db.rawQuery("SELECT 1 FROM dictionaries WHERE title = ? AND id != ?", arrayOf(title, replaceId.toString()))
+            } else {
+                db.rawQuery("SELECT 1 FROM dictionaries WHERE title = ?", arrayOf(title))
+            }.use { it.moveToFirst() }
+            if (duplicate) {
                 throw ImportException("\"$title\" is already imported", alreadyThere = true)
             }
 
@@ -219,15 +235,25 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             val made = java.util.Collections.synchronizedList(ArrayList<Packer>())
             db.beginTransaction()
             try {
-                val priority = db.rawQuery(
-                    "SELECT COALESCE(MAX(priority), -1) + 1 FROM dictionaries",
-                    emptyArray()
-                ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                var replaceEnabled = 1
+                val priority = if (replaceId > 0L) {
+                    db.rawQuery("SELECT priority, enabled FROM dictionaries WHERE id = ?", arrayOf(replaceId.toString())).use {
+                        if (!it.moveToFirst()) throw ImportException("The dictionary to replace is no longer installed")
+                        replaceEnabled = it.getInt(1)
+                        it.getInt(0)
+                    }
+                } else {
+                    db.rawQuery(
+                        "SELECT COALESCE(MAX(priority), -1) + 1 FROM dictionaries",
+                        emptyArray()
+                    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                }
+                val insertTitle = if (replaceId > 0L) "\u0001replacing:$replaceId:$title" else title
                 db.execSQL(
                     "INSERT INTO dictionaries(title, revision, author, description, " +
                         "frequency_mode, priority, scope, styles) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                     arrayOf<Any>(
-                        title,
+                        insertTitle,
                         index.optString("revision"),
                         index.optString("author"),
                         index.optString("description"),
@@ -394,10 +420,23 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
                     }
                 }
 
-                db.execSQL(
-                    "UPDATE dictionaries SET terms = ?, metas = ? WHERE id = ?",
-                    arrayOf<Any>(terms, metas, dictId)
-                )
+                if (!keepGoing()) throw ImportException("Import cancelled")
+                if (replaceId > 0L) {
+                    val oldArg = arrayOf(replaceId.toString())
+                    db.delete("terms", "dict = ?", oldArg)
+                    db.delete("term_meta", "dict = ?", oldArg)
+                    db.delete("media", "dict = ?", oldArg)
+                    db.delete("dictionaries", "id = ?", oldArg)
+                    db.execSQL(
+                        "UPDATE dictionaries SET title = ?, priority = ?, enabled = ?, terms = ?, metas = ? WHERE id = ?",
+                        arrayOf<Any>(title, priority, replaceEnabled, terms, metas, dictId)
+                    )
+                } else {
+                    db.execSQL(
+                        "UPDATE dictionaries SET terms = ?, metas = ? WHERE id = ?",
+                        arrayOf<Any>(terms, metas, dictId)
+                    )
+                }
                 db.setTransactionSuccessful()
             } catch (e: ImportException) {
                 throw e
@@ -634,11 +673,46 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         }
 
     companion object {
+        /** Parses an unsuccessful JNI importZip/importSqlite record into an [ImportException]. */
+        internal fun engineImportError(fields: List<String>): ImportException {
+            val error = fields.getOrNull(3).orEmpty().ifEmpty { "The dictionary engine returned no response" }
+            return ImportException(
+                error,
+                alreadyThere = fields.getOrNull(1) == "1",
+                updateAddressAdded = fields.getOrNull(10) == "1"
+            )
+        }
+
         /** For measuring (the app's DictionaryTest): the engine's threads and read-ahead, 0 for the defaults. */
         @Volatile
         var engineThreads = 0
         @Volatile
         var engineAheadMb = 0
+
+        /** The Dictionaries page's Faster imports, kept with the app's settings: on unless switched off. */
+        const val KEY_FASTER_IMPORTS = "reader_dict_faster_imports"
+
+        /**
+         * How many files the Dictionaries page imports at a time, with the engine: two on a device
+         * with six cores and 3 GB of memory free as the import starts, else one, and one when the
+         * page's Faster imports is off. Each import reads and compresses on four threads at most
+         * while one thread writes, so a second import uses cores the first leaves idle. On the
+         * Thor (eight cores, 12 GB) the Z13's set of 240 files, 172 dictionaries, took 259 s one at
+         * a time, 171 s two and 149 s three, the app's memory 1.85 GB and 1.90 GB at the most
+         * (2026-12-03, the app stopped between runs). The app's DictionaryTest can ask for another
+         * number (`--ei side N`).
+         */
+        fun sideBySide(context: android.content.Context): Int {
+            val faster = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_FASTER_IMPORTS, true)
+            val memory = android.app.ActivityManager.MemoryInfo()
+            (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.getMemoryInfo(memory)
+            val room = Runtime.getRuntime().availableProcessors() >= 6 && memory.availMem >= 3_000L * 1024 * 1024 && !memory.lowMemory
+            val count = if (faster && room) 2 else 1
+            org.readers.app.reader.ReaderLog.info(
+                "[Reader] Dictionary import: ${memory.availMem / 1048576} MB of memory free, faster imports ${if (faster) "on" else "off"}, $count at a time"
+            )
+            return count
+        }
 
         /** Bank text the engine reads ahead of its writer at most: a phone's memory, not a computer's. */
         private const val ENGINE_AHEAD_MB = 64

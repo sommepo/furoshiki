@@ -44,6 +44,8 @@ public:
     explicit WebEnginePopup(QWidget* parent) : PopupWeb(parent), view{new QWebEngineView(this)} {
         auto* page = new ConsolePage(view, [this](const QString& text) { Received(text); });
         page->setBackgroundColor(Qt::transparent);
+        // A word's recording is played once the program hands it over, without a press in the page.
+        page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
         view->setPage(page);
         view->setContextMenuPolicy(Qt::NoContextMenu);
         // Never the keyboard: the game keeps it.

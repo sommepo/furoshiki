@@ -77,6 +77,11 @@ public:
     /// The list's scripts of these games installed (or updated), each with its data files and
     /// names dictionary; those the list does not have are passed by.
     virtual void Install(const QStringList& ids) = 0;
+    /// Games found in the game folders that no script reads yet: the list's scripts of those it
+    /// has are installed without being asked (the lists fetched first where they are not), each
+    /// game once, so that a script the user removed stays removed. The same games are not looked
+    /// for again for a week. True when it has begun to look (its end is said).
+    virtual bool InstallFound(const QStringList& ids) = 0;
     /// Their names dictionaries fetched where they are not here, and put in the dictionaries.
     virtual void InstallNames(const QStringList& ids) = 0;
     /// The user's scripts of these games taken out (the program's own and the list's stay).

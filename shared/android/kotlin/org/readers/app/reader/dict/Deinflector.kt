@@ -62,7 +62,9 @@ class Deinflector {
         val suffixIn: String,
         val suffixOut: String,
         val classIn: Int,
-        val classOut: Int
+        val classOut: Int,
+        /** The ending counts only right after a kanji: 高え, but not こえ. */
+        val afterKanji: Boolean = false
     )
 
     private val rules: List<Rule> = buildRules()
@@ -101,6 +103,11 @@ class Deinflector {
             if (!current.term.endsWith(rule.suffixIn)) continue
             val stemLength = current.term.length - rule.suffixIn.length
             if (stemLength + rule.suffixOut.length <= 0) continue
+            if (rule.afterKanji &&
+                (stemLength == 0 || !JapaneseText.isKanji(current.term[stemLength - 1].code))
+            ) {
+                continue
+            }
             // A masu-stem guess must not grow out of nothing or repeat forever.
             if (rule.suffixIn.isEmpty() && current.reasons.isNotEmpty()) continue
             val term = current.term.substring(0, stemLength) + rule.suffixOut
@@ -125,12 +132,24 @@ class Deinflector {
         const val E = "えけげせてねべめれ" // potential / imperative / conditional stem
         const val O = "おこごそとのぼもろ" // volitional stem
         val TE_FORM = listOf("って", "いて", "いで", "して", "って", "んで", "んで", "んで", "って")
+        // Kana by vowel, for the sound changes of casual and Kansai speech.
+        const val E_KANA = "えけげせぜてでねへべぺめれ"
+        const val A_KANA = "あかがさざただなはばぱまら"
+        const val O_KANA = "おこごそぞとどのほぼぽもろ"
+        const val I_KANA = "きぎちぢにひびぴみり"
+        const val U_KANA = "くぐつづぬふぶぷむる"
+        const val O_LONG = "おこごそぞとどのほぼぽもよろ" // こうて, from
+        const val A_LONG = "あかがさざただなはばぱまやら" // かって
+        val HONORIFIC = listOf("いらっしゃ", "おっしゃ", "仰", "くださ", "下さ", "なさ", "ござ", "御座")
         val TA_FORM = listOf("った", "いた", "いだ", "した", "った", "んだ", "んだ", "んだ", "った")
 
         fun buildRules(): List<Rule> {
             val rules = ArrayList<Rule>()
             fun rule(reason: String, from: String, to: String, classIn: Int, classOut: Int) {
                 rules.add(Rule(reason, from, to, classIn, classOut))
+            }
+            fun kanjiRule(reason: String, from: String, to: String, classIn: Int, classOut: Int) {
+                rules.add(Rule(reason, from, to, classIn, classOut, afterKanji = true))
             }
             val v1 = WordClass.V1
             val v5 = WordClass.V5
@@ -209,6 +228,24 @@ class Deinflector {
                 rule("-oku", from, to, v5, te)
             }
 
+            for ((from, to) in listOf("てやがる" to "て", "でやがる" to "で")) {
+                rule("-yagaru", from, to, v5, te)
+            }
+
+            // ---- The te-form and past of verbs in う as the west and old texts have them: 買うて,
+            // 問うた, こうて (買って), ゆうた (言った). The adjective likewise: 高うて, たこうて.
+            for ((name, end, classIn) in listOf(
+                Triple("-te", "て", te), Triple("past", "た", 0),
+                Triple("-tara", "たら", 0), Triple("-tari", "たり", 0)
+            )) {
+                rule(name, "う$end", "う", classIn, v5)
+                for (i in O_LONG.indices) rule(name, O_LONG[i] + "う" + end, A_LONG[i] + "う", classIn, v5)
+                rule(name, "ゆう$end", "いう", classIn, v5)
+            }
+            rule("-te", "うて", "い", te, adj)
+            rule("-te", "しゅうて", "しい", te, adj)
+            for (i in O_LONG.indices) rule("-te", O_LONG[i] + "うて", A_LONG[i] + "い", te, adj)
+
             // ---- Contractions of てしまう and ておく ----
             for ((name, aux) in listOf("-chau" to "ちゃう", "-chimau" to "ちまう")) {
                 val voiced = if (aux == "ちゃう") "じゃう" else "じまう"
@@ -231,6 +268,8 @@ class Deinflector {
                 rule(name, suffix, "る", 0, v1)
                 godan(name, I, suffix, 0)
                 irregular(name, 0, "し$suffix", "き$suffix")
+                // いらっしゃいます, くださいました: these five keep い where the others have り.
+                for (stem in HONORIFIC) rule(name, stem + "い" + suffix, stem + "る", 0, v5)
             }
             rule("polite negative", "くありません", "い", 0, adj)
             rule("polite past negative", "くありませんでした", "い", 0, adj)
@@ -246,6 +285,18 @@ class Deinflector {
             irregular("volitional", 0, "しよう", "こよう")
             rule("volitional", "かろう", "い", 0, adj)
 
+            // ---- Casual volitional: its う said as っ before か (しよっか, 行こっか, 食べよっか), and する
+            // and くる with the う left off (しよ). A godan verb's bare stem (行こ) is left out: it would
+            // match too many plain words that end in an お-row kana (ここ → こく).
+            rule("casual volitional", "よっか", "る", 0, v1)
+            for (i in U.indices) rule("casual volitional", O[i] + "っか", U[i].toString(), 0, v5)
+            irregular("casual volitional", 0, "しよっか", "こよっか")
+            irregular("casual volitional", 0, "しよ", "こよ")
+
+            // ---- Negative volitional: 行くまい, 食べまい, 食べるまい ----
+            rule("negative volitional", "まい", "", 0, WordClass.ANY_VERB)
+            rule("negative volitional", "まい", "る", 0, v1)
+
             // ---- Imperative ----
             rule("imperative", "ろ", "る", 0, v1)
             rule("imperative", "よ", "る", 0, v1)
@@ -255,6 +306,7 @@ class Deinflector {
             rule("imperative", "こい", "くる", 0, vk)
             rule("imperative", "来い", "来る", 0, vk)
             rule("imperative negative", "な", "", 0, WordClass.ANY_VERB)
+            rule("imperative negative", "んな", "る", 0, WordClass.ANY_VERB) // すんな, ふざけんな
 
             // ---- Request: なさい and its short form な ----
             rule("-nasai", "なさい", "る", 0, v1)
@@ -290,6 +342,13 @@ class Deinflector {
             rule("-ba", "ければ", "い", 0, adj)
             rule("-ba", "きゃ", "い", 0, adj) // なきゃ, colloquial ければ
             rule("-ba", "けりゃ", "い", 0, adj)
+            // The conditional said short: 行きゃ (行けば), 食べりゃ, すりゃ. 言や is left out: や ends
+            // too many plain words.
+            rule("-ba", "りゃ", "る", 0, v1)
+            for (i in 1 until U.length) rule("-ba", I[i] + "ゃ", U[i].toString(), 0, v5)
+            rule("-ba", "すりゃ", "する", 0, vs)
+            rule("-ba", "くりゃ", "くる", 0, vk)
+            rule("-ba", "来りゃ", "来る", 0, vk)
             rule("-tara", "たら", "る", 0, v1)
             godanEuphonic("-tara", { it.dropLast(1) + if (it.endsWith("で")) "だら" else "たら" }, 0)
             irregular("-tara", 0, "したら", "きたら")
@@ -305,16 +364,79 @@ class Deinflector {
             irregular("-cha", 0, "しちゃ", "きちゃ")
             rule("-cha", "くちゃ", "い", 0, adj)
 
-            // ---- Classical and colloquial negatives ----
-            for ((name, suffix) in listOf("-zu" to "ず", "-nu" to "ぬ", "-n" to "ん")) {
-                rule(name, suffix, "る", 0, v1)
-                godan(name, A, suffix, 0)
-                rule(name, "せ$suffix", "する", 0, vs)
-                rule(name, "こ$suffix", "くる", 0, vk)
-                rule(name, "来$suffix", "来る", 0, vk)
+            // ---- Classical and colloquial negatives, and what else is built on the negative stem ----
+            fun negativeStem(name: String, suffix: String, classIn: Int) {
+                rule(name, suffix, "る", classIn, v1)
+                godan(name, A, suffix, classIn)
+                rule(name, "せ$suffix", "する", classIn, vs)
+                rule(name, "こ$suffix", "くる", classIn, vk)
+                rule(name, "来$suffix", "来る", classIn, vk)
             }
+            for ((name, suffix) in listOf(
+                "-zu" to "ず", "-nu" to "ぬ", "-n" to "ん", "-neba" to "ねば", "-zaru" to "ざる",
+                "-mu" to "む", "-n bakari" to "んばかり"
+            )) {
+                negativeStem(name, suffix, 0)
+            }
+            negativeStem("-n to suru", "んとする", vs)
             for (slang in listOf("ねえ", "ねぇ", "ねー")) rule("slang", slang, "ない", 0, adj)
             for (slang in listOf("てえ", "てぇ", "てー")) rule("slang", slang, "たい", 0, adj)
+
+            // ---- The west's negative: 食べへん, 行かへん, 行けへん, 見いひん, せえへん, けえへん ----
+            for ((name, tail) in listOf("Kansai negative" to "ん", "Kansai negative past" to "んかった")) {
+                negativeStem(name, "へ$tail", 0)
+                for (i in U.indices) rule(name, E[i] + "へ" + tail, U[i].toString(), 0, v5)
+                rule(name, "ひ$tail", "る", 0, v1)
+                rule(name, "いひ$tail", "る", 0, v1)
+                for (long in listOf("え", "ー")) {
+                    rule(name, "せ" + long + "へ" + tail, "する", 0, vs)
+                    rule(name, "け" + long + "へ" + tail, "くる", 0, vk)
+                }
+                for (long in listOf("お", "ー")) {
+                    rule(name, "こ" + long + "へ" + tail, "くる", 0, vk)
+                    rule(name, "来" + long + "へ" + tail, "来る", 0, vk)
+                }
+                for (long in listOf("い", "ー")) {
+                    rule(name, "し" + long + "ひ" + tail, "する", 0, vs)
+                    rule(name, "き" + long + "ひ" + tail, "くる", 0, vk)
+                    rule(name, "来" + long + "ひ" + tail, "来る", 0, vk)
+                }
+            }
+
+            // ---- ら said as ん before ない: 分かんない, つまんねえ, 食べらんない. てる as てん: してんの ----
+            rule("slang", "んない", "らない", adj, adj)
+            rule("slang", "らんない", "られない", adj, adj)
+            rule("progressive or perfect", "てん", "て", 0, te)
+            rule("progressive or perfect", "でん", "で", 0, te)
+
+            // ---- Adjectives said roughly: すげえ (すごい), うめえ (うまい), はええ (はやい), わりい
+            // (わるい), and after a kanji 高え, 悪ぃ. い and し are left out of the い row: いい and
+            // しい would read as 憂い and 酸い.
+            for (end in listOf("え", "ぇ", "ー")) {
+                for (i in E_KANA.indices) {
+                    rule("slang", E_KANA[i] + end, A_KANA[i] + "い", 0, adj)
+                    rule("slang", E_KANA[i] + end, O_KANA[i] + "い", 0, adj)
+                }
+                rule("slang", "え$end", "やい", 0, adj)
+                rule("slang", "え$end", "よい", 0, adj)
+            }
+            for (end in listOf("い", "ぃ", "ー")) {
+                for (i in I_KANA.indices) rule("slang", I_KANA[i] + end, U_KANA[i] + "い", 0, adj)
+            }
+            for (end in listOf("え", "ぇ", "ぃ")) kanjiRule("slang", end, "い", 0, adj)
+
+            // ---- The emphatic negative: 行きやしない, 行きゃしない, ありはしない ----
+            for ((tail, classIn) in listOf("しない" to adj, "しません" to 0)) {
+                for (particle in listOf("や", "は")) {
+                    val suffix = particle + tail
+                    rule("emphatic negative", suffix, "る", classIn, v1)
+                    godan("emphatic negative", I, suffix, classIn)
+                    irregular("emphatic negative", classIn, "し$suffix", "き$suffix")
+                }
+                for (i in 1 until U.length) {
+                    rule("emphatic negative", I[i] + "ゃ" + tail, U[i].toString(), classIn, v5)
+                }
+            }
 
             // ---- Appearance and excess ----
             rule("-sou", "そう", "る", 0, v1)
@@ -328,13 +450,25 @@ class Deinflector {
                 rule("-sugiru", sugiru, "い", v1, adj)
             }
 
+            // ---- Contempt: 食べやがる, 行きやがった ----
+            rule("-yagaru", "やがる", "る", v5, v1)
+            godan("-yagaru", I, "やがる", v5)
+            irregular("-yagaru", v5, "しやがる", "きやがる")
+
             // ---- Stems and adjective derivations ----
             rule("masu stem", "", "る", 0, v1)
             for (i in U.indices) rule("masu stem", I[i].toString(), U[i].toString(), 0, v5)
             rule("masu stem", "し", "する", 0, vs)
             rule("masu stem", "き", "くる", 0, vk)
             rule("masu stem", "来", "来る", 0, vk)
+            for (stem in HONORIFIC) rule("masu stem", stem + "い", stem + "る", 0, v5)
             rule("adverb", "く", "い", 0, adj)
+            // The west's adverb and negative: 高う, よろしゅう, 高うない, たこうない.
+            kanjiRule("adverb", "う", "い", 0, adj)
+            rule("adverb", "しゅう", "しい", 0, adj)
+            rule("negative", "うない", "い", adj, adj)
+            rule("negative", "しゅうない", "しい", adj, adj)
+            for (i in O_LONG.indices) rule("negative", O_LONG[i] + "うない", A_LONG[i] + "い", adj, adj)
             rule("noun", "さ", "い", 0, adj)
             rule("-ki", "き", "い", 0, adj)
             rule("-ge", "げ", "い", 0, adj)

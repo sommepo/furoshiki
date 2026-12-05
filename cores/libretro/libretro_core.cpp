@@ -58,6 +58,9 @@
 #include "libretro.h"
 #include "libretro_core.h"
 #include "reader/core/crt.h"
+#if defined(READER_LIBRETRO_VULKAN)
+#include "vulkan_host.h"
+#endif
 
 namespace ReaderLibretro {
 
@@ -604,6 +607,12 @@ GLuint g_soft_read = 0, g_soft_read_texture = 0;
 int g_frame_width = 0, g_frame_height = 0; ///< Of the last frame, in the framebuffer or the texture
 bool g_frame_in_fbo = false;
 bool g_have_frame = false;
+#if defined(READER_LIBRETRO_VULKAN)
+/// The core draws with Vulkan (it asked for RETRO_HW_CONTEXT_VULKAN): vulkan_host.h has the
+/// device and the windows then, and nothing of OpenGL is made.
+bool g_vulkan = false;
+const void* g_vulkan_negotiation = nullptr;
+#endif
 
 /// The emulator's options: what it declared (and its defaults), what the program set.
 std::map<std::string, std::string> g_option_defaults;
@@ -763,6 +772,13 @@ bool Environment(unsigned command, void* data) {
         return g_pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 || g_pixel_format == RETRO_PIXEL_FORMAT_RGB565;
     case RETRO_ENVIRONMENT_SET_HW_RENDER: {
         auto* hw = static_cast<retro_hw_render_callback*>(data);
+#if defined(READER_LIBRETRO_VULKAN)
+        if (hw->context_type == RETRO_HW_CONTEXT_VULKAN) {
+            g_hw = *hw;
+            g_hw_wanted = true;
+            return true;
+        }
+#endif
 #if defined(READER_LIBRETRO_ANDROID)
         if (hw->context_type != RETRO_HW_CONTEXT_OPENGLES2 && hw->context_type != RETRO_HW_CONTEXT_OPENGLES3 &&
             hw->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION) {
@@ -779,6 +795,14 @@ bool Environment(unsigned command, void* data) {
         g_hw_wanted = true;
         return true;
     }
+#if defined(READER_LIBRETRO_VULKAN)
+    case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+        g_vulkan_negotiation = data; // the core's own, kept for as long as its game is loaded
+        return true;
+    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+        *static_cast<const void**>(data) = g_vulkan ? VulkanHost::Interface() : nullptr;
+        return *static_cast<const void**>(data) != nullptr;
+#endif
     case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
 #if defined(READER_LIBRETRO_ANDROID)
         *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGLES3;
@@ -1018,6 +1042,11 @@ void VideoRefresh(const void* data, unsigned width, unsigned height, size_t pitc
         g_frame_in_fbo = true;
         return;
     }
+#if defined(READER_LIBRETRO_VULKAN)
+    if (g_vulkan) {
+        return; // no OpenGL here to put a picture of the core's own drawing into
+    }
+#endif
     // A picture the core drew itself: into a texture of its own.
     g_frame_in_fbo = false;
     PlainPixelTransfer();
@@ -1831,7 +1860,79 @@ void PresentSecond(const float* part) {
 }
 #endif
 
+#if defined(READER_LIBRETRO_VULKAN)
+/// Present, for a core that draws with Vulkan: the same places, grabs and reports, the picture
+/// copied by vulkan_host. The CRT picture is such a core's own to draw (Glue::crt_in_core).
+void PresentVulkan() {
+    void* second = nullptr;
+    {
+        std::scoped_lock lock{g_window_mutex};
+        g_window.given = g_window_given;
+        second = g_second_given.handle;
+    }
+    VulkanHost::FollowWindow(0, g_window.given.handle);
+    VulkanHost::FollowWindow(1, second);
+    VulkanHost::WindowSize(0, g_window.width, g_window.height);
+    float parts[2][4]{};
+    int second_width = 0, second_height = 0;
+    const bool apart = VulkanHost::WindowSize(1, second_width, second_height) && g_have_frame &&
+                       g_glue->screen_rects != nullptr && g_glue->screen_rects(parts) && parts[0][2] > 0.0f &&
+                       parts[0][3] > 0.0f && parts[1][2] > 0.0f && parts[1][3] > 0.0f;
+    const Rect rect = apart ? FitRect(PartAspect(parts[0]), g_window.width, g_window.height) : PictureRect();
+    const float whole[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+    const float* part = apart ? parts[0] : whole;
+    const int frame_width = g_have_frame ? g_frame_width : 0, frame_height = g_have_frame ? g_frame_height : 0;
+    const VulkanHost::Area area{rect.x, rect.y, rect.width, rect.height};
+    if (const std::vector<Grab> grabs = TakeGrabs(READER_CORE_GRAB_PICTURE); !grabs.empty()) {
+        std::vector<uint8_t> pixels;
+        if (frame_width > 0 && frame_height > 0) {
+            VulkanHost::Read(whole, VulkanHost::Area{0, 0, frame_width, frame_height}, frame_width, frame_height, frame_width,
+                             frame_height, pixels);
+        }
+        for (const Grab& grab : grabs) {
+            grab.done(grab.context, pixels.empty() ? nullptr : pixels.data(), pixels.empty() ? 0 : frame_width,
+                      pixels.empty() ? 0 : frame_height, static_cast<uint32_t>(frame_width) * 4);
+        }
+    }
+    if (const std::vector<Grab> grabs = TakeGrabs(READER_CORE_GRAB_WINDOW); !grabs.empty()) {
+        std::vector<uint8_t> pixels;
+        VulkanHost::Read(part, area, frame_width, frame_height, g_window.width, g_window.height, pixels);
+        for (const Grab& grab : grabs) {
+            grab.done(grab.context, pixels.empty() ? nullptr : pixels.data(), pixels.empty() ? 0 : g_window.width,
+                      pixels.empty() ? 0 : g_window.height, static_cast<uint32_t>(g_window.width) * 4);
+        }
+    }
+    VulkanHost::Show(0, part, area, frame_width, frame_height);
+    if (apart) {
+        const Rect lower = FitRect(PartAspect(parts[1]), second_width, second_height);
+        VulkanHost::Show(1, parts[1], VulkanHost::Area{lower.x, lower.y, lower.width, lower.height}, frame_width,
+                         frame_height);
+        if (HOST_HAS(screen_rect)) {
+            TellScreen(1, lower);
+        }
+    }
+    if (HOST_HAS(picture_rect) && (rect.x != g_told.x || rect.y != g_told.y || rect.width != g_told.width ||
+                                   rect.height != g_told.height)) {
+        g_told = rect;
+        g_host->picture_rect(g_host->user, rect.x, rect.y, rect.width, rect.height);
+    }
+    if (apart) {
+        if (HOST_HAS(screen_rect)) {
+            TellScreen(0, rect);
+        }
+    } else if (g_have_frame) {
+        TellScreens(rect);
+    }
+}
+#endif
+
 void Present() {
+#if defined(READER_LIBRETRO_VULKAN)
+    if (g_vulkan) {
+        PresentVulkan();
+        return;
+    }
+#endif
 #if defined(READER_LIBRETRO_ANDROID)
     FollowSurface();
     FollowSecondSurface();
@@ -2291,6 +2392,10 @@ void GameThread(std::string path) {
         game.size = contents.size();
     }
     g_hw_wanted = false;
+#if defined(READER_LIBRETRO_VULKAN)
+    g_vulkan = false;
+    g_vulkan_negotiation = nullptr;
+#endif
     if (!retro_load_game(&game)) {
         Log(READER_CORE_LOG_ERROR, "libretro: the game did not load: " + path);
         Stopped();
@@ -2314,11 +2419,36 @@ void GameThread(std::string path) {
         g_hw.version_minor = 3;
     }
     const bool core = g_hw.context_type == RETRO_HW_CONTEXT_OPENGL_CORE;
-    if (!CreateContext(core ? std::max(3u, g_hw.version_major) : 3, core ? g_hw.version_minor : 0, core) ||
-        !MakeFramebuffer()) {
+    bool made = false;
+#if defined(READER_LIBRETRO_VULKAN)
+    g_vulkan = g_hw_wanted && g_hw.context_type == RETRO_HW_CONTEXT_VULKAN;
+    if (g_vulkan) {
+        {
+            std::scoped_lock lock{g_window_mutex};
+            g_window.given = g_window_given;
+        }
+        made = VulkanHost::Start(g_vulkan_negotiation, g_window.given.handle);
+        VulkanHost::WindowSize(0, g_window.width, g_window.height);
+    } else
+#endif
+    {
+        made = CreateContext(core ? std::max(3u, g_hw.version_major) : 3, core ? g_hw.version_minor : 0, core) &&
+               MakeFramebuffer();
+    }
+    const auto destroy_context = [] {
+#if defined(READER_LIBRETRO_VULKAN)
+        if (g_vulkan) {
+            VulkanHost::Stop();
+            g_vulkan = false;
+            return;
+        }
+#endif
+        DestroyContext();
+    };
+    if (!made) {
         Log(READER_CORE_LOG_ERROR, "libretro: no picture could be made in the window given");
         retro_unload_game();
-        DestroyContext();
+        destroy_context();
         Stopped();
         return;
     }
@@ -2403,7 +2533,7 @@ void GameThread(std::string path) {
     g_have_frame = false;
     g_told = Rect{-1, -1, -1, -1};
     g_told_screens[0] = g_told_screens[1] = Rect{-1, -1, -1, -1};
-    DestroyContext();
+    destroy_context();
     Stopped();
 }
 

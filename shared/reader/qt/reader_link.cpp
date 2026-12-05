@@ -83,6 +83,9 @@ bool Write(const About& about, const QList<Game>* games, const QJsonObject* stat
             entry.insert(QStringLiteral("path"), game.path);
             entry.insert(QStringLiteral("cover"), game.cover);
             entry.insert(QStringLiteral("readable"), true);
+            if (!game.script) {
+                entry.insert(QStringLiteral("script"), false);
+            }
             list.append(entry);
         }
         root.insert(QStringLiteral("games"), list);

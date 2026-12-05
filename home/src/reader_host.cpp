@@ -580,6 +580,7 @@ bool Shortcut(int key) {
         {'t', QStringLiteral("reader_pause_stats")},
         {'d', QStringLiteral("reader_sentence_card")},
         {'h', QStringLiteral("reader_backlog")},
+        {'p', QStringLiteral("reader_say_word")},
     };
     const auto action = actions.find(key);
     if (action == actions.end() || g_controller == nullptr || !GameInFront()) {

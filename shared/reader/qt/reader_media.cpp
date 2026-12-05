@@ -6,6 +6,8 @@
 #include <utility>
 #include <QBuffer>
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QStandardPaths>
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
@@ -54,6 +56,10 @@ constexpr int LineSettleMs = 1500;
 constexpr int JpegQuality = 88;
 constexpr int Channels = 2;
 constexpr int SilenceThreshold = 180;
+/// Pre-start lookback when voice trimming is on (catches speech that started before the text settled).
+constexpr int VoiceLookbackMs = 600;
+constexpr int VoiceLeadPaddingMs = 200;
+constexpr int VoiceTailPaddingMs = 280;
 
 qint64 Now() {
     return QDateTime::currentMSecsSinceEpoch();
@@ -203,10 +209,18 @@ void MediaCapture::CaptureNow(std::function<void(const QByteArray&)> callback) {
                  });
 }
 
-qint64 MediaCapture::ClipStart(qint64 start) const {
-    const qint64 lead =
-        static_cast<qint64>(settings.AudioLeadMs()) * Reader::AudioTap::SampleRate / 1000;
-    return std::max<qint64>(start - lead, 0);
+qint64 MediaCapture::ClipStart(qint64 start, std::optional<qint64> floor) const {
+    const qint64 rate = Reader::AudioTap::SampleRate;
+    if (settings.AudioLeadMs() > 0) {
+        const qint64 lead = static_cast<qint64>(settings.AudioLeadMs()) * rate / 1000;
+        return std::max<qint64>(start - lead, 0);
+    }
+    if (settings.AudioVoiceTrim()) {
+        const qint64 lookback = static_cast<qint64>(VoiceLookbackMs) * rate / 1000;
+        const qint64 earliest = floor ? std::clamp<qint64>(*floor, 0, start) : 0;
+        return std::max<qint64>(start - lookback, earliest);
+    }
+    return std::max<qint64>(start, 0);
 }
 
 void MediaCapture::KeepAudioOf(qint64 backlog_id, qint64 start) {
@@ -215,7 +229,7 @@ void MediaCapture::KeepAudioOf(qint64 backlog_id, qint64 start) {
     }
     const qint64 rate = Reader::AudioTap::SampleRate;
     const qint64 from = ClipStart(start);
-    const qint64 to = from + settings.AudioClipMaxSeconds() * rate;
+    const qint64 to = start + settings.AudioClipMaxSeconds() * rate;
     if (static_cast<qint64>(Reader::AudioTap::Instance().Position()) < to) {
         return;
     }
@@ -232,8 +246,9 @@ void MediaCapture::KeepAudioOf(qint64 backlog_id, qint64 start) {
 }
 
 void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint64> end,
-                             std::function<void(const Clip&)> callback) {
-    if (settings.CaptureAudio() && kept_clips.contains(backlog_id)) {
+                             std::function<void(const Clip&)> callback,
+                             std::optional<qint64> floor, bool single_utterance) {
+    if (single_utterance && settings.CaptureAudio() && kept_clips.contains(backlog_id)) {
         // The line's clip was kept as it gave way to the next: read it back (after any write
         // of it, as the pool has one thread) rather than from a history that has moved on.
         background.start([this, file = ClipFileFor(backlog_id), callback = std::move(callback)] {
@@ -264,16 +279,22 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
         return;
     }
     if (!settings.CaptureAudio() || start < 0) {
+        LOG_INFO(Frontend, "[Reader] No clip of line {}: {}", backlog_id,
+                 settings.CaptureAudio() ? "it has no place in the audio history" : "game audio is not recorded");
         callback({});
         return;
     }
     const qint64 rate = Reader::AudioTap::SampleRate;
-    const qint64 from = ClipStart(start);
-    const qint64 limit = from + settings.AudioClipMaxSeconds() * rate;
+    const qint64 from = ClipStart(start, floor);
+    const qint64 anchor = std::max<qint64>(start - from, 0);
+    const qint64 limit = start + settings.AudioClipMaxSeconds() * rate;
+    const bool bounded_end = end.has_value();
     const qint64 to = std::min(
         end.value_or(static_cast<qint64>(Reader::AudioTap::Instance().Position())), limit);
-    const bool voice = settings.AudioVoiceTrim() && settings.AudioLeadMs() == 0;
-    background.start([this, backlog_id, from, to, rate, voice, callback = std::move(callback)] {
+    const bool voice = settings.AudioVoiceTrim();
+    const bool trim_start = settings.AudioLeadMs() == 0;
+    background.start([this, backlog_id, from, to, anchor, rate, voice, trim_start, bounded_end,
+                      single_utterance, callback = std::move(callback)] {
         Clip clip;
         u64 actual = 0;
         std::vector<s16> samples;
@@ -284,24 +305,45 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
         if (samples.empty() || static_cast<qint64>(actual) > from) {
             // The history has moved past the start of the line: use what was kept.
             QMutexLocker lock(&held_mutex);
-            if (held.backlog_id == backlog_id && held.from == from) {
+            if (held.backlog_id == backlog_id && from >= held.from) {
+                const qint64 skip = (from - held.from) * Channels;
+                const qint64 avail = static_cast<qint64>(held.samples.size()) - skip;
                 const qint64 wanted = std::clamp<qint64>(
-                    (to - from) * Channels, 0, static_cast<qint64>(held.samples.size()));
-                samples.assign(held.samples.begin(), held.samples.begin() + wanted);
+                    (to - from) * Channels, 0, std::max<qint64>(avail, 0));
+                if (wanted > 0) {
+                    samples.assign(held.samples.begin() + skip,
+                                   held.samples.begin() + skip + wanted);
+                } else {
+                    samples.clear();
+                }
             } else {
                 samples.clear();
             }
         }
         const std::size_t shortest = static_cast<std::size_t>(rate / 5 * Channels);
+        if (samples.size() < shortest) {
+            LOG_INFO(Frontend, "[Reader] No clip of line {}: {} s of it in the audio history ({} to {}, now {})",
+                     backlog_id, static_cast<double>(samples.size()) / Channels / static_cast<double>(rate), from, to,
+                     Reader::AudioTap::Instance().Position());
+        }
         if (samples.size() >= shortest) {
-            // Cut to what is said (a lead the user asked for is theirs to keep: then only the
-            // end is cut), or as before to the last sound.
+            // Cut to what is said (a lead the user asked for is theirs to keep, while the end is
+            // still cut to the voice), or to the last sound when voice trim is off.
+            ReaderApp::VoiceTrimOptions opts;
+            opts.threshold = SilenceThreshold;
+            opts.lead_padding_ms = VoiceLeadPaddingMs;
+            opts.tail_padding_ms = VoiceTailPaddingMs;
+            opts.anchor_frame = anchor;
+            opts.trim_start = trim_start;
+            opts.trim_end = true;
+            opts.bounded_end = bounded_end;
+            opts.single_utterance = single_utterance;
             std::vector<s16> trimmed =
                 voice ? ReaderApp::PcmTools::TrimToVoice(samples, Channels,
-                                                         static_cast<int>(rate),
-                                                         SilenceThreshold, 180)
+                                                         static_cast<int>(rate), opts)
                       : ReaderApp::PcmTools::TrimTrailingSilence(
-                            samples, Channels, SilenceThreshold, static_cast<int>(rate / 4));
+                            samples, Channels, SilenceThreshold,
+                            static_cast<int>(rate * VoiceTailPaddingMs / 1000));
             if (trimmed.size() >= shortest) {
                 ReaderApp::PcmTools::FadeEdges(trimmed, Channels, static_cast<int>(rate / 100));
                 clip.ogg = ReaderApp::EncodeOggOpusAt(trimmed, Channels, static_cast<int>(rate));
@@ -312,6 +354,10 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
                     clip.samples =
                         std::make_shared<const std::vector<qint16>>(std::move(trimmed));
                 }
+            } else {
+                LOG_INFO(Frontend, "[Reader] No clip of line {}: {:.1f} s of it, silent once trimmed{}",
+                         backlog_id, static_cast<double>(samples.size()) / Channels / static_cast<double>(rate),
+                         voice ? " to a voice" : "");
             }
         }
         QMetaObject::invokeMethod(this, [callback, clip] { callback(clip); },
@@ -323,7 +369,8 @@ QString MediaCapture::ClipFileFor(qint64 backlog_id) const {
     return directory + QStringLiteral("/line-%1.ogg").arg(backlog_id);
 }
 
-void MediaCapture::KeepClip(qint64 backlog_id, qint64 start, qint64 end) {
+void MediaCapture::KeepClip(qint64 backlog_id, qint64 start, qint64 end,
+                            std::optional<qint64> floor) {
     if (!settings.CaptureAudio() || backlog_id < 0 || start < 0 || end <= start ||
         kept_clips.contains(backlog_id)) {
         return;
@@ -346,11 +393,12 @@ void MediaCapture::KeepClip(qint64 backlog_id, qint64 start, qint64 end) {
                 out.commit();
             }
         });
-    });
+    }, floor);
 }
 
 void MediaCapture::PlayLine(qint64 backlog_id, qint64 start, std::optional<qint64> end,
-                            std::function<void(Played)> callback) {
+                            std::function<void(Played)> callback,
+                            std::optional<qint64> floor) {
     StopPlaying();
     if (!kept_clips.contains(backlog_id) && start < 0) {
         callback(Played::NoAudio);
@@ -371,7 +419,7 @@ void MediaCapture::PlayLine(qint64 backlog_id, qint64 start, std::optional<qint6
                  static_cast<double>(clip.samples->size()) / Channels / Reader::AudioTap::SampleRate,
                  kept ? "kept" : "from the history", played ? "playing" : "no sound device");
         callback(played ? Played::Yes : Played::NoDevice);
-    });
+    }, floor);
 }
 
 void MediaCapture::StopPlaying() {
@@ -391,10 +439,16 @@ namespace {
 constexpr qint64 QuietAfterFailureMs = 20000;
 constexpr int QuickConnectMs = 1500;
 constexpr int QuickReadMs = 5000;
+/// Before a local copy of the deck exists: a cold or busy Anki gets more time than 5 s.
+constexpr int FirstReadMs = 15000;
+// While the copy of the deck is being read: the original AnkiConnect answers one request at a
+// time, so the check waits behind a page of notes, and a slow Anki is not an absent one.
+constexpr int BehindDeckReadMs = 20000;
 
 /// The Anki setup as it was when a card was asked for: the settings are the main thread's.
 struct Setup {
     QString problem; ///< Why no card can be made, or empty
+    bool update_existing{}; ///< A word Anki has: its note is brought up to date (ReaderSettings::AnkiUpdateExisting)
     QString url;
     QString key;
     QString deck;
@@ -402,12 +456,16 @@ struct Setup {
     QMap<QString, QString> templates;
     QStringList tags;
     Duplicates duplicates{Duplicates::RefuseInDeck};
+    /// Where a word's recording is asked for, and the folder those had are kept in.
+    QStringList word_sources;
+    QString word_cache;
     /// The deck existing notes are looked for in, or empty for the whole collection.
     QString scope;
     /// The note type's first field, when the setup screen recorded it.
     QString key_field;
     QString game_title;
     QString game_key;
+    QString console;
     int context_lines{};
     /// The game's page, for {url} and for a card that goes through VN Library's media add-on.
     QString game_url;
@@ -449,14 +507,22 @@ Setup Snapshot() {
         }
     }
     setup.tags = settings.AnkiTags().split(u' ', Qt::SkipEmptyParts);
+#ifdef READER_NO_SAVE_SYNC
+    setup.word_sources = ReaderApp::WordAudio::SourcesOf(settings.WordAudioSources());
+#else
+    setup.word_sources = ReaderApp::WordAudio::SourcesOf(settings.WordAudioSources(), settings.WordAudioLocal());
+#endif
+    setup.word_cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/word-audio");
     setup.duplicates = settings.AnkiAllowDuplicates()
                            ? Duplicates::Allow
                            : settings.AnkiDuplicatesAnywhere() ? Duplicates::RefuseAnywhere
                                                                : Duplicates::RefuseInDeck;
     setup.scope = settings.AnkiDuplicatesAnywhere() ? QString() : setup.deck;
+    setup.update_existing = settings.AnkiUpdateExisting();
     setup.key_field = settings.AnkiKeyField(setup.model);
     setup.game_title = session.GameTitle();
     setup.game_key = session.GameKey();
+    setup.console = session.ConsoleName();
     setup.context_lines = settings.CardContextLines();
     setup.game_url = ReaderApp::SourceAddress::Of(session.GameKey());
     setup.address_field = settings.AnkiAddressField(setup.url);
@@ -550,10 +616,13 @@ CardContext ContextOf(const PresentedLine& presented, const Setup& setup,
     CardContext card;
     card.line = presented.line;
     card.game_title = setup.game_title;
+    card.console = setup.console;
     card.game_url = setup.game_url;
     card.word = word;
     card.word_first = first;
     card.word_last = last;
+    card.dictionary_kinds = ReaderSession::Instance().Settings().DictionaryKinds();
+    card.dictionary_categories = ReaderSession::Instance().Settings().DictionaryCategories();
     const QSet<QString> markers =
         ReaderApp::CardBuilder::MarkersIn(setup.templates.values());
     card.translation = presented.line.meta.value(QStringLiteral("translation"));
@@ -616,7 +685,7 @@ Miner::Outcome Queue(const Setup& setup, CardContext card, const QByteArray& pic
     QDir().mkpath(QueueFolder());
     QJsonObject job{{QStringLiteral("deck"), setup.deck},
                     {QStringLiteral("model"), setup.model},
-                    {QStringLiteral("tags"), QJsonArray::fromStringList(setup.tags)},
+                    {QStringLiteral("tags"), QJsonArray::fromStringList(ReaderApp::CardBuilder::Tags(setup.tags, card))},
                     {QStringLiteral("duplicates"), static_cast<int>(setup.duplicates)}};
     const auto keep = [&](const QByteArray& bytes, const QString& name, const char* as) {
         QSaveFile out(QueueFolder() + QLatin1Char('/') + name);
@@ -716,16 +785,37 @@ Miner::Outcome Send(const Setup& given, CardContext card, const QByteArray& pict
     Flush(setup, setup.url);
     try {
         AnkiConnectClient client(setup.url, setup.key);
-        // Not every Anki refuses a duplicate when asked to, so look before sending anything.
+        // Not every Anki refuses a duplicate when asked to, so look before sending anything,
+        // and always look when Update existing card is enabled even if Allow duplicates is on.
         std::optional<NoteKey> key;
-        if (setup.duplicates != Duplicates::Allow) {
+        if (ReaderApp::ShouldFindExisting(setup.duplicates, setup.update_existing)) {
             key = KeyOf(client, setup, card);
         }
         if (key) {
             const QList<qint64> existing = client.FindNotes(setup.scope, key->field, key->value);
             if (!existing.isEmpty()) {
                 deck_index.Learn(SourceOf(setup, key->field), key->value, existing);
-                return Miner::Outcome{Miner::Outcome::Kind::Exists, existing, {}};
+                if (!setup.update_existing) {
+                    return Miner::Outcome{Miner::Outcome::Kind::Exists, existing, {}};
+                }
+                // The newest of them is brought up to date: what this lookup has something for,
+                // and never the field Anki tells notes apart by or a field whose only marker is
+                // {word-audio}. A field this lookup has nothing for keeps what it holds.
+                const QString stamp = QString::number(Now());
+                if (!picture.isEmpty()) {
+                    card.screenshot_name = client.StoreMedia(
+                        picture, QString::fromLatin1(Reader::ConsoleTraits::MediaPrefix) + QStringLiteral("%1.%2").arg(stamp, PictureExtension(picture)));
+                }
+                if (!clip.isEmpty()) {
+                    card.audio_name =
+                        client.StoreMedia(clip, QString::fromLatin1(Reader::ConsoleTraits::MediaPrefix) + QStringLiteral("%1.ogg").arg(stamp));
+                }
+                const QMap<QString, QString> fields = ReaderApp::CardBuilder::UpdateFields(setup.templates, card, key->field);
+                const qint64 note = *std::max_element(existing.cbegin(), existing.cend());
+                client.UpdateNote(note, fields, ReaderApp::CardBuilder::Tags(setup.tags, card));
+                Miner::Outcome outcome{Miner::Outcome::Kind::Updated, existing, {}};
+                outcome.picture = picture;
+                return outcome;
             }
         }
         const QString stamp = QString::number(Now());
@@ -741,7 +831,7 @@ Miner::Outcome Send(const Setup& given, CardContext card, const QByteArray& pict
         // fetched now, and left out when it cannot be had.
         if (card.word && ReaderApp::CardBuilder::NeedsWordAudio(setup.templates.values())) {
             const QByteArray spoken =
-                ReaderApp::WordAudio::Fetch(card.word->expression, card.word->reading);
+                ReaderApp::WordAudio::Recording(card.word->expression, card.word->reading, setup.word_sources, setup.word_cache);
             if (!spoken.isEmpty()) {
                 card.word_audio_name = client.StoreMedia(
                     spoken,
@@ -751,7 +841,7 @@ Miner::Outcome Send(const Setup& given, CardContext card, const QByteArray& pict
         const QMap<QString, QString> fields = ReaderApp::CardBuilder::Build(setup.templates, card);
         const ReaderApp::SourceAddress::Added added = ReaderApp::SourceAddress::AddNote(
             [&](const QMap<QString, QString>& with) {
-                return client.AddNote(setup.deck, setup.model, with, setup.tags, setup.duplicates);
+                return client.AddNote(setup.deck, setup.model, with, ReaderApp::CardBuilder::Tags(setup.tags, card), setup.duplicates);
             },
             fields, setup.game_url, setup.game_title, setup.address_field);
         const qint64 id = added.id;
@@ -855,6 +945,15 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
                              ReaderApp::CardBuilder::NeedsAudio(templates) && media &&
                              (presented.line.audio_position >= 0 || media->HasKeptClip(id));
     const bool asks = audio == CardAudio::Ask && question;
+    if (!wants_audio) {
+        // Why a card goes without the line's audio, for the log a user shares (2026-12-03: every
+        // card over a PC game on the Deck came without it).
+        LOG_INFO(Frontend, "[Reader] Card without sentence audio: {}",
+                 audio == CardAudio::Never ? "not asked for"
+                 : !ReaderApp::CardBuilder::NeedsAudio(templates) ? "no field takes {audio}"
+                 : !media ? "no media capture"
+                                                                     : "the line has no place in the audio history");
+    }
     const CardContext card = ContextOf(presented, setup, word, first, last);
 
     // Gather the media (each step may finish later), then hand over to the worker.
@@ -862,6 +961,10 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
                                                     const QByteArray& clip) {
         worker.start([this, setup, card, picture, clip, callback] {
             const Outcome outcome = Send(setup, card, picture, clip);
+            if (outcome.kind == Outcome::Kind::Added || outcome.kind == Outcome::Kind::Updated) {
+                quiet_until = 0;
+                KeepIndex(SourceOf(setup, FieldOf(setup)), setup.key, setup.model, true);
+            }
             QMetaObject::invokeMethod(
                 this,
                 [callback, outcome, address = setup.url] {
@@ -877,7 +980,12 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
                 Qt::QueuedConnection);
         });
     };
-    const auto with_audio = [send, wants_audio, asks, question, callback, id,
+    const bool single_utterance =
+        presented.first_backlog_id < 0 || presented.first_backlog_id == id;
+    const qint64 floor_id =
+        presented.first_backlog_id >= 0 ? presented.first_backlog_id : id;
+    const auto with_audio = [send, wants_audio, asks, question, callback, id, floor_id,
+                             single_utterance,
                              position = presented.line.audio_position](const QByteArray& picture) {
         auto& current_session = ReaderSession::Instance();
         MediaCapture* capture = current_session.Media();
@@ -888,6 +996,9 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
         capture->AudioClip(
             id, position, current_session.AudioEndFor(id),
             [send, picture, asks, question, callback](const MediaCapture::Clip& clip) {
+                if (clip.IsEmpty()) {
+                    LOG_INFO(Frontend, "[Reader] Card without sentence audio: no clip of the line");
+                }
                 if (clip.IsEmpty() || !asks) {
                     send(picture, clip.ogg);
                     return;
@@ -901,7 +1012,8 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
                         send(picture, *keep ? clip.ogg : QByteArray());
                     }
                 });
-            });
+            },
+            current_session.AudioFloorFor(floor_id), single_utterance);
     };
     if (!wants_picture) {
         with_audio({});
@@ -916,35 +1028,66 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
     }
 }
 
-void Miner::KeepIndex(const ReaderApp::AnkiIndex::Source& source, const QString& key) {
+void Miner::KeepIndex(const ReaderApp::AnkiIndex::Source& source, const QString& key,
+                      const QString& model, bool ignore_quiet) {
     const bool load = !index_loaded.exchange(true);
-    if (!load && (Now() < quiet_until.load() ||
-                  deck_index.WhatIsDue(source, Now()) == ReaderApp::AnkiIndex::Due::Nothing)) {
+    if (!load && ((!ignore_quiet && Now() < quiet_until.load()) ||
+                  (!source.field.isEmpty() &&
+                   deck_index.WhatIsDue(source, Now()) == ReaderApp::AnkiIndex::Due::Nothing))) {
         return;
     }
     if (index_busy.exchange(true)) {
         return;
     }
-    indexer.start([this, source, load, key] {
+    indexer.start([this, source, load, key, model, ignore_quiet] {
         if (load) {
             // What was read before the app was closed answers until Anki is asked.
             deck_index.Load(IndexFile());
         }
-        const ReaderApp::AnkiIndex::Due due = deck_index.WhatIsDue(source, Now());
-        if (due != ReaderApp::AnkiIndex::Due::Nothing && Now() >= quiet_until.load()) {
+        ReaderApp::AnkiIndex::Source actual = source;
+        if (ignore_quiet || Now() >= quiet_until.load()) {
+            QElapsedTimer took;
+            took.start();
             try {
-                AnkiConnectClient client(source.url, key);
-                const auto cancelled = [this] { return stopping.load(); };
-                if (due == ReaderApp::AnkiIndex::Due::Fill) {
-                    deck_index.Fill(client, source, Now(), cancelled);
-                } else {
-                    deck_index.Refresh(client, source, Now(), cancelled);
+                AnkiConnectClient client(actual.url, key);
+                if (actual.field.isEmpty() && !model.isEmpty()) {
+                    const QStringList fields = client.FieldNames(model);
+                    if (!fields.isEmpty()) {
+                        actual.field = fields.first();
+                        {
+                            QMutexLocker lock(&cache_mutex);
+                            key_fields.insert(model, actual.field);
+                        }
+                        const QString learned = actual.field;
+                        QMetaObject::invokeMethod(
+                            this,
+                            [model, learned] {
+                                auto& settings = ReaderSession::Instance().Settings();
+                                if (settings.AnkiKeyField(model).isEmpty()) {
+                                    settings.SetValue(ReaderApp::ReaderSettings::KeyAnkiKeyField,
+                                                      ReaderApp::ReaderSettings::KeyFieldValue(model, learned));
+                                    settings.Sync();
+                                }
+                            },
+                            Qt::QueuedConnection);
+                    }
                 }
-                deck_index.Save(IndexFile());
+                if (!actual.field.isEmpty()) {
+                    const ReaderApp::AnkiIndex::Due due = deck_index.WhatIsDue(actual, Now());
+                    if (due != ReaderApp::AnkiIndex::Due::Nothing) {
+                        const auto cancelled = [this] { return stopping.load(); };
+                        if (due == ReaderApp::AnkiIndex::Due::Fill) {
+                            deck_index.Fill(client, actual, Now(), cancelled);
+                        } else {
+                            deck_index.Refresh(client, actual, Now(), cancelled);
+                        }
+                        deck_index.Save(IndexFile());
+                    }
+                }
             } catch (const std::exception& error) {
                 quiet_until = Now() + QuietAfterFailureMs;
-                LOG_WARNING(Frontend, "[Reader] Could not read the deck from Anki: {}",
-                            error.what());
+                LOG_WARNING(Frontend, "[Reader] Could not read the deck from Anki ({} ms): {}",
+                            took.elapsed(), error.what());
             }
         }
         index_busy = false;
@@ -976,7 +1119,7 @@ Miner::Known Miner::KnownNow(const PresentedLine& presented, const LookupResult&
 }
 
 void Miner::Confirm(const PresentedLine& presented, const QList<LookupResult>& words, int first,
-                    std::function<void(const Confirmed&)> callback) {
+                    std::function<void(const Confirmed&)> callback, int root_last) {
     const Setup setup = Snapshot();
     if (!setup.Complete() || words.isEmpty()) {
         callback(Confirmed{true, QList<std::optional<QList<qint64>>>(words.size())});
@@ -984,15 +1127,51 @@ void Miner::Confirm(const PresentedLine& presented, const QList<LookupResult>& w
     }
     QList<CardContext> cards;
     for (const LookupResult& word : words) {
-        cards.append(ContextOf(presented, setup, word, first,
-                               first + static_cast<int>(word.matched_text.size()) - 1));
+        const int last = root_last >= 0 ? root_last
+                                        : first + static_cast<int>(word.matched_text.size()) - 1;
+        cards.append(ContextOf(presented, setup, word, first, last));
     }
-    checker.start([this, setup, cards, callback] {
+    const int generation = ++confirm_generation;
+    checker.start([this, setup, cards, callback, generation] {
         Confirmed confirmed{false, QList<std::optional<QList<qint64>>>(cards.size())};
+        if (generation != confirm_generation.load()) {
+            QMetaObject::invokeMethod(this, [callback, confirmed] { callback(confirmed); },
+                                      Qt::QueuedConnection);
+            return;
+        }
+        const bool behind_deck_read = index_busy.load();
+        const QString known_field = FieldOf(setup);
+        const bool has_index = !known_field.isEmpty() && deck_index.ReadyFor(SourceOf(setup, known_field));
+        QString field = known_field;
+        qint64 field_ms = -1;
+        QElapsedTimer took;
+        took.start();
         try {
             if (Now() >= quiet_until.load()) {
-                AnkiConnectClient client(setup.url, setup.key, QuickConnectMs, QuickReadMs);
-                const QString field = FieldOf(client, setup);
+                const int read_timeout = behind_deck_read ? BehindDeckReadMs
+                                                          : (!has_index ? FirstReadMs : QuickReadMs);
+                AnkiConnectClient client(setup.url, setup.key, QuickConnectMs, read_timeout);
+                if (field.isEmpty()) {
+                    QElapsedTimer field_timer;
+                    field_timer.start();
+                    field = FieldOf(client, setup);
+                    field_ms = field_timer.elapsed();
+                    if (!field.isEmpty()) {
+                        const QString model = setup.model;
+                        const QString learned = field;
+                        QMetaObject::invokeMethod(
+                            this,
+                            [model, learned] {
+                                auto& settings = ReaderSession::Instance().Settings();
+                                if (settings.AnkiKeyField(model).isEmpty()) {
+                                    settings.SetValue(ReaderApp::ReaderSettings::KeyAnkiKeyField,
+                                                      ReaderApp::ReaderSettings::KeyFieldValue(model, learned));
+                                    settings.Sync();
+                                }
+                            },
+                            Qt::QueuedConnection);
+                    }
+                }
                 QStringList values;
                 QList<int> asked;
                 for (int i = 0; i < cards.size(); ++i) {
@@ -1013,10 +1192,29 @@ void Miner::Confirm(const PresentedLine& presented, const QList<LookupResult>& w
                 }
                 confirmed.reached = true;
             }
+        } catch (const ReaderApp::AnkiError& error) {
+            // An Anki that is not there is asked again later, not for every word looked up. One
+            // that was busy reading the deck for the app is asked again at the next word.
+            if (!behind_deck_read) {
+                quiet_until = Now() + QuietAfterFailureMs;
+            }
+            LOG_WARNING(Frontend, "[Reader] Could not ask Anki about a word ({} words, {} ms{}{}): {}",
+                        cards.size(), took.elapsed(),
+                        field_ms >= 0 ? QStringLiteral(", modelFieldNames %1 ms").arg(field_ms).toStdString() : "",
+                        behind_deck_read ? ", while the deck was being read" : "", error.what());
+            // TCP connected so Anki is open, just slow: start building the local deck copy with
+            // its 30 s client so future lookups answer locally without hitting live checks.
+            if (error.TimedOut()) {
+                KeepIndex(SourceOf(setup, field), setup.key, setup.model, true);
+            }
+            confirmed = Confirmed{false, QList<std::optional<QList<qint64>>>(cards.size())};
         } catch (const std::exception& error) {
-            // An Anki that is not there is asked again later, not for every word looked up.
-            quiet_until = Now() + QuietAfterFailureMs;
-            LOG_WARNING(Frontend, "[Reader] Could not ask Anki about a word: {}", error.what());
+            if (!behind_deck_read) {
+                quiet_until = Now() + QuietAfterFailureMs;
+            }
+            LOG_WARNING(Frontend, "[Reader] Could not ask Anki about a word ({} words, {} ms{}): {}",
+                        cards.size(), took.elapsed(),
+                        behind_deck_read ? ", while the deck was being read" : "", error.what());
             confirmed = Confirmed{false, QList<std::optional<QList<qint64>>>(cards.size())};
         }
         QMetaObject::invokeMethod(this, [callback, confirmed] { callback(confirmed); },

@@ -149,6 +149,50 @@ public:
     /// The kinds the user gave dictionaries, by title ("word", "grammar", "kanji", "name"): the
     /// popup's tabs (PopupModel::KindOf). A JSON object in reader_dictionary_kinds.
     [[nodiscard]] QHash<QString, QString> DictionaryKinds() const;
+    /// Gives the dictionary of that title a kind, or with an empty (or unknown) kind takes the
+    /// user's choice back, so that its title decides again.
+    void SetDictionaryKind(const QString& title, const QString& kind);
+    /// How many of a word's dictionaries the popup opens at first, the rest folded to a line
+    /// each: -1 by itself (the first two of more than three), 0 all of them, 1 to 9.
+    [[nodiscard]] int PopupFold() const;
+    /// A word's frequency: "auto" (one rank from the lists that rank it, the lists a click away)
+    /// or "lists" (every list).
+    [[nodiscard]] QString PopupFrequency() const;
+    /// Whose meaning is kept back until asked: "off", "anki" (words in Anki) or "seen" (looked
+    /// up before).
+    [[nodiscard]] QString PopupRecall() const;
+    /// The speaker by a word in the popup: "button", "auto" (said as the popup opens) or "off".
+    [[nodiscard]] QString PopupAudio() const;
+    /// Where a word's recording is asked for, a line each (WordAudio::SourcesOf); empty: JapanesePod101.
+    [[nodiscard]] QString WordAudioSources() const;
+    /// A collection of word recordings on this computer, asked before every other source: the
+    /// Local Audio Server add-on's entries.db or android.db (WordAudio::LocalCount). Empty: none.
+    [[nodiscard]] QString WordAudioLocal() const;
+    /// Text replacements made before a lookup, a line a rule (scan_text.h).
+    [[nodiscard]] QString ScanReplacements() const;
+    /// Dictionaries always open ("open") or always folded ("folded") in the popup, by title. A
+    /// JSON object in reader_dictionary_folds; the same on Android.
+    [[nodiscard]] QJsonObject DictionaryFolds() const;
+    /// Sets that for the dictionary of that title, or with any other word takes the choice back.
+    void SetDictionaryFold(const QString& title, const QString& fold);
+    /// A dictionary's name in the popup where the user gave it one, by title (reader_dictionary_names),
+    /// and its own CSS, for its meanings alone (reader_dictionary_css); the same on Android.
+    [[nodiscard]] QJsonObject DictionaryNames() const;
+    [[nodiscard]] QJsonObject DictionaryCss() const;
+    /// Nothing typed takes the name or the CSS away.
+    void SetDictionaryName(const QString& title, const QString& name);
+    void SetDictionaryCss(const QString& title, const QString& css);
+    /// What the user said each dictionary is on Anki cards, by title: "monolingual", "bilingual"
+    /// (the {monolingual-definition} and {bilingual-definition} markers), "exclude" (on no
+    /// card) or "none"; one that is not in it is what its title says (CardBuilder::CategoryOf).
+    /// A JSON object in reader_dictionary_categories; the same on Android.
+    [[nodiscard]] QHash<QString, QString> DictionaryCategories() const;
+    /// Gives the dictionary of that title a category, or with an empty (or unknown) one takes the
+    /// user's choice back, so that its title decides again.
+    void SetDictionaryCategory(const QString& title, const QString& category);
+    /// Moves the user's title-keyed dictionary settings (name, CSS, fold, kind, category) from
+    /// `from` to `to` where `to` has none, and syncs settings.
+    void CarryDictionarySettings(const QString& from, const QString& to);
     [[nodiscard]] static QString& PopupThemeDefaultHeld() {
         static QString theme{QStringLiteral("console")};
         return theme;
@@ -300,6 +344,9 @@ public:
     [[nodiscard]] bool AnkiAllowDuplicates() const;
     /// A word counts as known when any deck has it, not only the one cards go to.
     [[nodiscard]] bool AnkiDuplicatesAnywhere() const;
+    /// A card asked for a word Anki has already brings that note up to date (the line, its
+    /// picture and audio), where duplicates are not allowed.
+    [[nodiscard]] bool AnkiUpdateExisting() const;
     /// The first field of note type `model`, which is what Anki tells notes apart by, or
     /// empty when it was not recorded for this note type.
     [[nodiscard]] QString AnkiKeyField(const QString& model) const;
@@ -369,6 +416,7 @@ public:
     static const QString KeyPopupLookups;
     static const QString KeyPopupTheme;
     static const QString KeyDictionaryKinds;
+    static const QString KeyDictionaryCategories;
     static const QString KeyPopupCss;
     static const QString KeyPopupOpacity;
     static const QString KeyPopupRadius;
@@ -377,6 +425,16 @@ public:
     static const QString KeyPopupPortrait;
     static const QString KeyPopupGlossary;
     static const QString KeyPopupPitch;
+    static const QString KeyPopupFold;
+    static const QString KeyPopupFrequency;
+    static const QString KeyPopupRecall;
+    static const QString KeyPopupAudio;
+    static const QString KeyWordAudioSources;
+    static const QString KeyWordAudioLocal;
+    static const QString KeyScanReplacements;
+    static const QString KeyDictionaryNames;
+    static const QString KeyDictionaryCss;
+    static const QString KeyDictionaryFolds;
     static const QString KeyPopupWidth;
     static const QString KeyHoverLookup;
     static const QString KeyCursorButton;
@@ -430,6 +488,7 @@ public:
     static const QString KeyAnkiConnectKey;
     static const QString KeyAnkiDuplicates;
     static const QString KeyAnkiDuplicatesAnywhere;
+    static const QString KeyAnkiUpdateExisting;
     static const QString KeyAnkiKeyField;
 
 private:

@@ -17,6 +17,28 @@ class JapaneseTextTest {
         assertEquals("ABC123", JapaneseText.fullWidthToAscii("ＡＢＣ１２３"))
     }
 
+    /** The same cases as the desktop's "Spellings" test: the two must agree. */
+    @Test
+    fun otherSpellingsOfAWord() {
+        assertEquals("ガッコウ", JapaneseText.tidy("ｶﾞｯｺｳ"))
+        assertEquals("パンとヴァ", JapaneseText.tidy("ﾊﾟﾝとｳﾞｧ"))
+        assertEquals("がぱ", JapaneseText.tidy("か\u3099は\u309A"))
+        assertEquals("読売と国体、いる、こえ", JapaneseText.tidy("讀賣と國體、ゐる、こゑ"))
+        assertEquals("食べる", JapaneseText.tidy("食べる"))
+        assertEquals("言う、思い、言えば、言わず", JapaneseText.oldVerbKana("言ふ、思ひ、言へば、言はず"))
+        assertEquals("私は行く", JapaneseText.oldVerbKana("私は行く"))
+        assertEquals("すっごーい", JapaneseText.emphatic("すっっごーーい", false))
+        assertEquals("すごい", JapaneseText.emphatic("すっっごーーい", true))
+        assertEquals("おいしい", JapaneseText.emphatic("おいしぃ", false))
+        assertEquals("すごい", JapaneseText.emphatic("すごぉい", true))
+        assertEquals("やっぱり", JapaneseText.emphatic("やっぱり", true))
+        assertEquals("ふぁいと", JapaneseText.emphatic("ふぁいと", true))
+        assertEquals("ーっと", JapaneseText.emphatic("ーっと", true))
+        assertEquals(emptyList<String>(), JapaneseText.otherSpellings("食べる"))
+        assertEquals(listOf("すごい"), JapaneseText.otherSpellings("スゴーイ"))
+        assertEquals(listOf("読ム"), JapaneseText.otherSpellings("讀ﾑ"))
+    }
+
     @Test
     fun distributesFuriganaOverKanjiOnly() {
         assertEquals(

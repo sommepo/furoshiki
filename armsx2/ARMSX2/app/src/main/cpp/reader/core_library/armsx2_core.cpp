@@ -156,7 +156,7 @@ const reader_core_setting CoreSettings[] = {
     {READER_CORE_SETTING_VSYNC, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"ps2.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"ps2.fast_boot", "Skip startup screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {"ps2.blending", "Blending accuracy", READER_CORE_SETTING_CHOICE, "basic", 0, 0, 0, READER_CHOICES(BlendingChoices)},
     {"ps2.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "bilinear-ps2", 0, 0, 0, READER_CHOICES(FilterChoices)},
     {"ps2.widescreen", "Widescreen", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},

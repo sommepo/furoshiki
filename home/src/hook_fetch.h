@@ -11,6 +11,10 @@
 //   luna-<version>/     LunaTranslator's LunaHook files (GPL-3.0), fetched at first use
 //   luna-tables/        LunaHook's tables of games on emulators (four of its source files, GPL-3.0),
 //                       fetched when asked, for games of our cores read by hook (core_hooks.h)
+// frida-<version>/frida-inject.exe ("frida-wine", Linux): Windows' frida-inject, for a Windows game
+// under Wine or Proton, fetched when such a game is first started from the library.
+// And GE-Proton ("proton", Linux), which starts a PC game from the library (pc_launch.h), into
+// <shared folder>/program/pc/proton, its download checked against the release's SHA-512 sum.
 // Fetched with the system's curl and tar (Windows 10 and later have both), so that no TLS of
 // the program's own is needed.
 
@@ -30,6 +34,10 @@ inline const QString LunaVersion = QStringLiteral("12.1.3.9");
 /// frida-inject: READER_HOME_FRIDA_INJECT, else hooks/ beside the program, else the fetched one.
 /// Empty when there is none.
 [[nodiscard]] QString FridaInject(const QString& shared);
+/// Windows' frida-inject.exe on Linux, for a Windows game that Wine or Proton runs:
+/// READER_HOME_FRIDA_INJECT_EXE, else hooks/ beside the program, else the hooks folder's
+/// frida-<version>/frida-inject.exe. Empty when there is none.
+[[nodiscard]] QString FridaInjectForWine(const QString& shared);
 /// TextractorCLI of the game's size (READER_HOME_TEXTRACTOR_CLI: a stand-in's command, its
 /// words separated by "|"), as a command; empty when it was not fetched.
 [[nodiscard]] QStringList TextractorCommand(const QString& shared, bool is32);
@@ -42,7 +50,7 @@ inline const QString LunaVersion = QStringLiteral("12.1.3.9");
 
 /// What a kit is fetched from and how large the download is, for the page to say.
 struct Kit {
-    QString key;   ///< "scripts", "frida", "textractor", "luna", "luna-tables"
+    QString key;   ///< "scripts", "frida", "textractor", "luna", "luna-tables", "proton", "frida-wine"
     QString name;
     QString from;  ///< Its address
     QString size;  ///< "1.5 MB"

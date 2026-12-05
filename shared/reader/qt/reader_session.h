@@ -174,6 +174,14 @@ public:
     [[nodiscard]] const QString& GameTitle() const {
         return title;
     }
+    /// The console the game in hand is for, as its core names it ("PlayStation 2"), for a
+    /// card's {console}; empty where no one said (a fork's own program).
+    [[nodiscard]] const QString& ConsoleName() const {
+        return console_name;
+    }
+    void SetConsoleName(const QString& name) {
+        console_name = name;
+    }
     [[nodiscard]] const ProfileStatus& Profile() const {
         return profile_status;
     }
@@ -200,6 +208,9 @@ public:
     /// Audio history position where the line after `backlog_id` began, or nothing when that
     /// line is the newest one (its audio runs until now).
     [[nodiscard]] std::optional<qint64> AudioEndFor(qint64 backlog_id) const;
+    /// Audio history position of the line before `backlog_id` (strictly earlier), if known.
+    /// Bounds pre-start voice lookback so it does not cross into an earlier line.
+    [[nodiscard]] std::optional<qint64> AudioFloorFor(qint64 backlog_id) const;
     /// A line of this run by its backlog id, with its audio position.
     [[nodiscard]] std::optional<ReaderApp::PresentedLine> RecentLine(qint64 backlog_id) const;
     /// Screenshots and audio for cards. Null while no game is running.
@@ -284,6 +295,7 @@ private:
     QList<QPointer<ReadingSource>> sources;
     QPointer<ReadingSource> active_source;
     QString title_id;
+    QString console_name;
     QString title;
     bool reading{};
     ProfileStatus profile_status;

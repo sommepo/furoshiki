@@ -169,13 +169,13 @@ const reader_core_setting CoreSettings[] = {
     {READER_CORE_SETTING_VSYNC, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {"ps2.fast_boot", "Skip the start-up screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
+    {"ps2.fast_boot", "Skip startup screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {"ps2.blending", "Blending accuracy", READER_CORE_SETTING_CHOICE, "basic", 0, 0, 0, READER_CHOICES(BlendingChoices)},
     {"ps2.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "bilinear-ps2", 0, 0, 0, READER_CHOICES(FilterChoices)},
     {"ps2.widescreen", "Widescreen", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
     // The wide picture (the program's "Wide picture" row too): for a game with a recipe, with the
     // picture's shape left automatic.
-    {"ps2.wide", "Wide picture", READER_CORE_SETTING_CHOICE, "off", 0, 0, 0, READER_CHOICES(WideChoices)},
+    {"ps2.wide", "Ultrawide aspect", READER_CORE_SETTING_CHOICE, "off", 0, 0, 0, READER_CHOICES(WideChoices)},
     {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };

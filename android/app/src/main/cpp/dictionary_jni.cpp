@@ -214,6 +214,7 @@ struct ProgressBridge {
     jobject target = nullptr;
     jmethodID step = nullptr;
     jmethodID go_on = nullptr;
+    jmethodID before_join = nullptr;
 
     ProgressBridge(JNIEnv* env_, jobject progress) : env{env_} {
         if (progress == nullptr) {
@@ -231,6 +232,11 @@ struct ProgressBridge {
             if (env->ExceptionCheck()) {
                 env->ExceptionClear();
                 go_on = nullptr;
+            }
+            before_join = env->GetMethodID(type, "beforeJoin", "()V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                before_join = nullptr;
             }
             env->DeleteLocalRef(type);
         }
@@ -283,6 +289,14 @@ struct ProgressBridge {
                 return call([&](JNIEnv* now) { return now->CallBooleanMethod(target, go_on) == JNI_TRUE; });
             };
         }
+        if (before_join != nullptr) {
+            options.before_join = [call, target = target, before_join = before_join]() {
+                call([&](JNIEnv* now) {
+                    now->CallVoidMethod(target, before_join);
+                    return true;
+                });
+            };
+        }
     }
 };
 
@@ -309,7 +323,7 @@ JNIEXPORT void JNICALL DICT(close)(JNIEnv*, jclass, jlong handle) {
 }
 
 /// id, title, revision, author, description, frequency mode, priority, enabled, terms, metas,
-/// scope ("|ID|ID|"), kanji.
+/// scope ("|ID|ID|"), kanji, index address, download address.
 JNIEXPORT jstring JNICALL DICT(dictionaries)(JNIEnv* env, jclass, jlong handle) {
     return Guarded(env, [&]() -> jstring {
         std::string out;
@@ -326,6 +340,8 @@ JNIEXPORT jstring JNICALL DICT(dictionaries)(JNIEnv* env, jclass, jlong handle) 
             Add(out, info.metas);
             Add(out, info.scope);
             Add(out, info.kanji);
+            Add(out, info.index_url);
+            Add(out, info.download_url);
             EndRecord(out);
         }
         return ToJava(env, out);
@@ -518,13 +534,14 @@ JNIEXPORT jstring JNICALL DICT(importSqlite)(JNIEnv* env, jclass, jlong handle, 
             Add(out, result.metas);
             Add(out, result.media);
             Add(out, result.kanji);
+            Add(out, result.update_address_added ? 1 : 0);
         } catch (const std::exception& error) {
             out.clear();
             Add(out, 0);
             Add(out, 0);
             Add(out, 0);
             Add(out, error.what());
-            for (int i = 0; i < 6; ++i) {
+            for (int i = 0; i < 7; ++i) {
                 Add(out, 0);
             }
         }
@@ -536,10 +553,11 @@ JNIEXPORT jstring JNICALL DICT(importSqlite)(JNIEnv* env, jclass, jlong handle, 
 /**
  * Imports the zip at `path`. `progress` (DictionaryNative.Progress) is told the banks done and
  * their total and asked whether to go on, from any thread. The result: ok, already there,
- * not a dictionary (each 0 or 1), error, title, id, terms, metas, pictures, kanji.
+ * not a dictionary (each 0 or 1), error, title, id, terms, metas, pictures, kanji,
+ * update address added (0 or 1).
  */
 JNIEXPORT jstring JNICALL DICT(importZip)(JNIEnv* env, jclass, jlong handle, jstring path, jobject progress, jint threads,
-                                          jint ahead_mb) {
+                                          jint ahead_mb, jlong replace_id) {
     return Guarded(env, [&]() -> jstring {
         ProgressBridge bridge(env, progress);
         Dict::ImportOptions options;
@@ -547,6 +565,7 @@ JNIEXPORT jstring JNICALL DICT(importZip)(JNIEnv* env, jclass, jlong handle, jst
         if (ahead_mb > 0) {
             options.ahead_bytes = static_cast<std::int64_t>(ahead_mb) * 1024 * 1024;
         }
+        options.replace_id = replace_id;
         bridge.Attach(options);
         const Dict::ImportResult result = Of(handle)->Import(FromJava(env, path), options);
         std::string out;
@@ -560,6 +579,7 @@ JNIEXPORT jstring JNICALL DICT(importZip)(JNIEnv* env, jclass, jlong handle, jst
         Add(out, result.metas);
         Add(out, result.media);
         Add(out, result.kanji);
+        Add(out, result.update_address_added ? 1 : 0);
         EndRecord(out);
         return ToJava(env, out);
     });

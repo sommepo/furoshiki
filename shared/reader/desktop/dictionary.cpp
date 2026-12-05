@@ -30,6 +30,7 @@ class Library {};
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/japanese_text.h"
 #include "reader/desktop/text_line.h"
+#include "reader/lookup/spellings.h"
 
 namespace ReaderApp {
 
@@ -274,6 +275,7 @@ QStringList DictionaryDatabase::AbandonConversion() {
         file.write(QStringLiteral("%1 dictionaries removed by the user, to be imported again\n").arg(titles.size()).toUtf8());
     }
     styles_known = false;
+    ++change_count;
     pictures.clear();
     sqlite_only = false;
     {
@@ -441,6 +443,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
         // The engine answers from now on; the old file is let go, its data with it.
         QMutexLocker lock(&mutex);
         styles_known = false;
+        ++change_count;
         pictures.clear();
         conversion_finished = true;
         converting = false;
@@ -525,6 +528,7 @@ void DictionaryDatabase::Open(const QString& path) {
 void DictionaryDatabase::Changed() {
     QMutexLocker lock(&mutex);
     styles_known = false;
+    ++change_count;
     pictures.clear();
 }
 
@@ -693,7 +697,8 @@ QList<DictionaryInfo> DictionaryDatabase::Dictionaries() {
             out.append(DictionaryInfo{info.id, QString::fromStdString(info.title), QString::fromStdString(info.revision),
                                       QString::fromStdString(info.author), QString::fromStdString(info.description),
                                       QString::fromStdString(info.frequency_mode), info.priority, info.enabled,
-                                      info.terms, info.metas, ScopeList(QString::fromStdString(info.scope)), info.media, info.kanji});
+                                      info.terms, info.metas, ScopeList(QString::fromStdString(info.scope)), info.media, info.kanji,
+                                      QString::fromStdString(info.index_url), QString::fromStdString(info.download_url)});
         }
 #endif
         return out;
@@ -755,6 +760,7 @@ void DictionaryDatabase::SetEnabled(qint64 id, bool enabled) {
     SqliteDb::Statement statement(db, "UPDATE dictionaries SET enabled = ? WHERE id = ?");
     statement.Bind(1, enabled ? 1 : 0).Bind(2, id).Run();
     styles_known = false;
+    ++change_count;
 }
 
 void DictionaryDatabase::SetEnabled(const QList<qint64>& ids, bool enabled) {
@@ -763,6 +769,7 @@ void DictionaryDatabase::SetEnabled(const QList<qint64>& ids, bool enabled) {
         engine->SetEnabled(std::vector<std::int64_t>(ids.begin(), ids.end()), enabled);
         QMutexLocker lock(&mutex);
         styles_known = false;
+        ++change_count;
         return;
     }
 #endif
@@ -770,6 +777,7 @@ void DictionaryDatabase::SetEnabled(const QList<qint64>& ids, bool enabled) {
 #ifdef READER_DICT_ENGINE
     if (UseEngine()) {
         styles_known = false;
+        ++change_count;
         lock.unlock();
         engine->SetEnabled(std::vector<std::int64_t>(ids.begin(), ids.end()), enabled);
         return;
@@ -782,6 +790,7 @@ void DictionaryDatabase::SetEnabled(const QList<qint64>& ids, bool enabled) {
     }
     transaction.Commit();
     styles_known = false;
+    ++change_count;
 }
 
 void DictionaryDatabase::Delete(const QList<qint64>& ids) {
@@ -790,6 +799,7 @@ void DictionaryDatabase::Delete(const QList<qint64>& ids) {
         engine->Delete(std::vector<std::int64_t>(ids.begin(), ids.end()));
         QMutexLocker lock(&mutex);
         styles_known = false;
+        ++change_count;
         pictures.clear();
         return;
     }
@@ -897,6 +907,7 @@ int DictionaryDatabase::TakeFrom(const QString& other_path) {
         }
         transaction.Commit();
         styles_known = false;
+        ++change_count;
         pictures.clear();
     } catch (...) {
         db.Exec("DETACH DATABASE other");
@@ -912,6 +923,7 @@ void DictionaryDatabase::Delete(qint64 id) {
         engine->Delete(id);
         QMutexLocker lock(&mutex);
         styles_known = false;
+        ++change_count;
         pictures.clear();
         return;
     }
@@ -920,6 +932,7 @@ void DictionaryDatabase::Delete(qint64 id) {
 #ifdef READER_DICT_ENGINE
     if (UseEngine()) {
         styles_known = false;
+        ++change_count;
         pictures.clear();
         lock.unlock();
         engine->Delete(id);
@@ -934,7 +947,26 @@ void DictionaryDatabase::Delete(qint64 id) {
     }
     transaction.Commit();
     styles_known = false;
+    ++change_count;
     pictures.clear();
+}
+
+/// As Dict::Library::FillerReading, for the SQLite path: a "reading" of nothing but long-vowel
+/// marks, dots and dashes (what some dictionaries put where there is none) finds no term.
+static bool FillerReading(const QString& reading) {
+    if (reading.isEmpty()) {
+        return false;
+    }
+    for (const QChar c : reading) {
+        switch (c.unicode()) {
+        case 0x30FC: case 0xFF70: case 0x30FB: case 0x301C: case 0xFF5E: case 0x2015: case 0xFF0D: case 0x3000:
+        case u'-': case u'~': case u' ':
+            continue;
+        default:
+            return false;
+        }
+    }
+    return true;
 }
 
 QList<TermEntry> DictionaryDatabase::FindTerms(const QStringList& terms, const QString& game,
@@ -996,6 +1028,9 @@ QList<TermEntry> DictionaryDatabase::FindTerms(const QStringList& terms, const Q
             while (statement.Step()) {
                 const qint64 row = statement.Int(0);
                 if (seen.contains(row)) {
+                    continue;
+                }
+                if (column[0] == 'r' && FillerReading(statement.Text(5))) {
                     continue;
                 }
                 seen.insert(row);
@@ -1282,6 +1317,11 @@ QStringList Variants(const QString& source) {
                     [](QChar c) { return c.unicode() >= u'A' && c.unicode() <= u'Z'; })) {
         add(ascii.toLower());
     }
+    for (const std::u16string& other : ReaderSpellings::Others(source.toStdU16String())) {
+        const QString spelling = QString::fromStdU16String(other);
+        add(spelling);
+        add(JapaneseText::KatakanaToHiragana(spelling));
+    }
     return out;
 }
 
@@ -1411,6 +1451,8 @@ struct Headword {
     QStringList reasons;
     bool validated{};
     QList<TermEntry> entries;
+    /// How common it is: its harmonic rank in the frequency dictionaries, smaller first.
+    std::optional<qint64> rank;
 
     [[nodiscard]] int BestPriority() const {
         int best = std::numeric_limits<int>::max();
@@ -1535,6 +1577,23 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
     if (confirmed.isEmpty()) {
         return {};
     }
+    // The frequency dictionaries are read for every headword before they are ordered: of two
+    // words of the same length, the more common one comes first (今日 as きょう before こんにち).
+    QStringList expressions;
+    for (const Headword& headword : confirmed) {
+        if (!expressions.contains(headword.expression)) {
+            expressions.append(headword.expression);
+        }
+    }
+    QHash<QString, QList<TermMeta>> metas;
+    for (const TermMeta& meta : database.FindMeta(expressions)) {
+        metas[meta.expression].append(meta);
+    }
+    if (sort_by_frequency) {
+        for (Headword& headword : confirmed) {
+            headword.rank = HarmonicRank(Frequencies(metas.value(headword.expression), headword.reading));
+        }
+    }
     std::stable_sort(confirmed.begin(), confirmed.end(), [](const Headword& a, const Headword& b) {
         if (a.source_length != b.source_length) {
             return a.source_length > b.source_length;
@@ -1547,6 +1606,13 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
         }
         if (a.reasons.size() != b.reasons.size()) {
             return a.reasons.size() < b.reasons.size();
+        }
+        // The more common word first; a word no frequency dictionary lists after those listed.
+        if (a.rank != b.rank) {
+            if (!a.rank || !b.rank) {
+                return a.rank.has_value();
+            }
+            return *a.rank < *b.rank;
         }
         const int a_priority = a.BestPriority();
         const int b_priority = b.BestPriority();
@@ -1564,16 +1630,6 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
         confirmed.resize(max_results);
     }
 
-    QStringList expressions;
-    for (const Headword& headword : confirmed) {
-        if (!expressions.contains(headword.expression)) {
-            expressions.append(headword.expression);
-        }
-    }
-    QHash<QString, QList<TermMeta>> metas;
-    for (const TermMeta& meta : database.FindMeta(expressions)) {
-        metas[meta.expression].append(meta);
-    }
 
     QList<LookupResult> out;
     for (Headword& headword : confirmed) {
@@ -1623,6 +1679,17 @@ std::optional<qint64> DictionaryLookup::HarmonicRank(const QList<Frequency>& fre
         return std::nullopt;
     }
     return static_cast<qint64>(std::llround(count / sum));
+}
+
+QList<LookupResult> DictionaryLookup::FilterWholeMatch(const QList<LookupResult>& results,
+                                                       const QString& text) {
+    QList<LookupResult> exact;
+    for (const LookupResult& r : results) {
+        if (r.matched_text == text || r.expression == text || r.reading == text) {
+            exact.append(r);
+        }
+    }
+    return exact.isEmpty() ? results : exact;
 }
 
 } // namespace ReaderApp

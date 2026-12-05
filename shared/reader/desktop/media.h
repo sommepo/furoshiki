@@ -10,6 +10,18 @@
 
 namespace ReaderApp {
 
+/// Options for PcmTools::TrimToVoice.
+struct VoiceTrimOptions {
+    int threshold{180};        ///< Peak amplitude floor below which audio counts as silence
+    int lead_padding_ms{200};  ///< Breathing room kept before detected speech start
+    int tail_padding_ms{280};  ///< Breathing room kept after detected speech end
+    qint64 anchor_frame{0};    ///< Where the line's timestamp sits in `input` (frames before it are lookback)
+    bool trim_start{true};     ///< False when the user asked for a fixed lead-in (keep from 0, still trim end)
+    bool trim_end{true};       ///< Cut after the line's voice ends
+    bool bounded_end{false};   ///< True when `input` ends at the next line (drop short tail click/bleed)
+    bool single_utterance{true}; ///< False for joined multi-line cards (keep pauses between lines)
+};
+
 /// Helpers for interleaved 16-bit PCM.
 namespace PcmTools {
 /**
@@ -26,13 +38,16 @@ namespace PcmTools {
                                                       int channels, int threshold,
                                                       int padding_frames);
 /**
- * The part of a clip in which something is said: from a little before the first sound that
- * stands out of the clip's own quiet to a little after the last. Loudness is measured in
- * windows of 20 ms against the clip's quietest tenth, so a hiss or a held room tone counts as
- * quiet, and a click shorter than three windows is no beginning. A clip that is the same all
- * through (music under the whole line) is kept whole; one with nothing above `threshold` is
- * empty. `first_frame`, when given, is told where the kept part began.
+ * The part of a clip in which something is said: speech-band (200-3400 Hz) loudness in 20 ms
+ * windows with dual-threshold hysteresis so quiet opening/closing consonants are kept, lookback
+ * across `anchor_frame` when speech started before the line's timestamp, and cutoff before long
+ * trailing gaps or end-of-clip advance clicks/bleed. A clip of steady music all through is kept
+ * from near `anchor_frame`; one with nothing above `threshold` is empty. `first_frame`, when
+ * given, is told where the kept part began.
  */
+[[nodiscard]] std::vector<qint16> TrimToVoice(const std::vector<qint16>& input, int channels,
+                                              int rate, const VoiceTrimOptions& options,
+                                              qint64* first_frame = nullptr);
 [[nodiscard]] std::vector<qint16> TrimToVoice(const std::vector<qint16>& input, int channels,
                                               int rate, int threshold, int padding_ms,
                                               qint64* first_frame = nullptr);

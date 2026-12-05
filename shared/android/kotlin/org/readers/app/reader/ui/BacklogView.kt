@@ -51,6 +51,8 @@ class BacklogView(
     private val textScale: Float = 1.15f,
     /** Follow new lines as they arrive in play (live backlog on a second display). */
     private val live: Boolean = false,
+    /** Shows why a card could not be made with a way to open Anki setup; true when it did ([LookupLayer]). */
+    offerAnkiSetup: ((String) -> Boolean)? = null,
     openDictionaries: () -> Unit,
 ) : LinearLayout(context) {
     private val main = Handler(Looper.getMainLooper())
@@ -148,7 +150,7 @@ class BacklogView(
             visibility = View.GONE
         }
         frame.addView(empty)
-        lookups = LookupLayer(context) { openDictionaries() }
+        lookups = LookupLayer(context, offerAnkiSetup) { openDictionaries() }
         lookups.passThrough = listView
         frame.addView(lookups)
         addView(frame, LayoutParams(MATCH, 0, 1f))
@@ -216,7 +218,7 @@ class BacklogView(
         }
         val start = ReaderSession.recentLine(entry.id)?.line?.audioPosition ?: entry.line.audioPosition
         playingId = entry.id
-        media.playLine(entry.id, start, ReaderSession.audioEndFor(entry.id)) { played ->
+        media.playLine(entry.id, start, ReaderSession.audioEndFor(entry.id), ReaderSession.audioFloorFor(entry.id)) { played ->
             if (gone || playingId != entry.id) return@playLine
             if (!played) {
                 playingId = -1L

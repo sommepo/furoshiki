@@ -41,7 +41,8 @@ public:
     }
     static ChoicePicker* Open(QWidget* over, const QString& title, const QStringList& choices, int now,
                               const Colours& colours, std::function<void(int)> picked,
-                              std::function<void(int)> focused = {}, const QRect& keep_clear = {});
+                              std::function<void(int)> focused = {}, const QRect& keep_clear = {},
+                              const QString& note = {});
 
     /// A key handed in by the window (a controller's, through its own key handling): true when
     /// the picker took it.
@@ -69,8 +70,10 @@ protected:
 
 private:
     ChoicePicker(QWidget* over, const QString& title, const QStringList& choices, int now, const Colours& colours,
-                 std::function<void(int)> picked, std::function<void(int)> focused, const QRect& keep_clear);
+                 std::function<void(int)> picked, std::function<void(int)> focused, const QRect& keep_clear,
+                 const QString& note);
     void Blur();
+    [[nodiscard]] double NoteHeight(double card_width) const;
     [[nodiscard]] QRectF Card() const;
     [[nodiscard]] int Visible() const;
     [[nodiscard]] int RowAt(const QPointF& at) const;
@@ -79,6 +82,7 @@ private:
     void Leave();
 
     QString title;
+    QString note;
     QStringList choices;
     int now{};
     int chosen{};

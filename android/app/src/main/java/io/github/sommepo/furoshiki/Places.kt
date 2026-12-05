@@ -127,11 +127,34 @@ object Places {
         return (own ?: File(console(context, key, "system"))).path
     }
 
-    /** The user's folder with a BIOS for [key], or null. */
-    fun bios(context: Context, key: String): File? {
-        val name = BIOS_FOLDERS[key] ?: return null
-        return gameFolders(context).map { File(it, "BIOS/$name") }.firstOrNull { it.list()?.isNotEmpty() == true }
+    /** Where a BIOS for [key] is looked for: `BIOS/<System>` in each games folder that has one. */
+    fun biosFolders(context: Context, key: String): List<File> {
+        val name = BIOS_FOLDERS[key] ?: return emptyList()
+        return gameFolders(context).map { File(it, "BIOS/$name") }.filter { it.isDirectory }
     }
+
+    /**
+     * The user's folder with a BIOS for [key], or null: the first with a file the emulator takes
+     * ([Bios.usable]), else the first with anything in it (a zip alone: the log report shows it).
+     */
+    fun bios(context: Context, key: String): File? {
+        val folders = biosFolders(context, key)
+        return folders.firstOrNull { folder -> folder.listFiles()?.any { Bios.usable(key, it) } == true }
+            ?: folders.firstOrNull { it.list()?.isNotEmpty() == true }
+    }
+
+    /**
+     * Whether [key] has the BIOS it cannot play without ([Bios]); null for a console that needs
+     * none. A Vita whose firmware the emulator has already installed needs the file no longer.
+     */
+    fun biosState(context: Context, key: String): Bios.State? {
+        if (key !in BIOS_FOLDERS) return null
+        if (key == "psvita" && File(console(context, key, "data"), VITA_FIRMWARE_INSTALLED).isFile) return Bios.State.PRESENT
+        return Bios.state(key, biosFolders(context, key))
+    }
+
+    /** What Vita3K looks for before it says a game needs the firmware (vita3k_core.cpp, NeedsFirmware). */
+    private const val VITA_FIRMWARE_INSTALLED = "fs/vs0/sys/external/libc.suprx"
 
     /** Where the reader apps keep dictionaries to import: Games/Dictionaries, found by itself. */
     fun dictionaryFolder(context: Context): File? =

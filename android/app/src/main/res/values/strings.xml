@@ -44,6 +44,17 @@
     <string name="game_quit_ask">Quit game?</string>
     <string name="game_quit_lost">Unsaved progress will be lost</string>
     <string name="game_quit_yes">Quit</string>
+    <string name="game_quit_resumes">You will continue from here next time</string>
+    <string name="game_resumed">Resumed</string>
+    <string name="game_quit_save">Save state and quit</string>
+    <string name="game_quit_no_save">Quit without saving</string>
+    <string name="game_resume_ask">Continue from saved state?</string>
+    <string name="game_resume_yes">Continue</string>
+    <string name="game_resume_saved">Saved %1$s</string>
+    <string name="game_menu_start_over">Start from the beginning</string>
+    <string name="game_start_over_ask">Start from the beginning?</string>
+    <string name="game_start_over_lost">The game restarts. Your saves are kept.</string>
+    <string name="game_start_over_yes">Start from the beginning</string>
     <string name="menu_on">On</string>
     <string name="menu_off">Off</string>
     <string name="menu_chosen">Selected</string>
@@ -61,6 +72,13 @@
     <string name="game_stopped">The game stopped: %1$s</string>
     <string name="game_no_emulator">Couldn\'t start the game: this console isn\'t supported in this version</string>
     <string name="game_no_bios">Couldn\'t start the game: a BIOS is needed. Put it in Games/BIOS/%1$s.</string>
+    <!-- A console's BIOS looked for before a game starts (Bios.kt): the folder, and the kind of file its emulator takes. -->
+    <string name="bios_missing_ps1">No PlayStation BIOS found. Put your BIOS file (512 KB, for example scph5500.bin) in %1$s.</string>
+    <string name="bios_missing_ps2">No PlayStation 2 BIOS found. Put your BIOS file (about 4 MB, usually a .bin file) in %1$s.</string>
+    <string name="bios_missing_psvita">No PS Vita firmware found. Put Sony\'s firmware file (PSP2UPDAT.PUP or PSVUPDAT.PUP) in %1$s.</string>
+    <string name="bios_zipped_ps1">The PlayStation BIOS in %1$s is still zipped. Unzip it there: the BIOS file itself is needed (512 KB, for example scph5500.bin).</string>
+    <string name="bios_zipped_ps2">The PlayStation 2 BIOS in %1$s is still zipped. Unzip it there: the BIOS file itself is needed (about 4 MB, usually a .bin file).</string>
+    <string name="bios_zipped_psvita">The PS Vita firmware in %1$s is still zipped. Unzip it there: the firmware file itself is needed (PSP2UPDAT.PUP or PSVUPDAT.PUP).</string>
     <string name="game_menu_guide">Show guide step</string>
     <string name="game_menu_guide_hide">Hide guide step</string>
     <string name="guide_head">GUIDE</string>

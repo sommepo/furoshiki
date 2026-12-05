@@ -148,8 +148,28 @@ object ReaderSession {
      */
     fun audioEndFor(backlogId: Long): Long? {
         val index = recent.indexOfFirst { it.backlogId == backlogId }
-        if (index < 0 || index + 1 >= recent.size) return null
-        return recent[index + 1].line.audioPosition.takeIf { it >= 0 }
+        if (index < 0) return null
+        val start = recent[index].line.audioPosition
+        for (j in index + 1 until recent.size) {
+            val next = recent[j].line.audioPosition
+            if (next >= 0 && (start < 0 || next > start)) return next
+        }
+        return null
+    }
+
+    /**
+     * Audio history position of the line before [backlogId] (strictly earlier), or null.
+     * Bounds pre-start voice lookback so it does not cross into an earlier line.
+     */
+    fun audioFloorFor(backlogId: Long): Long? {
+        val index = recent.indexOfFirst { it.backlogId == backlogId }
+        if (index <= 0) return null
+        val start = recent[index].line.audioPosition
+        for (j in index - 1 downTo 0) {
+            val prev = recent[j].line.audioPosition
+            if (prev >= 0 && (start < 0 || prev < start)) return prev
+        }
+        return null
     }
 
     /** A line of this run by its backlog id, with its audio position, or null. */
@@ -663,7 +683,7 @@ object ReaderSession {
             current?.let {
                 media?.captureForLine(it.backlogId, immediately = true)
                 // Its audio ends where this line's begins: kept for the backlog to play again.
-                media?.keepClip(it.backlogId, it.line.audioPosition, line.audioPosition)
+                media?.keepClip(it.backlogId, it.line.audioPosition, line.audioPosition, audioFloorFor(it.backlogId))
             }
             current = presented
             currentChoices = null

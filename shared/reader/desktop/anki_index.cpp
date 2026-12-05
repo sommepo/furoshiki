@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <algorithm>
 #include "reader/desktop/anki_index.h"
 
 namespace ReaderApp {
@@ -37,6 +38,11 @@ AnkiIndex::Found AnkiIndex::Find(const Source& source, const QString& value) con
     return {Answer::Present, *found};
 }
 
+bool AnkiIndex::ReadyFor(const Source& source) const {
+    QMutexLocker lock(&mutex);
+    return ready && held == source;
+}
+
 AnkiIndex::Due AnkiIndex::WhatIsDue(const Source& source, qint64 now) const {
     QMutexLocker lock(&mutex);
     if (!ready || !(held == source) || now - filled_at >= RefillAfterMs || now < filled_at) {
@@ -50,17 +56,32 @@ QHash<qint64, QString> AnkiIndex::Read(AnkiConnectClient& client, const QList<qi
                                        const std::function<bool()>& cancelled, bool& stopped) {
     QHash<qint64, QString> out;
     stopped = false;
-    for (qsizetype at = 0; at < ids.size(); at += PageSize) {
+    // notesInfo answers with every field of every note: notes with long definitions in HTML
+    // make a page too large to read, and then half as many are asked for, down to one.
+    qsizetype page = PageSize;
+    for (qsizetype at = 0; at < ids.size();) {
         if (cancelled && cancelled()) {
             stopped = true;
             return out;
         }
-        for (const AnkiConnectClient::NoteFields& note : client.NotesInfo(ids.mid(at, PageSize))) {
+        const QList<qint64> these = ids.mid(at, page);
+        QList<AnkiConnectClient::NoteFields> notes;
+        try {
+            notes = client.NotesInfo(these);
+        } catch (const AnkiReplyTooLarge&) {
+            if (page == 1) {
+                throw;
+            }
+            page = std::max<qsizetype>(1, page / 2);
+            continue;
+        }
+        for (const AnkiConnectClient::NoteFields& note : notes) {
             const auto value = note.fields.constFind(field);
             if (value != note.fields.constEnd()) {
                 out.insert(note.id, Normal(*value));
             }
         }
+        at += these.size();
     }
     return out;
 }

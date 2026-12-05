@@ -634,8 +634,30 @@ void ReaderSession::Flush(std::function<void()> then) {
 std::optional<qint64> ReaderSession::AudioEndFor(qint64 backlog_id) const {
     for (qsizetype i = 0; i + 1 < recent.size(); ++i) {
         if (recent.at(i).backlog_id == backlog_id) {
-            const qint64 next = recent.at(i + 1).line.audio_position;
-            return next >= 0 ? std::optional<qint64>(next) : std::nullopt;
+            const qint64 start = recent.at(i).line.audio_position;
+            for (qsizetype j = i + 1; j < recent.size(); ++j) {
+                const qint64 next = recent.at(j).line.audio_position;
+                if (next >= 0 && (start < 0 || next > start)) {
+                    return next;
+                }
+            }
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<qint64> ReaderSession::AudioFloorFor(qint64 backlog_id) const {
+    for (qsizetype i = 0; i < recent.size(); ++i) {
+        if (recent.at(i).backlog_id == backlog_id) {
+            const qint64 start = recent.at(i).line.audio_position;
+            for (qsizetype j = i - 1; j >= 0; --j) {
+                const qint64 prev = recent.at(j).line.audio_position;
+                if (prev >= 0 && (start < 0 || prev < start)) {
+                    return prev;
+                }
+            }
+            return std::nullopt;
         }
     }
     return std::nullopt;
@@ -915,7 +937,7 @@ void ReaderSession::Present(const PresentedLine& presented) {
             media->CaptureForLine(current->backlog_id, true);
             // Its audio ends where this line's begins: kept for the backlog to play again.
             media->KeepClip(current->backlog_id, current->line.audio_position,
-                            line.audio_position);
+                            line.audio_position, AudioFloorFor(current->backlog_id));
         }
         current = presented;
         current_choices.reset();

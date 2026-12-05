@@ -661,7 +661,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_dictionaries" />
         <activity
@@ -670,7 +670,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_anki_setup" />

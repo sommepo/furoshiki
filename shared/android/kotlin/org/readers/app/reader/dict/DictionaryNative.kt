@@ -15,6 +15,8 @@ internal object DictionaryNative {
     interface Progress {
         fun step(done: Int, total: Int)
         fun keepGoing(): Boolean
+        /** The dictionary's files are written; it joins the library when this returns (imports side by side wait here for their turn). */
+        fun beforeJoin()
     }
 
     val available: Boolean by lazy {
@@ -52,5 +54,5 @@ internal object DictionaryNative {
     @JvmStatic external fun styles(handle: Long): String
     /** Moves dictionary [id] of an earlier version's SQLite file at [path] into the library; as importZip's result. */
     @JvmStatic external fun importSqlite(handle: Long, path: String, id: Long, progress: Progress?, threads: Int): String
-    @JvmStatic external fun importZip(handle: Long, path: String, progress: Progress?, threads: Int, aheadMb: Int): String
+    @JvmStatic external fun importZip(handle: Long, path: String, progress: Progress?, threads: Int, aheadMb: Int, replaceId: Long): String
 }

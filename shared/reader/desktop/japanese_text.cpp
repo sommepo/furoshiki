@@ -35,7 +35,10 @@ bool IsTermChar(char32_t cp) {
         return true;
     }
     // Letters and decimal digits, as Java's Character.isLetterOrDigit has it.
-    return QChar::isLetter(cp) || QChar::category(cp) == QChar::Number_DecimalDigit;
+    if (QChar::isLetter(cp) || QChar::category(cp) == QChar::Number_DecimalDigit) {
+        return true;
+    }
+    return cp == 0x3099 || cp == 0x309A; // a voicing mark written apart
 }
 
 QString KatakanaToHiragana(const QString& text) {

@@ -58,6 +58,10 @@ class LicencesActivity : Activity() {
             val fork = name.substringBeforeLast('.')
             found += Entry("Libraries: ${EMULATORS[fork] ?: fork}", "licenses/third-party/$name")
         }
+        // What the app downloads only when asked (the dictionaries screen): whose work it is, and its licence.
+        if ("recommended-dictionaries.txt" in assets.list("credits").orEmpty()) {
+            found += Entry("Recommended dictionaries: Jitendex, KANJIDIC", "credits/recommended-dictionaries.txt")
+        }
         return found
     }
 

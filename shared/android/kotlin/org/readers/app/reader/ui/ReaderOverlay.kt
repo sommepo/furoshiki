@@ -73,6 +73,12 @@ class ReaderOverlay(
         fun openDictionaries()
         fun openAnkiSetup()
 
+        /**
+         * A card could not be made because Anki is not set up: [message] says why. Shows it with a
+         * way to open Anki setup and answers true; false where the screen cannot (a toast is shown).
+         */
+        fun offerAnkiSetup(message: String): Boolean = false
+
         /** The text panel's own settings (its menu's last row): the settings, where an app has no page for them. */
         fun openPanelSettings() = openSettings()
 
@@ -140,7 +146,7 @@ class ReaderOverlay(
     /** On the second display: what the display is for, and that the cursor has it. */
     private val padHint = TextView(context)
     private val screenText = ScreenTextLayer(context, secondary)
-    private val lookups = LookupLayer(context) { host.openDictionaries() }
+    private val lookups = LookupLayer(context, { message -> host.offerAnkiSetup(message) }) { host.openDictionaries() }
 
     private var shown: PresentedLine? = null
     private var shownChoices: PresentedLine? = null
@@ -1225,7 +1231,7 @@ class ReaderOverlay(
         mining = true
         miner.mine(presented, null, null, lookups.audioQuestion) { outcome ->
             mining = false
-            LookupLayer.report(context, outcome)
+            LookupLayer.report(context, outcome) { message -> host.offerAnkiSetup(message) }
         }
     }
 

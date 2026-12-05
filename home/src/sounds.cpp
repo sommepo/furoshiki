@@ -260,6 +260,7 @@ struct Sounds::Impl {
     QAudioSink* sink{};
     std::atomic<bool> paused{true};
     bool enabled{true};
+    bool broken{}; ///< On the thread: the output stopped with an error; the next sound opens it again
 
     /// On the thread: the output for the system's output device now (again when it changes).
     void Open() {
@@ -282,9 +283,23 @@ struct Sounds::Impl {
         }
         sink = new QAudioSink(device, format, host);
         sink->setBufferSize(MixRate / 1000 * 4 * 60); // some 60 ms ahead
+        broken = false;
+        // Windows takes a device away from a stream that is open on it (its format changed, it
+        // was unplugged, the machine slept: AUDCLNT_E_DEVICE_INVALIDATED), and the list of
+        // outputs need not change with that. Such an output never plays again, and the menus
+        // stayed silent until the program was started again (the maintainer's log, 2026-12-05):
+        // the next sound opens a new one.
+        QObject::connect(sink, &QAudioSink::stateChanged, host, [this, made = sink](QAudio::State state) {
+            if (made == sink && state == QAudio::StoppedState && sink->error() != QAudio::NoError) {
+                qWarning("menu sounds: the output stopped (%d), opened again at the next sound", static_cast<int>(sink->error()));
+                broken = true;
+                paused = true;
+            }
+        });
         sink->start(mixer);
         if (sink->error() != QAudio::NoError) {
             qWarning("menu sounds: the output did not start (%d)", static_cast<int>(sink->error()));
+            broken = true;
         }
         sink->suspend();
         paused = true;
@@ -367,8 +382,17 @@ void Sounds::Play(Sound sound) {
     if (d->paused.exchange(false)) {
         Impl* impl = d.get();
         QMetaObject::invokeMethod(d->host, [impl] {
-            if (impl->sink != nullptr) {
+            // An output that stopped with an error, or none yet: a new one, a second apart at most.
+            static QElapsedTimer tried;
+            if ((impl->broken || impl->sink == nullptr) && (!tried.isValid() || tried.elapsed() > 1000)) {
+                tried.start();
+                impl->Open();
+            }
+            if (impl->sink != nullptr && !impl->broken) {
                 impl->sink->resume();
+                impl->paused = false;
+            } else {
+                impl->paused = true; // the next sound tries again
             }
         });
     }

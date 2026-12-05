@@ -30,6 +30,9 @@ struct Game {
     qint64 chars{};   ///< Characters read, all days
     qint64 active_ms{};
     QString last_day; ///< The last day it was read on ("2026-10-10"), or empty
+    /// False for a game the program found that no game script reads ("script": false in its
+    /// file): shown all the same, with a mark, unless it is read by OCR.
+    bool script{true};
 };
 
 struct Day {

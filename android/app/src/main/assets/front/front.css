@@ -88,6 +88,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font: 500 max(12px, calc(13 * var(--s))) / 1.5 var(--text); color: var(--muted);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
+/* A text that must be read whole (the first screen, what a scan counts as a game), and a console's missing BIOS. */
+#sub.long, body.lower #sub.long { -webkit-line-clamp: 14; }
+#sub.need, #stage-own.need, body.lower #sub.need { color: var(--ink); -webkit-line-clamp: 6; }
 /* Jiten's difficulty badge and the title's words, under its name (home/src/jiten.cpp draws the same). */
 #jiten {
   margin-top: calc(8 * var(--s));
@@ -267,16 +270,39 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #main:not(.shelf) #card { display: flex; flex-direction: column; }
 #main:not(.shelf) #card .keys { margin-top: auto; }
 #main:not(.shelf) #art { flex: 1; min-height: calc(40 * var(--s)); }
+/* Upright (the Fold closed, a phone): one height for every row's card, so the rows under it stay
+   put from row to row (the maintainer, 2026-12-05, "still some of this on android"): three lines
+   kept for the words under the title had a row fewer or none, and one line for the value had it
+   none. The card had grown and shrunk with them, the list under it with it. */
+@media (orientation: portrait) {
+  body:not(.square):not(.lower) #main:not(.shelf) #sub { min-height: 4.5em; }
+  body:not(.square):not(.lower) #main:not(.shelf) #art { flex: none; min-height: calc(48 * var(--s)); display: flex; align-items: flex-end; }
+  body:not(.square):not(.lower) #main:not(.shelf) #value { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.1; }
+}
 
 /* ---- An open Fold (a screen near square): the title in hand above, its shelf or rows under it ---- */
 body.square #main, body.square #main.shelf { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: calc(20 * var(--s)); }
 body.square #main.shelf #card { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto; min-height: calc(230 * var(--s)); max-height: 42vh; }
 body.square #main.shelf #art { max-height: 40vh; max-width: calc(220 * var(--s)); }
-body.square #main:not(.shelf) #card { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: calc(14 * var(--s)) calc(28 * var(--s)); }
-body.square #main:not(.shelf) #card-text { flex: 1 1 60%; }
-body.square #main:not(.shelf) #art { flex: 0 1 auto; min-height: 0; }
-body.square #main:not(.shelf) #bars { position: static; width: calc(260 * var(--s)); height: calc(70 * var(--s)); }
-body.square #main:not(.shelf) #card .keys { margin-top: 0; }
+/* One shape for every row, so that nothing moves from row to row (the maintainer, 2026-12-05: "This
+   settings experience with all elements moving is bad"): the words at the top, the value on a line
+   of its own under them, the key at the end of that line, and room kept for both where a row has
+   neither. The value had wrapped beside the title when short and under it when long, and the card's
+   height followed, the rows under it with it. */
+body.square #main:not(.shelf) #card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) calc(52 * var(--s));
+  gap: calc(10 * var(--s)) calc(28 * var(--s)); align-items: end;
+}
+body.square #main:not(.shelf) #card-text { grid-column: 1; grid-row: 1; align-self: start; min-width: 0; }
+/* Two lines kept for the words under the title, in its own size (at least 12px), had it one or none. */
+body.square #main:not(.shelf) #sub { -webkit-line-clamp: 2; min-height: 3em; }
+body.square #main:not(.shelf) #sub.long { -webkit-line-clamp: 14; }
+body.square #main:not(.shelf) #figures { grid-column: 2; grid-row: 1; align-self: start; }
+body.square #main:not(.shelf) #art { grid-column: 1; grid-row: 2; flex: none; min-height: 0; height: 100%; display: flex; align-items: flex-end; }
+body.square #main:not(.shelf) #value { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.1; }
+body.square #main:not(.shelf) #bars { position: static; width: calc(260 * var(--s)); height: 100%; }
+body.square #main:not(.shelf) #card .keys { grid-column: 2; grid-row: 2; margin-top: 0; flex-wrap: nowrap; justify-content: flex-end; }
+body.square #main:not(.shelf) #far { grid-column: 1 / 3; }
 body.square #main.shelf .row { flex-basis: calc(58 * var(--s)); }
 body.square #main.shelf .row .name { font-size: max(12px, calc(17 * var(--s))); }
 body.square .row { min-height: calc(46 * var(--s)); }

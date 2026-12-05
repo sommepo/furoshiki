@@ -57,6 +57,14 @@ interface AnkiClient {
     /** What [field] holds in each of [noteIds] that has such a field. */
     fun fieldOf(noteIds: List<Long>, field: String): Map<Long, String>
 
+    /**
+     * Puts [fields] into the note [noteId], leaving its other fields as they are, and adds
+     * [tags] to its own.
+     */
+    fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {
+        throw AnkiException("This Anki cannot update a note")
+    }
+
     /** Opens Anki's card browser on [noteIds]. */
     fun showNotes(noteIds: List<Long>)
 }

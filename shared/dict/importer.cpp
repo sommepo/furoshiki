@@ -16,6 +16,9 @@
 #include <stdexcept>
 #include <thread>
 #include <unordered_map>
+// The fast trainer with given settings is in the part of zdict.h for statically linked zstd,
+// which every build of this has.
+#define ZDICT_STATIC_LINKING_ONLY
 #include <zdict.h>
 #include <zstd.h>
 #include "dict/format.h"
@@ -438,8 +441,17 @@ std::string Train(Source& zip, const std::vector<std::string>& term_banks, int f
     }
     keep_going();
     std::string dictionary(DictionarySize, '\0');
-    const std::size_t made = ZDICT_trainFromBuffer(dictionary.data(), dictionary.size(), samples.data(), sizes.data(),
-                                                   static_cast<unsigned>(sizes.size()));
+    // The fast trainer with its settings given, not searched for as ZDICT_trainFromBuffer does:
+    // half the time (1.9 s to 1.0 s of a 13 s import of 45 dictionaries, 2026-12-03) and files
+    // some 5% smaller, as segments of 2000 bytes suit definitions better than the search's choice.
+    ZDICT_fastCover_params_t params{};
+    params.k = 2000;
+    params.d = 8;
+    params.f = 20;
+    params.accel = 1;
+    params.zParams.compressionLevel = Level();
+    const std::size_t made = ZDICT_trainFromBuffer_fastCover(dictionary.data(), dictionary.size(), samples.data(),
+                                                             sizes.data(), static_cast<unsigned>(sizes.size()), params);
     if (ZDICT_isError(made)) {
         return {};
     }
@@ -706,6 +718,11 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
         }
         if (title_taken && title_taken(title)) {
             result.already_there = true;
+            // Where its updates are, for an installed copy that does not know (Library::Import).
+            if (index.Bool("isUpdatable")) {
+                result.index_url = index.String("indexUrl");
+                result.download_url = index.String("downloadUrl");
+            }
             throw Failure{"\"" + title + "\" is already installed"};
         }
         const std::vector<std::string> term_banks = source.TermBanks();
@@ -1000,6 +1017,10 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
         }
         result.revision = index.String("revision");
         result.author = index.String("author");
+        if (index.Bool("isUpdatable")) {
+            result.index_url = index.String("indexUrl");
+            result.download_url = index.String("downloadUrl");
+        }
         result.description = index.String("description");
         result.frequency_mode = index.String("frequencyMode");
         result.scope = ScopeText(games);
@@ -1035,6 +1056,8 @@ std::string InfoJson(const Written& written, std::int64_t id) {
     put("title", Json::Quote(written.title));
     put("revision", Json::Quote(written.revision));
     put("author", Json::Quote(written.author));
+    put("indexUrl", Json::Quote(written.index_url));
+    put("downloadUrl", Json::Quote(written.download_url));
     put("description", Json::Quote(written.description));
     put("frequencyMode", Json::Quote(written.frequency_mode));
     put("scope", Json::Quote(written.scope));

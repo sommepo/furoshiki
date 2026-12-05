@@ -60,7 +60,7 @@ TextStrip::TextStrip(QWidget* parent)
     lookups->open_dictionaries = [] {};
     lookups->pointer_inside_now = [this] {
         const QPoint global = ReaderUi::PointerPosition();
-        if (const QWidget* popup = lookups->Popup(); popup != nullptr && popup->isVisible() && popup->geometry().contains(global)) {
+        if (const auto* popup = lookups->Popup(); popup != nullptr && popup->Covers(global)) {
             return true;
         }
         const int offset = OffsetAt(QPointF(mapFromGlobal(global)));
@@ -310,7 +310,11 @@ void TextStrip::mouseMoveEvent(QMouseEvent* event) {
     lookups->PointerMoved(on_word);
     if (offset != hovered) {
         hovered = offset;
-        if (offset >= 0 && !on_word && !lookups->IsAbout(line.backlog_id, offset)) {
+        // Not where the popup just was (LookupPopup::Covers): that word waits for the pointer
+        // to come back to it.
+        const auto* popup = lookups->Popup();
+        if (offset >= 0 && !on_word && !lookups->IsAbout(line.backlog_id, offset) &&
+            !(popup != nullptr && popup->Covers(ReaderUi::PointerPosition()))) {
             LookUpAt(offset, true);
         }
     }

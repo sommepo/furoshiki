@@ -28,6 +28,7 @@
 #include "core_library.h"
 #include "pad_shortcuts.h"
 #include "core_session.h"
+#include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/registers.h"
 #include "reader/desktop/screen_text.h"
@@ -306,12 +307,81 @@ void TestDeckGrips() {
     CHECK(ReaderPad::DeckGrips(report, 12) == 0);
 }
 
+/// Engine::CloseLayout -> Engine::Emit backdates audio_position within the typewriter window so
+/// profiles that wait for typing to settle do not lose the beginning of a spoken line.
+void TestLayoutCloseAudioBackdate() {
+    auto& engine = Reader::Engine::Instance();
+    auto& tap = Reader::AudioTap::Instance();
+    constexpr std::size_t Rate = Reader::AudioTap::SampleRate;
+    tap.SetEnabled(true, 30);
+    std::vector<int16_t> silence(Rate / 10 * 2, 0); // 100 ms chunks
+    const auto advance_ms = [&](int ms) {
+        for (int elapsed = 0; elapsed < ms; elapsed += 100) {
+            tap.Push(silence.data(), silence.size() / 2);
+        }
+    };
+    std::vector<Reader::TextEvent> got;
+    engine.SetEventCallback([&](const Reader::TextEvent& ev) { got.push_back(ev); });
+    const auto emit_line = [&](const char* text) {
+        Reader::TextEvent ev;
+        ev.window = "message";
+        ev.text = text;
+        engine.Emit(ev);
+    };
+    const auto show_layout = [&] {
+        Reader::TextLayout layout;
+        layout.window = "message";
+        layout.space_width = 640;
+        layout.space_height = 480;
+        engine.ShowLayout(layout);
+    };
+
+    // 1. Line 1 at 500 ms, shown; closed at 1000 ms (next line starts typing); emitted at 1800 ms.
+    advance_ms(500);
+    emit_line("一行目");
+    show_layout();
+    advance_ms(500); // now 1000 ms
+    const uint64_t closed_at = tap.Position();
+    engine.CloseLayout("message");
+    advance_ms(800); // typing out for 800 ms -> now 1800 ms
+    emit_line("二行目");
+    show_layout();
+    CHECK(got.size() == 2);
+    CHECK(got.back().audio_position == closed_at);
+
+    // 2. Closing and restoring the same line (e.g. pause menu) clears the close timestamp.
+    advance_ms(500);
+    engine.CloseLayout("message");
+    advance_ms(400);
+    show_layout();
+    advance_ms(400);
+    const uint64_t before_line3 = tap.Position();
+    emit_line("三行目");
+    show_layout();
+    CHECK(got.size() == 3);
+    CHECK(got.back().audio_position == before_line3);
+
+    // 3. A long box-closed gap (> 2.5 s, e.g. walking around) is NOT backdated.
+    advance_ms(200);
+    engine.CloseLayout("message");
+    advance_ms(3200);
+    const uint64_t before_line4 = tap.Position();
+    emit_line("四行目");
+    CHECK(got.size() == 4);
+    CHECK(got.back().audio_position == before_line4);
+
+    engine.SetEventCallback(nullptr);
+    engine.OnStateLoaded();
+    tap.SetEnabled(false);
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
     TestWordWalk();
     TestShortcuts();
     TestDeckGrips();
+    TestLayoutCloseAudioBackdate();
 
     // Found by its name, loaded, checked.
     const QString built = QStringLiteral(HOME_TEST_CORE);

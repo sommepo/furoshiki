@@ -237,6 +237,7 @@ class ReaderSettingsActivity : ReaderScreen() {
                 onCreatePreferences(null, null)
             }
         }
+
         private val exportStyle = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri == null) return@registerForActivityResult
             val context = requireContext()
@@ -345,6 +346,33 @@ class ReaderSettingsActivity : ReaderScreen() {
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 it.minLines = 6
                 it.typeface = android.graphics.Typeface.MONOSPACE
+            }
+            // A line a rule: pattern => replacement (dict/ScanText).
+            findPreference<EditTextPreference>(ReaderSettings.KEY_SCAN_REPLACEMENTS)?.apply {
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    it.minLines = 4
+                    it.typeface = android.graphics.Typeface.MONOSPACE
+                    it.hint = "[\\s　]+ =>\n｜?([一-龠々]+)《[^》]*》 => \$1"
+                }
+                summaryProvider = Preference.SummaryProvider<EditTextPreference> { row ->
+                    val rules = org.readers.app.reader.dict.ScanText.parse(row.text.orEmpty()).size
+                    if (rules == 0) "" else resources.getQuantityString(R.plurals.reader_pref_scan_replacements_count, rules, rules)
+                }
+            }
+            // A line a source, tried in order: "jpod", or an address with {term} and {reading}.
+            findPreference<EditTextPreference>(ReaderSettings.KEY_WORD_AUDIO_SOURCES)?.apply {
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    it.minLines = 3
+                    it.hint = "jpod\nhttp://localhost:5050/?term={term}&reading={reading}"
+                }
+                summaryProvider = Preference.SummaryProvider<EditTextPreference> { row ->
+                    org.readers.app.reader.mining.WordAudio.sourcesOf(row.text.orEmpty())
+                        .joinToString(", ") { if (it == "jpod") "JapanesePod101" else it.substringAfter("://").substringBefore('/') }
+                }
             }
             findPreference<Preference>("reader_popup_import")?.setOnPreferenceClickListener {
                 importStyle.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))

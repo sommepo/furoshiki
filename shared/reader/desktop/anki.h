@@ -19,19 +19,41 @@ namespace ReaderApp {
 /// Something went wrong talking to Anki; the message is shown to the user.
 class AnkiError : public std::runtime_error {
 public:
-    explicit AnkiError(const QString& message)
-        : std::runtime_error(message.toStdString()), text{message} {}
+    /// `detail` is for the log only (what() has it, Message() does not): how long the request
+    /// took, what came back, so that a log says why without the user's words for it.
+    explicit AnkiError(const QString& message, const QString& detail = {}, bool timed_out_ = false)
+        : std::runtime_error((detail.isEmpty() ? message : message + QStringLiteral(" [") + detail + u']')
+                                 .toStdString()),
+          text{message}, timed_out{timed_out_} {}
 
     [[nodiscard]] const QString& Message() const {
         return text;
     }
+    /// True when the TCP connection opened (Anki is running) but no response arrived in time.
+    [[nodiscard]] bool TimedOut() const {
+        return timed_out;
+    }
 
 private:
     QString text;
+    bool timed_out{};
+};
+
+/// AnkiConnect's answer was longer than AnkiConnectClient::MaxReplyBytes: ask for less.
+class AnkiReplyTooLarge : public AnkiError {
+public:
+    explicit AnkiReplyTooLarge(const QString& detail)
+        : AnkiError(QStringLiteral("AnkiConnect's answer was too large to read"), detail) {}
 };
 
 /// What Anki itself is asked to do about a note whose first field it already has.
 enum class Duplicates { Allow, RefuseInDeck, RefuseAnywhere };
+
+/// True when the miner must look for existing notes before adding: either duplicates are refused
+/// or an existing card is meant to be updated in place.
+[[nodiscard]] inline bool ShouldFindExisting(Duplicates duplicates, bool update_existing) {
+    return duplicates != Duplicates::Allow || update_existing;
+}
 
 /// Search strings in the syntax of Anki's card browser.
 namespace AnkiSearch {
@@ -95,6 +117,13 @@ class AnkiConnectClient {
 public:
     static constexpr int ConnectTimeoutMs = 8000;
     static constexpr int ReadTimeoutMs = 30000;
+    /// How long ShowNotes asks again while AnkiConnect says a collection operation is active,
+    /// and how long it waits between asks.
+    static constexpr int BusyWaitMs = 6000;
+    static constexpr int BusyRetryMs = 200;
+    /// The longest answer read. A page of notesInfo is the largest: notes with long definitions
+    /// in HTML can take tens of kilobytes each (AnkiIndex asks for fewer at a time past it).
+    static constexpr qsizetype MaxReplyBytes = 32 * 1024 * 1024;
 
     explicit AnkiConnectClient(QString url_, QString key_ = {},
                                int connect_timeout_ms_ = ConnectTimeoutMs,
@@ -108,6 +137,9 @@ public:
     /// Adds a note and returns its id. `fields` is keyed by field name.
     qint64 AddNote(const QString& deck, const QString& model, const QMap<QString, QString>& fields,
                    const QStringList& tags, Duplicates duplicates);
+    /// Puts `fields` into the note `note_id`, leaving its other fields as they are, and adds
+    /// `tags` to its own.
+    void UpdateNote(qint64 note_id, const QMap<QString, QString>& fields, const QStringList& tags);
     /// Ids of the notes whose `field` holds exactly `value`: those with a card in `deck` or
     /// one of its subdecks, or in the whole collection when `deck` is empty.
     [[nodiscard]] QList<qint64> FindNotes(const QString& deck, const QString& field,
@@ -127,7 +159,8 @@ public:
     [[nodiscard]] QList<NoteFields> NotesInfo(const QList<qint64>& note_ids);
     /// Takes `note_ids` out of the collection, with their cards.
     void DeleteNotes(const QList<qint64>& note_ids);
-    /// Opens Anki's card browser on `note_ids`.
+    /// Opens Anki's card browser on `note_ids`, asking again for a few seconds while Anki is
+    /// busy with another request.
     void ShowNotes(const QList<qint64>& note_ids);
     /// The protocol version the server reports; a cheap way to test the connection.
     [[nodiscard]] int Version();
@@ -137,7 +170,7 @@ public:
 
 private:
     QJsonValue Invoke(const QString& action, const QJsonObject* params = nullptr);
-    QByteArray Post(const QByteArray& body);
+    QByteArray Post(const QByteArray& body, const QString& action = {});
 
     QString url;
     QString key;

@@ -18,8 +18,20 @@ import org.readers.app.reader.anki.AnkiClient
  * with one and the same recording of a voice saying so, which is told by its fingerprint and
  * never put on a card.
  *
- * Asked only when a card's fields use {word-audio}; the word and its reading go to that
- * server and nothing else does.
+ * Asked when a card's fields use {word-audio} or the popup's speaker is pressed; the word and
+ * its reading go to that server and nothing else does.
+ *
+ * Since 2026-12-05 the places asked are a list ([sourcesOf], the setting "Audio sources"), tried
+ * in order: "jpod" for JapanesePod101, or an address with {term} and {reading} in it, which
+ * answers with a recording or with Yomitan's list of them ({"type":"audioSourceList",
+ * "audioSources":[{"url":...}]}), as a local audio server does without the network. A recording
+ * had once is kept in a folder ([recording]'s cache) and is not asked for again.
+ *
+ * Since 2026-12-05 a source may also be a file of recordings on this device, "local:PATH", for
+ * cards with audio and no network (a user's request on Discord): the Local Audio Server add-on
+ * for Anki's android.db, which holds every recording (or its entries.db, whose recordings are in
+ * the folders beside it). Read in place, never written. The setting "Offline word audio" names
+ * one, asked before the others. The same on the desktop (word_audio.h).
  */
 object WordAudio {
     private const val ADDRESS = "https://assets.languagepod101.com/dictionary/japanese/audiomp3.php"
@@ -29,6 +41,178 @@ object WordAudio {
     private const val LARGEST = 2 * 1024 * 1024
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 8_000
+
+    /** The source asked where the setting names none. */
+    const val JPOD = "jpod"
+    private const val KEPT = 600
+    private const val LISTED = 6
+
+    /** The sources of the setting's lines, in order; JapanesePod101 where it names none. */
+    fun sourcesOf(setting: String): List<String> =
+        setting.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.ifEmpty { listOf(JPOD) }
+
+    /** The same, with the local audio file [local] (a path, blank for none) asked first. */
+    fun sourcesOf(setting: String, local: String): List<String> =
+        if (local.isBlank()) sourcesOf(setting) else listOf(LOCAL + local.trim()) + sourcesOf(setting)
+
+    /** A source that is a file on this device. */
+    const val LOCAL = "local:"
+
+    private fun openLocal(path: String): android.database.sqlite.SQLiteDatabase? {
+        if (path.isBlank() || !File(path).isFile) return null
+        return runCatching {
+            android.database.sqlite.SQLiteDatabase.openDatabase(
+                path, null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY or android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * How many recordings the local audio file at [path] lists; -1 when it is not one that can be
+     * read (missing, not SQLite, or without the add-on's "entries" table).
+     */
+    fun localCount(path: String): Long {
+        val db = openLocal(path) ?: return -1
+        return try {
+            db.rawQuery("SELECT COUNT(*) FROM entries", null).use { if (it.moveToFirst()) it.getLong(0) else -1 }
+        } catch (_: Exception) {
+            -1
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * The recording of the word in the local audio file at [path], or null: the add-on's own query
+     * (the written word, and its reading where the entry has one), its sets in the order it lists
+     * them by default (NHK, Shinmeikai, Forvo, JapanesePod101...).
+     */
+    fun fromLocal(path: String, expression: String, reading: String): ByteArray? {
+        val term = expression.ifEmpty { reading }
+        val kana = reading.ifEmpty { expression }
+        if (term.isEmpty()) return null
+        val db = openLocal(path) ?: return null
+        try {
+            val inside = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'android'", null).use { it.moveToFirst() }
+            val found = ArrayList<Pair<String, String>>()
+            db.rawQuery(
+                "SELECT source, file FROM entries WHERE expression = ? AND (reading IS NULL OR reading = ?) " +
+                    "ORDER BY CASE source WHEN 'nhk16' THEN 0 WHEN 'shinmeikai8' THEN 1 WHEN 'forvo' THEN 2 " +
+                    "WHEN 'jpod' THEN 3 WHEN 'jpod_alternate' THEN 4 WHEN 'ozk5' THEN 5 ELSE 6 END, speaker, reading LIMIT $LISTED",
+                arrayOf(term, kana)
+            ).use { while (it.moveToNext()) found += it.getString(0) to it.getString(1) }
+            val folder = File(path).absoluteFile.parentFile
+            for ((source, file) in found) {
+                val bytes = if (inside) {
+                    db.rawQuery("SELECT data FROM android WHERE file = ? AND source = ? LIMIT 1", arrayOf(file, source))
+                        .use { if (it.moveToFirst()) it.getBlob(0) else null }
+                } else if (folder != null && !file.contains("..") && !file.startsWith("/") && !source.contains("/") && !source.contains("..")) {
+                    File(folder, "${source}_files/$file").takeIf { it.isFile && it.length() <= LARGEST }?.readBytes()
+                } else {
+                    null
+                }
+                if (isRecording(bytes)) return bytes
+            }
+        } catch (e: Exception) {
+            ReaderLog.warning("Word audio: the offline file couldn't be read: ${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            db.close()
+        }
+        return null
+    }
+
+    private fun encodePart(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+
+    private fun firstNonSpace(bytes: ByteArray): Int {
+        var i = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
+        while (i < bytes.size && (bytes[i] == ' '.code.toByte() || bytes[i] == '\t'.code.toByte() ||
+                bytes[i] == '\r'.code.toByte() || bytes[i] == '\n'.code.toByte())) {
+            i++
+        }
+        return if (i < bytes.size) bytes[i].toInt() and 0xFF else -1
+    }
+
+    /** Where [source] is asked for the word, or null for a source that is not one. */
+    fun addressOf(source: String, expression: String, reading: String): String? = when {
+        source == JPOD -> address(expression, reading)
+        allowed(source) -> source
+            .replace("{term}", encodePart(expression.ifEmpty { reading }))
+            .replace("{reading}", encodePart(reading.ifEmpty { expression }))
+        else -> null
+    }
+
+    /** https anywhere; plain http only on this device or the network it is on (a local audio server). */
+    fun allowed(address: String): Boolean {
+        if (address.startsWith("https://")) return true
+        if (!address.startsWith("http://")) return false
+        val host = address.removePrefix("http://").substringBefore('/').substringBefore(':')
+        return host == "localhost" || host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") ||
+            host.endsWith(".local") || Regex("""172\.(1[6-9]|2\d|3[01])\..*""").matches(host)
+    }
+
+    /** What kind of sound [bytes] are, as a page or Anki is told: by how they begin. */
+    fun typeOf(bytes: ByteArray): String = when {
+        bytes.size > 4 && bytes[0] == 'O'.code.toByte() && bytes[1] == 'g'.code.toByte() -> "audio/ogg"
+        bytes.size > 4 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() -> "audio/wav"
+        bytes.size > 8 && bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() -> "audio/mp4"
+        else -> "audio/mpeg"
+    }
+
+    /**
+     * The recording of the word from the first of [sources] that has one, or null. One had before
+     * comes from [cache] (a folder of this app's, or null for none) without anything being asked.
+     * Blocks for as long as the answers take: not for the main thread.
+     */
+    fun recording(expression: String, reading: String, sources: List<String>, cache: File?): ByteArray? {
+        if (expression.isBlank() && reading.isBlank()) return null
+        val kept = cache?.let { File(it, fileName(expression, reading)) }
+        if (kept != null && kept.isFile && kept.length() >= 256) {
+            runCatching { kept.readBytes() }.getOrNull()?.let {
+                kept.setLastModified(System.currentTimeMillis())
+                return it
+            }
+        }
+        for (source in sources) {
+            if (source.startsWith(LOCAL)) {
+                // On this device already: nothing is kept in the cache for it.
+                fromLocal(source.removePrefix(LOCAL), expression, reading)?.let { return it }
+                continue
+            }
+            val bytes = try {
+                from(addressOf(source, expression, reading) ?: continue)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (kept != null) runCatching {
+                cache?.mkdirs()
+                kept.writeBytes(bytes)
+                val all = cache?.listFiles().orEmpty()
+                if (all.size > KEPT) all.sortedBy { it.lastModified() }.take(all.size - KEPT).forEach { it.delete() }
+            }
+            return bytes
+        }
+        return null
+    }
+
+    /** What [address] has: the recording itself, or the first that can be had of a list of them. */
+    private fun from(address: String): ByteArray? {
+        val bytes = fetcher(address) ?: return null
+        if (bytes.size < 64 * 1024 && firstNonSpace(bytes) == '{'.code) {
+            val offset = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
+            val list = runCatching {
+                org.json.JSONObject(String(bytes, offset, bytes.size - offset, Charsets.UTF_8)).optJSONArray("audioSources")
+            }.getOrNull() ?: return null
+            for (i in 0 until minOf(list.length(), LISTED)) {
+                val url = list.optJSONObject(i)?.optString("url").orEmpty()
+                if (!allowed(url)) continue
+                val one = runCatching { fetcher(url) }.getOrNull()
+                if (isRecording(one)) return one
+            }
+            return null
+        }
+        return bytes.takeIf { isRecording(it) }
+    }
 
     /** Fetches what an address answers, following where it points to; null when it cannot be had. */
     var fetcher: (String) -> ByteArray? = ::download
@@ -41,8 +225,8 @@ object WordAudio {
         val kana = reading.ifEmpty { expression }
         val written = if (expression == kana || expression.isEmpty()) "" else expression
         val parts = ArrayList<String>()
-        if (written.isNotEmpty()) parts += "kanji=" + URLEncoder.encode(written, "UTF-8")
-        if (kana.isNotEmpty()) parts += "kana=" + URLEncoder.encode(kana, "UTF-8")
+        if (written.isNotEmpty()) parts += "kanji=" + encodePart(written)
+        if (kana.isNotEmpty()) parts += "kana=" + encodePart(kana)
         return ADDRESS + "?" + parts.joinToString("&")
     }
 
@@ -52,23 +236,21 @@ object WordAudio {
         return "reader_word_$digest.mp3"
     }
 
-    /** True when [bytes] are a recording of a word: something, and not the "no such word" one. */
-    fun isRecording(bytes: ByteArray?): Boolean =
-        bytes != null && bytes.size in 256..LARGEST && sha256(bytes) != MISSING
+    /** True when [bytes] are a recording of a word: something, and not HTML, JSON or the "no such word" clip. */
+    fun isRecording(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size !in 256..LARGEST) return false
+        val head = firstNonSpace(bytes)
+        if (head == '<'.code || head == '{'.code) return false
+        return sha256(bytes) != MISSING
+    }
 
     /**
      * Writes the recording of the word into [into]. False when the dictionary has none or
      * cannot be reached: a card is then made without it.
      */
-    fun fetch(expression: String, reading: String, into: File): Boolean {
-        if (expression.isBlank() && reading.isBlank()) return false
-        val bytes = try {
-            fetcher(address(expression, reading))
-        } catch (_: Exception) {
-            null
-        }
-        if (!isRecording(bytes)) return false
-        into.writeBytes(bytes!!)
+    fun fetch(expression: String, reading: String, into: File, sources: List<String> = listOf(JPOD), cache: File? = null): Boolean {
+        val bytes = recording(expression, reading, sources, cache) ?: return false
+        into.writeBytes(bytes)
         return true
     }
 
@@ -83,12 +265,13 @@ object WordAudio {
      * which is how every card made through AnkiDroid went without this recording until
      * 2026-12-03.
      */
-    fun store(client: AnkiClient, expression: String, reading: String, folder: File): String? {
+    fun store(client: AnkiClient, expression: String, reading: String, folder: File,
+              sources: List<String> = listOf(JPOD), cache: File? = null): String? {
         var file: File? = null
         return try {
             folder.mkdirs()
             file = File.createTempFile("word", ".mp3", folder)
-            if (fetch(expression, reading, file)) {
+            if (fetch(expression, reading, file, sources, cache)) {
                 client.storeMedia(file, fileName(expression, reading))
             } else {
                 ReaderLog.info("Word audio: no recording to be had for this card's word")
@@ -107,6 +290,7 @@ object WordAudio {
 
     private fun download(address: String): ByteArray? {
         var at = address
+        if (!allowed(at)) return null
         repeat(4) {
             val connection = URL(at).openConnection() as HttpURLConnection
             try {
@@ -116,7 +300,7 @@ object WordAudio {
                 val status = connection.responseCode
                 if (status in 300..399) {
                     at = URL(URL(at), connection.getHeaderField("Location") ?: return null).toString()
-                    if (!at.startsWith("https://")) return null
+                    if (!allowed(at)) return null
                     return@repeat
                 }
                 if (status != 200) return null

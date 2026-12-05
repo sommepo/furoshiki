@@ -114,9 +114,11 @@
    * (model.keys: Furoshiki on a computer says Y and X, the Steam Controller's letters); the tab
    * row's L and R likewise (keys.left, keys.right).
    */
-  const KEYS = { add: "△", addAudio: "□", more: "○" };
+  const KEYS = { add: "△", addAudio: "□", more: "○", say: "L3" };
   function keyOf(kind) {
     const own = model.keys || {};
+    // An app that names "say" as "" has no button for it (both stick clicks are taken).
+    if (kind === "say" && typeof own.say === "string") return own.say;
     return own[kind] || KEYS[kind] || "";
   }
 
@@ -354,7 +356,8 @@
 
   /** Steps to the previous (-1) or next (1) kanji character when the Kanji tab has 2+ characters. */
   function stepKanji(step) {
-    if (tab !== "kanji") return false;
+    // Outside the Kanji tab the same left and right go from dictionary to dictionary of the word.
+    if (tab !== "kanji") return stepDictionary(step);
     const chars = kanjiCharsOf(model.entries || []);
     if (chars.length < 2) return false;
     showKanji((kanjiIndex + (step < 0 ? -1 : 1) + chars.length) % chars.length);
@@ -373,8 +376,59 @@
   let easeUntil = 0;   // till when a change of height is to be eased by the host
   let touching = false, settling = 0, stepping = false;
 
+  /**
+   * The dictionary of the chosen entry that the d-pad's left and right are on (Words and Names;
+   * on the Kanji tab they go from character to character): { index, fold }, the entry and the
+   * dictionary's key, or null. East (○) opens or collapses that one; with none it opens the
+   * entry's first collapsed dictionary, as before.
+   */
+  let dictCursor = null;
+  function dictionaryLines(section) {
+    return section ? Array.from(section.querySelectorAll(".dictionary-name[data-fold]")).filter((line) => line.offsetParent !== null) : [];
+  }
+  function cursorLine(section) {
+    if (!dictCursor || !section || Number(section.dataset.index) !== dictCursor.index) return null;
+    // Only while it is drawn: a popup drawn again (another word, a card made) starts without one.
+    return dictionaryLines(section).find((line) => line.dataset.fold === dictCursor.fold && line.classList.contains("pad-at")) || null;
+  }
+  /** The cursor drawn on [line] of [section] (none: taken off), with east's mark, and in view. */
+  function markLine(section, line) {
+    activeRoot().querySelectorAll(".dictionary-name.pad-at").forEach((one) => one.classList.remove("pad-at"));
+    if (!section || !line) return;
+    line.classList.add("pad-at");
+    if (keyOf("more")) {
+      section.querySelectorAll(".dictionary-name > .key-mark").forEach((mark) => mark.remove());
+      line.appendChild(keyMark(keyOf("more")));
+    }
+    const box = line.getBoundingClientRect(), view = popup.getBoundingClientRect();
+    const row = popup.querySelector(".tabs");
+    const top = view.top + (row && getComputedStyle(row).position === "sticky" ? row.offsetHeight : 0) + pinned(section) + 6;
+    if (box.top < top) glide(Math.max(0, popup.scrollTop - (top - box.top)));
+    else if (box.bottom > view.bottom - 6) glide(popup.scrollTop + Math.min(box.bottom - view.bottom + 6 + box.height * 2, box.top - top));
+  }
+  /** Left (-1) or right (1) to the dictionary before or after of the chosen entry; false at an end. */
+  function stepDictionary(step) {
+    const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
+    const lines = dictionaryLines(section);
+    if (lines.length < 2) return false;
+    const now = cursorLine(section);
+    const at = now ? lines.indexOf(now) + (step < 0 ? -1 : 1) : (step < 0 ? lines.length - 1 : 0);
+    if (at < 0 || at >= lines.length) return false;
+    const index = Number(section.dataset.index);
+    if (chosen !== index && model.choose) chooseEntry(index, false);
+    dictCursor = { index: index, fold: lines[at].dataset.fold };
+    markLine(section, lines[at]);
+    post({ type: "feedback", kind: "step" });
+    reportSoon();
+    return true;
+  }
+
   /** Marks entry [index] as the chosen one and brings it into view ([scroll]). */
   function chooseEntry(index, scroll, step) {
+    if (index !== chosen && dictCursor) {
+      dictCursor = null;
+      markLine(null, null);
+    }
     chosen = index;
     const root = activeRoot();
     let section = null;
@@ -656,6 +710,205 @@
     });
   }, true);
 
+  // ---- The word said aloud (2026-12-05) ----
+  // A speaker by the word asks the app for its recording ({type:"say", index}); the app answers
+  // Reader.said(index, address) with a recording the page plays (a data: address), or with
+  // nothing where no source has one. A recording heard once is kept for the next press.
+  // look.audio: "button" (the default), "auto" (the first word is said as the popup opens) or "off".
+  const voices = new Map();
+  let voice = null;
+  let autoSay = 0;
+  const voiceKey = (entry) => entry.expression + "\n" + (entry.reading || "");
+
+  function speaks(entry) {
+    if ((model.look || {}).audio === "off" || model.message) return false;
+    const kinds = kindsOf(entry);
+    return kinds.indexOf("word") >= 0 || kinds.indexOf("name") >= 0;
+  }
+
+  function sayButton() {
+    const button = element("button", "say");
+    button.type = "button";
+    button.setAttribute("aria-label", (model.labels && model.labels.say) || "Play audio");
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", "M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15zM13.5 4.4v2.1a6 6 0 0 1 0 11v2.1a8 8 0 0 0 0-15.2z");
+    svg.appendChild(path);
+    button.appendChild(svg);
+    // The controller's button for it (Reader.sayChosen), marked as the card buttons are.
+    button.dataset.kind = "say";
+    if (keyOf("say")) button.appendChild(keyMark(keyOf("say")));
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const section = button.closest(".entry");
+      if (section) say(Number(section.dataset.index));
+    });
+    return button;
+  }
+
+  function voiceState(index, state) {
+    activeRoot().querySelectorAll('.entry[data-index="' + index + '"] .say').forEach((button) => {
+      button.dataset.state = state;
+      button.title = state === "none" ? ((model.labels && model.labels.noAudio) || "No recording") : "";
+    });
+  }
+
+  function playVoice(index, address) {
+    if (voice) { voice.pause(); voice = null; }
+    activeRoot().querySelectorAll(".say[data-state='playing']").forEach((button) => { button.dataset.state = ""; });
+    if (!address) { voiceState(index, "none"); return; }
+    const sound = new Audio(address);
+    voice = sound;
+    voiceState(index, "playing");
+    const done = () => { if (voice === sound) { voice = null; voiceState(index, ""); } };
+    sound.addEventListener("ended", done);
+    sound.addEventListener("error", done);
+    const playing = sound.play();
+    if (playing && playing.catch) playing.catch(done);
+  }
+
+  function say(index) {
+    const entry = (model.entries || [])[index];
+    if (!entry || !speaks(entry)) return;
+    const key = voiceKey(entry);
+    if (voices.has(key)) { playVoice(index, voices.get(key)); return; }
+    voiceState(index, "working");
+    post({ type: "say", index: index });
+  }
+
+  // ---- A word inside a meaning is looked up in the popup itself (2026-12-05) ----
+  // A tap or click on Japanese text in a definition asks the app for that word ({type:"lookup"});
+  // the app answers with a new model whose "trail" lists the words that led here, drawn as a row
+  // of steps above the result. A step (or the arrow) goes back to it ({type:"back", to}).
+  const JAPANESE = /[々-〇ぁ-ゖァ-ヺー㐀-䶿一-鿿豈-﫿ｦ-ﾟ]/;
+  const INSIDE_LENGTH = 24;
+
+  /** The text from the tapped character to the end of its block, or "" where there is none. */
+  function textAt(x, y) {
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const at = document.caretPositionFromPoint(x, y);
+      if (at) { node = at.offsetNode; offset = at.offset; }
+    } else if (document.caretRangeFromPoint) {
+      const at = document.caretRangeFromPoint(x, y);
+      if (at) { node = at.startContainer; offset = at.startOffset; }
+    }
+    if (!node || node.nodeType !== 3) return "";
+    const text = node.nodeValue || "";
+    // The caret is put at the nearer edge of a character: the character under the point is the
+    // one whose box holds it.
+    const range = document.createRange();
+    let start = -1;
+    for (const index of [offset, offset - 1]) {
+      if (index < 0 || index >= text.length) continue;
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const boxes = range.getClientRects();
+      for (let i = 0; i < boxes.length; i++) {
+        const box = boxes[i];
+        if (x >= box.left - 1 && x <= box.right + 1 && y >= box.top - 1 && y <= box.bottom + 1) start = index;
+      }
+      if (start >= 0) break;
+    }
+    if (start < 0 || !JAPANESE.test(text[start])) return "";
+    const block = node.parentNode.closest("li, p, td, th, dd, div, .gloss") || node.parentNode;
+    range.setStart(node, start);
+    range.setEnd(block, block.childNodes.length);
+    // A reading over a word (rt) is not part of the sentence.
+    const piece = range.cloneContents();
+    piece.querySelectorAll("rt, rp, .key-mark, .more, .sense-more").forEach((one) => one.remove());
+    return (piece.textContent || "").replace(/\s+/g, "").slice(0, INSIDE_LENGTH);
+  }
+
+  /** Whether [target] is text of a meaning that a click or a hover looks up. */
+  function insideArea(target) {
+    if (!target || !target.closest) return false;
+    if (target.closest("button, .say, .more, .sense-more, .more-tags, .more-frequencies, .tag, .tab, .trail, .dictionary-name, .actions, .recall-more, summary, .gloss-image-link")) return false;
+    const area = target.closest(".senses, .kanji, .name-card, .grammar, .message");
+    return !!area && !target.closest(".entry.recall");
+  }
+
+  popup.addEventListener("click", (event) => {
+    if (design || (model.look || {}).inside === "off") return;
+    const target = event.target;
+    if (!target.closest) return;
+    // With a controller in the hand a click on plain text does nothing, as before; a
+    // dictionary's own link is still a link (the maintainer, 2026-12-05: "this doesnt work either").
+    if (pad && !target.closest(".link")) return;
+    if (!insideArea(target)) return;
+    const selected = window.getSelection && String(window.getSelection());
+    const link = target.closest(".link");
+    let text = selected && JAPANESE.test(selected) ? selected.replace(/\s+/g, "").slice(0, INSIDE_LENGTH) : "";
+    if (!text && link) text = (link.dataset.query || link.textContent || "").replace(/\s+/g, "").slice(0, INSIDE_LENGTH);
+    if (!text || !JAPANESE.test(text)) text = textAt(event.clientX, event.clientY);
+    if (!text) return;
+    clearTimeout(hoverTimer);
+    post({ type: "lookup", text: text, whole: !!link });
+    post({ type: "feedback", kind: "step" });
+  });
+
+  // ---- And on hover, with a mouse (the maintainer, 2026-12-05: "yes add hover") ----
+  // As the app's own hover setting says (model.hover: "always", "shift" or "off"; the desktop
+  // hands it over, a touch screen has none). The pointer rests a moment on the word first, and
+  // after a new result it must move before the next: the words under it change with the result,
+  // and a pointer at rest would otherwise go on looking up whatever came under it.
+  let lastPointer = null;
+  document.addEventListener("pointermove", (event) => { lastPointer = { x: event.clientX, y: event.clientY }; }, { passive: true });
+  const HOVER_REST_MS = 180;
+  const HOVER_MOVE_PX = 6;
+  let hoverTimer = 0;
+  let hoverHeld = null; // Where the pointer was when a result came; null: free to look up
+  let hoverLast = "";
+
+  popup.addEventListener("pointermove", (event) => {
+    clearTimeout(hoverTimer);
+    if (event.pointerType !== "mouse" || design || pad || (model.look || {}).inside === "off") return;
+    const mode = model.hover || "off";
+    if (mode === "off" || (mode === "shift" && !event.shiftKey)) return;
+    if (event.buttons) return; // a selection being made, or a drag
+    if (hoverHeld) {
+      if (Math.hypot(event.clientX - hoverHeld.x, event.clientY - hoverHeld.y) < HOVER_MOVE_PX) return;
+      hoverHeld = null;
+    }
+    const target = event.target;
+    if (!insideArea(target) || target.closest(".link")) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    hoverTimer = setTimeout(() => {
+      const text = textAt(x, y);
+      if (!text || text === hoverLast) return;
+      hoverLast = text;
+      hoverHeld = { x: x, y: y };
+      post({ type: "lookup", text: text, whole: false });
+      post({ type: "feedback", kind: "step" });
+    }, HOVER_REST_MS);
+  });
+  popup.addEventListener("pointerleave", () => {
+    clearTimeout(hoverTimer);
+    hoverLast = "";
+  });
+
+  /** The words that led to this result, each a step back to it. */
+  function trailRow() {
+    const row = element("div", "trail");
+    const back = element("button", "trail-back", "‹");
+    back.type = "button";
+    back.setAttribute("aria-label", (model.labels && model.labels.back) || "Back");
+    back.addEventListener("click", (event) => { event.stopPropagation(); post({ type: "back" }); });
+    row.appendChild(back);
+    if (keyOf("back")) row.appendChild(keyMark(keyOf("back")));
+    model.trail.forEach((word, index) => {
+      const step = element("span", "trail-step", word);
+      step.addEventListener("click", (event) => { event.stopPropagation(); post({ type: "back", to: index }); });
+      row.appendChild(step);
+      row.appendChild(element("span", "trail-gap", "›"));
+    });
+    row.appendChild(element("span", "trail-here", model.here || ""));
+    return row;
+  }
+
   /** Another tab's page rises a little into view (Furochibi's Turns.rise). */
   function rise(nodes) {
     if (still) return;
@@ -923,7 +1176,15 @@
     if ((tag === "td" || tag === "th") && node.colSpan > 1) made.colSpan = Math.min(20, Number(node.colSpan));
     if ((tag === "td" || tag === "th") && node.rowSpan > 1) made.rowSpan = Math.min(50, Number(node.rowSpan));
     if (tag === "details" && node.open) made.open = true;
-    if (tag === "a") made.classList.add("link");
+    if (tag === "a") {
+      made.classList.add("link");
+      // A dictionary's link to another of its words ("?query=筋書き&wildcards=off"): the word it
+      // names is what a click looks up, whatever the link's own text says ("→", "see also").
+      const query = /[?&]query=([^&#]*)/.exec(String(node.href || ""));
+      if (query) {
+        try { made.dataset.query = decodeURIComponent(query[1].replace(/\+/g, " ")); } catch (error) { /* its text is used */ }
+      }
+    }
     content(node.content, made, media);
     out.appendChild(made);
   }
@@ -1191,7 +1452,15 @@
     const word = element("ruby", "headword");
     // look.pitch "over" (the default): the pitch line is drawn over the reading's kana, where the
     // reading is (the furigana, the reading beside the word, or a kana word itself).
-    const over = overReading(entry);
+    const first = overReading(entry);
+    // A word with a reading of its own that is said in several ways: no fall is the reading's
+    // own. The reading over or beside the word has no line, and the falls stand in one row
+    // beside the word, alike (the maintainer, 2026-12-04, after a tester asked for them to be
+    // "unified": "Build equal row"). Which of them a dictionary lists first says little, and in a
+    // theme with furigana the first stood over the word and the others beside it. A word written
+    // in kana keeps the first line on itself: the row would say the word a third time.
+    const row = !!(first && entry.reading && first.several);
+    const over = row ? null : first;
     word.appendChild(over && !entry.reading ? over.draw() : document.createTextNode(entry.expression));
     if (entry.reading) {
       const rt = element("rt", null, over ? null : entry.reading);
@@ -1199,15 +1468,27 @@
       word.appendChild(rt);
     }
     head.appendChild(word);
-    if (entry.reading) {
+    // The pitch accents of this very reading stand where the reading is. Written out as readings
+    // ("text", "all") they are the reading beside the word, which is then not said a second time
+    // without its pitch (a tester, 2026-12-04: "this redundant reading is still listed on the
+    // left"); a theme's furigana over the word stays. With "over" a single fall is the line over
+    // the reading, and several are the row (above), in the reading's look.
+    const form = (model.look || {}).pitch || "over";
+    const pitches = pitchesOf(entry, first, row);
+    const readingHira = toHiragana(entry.reading || "");
+    const own = entry.reading && (form === "text" || form === "all" || (form === "over" && first))
+      ? pitches.filter((node) => node.dataset.reading === readingHira && node.classList.contains("pitch-accent")) : [];
+    if (entry.reading && !(own.length && (form !== "over" || row))) {
       const reading = element("span", "reading");
       reading.appendChild(over ? over.draw() : document.createTextNode(entry.reading));
       head.appendChild(reading);
     }
+    own.forEach((node) => head.appendChild(node));
     // A name in this game is shown on the Names tab, with no badge of its own by the word (the
     // maintainer, 2026-11-23: "dont put name in japanese on the popup").
     if (entry.reasons && entry.reasons.length) head.appendChild(element("span", "reasons", "« " + entry.reasons.join(" « ")));
-    pitchesOf(entry, over).forEach((node) => head.appendChild(node));
+    pitches.filter((node) => own.indexOf(node) < 0).forEach((node) => head.appendChild(node));
+    if (speaks(entry)) head.appendChild(sayButton());
     if (entry.frequencies && entry.frequencies.length) {
       const tags = element("span", "tags frequencies");
       // The first few; the others behind "+N" (look.frequencies, 0 for all), open for this
@@ -1219,33 +1500,53 @@
       const lists = [];
       entry.frequencies.forEach((frequency) => {
         const said = String(frequency.value);
+        const rank = Number(frequency.rank) > 0 ? Number(frequency.rank) : 0;
         const list = lists.find((one) => one.dictionary === frequency.dictionary);
-        if (!list) lists.push({ dictionary: frequency.dictionary, values: [said] });
-        else if (list.values.indexOf(said) < 0) list.values.push(said);
+        if (!list) lists.push({ dictionary: frequency.dictionary, values: [said], rank: rank });
+        else {
+          if (list.values.indexOf(said) < 0) list.values.push(said);
+          if (rank && (!list.rank || rank < list.rank)) list.rank = rank;
+        }
       });
+      const showAll = () => {
+        allFrequencies = true;
+        document.querySelectorAll(".tags.frequencies").forEach((row) => {
+          const index = Number(row.closest(".entry") ? row.closest(".entry").dataset.index : -1);
+          const one = (model.entries || [])[index];
+          if (one) row.replaceWith(headline(one).querySelector(".tags.frequencies"));
+        });
+        reportSoon();
+      };
+      // One number for a word that two or more lists rank (look.frequency "auto", the default):
+      // their harmonic mean, which a single list that has the word far down cannot pull away.
+      // The lists stand behind it, a tap away. "lists": each list, as before.
+      const ranked = lists.filter((one) => one.rank);
+      const combined = (model.look || {}).frequency !== "lists" && ranked.length >= 2;
+      if (combined) {
+        const mean = ranked.length / ranked.reduce((sum, one) => sum + 1 / one.rank, 0);
+        const tag = element("span", "tag frequency combined" + (allFrequencies ? "" : " more-frequencies"));
+        tag.dataset.category = "frequency";
+        tag.appendChild(element("span", "tag-name", (model.labels && model.labels.rank) || "Rank"));
+        tag.appendChild(element("span", "tag-value", String(Math.max(1, Math.round(mean)))));
+        tag.title = lists.map((f) => f.dictionary + " " + f.values.join(", ")).join("\n");
+        if (!allFrequencies) tag.addEventListener("click", (event) => { event.stopPropagation(); showAll(); });
+        tags.appendChild(tag);
+      }
       lists.forEach((list, index) => {
+        if (combined && !allFrequencies) return;
         if (shown && index >= shown) return;
         const tag = element("span", "tag frequency");
         tag.dataset.category = "frequency";
         tag.dataset.dictionary = list.dictionary;
-        tag.appendChild(element("span", "tag-name", list.dictionary));
+        tag.appendChild(element("span", "tag-name", ((model.look || {}).names || {})[list.dictionary] || list.dictionary));
         tag.appendChild(element("span", "tag-value", list.values.join(", ")));
         tags.appendChild(tag);
       });
-      if (shown && lists.length > shown) {
+      if (shown && lists.length > shown && !combined) {
         const more = element("span", "tag frequency more-frequencies", "+" + (lists.length - shown));
         more.dataset.category = "frequency";
         more.title = lists.slice(shown).map((f) => f.dictionary + " " + f.values.join(", ")).join("\n");
-        more.addEventListener("click", (event) => {
-          event.stopPropagation();
-          allFrequencies = true;
-          document.querySelectorAll(".tags.frequencies").forEach((row) => {
-            const index = Number(row.closest(".entry") ? row.closest(".entry").dataset.index : -1);
-            const one = (model.entries || [])[index];
-            if (one) row.replaceWith(headline(one).querySelector(".tags.frequencies"));
-          });
-          reportSoon();
-        });
+        more.addEventListener("click", (event) => { event.stopPropagation(); showAll(); });
         tags.appendChild(more);
       }
       head.appendChild(tags);
@@ -1323,6 +1624,8 @@
   }
 
   /** The frequencies shown before "+N" when look.frequencies does not say. */
+  /** Words whose meaning was asked for while it was kept back (look.recall), since the page loaded. */
+  const recalled = {};
   const FREQUENCIES_SHOWN = 4;
   let allFrequencies = false;
 
@@ -1332,8 +1635,8 @@
 
   /**
    * The pitch accent to draw over the entry's reading (look.pitch "over"): the first position a
-   * dictionary gives for this very reading, as {position, draw()}; null when there is none or
-   * another form is chosen.
+   * dictionary gives for this very reading, as {position, several, draw()}; null when there is
+   * none or another form is chosen. `several`: the reading has more than one fall.
    */
   function overReading(entry) {
     if (((model.look || {}).pitch || "over") !== "over") return null;
@@ -1344,9 +1647,16 @@
     if (!one || !/^[\u3040-\u30ff]+$/.test(reading)) return null;
     const position = one.positions[0];
     const parts = morae(reading);
+    // Every fall the dictionaries give this very reading, each once.
+    const falls = [];
+    accents.forEach((a) => {
+      if (toHiragana(a.reading || reading) !== readingHira) return;
+      (a.positions || []).forEach((p) => { if (falls.indexOf(p) < 0) falls.push(p); });
+    });
     return {
       position: position,
       reading: reading,
+      several: falls.length > 1,
       draw: () => {
         const node = pitchText(parts, position, false);
         node.classList.add("over");
@@ -1360,9 +1670,10 @@
   /**
    * The headline's pitch accents in the form chosen (look.pitch: over, graph, text, number, all,
    * off). With "over", the one drawn over the reading (`over`) is left out and any other is
-   * written beside the word as text.
+   * written beside the word as a reading with its line, in the reading's look (`.pitch-accent.over`);
+   * `withFirst` keeps the first too (a word said in several ways: all of them in one row).
    */
-  function pitchesOf(entry, over) {
+  function pitchesOf(entry, over, withFirst) {
     let form = ((model.look || {}).pitch || "over");
     if (form === "off") return [];
     if (form === "over") form = "text";
@@ -1385,12 +1696,18 @@
       if (same) { if (same.dictionaries.indexOf(one.dictionary) < 0) same.dictionaries.push(one.dictionary); }
       else shown.push({ position: position, reading: reading, dictionaries: [one.dictionary] });
     }));
-    return shown.filter((one) => !over || one.position !== over.position || toHiragana(one.reading) !== toHiragana(over.reading)).map((one) => {
+    return shown.filter((one) => !over || withFirst || one.position !== over.position || toHiragana(one.reading) !== toHiragana(over.reading)).map((one) => {
       const parts = morae(one.reading);
-      const node = element("span", "pitch-accent");
+      // Beside a reading that has its line over it (`over`): another fall of the word, drawn alike.
+      const node = element("span", over ? "pitch-accent over" : "pitch-accent");
       node.dataset.position = String(one.position);
+      node.dataset.reading = toHiragana(one.reading);
       node.title = "[" + one.position + "] " + one.dictionaries.join(" · ");
-      if (form === "text" || form === "all") node.appendChild(pitchText(parts, one.position, form === "all"));
+      if (form === "text" || form === "all") {
+        const text = pitchText(parts, one.position, form === "all");
+        if (over) text.classList.add("over");
+        node.appendChild(text);
+      }
       if ((form === "graph" || form === "all") && parts.length) node.appendChild(pitchGraph(parts.length, one.position));
       if (form === "all") node.appendChild(element("span", "pitch", "[" + one.position + "]"));
       return node;
@@ -1459,14 +1776,13 @@
 
   /** A dictionary's name as a label: without the date or revision its title ends in. */
   function dictionaryLabel(name) {
+    // The user's own name for it (look.names, by title), where one is set.
+    const own = ((model.look || {}).names || {})[name];
+    if (own) return String(own);
     const short = String(name).replace(/\s*[\[(（]?(?:rev\.?\s*)?\d{4}[-./]\d{1,2}[-./]\d{1,2}[\])）]?\s*$/i, "").trim();
     return short || String(name);
   }
 
-  /**
-   * `defer`, when given, takes the drawing of the layouts after the first few (a function to
-   * run a moment later): an entry with many dictionaries shows its first ones at once.
-   */
   /**
    * A sense whose definition came out with nothing to read or see (a dictionary's empty
    * numbered heading: the maintainer's recording showed "1" and "3" alone) is not shown.
@@ -1478,9 +1794,151 @@
     item.classList.add("empty");
   }
 
+  // ---- Dictionaries folded to a line (look.fold, look.folds; README, "Folded dictionaries") ----
+  /** What the reader opened or folded by hand since the page loaded, by dictionary: it wins. */
+  const foldChoice = {};
+
+  /** Which of an entry's dictionaries (`names`, in order) are folded: name → true. */
+  function foldedOf(names) {
+    const look = model.look || {};
+    const asked = look.fold === undefined || look.fold === null ? -1 : Number(look.fold);
+    const set = look.folds || {};
+    // By itself (-1): nothing changes for up to three dictionaries; with more, the first two are
+    // open. 0: all open. N: the first N.
+    const open = asked < 0 ? (names.length > 3 ? 2 : names.length) : (asked === 0 ? names.length : asked);
+    const folded = {};
+    let any = false;
+    names.forEach((name, at) => {
+      let fold = at >= open;
+      if (set[name] === "open") fold = false;
+      else if (set[name] === "folded") fold = true;
+      if (foldChoice[name] !== undefined) fold = !foldChoice[name];
+      folded[name] = fold;
+      if (!fold) any = true;
+    });
+    // A word is never shown with every dictionary folded: the first one that has it opens.
+    if (!any && names.length) folded[names[0]] = false;
+    return folded;
+  }
+
+  /** The first words of a glossary item, as plain text (`room.left` characters at most). */
+  function plainOf(node, room) {
+    if (room.left <= 0 || node === null || node === undefined) return "";
+    if (typeof node === "string") {
+      const text = node.slice(0, room.left);
+      room.left -= text.length + 1;
+      return text;
+    }
+    if (Array.isArray(node)) {
+      const parts = [];
+      for (let i = 0; i < node.length && room.left > 0; ++i) {
+        const part = plainOf(node[i], room);
+        if (part) parts.push(part);
+      }
+      return parts.join(" ");
+    }
+    if (typeof node !== "object") return "";
+    if (node.type === "image" || node.tag === "img" || node.tag === "rt" || node.tag === "rp") return "";
+    if (node.type === "text") return plainOf(node.text, room);
+    return plainOf(node.content, room);
+  }
+
+  /** What a folded dictionary says of the word in one line: the start of its first meaning. */
+  function previewOf(sense) {
+    const flat = (sense.glosses || []).join("; ");
+    const text = flat || plainOf(sense.content, { left: 120 });
+    return text.replace(/\s+/g, " ").trim().slice(0, 120);
+  }
+
+  /**
+   * A sense as its list item. `per`: how many senses each dictionary has among those shown.
+   * `state.defer`, when given, takes the drawing of the layouts after the first few (a function
+   * to run a moment later): an entry with many dictionaries shows its first ones at once.
+   */
+  function senseItem(sense, per, state) {
+    const item = element("li", "sense");
+    if (sense.dictionary) item.dataset.dictionary = sense.dictionary;
+    item.dataset.kind = senseKind(sense);
+    if (sense.name) item.classList.add("name");
+    // Every dictionary's layout is its own; look.glossary "compact" runs a word's gloss lists on
+    // one line and leaves its examples out (base.css, .popup[data-glossary="compact"]), as
+    // Yomitan's compact glossaries do. The flattened glosses are for a sense without one.
+    const laidOut = sense.content !== undefined && sense.content !== null;
+    if (laidOut) item.classList.add("laid-out");
+    if (!laidOut || per[sense.dictionary] > 1) item.appendChild(element("span", "number", String(sense.number)));
+    else item.classList.add("unnumbered");
+    // The tags stand as one quiet run before the meaning: the first two, the rest behind a
+    // count (a tap shows them), so a sense with five tags does not push its meaning away.
+    const tags = sense.tags || [];
+    if (tags.length) {
+      const run = element("span", "sense-tags");
+      tags.forEach((tag, at) => {
+        const node = element("span", "tag" + (at >= 2 && tags.length > 3 ? " extra" : ""), tag);
+        node.dataset.category = "part-of-speech";
+        run.appendChild(node);
+      });
+      if (tags.length > 3) {
+        const more = element("span", "tag more-tags", "+" + (tags.length - 2));
+        more.dataset.category = "part-of-speech";
+        more.title = tags.slice(2).join(" · ");
+        more.addEventListener("click", (event) => { event.stopPropagation(); run.classList.add("all"); reportSoon(); });
+        run.appendChild(more);
+      }
+      item.appendChild(run);
+    }
+    if (laidOut) {
+      // A grammar or a character dictionary: its formation boxes, examples and tables as it set them.
+      if (state && state.defer && state.drawnNow >= EAGER_SENSES) {
+        const place = element("span", "sc-later");
+        item.appendChild(place);
+        state.defer(() => {
+          if (!place.parentNode) return;
+          const made = glossary(sense.content, sense.media);
+          place.parentNode.replaceChild(made, place);
+          emptied(item, made);
+        });
+      } else {
+        const made = glossary(sense.content, sense.media);
+        item.appendChild(made);
+        emptied(item, made);
+        if (state) ++state.drawnNow;
+      }
+    } else {
+      const glosses = element("span", "glosses");
+      (sense.glosses || []).forEach((gloss) => {
+        const one = element("span", "gloss", gloss);
+        one.dir = "auto"; // an Arabic gloss keeps its own order among the others
+        glosses.appendChild(one);
+      });
+      item.appendChild(glosses);
+      if (sense.notes) item.appendChild(element("span", "notes", " (" + sense.notes + ")"));
+    }
+    return item;
+  }
+
+  /** Opens a folded dictionary under its name, or folds an open one to its line. */
+  function toggleFold(name, mine, per) {
+    const opening = name.classList.contains("folded");
+    foldChoice[name.dataset.fold] = opening;
+    grow(name.closest(".entry"), () => {
+      if (opening) {
+        name.classList.remove("folded");
+        const preview = name.querySelector(".fold-preview");
+        if (preview) preview.remove();
+        const list = element("ol", "senses");
+        mine.forEach((sense) => list.appendChild(senseItem(sense, per, null)));
+        name.after(list);
+      } else {
+        while (name.nextElementSibling && name.nextElementSibling.classList.contains("senses")) name.nextElementSibling.remove();
+        name.classList.add("folded");
+        if (mine.length) name.appendChild(element("span", "fold-preview", previewOf(mine[0])));
+      }
+    });
+  }
+
   function senses(entry, kind, defer) {
     const out = document.createDocumentFragment();
-    let drawnNow = 0;
+    const state = { defer: defer, drawnNow: 0 };
     let list = null;
     const look = model.look || {};
     // With its card drawn, a name's own senses (the card's words again, as plain lines) are left out.
@@ -1490,79 +1948,41 @@
     const most = look.compact > 0 && (!kind || kind === "word") ? look.compact : 0;
     // A number says nothing beside a dictionary's only sense.
     const per = {};
-    shown.forEach((sense) => { per[sense.dictionary] = (per[sense.dictionary] || 0) + 1; });
+    const names = [];
+    shown.forEach((sense) => {
+      per[sense.dictionary] = (per[sense.dictionary] || 0) + 1;
+      if (names.indexOf(sense.dictionary) < 0) names.push(sense.dictionary);
+    });
     let count = 0;
     // A dictionary's name says nothing where every sense shown is that dictionary's.
-    const several = Object.keys(per).length > 1;
+    const several = names.length > 1;
+    // With several, a dictionary may be folded to its name and the start of its first meaning:
+    // its senses are drawn when it is opened (a tap on the name; a tap on an open one folds it).
+    const folded = several ? foldedOf(names) : {};
+    let marked = false;
     shown.forEach((sense) => {
       if (sense.heading && several) {
         const name = element("div", "dictionary-name");
         name.appendChild(element("span", "dictionary-label", dictionaryLabel(sense.heading)));
         name.dataset.dictionary = sense.heading;
+        name.dataset.fold = sense.dictionary;
+        const mine = shown.filter((one) => one.dictionary === sense.dictionary);
+        if (folded[sense.dictionary]) {
+          name.classList.add("folded");
+          name.appendChild(element("span", "fold-preview", previewOf(mine[0])));
+          // Opened as a "more" is: the same button of a controller, marked on the first one.
+          if (keyOf("more") && !marked) { name.appendChild(keyMark(keyOf("more"))); marked = true; }
+        }
+        name.addEventListener("click", (event) => { event.stopPropagation(); toggleFold(name, mine, per); });
         out.appendChild(name);
         list = null;
       }
+      if (folded[sense.dictionary]) return;
       if (!list) {
         list = element("ol", "senses");
         out.appendChild(list);
       }
-      const item = element("li", "sense");
-      if (sense.dictionary) item.dataset.dictionary = sense.dictionary;
-      item.dataset.kind = senseKind(sense);
-      if (sense.name) item.classList.add("name");
-      // Every dictionary's layout is its own; look.glossary "compact" runs a word's gloss lists on
-      // one line and leaves its examples out (base.css, .popup[data-glossary="compact"]), as
-      // Yomitan's compact glossaries do. The flattened glosses are for a sense without one.
-      const laidOut = sense.content !== undefined && sense.content !== null;
-      if (laidOut) item.classList.add("laid-out");
-      if (!laidOut || per[sense.dictionary] > 1) item.appendChild(element("span", "number", String(sense.number)));
-      else item.classList.add("unnumbered");
-      // The tags stand as one quiet run before the meaning: the first two, the rest behind a
-      // count (a tap shows them), so a sense with five tags does not push its meaning away.
-      const tags = sense.tags || [];
-      if (tags.length) {
-        const run = element("span", "sense-tags");
-        tags.forEach((tag, at) => {
-          const node = element("span", "tag" + (at >= 2 && tags.length > 3 ? " extra" : ""), tag);
-          node.dataset.category = "part-of-speech";
-          run.appendChild(node);
-        });
-        if (tags.length > 3) {
-          const more = element("span", "tag more-tags", "+" + (tags.length - 2));
-          more.dataset.category = "part-of-speech";
-          more.title = tags.slice(2).join(" · ");
-          more.addEventListener("click", (event) => { event.stopPropagation(); run.classList.add("all"); reportSoon(); });
-          run.appendChild(more);
-        }
-        item.appendChild(run);
-      }
-      if (laidOut) {
-        // A grammar or a character dictionary: its formation boxes, examples and tables as it set them.
-        if (defer && drawnNow >= EAGER_SENSES) {
-          const place = element("span", "sc-later");
-          item.appendChild(place);
-          defer(() => {
-            if (!place.parentNode) return;
-            const made = glossary(sense.content, sense.media);
-            place.parentNode.replaceChild(made, place);
-            emptied(item, made);
-          });
-        } else {
-          const made = glossary(sense.content, sense.media);
-          item.appendChild(made);
-          emptied(item, made);
-          ++drawnNow;
-        }
-      } else {
-        const glosses = element("span", "glosses");
-        (sense.glosses || []).forEach((gloss) => {
-          const one = element("span", "gloss", gloss);
-          one.dir = "auto"; // an Arabic gloss keeps its own order among the others
-          glosses.appendChild(one);
-        });
-        item.appendChild(glosses);
-        if (sense.notes) item.appendChild(element("span", "notes", " (" + sense.notes + ")"));
-      }
+      const item = senseItem(sense, per, state);
       // Compact: the first few senses, the rest behind "more".
       if (most && ++count > most) item.classList.add("later");
       list.appendChild(item);
@@ -1726,6 +2146,44 @@
     }, 0);
   }
 
+  /** Whether [entry] should hide its meaning behind "Show meaning" under look.recall. */
+  function wantsRecall(entry) {
+    const recall = (model.look || {}).recall;
+    const inDeck = entry.state === "inDeck";
+    return recall === "seen" ? !!entry.history || inDeck : recall === "anki" ? inDeck : false;
+  }
+
+  /** Hides [section]'s meaning behind "Show meaning" when [entry] matches look.recall. */
+  function applyRecall(section, entry, insert) {
+    if (!wantsRecall(entry) || section.classList.contains("recall") || section.querySelector(":scope > .recall-more")) return;
+    if (recalled[entry.expression + "\n" + entry.reading]) return;
+    const before = !insert && section.querySelector(":scope > .dictionary-name, :scope > .senses, :scope > .name-card, :scope > .grammar, :scope > .forms");
+    if (!insert && !before) return;
+    section.classList.add("recall");
+    const show = element("div", "link more recall-more", (model.labels && model.labels.recall) || "Show meaning");
+    if (keyOf("more")) show.appendChild(keyMark(keyOf("more")));
+    show.addEventListener("click", (event) => {
+      event.stopPropagation();
+      recalled[entry.expression + "\n" + entry.reading] = true;
+      section.classList.remove("recall");
+      show.remove();
+      reportSoon();
+    });
+    if (insert) insert(show);
+    else section.insertBefore(show, before);
+  }
+
+  /** Keeps [section]'s recall curtain in step when Anki status arrives asynchronously. */
+  function syncRecall(section, entry, was) {
+    if (wantsRecall(entry)) {
+      if (was !== "working") applyRecall(section, entry, null);
+    } else if (section.classList.contains("recall")) {
+      section.classList.remove("recall");
+      const show = section.querySelector(":scope > .recall-more");
+      if (show) show.remove();
+    }
+  }
+
   /** Builds and caches one tab's pane (<div class="tab-pane">) with only the first entry eager. */
   function buildPane(paneKind, tabbed) {
     const pane = element("div", "tab-pane");
@@ -1780,6 +2238,9 @@
         if (cur.card && (model.look || {}).cards !== false && (!kind || kind === "name")) {
           [cur.card].concat(cur.card.others || []).forEach((card) => put(nameCard(card)));
         }
+        // look.recall: a word in Anki ("anki") or looked up before ("seen") keeps its meaning
+        // back until asked, so the reader can try to remember it first.
+        if (!asCharacter) applyRecall(section, cur, put);
         if (asCharacter) put(character(cur, kind));
         else put(senses(cur, kind, (job) => later.push(job)));
         if (cur.forms && cur.forms.length && (!kind || kind === "word")) put(forms(cur));
@@ -1858,6 +2319,7 @@
         popup.appendChild(link);
       }
     }
+    if (model.trail && model.trail.length) popup.appendChild(trailRow());
     // A tab for each kind of result there is (words, grammar, kanji, names), none for one kind;
     // the popup opens on the best match's.
     if (fresh) {
@@ -2370,8 +2832,22 @@
       if (entry && section) swapButtons(section, buttons(entry, index));
       reportSoon();
     },
+    /** The app's answer to {type:"say"}: the recording's address, or nothing where there is none. */
+    said(index, address) {
+      const entry = (model.entries || [])[index];
+      if (!entry) return;
+      if (voices.size > 40) voices.clear();
+      voices.set(voiceKey(entry), address || "");
+      playVoice(index, address || "");
+    },
     show(next) {
       asking = -1;
+      // A new result: a word under a resting pointer is not looked up until it moves.
+      clearTimeout(hoverTimer);
+      if (hoverHeld === null && lastPointer) hoverHeld = { x: lastPointer.x, y: lastPointer.y };
+      if (!next || !next.trail || !next.trail.length) hoverLast = "";
+      if (voice) { voice.pause(); voice = null; }
+      clearTimeout(autoSay);
       model = next || { entries: [] };
       if (model.pad !== undefined) pad = !!model.pad;
       if (model.styles !== undefined) dictionaryStyles(model.styles);
@@ -2381,6 +2857,10 @@
       }
       const began = performance.now();
       draw(true);
+      // Said by itself once the popup has stood for a moment: a pointer passing over words asks for nothing.
+      if ((model.look || {}).audio === "auto" && model.entries && model.entries[0] && speaks(model.entries[0])) {
+        autoSay = setTimeout(() => say(0), 350);
+      }
       // How long the page took, for the app's log (the maintainer, 2026-11-28: the popup slow on
       // the Thor); the first frame after it says when it was on the screen.
       const drawn = performance.now();
@@ -2470,7 +2950,16 @@
       // The chosen entry, else the first one this tab shows (the others' entries are hidden).
       const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
       if (!section) return;
-      const more = Array.from(section.querySelectorAll(".more, .sense-more, .more-tags, .more-frequencies"))
+      // The dictionary the d-pad's left and right are on: opened, or collapsed again.
+      const line = cursorLine(section);
+      if (line && !section.classList.contains("recall")) {
+        line.click();
+        markLine(section, line);
+        post({ type: "feedback", kind: "step" });
+        reportSoon();
+        return;
+      }
+      const more = Array.from(section.querySelectorAll(".more, .sense-more, .dictionary-name.folded, .more-tags, .more-frequencies"))
         .find((el) => el.offsetParent !== null);
       if (more) {
         more.click();
@@ -2533,6 +3022,19 @@
       const button = section && section.querySelector(".card." + (audio ? "addAudio" : "add"));
       if (button) button.click();
     },
+    /**
+     * Says the chosen entry's word (the controller's L3, Ctrl+P on a computer): the chosen
+     * entry, else the first one this tab shows. False where it has no speaker.
+     */
+    sayChosen() {
+      if (asking >= 0) return false;
+      const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
+      const button = section && section.querySelector(".say");
+      if (!button) return false;
+      press(button);
+      say(Number(section.dataset.index));
+      return true;
+    },
     /** Whether a controller is the input: its buttons are marked on the tabs and the card buttons. */
     setPad(on, keys) {
       pad = !!on;
@@ -2554,7 +3056,10 @@
       // The controller's own letters for the marks (model.keys), known once it was used.
       if (keys) {
         model.keys = keys;
-        popup.querySelectorAll(".card .key-mark").forEach((mark) => { mark.textContent = keyOf(mark.parentNode.dataset.kind); });
+        popup.querySelectorAll(".card .key-mark, .say .key-mark").forEach((mark) => {
+          mark.textContent = keyOf(mark.parentNode.dataset.kind);
+          mark.style.display = mark.textContent ? "" : "none"; // no button for it
+        });
         const left = popup.querySelector(".tabs .key-mark.left");
         const right = popup.querySelector(".tabs .key-mark.right");
         if (left) left.textContent = keyOf("left") || "L";
@@ -2585,6 +3090,7 @@
       sections.forEach((section) => {
         section.dataset.state = state;
         swapButtons(section, buttons(entry, index));
+        syncRecall(section, entry, was);
         // The card was just made: the book lands where the plus was.
         if (state === "inDeck" && was === "working") play(section.querySelector(".card.book"), "landing");
       });
@@ -2630,6 +3136,7 @@
           nodes.forEach((section) => {
             section.dataset.state = item.state;
             swapButtons(section, buttons(entry, index));
+            syncRecall(section, entry, was);
             buttonsChanged = true;
             if (item.state === "inDeck" && was === "working") {
               play(section.querySelector(".card.book"), "landing");

@@ -141,6 +141,27 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
 
     /** The question about a card's audio, answered in the page. */
     var onListen: (() -> Unit)? = null
+
+    /** The user's own CSS for a dictionary's meanings, by title (ReaderSettings.dictionaryCss). */
+    var dictionaryCss: Map<String, String> = emptyMap()
+
+    /** The speaker by a word was pressed: the word, and its place in the popup for [said]. */
+    var onSay: ((Int, LookupResult) -> Unit)? = null
+
+    /** The answer to [onSay]: the recording as a data: address, or "" where there is none. */
+    fun said(index: Int, address: String) {
+        page()?.call("Reader.said($index, ${JSONObject.quote(address)})")
+    }
+
+    /** A word in a meaning was tapped: its text from there on, and whether it is a link's whole text. */
+    var onLookInside: ((String, Boolean) -> Unit)? = null
+
+    /** Back to an earlier word of [trail] (its index), or to the last one (-1). */
+    var onBack: ((Int) -> Unit)? = null
+
+    /** The words that led to the one shown, looked up one inside the other; [here] is the one shown. */
+    var trail: List<String> = emptyList()
+    var here = ""
     var onKeep: (() -> Unit)? = null
     var onDrop: (() -> Unit)? = null
 
@@ -357,10 +378,15 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             .put("book", context.getString(R.string.reader_lookup_in_deck))
             .put("dictionaries", context.getString(R.string.reader_lookup_open_dictionaries))
             .put("more", context.getString(R.string.reader_lookup_more))
+            .put("rank", context.getString(R.string.reader_lookup_rank))
+            .put("recall", context.getString(R.string.reader_lookup_recall))
             .put("listen", context.getString(R.string.reader_audio_listen))
             .put("stop", context.getString(R.string.reader_audio_stop))
             .put("keep", context.getString(R.string.reader_audio_keep))
             .put("drop", context.getString(R.string.reader_audio_drop))
+            .put("back", context.getString(R.string.reader_lookup_back))
+            .put("say", context.getString(R.string.reader_lookup_say))
+            .put("noAudio", context.getString(R.string.reader_lookup_no_audio))
         val model = PopupPage.model(
             JSONArray(), message, cardCorner.name.lowercase(), allowDuplicates, markUnknown, textScale,
             Console.APP_KEY, org.readers.app.reader.ReaderSession.gameKey, labels, look
@@ -375,6 +401,12 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         // The dictionaries' own stylesheets (styles.css), each for its own senses: only when they
         // are not what the page has (it keeps them, scoped, between lookups).
         (styles ?: runCatching { org.readers.app.reader.dict.DictionaryStore.get(context).database.styles() }.getOrNull())
+            ?.let { own ->
+                // The user's CSS for a dictionary comes after that dictionary's own.
+                if (dictionaryCss.isEmpty()) own else HashMap(own).also { all ->
+                    for ((title, css) in dictionaryCss) all[title] = (all[title]?.let { it + "\n" } ?: "") + css
+                }
+            }
             ?.let { styles ->
                 if (styles != pageStyles) {
                     model.put("styles", JSONObject(styles))
@@ -383,6 +415,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             }
         // The d-pad goes from entry to entry, as on a computer (Reader.entry).
         model.put("choose", pad)
+        if (trail.isNotEmpty()) model.put("trail", JSONArray(trail)).put("here", here)
         val head = model.toString()
         page.call("Reader.show(" + head.substring(0, head.length - 1) + ",\"entries\":" + entries + "})")
     }
@@ -449,6 +482,10 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             "book" -> shownResults.getOrNull(index)?.let { onShowNotes?.invoke(it) }
             "dictionaries" -> onOpenDictionaries?.invoke()
             "listen" -> onListen?.invoke()
+            "say" -> shownResults.getOrNull(index)?.let { onSay?.invoke(index, it) }
+            "lookup" -> message.optString("text").takeIf { it.isNotEmpty() }
+                ?.let { onLookInside?.invoke(it, message.optBoolean("whole")) }
+            "back" -> onBack?.invoke(message.optInt("to", -1))
             "keep" -> onKeep?.invoke()
             "drop" -> onDrop?.invoke()
         }
@@ -1073,6 +1110,12 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     /** Cycles characters on the Kanji tab (d-pad Left / Right on a controller). */
     fun kanjiStep(step: Int) {
         page?.call("Reader.kanjiStep(${if (step < 0) -1 else 1})")
+    }
+
+    /** Says the chosen entry's word, as its speaker does (a controller's L3, P on a keyboard). */
+    fun sayChosen() {
+        val page = page ?: return
+        if (scroll.visibility == GONE) page.call("Reader.sayChosen()")
     }
 
     /** Opens or closes the chosen entry's "more" (a controller's east): a grammar entry's, for one. */

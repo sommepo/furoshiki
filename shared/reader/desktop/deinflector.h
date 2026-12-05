@@ -56,6 +56,8 @@ private:
         QString suffix_out;
         int class_in;
         int class_out;
+        /// The ending counts only right after a kanji: 高え, but not こえ.
+        bool after_kanji{false};
     };
 
     void Apply(const QList<int>& candidates, const Deinflection& current,

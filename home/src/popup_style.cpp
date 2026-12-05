@@ -32,6 +32,12 @@ constexpr Pair Keys[] = {
     {"reader_popup_portrait", "popup.portrait"},
     {"reader_popup_glossary", "popup.glossary"},
     {"reader_popup_pitch", "popup.pitch"},
+    {"reader_popup_fold", "popup.fold"},
+    {"reader_popup_frequency", "popup.frequency"},
+    {"reader_popup_recall", "popup.recall"},
+    {"reader_popup_audio", "popup.audio"},
+    {"reader_word_audio_sources", "popup.audio_sources"},
+    {"reader_scan_replacements", "popup.replacements"},
     {"reader_popup_width", "popup.width"},
 };
 
@@ -69,6 +75,10 @@ QJsonObject LookOf(const std::function<QString(const QString&)>& value) {
     const int opacity = text("reader_popup_opacity").toInt(&has_opacity);
     bool has_compact = false;
     const int compact = text("reader_popup_compact").toInt(&has_compact);
+    bool has_fold = false;
+    const int fold = text("reader_popup_fold").toInt(&has_fold);
+    const QString recall = text("reader_popup_recall");
+    const QString audio = text("reader_popup_audio");
     // Nothing chosen: 90 % solid, the published default since 2026-11-15 (ReaderSettings::PopupOpacity).
     return QJsonObject{{QStringLiteral("opacity"), has_opacity ? std::clamp(opacity, 0, 100) : 90},
                        {QStringLiteral("radius"), has_radius ? std::clamp(radius, -1, 28) : -1},
@@ -80,7 +90,14 @@ QJsonObject LookOf(const std::function<QString(const QString&)>& value) {
                        {QStringLiteral("pitch"), QStringList{QStringLiteral("graph"), QStringLiteral("text"), QStringLiteral("number"),
                                                              QStringLiteral("all"), QStringLiteral("off")}.contains(pitch)
                                                      ? pitch : QStringLiteral("over")},
-                       {QStringLiteral("width"), (!has_width || width <= 0) ? 0 : std::clamp(width, 280, 1000)}};
+                       {QStringLiteral("width"), (!has_width || width <= 0) ? 0 : std::clamp(width, 280, 1000)},
+                       {QStringLiteral("fold"), has_fold ? std::clamp(fold, -1, 9) : -1},
+                       {QStringLiteral("frequency"), text("reader_popup_frequency") == QStringLiteral("lists")
+                                                         ? QStringLiteral("lists") : QStringLiteral("auto")},
+                       {QStringLiteral("recall"), recall == QStringLiteral("anki") || recall == QStringLiteral("seen")
+                                                      ? recall : QStringLiteral("off")},
+                       {QStringLiteral("audio"), audio == QStringLiteral("auto") || audio == QStringLiteral("off")
+                                                     ? audio : QStringLiteral("button")}};
 }
 
 QString Folder(const QString& program_folder) {
@@ -183,6 +200,41 @@ QList<PlaySetting> Settings(const QString& folder) {
     pitch.default_value = QStringLiteral("over");
     pitch.choices = {QStringLiteral("over"), QStringLiteral("graph"), QStringLiteral("text"), QStringLiteral("number"), QStringLiteral("all"),
                      QStringLiteral("off")};
+    // With many dictionaries: how many of a word's are open at first, the rest a line each.
+    PlaySetting fold;
+    fold.key = QStringLiteral("popup.fold");
+    fold.label = QStringLiteral("Collapse dictionaries");
+    fold.kind = PlaySetting::Choice;
+    fold.default_value = QStringLiteral("-1");
+    fold.choices = {QStringLiteral("-1"), QStringLiteral("0"), QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3")};
+    PlaySetting frequency;
+    frequency.key = QStringLiteral("popup.frequency");
+    frequency.label = QStringLiteral("Frequency");
+    frequency.kind = PlaySetting::Choice;
+    frequency.default_value = QStringLiteral("auto");
+    frequency.choices = {QStringLiteral("auto"), QStringLiteral("lists")};
+    PlaySetting recall;
+    recall.key = QStringLiteral("popup.recall");
+    recall.label = QStringLiteral("Hide meanings");
+    recall.kind = PlaySetting::Choice;
+    recall.default_value = QStringLiteral("off");
+    recall.choices = {QStringLiteral("off"), QStringLiteral("anki"), QStringLiteral("seen")};
+    PlaySetting audio;
+    audio.key = QStringLiteral("popup.audio");
+    audio.label = QStringLiteral("Word audio");
+    audio.kind = PlaySetting::Choice;
+    audio.default_value = QStringLiteral("button");
+    audio.choices = {QStringLiteral("button"), QStringLiteral("auto"), QStringLiteral("off")};
+    // A line a source, tried in order: "jpod", or an address with {term} and {reading}.
+    PlaySetting sources;
+    sources.key = QStringLiteral("popup.audio_sources");
+    sources.label = QStringLiteral("Audio sources");
+    sources.kind = PlaySetting::Text;
+    // A line a rule, "pattern => replacement", made before a lookup (ReaderApp::ScanText).
+    PlaySetting replacements;
+    replacements.key = QStringLiteral("popup.replacements");
+    replacements.label = QStringLiteral("Text replacements");
+    replacements.kind = PlaySetting::Text;
     // The design right after the look it is made over.
     return {theme,
             design,
@@ -193,9 +245,15 @@ QList<PlaySetting> Settings(const QString& folder) {
             number("popup.width", "Maximum width", 0, 1000, 20, "0"),
             glossary,
             number("popup.compact", "Meanings before \"more\"", 0, 9, 1, "0"),
+            fold,
+            frequency,
             pitch,
             hide,
-            portrait};
+            portrait,
+            recall,
+            audio,
+            sources,
+            replacements};
 }
 
 std::optional<QString> Layered(const PlaySettings& play, const QString& folder, const QString& reader_key,

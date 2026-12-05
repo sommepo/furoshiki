@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QThread>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QStandardPaths>
@@ -64,6 +65,9 @@
 #include "pad_bluetooth.h"
 #include "goal_abacus.h"
 #include "jiten.h"
+#include "dictionary_setup.h"
+#include "pc_launch.h"
+#include "shelf_time.h"
 
 namespace {
 
@@ -329,7 +333,7 @@ int main(int argc, char** argv) {
         CHECK(Home::PopupDesign::Shown(mine.name, mine.base) == QStringLiteral("Serif noir · mine"));
         CHECK(Home::PopupDesign::InFolder(folder, QStringLiteral("paper")).isEmpty() && Home::PopupDesign::InFolder(folder, QStringLiteral("yomitan-dark")).size() == 1);
         const QList<Home::PlaySetting> popup = Home::PopupStyle::Settings(folder);
-        CHECK(popup.size() == 12 && popup[0].Common() && popup[1].key == QStringLiteral("popup.design") && popup[1].choices.contains(mine.name));
+        CHECK(popup.size() == 18 && popup[0].Common() && popup[1].key == QStringLiteral("popup.design") && popup[1].choices.contains(mine.name));
         Home::PlaySettings settings(program.filePath(QStringLiteral("settings.json")));
         const auto layered = [&](const char* key, const char* console = "", const char* game = "") {
             return Home::PopupStyle::Layered(settings, folder, QString::fromLatin1(key), QString::fromLatin1(console),
@@ -1466,6 +1470,26 @@ server.serve_forever()
         auto event = ReadInjectLine(QByteArray(reinterpret_cast<const char*>(u8"{\"type\":\"send\",\"payload\":{\"cmd\":\"copy\",\"text\":\"雨が降り始めた。\"}}")));
         CHECK(event && event->kind == Event::Text && event->thread.key == AgentThread && event->text == U(u8"雨が降り始めた。"));
         CHECK(!ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"copy\",\"text\":null}}"));
+        {
+            // The engine's lines through a terminal (a game under Wine): the terminal's sequences
+            // out, a message in parts joined, a part out of place dropping its message.
+            InjectLines lines;
+            CHECK(lines.Take("\x1b[?25l{\"type\":\"log\",\"payload\":\"a\"}\x1b[?25h\r\r") == QByteArray("{\"type\":\"log\",\"payload\":\"a\"}"));
+            CHECK(lines.Take("plain words") == QByteArray("plain words") && lines.Take("\x1b[0;33myellow\x1b[0m") == QByteArray("yellow") && lines.Take("cut \x1b[12") == QByteArray("cut"));
+            const auto part = [](int id, int n, int of, const char* data) {
+                const QJsonObject payload{{QStringLiteral("cmd"), QStringLiteral("furoshiki_part")}, {QStringLiteral("id"), id}, {QStringLiteral("n"), n}, {QStringLiteral("of"), of}, {QStringLiteral("data"), QString::fromLatin1(data)}};
+                return QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("send")}, {QStringLiteral("payload"), payload}}).toJson(QJsonDocument::Compact);
+            };
+            CHECK(!lines.Take(part(1, 1, 3, "{\"type\":\"send\",\"payload\":{\"cmd\":\"copy\",")));
+            CHECK(!lines.Take("\x1b[?25l" + part(1, 2, 3, "\"text\":\"\\u96e8\\u304c") + "\x1b[?25h\r"));
+            const auto whole = lines.Take(part(1, 3, 3, "\"}}"));
+            CHECK(whole == QByteArray("{\"type\":\"send\",\"payload\":{\"cmd\":\"copy\",\"text\":\"\\u96e8\\u304c\"}}"));
+            const auto joined = whole ? ReadInjectLine(*whole) : std::nullopt;
+            CHECK(joined && joined->kind == Event::Text && joined->text == QString::fromUtf8("\xe9\x9b\xa8\xe3\x81\x8c"));
+            // The second part lost: nothing of that message, and the next message whole.
+            CHECK(!lines.Take(part(2, 1, 3, "abc")) && !lines.Take(part(2, 3, 3, "ghi")) && !lines.Take(part(2, 2, 3, "def")));
+            CHECK(!lines.Take(part(3, 1, 2, "{\"type\":")) && lines.Take(part(3, 2, 2, "\"x\"}")) == QByteArray("{\"type\":\"x\"}"));
+        }
         event = ReadInjectLine("[+] Agent loaded: ./NS_x.js");
         CHECK(event && event->kind == Event::Said && event->text == QStringLiteral("[+] Agent loaded: ./NS_x.js"));
         event = ReadInjectLine("\x1b[0;33mPlease update the game\x1b[0m");
@@ -1684,6 +1708,154 @@ server.serve_forever()
         }
         CHECK(has_parent); // this user's processes are listed (the one that started the tests)
 
+        // A Windows game that Wine or Proton runs (the Steam Deck): a made-up /proc with a 32-bit
+        // game under Proton, a program of Linux's and one of Wine's own with no command line.
+        {
+            const QString proc = made.path() + QStringLiteral("/wine/proc"), bin = made.path() + QStringLiteral("/wine/proton/files/bin");
+            const QString compat = made.path() + QStringLiteral("/wine/compatdata/7777");
+            QDir().mkpath(bin);
+            Write(bin + QStringLiteral("/wine-preloader"), QByteArray("\x7f" "ELF\x01\x01", 6));
+            Write(bin + QStringLiteral("/wine64-preloader"), QByteArray("\x7f" "ELF\x02\x01", 6));
+            Write(bin + QStringLiteral("/wine"), "x");
+            Write(bin + QStringLiteral("/wine64"), "x");
+            Write(made.path() + QStringLiteral("/wine/tool"), "x");
+            const auto process = [&](int pid, const QString& runs, const QByteArray& cmdline, const QByteArray& comm, const QByteArray& environ) {
+                const QString folder = proc + QLatin1Char('/') + QString::number(pid);
+                QDir().mkpath(folder);
+                Write(folder + QStringLiteral("/cmdline"), cmdline);
+                Write(folder + QStringLiteral("/comm"), comm);
+                Write(folder + QStringLiteral("/environ"), environ);
+                QFile::link(runs, folder + QStringLiteral("/exe"));
+            };
+            process(4242, bin + QStringLiteral("/wine-preloader"), QByteArray("Z:\\home\\deck\\Games\\Kaitou\\kaitou.exe\0-window\0", 46), "kaitou.exe\n",
+                    QByteArray("HOME=/home/deck\0", 16) + "WINEPREFIX=" + compat.toUtf8() + QByteArray("/pfx\0LD_PRELOAD=/steam/overlay.so\0WINEDEBUG=+all\0WINEFSYNC=1\0", 60));
+            process(4250, made.path() + QStringLiteral("/wine/tool"), QByteArray("tool\0", 5), "tool\n", QByteArray("HOME=/home/deck\0", 16));
+            process(4260, bin + QStringLiteral("/wine64-preloader"), QByteArray(), "services.exe\n", "STEAM_COMPAT_DATA_PATH=" + compat.toUtf8() + QByteArray("\0", 1));
+            process(4270, bin + QStringLiteral("/wine64-preloader"), QByteArray("C:\\self.exe\0", 12), "self.exe\n", QByteArray());
+            QDir().mkpath(proc + QStringLiteral("/sys"));
+            const QList<Program> listed = ProgramsIn(proc, 4270);
+            CHECK(listed.size() == 3 && listed[0].pid == 4260 && listed[0].name == QStringLiteral("services.exe") && listed[0].wine && !listed[0].is32);
+            CHECK(listed.size() == 3 && listed[1].name == QStringLiteral("tool") && !listed[1].wine && listed[1].path.endsWith(QStringLiteral("/wine/tool")));
+            CHECK(listed.size() == 3 && listed[2].pid == 4242 && listed[2].name == QStringLiteral("kaitou.exe") && listed[2].wine && listed[2].is32 &&
+                  listed[2].path == QStringLiteral("Z:\\home\\deck\\Games\\Kaitou\\kaitou.exe"));
+            // Their windows on the display (x11_windows.h): the game's by the Windows name its
+            // window carries, though inside Steam's container its process number is the tool's
+            // here; the tool's by its number; a window no program is named by is nobody's. A
+            // program keeps the window in front.
+            {
+                QList<Program> with = listed;
+                GiveWindows(with, {{QStringLiteral("怪盗"), QStringLiteral("kaitou.exe"), 4250},
+                                   {QStringLiteral("Kaitou settings"), QStringLiteral("KAITOU.EXE"), 4242},
+                                   {QStringLiteral("Tool"), QStringLiteral("tool"), 4250},
+                                   {QStringLiteral("Somebody's"), QStringLiteral("other.exe"), 4260},
+                                   {QStringLiteral("Nobody's"), QStringLiteral("xterm"), 0}});
+                CHECK(with.size() == 3 && with[2].window == QStringLiteral("怪盗") && with[1].window == QStringLiteral("Tool") && with[0].window.isEmpty());
+                // Two of one name: the window goes to the process it names.
+                QList<Program> two = listed;
+                two.append(two[2]);
+                two[3].pid = 4200;
+                GiveWindows(two, {{QStringLiteral("怪盗"), QStringLiteral("kaitou.exe"), 4200}});
+                CHECK(two[2].window.isEmpty() && two[3].window == QStringLiteral("怪盗"));
+            }
+            // The app Steam started the game as: from Steam's launcher above it, however many
+            // processes stand between; none for a program Steam did not start.
+            {
+                const auto above = [&](int pid, int parent, const QByteArray& name, const QByteArray& cmdline) {
+                    const QString folder = proc + QLatin1Char('/') + QString::number(pid);
+                    QDir().mkpath(folder);
+                    Write(folder + QStringLiteral("/stat"), QByteArray::number(pid) + " (" + name + ") S " + QByteArray::number(parent) + " 1 1 0 -1");
+                    if (!cmdline.isEmpty()) {
+                        Write(folder + QStringLiteral("/cmdline"), cmdline);
+                    }
+                };
+                above(4242, 4100, "kaitou.exe", QByteArray());
+                above(4100, 4000, "pv-bwrap (x) y", QByteArray("bwrap\0--args\0", 13));
+                above(4000, 900, "reaper", QByteArray("/home/deck/.local/share/Steam/ubuntu12_32/reaper\0SteamLaunch\0AppId=3123456789\0--\0proton\0", 88));
+                above(4250, 900, "tool", QByteArray());
+                above(900, 1, "steam", QByteArray("steam\0", 6));
+                CHECK(SteamAppOf(4242, proc) == 3123456789u && SteamAppOf(4000, proc) == 3123456789u);
+                CHECK(SteamAppOf(4250, proc) == 0 && SteamAppOf(9999, proc) == 0 && SteamAppOf(0, proc) == 0);
+                // A game started under Steam (Furoshiki in Game Mode): Proton names its windows
+                // "steam_app_<app>", given to the Wine program of that number started as that app,
+                // never to one of another app or none.
+                QList<Program> steam = listed;
+                GiveWindows(steam, {{QStringLiteral("Services"), QStringLiteral("steam_app_3123456789"), 4260},
+                                    {QStringLiteral("Other app"), QStringLiteral("steam_app_1"), 4242},
+                                    {QStringLiteral("怪盗"), QStringLiteral("steam_app_3123456789"), 4242}},
+                            proc);
+                CHECK(steam.size() == 3 && steam[2].window == QStringLiteral("怪盗") && steam[0].window.isEmpty());
+            }
+            const auto game = WineOf(4242, proc);
+            CHECK(game && game->name == QStringLiteral("kaitou.exe") && game->loader == bin + QStringLiteral("/wine64") && game->prefix == compat + QStringLiteral("/pfx") &&
+                  game->environment.contains(QStringLiteral("WINEFSYNC=1")));
+            CHECK(!WineOf(4250, proc) && !WineOf(9999, proc) && !WineOf(0, proc));
+            const auto service = WineOf(4260, proc);
+            CHECK(service && service->name == QStringLiteral("services.exe") && service->prefix == compat + QStringLiteral("/pfx"));
+            // The engine beside it: Windows' frida-inject by the game's Wine, the game by its name,
+            // the script by Wine's name for the file, the game's environment less what is its own.
+            if (game && service) {
+                const WineStart start = InjectUnderWine(*game, 4242, QStringLiteral("/opt/hooks/frida-inject.exe"), QStringLiteral("/home/deck/run/kaitou.js"), QString());
+                CHECK(start.command == QStringList({bin + QStringLiteral("/wine64"), QStringLiteral("/opt/hooks/frida-inject.exe"), QStringLiteral("-n"), QStringLiteral("kaitou.exe"), QStringLiteral("-s"),
+                                                    QStringLiteral("Z:\\home\\deck\\run\\kaitou.js"), QStringLiteral("-R"), QStringLiteral("qjs")}));
+                CHECK(start.environment.contains(QStringLiteral("WINEFSYNC=1")) && start.environment.contains(QStringLiteral("WINEDEBUG=-all")) && !start.environment.contains(QStringLiteral("WINEDEBUG=+all")) &&
+                      start.environment.contains(QStringLiteral("FUROSHIKI_GAME_PID=4242")) && start.environment.filter(QStringLiteral("LD_PRELOAD")).isEmpty() &&
+                      start.environment.filter(QStringLiteral("WINEPREFIX=")).size() == 1);
+                CHECK(InjectUnderWine(*game, 4242, QStringLiteral("i.exe"), QStringLiteral("/s.js"), QStringLiteral("/opt/enter.sh")).command.mid(0, 2) == QStringList({QStringLiteral("/opt/enter.sh"), bin + QStringLiteral("/wine64")}));
+                CHECK(InjectUnderWine(*service, 4260, QStringLiteral("i.exe"), QStringLiteral("/s.js"), QString()).environment.contains(QStringLiteral("WINEPREFIX=") + compat + QStringLiteral("/pfx")));
+            }
+#if defined(__linux__)
+            // A hook's processes left running are found by the game's mark and ended; another
+            // game's are left alone.
+            {
+                const auto marked = [](qint64 game) {
+                    auto* sleeper = new QProcess;
+                    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+                    environment.insert(QStringLiteral("FUROSHIKI_GAME_PID"), QString::number(game));
+                    sleeper->setProcessEnvironment(environment);
+                    sleeper->start(QStringLiteral("sleep"), {QStringLiteral("30")});
+                    sleeper->waitForStarted(3000);
+                    return sleeper;
+                };
+                QProcess* ours = marked(987654321);
+                QProcess* other = marked(987654322);
+                CHECK(EndMarkedHooks(987654321) == 1);
+                CHECK(ours->waitForFinished(3000));
+                CHECK(other->state() == QProcess::Running);
+                CHECK(EndMarkedHooks(987654321) == 0);
+                CHECK(EndMarkedHooks(987654322) == 1);
+                CHECK(other->waitForFinished(3000));
+                delete ours;
+                delete other;
+            }
+#endif
+            // Wine since 10 (GE-Proton 11 on a Deck, 2026-12-03): the game runs in
+            // lib/wine/<arch>-unix, the launcher is bin/wine three folders up, and the game's
+            // environment has what Wine set for that one process.
+            {
+                const QString proc11 = made.path() + QStringLiteral("/wine11/proc"), files = made.path() + QStringLiteral("/wine11/GE-Proton11/files");
+                QDir().mkpath(files + QStringLiteral("/lib/wine/i386-unix"));
+                QDir().mkpath(files + QStringLiteral("/bin"));
+                Write(files + QStringLiteral("/lib/wine/i386-unix/wine64-preloader"), QByteArray("\x7f" "ELF\x02\x01", 6));
+                Write(files + QStringLiteral("/lib/wine/i386-unix/wine"), "x");
+                Write(files + QStringLiteral("/bin/wine"), "x");
+                const QString folder = proc11 + QStringLiteral("/5151");
+                QDir().mkpath(folder);
+                Write(folder + QStringLiteral("/cmdline"), QByteArray("C:\\Games\\Yuki's\\yuki.exe\0\0\0", 27));
+                Write(folder + QStringLiteral("/comm"), "yuki.exe\n");
+                Write(folder + QStringLiteral("/environ"), QByteArray("WINEPREFIX=/p\0WINESERVERSOCKET=7\0WINELOADERNOEXEC=1\0WINEPRELOADRESERVE=110000-68000000\0WINEESYNC=1\0", 99));
+                QFile::link(files + QStringLiteral("/lib/wine/i386-unix/wine64-preloader"), folder + QStringLiteral("/exe"));
+                const auto newer = WineOf(5151, proc11);
+                CHECK(newer && newer->name == QStringLiteral("yuki.exe") && newer->loader == files + QStringLiteral("/bin/wine") && newer->prefix == QStringLiteral("/p"));
+                if (newer) {
+                    const WineStart start = InjectUnderWine(*newer, 5151, QStringLiteral("/opt/it's/frida-inject.exe"), QStringLiteral("/run/wine-5151.js"), QString(), QStringLiteral("/usr/bin/script"));
+                    CHECK(start.environment == QStringList({QStringLiteral("WINEPREFIX=/p"), QStringLiteral("WINEESYNC=1"), QStringLiteral("WINEDEBUG=-all"), QStringLiteral("FUROSHIKI_GAME_PID=5151")}));
+                    // With a terminal: script(1) runs the whole command as one line of a shell.
+                    CHECK(start.command.size() == 4 && start.command[0] == QStringLiteral("/usr/bin/script") && start.command[1] == QStringLiteral("-qec") && start.command[3] == QStringLiteral("/dev/null"));
+                    CHECK(start.command.value(2) == QStringLiteral("stty cols 32000 rows 50 2>/dev/null; exec '%1/bin/wine' '/opt/it'\\''s/frida-inject.exe' '-n' 'yuki.exe' '-s' 'Z:\\run\\wine-5151.js' '-R' 'qjs'").arg(files));
+                }
+            }
+        }
+
         // An engine run against a process: a stand-in that writes what Textractor's CLI writes
         // (a shell's printf of UTF-16LE), read into threads and lines by the runner.
         const QString standin = made.path() + QStringLiteral("/textractor-standin.sh");
@@ -1724,6 +1896,83 @@ server.serve_forever()
             CHECK(!runner.Start(plan, error) && error.contains(QStringLiteral("frida-inject")));
         }
         qunsetenv("READER_HOME_FRIDA_INJECT");
+#ifndef HOME_PUBLIC
+        // The runner against a game under Wine, with stand-ins: a real process whose program file
+        // is named as Wine's loader is and whose command line starts with a Windows path, and a
+        // "wine64" beside it that writes down what it was started with and says a line.
+        if (QFileInfo::exists(QStringLiteral("/bin/bash"))) {
+            const QString bin = made.path() + QStringLiteral("/standin-wine/bin"), asked = made.path() + QStringLiteral("/standin-wine/asked.txt");
+            QDir().mkpath(bin);
+            QDir().mkpath(made.path() + QStringLiteral("/standin-wine/modules/wine-game"));
+            // The shell itself under the loader's name, waiting for input that never comes.
+            QFile::copy(QStringLiteral("/bin/bash"), bin + QStringLiteral("/wine64-preloader"));
+            Write(bin + QStringLiteral("/wine64"), QStringLiteral("#!/bin/sh\nprintf '%s\\n' \"$@\" > '%1'\necho \"prefix=$WINEPREFIX debug=$WINEDEBUG pid=$FUROSHIKI_GAME_PID preload=$LD_PRELOAD\" >> '%1'\necho 'the engine under wine'\ncat '%1.says'\nsleep 0.3\n").arg(asked).toUtf8());
+            {
+                // What comes through a terminal: its own sequences round a line, and a message in
+                // two parts, in ASCII alone, as the host writes them there.
+                const QByteArray whole = "{\"type\":\"log\",\"level\":\"info\",\"payload\":\"joined \\u96e8\"}";
+                QByteArray says;
+                for (int n = 1; n <= 2; ++n) {
+                    const QJsonObject part{{QStringLiteral("cmd"), QStringLiteral("furoshiki_part")}, {QStringLiteral("id"), 1}, {QStringLiteral("n"), n}, {QStringLiteral("of"), 2},
+                                           {QStringLiteral("data"), QString::fromLatin1(n == 1 ? whole.left(20) : whole.mid(20))}};
+                    says += "\x1b[?25l" + QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("send")}, {QStringLiteral("payload"), part}}).toJson(QJsonDocument::Compact) + "\x1b[?25h\r\n";
+                }
+                Write(asked + QStringLiteral(".says"), says);
+            }
+            QFile::setPermissions(bin + QStringLiteral("/wine64"), QFile::permissions(bin + QStringLiteral("/wine64")) | QFileDevice::ExeOwner);
+            Write(made.path() + QStringLiteral("/standin-wine/frida-inject.exe"), "MZ");
+            Write(made.path() + QStringLiteral("/standin-wine/modules/wine-game/hook.js"), "// a module\n");
+            QProcess game;
+            QProcessEnvironment its = QProcessEnvironment::systemEnvironment();
+            its.insert(QStringLiteral("WINEPREFIX"), QStringLiteral("/made/up/pfx"));
+            its.insert(QStringLiteral("LD_PRELOAD"), QStringLiteral("/no/such/overlay.so"));
+            game.setProcessEnvironment(its);
+            game.start(QStringLiteral("/bin/bash"), {QStringLiteral("-c"), QStringLiteral("exec -a 'Z:\\games\\WineGame.exe' '%1/wine64-preloader' -c 'read line'").arg(bin)});
+            CHECK(game.waitForStarted(3000));
+            QElapsedTimer becoming;
+            becoming.start();
+            while (!WineOf(game.processId()) && becoming.elapsed() < 3000) {
+                QThread::msleep(20);
+            }
+            const auto found = ProgramNamed(QStringLiteral("winegame.exe"));
+            CHECK(found && found->pid == game.processId() && found->wine);
+            const QByteArray modules = qgetenv("READER_HOME_MODULES");
+            qputenv("READER_HOME_MODULES", (made.path() + QStringLiteral("/standin-wine/modules")).toUtf8());
+            qputenv("READER_HOME_FRIDA_INJECT_EXE", (made.path() + QStringLiteral("/standin-wine/frida-inject.exe")).toUtf8());
+            plan.script = QStringLiteral("module:wine-game");
+            plan.pid = game.processId();
+            plan.title = QStringLiteral("wine-game");
+            ended.clear();
+            CHECK(runner.Start(plan, error) && runner.Running());
+            waited.start();
+            while (ended.isEmpty() && waited.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            QFile was(asked);
+            const QStringList with = was.open(QIODevice::ReadOnly) ? QString::fromUtf8(was.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList();
+            const QString bundle = HooksFolder(made.path()) + QStringLiteral("/run/wine-%1.js").arg(game.processId());
+            const QString script = QStringLiteral("Z:") + QString(bundle).replace(QLatin1Char('/'), QLatin1Char('\\'));
+            CHECK(with.mid(0, 7) == QStringList({made.path() + QStringLiteral("/standin-wine/frida-inject.exe"), QStringLiteral("-n"), QStringLiteral("WineGame.exe"), QStringLiteral("-s"), script, QStringLiteral("-R"), QStringLiteral("qjs")}));
+            CHECK(with.value(7) == QStringLiteral("prefix=/made/up/pfx debug=-all pid=%1 preload=").arg(game.processId()));
+            CHECK(runner.Said().contains(QStringLiteral("the engine under wine")));
+            // Through the terminal: the two parts joined into the one message they were.
+            CHECK(runner.Said().contains(QString::fromUtf8("joined \xe9\x9b\xa8")));
+            {
+                // The bundle tells the host to write ASCII alone.
+                QFile written(bundle);
+                CHECK(written.open(QIODevice::ReadOnly) && written.readAll().contains("const FUROSHIKI_ASCII = true;\n"));
+            }
+            // And without Windows' frida-inject: said, with where to put it.
+            qputenv("READER_HOME_FRIDA_INJECT_EXE", "/no/such/frida-inject.exe");
+            if (FridaInjectForWine(made.path()).isEmpty()) {
+                CHECK(!runner.Start(plan, error) && error.contains(QStringLiteral("Wine or Proton")) && error.contains(QStringLiteral("frida-inject.exe")));
+            }
+            qunsetenv("READER_HOME_FRIDA_INJECT_EXE");
+            modules.isEmpty() ? qunsetenv("READER_HOME_MODULES") : qputenv("READER_HOME_MODULES", modules);
+            game.kill();
+            game.waitForFinished(2000);
+        }
+#endif
 #endif
         CHECK(KitOf(QStringLiteral("scripts")).from.contains(QStringLiteral("0xDC00/scripts")) && KitOf(QStringLiteral("luna")).from.contains(LunaVersion) && CanFetch(QStringLiteral("scripts")));
     }
@@ -2174,6 +2423,63 @@ function handler(regs, index) {
     }
 
     {
+        // The dictionaries' setup as a file: written by title in the lookup order, read back against
+        // another device's dictionaries (some missing, some the file does not name).
+        const auto entry = [](qint64 id, const char* title, bool on) {
+            Home::DictionaryEntry e;
+            e.id = id;
+            e.title = QString::fromUtf8(title);
+            e.enabled = on;
+            e.terms = 10;
+            return e;
+        };
+        QList<Home::DictionaryEntry> here{entry(1, "Jitendex", true), entry(2, "明鏡国語辞典", true), entry(3, "Grammar", false),
+                                          entry(4, "Names of a game", true)};
+        here[1].kind_chosen = true;
+        here[1].kind = QStringLiteral("word");
+        here[1].fold = QStringLiteral("folded");
+        here[1].category_chosen = true;
+        here[1].category = QStringLiteral("monolingual");
+        here[2].own_name = QStringLiteral("文法");
+        here[2].own_css = QStringLiteral(".x{}");
+        here[0].category_chosen = true; // chosen as no category
+        here[3].names = true;
+        const QByteArray file = Home::DictionarySetup::Write(here, QStringLiteral("2026-12-05T00:00:00Z"));
+        const QJsonObject root = QJsonDocument::fromJson(file).object();
+        const QJsonArray written = root.value(QStringLiteral("dictionaries")).toArray();
+        CHECK(written.size() == 3); // the names dictionary left out
+        CHECK(written[0].toObject().value(QStringLiteral("category")).toString() == QStringLiteral("none"));
+        CHECK(!written[0].toObject().contains(QStringLiteral("type")));
+        CHECK(written[1].toObject().value(QStringLiteral("type")).toString() == QStringLiteral("word"));
+        CHECK(written[2].toObject().value(QStringLiteral("enabled")).toBool(true) == false);
+
+        // Another device: the order the other way, one more of its own after Grammar, Jitendex missing.
+        QList<Home::DictionaryEntry> there{entry(20, "Grammar", true), entry(21, "Own one", true), entry(22, "明鏡国語辞典", false),
+                                           entry(23, "Names of a game", true)};
+        there[3].names = true;
+        const Home::DictionarySetup::Plan plan = Home::DictionarySetup::Read(file, there);
+        CHECK(plan.error.isEmpty());
+        CHECK(plan.order == (QList<qint64>{22, 20, 21})); // the file's order, the own one after Grammar, names out
+        CHECK(plan.missing == QStringList{QStringLiteral("Jitendex")});
+        CHECK(plan.left == 1);
+        CHECK(plan.settings.size() == 2);
+        for (const auto& one : plan.settings) {
+            if (one.id == 22) {
+                CHECK(one.enabled && one.kind == QStringLiteral("word") && one.fold == QStringLiteral("folded") &&
+                      one.category == QStringLiteral("monolingual") && one.name.isEmpty());
+            } else {
+                CHECK(!one.enabled && one.kind.isEmpty() && one.name == QStringLiteral("文法") && one.css == QStringLiteral(".x{}") &&
+                      one.category.isEmpty());
+            }
+        }
+        // A dictionary before every one the file names stays at the top.
+        const Home::DictionarySetup::Plan first = Home::DictionarySetup::Read(file, {entry(30, "Own one", true), entry(31, "Grammar", true)});
+        CHECK(first.order == (QList<qint64>{30, 31}));
+        CHECK(!Home::DictionarySetup::Read("{}", there).error.isEmpty());
+        CHECK(!Home::DictionarySetup::Read(file, {entry(40, "Other", true)}).error.isEmpty());
+    }
+
+    {
         // Jiten's badge: the band is the whole part of the difficulty, as Jiten's site names it.
         CHECK(Home::Jiten::BandName(0.4) == QStringLiteral("Beginner"));
         CHECK(Home::Jiten::BandName(1.99) == QStringLiteral("Easy"));
@@ -2188,6 +2494,7 @@ function handler(regs, index) {
         CHECK(Home::Jiten::BandColour(1.2) != Home::Jiten::BandColour(3.2));
         // A record's figures count only with its deck; one looked for and not found says so.
         const auto of = [](const char* json) { return Home::Jiten::Of(QJsonDocument::fromJson(json).object()); };
+#ifndef HOME_PUBLIC
         const Home::Jiten::Figures known = of(R"({"jiten": 283, "jiten_figures": {"difficulty": 2.9, "words": 281963}})");
         CHECK(known.Known() && known.difficulty == 2.9 && known.words == 281963 && !known.none);
         CHECK(!of(R"({"jiten_figures": {"difficulty": 2.9, "words": 281963}})").Known());
@@ -2221,6 +2528,191 @@ function handler(regs, index) {
             with_figures += figures.Known() ? 1 : 0;
         }
         CHECK(games > 50 && with_figures > 50);
+#else
+        // Public builds omit Jiten figures altogether.
+        CHECK(!of(R"({"jiten": 283, "jiten_figures": {"difficulty": 2.9, "words": 281963}})").Known());
+        CHECK(!of(R"({"jiten_none": "Not on Jiten"})").none);
+#endif
+    }
+
+#ifndef _WIN32
+    {
+        // A PC title started from the library (pc_launch.h), on Linux through Proton. Nothing is
+        // run: the plan is only looked at.
+        QTemporaryDir pc;
+        const QString home = pc.filePath(QStringLiteral("home"));
+        const QString shared = pc.filePath(QStringLiteral("shared"));
+        QDir().mkpath(home + QStringLiteral("/Games/Rance/Data"));
+        Write(home + QStringLiteral("/Games/Rance/Rance01.exe"), "MZ");
+        QDir().mkpath(home + QStringLiteral("/Games/Big/pfx/drive_c"));
+        Write(home + QStringLiteral("/Games/Big/pfx/drive_c/Other.exe"), "MZ");
+        CHECK(Home::PcLaunch::LocalPath(QStringLiteral("Z:\\home\\a\\b.exe")) == QStringLiteral("/home/a/b.exe"));
+        CHECK(Home::PcLaunch::LocalPath(QStringLiteral("C:\\b.exe")) == QStringLiteral("C:\\b.exe"));
+        const QStringList folders = Home::PcLaunch::UsualFolders(home);
+        CHECK(folders.first() == home + QStringLiteral("/Games"));
+        // Found by name in any case, a known path first, never inside a Wine prefix.
+        const QString found = Home::PcLaunch::FindProgram(QStringLiteral("rance01.EXE"), {}, folders);
+        CHECK(found == home + QStringLiteral("/Games/Rance/Rance01.exe"));
+        CHECK(Home::PcLaunch::FindProgram(QStringLiteral("Other.exe"), {}, folders).isEmpty());
+        CHECK(Home::PcLaunch::FindProgram(QStringLiteral("x.exe"), found, folders) == found);
+        CHECK(Home::PcLaunch::FindProgram(QStringLiteral("rance01.exe"), {}, folders, 0).isEmpty());
+        // The running program's file from what Wine has mapped.
+        const QString proc = pc.filePath(QStringLiteral("proc"));
+        QDir().mkpath(proc + QStringLiteral("/42"));
+        Write(proc + QStringLiteral("/42/maps"),
+              "7f00-7f10 r--p 00000000 00:00 0\n"
+              "00400000-00401000 r--p 00000000 08:01 1234 /usr/lib/wine/x86_64-windows/ntdll.dll\n"
+              "00401000-00402000 r-xp 00000000 08:01 99 " + found.toUtf8() + "\n");
+        CHECK(Home::PcLaunch::RunningFile(42, QStringLiteral("RANCE01.exe"), proc) == found);
+        CHECK(Home::PcLaunch::RunningFile(42, QStringLiteral("none.exe"), proc).isEmpty());
+        CHECK(Home::PcLaunch::RunningFile(43, QStringLiteral("Rance01.exe"), proc).isEmpty());
+        // No Proton: no plan, and why.
+        qunsetenv("FUROSHIKI_PROTON");
+        QString error;
+        QProcessEnvironment from;
+        from.insert(QStringLiteral("HOME"), home);
+        from.insert(QStringLiteral("LD_LIBRARY_PATH"), QStringLiteral("/opt/furoshiki/lib"));
+        from.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+        from.insert(QStringLiteral("READER_OVERLAY_UNMANAGED"), QStringLiteral("1"));
+        from.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+        from.insert(QStringLiteral("SteamAppId"), QStringLiteral("123"));
+        CHECK(!Home::PcLaunch::PlanFor(found, shared, home, from, error) && error.contains(QStringLiteral("Proton")));
+        // The newest Proton first: the shared folder's, then Steam's tools, by number.
+        for (const QString& folder : {Home::PcLaunch::ProtonFolder(shared) + QStringLiteral("/GE-Proton9-2"),
+                                      home + QStringLiteral("/.local/share/Steam/compatibilitytools.d/GE-Proton10-3"),
+                                      home + QStringLiteral("/.local/share/Steam/compatibilitytools.d/GE-Proton11-16"),
+                                      home + QStringLiteral("/.local/share/Steam/compatibilitytools.d/LegacyRuntime"),
+                                      home + QStringLiteral("/.local/share/Steam/steamapps/common/Proton 9.0")}) {
+            QDir().mkpath(folder);
+            if (!folder.endsWith(QStringLiteral("LegacyRuntime"))) {
+                Write(folder + QStringLiteral("/proton"), "#!/bin/sh\n");
+            }
+        }
+        const QStringList protons = Home::PcLaunch::Protons(shared, home);
+        CHECK(protons.size() == 4);
+        CHECK(protons.value(0).endsWith(QStringLiteral("/proton/GE-Proton9-2/proton")));
+        CHECK(protons.value(1).endsWith(QStringLiteral("GE-Proton11-16/proton")));
+        CHECK(protons.value(2).endsWith(QStringLiteral("GE-Proton10-3/proton")));
+        CHECK(protons.value(3).endsWith(QStringLiteral("Proton 9.0/proton")));
+        const auto plan = Home::PcLaunch::PlanFor(found, shared, home, from, error);
+        CHECK(plan.has_value());
+        if (plan) {
+            CHECK(plan->program == protons.first());
+            CHECK(plan->arguments == QStringList({QStringLiteral("run"), found}));
+            CHECK(plan->folder == home + QStringLiteral("/Games/Rance"));
+            CHECK(plan->with == QStringLiteral("GE-Proton9-2"));
+            const QProcessEnvironment& env = plan->environment;
+            CHECK(!env.contains(QStringLiteral("LD_LIBRARY_PATH")) && !env.contains(QStringLiteral("QT_QPA_PLATFORM")) &&
+                  !env.contains(QStringLiteral("READER_OVERLAY_UNMANAGED")) && !env.contains(QStringLiteral("LC_ALL")));
+            CHECK(env.value(QStringLiteral("SteamAppId")) == QStringLiteral("123"));
+            CHECK(env.value(QStringLiteral("LANG")) == QStringLiteral("ja_JP.UTF-8"));
+            CHECK(env.value(QStringLiteral("STEAM_COMPAT_DATA_PATH")) == Home::PcLaunch::PrefixFolder(shared));
+            CHECK(env.value(QStringLiteral("STEAM_COMPAT_CLIENT_INSTALL_PATH")) == home + QStringLiteral("/.local/share/Steam"));
+            CHECK(QFileInfo(Home::PcLaunch::PrefixFolder(shared)).isDir());
+        }
+        CHECK(!Home::PcLaunch::PlanFor(home + QStringLiteral("/none.exe"), shared, home, from, error));
+    }
+#endif
+
+    {
+        // The shelf's time step (shelf_time.h): a move takes the same time however long a frame
+        // takes to draw. A glide of 85 ms (a change of tab) is run at three frame lengths.
+        const auto length = [](double frame) { // seconds until the page is 98 parts in 100 there
+            double at = 0, time = 0;
+            bool moved = false;
+            for (int i = 0; i < 1000 && at < 0.98; ++i) {
+                const double dt = Home::ShelfTimeStep(frame, moved, frame * 1000);
+                at += (1 - at) * (1 - std::exp(-dt / 0.085));
+                time += frame;
+                moved = true;
+            }
+            return time;
+        };
+        CHECK(length(1.0 / 60) > 0.25 && length(1.0 / 60) < 0.40);
+        CHECK(length(0.045) < 0.45);
+        CHECK(length(0.100) < 0.45); // two seconds, until 2026-12-04
+        CHECK(length(0.300) <= 0.60); // two frames
+        // After standing still: one frame on, as long as a frame takes here, whatever time passed.
+        CHECK(std::fabs(Home::ShelfTimeStep(30.0, false, 6) - 1.0 / 60) < 1e-9);
+        CHECK(std::fabs(Home::ShelfTimeStep(30.0, false, 60) - 0.060) < 1e-9);
+        CHECK(std::fabs(Home::ShelfTimeStep(0.033, false, 6) - 0.033) < 1e-9);
+        // In a move: the time that passed, a quarter of a second at most.
+        CHECK(std::fabs(Home::ShelfTimeStep(0.120, true, 6) - 0.120) < 1e-9);
+        CHECK(std::fabs(Home::ShelfTimeStep(5.0, true, 6) - 0.25) < 1e-9);
+    }
+
+    {
+        // Dictionary update index parsing: HTML HTTP 200 is not a valid answer; numeric revisions work.
+        const auto html = Home::DictionarySetup::ParseUpdateIndex(
+            QByteArrayLiteral("<html><body>Sign in</body></html>"), QStringLiteral("1"), QStringLiteral("https://example.org/a.zip"));
+        CHECK(!html.valid_json && !html.has_update);
+        const auto numeric = Home::DictionarySetup::ParseUpdateIndex(
+            QByteArrayLiteral(R"({"title":"Dict","revision":2,"downloadUrl":"https://example.org/new.zip"})"),
+            QStringLiteral("1"), QStringLiteral("https://example.org/old.zip"));
+        CHECK(numeric.valid_json && numeric.has_update && numeric.revision == QStringLiteral("2") &&
+              numeric.download == QStringLiteral("https://example.org/new.zip"));
+        const auto same = Home::DictionarySetup::ParseUpdateIndex(
+            QByteArrayLiteral(R"({"title":"Dict","revision":2})"), QStringLiteral("2"), QStringLiteral("https://example.org/old.zip"));
+        CHECK(same.valid_json && !same.has_update);
+        const auto bad_url = Home::DictionarySetup::ParseUpdateIndex(
+            QByteArrayLiteral(R"({"title":"Dict","revision":"3","downloadUrl":"file:///etc/passwd"})"),
+            QStringLiteral("2"), QStringLiteral("https://example.org/old.zip"));
+        CHECK(bad_url.valid_json && !bad_url.has_update);
+        const auto no_rev = Home::DictionarySetup::ParseUpdateIndex(
+            QByteArrayLiteral(R"({"error":"rate limited"})"),
+            QStringLiteral("1"), QStringLiteral("https://example.org/old.zip"));
+        CHECK(!no_rev.valid_json && !no_rev.has_update);
+        // Update check summary wording matches Android and never says up to date when any failed.
+        CHECK(Home::DictionarySetup::UpdateCheckSummary({}, 0) == QStringLiteral("All dictionaries are up to date"));
+        CHECK(Home::DictionarySetup::UpdateCheckSummary({}, 1) == QStringLiteral("Couldn't check 1 dictionary for updates"));
+        CHECK(Home::DictionarySetup::UpdateCheckSummary({}, 3) == QStringLiteral("Couldn't check 3 dictionaries for updates"));
+        CHECK(Home::DictionarySetup::UpdateCheckSummary({QStringLiteral("Jitendex")}, 0) ==
+              QStringLiteral("Update available for Jitendex"));
+        CHECK(Home::DictionarySetup::UpdateCheckSummary({QStringLiteral("Jitendex")}, 1) ==
+              QStringLiteral("Update available for Jitendex · Couldn't check 1 dictionary for updates"));
+        CHECK(Home::DictionarySetup::UpdateCheckSummary(
+                  {QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C"), QStringLiteral("D")}, 2) ==
+              QStringLiteral("Updates available for 4 dictionaries · Couldn't check 2 dictionaries for updates"));
+        // Import summary reports when already-installed dictionaries learned update addresses.
+        CHECK(Home::DictionarySetup::ImportSummary({0, 1, false, {}, {}, 0, 1, 1, 0, false}) ==
+              QStringLiteral("1 already installed · 1 can now be checked for updates"));
+        CHECK(Home::DictionarySetup::ImportSummary({1, 3, false, {}, QStringLiteral("New"), 10, 2, 2, 0, false}) ==
+              QStringLiteral("Imported 1 dictionary · 2 already installed · 2 can now be checked for updates"));
+        CHECK(Home::DictionarySetup::ImportSummary({0, 1, false, {}, {}, 0, 1, 0, 0, false}) ==
+              QStringLiteral("1 already installed"));
+
+        // Semantic revision comparison: older date/numeric revisions must not offer a downgrade.
+        const auto check_rev = [](const char* current, const char* candidate) {
+            const QByteArray body = QStringLiteral(R"({"title":"Dict","revision":"%1","downloadUrl":"https://example.org/d.zip"})")
+                                        .arg(QString::fromUtf8(candidate))
+                                        .toUtf8();
+            return Home::DictionarySetup::ParseUpdateIndex(body, QString::fromUtf8(current), QStringLiteral("https://example.org/d.zip")).has_update;
+        };
+        CHECK(check_rev("2026-11-05", "2026-12-05"));
+        CHECK(!check_rev("2026-12-05", "2026-11-05"));
+        CHECK(check_rev("2026.11.01.0", "2026.12.01.0"));
+        CHECK(!check_rev("2026.12.01.0", "2026.11.01.0"));
+        CHECK(check_rev("1.2", "1.10"));
+        CHECK(!check_rev("1.10", "1.2"));
+        CHECK(check_rev("2", "10"));
+        CHECK(!check_rev("10", "2"));
+        CHECK(check_rev("v1.2", "v1.10"));
+        CHECK(!check_rev("v1.10", "v1.2"));
+        CHECK(check_rev("2026-12-05", "20261206"));
+        CHECK(!check_rev("2026-12-05", "20250101"));
+        CHECK(!check_rev("2026-12-05", "2026-12-05.0"));
+        CHECK(check_rev("2026-12-05", "2026-12-05.1"));
+        // Opaque revisions (e.g. git hashes) fall back to string inequality.
+        CHECK(check_rev("abc1234", "def5678"));
+        CHECK(check_rev("abc1234", "abc0123"));
+        CHECK(!check_rev("abc1234", "abc1234"));
+        // Desktop update preview lines list each dictionary with its old and new revisions.
+        const QStringList preview = Home::DictionarySetup::UpdatePreviewLines({
+            {QStringLiteral("Jitendex"), QStringLiteral("2026-11-05"), QStringLiteral("2026-12-05")},
+            {QStringLiteral("KANJIDIC"), QString(), QStringLiteral("2026-12-01")},
+        });
+        CHECK(preview == QStringList({QStringLiteral("Jitendex: 2026-11-05 → 2026-12-05"),
+                                      QStringLiteral("KANJIDIC: 2026-12-01")}));
     }
 
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);

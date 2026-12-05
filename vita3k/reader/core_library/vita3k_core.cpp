@@ -181,7 +181,7 @@ const reader_core_setting Settings[] = {
     { READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
     { VolumeKey, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0 },
     { LanguageKey, "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, LanguageChoices, 2 },
-    { "psvita.modules_mode", "Modules mode", READER_CORE_SETTING_CHOICE, "Automatic", 0, 0, 0, ModulesChoices, 3 },
+    { "psvita.modules_mode", "Module loading", READER_CORE_SETTING_CHOICE, "Automatic", 0, 0, 0, ModulesChoices, 3 },
     { "psvita.cpu_opt", "CPU optimisations", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
     // A choice kept as the switch it was until 2026-11-30 ("1" high).
     { "psvita.high_accuracy", "GPU accuracy", READER_CORE_SETTING_CHOICE, "0", 0, 0, 0, AccuracyChoices, 2 },
@@ -196,7 +196,7 @@ const reader_core_setting Settings[] = {
     { "psvita.export_textures", "Dump textures", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
     { "psvita.ngs", "NGS sound engine", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
     { "psvita.pstv_mode", "PS TV mode", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
-    { "psvita.loading_delay", "Loading delay in milliseconds", READER_CORE_SETTING_NUMBER, "0", 0, 30, 1, nullptr, 0 },
+    { "psvita.loading_delay", "Loading delay", READER_CORE_SETTING_NUMBER, "0", 0, 30, 1, nullptr, 0 },
     { READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0 },
 };
 // Every setting from the next game, but vertical sync, the frame limit, the volume and the speed.
@@ -206,11 +206,13 @@ const uint32_t SettingFlags[] = { AtStart, AtStart, 0, 0, 0, AtStart, AtStart, A
 // The choices' names as the pages show them, one list per row of Settings (null: none).
 const char *const AspectLabels[] = { "Automatic", "Stretch" };
 const char *const LanguageLabels[] = { "Japanese", "English" };
+const char *const ModulesLabels[] = { "Automatic", "Automatic + Manual", "Manual" };
 const char *const AccuracyLabels[] = { "Standard", "High" };
+const char *const FilterLabels[] = { "Nearest", "Bilinear", "Bicubic", "FXAA", "AMD FSR" };
 const char *const AnisotropicLabels[] = { "Off", "2x", "4x", "8x", "16x" };
-const char *const *const SettingLabels[] = { nullptr, AspectLabels, nullptr, nullptr, nullptr, LanguageLabels, nullptr,
-    nullptr, AccuracyLabels, nullptr, nullptr, AnisotropicLabels, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-    nullptr, nullptr, nullptr, nullptr };
+const char *const *const SettingLabels[] = { nullptr, AspectLabels, nullptr, nullptr, nullptr, LanguageLabels,
+    ModulesLabels, nullptr, AccuracyLabels, nullptr, FilterLabels, AnisotropicLabels, nullptr, nullptr, nullptr,
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 static_assert(std::size(SettingLabels) == std::size(Settings));
 static_assert(std::size(SettingFlags) == std::size(Settings));
 

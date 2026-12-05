@@ -52,15 +52,20 @@ class OcrPartsTest {
         assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(1)), 300))
         // Unchanged: nothing more, however long.
         assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(1)), 5000))
-        // A line being written out: told once that it changed, read once it stops.
+        // A line being written out: told once that it changed, read once it stops; changeStartedAt keeps 5250.
         assertEquals(OcrWatch.Verdict.CHANGED, watch.see(lower(marked(2)), 5250))
+        assertEquals(5250L, watch.changeStartedAt)
         assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(3)), 5500))
+        assertEquals(5250L, watch.changeStartedAt)
         assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 5750))
         assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 6000))
         assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(4)), 6050))
-        // Back to what was read (a cursor that blinks): nothing.
+        assertEquals(-1L, watch.changeStartedAt)
+        // Back to what was read (a cursor that blinks): nothing, and changeStartedAt clears.
         assertEquals(OcrWatch.Verdict.CHANGED, watch.see(lower(marked(5)), 6300))
+        assertEquals(6300L, watch.changeStartedAt)
         assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 6550))
+        assertEquals(-1L, watch.changeStartedAt)
         assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 9000))
     }
 

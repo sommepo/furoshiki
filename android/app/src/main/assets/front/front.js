@@ -66,6 +66,15 @@ const made_up = {
   ]),
   ocrSet: () => JSON.stringify(['PCSG00488']),
   setupSteps: () => JSON.stringify(['folders', 'dictionaries', 'anki', 'gamenative']),
+  // "#…,hasdict": a dictionary is installed (the setup's dictionary step is then done by itself).
+  hasDictionary: () => location.hash.includes('hasdict'),
+  // "#…,nobios": the PS2 has no BIOS and the Vita's firmware is still zipped.
+  bios: () => JSON.stringify(location.hash.includes('nobios') ? {
+    ps2: 'No PlayStation 2 BIOS found. Put your BIOS file (about 4 MB, usually a .bin file) in Games/BIOS/PS2.',
+    psvita: 'The PS Vita firmware in Games/BIOS/Vita is still zipped. Unzip it there: the firmware file itself is needed (PSP2UPDAT.PUP or PSVUPDAT.PUP).',
+  } : {}),
+  gameTypes: () => JSON.stringify([{name: 'PSP', types: ['iso', 'cso', 'chd', 'pbp', 'elf', 'prx']}, {name: 'Dreamcast', types: ['chd', 'cdi', 'gdi', 'cue', 'iso']},
+    {name: 'PS1', types: ['cue', 'bin', 'img', 'iso', 'chd', 'ecm', 'mds', 'pbp', 'm3u', 'exe', 'psexe']}, {name: 'DS', types: ['nds']}]),
   hasGameNative: () => true,
   hasController: () => location.hash.includes('pad'),
   version: () => '0.5.9',
@@ -338,8 +347,42 @@ function cleanTitle(title) {
   return text.replace(/_ /g, ': ').replace(/\s{2,}/g, ' ').trim() || String(title || '');
 }
 
-/** What the shelf calls a game: its record's English name, else its own title tidied (the desktop's ShelfName). */
-const shelfName = game => recordOf(game)?.english || cleanTitle(game.title);
+/**
+ * Settings › Library › Game titles: English first (the default) or Japanese first (a tester,
+ * 2026-12-04: "an option to make it so the native/japanese title of a game were prioritized in
+ * the library"), kept in localStorage 'titles' as the desktop keeps library/titles.
+ */
+let titlesJapanese = null;
+const japaneseTitles = () => {
+  if (titlesJapanese === null) {
+    try { titlesJapanese = localStorage.getItem('titles') === 'japanese'; } catch (e) { titlesJapanese = false; }
+  }
+  return titlesJapanese;
+};
+function setJapaneseTitles(on) {
+  titlesJapanese = !!on;
+  try { localStorage.setItem('titles', on ? 'japanese' : 'english'); } catch (e) { /* this run */ }
+}
+
+/**
+ * What the shelf calls a game: its record's English name, else its own title tidied (the desktop's
+ * ShelfTitleOf). With Japanese first: its record's own title, else its own title where that is
+ * Japanese, else as before.
+ */
+const shelfName = game => {
+  const record = recordOf(game);
+  if (japaneseTitles()) {
+    if (record?.title) return record.title;
+    if (hasJapanese(game.title)) return cleanTitle(game.title);
+  }
+  return record?.english || cleanTitle(game.title);
+};
+/** The game's other name, for the line under the first: its own under its English one, or the other way round. */
+const otherName = game => {
+  const record = recordOf(game);
+  const other = japaneseTitles() ? (record?.english || '') : (record?.english ? cleanTitle(game.title) : '');
+  return other && other !== shelfName(game) ? other : '';
+};
 
 /** A game's ID where it is one a user knows (a disc's serial), never one of ours ("APP-EVER17"). */
 const shownId = game => /^APP-/i.test(String(game?.id || '')) ? '' : String(game?.id || '');
@@ -473,7 +516,10 @@ function gameRows(games) {
     read: readBy(game),
     // Its English name, as the desktop's shelf sets it; its own name under it where that is another.
     title: shelfName(game),
-    about: recordOf(game)?.english && shelfName(game) !== cleanTitle(game.title) ? cleanTitle(game.title) : '',
+    // A console without its BIOS: said here, before the game is started (host.bios, Bios.kt), in
+    // the place of the game's own name under its English one.
+    about: state.bios?.[game.console] || otherName(game),
+    need: !!state.bios?.[game.console],
     side: [lastDay(game) ? dayText(lastDay(game)) : '', timeOf(game) ? playTime(timeOf(game)) : ''].filter(Boolean).join('\n'),
     file: shownId(game),
     // Its box's front where the build has it (its console's own), else what the device found.
@@ -649,29 +695,58 @@ function shortPath(path) {
   return card ? ('SD card' + (shown ? ': ' + shown : '')) : shown;
 }
 
+/**
+ * The kinds of file a scan takes as games, by console, as the emulators themselves say them
+ * (host.gameTypes: each core's own list, which the scan goes by); '' before a first scan.
+ */
+function countedFiles() {
+  let consoles = [];
+  try { consoles = JSON.parse(host.gameTypes?.() || '[]'); } catch (e) { /* none */ }
+  if (!consoles.length) return '';
+  const dotted = types => types.map(type => type.startsWith('.') ? type : '.' + type).join(', ');
+  return 'Files that count as games: ' + consoles.map(one => `${one.name} (${dotted(one.types)})`).join(' · ') + '.';
+}
+
+/** The consoles that have games but not their BIOS: what to do about each (host.bios). */
+function biosNotes() {
+  const have = new Set(state.games.map(game => game.console));
+  return Object.keys(state.bios || {}).filter(key => have.has(key)).map(key => state.bios[key]);
+}
+
+/**
+ * Why the app asks for file access, on the first screen: a few words and no more (the maintainer,
+ * 2026-12-04: "don't need this long explanation, just 'For game sources and BIOS'").
+ */
+const ABOUT_ACCESS = 'For game sources and BIOS';
+
 function libraryWithoutGames() {
   const access = host.hasAccess();
   // A new library: asked once where the games are, not left to guess what a scan looks through
   // (a new user, 2026-11-19: "what exactly is it scanning? shouldn't we ask for a folder first?").
+  const noneMessage = state.scanFoundNone
+    ? ['No games found in ' + lookedIn() + '.', countedFiles(), 'Add the folder your games are in.'].filter(Boolean).join(' ')
+    : '';
   return {
     key: 'library', tab: 'Library', head: 'Library', sub: '', art: '', fill: 8,
     rows: access ? [{
       title: 'Add games folder',
-      about: 'The folder your games are in',
+      about: noneMessage || 'The folder your games are in',
+      long: !!state.scanFoundNone,
       go: 'Add',
       act() { host.addFolder(); },
       id: 'add',
     }, {
       title: 'Scan for games',
-      // After a scan that found nothing: said here, where it stays, and where it looked.
-      about: state.scanFoundNone ? 'No games found in ' + lookedIn() + '. Add the folder your games are in.'
-        : 'Looks in ' + lookedIn(),
+      // After a scan that found nothing: said here too, where it stays, and where it looked.
+      about: noneMessage || ('Looks in ' + lookedIn()),
+      long: !!state.scanFoundNone,
       go: 'Scan',
       act() { scanForGames(); },
       id: 'scan',
     }, ...addTitleRows()] : [{
+      // The first screen of a new install: why it asks.
       title: 'Allow file access',
-      about: 'Needed to find your games',
+      about: ABOUT_ACCESS,
       go: 'Allow',
       act() { host.askAccess(); },
       id: 'access',
@@ -682,7 +757,7 @@ function libraryWithoutGames() {
 /** A game of the statistics by the library's name for it, where the library has it; else its own title tidied. */
 function statsName(counted) {
   const game = counted.id ? state.games.find(one => String(one.id) === String(counted.id)) : null;
-  return game ? shelfName(game) : (counted.id && state.titles[counted.id]?.english) || cleanTitle(counted.title);
+  return shelfName(game || {id: counted.id, title: counted.title});
 }
 
 function statisticsPage() {
@@ -1095,7 +1170,7 @@ function consolesPage() {
   return {key: 'consoles', tab: 'Consoles', head, name: 'Consoles', sub: '', hidden: true, rows: rows.map(row => ({file: '本体', ...row}))};
 }
 
-/** The groups of a console's settings, in the table's order; a group of one setting is no group. */
+/** The groups of a console's settings, in the table's order. */
 function consoleGroups(settings) {
   if (!state.groupOrder) {
     try {
@@ -1105,7 +1180,7 @@ function consoleGroups(settings) {
     }
   }
   return state.groupOrder.map(name => ({name, inside: settings.filter(setting => setting.group === name)}))
-    .filter(group => group.inside.length > 1);
+    .filter(group => group.inside.length > 0);
 }
 
 function openConsoleGroup(name, first) {
@@ -1158,49 +1233,75 @@ function setupDone() {
   return done;
 }
 function runSetup() {
-  if (LOWER || state.picking || !host.hasAccess?.() || !host.addFolder) return;
+  // Without file access too: the dictionary and Anki steps need none, and the games step asks for it.
+  if (LOWER || state.picking || !host.addFolder) return;
   // In a plain browser only when asked for ("#…,setup", "#…,setup:anki" for a later step).
   if (!window.FuroshikiHost && !location.hash.includes('setup')) return;
   const steps = setupSteps(), done = setupDone();
   // No storage: nothing can be kept, so nothing is asked (it would be asked for ever).
   if (!done) return;
-  const step = steps.find(one => !done.includes(one));
+  // A step passed by itself in this run (a dictionary is installed) is not looked at again,
+  // also where nothing can be kept.
+  const step = steps.find(one => !done.includes(one) && !state.setupPassed?.includes(one));
   // A step put away with Back is asked again at the next start, not at the next scan's news.
   if (!step || state.setupAsked === step) return;
   state.setupAsked = step;
-  const title = `Setup · ${steps.indexOf(step) + 1} of ${steps.length} · ${SETUP_NAMES[step]}`;
+  const stepName = step === 'folders' && !host.hasAccess?.() ? 'File access' : SETUP_NAMES[step];
+  const title = `Setup · ${steps.indexOf(step) + 1} of ${steps.length} · ${stepName}`;
   const next = () => {
     try { localStorage.setItem('setup-done', JSON.stringify([...done, step])); } catch (e) { /* this run */ }
   };
-  if (step === 'folders') {
+  if (step === 'folders' && !host.hasAccess?.()) {
+    // No file access yet: why it asks, with the way on for a user who says no.
+    pick(title, ['Allow file access', 'Skip'], 0, at => {
+      // Back from Android's switch the page is read again, and this step is asked again: the
+      // folders with access, this question without.
+      if (at === 0) { state.setupAsked = null; host.askAccess(); return; }
+      next();
+      setTimeout(runSetup, 350);
+    }, 'Allow file access so Furoshiki can find your games and BIOS files. You can skip this and allow it later from the Library. Only needed if you play games inside Furoshiki.', {cancel: false});
+  } else if (step === 'folders') {
     // A folder for each console is as good as one for all (the maintainer, 2026-11-19: "if their
     // game folders sit at root per console"; the system's chooser refuses a card's root): after a
     // folder, the folders so far and the question again, until Done.
     const folders = JSON.parse(host.folders?.() || '[]');
     const adding = !!state.setupAdding;
-    const labels = adding ? ['Add another folder', 'Done']
-      : ['Add games folder', folders.length ? 'Keep my folders' : 'Use the Games folder', 'Skip'];
-    const note = adding ? folders.join('\n')
-      : 'Furoshiki looks in the folders you add, and in a folder called Games on internal storage and on the SD card. If each console has its own folder, add them one after another.';
+    const labels = adding ? ['Add another folder…', 'Done']
+      : ['Add games folder…', folders.length ? 'Keep my folders' : 'Use the Games folder', 'Skip'];
+    // A console with games and no BIOS is said here too, and again as a scan's news comes (setupNote).
+    // No explanation of the step (the maintainer, 2026-12-04): the folders added so far, and a missing BIOS.
+    state.setupNote = () => [adding ? folders.map(shortPath).join('\n') : '', ...biosNotes()].filter(Boolean).join('\n\n');
     pick(title, labels, adding ? 1 : 0, at => {
+      state.setupNote = null;
       if (at === 0) { state.setupAdding = true; state.setupAsked = null; host.addFolder(); return; }
       next();
-      if (!adding && at === 1) scanForGames();
+      // A scan already under way (file access was just given) is not asked for twice: its news is said.
+      if (!adding && at === 1) { if ($('scan').textContent) state.scanAsked = true; else scanForGames(); }
       setTimeout(runSetup, 350);
-    }, note, {cancel: false});
+    }, state.setupNote(), {cancel: false});
   } else if (step === 'dictionaries') {
-    pick(title, ['Import dictionaries', 'Skip'], 0, at => {
+    // Done once a dictionary is installed, or when it is skipped: not by opening the screen.
+    if (host.hasDictionary?.()) {
       next();
-      // Its screen comes over the page (or on the second display): the next step once it is left.
-      if (at === 0) host.open('dictionaries'); else setTimeout(runSetup, 350);
-    }, 'A dictionary is needed to look up words. Download a Yomitan dictionary (.zip), such as Jitendex, then import the file.', {cancel: false});
+      state.setupPassed = [...(state.setupPassed || []), step];
+      state.setupAsked = null;
+      setTimeout(runSetup, 50);
+      return;
+    }
+    pick(title, ['Download recommended dictionaries', 'Import your own…', 'Skip'], 0, at => {
+      if (at === 2) { next(); setTimeout(runSetup, 350); return; }
+      // Its screen comes over the page (or on the second display). Once it is left the page is
+      // read again: with a dictionary installed the setup goes on, without one this is asked again.
+      state.setupAsked = null;
+      host.open(at === 0 ? 'dictionaries:recommended' : 'dictionaries');
+    }, '', {cancel: false});
   } else if (step === 'anki') {
-    pick(title, ['Set up Anki', 'Skip'], 0, at => {
+    pick(title, ['Set up Anki…', 'Skip'], 0, at => {
       next();
       if (at === 0) host.open('anki'); else setTimeout(runSetup, 350);
-    }, 'Optional. Add words to Anki as cards with the line, a screenshot and audio.', {cancel: false});
+    }, 'Optional. Needs AnkiDroid (or AnkiConnect on your network).', {cancel: false});
   } else {
-    pick(title, ['Add GameNative folder', 'Skip'], 0, at => {
+    pick(title, ['Add GameNative folder…', 'Skip'], 0, at => {
       next();
       if (at === 0) host.addFolder();
     }, 'To list your GameNative games here and start them directly: in GameNative, open Settings › Interface › Frontend Sync, turn it on and choose a folder (a new one such as Games/GameNative). Then add that same folder here.', {cancel: false});
@@ -1209,6 +1310,7 @@ function runSetup() {
 
 function closePick() {
   state.picking = null;
+  state.setupNote = null;
   $('pick').hidden = true;
 }
 
@@ -1550,6 +1652,7 @@ function runSetupAgain() {
   } catch (e) { /* nothing kept, nothing to clear */ }
   state.setupAsked = null;
   state.setupAdding = false;
+  state.setupPassed = [];
   runSetup();
 }
 
@@ -1663,6 +1766,11 @@ function settingsPage() {
       title: 'Sort by', side: orderText(), value: ORDERS[orderKeys()[0]?.[0] || 'last'][0], go: 'Change', id: 'order',
       about: '',
       act: pickOrder,
+    },
+    {
+      title: 'Game titles', side: japaneseTitles() ? 'Japanese first' : 'English first', value: japaneseTitles() ? 'Japanese' : 'English',
+      about: '', go: 'Change', id: 'titles',
+      act() { setJapaneseTitles(!japaneseTitles()); rebuild(); },
     },
     {
       title: 'Show games', side: host.allGames?.() ? 'All games' : 'With a game script only', value: host.allGames?.() ? 'All' : 'With script',
@@ -1797,6 +1905,8 @@ function appVersion() {
 // Game scripts among them as there (the maintainer, 2026-11-24: "i would like the main settings
 // structure to match pc, with scripts and dictionaries on the main page"). A group of one row opens
 // that row's page at once. The desktop's Keys (a keyboard's) has no group here.
+let ABOUT_TITLE = 'About';
+
 const SETTING_GROUPS = [
   {key: 'library', title: 'Library', ids: ['add', 'add-title', 'find', 'order', 'all', 'add-exports', 'scan', 'art-vndb', 'art-ss', 'art-ss-account']},
   {key: 'text-ocr', title: 'Text & OCR', ids: ['settings:READING', 'ocr-engine', 'ocr-service', 'settings:SOURCES']},
@@ -1808,7 +1918,7 @@ const SETTING_GROUPS = [
   {key: 'controls', title: 'Controls', ids: ['controller', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
   {key: 'display', title: 'Display', ids: ['look', 'icon', 'text-size', 'wide', 'crt', 'home']},
-  {key: 'about', title: 'Sync & About', ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'share-log', 'licences', 'setup']},
+  {key: 'about', title: ABOUT_TITLE, ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'share-log', 'licences', 'setup']},
 ];
 
 function groupedSettings(rows) {
@@ -2215,6 +2325,8 @@ function drawCard() {
     : counter(chosenIndex() + 1, current.rows.length);
   putText($('title'), row?.title || '');
   putText($('sub'), row?.about || '');
+  $('sub').classList.toggle('long', !!row?.long);
+  $('sub').classList.toggle('need', !!row?.need);
   drawJiten($('jiten'), current.shelf && row?.game ? jitenOf(row.game) : null);
   const figures = $('figures');
   figures.textContent = '';
@@ -2308,6 +2420,7 @@ function drawStage() {
   putText(name, row.title);
   name.classList.toggle('latin', !hasJapanese(row.title));
   putText($('stage-own'), row.about || '');
+  $('stage-own').classList.toggle('need', !!row.need);
   $('stage-go').textContent = row.go;
   // The second key says what it does for this game ("Game settings"; "Remove from library" for another app's).
   $('stage-settings').textContent = row.also || 'Game settings';
@@ -2444,7 +2557,7 @@ function mirror() {
     size: textSizeIndex(),
     theme: Object.fromEntries(['ground', 'raised', 'ink', 'muted', 'accent', 'rule'].map(key => [key, theme[key]])),
     head: current.shelf ? current.sub : current.head, shelf: !!current.shelf,
-    file: $('file').textContent, title: row?.title || '', sub: row?.about || '', value: current.shelf ? '' : row?.value || '',
+    file: $('file').textContent, title: row?.title || '', sub: row?.about || '', long: !!row?.long, need: !!row?.need, value: current.shelf ? '' : row?.value || '',
     figures: row?.figures || [], go: row?.act ? row.go || '' : '', also: row?.also || '', cover: current.shelf ? row?.cover || '' : '',
     tabs: state.pages.map(one => one.tab), shelves: state.pages.map(one => !!one.shelf), page: state.page, steps: !!row?.step,
     at: chosenIndex(), count: current.rows.length, far: current.shelf ? row?.far ?? -1 : -1,
@@ -2544,6 +2657,9 @@ const Front = {
     } catch (error) {
       console.error(error);
     }
+    try { state.bios = JSON.parse(host.bios?.() || '{}'); } catch (error) { state.bios = {}; }
+    // The setup's games step, open while a scan's news comes: its note says a missing BIOS at once.
+    if (state.picking && state.setupNote) $('pick-note').textContent = state.setupNote();
     readStatus();
     setTimeout(runSetup, 600);
     rebuild();
@@ -2632,6 +2748,8 @@ const Front = {
     }
     return false;
   },
+  /** File access was just given: the scan that starts now is the user's own, so what it finds is said. */
+  granted() { state.scanAsked = true; },
   /** A scan under way: what it is looking through now ("PSP · 2 of 9"), or '' once it is done. */
   scanning(text) {
     const was = !!$('scan').textContent;
@@ -2868,6 +2986,8 @@ const Lower = {
     $('file').textContent = shown.file;
     putText($('title'), shown.title);
     putText($('sub'), shown.sub);
+    $('sub').classList.toggle('long', !!shown.long);
+    $('sub').classList.toggle('need', !!shown.need);
     $('value').textContent = '';
     $('card-text').dataset.value = shown.value || '';
     const figures = $('figures');
@@ -3033,7 +3153,7 @@ if (LOWER) {
         go: 'Continue', also: 'Game settings', backlog: true}
         : location.hash.includes('stats') ? {kind: 'stats', range: 2, periods: ['Week', 'Month', 'Year', 'All time'], goal: 'daily', digits: [0, 9, 0], wheel: 1, step: 100,
           goals: {daily: 9000, weekly: 0, monthly: 0, yearly: 3000000}}
-        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Text & OCR', 'Dictionaries', 'Game scripts', 'Popup', 'Anki', 'Consoles', 'Controls', 'Display', 'Sync & About']
+        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Text & OCR', 'Dictionaries', 'Game scripts', 'Popup', 'Anki', 'Consoles', 'Controls', 'Display', ABOUT_TITLE]
           .map((title, i) => ({key: title === 'Popup' ? 'popup' : 'g' + i, title, side: ['68 games', 'Game script', '46 · 40 on', '85', 'Kon · 80%', 'AnkiDroid', '8', 'Thor', 'Two screens', '0.7.39'][i], on: title === 'Popup'}))}
         : null}));
   }

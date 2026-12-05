@@ -125,6 +125,43 @@
         app:title="@string/reader_pref_popup_pitch"
         app:useSimpleSummaryProvider="true"
         app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_popup_fold"
+        app:defaultValue="-1"
+        app:entries="@array/reader_popup_fold_entries"
+        app:entryValues="@array/reader_popup_fold_values"
+        app:title="@string/reader_pref_popup_fold"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_popup_frequency"
+        app:defaultValue="auto"
+        app:entries="@array/reader_popup_frequency_entries"
+        app:entryValues="@array/reader_popup_frequency_values"
+        app:title="@string/reader_pref_popup_frequency"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_popup_recall"
+        app:defaultValue="off"
+        app:entries="@array/reader_popup_recall_entries"
+        app:entryValues="@array/reader_popup_recall_values"
+        app:title="@string/reader_pref_popup_recall"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_popup_audio"
+        app:defaultValue="button"
+        app:entries="@array/reader_popup_audio_entries"
+        app:entryValues="@array/reader_popup_audio_values"
+        app:title="@string/reader_pref_popup_audio"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+    <EditTextPreference
+        app:key="reader_word_audio_sources"
+        app:defaultValue=""
+        app:title="@string/reader_pref_word_audio_sources"
+        app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat
         app:key="reader_popup_hide_tags"
         app:defaultValue="false"

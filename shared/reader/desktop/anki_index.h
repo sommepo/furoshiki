@@ -55,6 +55,7 @@ public:
     static constexpr qint64 RefillAfterMs = 30 * 60 * 1000;
 
     [[nodiscard]] Found Find(const Source& source, const QString& value) const;
+    [[nodiscard]] bool ReadyFor(const Source& source) const;
     [[nodiscard]] Due WhatIsDue(const Source& source, qint64 now) const;
 
     /// Reads every note of the source from Anki and holds those instead of what it held.

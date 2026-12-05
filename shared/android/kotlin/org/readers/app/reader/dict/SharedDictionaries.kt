@@ -43,19 +43,27 @@ object SharedDictionaries {
     fun name(context: Context, tree: Uri): String =
         DocumentsContract.getTreeDocumentId(tree).substringAfterLast(':').ifEmpty { tree.lastPathSegment ?: "" }
 
-    /** The archives in the folder this app has not imported yet. Off the main thread. */
+    /**
+     * The archives in the folders this app has not imported yet: its own folder ([plainFolder])
+     * and the one given it, both (the maintainer, 2026-12-05, "Import folders not working": a
+     * folder chosen was set but never read where the app has its own). Off the main thread.
+     */
     fun newFiles(context: Context): List<File> {
         val seen = seen(context)
         val plain = plainFolder?.invoke(context)
         val tree = folder(context)
-        val files = when {
-            plain != null -> plain.listFiles().orEmpty().filter { it.name.lowercase().endsWith(".zip") }
+        val files = ArrayList<File>()
+        if (plain != null) {
+            files += plain.listFiles().orEmpty().filter { it.name.lowercase().endsWith(".zip") }
                 .sortedBy { it.name }.map { File(Uri.fromFile(it), it.name, it.length()) }
-            tree != null -> list(context, tree)
-            else -> emptyList()
         }
+        if (tree != null) files += filesIn(context, tree).filter { one -> files.none { it.name == one.name && it.size == one.size } }
         return files.filter { file -> seen.optLong(file.name, -1L) != file.size }
     }
+
+    /** What the Dictionaries page says of the folders read: the app's own, the one given it. */
+    fun names(context: Context): List<String> =
+        listOfNotNull(plainName(context), folder(context)?.let { name(context, it) }).distinct()
 
     fun markSeen(context: Context, file: File) {
         val seen = seen(context).put(file.name, file.size)
@@ -68,7 +76,8 @@ object SharedDictionaries {
         JSONObject()
     }
 
-    private fun list(context: Context, tree: Uri): List<File> {
+    /** Every archive in a folder given by the system's chooser. Off the main thread. */
+    fun filesIn(context: Context, tree: Uri): List<File> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val out = ArrayList<File>()
         try {

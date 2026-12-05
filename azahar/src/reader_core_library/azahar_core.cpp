@@ -97,6 +97,11 @@ constexpr uint32_t ValueCount = 16 + 32 + 16;
 std::vector<std::string> g_number_names;
 std::vector<reader_core_register_name> g_register_names;
 
+#if defined(READER_LIBRETRO_VULKAN)
+// Which of Azahar's renderers draws (Android, 2026-12-04): OpenGL ES unless Vulkan is chosen.
+// Asked for where a phone's OpenGL ES driver drew the picture wrong and its Vulkan did not.
+const char* const RendererChoices[] = {"opengl", "vulkan"};
+#endif
 const char* const AspectChoices[] = {"auto", "stretch"};
 const char* const LanguageChoices[] = {"japanese", "english"};
 const char* const RegionChoices[] = {"auto", "japan", "usa", "europe"};
@@ -104,6 +109,10 @@ const char* const LayoutChoices[] = {"top_bottom", "side_by_side", "large_screen
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
 const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 8, 1, nullptr, 0},
+#if defined(READER_LIBRETRO_VULKAN)
+    {READER_CORE_SETTING_RENDERER, nullptr, READER_CORE_SETTING_CHOICE, "opengl", 0, 0, 0,
+     READER_CHOICES(RendererChoices)},
+#endif
     // The two screens' picture as it is, or stretched to the window (no 4:3 or 16:9 for it).
     {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0,
      READER_CHOICES(AspectChoices)},
@@ -126,8 +135,15 @@ const char* const AspectLabels[] = {"Automatic", "Stretch"};
 const char* const LanguageLabels[] = {"Japanese", "English"};
 const char* const RegionLabels[] = {"Automatic", "Japan", "USA", "Europe"};
 const char* const LayoutLabels[] = {"Top and bottom", "Side by side", "Large screen"};
-const char* const* const SettingLabels[] = {nullptr,      AspectLabels, nullptr, nullptr, LanguageLabels,
-                                            RegionLabels, LayoutLabels, nullptr, nullptr, nullptr};
+#if defined(READER_LIBRETRO_VULKAN)
+const char* const RendererLabels[] = {"OpenGL", "Vulkan"};
+#endif
+const char* const* const SettingLabels[] = {
+    nullptr,
+#if defined(READER_LIBRETRO_VULKAN)
+    RendererLabels,
+#endif
+    AspectLabels, nullptr, nullptr, LanguageLabels, RegionLabels, LayoutLabels, nullptr, nullptr, nullptr};
 static_assert(std::size(SettingLabels) == std::size(Settings));
 #undef READER_CHOICES
 
@@ -323,6 +339,14 @@ void ApplySetting(const std::string& key, const std::string& value,
         set("citra_large_screen_proportion", "2.25");
     } else if (key == "3ds.new_3ds") {
         set("citra_is_new_3ds", value == "0" ? "Old 3DS" : "New 3DS");
+#if defined(READER_LIBRETRO_VULKAN)
+    } else if (key == READER_CORE_SETTING_RENDERER) {
+        // For the next game: Azahar reads its options again while one runs, and a renderer
+        // cannot change under a picture that another is drawing.
+        if (!Core::System::GetInstance().IsPoweredOn()) {
+            set("citra_graphics_api", value == "vulkan" ? "Vulkan" : "OpenGL");
+        }
+#endif
     }
 }
 
@@ -331,11 +355,11 @@ void ApplySetting(const std::string& key, const std::string& value,
 // Left out: controllers and touch, the save folders, stereoscopic 3D (its pictures side by side
 // would put the reader's screens in the wrong places), the large screen's size (3ds.layout sets
 // it), the microphone (an input; "auto", Azahar's default, stays: the host offers no microphone),
-// and what FixedOptions keeps (OpenGL, the CPU's JIT).
+// and what FixedOptions keeps (OpenGL where the build has no Vulkan, the CPU's JIT).
 
 const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
 const char* const ClockValues[] = {"25%", "25", "50%", "50", "75%", "75", "100%", "100", "125%", "125", "150%", "150", "175%", "175", "200%", "200", "225%", "225", "250%", "250", "275%", "275", "300%", "300", "325%", "325", "350%", "350", "375%", "375", "400%", "400", nullptr};
-const char* const AudioValues[] = {"Fast (HLE)", "hle", "Accurate (LLE)", "lle", "Accurate, multithreaded (LLE)",
+const char* const AudioValues[] = {"Fast (HLE)", "hle", "Accurate (LLE)", "lle", "Accurate (LLE, multithreaded)",
                                    "lle_multithread", nullptr};
 const char* const FilterValues[] = {"Off", "none", "Anime4K Ultrafast", "Anime4K Ultrafast", "Bicubic", "Bicubic",
                                     "ScaleForce", "ScaleForce", "xBRZ", "xBRZ", "MMPX", "MMPX", nullptr};
@@ -358,19 +382,27 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"3ds.large_screen", "Swap screens", "citra_swap_screen", "0", SwapValues},
 };
 
-/// Always so here: OpenGL (the picture is drawn into the program's window with it) and the
-/// processor's JIT (where the reader's hooks are).
+/// Always so here: OpenGL (the picture is drawn into the program's window with it), unless the
+/// build has Vulkan as well (Android: picture.renderer chooses), and the processor's JIT (where
+/// the reader's hooks are).
 const char* const FixedOptions[] = {
+#if !defined(READER_LIBRETRO_VULKAN)
     "citra_graphics_api",
     "OpenGL",
+#endif
     "citra_use_cpu_jit",
     "enabled",
     nullptr,
     nullptr,
 };
 
-/// Until the program's settings say otherwise: the Japanese console, one screen over the other.
+/// Until the program's settings say otherwise: the Japanese console, one screen over the other,
+/// and OpenGL (Azahar's own choice on Android would be Vulkan).
 const char* const DefaultOptions[] = {
+#if defined(READER_LIBRETRO_VULKAN)
+    "citra_graphics_api",
+    "OpenGL",
+#endif
     "citra_language_value",
     "Japanese",
     "citra_layout_option",

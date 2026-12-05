@@ -294,6 +294,13 @@ void ReaderController::BuildMenu() {
             Notify(tr("Look up a word first"));
         }
     });
+    // The popup's word said aloud, as its speaker does (the maintainer, 2026-12-05: "play audio
+    // maybe needs shortcut for both cases"): Ctrl+P here, a stick's click on a controller.
+    action_say_word = add(tr("&Play word audio"), QStringLiteral("reader_say_word"), [this] {
+        if (!lookups->OnPad(LookupFlow::PadKey::Say)) {
+            Notify(tr("Look up a word first"));
+        }
+    });
     action_undo_card = add(tr("&Undo last card"), QStringLiteral("reader_undo_card"),
                            [this] { lookups->UndoLast(); });
 #ifndef READER_NO_EXPLAIN // a published Furoshiki has no Explain
@@ -452,9 +459,10 @@ void ReaderController::BuildMenu() {
     action_pause_game->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_G));
     action_next_choice->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
     action_word_card->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
+    action_say_word->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
     action_undo_card->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
     for (QAction* action : {action_sentence_card, action_backlog, action_pause_stats, action_pause_game,
-                            action_next_choice, action_word_card, action_undo_card}) {
+                            action_next_choice, action_word_card, action_say_word, action_undo_card}) {
         action->setShortcutContext(Qt::WindowShortcut);
         render_window->addAction(action);
     }
@@ -1683,7 +1691,7 @@ bool ReaderController::PointerInsideNow() {
     const bool stick = cursor->IsActive();
     const QPoint global = stick ? render_window->mapToGlobal(cursor->Position().toPoint())
                                 : PointerPosition();
-    if (popup->geometry().contains(global)) {
+    if (stick ? popup->geometry().contains(global) : popup->Covers(global)) {
         return true;
     }
     const QPointF position = stick ? cursor->Position()

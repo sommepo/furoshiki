@@ -114,7 +114,7 @@ const char* const RendererLabels[] = {"OpenGL", "Software"};
 const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
 const char* const LanguageLabels[] = {"Japanese", "English", "Automatic"};
 const char* const ConfirmLabels[] = {"Circle", "Cross"};
-const char* const FilterLabels[] = {"Automatic", "Nearest", "Linear", "Automatic, best quality"};
+const char* const FilterLabels[] = {"Automatic", "Nearest", "Linear", "Automatic (best quality)"};
 const char* const CpuLabels[] = {"JIT", "IR JIT", "Interpreter"};
 const char* const* const SettingLabels[] = {nullptr,        RendererLabels, AspectLabels, nullptr,   nullptr, LanguageLabels,
                                             ConfirmLabels,  FilterLabels,   CpuLabels,    nullptr,   nullptr};
@@ -331,10 +331,10 @@ void ApplySetting(const std::string& key, const std::string& value,
 
 const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
 const char* const ModelValues[] = {"PSP-1000", "psp_1000", "PSP-2000/3000", "psp_2000_3000", nullptr};
-const char* const IoValues[] = {"Fast", "Fast", "Host's speed", "Host", "Console's speed", "Simulate UMD delays", nullptr};
+const char* const IoValues[] = {"Fast", "Fast", "Host speed", "Host", "Console speed", "Simulate UMD delays", nullptr};
 const char* const LockValues[] = {"Default", "disabled", "222 MHz", "222MHz", "266 MHz", "266MHz", "333 MHz", "333MHz", "366 MHz", "366MHz", "399 MHz", "399MHz", "432 MHz", "432MHz", "444 MHz", "444MHz", "466 MHz", "466MHz", "499 MHz", "499MHz", "532 MHz", "532MHz", "555 MHz", "555MHz", "566 MHz", "566MHz", "599 MHz", "599MHz", "632 MHz", "632MHz", "666 MHz", "666MHz", "777 MHz", "777MHz", "888 MHz", "888MHz", "999 MHz", "999MHz", nullptr};
-const char* const SkipValues[] = {"Off", "disabled", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5", "6", "6",
-                                  "7", "7", "8", "8", nullptr};
+const char* const SkipValues[] = {"Off", "disabled", "1 frame", "1", "2 frames", "2", "3 frames", "3", "4 frames", "4",
+                                  "5 frames", "5", "6 frames", "6", "7 frames", "7", "8 frames", "8", nullptr};
 const char* const InflightValues[] = {"Off", "No buffer", "1 frame", "Up to 1", "2 frames", "Up to 2", nullptr};
 const char* const SplineValues[] = {"Low", "Low", "Medium", "Medium", "High", "High", nullptr};
 const char* const EffectsValues[] = {"Off", "disabled", "Safe", "Safe", "Balanced", "Balanced", "Aggressive",
@@ -350,9 +350,9 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"psp.cpu_speed", "CPU clock", "ppsspp_locked_cpu_speed", "Default", LockValues},
     {"psp.fast_memory", "Fast memory access", "ppsspp_fast_memory", "1", OnOff},
     {"psp.ignore_bad_memory", "Ignore bad memory accesses", "ppsspp_ignore_bad_memory_access", "1", OnOff},
-    {"psp.io_timing", "Disc reading speed", "ppsspp_io_timing_method", "Fast", IoValues},
+    {"psp.io_timing", "Disc read speed", "ppsspp_io_timing_method", "Fast", IoValues},
     {"psp.real_clock", "Force real clock sync", "ppsspp_force_lag_sync", "0", OnOff},
-    {"psp.cache_iso", "Load the disc into memory", "ppsspp_cache_iso", "0", OnOff},
+    {"psp.cache_iso", "Preload disc to RAM", "ppsspp_cache_iso", "0", OnOff},
     {"psp.crop_16_9", "Crop to 16:9", "ppsspp_cropto16x9", "1", OnOff},
     {"psp.frame_skip", "Frame skipping", "ppsspp_frameskip", "Off", SkipValues},
     {"psp.auto_frame_skip", "Automatic frame skipping", "ppsspp_auto_frameskip", "0", OnOff},
@@ -363,14 +363,14 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"psp.disable_culling", "Disable culling", "ppsspp_disable_range_culling", "0", OnOff},
     {"psp.skip_readbacks", "Skip GPU readbacks", "ppsspp_skip_gpu_readbacks", "0", OnOff},
     {"psp.lazy_textures", "Lazy texture caching", "ppsspp_lazy_texture_caching", "0", OnOff},
-    {"psp.spline_quality", "Spline and Bezier curve quality", "ppsspp_spline_quality", "High", SplineValues},
+    {"psp.spline_quality", "Spline and Bézier quality", "ppsspp_spline_quality", "High", SplineValues},
     {"psp.lower_effects", "Lower resolution for effects", "ppsspp_lower_resolution_for_effects", "Off", EffectsValues},
     {"psp.hardware_transform", "Hardware transform", "ppsspp_gpu_hardware_transform", "1", OnOff},
     {"psp.software_skinning", "Software skinning", "ppsspp_software_skinning", "1", OnOff},
     {"psp.hardware_tessellation", "Hardware tessellation", "ppsspp_hardware_tesselation", "0", OnOff},
     {"psp.upscale_type", "Texture upscaling type", "ppsspp_texture_scaling_type", "xBRZ", ScaleTypeValues},
     {"psp.upscale_level", "Texture upscaling", "ppsspp_texture_scaling_level", "Off", ScaleLevelValues},
-    {"psp.deposterize", "Texture deposterizing", "ppsspp_texture_deposterize", "0", OnOff},
+    {"psp.deposterize", "Deposterise textures", "ppsspp_texture_deposterize", "0", OnOff},
     {"psp.anisotropic", "Anisotropic filtering", "ppsspp_texture_anisotropic_filtering", "16x", AnisotropicValues},
     {"psp.smart_2d_filter", "Smart 2D texture filtering", "ppsspp_smart_2d_texture_filtering", "0", OnOff},
     {"psp.texture_replacement", "Replacement textures", "ppsspp_texture_replacement", "0", OnOff},

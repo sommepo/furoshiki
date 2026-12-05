@@ -6,7 +6,8 @@
 // the default output plays, taken by WASAPI's loopback (no OBS, no driver), turned into the reader's
 // audio history (shared/reader/core/audio_tap.h) as a core's sound is: interleaved stereo at its
 // rate, the quiet between sounds filled in so that a line's place in it stays true to the clock.
-// Everything playing is in it, not the game's alone. Elsewhere it takes nothing.
+// On Linux (2026-12-03, the Steam Deck) it is the default output's monitor, through PulseAudio's
+// simple API, which PipeWire answers too. Everything playing is in it, not the game's alone.
 
 #pragma once
 

@@ -48,6 +48,148 @@ class CardBuilderTest {
         CardBuilder.build(mapOf("F" to template), c).getValue("F")
 
     @Test
+    fun clozePartsThePitchGraphOneFrequencyListAndKanji() {
+        assertEquals("ここの道を<br>|見張れ| &lt;now&gt;", fill("{cloze-prefix}|{cloze-body}|{cloze-suffix}"))
+        assertEquals(
+            "ここの道を<br>見張れ &lt;now&gt;||",
+            fill("{cloze-prefix}|{cloze-body}|{cloze-suffix}", context.copy(word = null, wordRange = null))
+        )
+        assertEquals("9000", fill("{single-frequency-bccwj}"))
+        assertEquals("", fill("{single-frequency-none}"))
+        assertEquals("single-frequency-jpdb-v2", CardBuilder.singleFrequencyMarker("JPDB v2"))
+        assertEquals("見張", fill("{kanji}"))
+        assertEquals("JMdict", fill("{dictionary}"))
+        assertTrue(fill("{glossary-brief}").contains("<li data-dictionary=\"JMdict\">"))
+        assertTrue(fill("{glossary-no-dictionary}").contains("<i>(v5)</i>"))
+        // The same pictures as the desktop's (CardBuilder::PitchGraph).
+        assertEquals(2, CardBuilder.moraCount("きょう"))
+        val graph = CardBuilder.pitchGraph("たべる", 2)
+        assertTrue(graph.contains("points=\"10,21 32,7 54,21 76,21\""))
+        assertTrue(graph.contains("currentColor"))
+        assertTrue(CardBuilder.pitchGraph("さくら", 0).contains("points=\"10,21 32,7 54,7 76,7\""))
+        assertTrue(CardBuilder.pitchGraph("ねこ", 1).contains("points=\"10,7 32,21 54,21\""))
+        assertEquals("", CardBuilder.pitchGraph("", 1))
+        assertEquals(2, Regex("<svg").findAll(fill("{pitch-graph}")).count())
+    }
+
+    @Test
+    fun pitchPatternsByName() {
+        // The name of one drop, as Yomitan names it.
+        assertEquals("heiban", CardBuilder.pitchCategory("さくら", 0, false))
+        assertEquals("atamadaka", CardBuilder.pitchCategory("ねこ", 1, false))
+        assertEquals("nakadaka", CardBuilder.pitchCategory("たまご", 2, false))
+        assertEquals("odaka", CardBuilder.pitchCategory("おとこ", 3, false))
+        // きょ is one mora: 今日 (きょう, 2 morae) with a drop after the second is odaka.
+        assertEquals("odaka", CardBuilder.pitchCategory("きょう", 2, false))
+        // っ and ー are a mora each: がっこう has four.
+        assertEquals("nakadaka", CardBuilder.pitchCategory("がっこう", 3, false))
+        assertEquals("kifuku", CardBuilder.pitchCategory("たべる", 2, true))
+        assertEquals("heiban", CardBuilder.pitchCategory("あける", 0, true))
+        assertEquals("", CardBuilder.pitchCategory("ねこ", -1, false))
+
+        // On a card: each pattern once, with a comma and no space; a verb by its entries' word class.
+        assertEquals("kifuku,heiban", fill("{pitch-categories}"))
+        assertEquals("kifuku,heiban", fill("{pitch-accent-categories}"))
+        fun classed(rules: String, tags: String) =
+            context.copy(word = word.copy(entries = word.entries.map { it.copy(rules = rules, definitionTags = tags) }))
+        assertEquals("nakadaka,heiban", fill("{pitch-categories}", classed("", "")))
+        // A noun that takes する is named as a noun.
+        assertEquals("nakadaka,heiban", fill("{pitch-categories}", classed("vs", "n vs")))
+        assertEquals("", fill("{pitch-categories}", context.copy(word = null)))
+        assertEquals("{pitch-categories}", CardBuilder.suggestMapping(listOf("PitchCategories")).getValue("PitchCategories"))
+    }
+
+    @Test
+    fun oneDictionarysDefinitions() {
+        assertEquals("single-glossary-jmdict-english", CardBuilder.singleGlossaryMarker("JMdict (English)"))
+        assertEquals("single-glossary-jitendexorg-2025-06-01", CardBuilder.singleGlossaryMarker("Jitendex.org [2025-06-01]"))
+        assertEquals("single-glossary-明鏡国語辞典-第三版", CardBuilder.singleGlossaryMarker("明鏡国語辞典　第三版"))
+        assertEquals("", CardBuilder.singleGlossaryMarker("()"))
+        val offered = CardBuilder.singleGlossaryMarkers(listOf("Dict A", "Dict B", "dict_a"))
+        assertEquals(listOf("single-glossary-dict-a", "single-glossary-dict-b"), offered.map { it.first })
+
+        val first = fill("{single-glossary-jmdict}")
+        assertTrue(first.contains("to keep watch"))
+        assertTrue(first.contains("<i>(v5, JMdict)</i>"))
+        assertFalse(first.contains("番をする"))
+        // A title with Japanese in it is a marker too.
+        val second = fill("a {single-glossary-大辞林} b")
+        assertTrue(second.startsWith("a <div"))
+        assertTrue(second.endsWith("</div> b"))
+        assertTrue(second.contains("注意して番をする。"))
+        assertFalse(second.contains("to keep watch"))
+        // Without the dictionary's name, and without anything before the definitions.
+        assertTrue(fill("{single-glossary-jmdict-no-dictionary}").contains("<i>(v5)</i> "))
+        val brief = fill("{single-glossary-jmdict-brief}")
+        assertTrue(brief.contains("to keep watch"))
+        assertFalse(brief.contains("<i>("))
+        // A dictionary that has nothing for this word leaves the field empty.
+        assertEquals("xy", fill("x{single-glossary-dict-c}y"))
+        assertTrue("audio" in CardBuilder.markersIn(listOf("{single-glossary-明鏡国語辞典-第三版}{audio}")))
+    }
+
+    @Test
+    fun tagsWithGameConsoleAndSpeaker() {
+        val card = context.copy(gameTitle = "Test & Game", console = CardBuilder.consoleName("ps2"), line = line.copy(speaker = "成歩堂"))
+        val tags = listOf("furoshiki", "{source}", "{console}", "by::{speaker}", "furoshiki")
+        assertEquals(listOf("furoshiki", "Test_&_Game", "PlayStation_2", "by::成歩堂"), CardBuilder.tags(tags, card))
+        // A marker with nothing for this card: its tag is left out.
+        assertEquals(listOf("furoshiki", "Test_&_Game"), CardBuilder.tags(tags, card.copy(console = "", line = line.copy(speaker = ""))))
+        assertEquals("PlayStation 2", fill("{console}", card))
+    }
+
+    @Test
+    fun definitionsByCategory() {
+        // Without a choice the titles say it (JMdict, 大辞林); "none" is the user's word against them.
+        assertTrue(fill("{monolingual-definition}").contains("番をする"))
+        assertTrue(fill("{bilingual-definition}").contains("to keep watch"))
+        val neither = context.copy(dictionaryCategories = mapOf("JMdict" to "none", "大辞林" to "none"))
+        assertEquals("xy", fill("x{monolingual-definition}{bilingual-definition-fallback}y", neither))
+        assertEquals("bilingual", org.readers.app.reader.dict.DictionaryCategories.ofTitle("Jitendex.org [2025-06-01]"))
+        assertEquals("monolingual", org.readers.app.reader.dict.DictionaryCategories.ofTitle("明鏡国語辞典　第三版"))
+        assertEquals(null, org.readers.app.reader.dict.DictionaryCategories.ofTitle("JMnedict"))
+        assertEquals(null, org.readers.app.reader.dict.DictionaryCategories.ofTitle("旺文社漢字典 第四版"))
+        val first = word.entries[0].dictionary
+        val second = word.entries[1].dictionary
+        val both = context.copy(dictionaryCategories = mapOf(first to "bilingual", second to "monolingual"))
+        assertTrue(fill("{monolingual-definition}", both).contains("番をする"))
+        assertFalse(fill("{monolingual-definition}", both).contains("to keep watch"))
+        assertTrue(fill("{bilingual-definition}", both).contains("to keep watch"))
+        assertFalse(fill("{bilingual-definition}", both).contains("番をする"))
+        assertTrue(fill("{bilingual-definition-no-dictionary}", both).contains("<i>(v5)</i> "))
+        assertFalse(fill("{bilingual-definition-brief}", both).contains("<i>("))
+        // The other category stands in only for the "-fallback" forms.
+        val one = context.copy(dictionaryCategories = mapOf(first to "bilingual", second to "none"))
+        assertEquals("", fill("{monolingual-definition}", one))
+        assertTrue(fill("{monolingual-definition-fallback}", one).contains("to keep watch"))
+        assertFalse(fill("{monolingual-definition-fallback-brief}", one).contains("<i>("))
+        // A dictionary kept off cards: in no field but its own.
+        val off = context.copy(dictionaryCategories = mapOf(first to "exclude"))
+        assertFalse(fill("{glossary}", off).contains("to keep watch"))
+        assertTrue(fill("{glossary}", off).contains("番をする"))
+        assertTrue(fill("{glossary-first}", off).contains("番をする"))
+        assertFalse(fill("{glossary-plain}", off).contains("to keep watch"))
+        assertTrue(fill("{single-glossary-jmdict}", off).contains("to keep watch"))
+    }
+
+    @Test
+    fun definitionsFromNamesDictionaries() {
+        // No names dictionary among them: empty.
+        assertEquals("", fill("{name-glossary}"))
+        // By its title (JMnedict), by the user's choice, and a game's own names dictionary.
+        fun named(second: TermEntry) = context.copy(word = word.copy(entries = listOf(word.entries[0], second)))
+        val byTitle = named(word.entries[1].copy(dictionary = "JMnedict"))
+        assertTrue(fill("{name-glossary}", byTitle).contains("番をする"))
+        assertFalse(fill("{name-glossary}", byTitle).contains("to keep watch"))
+        val chosen = byTitle.copy(dictionaryKinds = mapOf("JMnedict" to "word", "JMdict" to "name"))
+        assertTrue(fill("{name-glossary}", chosen).contains("to keep watch"))
+        assertFalse(fill("{name-glossary}", chosen).contains("番をする"))
+        val scoped = named(word.entries[1].copy(scoped = true))
+        assertTrue(fill("{name-glossary}", scoped).contains("番をする"))
+        assertTrue(fill("{glossary}", scoped).contains("番をする"))
+    }
+
+    @Test
     fun theLinesBefore() {
         assertEquals("|", fill("{context}|{previous-sentence}"))
         val after = context.copy(before = listOf("一つ目", "二つ<目>\nの行"))
@@ -189,5 +331,56 @@ class CardBuilderTest {
         for ((marker, _) in CardBuilder.MARKERS) {
             assertFalse("{$marker} is listed but not handled", fill("{$marker}") == "{$marker}")
         }
+    }
+
+    @Test
+    fun supplementaryPlaneKanjiPreservedInKanjiMarker() {
+        val shika = "\uD842\uDF9F" // U+20B9F (𠮟), Joyo kanji in CJK Extension B
+        val card = context.copy(word = word.copy(expression = "${shika}る$shika"))
+        assertEquals(shika, fill("{kanji}", card))
+    }
+
+    @Test
+    fun kebabCaseNormalisesUnicodeSpacesLikeDesktop() {
+        assertEquals("single-glossary-jmdict-english", CardBuilder.singleGlossaryMarker("JMdict\u00A0English"))
+    }
+
+    @Test
+    fun translationConvertsNewlinesToBreaksLikeDesktop() {
+        val multi = context.copy(line = line.copy(meta = mapOf("translation" to "line 1\nline 2")))
+        assertEquals("line 1<br>line 2", fill("{translation}", multi))
+    }
+
+    @Test
+    fun scopedNamesDictionaryNotAutoClassifiedAsBilingual() {
+        val scopedEntry = entry("名前 · Some English Game", """["Name"]""").copy(scoped = true)
+        val card = context.copy(word = word.copy(entries = listOf(scopedEntry)))
+        assertEquals("", fill("{bilingual-definition}", card))
+    }
+
+    @Test
+    fun updateFieldsKeepsCombinedAudioAndSkipsPureWordAudio() {
+        assertTrue(CardBuilder.shouldFindExisting(org.readers.app.reader.anki.Duplicates.ALLOW, true))
+        assertFalse(CardBuilder.shouldFindExisting(org.readers.app.reader.anki.Duplicates.ALLOW, false))
+        assertTrue(CardBuilder.shouldFindExisting(org.readers.app.reader.anki.Duplicates.REFUSE_IN_DECK, false))
+
+        val templates = mapOf(
+            "Expression" to "{expression}",
+            "Sentence" to "{sentence}",
+            "Audio" to "{audio}{word-audio}",
+            "WordAudio" to "{word-audio}",
+            "WrappedWordAudio" to "<span>{word-audio}</span>",
+            "Picture" to "{screenshot}"
+        )
+        val updated = CardBuilder.updateFields(templates, context.copy(audioName = "clip.m4a", screenshotName = null, wordAudioName = null), "Expression")
+        assertFalse(updated.containsKey("Expression"))
+        assertTrue(updated.containsKey("Sentence"))
+        assertEquals("[sound:clip.m4a]", updated["Audio"])
+        assertFalse(updated.containsKey("WordAudio"))
+        assertFalse(updated.containsKey("WrappedWordAudio"))
+        assertFalse(updated.containsKey("Picture"))
+
+        val noAudio = CardBuilder.updateFields(templates, context.copy(audioName = null, screenshotName = null, wordAudioName = null), "Expression")
+        assertFalse(noAudio.containsKey("Audio"))
     }
 }

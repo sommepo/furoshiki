@@ -17,13 +17,28 @@ class ReaderBacklogActivity : ReaderScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val game = intent.getStringExtra(EXTRA_GAME) ?: ReaderSession.gameKey
-        backlog = BacklogView(this, game, textScale = 1.45f) {
+        backlog = BacklogView(this, game, textScale = 1.45f, offerAnkiSetup = { message -> offerAnkiSetup(message) }) {
             startActivity(android.content.Intent(this, DictionaryManagerActivity::class.java))
         }
         content.addView(backlog, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // Whose lines these are, under the title.
         runCatching { ReaderSession.database(this).gameTitle(game) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { toolbar.subtitle = it }
         current = this
+    }
+
+    /** A card that could not be made because Anki is not set up: the reason, and a button that opens Anki setup. */
+    private fun offerAnkiSetup(message: String): Boolean {
+        if (isFinishing || isDestroyed) return false
+        return runCatching {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.reader_card_failed_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.reader_card_open_anki_setup) { _, _ ->
+                    startActivity(android.content.Intent(this, AnkiSetupActivity::class.java))
+                }
+                .setNegativeButton(R.string.reader_card_not_now, null)
+                .show()
+        }.isSuccess
     }
 
     override fun onDestroy() {

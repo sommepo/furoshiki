@@ -14,8 +14,41 @@ const __furoshiki = (function () {
     // line of JSON that way, in the form frida-inject would have given it, and twice a second
     // an empty one pushes out what frida-inject wrote by itself (a script's error).
     const fridaSend = send;
+    // Under Wine (a Windows game on Linux, the Steam Deck: docs/hooks.md, "Windows games on
+    // Linux") frida-inject's output goes through a console, which changes every letter that is
+    // not ASCII by the prefix's code page and breaks a line at the console's width. There
+    // (FUROSHIKI_ASCII, written in front of this file by Furoshiki) a line goes out in ASCII
+    // alone, its other letters as \uXXXX, which is the same JSON, and a long one in parts that
+    // Furoshiki joins again (furoshiki_part: `n` of `of`, `data` the piece).
+    const ascii = typeof FUROSHIKI_ASCII !== 'undefined' && FUROSHIKI_ASCII;
+    const PART = 6000;
+    let parts = 0;
+    function writeLine(line) {
+        if (!ascii) {
+            fridaSend(['frida:stdout', line + '\n']);
+            return;
+        }
+        const safe = line.replace(/[\u007f-\uffff]/g, (c) => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
+        if (safe.length <= PART) {
+            fridaSend(['frida:stdout', safe + '\n']);
+            return;
+        }
+        const id = ++parts, of = Math.ceil(safe.length / PART);
+        for (let n = 1; n <= of; n++) {
+            const piece = safe.slice((n - 1) * PART, n * PART);
+            fridaSend(['frida:stdout', JSON.stringify({ type: 'send', payload: { cmd: 'furoshiki_part', id: id, n: n, of: of, data: piece } }) + '\n']);
+        }
+    }
     function realSend(message) {
-        fridaSend(['frida:stdout', JSON.stringify({ type: 'send', payload: message }) + '\n']);
+        writeLine(JSON.stringify({ type: 'send', payload: message }));
+    }
+    if (ascii) {
+        // What a script logs would go the console's way too: as a message, it arrives as written.
+        for (const level of ['log', 'info', 'debug', 'warn', 'error']) {
+            console[level] = function () {
+                writeLine(JSON.stringify({ type: 'log', level: level, payload: Array.prototype.map.call(arguments, String).join(' ') }));
+            };
+        }
     }
     setInterval(() => fridaSend(['frida:stdout', '']), 500);
     const answers = {};
@@ -187,4 +220,206 @@ const __furoshiki = (function () {
     } catch (e) {
         console.warn('[furoshiki] clicks on other windows may reach the game: ' + e);
     }
+})();
+
+// The controller kept from the game while Furoshiki's popup over it has it (the maintainer,
+// 2026-12-04: the d-pad went through the popup's entries and turned the game's page as well).
+// Furoshiki keeps one byte in a file (FUROSHIKI_PAD_FILE, written in front of this file by
+// Hooks::Runner): '1' while the popup has the controller and until every button pressed
+// meanwhile is let go. Then the game's reads of a controller come back as a controller at
+// rest, in each way a game reads one: DirectInput 8's devices (Rance 01 and Subahibi: no button
+// down, the hats centred, the axes as they were before; buffered presses dropped), XInput, and
+// winmm's joystick calls. The keyboard and the mouse are left alone.
+(function keepPadFromGame() {
+    if (Process.platform !== 'windows' || typeof FUROSHIKI_PAD_FILE === 'undefined') return;
+    const abi = Process.pointerSize === 4 ? 'stdcall' : 'win64';
+    const ps = Process.pointerSize;
+    let flag = null;
+    try {
+        const kernel32 = Process.getModuleByName('kernel32.dll');
+        const fn = (name, ret, args) => new NativeFunction(kernel32.getExportByName(name), ret, args, abi);
+        const createFile = fn('CreateFileW', 'pointer', ['pointer', 'uint', 'uint', 'pointer', 'uint', 'uint', 'pointer']);
+        const createMapping = fn('CreateFileMappingW', 'pointer', ['pointer', 'pointer', 'uint', 'uint', 'uint', 'pointer']);
+        const mapView = fn('MapViewOfFile', 'pointer', ['pointer', 'uint', 'uint', 'uint', 'size_t']);
+        const GENERIC_READ = 0x80000000, SHARE_ALL = 7, OPEN_EXISTING = 3, PAGE_READONLY = 2, FILE_MAP_READ = 4;
+        const file = createFile(Memory.allocUtf16String(FUROSHIKI_PAD_FILE), GENERIC_READ, SHARE_ALL, NULL, OPEN_EXISTING, 0, NULL);
+        if (file.equals(ptr(-1))) throw new Error('the file cannot be opened');
+        const mapping = createMapping(file, NULL, PAGE_READONLY, 0, 0, NULL);
+        if (mapping.isNull()) throw new Error('the file cannot be mapped');
+        flag = mapView(mapping, FILE_MAP_READ, 0, 0, 1);
+        if (flag.isNull()) throw new Error('the file cannot be seen');
+    } catch (e) {
+        console.warn('[furoshiki] the game hears the controller with the popup open: ' + e);
+        return;
+    }
+    let saidKept = false;
+    function kept() {
+        const now = flag.readU8() === 0x31;
+        if (now && !saidKept) {
+            saidKept = true;
+            console.log('[furoshiki] the controller is kept from the game while the popup has it');
+        }
+        return now;
+    }
+    const hooked = {}; // what is hooked already, by address
+
+    function attach(address, callbacks) {
+        const key = address.toString();
+        if (hooked[key]) return false;
+        hooked[key] = true;
+        Interceptor.attach(address, callbacks);
+        return true;
+    }
+    function guid(text) {
+        // "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" as the 16 bytes Windows keeps.
+        const hex = text.replace(/[{}-]/g, '');
+        const out = Memory.alloc(16);
+        out.writeU32(parseInt(hex.slice(0, 8), 16));
+        out.add(4).writeU16(parseInt(hex.slice(8, 12), 16));
+        out.add(6).writeU16(parseInt(hex.slice(12, 16), 16));
+        for (let i = 0; i < 8; i++) out.add(8 + i).writeU8(parseInt(hex.slice(16 + 2 * i, 18 + 2 * i), 16));
+        return out;
+    }
+    const keepAlive = []; // memory handed to DirectInput or its methods, kept while the script runs
+
+    // DirectInput 8: a game makes it through DirectInput8Create or COM (Rance 01), so its devices'
+    // methods are found from a device of our own, made once, whose table every device shares
+    // (Windows' and Wine's DirectInput alike): GetDeviceState (9), GetDeviceData (10), and
+    // GetDeviceInfo (15) to tell a joystick from the keyboard and the mouse.
+    function hookDirectInput(module) {
+        const create = module.findExportByName('DirectInput8Create');
+        if (create === null) return;
+        const directInput8Create = new NativeFunction(create, 'int', ['pointer', 'uint', 'pointer', 'pointer', 'pointer'], abi);
+        const getModuleHandle = new NativeFunction(Process.getModuleByName('kernel32.dll').getExportByName('GetModuleHandleW'), 'pointer', ['pointer'], abi);
+        const instance = getModuleHandle(NULL);
+        const keyboard = guid('{6F1D2B61-D5A0-11CF-BFC7-444553540000}');
+        keepAlive.push(keyboard);
+        const kinds = [
+            { iid: '{BF798030-483A-4DA2-AA99-5D64ED369700}', info: 580 },  // IDirectInput8A, DIDEVICEINSTANCEA
+            { iid: '{BF798031-483A-4DA2-AA99-5D64ED369700}', info: 1100 }, // IDirectInput8W, DIDEVICEINSTANCEW
+        ];
+        let count = 0;
+        for (const kind of kinds) {
+            const iid = guid(kind.iid);
+            keepAlive.push(iid);
+            const out = Memory.alloc(ps);
+            if (directInput8Create(instance, 0x0800, iid, out, NULL) < 0 || out.readPointer().isNull()) continue;
+            const di = out.readPointer();
+            const diTable = di.readPointer();
+            const call = (table, index, ret, args) => new NativeFunction(table.add(index * ps).readPointer(), ret, args, abi);
+            const release = call(diTable, 2, 'uint', ['pointer']);
+            const deviceOut = Memory.alloc(ps);
+            if (call(diTable, 3, 'int', ['pointer', 'pointer', 'pointer', 'pointer'])(di, keyboard, deviceOut, NULL) < 0) {
+                release(di);
+                continue;
+            }
+            const device = deviceOut.readPointer();
+            const table = device.readPointer();
+            const getDeviceState = table.add(9 * ps).readPointer();
+            const getDeviceData = table.add(10 * ps).readPointer();
+            const getDeviceInfo = new NativeFunction(table.add(15 * ps).readPointer(), 'int', ['pointer', 'pointer'], abi);
+            call(table, 2, 'uint', ['pointer'])(device);
+            release(di);
+            const isJoystick = {}; // by device
+            const info = Memory.alloc(kind.info);
+            keepAlive.push(info);
+            function joystick(self) {
+                const key = self.toString();
+                if (isJoystick[key] === undefined) {
+                    info.writeU32(kind.info);
+                    // dwDevType's low byte: 0x12 a mouse, 0x13 a keyboard, any other a game's controller.
+                    const type = getDeviceInfo(self, info) >= 0 ? info.add(36).readU32() & 0xff : 0x13;
+                    isJoystick[key] = type !== 0x12 && type !== 0x13;
+                }
+                return isJoystick[key];
+            }
+            const rest = {}; // by device: the axes and sliders as they were while the controller was the game's
+            if (attach(getDeviceState, {
+                onEnter(args) { this.self = args[0]; this.size = args[1].toUInt32(); this.data = args[2]; },
+                onLeave(result) {
+                    // DIJOYSTATE (80 bytes) and DIJOYSTATE2 (272): six axes and two sliders,
+                    // four hats, then 32 or 128 buttons.
+                    if (result.toInt32() < 0 || this.data.isNull() || (this.size !== 80 && this.size !== 272)) return;
+                    const key = this.self.toString();
+                    if (!kept()) {
+                        rest[key] = this.data.readByteArray(32);
+                        return;
+                    }
+                    if (rest[key] !== undefined) this.data.writeByteArray(rest[key]);
+                    for (let hat = 0; hat < 4; hat++) this.data.add(32 + 4 * hat).writeU32(0xffffffff);
+                    const buttons = this.size === 80 ? 32 : 128;
+                    for (let b = 0; b < buttons; b++) this.data.add(48 + b).writeU8(0);
+                },
+            })) count++;
+            if (attach(getDeviceData, {
+                onEnter(args) { this.self = args[0]; this.events = args[2]; this.count = args[3]; },
+                onLeave(result) {
+                    if (result.toInt32() < 0 || this.events.isNull() || this.count.isNull() || !kept()) return;
+                    if (joystick(this.self)) this.count.writeU32(0); // read and dropped
+                },
+            })) count++;
+        }
+        if (count > 0) console.log('[furoshiki] DirectInput: the controller can be kept from the game');
+    }
+    function hookXInput(module) {
+        const getState = module.findExportByName('XInputGetState');
+        if (getState === null) return;
+        attach(getState, {
+            onEnter(args) { this.state = args[1]; },
+            onLeave(result) {
+                // XINPUT_STATE: the packet's number, then the buttons, the triggers and the sticks.
+                if (result.toUInt32() !== 0 || this.state.isNull() || !kept()) return;
+                for (let i = 4; i < 16; i++) this.state.add(i).writeU8(0);
+            },
+        });
+    }
+    function hookWinmm(module) {
+        const ex = module.findExportByName('joyGetPosEx');
+        if (ex !== null) {
+            attach(ex, {
+                onEnter(args) { this.info = args[1]; },
+                onLeave(result) {
+                    // JOYINFOEX: the buttons at 32, how many are down at 36, the hat at 40.
+                    if (result.toUInt32() !== 0 || this.info.isNull() || !kept()) return;
+                    this.info.add(32).writeU32(0);
+                    this.info.add(36).writeU32(0);
+                    this.info.add(40).writeU32(0xffff);
+                },
+            });
+        }
+        const plain = module.findExportByName('joyGetPos');
+        if (plain !== null) {
+            attach(plain, {
+                onEnter(args) { this.info = args[1]; },
+                onLeave(result) {
+                    if (result.toUInt32() !== 0 || this.info.isNull() || !kept()) return;
+                    this.info.add(12).writeU32(0); // JOYINFO's buttons
+                },
+            });
+        }
+    }
+    const ways = [
+        [/^dinput8\.dll$/i, hookDirectInput],
+        [/^xinput(1_[1-4]|9_1_0)\.dll$/i, hookXInput],
+        [/^winmm\.dll$/i, hookWinmm],
+    ];
+    const seen = {};
+    function look() {
+        for (const module of Process.enumerateModules()) {
+            const name = module.name.toLowerCase();
+            if (seen[name]) continue;
+            for (const [pattern, hook] of ways) {
+                if (!pattern.test(name)) continue;
+                seen[name] = true;
+                try {
+                    hook(module);
+                } catch (e) {
+                    console.warn('[furoshiki] ' + name + ': the controller may reach the game with the popup open: ' + e);
+                }
+            }
+        }
+    }
+    // Now, and again for a library the game loads later.
+    look();
+    setInterval(look, 2000);
 })();

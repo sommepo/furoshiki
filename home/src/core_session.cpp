@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib>
+#include <cstdio>
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -467,7 +470,23 @@ void CoreSession::OnFrame(void* user, uint32_t width, uint32_t height) {
     }
     Reader::Engine& engine = Reader::Engine::Instance();
     engine.OnPicture(width, height);
-    engine.OnFrame();
+    // READER_FRAME_TIMING=1: what the game's script costs each frame, said every 600 frames.
+    static const bool timed = std::getenv("READER_FRAME_TIMING") != nullptr;
+    if (!timed) {
+        engine.OnFrame();
+    } else {
+        static std::vector<int64_t> took;
+        const auto before = std::chrono::steady_clock::now();
+        engine.OnFrame();
+        took.push_back(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - before).count());
+        if (took.size() == 600) {
+            std::sort(took.begin(), took.end());
+            std::fprintf(stderr, "frame timing: script per frame, microseconds: median %lld, 90%% %lld, 99%% %lld, most %lld\n",
+                         static_cast<long long>(took[300]), static_cast<long long>(took[540]),
+                         static_cast<long long>(took[594]), static_cast<long long>(took[599]));
+            took.clear();
+        }
+    }
     // On to the next choice, a frame at a time (reader_emu.cpp).
     if (SessionHooks::frame != nullptr) {
         SessionHooks::frame();
@@ -553,20 +572,40 @@ void CoreSession::OnAudio(void* user, const int16_t* samples, size_t frames, uin
     // To the reader's one rate, between neighbouring frames. Called from the core's sound
     // thread only, so what is kept between calls needs no lock.
     CoreSession& session = *From(user);
+    if (session.resample_rate != sample_rate) {
+        session.resample_rate = sample_rate;
+        session.resample_phase = 0.0;
+        session.has_resample_last = false;
+    }
     std::vector<int16_t>& out = session.resampled;
     out.clear();
     const double step = static_cast<double>(sample_rate) / rate;
+    const auto sample_at = [&](std::size_t idx, int channel) -> double {
+        if (session.has_resample_last) {
+            return idx == 0 ? session.resample_last[channel] : samples[(idx - 1) * 2 + channel];
+        }
+        return samples[idx * 2 + channel];
+    };
+    const std::size_t total = session.has_resample_last ? frames + 1 : frames;
     double at = session.resample_phase;
-    for (; at + 1 < static_cast<double>(frames); at += step) {
+    for (; at + 1 < static_cast<double>(total); at += step) {
         const auto i = static_cast<std::size_t>(at);
         const double t = at - static_cast<double>(i);
         for (int channel = 0; channel < 2; ++channel) {
-            const double a = samples[i * 2 + channel], b = samples[(i + 1) * 2 + channel];
+            const double a = sample_at(i, channel), b = sample_at(i + 1, channel);
             out.push_back(static_cast<int16_t>(std::lround(a + (b - a) * t)));
         }
     }
-    session.resample_phase = at - static_cast<double>(frames - 1);
-    tap.Push(out.data(), out.size() / 2);
+    session.resample_phase = at - static_cast<double>(total - 1);
+    if (session.resample_phase < 0.0) {
+        session.resample_phase = 0.0;
+    }
+    session.resample_last[0] = samples[(frames - 1) * 2];
+    session.resample_last[1] = samples[(frames - 1) * 2 + 1];
+    session.has_resample_last = true;
+    if (!out.empty()) {
+        tap.Push(out.data(), out.size() / 2);
+    }
 }
 
 void CoreSession::OnSaved(void* user, const char* path) {

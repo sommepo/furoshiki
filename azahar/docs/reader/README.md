@@ -166,13 +166,15 @@ and the question is put again later.
 | --- | --- |
 | `{expression}` `{reading}` `{furigana}` `{furigana-html}` | the word (on a sentence card: the line, so that a note type made for words still gets a first field) |
 | `{glossary}` `{glossary-first}` `{glossary-plain}` | definitions |
+| `{monolingual-definition}` `{bilingual-definition}` | the first dictionary set to that category on the dictionaries page that has the word (`-fallback`, then `-brief` or `-no-dictionary` after it); a dictionary set to Never on cards is in no field but its own |
+| `{single-glossary-NAME}` `{name-glossary}` | one dictionary's definitions (its title as Yomitan writes it: `{single-glossary-jmdict-english}`; `-brief` or `-no-dictionary` after it), and the names dictionaries' |
 | `{sentence}` `{sentence-plain}` | the line, with or without the word in bold |
 | `{sentence-furigana}` `{sentence-furigana-html}` | the line with the game's furigana |
 | `{screenshot}` | the game picture, without the reader panel or on-screen controls |
 | `{audio}` | what the game played during the line |
 | `{word-audio}` | The word as somebody says it, from JapanesePod101's dictionary (fetched when the card is made; empty when there is no recording) |
 | `{speaker}` `{source}` | speaker name, game title |
-| `{frequencies}` `{frequency-rank}` `{pitch-positions}` | from frequency and pitch dictionaries |
+| `{frequencies}` `{frequency-rank}` `{pitch-positions}` `{pitch-categories}` | from frequency and pitch dictionaries (the categories: heiban, atamadaka, nakadaka, odaka, kifuku) |
 | `{part-of-speech}` `{inflection}` `{matched-text}` | details of the match |
 
 A card belongs to the line the popup was opened on, even if the game has moved on.

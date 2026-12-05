@@ -16,6 +16,7 @@
 .reading { color: var(--accent); font-size: calc(12px * var(--scale)); }
 .reading::before { content: "【"; color: var(--dim); }
 .reading::after { content: "】"; color: var(--dim); }
+.pitch-accent.over { color: var(--accent); font-size: calc(12px * var(--scale)); }
 .tag { font-size: calc(10px * var(--scale)); }
 .tag.frequency .tag-name { display: none; }
 .tag.frequency .tag-value::before { content: "#"; }

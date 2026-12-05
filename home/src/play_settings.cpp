@@ -79,8 +79,17 @@ QString PlaySetting::Said(const QString& value) const {
         if (key == QStringLiteral("picture.resolution")) {
             return value + QStringLiteral("×");
         }
-        if (key == QStringLiteral("sound.volume")) {
+        if (key == QStringLiteral("sound.volume") || key == QStringLiteral("ps2.cas_sharpness") ||
+            key == QStringLiteral("ps2.shade_brightness") || key == QStringLiteral("ps2.shade_contrast") ||
+            key == QStringLiteral("ps2.shade_saturation") || key == QStringLiteral("ps2.shade_gamma") ||
+            key == QStringLiteral("switch.fsr_sharpness") || key == QStringLiteral("switch.sample_shading")) {
             return value + QStringLiteral("%");
+        }
+        if (key == QStringLiteral("nds.gap")) {
+            return value.toInt() == 0 ? QStringLiteral("Off") : value + QStringLiteral(" px");
+        }
+        if (key == QStringLiteral("psvita.loading_delay")) {
+            return value + QStringLiteral(" ms");
         }
         // The popup's numbers: the one that leaves its theme as it is, or shows everything, by a word.
         if (key == QStringLiteral("popup.opacity")) {
@@ -116,6 +125,18 @@ QString PlaySetting::Said(const QString& value) const {
             {QStringLiteral("popup.pitch/text"), QStringLiteral("Reading with drop")},
             {QStringLiteral("popup.pitch/number"), QStringLiteral("Number")},
             {QStringLiteral("popup.pitch/all"), QStringLiteral("Graph, reading & number")},
+            {QStringLiteral("popup.fold/-1"), QStringLiteral("Automatic")},
+            {QStringLiteral("popup.fold/0"), QStringLiteral("Never")},
+            {QStringLiteral("popup.fold/1"), QStringLiteral("After the first")},
+            {QStringLiteral("popup.fold/2"), QStringLiteral("After the first two")},
+            {QStringLiteral("popup.fold/3"), QStringLiteral("After the first three")},
+            {QStringLiteral("popup.frequency/auto"), QStringLiteral("One combined rank")},
+            {QStringLiteral("popup.frequency/lists"), QStringLiteral("Every list")},
+            {QStringLiteral("popup.recall/anki"), QStringLiteral("Words in Anki")},
+            {QStringLiteral("popup.recall/seen"), QStringLiteral("Words looked up before")},
+            {QStringLiteral("popup.audio/button"), QStringLiteral("Speaker button")},
+            {QStringLiteral("popup.audio/auto"), QStringLiteral("Play when the popup opens")},
+            {QStringLiteral("popup.audio/off"), QStringLiteral("Off")},
         };
         const QString full = key + QLatin1Char('/') + value;
         for (const auto& [which, name] : names) {
@@ -182,7 +203,7 @@ GroupedSettings Grouped(const QList<PlaySetting>& settings) {
                 inside.append(setting);
             }
         }
-        if (inside.size() > 1) {
+        if (!inside.isEmpty()) {
             out.groups.append({name, inside});
         }
     }

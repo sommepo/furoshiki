@@ -24,6 +24,7 @@ struct HomeWindow::Wizard {
     bool welcome{};
     int welcome_step{};
     bool welcome_add{};
+    bool welcome_dict_started{};
     bool service{};     ///< The helper's step is of the OCR service (else of this computer's helper)
     /// The area step is of a core's game (AskCoreArea): `picture` is the game's own and stays,
     /// and taking or leaving the area goes back to the game.
@@ -1409,7 +1410,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
                                                                                                 {QStringLiteral("GAMES FOUND"), QString::number(found)},
                                                                                                 {QStringLiteral("OCR RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")}});
         Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 150),
-                w.row == 0 ? QStringLiteral("ADDS EVERY GAME IN THE FOLDER THAT HAS A GAME SCRIPT. GAME SCRIPTS ARE INSTALLED IN SETTINGS, CONSOLES, GAME SCRIPTS.")
+                w.row == 0 ? QStringLiteral("ADDS EVERY SUPPORTED GAME IN THE FOLDER. GAME SCRIPTS INSTALL AUTOMATICALLY; VIEW OR UPDATE THEM IN SETTINGS › GAME SCRIPTS.")
                            : QStringLiteral("ANY GAME. WHEN TEXT APPEARS, PRESS ESC AND CHOOSE \"SET TEXT AREA\"."), l.muted);
     } else if (w.step == Wizard::Game) {
         // A file of the user's choosing first, then the games found that no script reads.

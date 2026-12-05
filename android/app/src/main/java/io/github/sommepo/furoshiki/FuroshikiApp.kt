@@ -19,7 +19,7 @@ class FuroshikiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // A card's tag is the app's, not the running core's key ("ppsspp-reader").
-        ReaderSettings.ankiTagsDefault = "furoshiki"
+        ReaderSettings.ankiTagsDefault = "furoshiki {source}"
         if (getProcessName().endsWith(":game")) {
             // The page's process has a WebView, and two processes cannot share its data folder:
             // the dictionary popup is a web page in this one.

@@ -317,6 +317,31 @@ class DictionaryTest {
     }
 
     @Test
+    fun findsOtherSpellingsOfAWord() {
+        importer.import(mainArchive())
+        fun first(text: String) = lookup.lookup(text)[0]
+        // Drawn out for emphasis.
+        assertEquals("高い", first("たかーい！").expression)
+        assertEquals("たかーい", first("たかーい！").matchedText)
+        assertEquals("高い", first("タカーーイ").expression)
+        assertEquals("たかいぃ", first("たかいぃ").matchedText)
+        // Old kanji and old kana.
+        assertEquals("読む", first("讀んだ").expression)
+        assertEquals("讀んだ", first("讀んだ").matchedText)
+        assertEquals("買う", first("買ふ").expression)
+        assertEquals("買う", first("買ひます").expression)
+        assertEquals("買う", first("買はず").expression)
+        // Half-width kana.
+        assertEquals("マリア", first("ﾏﾘｱだ").expression)
+        assertEquals("食べる", first("ﾀﾍﾞﾙ").expression)
+        // Spoken forms, through the same search.
+        assertEquals("買う", first("買うて").expression)
+        assertEquals("高い", first("たけえ").expression)
+        assertEquals("高い", first("高え").expression)
+        assertEquals("読む", first("読みゃ").expression)
+    }
+
+    @Test
     fun stopsAtPunctuationAndFindsNothingInNonWords() {
         importer.import(mainArchive())
         assertTrue(lookup.lookup("").isEmpty())
@@ -367,6 +392,44 @@ class DictionaryTest {
             1043L,
             DictionaryLookup.harmonicRank(listOf(Frequency("a", "800", 800.0, true), Frequency("b", "1500", 1500.0, true)))
         )
+    }
+
+    @Test
+    fun ofTwoWordsOfTheSameLengthTheMoreCommonComesFirst() {
+        // こんにち is listed before きょう and scored the same: the dictionary alone would put it first.
+        importer.import(
+            archive(
+                "today.zip",
+                mapOf(
+                    "index.json" to """{"title":"Today","revision":"1","format":3}""",
+                    "term_bank_1.json" to """[["今日","こんじつ","n","",10,["this day"],0,""],
+                        ["今日","こんにち","n","",10,["these days"],1,""],
+                        ["今日","きょう","n","",10,["today"],2,""],
+                        ["今日は","こんにちは","int","",10,["hello"],3,""]]"""
+                )
+            )
+        )
+        fun readings(text: String) = lookup.lookup(text).map { it.reading }
+        val unsorted = readings("今日")
+        assertTrue(unsorted.indexOf("こんにち") < unsorted.indexOf("きょう"))
+
+        importer.import(
+            archive(
+                "today-freq.zip",
+                mapOf(
+                    "index.json" to """{"title":"Today Freq","revision":"1","format":3,"frequencyMode":"rank-based"}""",
+                    "term_meta_bank_1.json" to """[["今日","freq",{"reading":"きょう","frequency":120}],
+                        ["今日","freq",{"reading":"こんにち","frequency":9000}]]"""
+                )
+            )
+        )
+        // The more common first; one no frequency dictionary lists (こんじつ) after those it lists.
+        assertEquals(listOf("きょう", "こんにち", "こんじつ"), readings("今日"))
+        // The longer match still comes first, whatever its frequency.
+        assertEquals("こんにちは", readings("今日は").first())
+
+        lookup.sortByFrequency = false
+        assertEquals(unsorted, readings("今日"))
     }
 
     @Test
