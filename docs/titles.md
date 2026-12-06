@@ -63,6 +63,9 @@ Furochibi's service and guides.
 - `jiten_none`: for a game looked for on Jiten by hand and not found there, why (Persona 3's PS2
   game: Jiten has only Portable and Reload). The shelf then says *Not on Jiten*. `titles.py check`
   lists a record with neither a deck nor this, and `reader-home-tests` fails on it.
+- `giantbomb` (optional): the title's page path on the Giant Bomb Wiki
+  (`"Games/Shadow_Hearts"`, linking to `https://giantbomb.com/wiki/Games/Shadow_Hearts`), used by
+  `tools/titles.py readme-links` for games without a VNDB entry.
 - `screenscraper` (optional): the title's games on ScreenScraper by console,
   `{"psp": 103341, "psv": 574275}` (the consoles as below), which `tools/titles.py spines` and
   `covers` then go to at once for that console's box side and front; a bare number in an older

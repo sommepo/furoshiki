@@ -386,11 +386,11 @@ README = ROOT / "home" / "publish" / "README.md"
 
 def title_page(rec: dict) -> str | None:
     """A page about the game for a reader of the README: its VNDB entry, or where VNDB has none
-    (it lists visual novels only) its ScreenScraper page, by the ids the record already keeps."""
+    (it lists visual novels only) its Giant Bomb Wiki page."""
     if rec.get("vndb"):
         return "https://vndb.org/" + rec["vndb"]
-    for game in (rec.get("screenscraper") or {}).values():
-        return f"https://www.screenscraper.fr/gameinfos.php?gameid={game}"
+    if rec.get("giantbomb"):
+        return "https://giantbomb.com/wiki/" + rec["giantbomb"]
     return None
 
 

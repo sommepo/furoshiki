@@ -52,15 +52,15 @@ Furoshiki reads exact Japanese text and character positions straight from emulat
 | --- | --- | --- | --- |
 | PlayStation | [Kamaitachi no Yoru](https://vndb.org/v1241) | かまいたちの夜 特別篇 | SLPS-01794 |
 | PlayStation | [Double Cast](https://vndb.org/v4355) | ダブルキャスト | SCPS-10053, SCPS-10054 |
-| PlayStation | [Aconcagua](https://www.screenscraper.fr/gameinfos.php?gameid=20216) | アコンカグア | SCPS-10131, SCPS-10132 |
+| PlayStation | [Aconcagua](https://giantbomb.com/wiki/Games/Aconcagua) | アコンカグア | SCPS-10131, SCPS-10132 |
 | PlayStation | [Gakkou de Atta Kowai Hanashi S](https://vndb.org/v745) | 学校であった怖い話S | SLPS-00404 |
 | PlayStation | [Otogirisou Sosei-hen](https://vndb.org/v661) | 弟切草 蘇生篇 | SLPS-01645 |
 | PlayStation | [Twilight Syndrome: Tansaku-hen](https://vndb.org/v33133) | トワイライトシンドローム 探索編 | SLPS-00102 |
 | PlayStation | [Twilight Syndrome: Kyuumei-hen](https://vndb.org/v33134) | トワイライトシンドローム 究明編 | SLPS-00405 |
-| PlayStation | [Moonlight Syndrome](https://www.screenscraper.fr/gameinfos.php?gameid=132258) | ムーンライトシンドローム | SLPS-01001, SLPS-01002 |
+| PlayStation | [Moonlight Syndrome](https://giantbomb.com/wiki/Games/Moonlight_Syndrome) | ムーンライトシンドローム | SLPS-01001, SLPS-01002 |
 | PlayStation | [Memories Off](https://vndb.org/v1152) | メモリーズオフ | SLPS-02296 |
-| PlayStation | [Final Fantasy VII](https://www.screenscraper.fr/gameinfos.php?gameid=19249) | ファイナルファンタジーVII | SLPS-00700 to SLPS-00702 |
-| PlayStation | [Final Fantasy IX](https://www.screenscraper.fr/gameinfos.php?gameid=19256) | ファイナルファンタジーIX | SLPS-02000 to SLPS-02003, SCPS-45500 to SCPS-45503 |
+| PlayStation | [Final Fantasy VII](https://giantbomb.com/wiki/Games/Final_Fantasy_VII) | ファイナルファンタジーVII | SLPS-00700 to SLPS-00702 |
+| PlayStation | [Final Fantasy IX](https://giantbomb.com/wiki/Games/Final_Fantasy_IX) | ファイナルファンタジーIX | SLPS-02000 to SLPS-02003, SCPS-45500 to SCPS-45503 |
 | PlayStation 2 | [Ever17](https://vndb.org/v17) | Ever17 -the out of infinity- Premium Edition | SLPM-65421 |
 | PlayStation 2 | [Never7](https://vndb.org/v248) | Never7 -the end of infinity- | SLPS-25256 |
 | PlayStation 2 | [Remember11](https://vndb.org/v13) | Remember11 -the age of infinity- | SLPM-65550 |
@@ -71,42 +71,42 @@ Furoshiki reads exact Japanese text and character positions straight from emulat
 | PlayStation 2 | [Amagami](https://vndb.org/v1281) | アマガミ | SLPS-25918 |
 | PlayStation 2 | [EVE burst error PLUS](https://vndb.org/v147) | EVE burst error PLUS | SLPM-65320 |
 | PlayStation 2 | [Utawarerumono](https://vndb.org/v3) | うたわれるもの 散りゆく者への子守唄 | SLPS-25679 |
-| PlayStation 2 | [Shadow Hearts](https://www.screenscraper.fr/gameinfos.php?gameid=22123) | シャドウハーツ | SLPS-25041 |
-| PlayStation 2 | [Dragon Quest V](https://www.screenscraper.fr/gameinfos.php?gameid=21989) | ドラゴンクエストV 天空の花嫁 | SLPM-65555 |
-| PlayStation 2 | [Silent Hill 2](https://www.screenscraper.fr/gameinfos.php?gameid=21909) | サイレントヒル2 | SLPM-65051 |
+| PlayStation 2 | [Shadow Hearts](https://giantbomb.com/wiki/Games/Shadow_Hearts) | シャドウハーツ | SLPS-25041 |
+| PlayStation 2 | [Dragon Quest V](https://giantbomb.com/wiki/Games/Dragon_Quest_V_Hand_of_the_Heavenly_Bride) | ドラゴンクエストV 天空の花嫁 | SLPM-65555 |
+| PlayStation 2 | [Silent Hill 2](https://giantbomb.com/wiki/Games/Silent_Hill_2) | サイレントヒル2 | SLPM-65051 |
 | PlayStation 2 | [Kanon](https://vndb.org/v33) | Kanon | SLPS-20121 |
-| PlayStation 2 | [Persona 3](https://www.screenscraper.fr/gameinfos.php?gameid=22002) | ペルソナ3 | SLPM-66445 |
-| PlayStation 2 | [Persona 4](https://www.screenscraper.fr/gameinfos.php?gameid=21932) | ペルソナ4 | SLPM-66978 |
-| PlayStation 2 | [Shin Megami Tensei III: Nocturne Maniax](https://www.screenscraper.fr/gameinfos.php?gameid=22003) | 真・女神転生III NOCTURNE マニアクス | SLPM-65462 |
-| PlayStation 2 | [Digital Devil Saga](https://www.screenscraper.fr/gameinfos.php?gameid=22090) | DIGITAL DEVIL SAGA アバタール・チューナー | SLPM-65597 |
-| PlayStation 2 | Final Fantasy X International | ファイナルファンタジーX インターナショナル | SLPS-25088 |
-| PlayStation 2 | [Metal Gear Solid 2: Substance](https://www.screenscraper.fr/gameinfos.php?gameid=21968) | METAL GEAR SOLID 2 SUBSTANCE | SLPM-67002 |
-| PlayStation 2 | [Metal Gear Solid 3: Snake Eater](https://www.screenscraper.fr/gameinfos.php?gameid=21892) | METAL GEAR SOLID 3 SNAKE EATER | SLPM-65790 |
+| PlayStation 2 | [Persona 3](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_Persona_3) | ペルソナ3 | SLPM-66445 |
+| PlayStation 2 | [Persona 4](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_Persona_4) | ペルソナ4 | SLPM-66978 |
+| PlayStation 2 | [Shin Megami Tensei III: Nocturne Maniax](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_Nocturne) | 真・女神転生III NOCTURNE マニアクス | SLPM-65462 |
+| PlayStation 2 | [Digital Devil Saga](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_Digital_Devil_Saga) | DIGITAL DEVIL SAGA アバタール・チューナー | SLPM-65597 |
+| PlayStation 2 | [Final Fantasy X International](https://giantbomb.com/wiki/Games/Final_Fantasy_X) | ファイナルファンタジーX インターナショナル | SLPS-25088 |
+| PlayStation 2 | [Metal Gear Solid 2: Substance](https://giantbomb.com/wiki/Games/Metal_Gear_Solid_2_Substance) | METAL GEAR SOLID 2 SUBSTANCE | SLPM-67002 |
+| PlayStation 2 | [Metal Gear Solid 3: Snake Eater](https://giantbomb.com/wiki/Games/Metal_Gear_Solid_3_Snake_Eater) | METAL GEAR SOLID 3 SNAKE EATER | SLPM-65790 |
 | PSP | [Steins;Gate](https://vndb.org/v2002) | STEINS;GATE | ULJM05887 |
 | PSP | [Chaos;Head Love Chu Chu!](https://vndb.org/v3091) | CHAOS;HEAD らぶChu☆Chu! | ULJM05821 |
 | PSP | [428: Shibuya Scramble](https://vndb.org/v1299) | 428 ～封鎖された渋谷で～ | ULJS00219 |
 | PSP | [Danganronpa](https://vndb.org/v7014) | ダンガンロンパ 希望の学園と絶望の高校生 | NPJH50372 |
-| PSP | [Trails in the Sky FC](https://www.screenscraper.fr/gameinfos.php?gameid=103341) | 英雄伝説 空の軌跡FC | ULJM05170 |
+| PSP | [Trails in the Sky FC](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡FC | ULJM05170 |
 | PSP | [Tokimeki Memorial Forever with You](https://vndb.org/v19) | ときめきメモリアル forever with you | ULJM05078 |
 | PSP | [Grisaia no Kajitsu](https://vndb.org/v5154) | グリザイアの果実 -LE FRUIT DE LA GRISAIA- | ULJM06232, ULJM06233 |
 | PSP | [Da Capo I&II Plus Situation Portable](https://vndb.org/v264) | D.C.I&II P.S.P. | ULJM05718, ULJM05719 |
 | PSP | [My Merry May with be](https://vndb.org/v3696) | My Merry May with be | ULJM05603 |
 | PSP | [Dunamis 15](https://vndb.org/v7018) | DUNAMIS15 | ULJM06119 |
 | PSP | [FLOWERS](https://vndb.org/v14267) | FLOWERS | ULJM06390 |
-| Dreamcast | [Shenmue II](https://www.screenscraper.fr/gameinfos.php?gameid=13486) (Windows only for now) | シェンムーII | HDR-0164 |
-| Dreamcast | What's Shenmue | What's シェンムー 〜湯川(元)専務をさがせ〜 | 6107179 |
+| Dreamcast | [Shenmue II](https://giantbomb.com/wiki/Games/Shenmue_II) (Windows only for now) | シェンムーII | HDR-0164 |
+| Dreamcast | [What's Shenmue](https://giantbomb.com/wiki/Games/Whats_Shenmue) | What's シェンムー 〜湯川(元)専務をさがせ〜 | 6107179 |
 | Dreamcast | [Sakura Taisen](https://vndb.org/v952) | サクラ大戦 | HDR-0072 |
-| Dreamcast | [Segagaga](https://www.screenscraper.fr/gameinfos.php?gameid=13597) | セガガガ | HDR-0151 |
-| Dreamcast | [Rent a Hero No.1](https://www.screenscraper.fr/gameinfos.php?gameid=106562) | レンタヒーロー No.1 | HDR-0074 |
+| Dreamcast | [Segagaga](https://giantbomb.com/wiki/Games/Segagaga) | セガガガ | HDR-0151 |
+| Dreamcast | [Rent a Hero No.1](https://giantbomb.com/wiki/Games/Rent_A_Hero_No_1) | レンタヒーロー No.1 | HDR-0074 |
 | Dreamcast | [Kita e. White Illumination](https://vndb.org/v1513) | 北へ。White Illumination | T14301M |
 | Dreamcast | [July](https://vndb.org/v3976) | July | T35401M |
 | Dreamcast | [Ayanami Raising Project](https://vndb.org/v1543) | 新世紀エヴァンゲリオン 綾波育成計画 | T46303M |
-| Nintendo 3DS | [Shin Megami Tensei IV](https://www.screenscraper.fr/gameinfos.php?gameid=11019) | 真・女神転生IV | 0004000000088A00 |
+| Nintendo 3DS | [Shin Megami Tensei IV](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_IV) | 真・女神転生IV | 0004000000088A00 |
 | Nintendo 3DS | [Professor Layton vs. Phoenix Wright: Ace Attorney](https://vndb.org/v15119) | レイトン教授VS逆転裁判 | 0004000000078B00 |
 | Nintendo 3DS | [Phoenix Wright: Ace Attorney Trilogy](https://vndb.org/v711) | 逆転裁判123 成歩堂セレクション | 0004000000108800 |
 | Nintendo DS | [Wish Room](https://vndb.org/v697) (Android) | ウィッシュルーム 天使の記憶 | AWIJ |
 | Nintendo DS | [999: Nine Hours, Nine Persons, Nine Doors](https://vndb.org/v3112) (Android) | 極限脱出 9時間9人9の扉 | BSKJ |
-| PS Vita | [Trails in the Sky FC Evolution](https://www.screenscraper.fr/gameinfos.php?gameid=103341) | 英雄伝説 空の軌跡 FC Evolution | PCSG00488 |
+| PS Vita | [Trails in the Sky FC Evolution](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡 FC Evolution | PCSG00488 |
 | PS Vita | WHITE ALBUM 2: Shiawase no Mukougawa | WHITE ALBUM 2 幸せの向こう側 | PCSG00249 |
 | PS Vita | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない | PCSG00299 |
 | PS Vita | [Zero Escape: Virtue's Last Reward](https://vndb.org/v7809) | 極限脱出ADV 善人シボウデス | PCSG00020 |
