@@ -24,7 +24,7 @@ object CoreAssets {
         }
     }
 
-    /** The user's files in the core's folder: PCSX2 writes beside its BIOS, Vita3K installs its firmware from there, Eden wants its keys there. */
+    /** Copies BIOS, firmware, and key files into the core's system directory (PCSX2 writes beside its BIOS, Vita3K installs firmware from here, and Eden reads keys from here). */
     private fun copyBios(context: Context, key: String, system: File) {
         Places.bios(context, key)?.listFiles()?.filter { it.isFile && it.extension != "zip" }?.forEach { file ->
             val copy = File(system, file.name)

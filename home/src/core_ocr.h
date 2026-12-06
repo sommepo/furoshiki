@@ -44,7 +44,7 @@ public:
     [[nodiscard]] QString Status() const {
         return running ? client.Status() : QString();
     }
-    /// For the user, as a sentence.
+    /// Human-readable status sentence for UI display.
     [[nodiscard]] QString Said() const {
         return running ? client.Said() : QString();
     }

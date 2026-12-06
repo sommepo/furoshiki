@@ -68,10 +68,9 @@ object Console {
     const val CONSOLE_PAGE = false
 
     /**
-     * The CRT picture's first look on this app (kept once as the user's own when nothing is kept
-     * yet), or null for the shared table's: the table's first values are a strong tube for a
-     * television, too much on a handheld's small screen. On, as the console's games were seen
-     * on its own screen and the reader's CRT is on at first here.
+     * Initial CRT shader preset applied once when no custom CRT settings are saved yet, or null
+     * to use the shared default preset. Uses a lighter effect than the shared TV-oriented default
+     * so it suits a small handheld display, with the CRT shader enabled initially.
      */
     val CRT_FIRST_LOOK: String? =
         "enabled=1;lines=0;scanlines=0.40;beam=0.60;sharpness=0.75;mask=1;mask_strength=0.20;" +

@@ -294,8 +294,8 @@ public:
         if (Refused()) {
             return;
         }
-        // Every zip in a folder and the ones in it (the maintainer keeps them nested, as
-        // 日本語/国語/大辞泉/x.zip), in the order of their paths.
+        // Recursively collect all .zip files under selected folders (supporting nested layouts
+        // such as 日本語/国語/大辞泉/x.zip) in sorted path order.
         QStringList files;
         for (const QString& path : paths) {
             if (QFileInfo(path).isDir()) {
@@ -685,9 +685,9 @@ private:
                 },
                 [this] { return !stopped.load(); },
                 [this](const QString& from, const QString& to) {
-                    // What the user set for it is kept by its title: given to the new title, on the
-                    // window's thread, where the settings are. Queued (not blocking) so destroying the
-                    // shelf during an update cannot deadlock on pool.waitForDone().
+                    // Carry over title-keyed dictionary settings to the updated title on the UI
+                    // thread. Queued (not blocking) so destroying the shelf during an update
+                    // cannot deadlock on pool.waitForDone().
                     QMetaObject::invokeMethod(&context, [from, to] { Carry(from, to); }, Qt::QueuedConnection);
                 });
         } catch (const std::exception& error) {
@@ -696,8 +696,8 @@ private:
         }
     }
 
-    /// The popup name, CSS, fold, type and card category the user gave the dictionary titled
-    /// `from`, given to `to` where that has none.
+    /// Copies custom popup name, CSS, fold mode, type, and card category from title `from` to
+    /// `to` where `to` has no explicit override.
     static void Carry(const QString& from, const QString& to) {
         ReaderUi::ReaderSession::Instance().Settings().CarryDictionarySettings(from, to);
     }
@@ -812,12 +812,11 @@ private:
         FetchNext();
     }
 
-    /// How many files are imported at a time: much of one import is a single thread's work, so a
-    /// few side by side use the processors left idle, at the price of memory. The Z13's set of 240
-    /// files (7 GB, 172 dictionaries) on 16 threads, 2026-12-03: one at a time 42 s and 3.0 GB at
-    /// the most, two 33 s and 3.4 GB, three 24 s and 4.5 GB, four 27 s and 4.7 GB, eight 26 s and
-    /// 6.5 GB. So by the memory that is free as the import starts: three with 8 GB or more, two
-    /// from 5 GB, else one, and one when the page's Faster imports is off.
+    /// Returns how many dictionary files to import concurrently based on available RAM and the
+    /// Faster Imports setting. Because single-file imports leave CPU cores idle while parallel
+    /// imports peak in memory usage (benchmarks on 172 dictionaries / 7 GB peaked at ~4.5 GB for
+    /// 3 concurrent workers and regressed beyond 3), this picks 3 workers with >= 8 GB free RAM,
+    /// 2 with >= 5 GB, and 1 otherwise or when Faster Imports is disabled.
     static int SideBySide() {
         if (const char* asked = std::getenv("FUROSHIKI_DICT_SIDE_BY_SIDE")) { // for the benches
             return std::clamp(std::atoi(asked), 1, 16);
@@ -992,17 +991,16 @@ private:
         already += result.already_there ? 1 : 0;
         update_links_added += result.update_address_added ? 1 : 0;
         if (result.ok) {
-            // Said by name when it was the only one (the maintainer, 2026-11-24: an import on the
-            // Fold gave no clear sign that it had happened at all).
+            // Remember title and entry count so single-dictionary imports can report the imported
+            // dictionary clearly in the status summary.
             last_title = result.title;
             last_entries = result.terms + result.metas + result.kanji;
         }
         if (!result.ok && !stopped && !result.not_dictionary && !result.already_there) {
             problems.append(QStringLiteral("%1: %2").arg(QFileInfo(file).fileName(), result.error));
         }
-        // The list read again between two imports, while the pool's thread is idle, so that each
-        // dictionary shows on the page as it comes in (the maintainer's recording, 2026-11-23: 18
-        // imported while the page said "No dictionaries" all the time).
+        // Refresh the displayed list between imports so each dictionary appears live as it finishes
+        // instead of leaving the list empty until the whole batch completes.
         Read();
         if (stopped) {
             queue.clear();

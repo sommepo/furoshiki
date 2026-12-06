@@ -15,30 +15,28 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Keys along the foot of the second display while a game is played (the maintainer, 2026-11-13:
- * "the option to have the back button hotkeys like pause stats, pause emu, guide button"): what
- * a computer's controller has on its back buttons, for a thumb. Words between hairlines, as the
- * page's keys are; one that is on is filled. The trackpad keeps the display above them.
+ * Bottom-edge action toolbar for the secondary display (or single-screen drawer) during gameplay,
+ * providing quick touch hotkeys such as pause emulation, pause stats, backlog, line toggle, and
+ * guide. Active toggles render filled; the trackpad occupies the space above the bar.
  */
 object LowerKeys {
     private const val KEY = "lower_keys"
 
     /**
-     * A key: its word, whether it is on now (a switch), the word it has while on where that says
-     * more than the fill does ("Resume" for "Pause"), and what a touch does.
+     * Toolbar button definition: label text, optional active-state predicate and active label
+     * (e.g. "Resume" when paused), accessibility label, and click handler.
      */
     class Key(
         val label: String, val on: (() -> Boolean)? = null, val labelOn: String? = null,
-        /** What a screen reader says where the word on the key is short for it ("Menu": "Game menu"). */
+        /** Accessibility description when [label] is abbreviated (e.g. "Menu" -> "Game menu"). */
         val says: String? = null,
         val act: () -> Unit,
     )
 
     /**
-     * Whether the keys are shown (Settings › Controls › *Toolbar*). Kept with the reader's settings,
-     * which both processes read fresh, as the page sets it and the game reads it. It was the game's
-     * own ("game") until 2026-11-30, when the game menu's row had long been gone: what was set there
-     * is the value until the setting is changed.
+     * Returns whether the in-game toolbar is enabled (Settings › Controls › Toolbar). Stored in
+     * shared reader settings for cross-process reads, falling back to the legacy `"game"` prefs key
+     * until changed.
      */
     fun wanted(context: Context): Boolean = io.github.sommepo.furoshiki.reader.ReaderSettings.fresh(context)
         .getBoolean(KEY_NOW, context.getSharedPreferences("game", Context.MODE_PRIVATE).getBoolean(KEY, true))
@@ -62,7 +60,7 @@ object LowerKeys {
         fun paint() {
             for ((key, view) in views) {
                 val on = key.on?.invoke() == true
-                // The word says the state too, not the fill alone.
+                // Update label text along with fill state when an active label is provided.
                 val word = (if (on) key.labelOn else null) ?: key.label
                 if (view.text.toString() != word.uppercase()) view.text = word.uppercase()
                 view.contentDescription = key.says ?: word
@@ -77,15 +75,15 @@ object LowerKeys {
             val view = TextView(context).apply {
                 text = key.label.uppercase()
                 typeface = Typeface.MONOSPACE
-                // 12sp where the key has room for it, smaller only as far as a word needs to fit
-                // (a row of many keys on a narrow display): a word of its own stays on one line.
+                // Auto-size between 9sp and 12sp so single-word labels stay on one line even on
+                // narrow displays with many buttons.
                 letterSpacing = if (keys.size > 8) .04f else .08f
                 gravity = Gravity.CENTER
                 maxLines = if (' ' in key.label || key.labelOn?.contains(' ') == true) 2 else 1
                 setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                 setOnClickListener {
                     key.act()
-                    // What it switched is told a moment later (the statistics' through the session).
+                    // Repaint immediately and again after a short delay for async state changes (e.g. stats pause).
                     paint()
                     main.postDelayed({ paint() }, 250)
                 }

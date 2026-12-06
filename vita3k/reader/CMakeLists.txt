@@ -30,8 +30,8 @@ target_compile_options(reader_core PRIVATE -fexceptions)
 set_target_properties(reader_core PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON
 	POSITION_INDEPENDENT_CODE ON)
 
-# Save sync: the shared engine with the PS Vita's naming. httplib, nlohmann's JSON and the SHA-256
-# are the Flycast fork's. Plain HTTP: the service is on the maintainer's network.
+# Save sync: shared engine with PS Vita naming, reusing httplib, nlohmann/json, and SHA-256
+# from the flycast fork. Uses plain HTTP for local/private network sync servers.
 set(READER_EXT ${READER_SHARED}/../flycast/reader/ext)
 add_library(reader_save_sync STATIC
 	${READER_SHARED}/reader/save_sync/archive.cpp

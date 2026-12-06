@@ -121,7 +121,7 @@ void DictionaryConversionBox::Close() {
         deleteLater();
         return;
     }
-    put_away = true; // Hide: the strip at the foot goes on saying it, and brings this back
+    put_away = true; // Keep progress visible in the bottom strip so the modal can be reopened.
     if (shown_changed) {
         shown_changed(false);
     }
@@ -148,7 +148,7 @@ void DictionaryConversionBox::Press(int which) {
     switch (mode) {
     case Mode::Running:
         if (which == 0) {
-            mode = Mode::Confirm; // asked first: it deletes what the user has
+            mode = Mode::Confirm; // confirm before deleting existing migrated dictionaries
             chosen = 0;
             update();
         } else {

@@ -399,16 +399,14 @@ struct SteamPad::Private {
         listeners.clear();
     }
 #elif defined(__linux__) && !defined(__ANDROID__)
-    // The Steam Deck's own controller (28DE:1205), read through hidraw beside Steam as the
-    // reader's grips are (reader_pad): its right pad moves the pointer, pressed it is the left
-    // button, the left pad is the wheel and pressed the right button, through the bridge's own
-    // code, so that it feels as the Steam Controller does on Windows (the maintainer, 2026-11-30:
-    // "the right trackpad should be moving the pointer, this should work like my steam
-    // controller"). The pointer is moved by a mouse of the program's own (uinput), which
-    // gamescope takes as it takes a real one. The gamepad's buttons and sticks stay Steam's.
-    // On only where Steam started the program (SteamAppId), whose layout for a non-Steam game
-    // leaves the pads alone; on the desktop Steam's own desktop layout already makes the right
-    // pad a mouse. FUROSHIKI_DECK_TRACKPAD=1 or 0 says otherwise.
+    // Steam Deck built-in controller (28DE:1205) support via hidraw alongside Steam: right pad
+    // moves the pointer (press = left click), left pad scrolls (press = right click), routed
+    // through the same SteamBridge decoder so it matches Steam Controller behavior on Windows.
+    // Pointer events are emitted through a virtual uinput mouse accepted by gamescope, while
+    // Steam continues handling gamepad buttons and sticks. Enabled only when launched under Steam
+    // (SteamAppId, where Steam's non-Steam layout leaves trackpads unassigned); on the desktop,
+    // Steam's desktop layout already maps the right pad to the mouse. Override with
+    // FUROSHIKI_DECK_TRACKPAD=1 or 0.
     static constexpr unsigned DeckProduct = 0x1205;
     // Where the Deck's report has what the bridge reads in a Steam Controller's (SDL's
     // SDL_hidapi_steamdeck.c, the kernel's hid-steam): buttons from byte 8, the pads pressed
@@ -470,15 +468,13 @@ struct SteamPad::Private {
     int deck_tuning{-1};
     bool deck_said{};
 
-    // The Deck's pads are smaller than the Steam Controller's and sit under the thumbs: at the
-    // Steam Controller's speed the pointer went too far (the maintainer, 2026-11-30: "working
-    // but sensitivity too high"). Its Trackpad speed of 1 is half the Steam Controller's.
+    // Scale sensitivity to 0.5x on Steam Deck because its smaller thumb pads travel less distance
+    // than the Steam Controller's pads.
     static constexpr double DeckSpeed = 0.5;
-    // Its last reports before a thumb leaves (about 4 ms each) are held back and dropped then:
-    // the thumb rolling off them moved the pointer a long way (Bridge::Tuning::lift_hold).
+    // Buffer and drop the final ~4 reports (~4 ms each) before lift-off to suppress thumb roll
+    // spikes (Bridge::Tuning::lift_hold).
     static constexpr int DeckLiftHold = 4;
-    // Its glide after a flick, at Glide length 1, is seven tenths of the Steam Controller's (the
-    // maintainer, 2026-12-03, after the lift fix: "slightly less glidey").
+    // Reduce trackball glide to 0.7x of the Steam Controller baseline on Steam Deck.
     static constexpr double DeckGlide = 0.7;
     void TakeDeckTuning() {
         const int now = tuning_count.load();
@@ -553,8 +549,7 @@ struct SteamPad::Private {
             if (deck_nodes.count(node) != 0 || looked_at.count(node) != 0) {
                 continue;
             }
-            // Read and written: the pads' ticks are feature reports to it (Steam's udev rules
-            // give the user both).
+            // Open read-write so haptic feature reports can be sent (permitted by Steam's udev rules).
             int fd = ::open(node.toLocal8Bit().constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
             if (fd < 0) {
                 fd = ::open(node.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -623,10 +618,9 @@ struct SteamPad::Private {
             std::uint8_t made[64] = {};
             made[0] = 0x42;
             const std::uint8_t pads = report[10];
-            // A pad pressed down: its pressure (the report's 16-bit values at 56 and 58, the left
-            // pad's and the right's), as Steam makes the Deck's pad clicks; the "pressed" bits
-            // stay 0 under Steam (seen on the maintainer's Deck, 2026-11-30: 0 resting, about
-            // 1,700 pressing in, 3,000 to 3,900 pressed firmly). Down from 2,000, up below 1,000.
+            // Detect pad clicks from pressure values (16-bit LE at bytes 56 and 58 for left/right)
+            // because Steam keeps the digital "pressed" bits at 0. Typical values are 0 resting,
+            // ~1700 pressing, and 3000-3900 pressed firmly; trigger down at >= 2000, up below 1000.
             if (static_cast<std::size_t>(got) >= 60) {
                 const int left_pressure = report[56] | (report[57] << 8);
                 const int right_pressure = report[58] | (report[59] << 8);
@@ -657,12 +651,11 @@ struct SteamPad::Private {
         }
     }
 
-    /// A tick in one of the Deck's pads (the maintainer, 2026-11-30: "haptics are too low", there
-    /// being none of Furoshiki's): the kernel's steam_haptic_pulse (hid-steam.c), a feature
-    /// report ID_TRIGGER_HAPTIC_PULSE (0x8F) of 8 bytes: the pad (on the wire 0 the right, 1 the
-    /// left: the bridge's side as it is), the time it is driven and the gap in microseconds, how
-    /// many, and a gain in dB (-24 to +6; 0 as the kernel sends). Led by the report number 0 and
-    /// as long as the controller's feature report (64).
+    /// Sends a haptic tick to one of the Steam Deck's trackpads using the kernel's
+    /// ID_TRIGGER_HAPTIC_PULSE (0x8F) 8-byte feature report (hid-steam.c): side (0 = right,
+    /// 1 = left, matching Bridge::Pulse), pulse duration and gap in microseconds, repeat count,
+    /// and gain in dB (-24 to +6; 0 matches kernel default), prefixed by report ID 0 and padded
+    /// to the 64-byte feature report length.
     static void DeckPulse(int fd, const Bridge::Pulse& pulse) {
         if (fd < 0 || pulse.micros <= 0) {
             return;

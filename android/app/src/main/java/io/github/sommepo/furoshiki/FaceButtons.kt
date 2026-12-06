@@ -11,14 +11,12 @@ import io.github.sommepo.furoshiki.reader.ButtonMap
 import io.github.sommepo.furoshiki.reader.ReaderSettings
 
 /**
- * The face buttons by where they are, whatever their letters. Android's key codes are places
- * (BUTTON_A the bottom one, B the right, X the left, Y the top), and Furoshiki's button map,
- * its popup and its cores take them so. An AYN handheld in its Nintendo style (the quick
- * settings' controller style: `temp_abxy_layout_mode` 1) sends its built-in buttons by their
- * letters instead, B at the bottom and A on the right (the maintainer, 2026-11-17, the Thor:
- * "bottom button is B, left is Y, right is A, top is X"): those keys are turned back into places
- * as they come, so the defaults are right there too. Other controllers (the Steam Controller, one
- * plugged in) are left as they are.
+ * Normalizes face button key events to physical positions regardless of printed labels.
+ * Android key codes represent positions (BUTTON_A south, B east, X west, Y north), which
+ * Furoshiki's button map, popup, and cores expect. AYN handhelds in Nintendo controller style
+ * (`temp_abxy_layout_mode` == 1) report their built-in buttons by Nintendo label instead
+ * (south=B, east=A, west=Y, north=X); this swaps those events back to positional codes while
+ * leaving external controllers unchanged.
  */
 object FaceButtons {
     /** Whether this device's own controller sends its face buttons by their Nintendo letters. */
@@ -31,7 +29,7 @@ object FaceButtons {
         KeyEvent.KEYCODE_BUTTON_X to KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_Y to KeyEvent.KEYCODE_BUTTON_X,
     )
 
-    /** [event] with its face button by place, where [nintendo] and it comes from the device's own controller. */
+    /** Remaps face buttons in [event] to positional key codes when [nintendo] mode is active on the built-in controller. */
     fun byPlace(event: KeyEvent, nintendo: Boolean): KeyEvent {
         if (!nintendo) return event
         val code = swap[event.keyCode] ?: return event
@@ -42,8 +40,8 @@ object FaceButtons {
     }
 
     /**
-     * The device's own controller: AYN's ("Odin Controller", vendor 0x2020, on the Thor and the Odins).
-     * Android lists it as external (it is a USB device inside the handheld), so that cannot tell it.
+     * Identifies the built-in AYN controller ("Odin Controller", vendor 0x2020).
+     * Android reports it as an external USB device, so vendor ID and name are checked instead.
      */
     private fun builtIn(device: android.view.InputDevice): Boolean =
         !device.isVirtual && (device.vendorId == AYN_VENDOR || device.name.startsWith("Odin", ignoreCase = true))
@@ -51,8 +49,8 @@ object FaceButtons {
     private const val AYN_VENDOR = 0x2020
 
     /**
-     * The map the maintainer made by hand before this (A and B, X and Y swapped for every console)
-     * is now what the device gives by itself: taken out once, or it would swap them back.
+     * One-time migration clearing an older manual A/B and X/Y swap on AYN devices in Nintendo mode,
+     * since positional normalization now handles it automatically.
      */
     fun forgetHandSwap(context: Context) {
         if (!nintendo(context)) return
@@ -69,10 +67,9 @@ object FaceButtons {
     private const val DONE = "pad_face_by_place"
 
     /**
-     * The letters the controller's face buttons have, as Settings › Controls › *Controller layout*
-     * says: "auto" (the device's own: an AYN in its Nintendo style has Nintendo letters, else A at
-     * the bottom), "xbox", "nintendo" or "playstation". The controller screen names the buttons by
-     * them; what a button does goes by its place whatever the letters.
+     * Configured face-button label style from Settings › Controls › Controller layout:
+     * "auto" (matches the device: Nintendo on AYN in Nintendo mode, otherwise Xbox), "xbox",
+     * "nintendo", or "playstation". Affects displayed labels only; actions remain positional.
      */
     fun layout(context: Context): String =
         ReaderSettings.fresh(context).getString(KEY_LAYOUT, null)?.takeIf { it in LAYOUTS } ?: "auto"
@@ -81,7 +78,7 @@ object FaceButtons {
         if (layout in LAYOUTS) ReaderSettings.fresh(context).edit().putString(KEY_LAYOUT, layout).commit()
     }
 
-    /** The letters as the controller screen draws them: the layout chosen, or the device's own for "auto" ("" for A at the bottom). */
+    /** Returns the label style string for the controller screen ("" for Xbox/south-A layout). */
     fun letters(context: Context): String = when (val chosen = layout(context)) {
         "auto" -> if (nintendo(context)) "nintendo" else ""
         "xbox" -> ""

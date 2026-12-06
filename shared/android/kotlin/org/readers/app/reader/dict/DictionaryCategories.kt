@@ -6,12 +6,13 @@ package org.readers.app.reader.dict
 import org.json.JSONObject
 
 /**
- * What the user said a dictionary is on Anki cards, by its title: [MONOLINGUAL] or [BILINGUAL]
- * (the {monolingual-definition} and {bilingual-definition} markers take the first such
- * dictionary that has the word), or [EXCLUDE] (its definitions go on no card, but for its own
- * {single-glossary-...}), or [NONE]. A dictionary the user said nothing of is what its title
- * says ([ofTitle]). Kept as a JSON object, title → category, in reader_dictionary_categories; the
- * desktop has the same (ReaderSettings::DictionaryCategories, CardBuilder::CategoryOf).
+ * Configured Anki card categories for dictionaries, keyed by title: [MONOLINGUAL] or [BILINGUAL]
+ * (used by {monolingual-definition} and {bilingual-definition} to pick the first matching
+ * dictionary), [EXCLUDE] (omitted from general card glossaries except explicit
+ * {single-glossary-...}), or [NONE]. Dictionaries without an explicit category fall back to
+ * title heuristics ([ofTitle]). Stored as a title-to-category JSON object in
+ * reader_dictionary_categories, matching desktop ReaderSettings::DictionaryCategories and
+ * CardBuilder::CategoryOf.
  */
 object DictionaryCategories {
     const val MONOLINGUAL = "monolingual"
@@ -34,7 +35,7 @@ object DictionaryCategories {
         else -> null
     }
 
-    /** The category of the dictionary of [title]: the user's ([chosen]; [NONE] is none), else its title's (null for a scoped names dictionary). */
+    /** Resolves the card category for [title]: explicit override in [chosen] ([NONE] yields null), else title heuristic (null for scoped names dictionaries). */
     fun of(title: String, chosen: Map<String, String>, scoped: Boolean = false): String? =
         if (title in chosen) chosen[title].takeIf { it != NONE } else if (scoped) null else ofTitle(title)
 

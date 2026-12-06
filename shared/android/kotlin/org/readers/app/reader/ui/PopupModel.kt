@@ -24,7 +24,7 @@ import org.readers.app.reader.dict.TermMeta
  * (shared/reader/desktop/popup_model.*).
  */
 object PopupModel {
-    /** [kinds]: the kinds the user gave dictionaries, by title (ReaderSettings.dictionaryKinds). */
+    /** Builds a popup entry JSON object. [kinds] maps dictionary titles to custom tab kinds (ReaderSettings.dictionaryKinds). */
     fun entry(result: LookupResult, history: String?, kinds: Map<String, String> = emptyMap(), withoutSenses: Boolean = false): JSONObject = JSONObject().apply {
         put("expression", result.expression)
         // What of the text it was found for: a character of a kanji dictionary that is not in it

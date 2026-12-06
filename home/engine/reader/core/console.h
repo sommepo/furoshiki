@@ -55,10 +55,10 @@ inline bool HasNextChoice = true; // the program runs any core to its next choic
 /// rate is converted to it as the sound arrives, so that the audio history has one rate.
 inline constexpr unsigned AudioSampleRate = 48000;
 
-/// The program's controller (SDL's numbering and its Steam Controller bridge's, as a fork's
-/// desktop app has them): the button that, held, moves the reader's cursor, and the one that
-/// opens the Reader menu over the game. None of either by default: every button is the game's,
-/// and the mouse and the Steam Controller's pad point without one (the user, 2026-10-31).
+/// Default controller bindings (using SDL and Steam Controller bridge numbering):
+/// the hold-to-move-cursor button and the button that opens the Reader menu over the game.
+/// Both default to unbound (-1) so every controller button stays available to the game;
+/// the mouse and Steam Controller touchpad can point without a held modifier button.
 inline constexpr int CursorButtonDefault = -1;
 inline constexpr int MenuButtonDefault = -1;
 

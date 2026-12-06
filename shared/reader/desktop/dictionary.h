@@ -119,29 +119,28 @@ public:
     [[nodiscard]] bool Converting() const {
         return converting.load();
     }
-    /// How far the conversion is, for a bar the program shows meanwhile: dictionaries done of
-    /// all, and the one being converted.
+    /// Progress snapshot for an ongoing SQLite-to-engine dictionary migration.
     struct Conversion {
         int done{};
         int total{};
         QString title;
-        /// The one being moved: its parts done and all of them (banks and pictures).
+        /// Progress within the currently migrating dictionary (banks and media items).
         int step{};
         int steps{};
-        /// Over: `failed` names what did not come whole (the old file then stays in use and the
-        /// next start tries again), `seconds` how long it took. Before and during, false.
+        /// True once migration finishes. Non-empty `failed` indicates incomplete dictionaries
+        /// (the old SQLite file stays active and retries on next startup).
         bool finished{};
         QStringList failed;
         double seconds{};
-        /// Dictionaries already moved by an earlier start that was closed halfway.
+        /// Number of dictionaries already migrated in an earlier interrupted run.
         int resumed{};
     };
     [[nodiscard]] Conversion ConversionProgress() const;
     /**
-     * The user's other way (the maintainer, 2026-11-24: "can we at least give them the option to
-     * delete and reimport?"): the move stopped, what it had moved taken out of the library, and
-     * the old file deleted, so that the dictionaries are imported again from their own files.
-     * Returns the titles the old file had. A conversion over, or none, is left as it is.
+     * Cancels an in-progress SQLite-to-engine migration, removes any partially migrated
+     * dictionaries from the engine library, and deletes the old SQLite database so dictionaries
+     * can be re-imported fresh. Returns the titles that were in the old database, or an empty
+     * list if no migration is in progress.
      */
     QStringList AbandonConversion();
     /// After a batch of imports: the engine's index of the whole library made again.

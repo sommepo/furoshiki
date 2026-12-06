@@ -57,11 +57,10 @@ data class OcrSettings(val engine: String = "", val address: String = "", val to
         }
 
         /**
-         * The engine a game is read with. Chosen in Settings, it is that one, as long as it can be
-         * had (no service known: the device's; no models in this build: the service). By default a
-         * build of the maintainer's own line ([dev]) reads with the service where one is known, as
-         * its home server's engines are the best; a published build reads on the device, which
-         * needs nothing else. Null when there is neither.
+         * Selects the active OCR engine. Respects an explicit Settings choice when available
+         * (falling back to on-device if no service is configured, or to the service if on-device
+         * models are absent). By default, dev builds ([dev]) prefer a configured OCR service,
+         * while public builds default to on-device OCR. Returns null if no engine is available.
          */
         fun choose(chosen: String, dev: Boolean, serviceKnown: Boolean, deviceAvailable: Boolean): OcrEngine? {
             val wanted = OcrEngine.of(chosen) ?: if (dev && serviceKnown) OcrEngine.SERVICE else OcrEngine.DEVICE
@@ -75,7 +74,7 @@ data class OcrSettings(val engine: String = "", val address: String = "", val to
             }
         }
 
-        /** Whether this build is the maintainer's own line: a published one has this line cut. */
+        /** True in dev builds; the public export strips the assignment below so this evaluates to false. */
         val dev: Boolean = run {
             var own = false
             own

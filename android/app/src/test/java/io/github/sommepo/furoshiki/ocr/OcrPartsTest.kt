@@ -187,17 +187,17 @@ class OcrPartsTest {
     @Test
     fun theEngineChosen() {
         val choose = OcrSettings.Companion::choose
-        // By default: the maintainer's build the service where one is known; a published one the device.
+        // Default selection: dev builds prefer the service when configured; public builds prefer on-device.
         assertEquals(OcrEngine.SERVICE, choose("", true, true, true))
         assertEquals(OcrEngine.DEVICE, choose("", true, false, true))
         assertEquals(OcrEngine.DEVICE, choose("", false, true, true))
-        // Chosen: that one, while it can be had.
+        // Explicit choice is respected when available, falling back otherwise.
         assertEquals(OcrEngine.DEVICE, choose("device", true, true, true))
         assertEquals(OcrEngine.SERVICE, choose("service", false, true, true))
         assertEquals(OcrEngine.DEVICE, choose("service", false, false, true))
         assertEquals(OcrEngine.SERVICE, choose("device", false, true, false))
         assertEquals(OcrEngine.SERVICE, choose("", false, true, false))
-        // Google Lens, chosen, is asked from the device whatever else there is.
+        // Google Lens is always available when explicitly selected.
         assertEquals(OcrEngine.LENS, choose("lens", false, false, false))
         assertEquals(OcrEngine.LENS, choose("lens", true, true, true))
         assertNull(choose("", true, false, false))

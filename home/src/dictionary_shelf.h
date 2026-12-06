@@ -25,24 +25,22 @@ struct DictionaryEntry {
     bool enabled{};
     bool names{}; ///< A game's names dictionary, which Furoshiki installs and keeps up to date itself
     qint64 kanji{}; ///< Characters of its kanji banks
-    /// Which of the popup's tabs its entries are in ("word", "grammar", "kanji", "name"): the
-    /// user's choice, else what its title says (PopupModel::KindOfTitle), else words. Empty from
-    /// a shelf that does not say.
+    /// Popup tab category ("word", "grammar", "kanji", "name"): explicit override if set,
+    /// otherwise inferred from the title (PopupModel::KindOfTitle), defaulting to "word".
     QString kind;
-    QString kind_auto;  ///< What it is without a choice of the user's
-    bool kind_chosen{}; ///< The user chose `kind`
-    /// In the popup: "open" (always expanded), "folded" (always collapsed), or empty (as the
-    /// popup's own setting has it).
+    QString kind_auto;  ///< Automatically inferred popup tab kind
+    bool kind_chosen{}; ///< True when `kind` is an explicit override
+    /// Popup expansion override: "open" (always expanded), "folded" (always collapsed), or empty
+    /// to follow the global popup setting.
     QString fold;
-    /// The user's own name for it in the popup, and their CSS for its meanings; empty: none.
+    /// Custom display name in the popup and custom CSS for its definitions; empty if unset.
     QString own_name;
     QString own_css;
-    /// What it is on Anki cards: "monolingual", "bilingual" (the card markers of those names
-    /// take the first such dictionary), "exclude" (on no card), or empty. The user's choice, else
-    /// what its title says (CardBuilder::CategoryOf).
+    /// Anki card category: "monolingual", "bilingual" (matched by corresponding card markers),
+    /// "exclude" (omitted from cards), or empty. Uses explicit override or CardBuilder::CategoryOf.
     QString category;
-    QString category_auto;  ///< What it is without a choice of the user's
-    bool category_chosen{}; ///< The user chose `category`
+    QString category_auto;  ///< Automatically inferred Anki card category
+    bool category_chosen{}; ///< True when `category` is an explicit override
     QString marker;         ///< Its own card marker ("single-glossary-..."), where it has definitions
 };
 
@@ -127,8 +125,8 @@ public:
     /// What those dictionaries are on Anki cards ("monolingual", "bilingual", "exclude", "none"),
     /// or with an empty category as their titles say again.
     virtual void SetCategory(const QList<qint64>&, const QString&) {}
-    /// Whether an Anki field takes {monolingual-definition} or {bilingual-definition}: the page
-    /// shows what each dictionary is on cards only to a user who uses that.
+    /// Returns true if any Anki field uses {monolingual-definition} or {bilingual-definition},
+    /// enabling default visibility of card category columns.
     [[nodiscard]] virtual bool CategoriesInFields() const { return false; }
     /// Files (.zip) and folders: a folder is every .zip in it and in its folders, at any depth.
     /// A .zip that is no dictionary is passed by without a word.
@@ -147,17 +145,17 @@ public:
     [[nodiscard]] virtual QStringList UpdatesFound() const { return {}; }
     /// The pending updates with their current and new revisions, for preview before updating.
     [[nodiscard]] virtual QList<DictionaryUpdate> PendingUpdates() const { return {}; }
-    /// Downloads those and puts each in the old one's place: the same place in the lookup
-    /// order, on or off as it was, with the name, CSS, type and card category the user gave it.
-    /// The old one is taken out only once the download is a whole dictionary of another revision.
+    /// Downloads pending updates and replaces each dictionary in place, preserving lookup order,
+    /// enabled state, custom name, CSS, type, and card category. The previous revision is removed
+    /// only after the new revision downloads and imports cleanly.
     virtual void ApplyUpdates() {}
     /// Stops the import or download in progress; what was imported before it stays.
     virtual void Cancel() = 0;
     /// The page's Faster imports: a few files imported at a time where memory is free for it.
     [[nodiscard]] virtual bool FasterImports() const { return true; }
     virtual void SetFasterImports(bool) {}
-    /// Whether the page shows what each dictionary is on Anki cards (its CARDS column and
-    /// filters): the user's switch. Until they touch it, on for a user who already uses that.
+    /// Whether the page shows the advanced Anki card category and fold columns/filters. Defaults
+    /// to enabled when Anki field templates already reference category markers.
     [[nodiscard]] virtual bool ShowCategories() const { return false; }
     virtual void SetShowCategories(bool) {}
 

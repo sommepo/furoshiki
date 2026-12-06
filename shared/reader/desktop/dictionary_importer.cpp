@@ -406,13 +406,11 @@ DictionaryImporter::Result DictionaryImporter::Import(const QString& archive_pat
                                                       qint64 replace_id) {
     QElapsedTimer whole;
     whole.start();
-    // A zip among the program's own files (":/reader/names/...", a game's names dictionary) is
-    // no file on disk, which the zip reader maps: it is read from a copy.
+    // Bundled Qt resources (":/reader/names/...") cannot be memory-mapped directly by the zip
+    // reader, so copy them to a temporary file on disk first.
     if (archive_path.startsWith(u':')) {
-        // A plain file, closed before it is read. The QTemporaryFile it was could not be opened
-        // by the zip reader on Windows (every built-in names dictionary "couldn't be opened as a
-        // zip file" on the Z13, 2026-11-23), most likely as it was still held open there: the
-        // reader opens no file another handle may write.
+        // Write to a plain file and close the handle before opening it with the zip reader.
+        // QTemporaryFile keeps an open write handle that prevents memory-mapping on Windows.
         static std::atomic<int> copies{0};
         const QString path = QDir::temp().filePath(QStringLiteral("furoshiki-dictionary-%1-%2.zip")
                                                        .arg(QCoreApplication::applicationPid())
@@ -470,8 +468,8 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
 #ifdef READER_DICT_ENGINE
     if (Dict::Library* engine = database.Engine()) {
         Dict::ImportOptions options;
-        // The dictionary's title for the progress shown, from its index.json (the engine says it
-        // only when done): the Dictionaries page said "Importing · 8 of 18 · 0 / 64" without it.
+        // Read the dictionary title from index.json up front so progress callbacks can display it
+        // before the engine finishes importing.
         QString title;
         {
             Dict::ZipArchive zip;
@@ -633,8 +631,8 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
             }
 
             LargeCache cache(db);
-            // Kept in the write-ahead log: a rollback journal (tried 2026-11-23) had to be flushed
-            // to disk each time the page cache filled, and Windows' flush made 大辞泉 take minutes.
+            // Use WAL mode rather than a rollback journal: rollback journals flush to disk
+            // whenever the page cache fills, which severely degrades large imports on Windows.
             SqliteDb::Transaction transaction(db);
         int priority = 0;
         qint64 replace_enabled = 1;

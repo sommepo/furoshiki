@@ -15,11 +15,10 @@ import android.widget.TextView
 import kotlin.math.max
 
 /**
- * The session line in a corner of the game ("1,186字 · 6,910/h · 10m"), drawn in one of its
- * looks, as the desktop's reader_overlay.cpp draws it (the maintainer's proposals G, H, F, D):
- * "paper" (a cream slip, the default), "paper-dark", "card" (a small pink-edged card, a row
- * for each figure) or "ink" (no box). It stays a TextView for what it says (its text, the pause
- * mark as its compound drawable) and draws itself.
+ * Renders the in-game reading session HUD ("1,186字 · 6,910/h · 10m") in the corner, matching
+ * desktop `reader_overlay.cpp` styles: `"paper"` (cream slip, default), `"paper-dark"`, `"card"`
+ * (pink-edged card with one row per metric), or `"ink"` (text only). Extends TextView to retain
+ * text content and pause icon compound drawable while custom-drawing its background and layout.
  */
 @SuppressLint("AppCompatCustomView", "ViewConstructor")
 class StatsLineView(context: Context) : TextView(context) {
@@ -35,9 +34,9 @@ class StatsLineView(context: Context) : TextView(context) {
         }
 
     /**
-     * The popup's colours, where the line takes them (Furoshiki, the maintainer, 2026-11-27: "match
-     * the popup there too"): a rounded pill in the popup's ground at 80%, its text, muted units and
-     * accent, as the desktop draws it over a game with the shelf's look. Null: the style's own.
+     * Optional palette matching the active popup theme: renders as a rounded pill using the
+     * popup's background at 80% opacity, text color, muted units, and accent (matching the
+     * desktop overlay). When null, uses the selected [style]'s built-in palette.
      */
     class Colours(val ground: Int, val text: Int, val dim: Int, val accent: Int, val rule: Int)
 

@@ -129,7 +129,7 @@ class Helper:
     def __init__(self, config: dict[str, Any]) -> None:
         self.source = str(config.get("source") or "furoshiki")
         self.token = str(config.get("token") or "")
-        # Whether other devices of the user's may send a picture to read (the config's "devices").
+        # Whether other devices on the network may submit images for OCR (config "devices").
         self.devices = config.get("devices") is True
         if len(self.token) < 16:
             raise ValueError("the token wants 16 characters or more")
@@ -145,8 +145,8 @@ class Helper:
         self.frame_at = 0.0
         self.size: list[int] | None = None
         self.lines: deque[dict[str, Any]] = deque(maxlen=KEPT_LINES)
-        self.replaced: dict[int, int] = {}  # a line's id: the id of the line that took its place
-        # Above every id of an earlier run: who follows the lines asks for those after one it has.
+        self.replaced: dict[int, int] = {}  # maps a superseded line ID to its replacement line ID
+        # Start above IDs from earlier runs so clients polling with ?since=N do not miss new lines.
         self.next_id = int(time.time() * 1000)
         self.on_screen: dict[str, Any] | None = None
         self.overlay_seq = 0

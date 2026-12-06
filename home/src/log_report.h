@@ -3,12 +3,10 @@
 
 #pragma once
 
-// The log a user sends with a bug report (Settings › Sync & About › Share log): the program's
-// version and the computer, then program/furoshiki.log (this run) and reader-home.old.log (the
-// run before), without the passwords, tokens and keys the program keeps, the hosts of the
-// addresses it keeps (a save sync service, an OCR service) and the user's home folder's name
-// (which on Windows is the account's). Furoshiki for Android
-// makes the same report (android/app/.../LogReport.kt).
+// Builds a shareable diagnostic log report (Settings › Sync & About › Share log) containing
+// version and system info plus program/furoshiki.log and reader-home.old.log. Redacts stored
+// passwords, tokens, keys, configured service hostnames (save sync, OCR), and the local home
+// directory path (which contains the OS account name on Windows). Mirrors Android's LogReport.kt.
 
 #include <QSet>
 #include <QString>
@@ -19,8 +17,8 @@ namespace Home::LogReport {
 [[nodiscard]] QString Build();
 
 /**
- * Writes the report to the user's Downloads folder (else the desktop, else their home folder)
- * as furoshiki-log-<date>-<time>.txt and returns its path; empty when it could not be written.
+ * Writes the report to the Downloads folder (falling back to Desktop, then the home directory)
+ * as furoshiki-log-<date>-<time>.txt and returns its path, or an empty string on failure.
  */
 [[nodiscard]] QString Write();
 

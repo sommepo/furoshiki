@@ -182,7 +182,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 if (used.isNotEmpty()) Log.i("Furoshiki", "add-ons: " + used.joinToString())
             }
         }.onFailure { Log.w("Furoshiki", "add-ons: ${it.message}") }
-        // What the emulator itself says went wrong, said as what it means for the user.
+        // Format core initialization errors for display.
         return GameNative.open(
             Places.corePath(this, file), Places.console(this, key, "data"), Places.console(this, key, "saves"),
             Places.console(this, key, "states"), system
@@ -277,8 +277,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val saved = note.optLong("saved_ms")
         window.decorView.postDelayed({
             if (leaving || !started || isFinishing || isDestroyed) return@postDelayed
-            // The player says whether the game goes on from it (the maintainer, 2026-12-05).
-            // Declined, the state stays until the next quit decides.
+            // Prompt before loading the resume state; if declined, keep it until the next exit.
             val ask = menu(R.string.game_resume_ask)
             if (saved > 0) {
                 ask.message(getString(R.string.game_resume_saved,
@@ -326,17 +325,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * A 3DS: one over the other, which suits a display held upright and two displays (each then
-     * shows its part of that picture), and a large upper screen on one wide display. Its picture
-     * is the console's own size unless the user chose more: it was 3× here, and the maintainer's
-     * recording of 逆転裁判123 (2026-11-24) had its sound cut a third of the time, the emulator
-     * falling behind ("can resolution be 1x for all consoles by default").
+     * Configures default 3DS screen layout: stacked (`top_bottom`) for portrait or dual-display
+     * setups (where each display shows one screen), and `large_screen` on a single wide display.
+     * Resolution stays at 1× unless overridden in settings to avoid audio stutter.
      */
     private fun chooseScreens(set: List<String>) {
         val twoDisplays = ReaderSettings(this).secondScreen && getSystemService(DisplayManager::class.java)
             .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isNotEmpty()
         val wide = surface.width > surface.height
-        // Two displays need the screens one over the other; else the user's choice stands.
+        // Dual-display mode requires stacked screens; on a single display, respect any explicit setting.
         if (twoDisplays || "3ds.layout" !in set) {
             GameNative.applySetting("3ds.layout", if (wide && !twoDisplays) "large_screen" else "top_bottom")
         }
@@ -417,8 +414,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** The game stands still behind a menu, while the app is not in front, and while it is held for reading. */
     private fun applyPause() {
         if (coreReady) GameNative.pause(!resumedNow || inMenu || held)
-        // Behind the game's menu the core no longer says it is in its game: the second display
-        // stays all the same (the maintainer, 2026-11-17: the menu "should not disappear the bottom screen").
+        // Keep the secondary display active while paused behind the in-game menu.
         ReaderGlue.held = held || inMenu
     }
 
@@ -429,8 +425,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val steamInput by lazy { io.github.sommepo.furoshiki.steam.SteamInput(this, inGame = true) { runAction(it) } }
     private val steam by lazy {
         io.github.sommepo.furoshiki.steam.SteamUsb(this, steamInput) {
-            // One swipe across the pad crosses some two thirds of the game's screen, times the user's
-            // trackpad speed (Settings › Controls, with the pads' other settings).
+            // Base sweep spans roughly two-thirds of the game screen width, scaled by trackpad speed
+            // from Settings › Controls.
             io.github.sommepo.furoshiki.steam.SteamSettings.tuning(
                 this,
                 io.github.sommepo.furoshiki.steam.SteamPad.Tuning(
@@ -450,11 +446,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * On a console of two screens (the DS, the 3DS) the second display is the game's lower screen,
-     * so the keys can't take a strip of their own there: the reader's icon sits in its upper right
-     * corner and brings them down over the screen's top; HIDE puts them away (the maintainer,
-     * 2026-11-17: "i want the reader icon on the bottom screen bottom corner"). Taps elsewhere are
-     * the game's.
+     * Overlay controls for the secondary display on dual-screen consoles (DS, 3DS). Because the
+     * lower game screen fills the display, the toolbar stays hidden behind a top-right corner
+     * icon and expands along the top edge when tapped, leaving all other taps for the game.
      */
     private fun lowerCorner(context: android.content.Context): android.view.View {
         val density = context.resources.displayMetrics.density
@@ -473,7 +467,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         lateinit var keys: android.view.View
         var lineIconShown: android.view.View? = null
-        // Shown and put away at once: on the second display a closing slide was left standing (seen).
+        // Toggle visibility directly because slide animations can stall on the secondary display.
         fun show(open: Boolean) {
             keys.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
             icon.visibility = if (open) android.view.View.GONE else android.view.View.VISIBLE
@@ -483,17 +477,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         keys = LowerKeys.view(context, keyList() + LowerKeys.Key(getString(R.string.drawer_hide)) { show(false) })
         keys.visibility = android.view.View.GONE
         icon.setOnClickListener { show(true) }
-        // Along the top, where they leave the reader's line at the foot in sight (the maintainer: "the
-        // line is hidden by the bar"); the icon in the top corner, in the band above the picture.
+        // Place the toolbar and corner icon along the top edge so they do not cover the reader line at the bottom.
         layer.addView(keys, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP))
         val side = (36 * density).toInt()
         layer.addView(icon, FrameLayout.LayoutParams(side, side, android.view.Gravity.TOP or android.view.Gravity.END).apply {
             val margin = (4 * density).toInt()
             setMargins(margin, margin, margin, margin)
         })
-        // The line's own icon, floating in the other top corner, apart from the keys' (the maintainer,
-        // 2026-11-17: on a game of two screens "a separate icon in the upper corner ... which when
-        // tapped reveals the LINE"): the reader's line shown over the lower screen, or put away.
+        // Separate top-left corner icon on dual-screen consoles to toggle the reader line overlay on the lower screen.
         val settings = ReaderSettings(this)
         val lineIcon = android.widget.TextView(context).apply {
             text = "文"
@@ -659,9 +650,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * The on-screen controls on or off from the game (the maintainer, 2026-11-24: "on android 'on
-     * screen controls' needs to be able to be enabled from the 'menu' button or shortcut"): the
-     * same setting as Settings › Controls, with the menu's button that comes with them.
+     * Toggles on-screen touch controls and the floating menu button directly from gameplay,
+     * sharing the same preference as Settings › Controls.
      */
     private fun toggleTouchButtons() {
         if (ReaderSettings(this).twoScreens) return
@@ -738,10 +728,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun onOff(on: Boolean) = getString(if (on) R.string.menu_on else R.string.menu_off)
 
     /**
-     * The Quick menu, a part of the Game menu (its row *Quick menu*, and the shortcut of that name):
-     * what is about reading this game. Explain, the guide, OCR, the text panel, this game's card
-     * audio, what the game script offers, statistics and Anki. In the page's look as every menu over
-     * a game is; the game held still while it is open (the maintainer, 2026-11-17).
+     * Opens the Quick menu (reachable from the Game menu or via shortcut) containing reading tools
+     * for the active game: Explain, guide, OCR, text panel, card audio, script actions, statistics,
+     * and Anki. Uses [ShelfMenu] styling and pauses emulation while open.
      */
     private fun showReaderMenu() {
         if (leaving) return
@@ -812,13 +801,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val features = if (started) GameNative.features() else 0
         val discs = if (started && features and 2 != 0) GameNative.discCount() else 0
         val codes = Places.playSettings(this).raw("cheats.codes", Console.KEY, gameId)
-        // The Quick menu is a part of this one (the maintainer, 2026-11-30: one Game menu with the
-        // Quick menu in it). The shortcuts are the controller screen's (Settings › Controls › Controller).
+        // Single unified Game menu containing a Quick menu submenu; controller shortcuts are configured in Settings › Controls.
         val list = menu(R.string.game_menu_title)
         fun row(label: Int, shown: Boolean = true, act: () -> Unit) { if (shown) list.row(getString(label), act = act) }
         row(R.string.game_menu_resume) {}
         row(R.string.reader_backlog, ReaderGlue.readerHost != null) { ReaderGlue.readerHost?.openBacklog() }
-        // The popup's own rows first, not behind the Quick menu (the maintainer, 2026-11-27).
+        // Show popup and dictionary settings directly in the Game menu before the Quick menu.
         ReaderGlue.readerHost?.let { host ->
             val settings = ReaderSettings(this)
             list.row(getString(R.string.reader_section_popup)) { host.openPopupSettings() }
@@ -826,8 +814,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 settings.preferences.edit().putBoolean(ReaderSettings.KEY_SCREEN_TEXT, !settings.screenText).apply()
             }
             list.row(getString(R.string.reader_dictionaries)) { host.openDictionaries() }
-            // In this menu, which a two-finger tap opens (the maintainer, 2026-11-30: not found
-            // behind the Quick menu on the Y700); also on Settings › Controller.
+            // Expose volume-button text advance directly in the top-level Game menu (also in Settings › Controls).
             list.keep(getString(R.string.reader_volume_advance), { onOff(settings.volumeAdvance) }) {
                 settings.volumeAdvance = !settings.volumeAdvance
             }
@@ -836,17 +823,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         row(R.string.game_menu_save, states) { pickState(save = true) }
         row(R.string.game_menu_load, states) { pickState(save = false) }
         row(if (fast) R.string.game_menu_fast_off else R.string.game_menu_fast_on) { setFast(!fast) }
-        // What the game is changed with, each where the core has it: its other discs, its patches and
-        // cheat codes. Codes stay where they can be seen and cleared, as they are applied at every start.
+        // Core-supported runtime options (disc switching, patches, cheat codes); codes remain visible when set so they can be cleared.
         row(R.string.game_menu_disc, discs > 1) { pickDisc(discs) }
         row(R.string.game_menu_patches, features and 32 != 0) { pickPatches() }
         if (features and 64 != 0 || codes.isNotEmpty()) {
             list.row(getString(R.string.game_menu_codes), codesSaid(codes)) { typeCodes() }
         }
-        // Not on a device with a second display, which never shows them (the maintainer, 2026-11-24).
+        // Omit on-screen controls toggle on dual-display devices, which never show touch overlays.
         row(if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !ReaderSettings(this).twoScreens) { toggleTouchButtons() }
-        // The page's own pages over the game, Back there coming back to it: this game's emulator
-        // settings, and the whole of Settings as the home screen has it.
+        // Open per-game emulator settings or full Settings over the paused game; Back returns here.
         row(R.string.game_menu_game_settings, gameId.isNotEmpty()) { HomeScreen.openFromGame(this, HomeScreen.OPEN_GAME, Console.KEY, gameId) }
         row(R.string.reader_settings) { HomeScreen.openFromGame(this, HomeScreen.OPEN_SETTINGS) }
         row(R.string.game_menu_start_over, states && resumes()) {
@@ -873,11 +858,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun askQuit() {
         if (leaving) return
         if (resumes() && !resumeDropped) {
-            // The player says whether this place is kept (the maintainer, 2026-12-05).
+            // Ask whether to save a resume state before exiting.
             menu(R.string.game_quit_ask)
                 .row(getString(R.string.game_quit_save)) { leave() }
                 .row(getString(R.string.game_quit_no_save)) {
-                    // No place is kept, an older one neither.
+                    // Discard both the current position and any previous resume state.
                     resumeDropped = true
                     resumeNote().delete()
                     leave()
@@ -893,12 +878,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             .overGame(at = 1)
     }
 
-    /** The plain boxes that are left (the cheat codes' field). */
+    /** Material dialog builder for plain input dialogs (such as cheat codes). */
     private fun dialog() = com.google.android.material.dialog.MaterialAlertDialogBuilder(
         android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
     )
 
-    /** The game read by OCR, where no script reads it or the user said so (ocr/OcrSource). */
+    /** OCR text reader active when no script matches or OCR is enabled (`ocr/OcrSource`). */
     private var ocr: io.github.sommepo.furoshiki.ocr.OcrSource? = null
 
     /**
@@ -1040,9 +1025,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = showMenu()
 
-    // A tap of two fingers anywhere over the game: the menu (the user, 2026-11-14: on the Y700 in
-    // its controller the edge's back swipe is hard to reach). As the second finger comes, what
-    // the first began is cancelled, and nothing of the gesture reaches the game.
+    // Two-finger tap anywhere over the game opens the Game menu (useful when edge back gestures
+    // are obstructed by a telescopic controller). Cancels the first pointer on the second touch so
+    // the gesture never reaches the game.
     private var twoFingers = false
     private var twoFingersAt = 0L
     private var twoFingersMoved = false

@@ -12,26 +12,19 @@ import org.readers.app.reader.ReaderLog
 import org.readers.app.reader.anki.AnkiClient
 
 /**
- * The word of a card as somebody says it: a recording from JapanesePod101's dictionary, the
- * same place Yomitan asks first. The address takes the word as written and its reading; it
- * answers a word it has with the recording (by way of another address) and a word it has not
- * with one and the same recording of a voice saying so, which is told by its fingerprint and
- * never put on a card.
+ * Fetches word pronunciation audio for Anki cards using `{word-audio}` or when the popup speaker
+ * button is tapped.
  *
- * Asked when a card's fields use {word-audio} or the popup's speaker is pressed; the word and
- * its reading go to that server and nothing else does.
+ * Sources are configured as an ordered list ([sourcesOf], via the "Audio sources" setting) and
+ * tried in sequence: `"jpod"` queries JapanesePod101 (filtering out its "no such word" clip by
+ * SHA-256 hash), and custom URL templates with `{term}` and `{reading}` return audio directly or
+ * a Yomitan-style `{"type":"audioSourceList","audioSources":[{"url":...}]}` response (such as a
+ * local audio server). Fetched recordings are cached on disk ([recording]).
  *
- * Since 2026-12-05 the places asked are a list ([sourcesOf], the setting "Audio sources"), tried
- * in order: "jpod" for JapanesePod101, or an address with {term} and {reading} in it, which
- * answers with a recording or with Yomitan's list of them ({"type":"audioSourceList",
- * "audioSources":[{"url":...}]}), as a local audio server does without the network. A recording
- * had once is kept in a folder ([recording]'s cache) and is not asked for again.
- *
- * Since 2026-12-05 a source may also be a file of recordings on this device, "local:PATH", for
- * cards with audio and no network (a user's request on Discord): the Local Audio Server add-on
- * for Anki's android.db, which holds every recording (or its entries.db, whose recordings are in
- * the folders beside it). Read in place, never written. The setting "Offline word audio" names
- * one, asked before the others. The same on the desktop (word_audio.h).
+ * A source may also be a local database (`"local:PATH"`) for offline audio, reading the Anki
+ * Local Audio Server add-on's `android.db` (embedded blobs) or `entries.db` (sibling folders)
+ * read-only. The "Offline word audio" setting is checked before network sources. Mirrors the
+ * desktop implementation in `word_audio.h`.
  */
 object WordAudio {
     private const val ADDRESS = "https://assets.languagepod101.com/dictionary/japanese/audiomp3.php"
@@ -255,15 +248,11 @@ object WordAudio {
     }
 
     /**
-     * Puts the recording of the word into Anki and returns the name Anki keeps it under. Null
-     * when the dictionary has none, cannot be reached or Anki did not take the file: the card is
-     * then made without it, and the log says which it was.
+     * Stores the pronunciation recording in Anki and returns the stored media filename, or null if
+     * unavailable or if Anki rejected the file (logged; the card is still created without audio).
      *
-     * The file on its way is made in [folder], which must be a folder the app may hand other
-     * apps files from (the card media folder, res/xml/reader_file_paths.xml). AnkiDroid is
-     * handed the file itself; one made anywhere else is refused before it reaches AnkiDroid,
-     * which is how every card made through AnkiDroid went without this recording until
-     * 2026-12-03.
+     * The temporary file is created in [folder], which must be exposed via FileProvider
+     * (`res/xml/reader_file_paths.xml`) so AnkiDroid can read the shared file URI.
      */
     fun store(client: AnkiClient, expression: String, reading: String, folder: File,
               sources: List<String> = listOf(JPOD), cache: File? = null): String? {

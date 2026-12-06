@@ -5,11 +5,10 @@
 # tools/reader/build-core.sh; PPSSPP's assets in cores/ppsspp and PCSX2's resources in
 # cores/pcsx2/resources, where those cores look), a start script; and a tarball of it.
 #   tools/package-linux.sh
-# Output: build-desktop/package/Furoshiki/, build-desktop/package/Furoshiki-linux.tar.gz and its
-# checksum Furoshiki-linux.tar.gz.sha256 (sha256sum's form; the Batocera box's furoshiki-update
-# checks a download against it). Until 2026-10-28 the folder was ReaderHome/ and the tarball
-# ReaderHome-linux.tar.gz; the program inside keeps its name (reader-home), as installs and
-# launchers call it so.
+# Output: build-desktop/package/Furoshiki/, build-desktop/package/Furoshiki-linux.tar.gz, and its
+# sha256sum checksum Furoshiki-linux.tar.gz.sha256 (verified by Batocera's furoshiki-update).
+# The executable inside retains the legacy name reader-home for compatibility with existing
+# installs and launchers.
 #   Furoshiki/reader-home      the start script (arguments as the program's: --play FILE, --window)
 #   Furoshiki/reader-home.bin  the program
 #   Furoshiki/lib, plugins     its libraries and Qt's plugins
@@ -37,9 +36,8 @@
 # release script sets), and tools/release-check.py checks the folder and the tarball.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# READER_HOME_WEB=1: the build with Qt WebEngine (tools/build-desktop.sh's build-desktop-web, with
-# the official Qt that has it), so the dictionary popup is the web page, its themes and the
-# user's CSS, as on Windows; the package then carries WebEngine (its process, its resources).
+# READER_HOME_WEB=1: package the Qt WebEngine build (build-desktop-web) so the dictionary popup
+# renders with themes and custom CSS as on Windows, bundling QtWebEngineProcess and its resources.
 web="${READER_HOME_WEB:-0}"
 if [ "$web" = 1 ]; then
   export READER_QT_LINUX="${READER_HOME_WEB_QT:-$HOME/.local/share/furoshiki-qt/6.9.3/gcc_64}"
@@ -57,7 +55,7 @@ if [ "$public" = 1 ] && ! grep -qx "HOME_PUBLIC:BOOL=ON" "$build/CMakeCache.txt"
   exit 1
 fi
 forks="${READER_HOME_FORKS:-$root/..}"
-# Eden's core is the maintainer's alone: never in a published package.
+# Eden's core is dev-only and must never be included in a published package.
 eden=""
 { [ "$public" != 1 ] || [ "$edenbuild" = 1 ]; } && [ -d "$forks/eden" ] && eden=" eden"
 cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)}"

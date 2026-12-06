@@ -19,10 +19,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The device as Furoshiki's own pages show it while it is the home screen ([HomeScreen]): the
- * battery, the network, the volume and the brightness, the other apps, and the ways into
- * Android's own settings. Nothing here needs more than an ordinary app may do, but the
- * brightness, which Android lets an app change once the user has allowed it.
+ * Provides device status and system controls when Furoshiki runs as the Android home screen
+ * ([HomeScreen]): battery, network, volume, brightness, installed launcher apps, and shortcuts
+ * to Android settings screens. Only brightness adjustment requires the `WRITE_SETTINGS`
+ * special permission.
  */
 object Device {
     /** What the head of a page says: `{battery, charging, wifi, online, volume, brightness}`. */

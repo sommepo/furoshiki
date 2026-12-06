@@ -13,14 +13,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Reading statistics shared between devices through a folder the user keeps in sync themself
- * (Syncthing, for one). Each device writes one file of its own, `<folder>/<device id>.json`, and
- * reads every other device's to add its reading to the Statistics page. No two devices write the
- * same file, so a sync tool never has two versions of one file to choose between. The goals are
- * `goals.json`, the newest written wins. The desktop program writes and reads the same files
- * (`home/src/shared_stats.h` has the format). A desktop takes the other devices' reading from the
- * save sync service too and writes it there as `service-<install>.json`; each file names its
- * device's install ID on the service ("install"), so that a device is counted once.
+ * Cross-device reading statistics synchronized through an externally synced folder (e.g.
+ * Syncthing), sharing the same format as desktop `home/src/shared_stats.h`. Each device writes
+ * only its own `<folder>/<device id>.json` to avoid sync conflicts and aggregates all other device
+ * files for the Statistics page. Reading goals live in `goals.json` (newest `written` timestamp
+ * wins). Files include the save sync `install` ID so `service-<install>.json` snapshots written by
+ * a desktop are not double-counted.
  */
 object SharedStats {
     private const val FORMAT = "furoshiki.stats"
@@ -28,12 +26,12 @@ object SharedStats {
     private const val KEY_DEVICE = "stats_device_id"
     private const val KEY_GOALS_WRITTEN = "goals_written"
 
-    /** One day of one game's reading on another device. */
+    /** One day of reading totals for a single game on another device. */
     data class Day(val day: String, val game: String, val title: String, val chars: Long, val activeMs: Long)
 
     private fun prefs(context: Context) = context.getSharedPreferences("home", Context.MODE_PRIVATE)
 
-    /** The folder chosen on Settings, else Furoshiki/Stats on the device's shared storage. */
+    /** Returns the configured shared stats folder, defaulting to `Furoshiki/Stats` on shared storage. */
     fun folder(context: Context): File {
         val chosen = prefs(context).getString(KEY_FOLDER, "").orEmpty().trim()
         return if (chosen.isNotEmpty()) File(chosen) else File(Environment.getExternalStorageDirectory(), "Furoshiki/Stats")

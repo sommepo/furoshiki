@@ -43,7 +43,7 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
         REQUIRE_FALSE(info.title.trimmed().isEmpty());
         REQUIRE_FALSE(info.reads.trimmed().isEmpty());
         REQUIRE_FALSE(info.version.trimmed().isEmpty());
-        // A profile that speaks of the audio says one of the three choices.
+        // Profiles that specify an audio mode must use a valid card audio value.
         if (!info.audio.isEmpty()) {
             REQUIRE(ReaderSettings::CardAudioOfValue(info.audio).has_value());
             if (info.audio == QStringLiteral("never")) {
@@ -51,8 +51,8 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
             }
         }
     }
-    // The games whose lines have no voices: 428 and Sora no Kiseki FC. Their cards get no audio
-    // unless the user says otherwise.
+    // Unvoiced games (428 and Sora no Kiseki FC) default to "never" for card audio unless
+    // overridden in settings.
     std::sort(without_voices.begin(), without_voices.end());
     REQUIRE(without_voices == QStringList{QStringLiteral("ULJM05170"), QStringLiteral("ULJS00219")});
     std::sort(ids.begin(), ids.end());

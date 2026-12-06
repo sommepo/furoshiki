@@ -21,14 +21,11 @@ import android.widget.TextView
 import com.google.android.material.color.MaterialColors
 
 /**
- * A list to choose from, or a value to type, over one of the reader's screens, drawn as the
- * screen is (the maintainer, 2026-12-04: "we need to make the anki setup screens for handlebars
- * etc in our native look"): the theme's ground and ink, a rule of the accent at its top, its
- * name in small tracked capitals, a row a choice with a hairline under it and a line that says
- * what it gives. In place of a stock dialog or menu, whose grey sheet and round chips are no part
- * of the app. [text] and [mono] are the screen's faces, taken from views it has already dressed.
+ * Themed modal sheet for selecting options or editing values in reader screens, replacing stock
+ * dialogs. Uses the screen's surface/text colors, a top accent rule, uppercase tracked header,
+ * and hairline-divided rows with descriptions. [text] and [mono] reuse the host screen's typefaces.
  *
- * Rows take focus, so a d-pad or a controller works it as a touch does.
+ * Rows are focusable so d-pad and controller navigation work alongside touch.
  */
 class ReaderSheet(
     private val activity: Activity,
@@ -118,9 +115,9 @@ class ReaderSheet(
     }
 
     /**
-     * Buttons under the value being typed, each a word ([words]: its label and the word) that a tap
-     * puts into the value or takes out again, marked ✓ while it is there (the maintainer, 2026-12-05,
-     * of the tags: "need to be able to pick from the variables in here"). After [edit].
+     * Adds toggle chips below the text field for each (label, token) pair in [words]. Tapping a
+     * chip inserts or removes the space-delimited token and displays a checkmark while present.
+     * Must be called after [edit].
      */
     fun toggles(words: List<Pair<String, String>>) {
         val field = editor ?: return

@@ -95,7 +95,7 @@ public:
     struct SessionTheme {
         bool active{};
         QColor bg, ink, muted, accent, rule;
-        /// The figures' face (Furoshiki's Michroma, the maintainer, 2026-11-27); empty: the look's own.
+        /// Font family for the session figures (empty uses the theme default).
         QString family;
     };
     static void SetSessionTheme(const SessionTheme& theme);

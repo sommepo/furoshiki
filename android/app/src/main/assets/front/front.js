@@ -18,10 +18,10 @@ const LOOKS = {
   'PlayStation Vita': ['PS Vita', '#3f6fb0'],
   'PlayStation 2': ['PS2', '#2f4f7a'],
   'Dreamcast': ['Dreamcast', '#d9752b'],
-  // A title another app plays (Add game, read as its companion): the system's key stays
-  // "Another app" (AppTitles.SYSTEM); the third is the name the page shows for it.
+  // External app titles (launched via companion OCR): system key remains "Another app"
+  // (AppTitles.SYSTEM); the third element is the display label shown in the UI.
   'Another app': ['Other apps', '#5d6b5a', 'Other apps'],
-  // GameNative's games on a shelf of their own, not among the other apps' (the maintainer, 2026-11-19).
+  // GameNative games have their own shelf separate from generic external apps.
   'GameNative': ['GameNative', '#4a6b7a', 'GameNative'],
 };
 
@@ -58,7 +58,7 @@ const made_up = {
     {id: 'ULJM05887', title: 'STEINS;GATE', path: '/g/sg.iso', console: 'psp', system: 'PlayStation Portable', script: true, chars: 184220, activeMs: 25400000, last: '2026-11-01'},
     {id: 'ULJS00219', title: '428 〜封鎖された渋谷で〜', path: '/g/428.iso', console: 'psp', system: 'PlayStation Portable', script: true, chars: 40212, activeMs: 7400000, last: '2026-10-28'},
     {id: 'ULJM05821', title: 'CHAOS;HEAD らぶChu☆Chu!', path: '/g/ch.iso', console: 'psp', system: 'PlayStation Portable', script: true},
-    // Titles from file names, a game with no ID a user knows, and consoles named by their keys.
+    // Sample entries testing filename cleanup, non-standard IDs, and console display names.
     {id: 'SLUS-20395', title: 'CHULIP (USA) (1)', path: '/g/chulip.iso', console: 'ps2', system: 'PlayStation 2', script: false},
     {id: 'PCSG00488', title: 'Sora no Kiseki FC Evolution (Japan) [!]', path: '/g/sora', console: 'psvita', system: 'PlayStation Vita', script: false},
     {id: 'T-1234', title: 'July', path: '/g/july.gdi', console: 'dc', system: 'Dreamcast', script: true},
@@ -218,18 +218,17 @@ function applyTheme() {
   fit();
 }
 
-/** Whether this is the page of a device's second display (index.html#lower): the title in hand
- *  and the keys, told what to show by the page on the first (Lower, at the end). */
+/** True when running on the secondary display (index.html#lower), which mirrors the selected item and actions from the primary display (see Lower below). */
 const LOWER = location.hash.startsWith('#lower');
 
 /**
- * What one pixel of the desktop's 1280x720 sheet is here, and which shape the page takes:
- * wide (a handheld's 16:9 screen, a phone on its side: the row in hand beside the rows), square
- * (an open Fold, and a tablet on its side up to 16:10, by the user's word of 2026-11-30: the title
- * in hand above its shelf, the spines the page's whole width), tall (a phone, a closed Fold). With a second display (the
- * Thor's lower screen) the first is all shelf and the second has the title and the keys.
+ * Computes the UI scale factor (--s, relative to the 1280x720 desktop baseline) and layout mode
+ * classes: wide (landscape phones/handhelds >= 1.7 aspect: side-by-side detail and list), square
+ * (open foldables and landscape tablets up to 16:10: detail card above full-width shelf), tall
+ * (portrait phones and closed foldables), and dual-screen (top screen shelf-only, bottom screen
+ * shows details and touch actions).
  */
-/** Text sizes offered, and the one chosen (kept in the page's storage; the second display is told it). */
+/** Available UI text sizes, persisted in localStorage and synced to the secondary display. */
 const TEXT_SIZES = [['Small', .9], ['Medium', 1.1], ['Large', 1.3], ['Extra large', 1.5]];
 function textSizeIndex() {
   if (LOWER && window.lowerTextSize !== undefined) return window.lowerTextSize;
@@ -257,13 +256,12 @@ function fit() {
   else if (shape >= 1.7) scale = Math.min(height / 720, width / 1180);
   else if (shape >= .8) scale = Math.min(width / 860, height / 760);
   else scale = width / 560;
-  // The user's text size (Settings › Display), and a little more on a top display read from a
-  // hand's length (a new user, 2026-11-19: "all of the text is too small ... top screen especially").
+  // Apply the Display text size setting, plus a 12% boost on dual-screen primary displays.
   scale *= textSize() * (!LOWER && host.twoScreens?.() ? 1.12 : 1);
   document.documentElement.style.setProperty('--s', Math.max(.45, Math.min(scale, 2.6)).toFixed(3) + 'px');
 }
 
-/** A date as 2026/11/19, the one form everywhere; with a time, 2026/11/19 22:14. */
+/** Formats a date as YYYY/MM/DD (or YYYY/MM/DD HH:MM with time). */
 const two = n => String(n).padStart(2, '0');
 const ymd = date => `${date.getFullYear()}/${two(date.getMonth() + 1)}/${two(date.getDate())}`;
 const ymdTime = date => `${ymd(date)} ${two(date.getHours())}:${two(date.getMinutes())}`;
@@ -348,9 +346,8 @@ function cleanTitle(title) {
 }
 
 /**
- * Settings › Library › Game titles: English first (the default) or Japanese first (a tester,
- * 2026-12-04: "an option to make it so the native/japanese title of a game were prioritized in
- * the library"), kept in localStorage 'titles' as the desktop keeps library/titles.
+ * Settings › Library › Game titles: prefer English (default) or native Japanese titles in the
+ * library, persisted in localStorage under 'titles' (matching desktop library/titles).
  */
 let titlesJapanese = null;
 const japaneseTitles = () => {
@@ -384,7 +381,7 @@ const otherName = game => {
   return other && other !== shelfName(game) ? other : '';
 };
 
-/** A game's ID where it is one a user knows (a disc's serial), never one of ours ("APP-EVER17"). */
+/** Returns the game's disc/title ID for display, hiding internal "APP-" prefixes. */
 const shownId = game => /^APP-/i.test(String(game?.id || '')) ? '' : String(game?.id || '');
 
 /** How a game's text is read, in words: its mark on the spine says the same. */
@@ -447,8 +444,8 @@ function makePages() {
   // The device's home screen has the device's own pages too.
   if (host.homeScreen?.() === 'on') pages.push(appsPage(), systemPage());
   pages.push(settingsPage());
-  // The names given to rows (program/labels.json, the desktop's Developer page) still apply; the
-  // Developer page itself is not on Android (the maintainer, 2026-11-17: "remove developer settings").
+  // Apply any saved custom label overrides (program/labels.json); the Developer settings page
+  // itself is not exposed on Android.
   if (host.labels) applyLabels(pages);
   state.pages = pages;
   if (state.page >= pages.length) state.page = 0;
@@ -507,8 +504,8 @@ function gameRows(games) {
     return 0;
   };
   const sorted = games.slice().sort((a, b) => by(a, b) || shelfName(a).localeCompare(shelfName(b), 'ja'));
-  // How each is read (the maintainer, 2026-11-17): a script (a tick), OCR with an area set
-  // (glasses), or nothing yet (a question mark: OCR to set up).
+  // Reading method badge per game: script (checkmark), configured OCR area (glasses), or
+  // unconfigured OCR (question mark).
   let ocrSet = new Set();
   try { ocrSet = new Set(JSON.parse(host.ocrSet?.() || '[]')); } catch (e) { /* none */ }
   const readBy = game => game.script === true ? 'script' : ocrSet.has(String(game.id).toUpperCase()) ? 'ocr' : 'unset';
@@ -565,8 +562,8 @@ function gameRows(games) {
 }
 
 /**
- * Add game: the three ways a game comes to the library, asked first (a user, 2026-11-19: the
- * button opened a list of every installed app at once, Calendar and Clock among them).
+ * Prompts for how to add games (add folder, add an external app title, or rescan) before
+ * opening the installed-apps list.
  */
 function addGame() {
   const ways = [['Add games folder', () => host.addFolder()]];
@@ -575,7 +572,7 @@ function addGame() {
   pick('Add game', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
 }
 
-/** A scan the user asked for: what it found is said once it is over (Front.scanning). */
+/** Starts a manual library scan; completion status is reported via Front.scanning. */
 function scanForGames() {
   state.scanAsked = true;
   host.scan();
@@ -673,7 +670,7 @@ function systemPage() {
   return {key: 'system', tab: 'System', head: 'System', sub: '', rows};
 }
 
-/** Where a scan looks, in words: the user's folders, and Games on the device and its SD card. */
+/** Formats the list of scanned locations: configured folders plus Games on internal storage and SD card. */
 function lookedIn() {
   let folders = [];
   try { folders = JSON.parse(host.folders?.() || '[]'); } catch (e) { /* none */ }
@@ -713,16 +710,12 @@ function biosNotes() {
   return Object.keys(state.bios || {}).filter(key => have.has(key)).map(key => state.bios[key]);
 }
 
-/**
- * Why the app asks for file access, on the first screen: a few words and no more (the maintainer,
- * 2026-12-04: "don't need this long explanation, just 'For game sources and BIOS'").
- */
+/** Short explanation shown on the first-run file access prompt. */
 const ABOUT_ACCESS = 'For game sources and BIOS';
 
 function libraryWithoutGames() {
   const access = host.hasAccess();
-  // A new library: asked once where the games are, not left to guess what a scan looks through
-  // (a new user, 2026-11-19: "what exactly is it scanning? shouldn't we ask for a folder first?").
+  // Empty library: prompt to choose a games folder first and show which locations were scanned.
   const noneMessage = state.scanFoundNone
     ? ['No games found in ' + lookedIn() + '.', countedFiles(), 'Add the folder your games are in.'].filter(Boolean).join(' ')
     : '';
@@ -779,10 +772,9 @@ function statisticsPage() {
 
 const figuresOf = c => [['Characters', number(c.chars)], ['Play time', playTime(c.activeMs)]];
 
-// ---- The Statistics page: the desktop's, drawn by itself (the maintainer, 2026-11-27) ----
-// The period is chosen at the top left, as on the desktop (WEEK, MONTH, YEAR, ALL TIME before
-// CHARACTERS); a goal is set on tumbler wheels, a digit a wheel ("your initial abacus
-// implementation on android was too big, maybe go with simple tumbler locks").
+// ---- Statistics page (matching the desktop layout) ----
+// Period selector sits at the top left (Week, Month, Year, All time); reading goals are edited
+// with compact per-digit tumbler wheels.
 
 const PERIODS = ['Week', 'Month', 'Year', 'All time'];
 /** A goal's kind: what one step of its last wheel is, and how many wheels it has. */
@@ -1203,14 +1195,11 @@ function closeConsoleGroup() {
 // ---- A choice among values, over the page ----
 
 /**
- * Setup, asked once, one sequence with a true count (the maintainer, 2026-11-19: "ask the user for
- * their game folders as a part of the setup, also their gamenative folder and prompt them on how
- * to setup frontend sync ... prompt for existing users on update from old build"): where the
- * games are, a dictionary (needed for lookups), Anki (optional), then GameNative's exported games
- * where its app is installed. The host says which steps this device has (host.setupSteps); the
- * steps done are kept in the page's storage, so a build that has a step for the first time asks
- * it, new library or old. A step put away with Back is asked again at the next start; a folder
- * chosen or a screen left comes back through Front.reload, which goes on.
+ * First-run and incremental onboarding sequence: game folders, dictionaries, optional Anki,
+ * and GameNative Frontend Sync (when GameNative is installed). Available steps come from
+ * host.setupSteps and completed steps are stored in localStorage so newly introduced steps
+ * prompt existing installs on update. Dismissing with Back defers the step to the next launch;
+ * returning from a folder picker or sub-screen continues via Front.reload.
  */
 const SETUP_NAMES = {folders: 'Game folders', dictionaries: 'Dictionaries', anki: 'Anki', gamenative: 'GameNative'};
 function setupSteps() {
@@ -1252,24 +1241,21 @@ function runSetup() {
     try { localStorage.setItem('setup-done', JSON.stringify([...done, step])); } catch (e) { /* this run */ }
   };
   if (step === 'folders' && !host.hasAccess?.()) {
-    // No file access yet: why it asks, with the way on for a user who says no.
+    // File access not yet granted: explain why it is needed and allow skipping.
     pick(title, ['Allow file access', 'Skip'], 0, at => {
-      // Back from Android's switch the page is read again, and this step is asked again: the
-      // folders with access, this question without.
+      // Returning from Android's permission screen reloads the page and re-evaluates this step.
       if (at === 0) { state.setupAsked = null; host.askAccess(); return; }
       next();
       setTimeout(runSetup, 350);
     }, 'Allow file access so Furoshiki can find your games and BIOS files. You can skip this and allow it later from the Library. Only needed if you play games inside Furoshiki.', {cancel: false});
   } else if (step === 'folders') {
-    // A folder for each console is as good as one for all (the maintainer, 2026-11-19: "if their
-    // game folders sit at root per console"; the system's chooser refuses a card's root): after a
-    // folder, the folders so far and the question again, until Done.
+    // Supports adding multiple folders (e.g. separate per-console folders, since Android's picker
+    // blocks selecting an SD card root): re-prompts with the added folders until Done.
     const folders = JSON.parse(host.folders?.() || '[]');
     const adding = !!state.setupAdding;
     const labels = adding ? ['Add another folder…', 'Done']
       : ['Add games folder…', folders.length ? 'Keep my folders' : 'Use the Games folder', 'Skip'];
-    // A console with games and no BIOS is said here too, and again as a scan's news comes (setupNote).
-    // No explanation of the step (the maintainer, 2026-12-04): the folders added so far, and a missing BIOS.
+    // Show only the folders added so far and any missing BIOS notices (updated via setupNote).
     state.setupNote = () => [adding ? folders.map(shortPath).join('\n') : '', ...biosNotes()].filter(Boolean).join('\n\n');
     pick(title, labels, adding ? 1 : 0, at => {
       state.setupNote = null;
@@ -1533,8 +1519,8 @@ function developerPage() {
 }
 
 /**
- * Rows whose built-in title changed (2026-11-15, plain app wording), by their new title: a label
- * saved under the old "Page/Title" key still applies. A label set from now on is kept under the new one.
+ * Maps current row titles to their previous built-in titles so custom labels saved under earlier
+ * "Page/Title" keys continue to match; newly saved overrides use the current keys.
  */
 const FORMER_TITLES = {
   'Scan for games': 'Look for games again',
@@ -1557,7 +1543,7 @@ const FORMER_TITLES = {
   'OCR helper': 'OCR service',
 };
 
-/** The pages' rows called what the user called them, and, while renaming, their key asking for a name. */
+/** Applies custom page and row label overrides, or switches rows to rename actions in rename mode. */
 function applyLabels(pages) {
   const mine = labels();
   for (const one of pages) {
@@ -1628,7 +1614,7 @@ function controlRows() {
   return rows;
 }
 
-/** Where box art is looked for, as on the desktop's Library page (ArtSources): VNDB, the public collections, and ScreenScraper with the user's account. */
+/** Box art source toggles matching the desktop Library settings (ArtSources): VNDB, public collections, and ScreenScraper. */
 function artRows() {
   let art = null;
   try { art = JSON.parse(host.artSources?.() || 'null'); } catch (e) { /* none */ }
@@ -1813,7 +1799,7 @@ function settingsPage() {
  * as its key does, another's opens its page at it.
  */
 function findSetting() {
-  // A row of the Settings page shown: its group opened, the row in hand, for the user to change.
+  // Navigate to the selected Settings row, opening its parent group if needed.
   const showRow = (group, id) => {
     goTo(state.pages.findIndex(one => one.key === 'settings'));
     if (group) { openSettingsGroup(group, id); return; }
@@ -1896,15 +1882,11 @@ function appVersion() {
 }
 
 /**
- * The settings by kind rather than one long list (the maintainer, 2026-11-17: "categorised
- * instead of one big list"): the page lists Search settings and the groups, a group opens its
- * rows, and its first row or B goes back. A row is put in its group by its id. A group of one row
- * is that row: it opens that row's page at once (no "Cards › Cards").
+ * Categorized Settings structure matching the desktop sections and order, with Dictionaries and
+ * Game scripts directly on the top-level Settings page (omitting desktop-only Keys). Selecting a
+ * group opens its rows (with a Back row or B to return); single-item groups open their target
+ * directly without an extra submenu.
  */
-// The same groups in the same order as the desktop program's sections (2026-11-20), Dictionaries and
-// Game scripts among them as there (the maintainer, 2026-11-24: "i would like the main settings
-// structure to match pc, with scripts and dictionaries on the main page"). A group of one row opens
-// that row's page at once. The desktop's Keys (a keyboard's) has no group here.
 let ABOUT_TITLE = 'About';
 
 const SETTING_GROUPS = [
@@ -1991,7 +1973,7 @@ function showCover(path) {
 /** A picture's address: a file on the device by its path, or one the build carries (covers/…, spines/…). */
 const pictureSource = path => path.startsWith('/') ? 'file://' + path.split('/').map(encodeURIComponent).join('/') : path;
 
-/** Whether a page of rows has its rows in hand (else the pages' rail): body.rail marks the latter. */
+/** Sets whether controller focus is inside the active list page (true) or on the left rail (false). */
 function setInList(on) {
   state.inList = !!on;
   if (!LOWER) document.body.classList.toggle('rail', !on && !page()?.shelf);
@@ -2008,9 +1990,8 @@ function chosenIndex() {
 const inLibrary = one => !!one?.shelf || one?.key === 'library';
 
 /**
- * The places down the left edge, as Furochibi has them (the maintainer, 2026-11-27: "bring the
- * library, settings, stats tabs to furoshiki ... furochibi's layout with the michroma sidetabs"):
- * Library (every shelf), then each page that is not a shelf. The Consoles page is under Settings.
+ * Builds the top-level navigation items for the left vertical rail (matching Furochibi's layout):
+ * Library (all shelves) followed by each non-hidden page. Consoles lives under Settings.
  */
 function places() {
   const current = page();
@@ -2024,10 +2005,9 @@ function places() {
 }
 
 /**
- * The rail's mark moves as Furochibi's does (Shell.kt, stretchTo; the maintainer, 2026-11-27: "the
- * furochibi style slick slide animation"): one block of ink under the place shown, whose leading
- * edge goes quickly to the next place and whose trailing edge follows slowly, so it stretches
- * there and gathers. Springs as Compose's (damping ratio, stiffness), stepped once a frame.
+ * Spring-animated ink indicator behind the active rail tab (matching Furochibi's Shell.kt
+ * stretchTo): the leading edge advances quickly while the trailing edge follows more slowly,
+ * creating a stretch-and-settle motion driven by Compose-style damping ratio and stiffness.
  */
 const railMark = {lead: null, tail: null, toLead: 0, toTail: 0, speedLead: 0, speedTail: 0, kLead: 0, kTail: 0, zLead: 0, zTail: 0, frame: 0, at: -1};
 const SPRING_QUICK = [.78, 620], SPRING_SLOW = [.86, 260];
@@ -2133,12 +2113,12 @@ function drawRail() {
 }
 
 /**
- * The shoulders along the rail (the maintainer, 2026-11-27): R goes up it and L down, as the marks
- * at its ends say (R ▲ at the top, L ▼ at the foot). PageUp is L, PageDown is R.
+ * Maps shoulder buttons to rail navigation: R (PageDown) moves up and L (PageUp) moves down,
+ * matching the R ▲ and L ▼ indicators at the ends of the rail.
  */
 const railStep = name => name === 'PageDown' ? -1 : 1;
 
-/** The next place down the rail (1) or the one before (-1), round the ends. */
+/** Moves to the next (+1) or previous (-1) rail destination with wrap-around. */
 function goPlace(by) {
   const list = places();
   const at = Math.max(list.findIndex(one => one.on), 0);
@@ -2146,9 +2126,8 @@ function goPlace(by) {
 }
 
 /**
- * The console in hand on the first of two displays, as a heading with the one before and after it
- * beside it (the maintainer, 2026-11-27: "B is good"): left and right go along the consoles, and
- * this is what they go along. One display keeps the words along the foot.
+ * Renders the active console heading with previous/next neighbours on the primary screen of
+ * dual-display devices for left/right console switching. Single-screen layouts use bottom tabs.
  */
 function drawConsoleHead() {
   const box = $('conhead');
@@ -2318,7 +2297,7 @@ function drawCard() {
   const where = document.createElement('i');
   where.textContent = current.shelf ? 'Library · ' : 'Furoshiki · ';
   head.append(where, current.shelf ? current.sub : current.head);
-  // "01 / 73", then a game's own ID where it has one a user knows, whose figures, and whether it is in play.
+  // Header meta line: "01 / 73", optional disc/title ID, stats source, and active playback status.
   $('file').textContent = current.shelf
     ? [counter(chosenIndex() + 1, current.rows.length), row?.file, row?.from,
       row?.game && state.playing?.path === row.game.path ? 'Now playing' : ''].filter(Boolean).join(' · ')
@@ -2578,9 +2557,8 @@ function rebuild() {
 function goTo(index) {
   const before = state.page;
   state.stage = false;
-  // A page of rows comes with the pages' rail in hand: up and down go on along it (the maintainer,
-  // 2026-11-17: down at Statistics "just moves down through the stats page"). A or left takes the
-  // rows in hand, B gives them back.
+  // Keep controller focus on the navigation rail when switching to a non-shelf page so Up/Down
+  // continue stepping through pages; A or Right enters the page's content, and B returns to the rail.
   setInList(false);
   state.page = (index + state.pages.length) % state.pages.length;
   // Another page: the settings' group it had open is shut.
@@ -2666,9 +2644,8 @@ const Front = {
     Front.opened();
   },
   /**
-   * A console looked at: the page made again only where the games it lists changed. Each console's
-   * look made it again twice, and the shelf shook under the user's hand (the maintainer, 2026-11-24:
-   * "seems to cause jitter on the main menu as the scan happens").
+   * Refreshes the UI after a console scan pass only when the serialized game list actually
+   * changed, avoiding unnecessary re-renders and menu jitter during background scans.
    */
   listed() {
     let text = '';
@@ -2748,14 +2725,14 @@ const Front = {
     }
     return false;
   },
-  /** File access was just given: the scan that starts now is the user's own, so what it finds is said. */
+  /** Marks the automatic post-permission scan as user-initiated so its result toast is shown. */
   granted() { state.scanAsked = true; },
-  /** A scan under way: what it is looking through now ("PSP · 2 of 9"), or '' once it is done. */
+  /** Updates the scan progress banner ("PSP · 2 of 9"), or clears it when finished. */
   scanning(text) {
     const was = !!$('scan').textContent;
     $('scan').textContent = text ? 'Scanning · ' + text : '';
-    // A scan is over: with nothing found, said where it stays (the empty library's row) and once
-    // along the foot when the user asked for the scan.
+    // When a scan finishes, update the empty-library state and show a summary toast if the scan
+    // was manually triggered (or triggered right after granting file access).
     if (was && !text) {
       setTimeout(() => {
         let games = [];
@@ -3050,9 +3027,9 @@ const Lower = {
     Lower.page(shown.place);
   },
   /**
-   * The second display's own pages (the maintainer, 2026-11-27): the game in hand as a page with
-   * its cover, last line and keys; the Statistics page's period and goal wheels for a thumb; the
-   * sections of Settings as keys. Other pages keep the card above.
+   * Renders dedicated touch layouts on the secondary display: selected game card (cover, last
+   * line, and action buttons), Statistics period selector and goal tumbler wheels, or Settings
+   * section grid. Other pages use the mirrored card layout above.
    */
   page(place) {
     const box = $('lowpage');

@@ -3,22 +3,21 @@
 
 #pragma once
 
-// Reading statistics shared between devices through a folder that the user keeps in sync
-// themself (Syncthing, a network share, a cloud folder). Each device writes one file of its own,
-// <folder>/<device id>.json, and reads every other device's file to add its reading to the
-// Statistics page. As no two devices ever write the same file, a sync tool never has two
-// versions of one file to choose between. The daily, weekly, monthly and yearly goals are one
-// more file, goals.json, the newest written wins. The Android app writes and reads the same
-// files (android/app/.../SharedStats.kt).
+// Reading statistics shared across devices via an externally synced folder (Syncthing, network
+// share, or cloud storage). Each device writes its own <folder>/<device id>.json file and reads
+// all other devices' files to aggregate the Statistics page. Because each device writes only its
+// own file, sync tools never encounter file conflicts. Daily, weekly, monthly, and yearly goals
+// are stored in goals.json, where the most recent timestamp wins. The Android app uses the same
+// format (android/app/.../SharedStats.kt).
 //
-//   {"format": "furoshiki.stats", "version": 1, "device": "<id>", "name": "Z13",
+//   {"format": "furoshiki.stats", "version": 1, "device": "<id>", "name": "<name>",
 //    "platform": "windows", "written": <ms>, "install": "<install>", "games": {"<id>": "<title>"},
 //    "systems": {"<id>": "<console>"},
-//    "days": [{"day": "2026-11-27", "game": "<id>", "chars": 123, "active_ms": 456}]}
+//    "days": [{"day": "YYYY-MM-DD", "game": "<id>", "chars": 123, "active_ms": 456}]}
 //
-// "install" is the device's install ID on the save sync service, where it has one (an older
-// file has none): a device that also comes from the service as service-<install>.json is
-// counted by its own file alone.
+// "install" holds the save sync service install ID when present (omitted in older files). If a
+// device also has a service-<install>.json file from the sync server, its own file takes precedence
+// so the device is not double-counted.
 
 #include <QJsonObject>
 #include <QString>

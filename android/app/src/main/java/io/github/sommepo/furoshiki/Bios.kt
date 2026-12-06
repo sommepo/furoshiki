@@ -7,10 +7,10 @@ import android.content.Context
 import java.io.File
 
 /**
- * Whether a console that cannot play without the user's BIOS has one, looked at before a game is
- * started: the library says it on each game of that console, the setup's games step says it, and
- * starting such a game explains instead of going to a black screen. The rules are each emulator's
- * own, so a file that passes here is one the emulator takes.
+ * Checks whether consoles that require BIOS or firmware files have valid ones installed before
+ * launching a game. Used to display status on library cards and during folder setup, and to
+ * explain missing files instead of launching to a black screen. Validation rules match each
+ * emulator core's requirements.
  */
 object Bios {
     enum class State {
@@ -73,8 +73,8 @@ object Bios {
     }
 
     /**
-     * What is wrong with [key]'s BIOS, in words for the user (the folder and the kind of file the
-     * emulator takes), or null when the console needs none or has one.
+     * Returns a human-readable explanation of any missing or zipped BIOS/firmware for [key]
+     * (including the target folder and expected file type), or null if present or not required.
      */
     fun problem(context: Context, key: String): String? {
         val folder = Places.BIOS_FOLDERS[key] ?: return null

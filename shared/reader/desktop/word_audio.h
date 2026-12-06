@@ -16,18 +16,16 @@
  * never put on a card. Asked when a card's fields use {word-audio} or the popup's speaker is
  * pressed; the word and its reading go to that server and nothing else does.
  *
- * Since 2026-12-05 the places asked are a list (SourcesOf, the setting "Audio sources"), tried in
- * order: "jpod" for JapanesePod101, or an address with {term} and {reading} in it, which answers
- * with a recording or with Yomitan's list of them ({"type":"audioSourceList",
- * "audioSources":[{"url":...}]}), as a local audio server does without the network. A recording
- * had once is kept in a folder (Recording's cache) and is not asked for again. The same on
+ * Audio sources are tried in order from the "Audio sources" setting (SourcesOf): "jpod" for
+ * JapanesePod101, or a URL template with {term} and {reading} that returns either audio bytes
+ * or a Yomitan audioSourceList JSON response ({"type":"audioSourceList","audioSources":[{"url":...}]}),
+ * such as a local audio server. Fetched recordings are cached on disk by Recording. Matches
  * Android (WordAudio.kt).
  *
- * Since 2026-12-05 a source may also be a file of recordings on this computer, "local:PATH",
- * for cards with audio and no network (a user's request on Discord). The file is the Local Audio
- * Server add-on for Anki's own: its android.db, which holds every recording, or its entries.db,
- * whose recordings are files in the folders beside it ("jpod_files", "nhk16_files"...). It is
- * read in place and never written. The setting "Local audio" names one, asked before the others.
+ * A source can also be a local database ("local:PATH") for offline audio: either android.db
+ * (embedded recordings) or entries.db (referencing sibling folders like "jpod_files" and
+ * "nhk16_files") from the Anki Local Audio Server add-on. The database is opened read-only.
+ * If configured, the "Local audio" setting is queried before all other sources.
  */
 namespace ReaderApp::WordAudio {
 

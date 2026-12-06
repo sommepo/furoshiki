@@ -60,9 +60,8 @@ constexpr qreal ClickSlop = 8.0;
 // (reader/core/console.h), as are its buttons.
 constexpr qint64 LongPressMs = 500;
 constexpr int MaxPickPresses = 48;
-/// A word under the pointer is looked up at once, an open popup's place taken at once too (the
-/// maintainer, 2026-10-22: "hovering on any word should be instant"). The timer of no time only
-/// lets moves that arrived together pass first, so that only the last word of them is asked for.
+/// Trigger hover lookups immediately; a 0 ms timer still coalesces back-to-back mouse move events
+/// so only the final word under the pointer is queried.
 constexpr int HoverMs = 0;
 constexpr int CaptureRetryMs = 60;
 constexpr int CaptureTimeoutMs = 2500;
@@ -294,8 +293,7 @@ void ReaderController::BuildMenu() {
             Notify(tr("Look up a word first"));
         }
     });
-    // The popup's word said aloud, as its speaker does (the maintainer, 2026-12-05: "play audio
-    // maybe needs shortcut for both cases"): Ctrl+P here, a stick's click on a controller.
+    // Plays word audio for the active lookup entry (Ctrl+P on keyboard, L3 on controller).
     action_say_word = add(tr("&Play word audio"), QStringLiteral("reader_say_word"), [this] {
         if (!lookups->OnPad(LookupFlow::PadKey::Say)) {
             Notify(tr("Look up a word first"));
@@ -902,10 +900,8 @@ void ReaderController::OnPadButton(std::size_t button) {
     if (pad_captures == 0) {
         return;
     }
-    // Held with neither the menu nor one of the reader's windows open: the controller is the
-    // game's again. Left held, ○ was Escape and opened the program's menu over the game after
-    // its settings window (the maintainer: "subsequent circle button presses open the guide
-    // button context menu").
+    // Release controller capture if neither the menu nor any reader dialog is still open; leaving
+    // capture active would keep turning Cancel/B presses into Escape over the game.
     if (dialogs_open == 0 && (menu == nullptr || !menu->isVisible())) {
         qWarning("reader: the controller was still held after the menu and the windows closed");
         pad_captures = 0;
@@ -1458,10 +1454,8 @@ void ReaderController::ReadGo(int to) {
 }
 
 void ReaderController::ReadFollow() {
-    // A step after a pause is looked up at once; steps that come in quick succession (a d-pad
-    // held down) wait until they stop, so that the words passed over are not looked up. Until
-    // 2026-11-30 every step waited ReadFollowMs, which made each lookup on the Steam Deck come
-    // a tenth of a second late (the maintainer: "popup is pretty slow").
+    // Look up immediately after a pause; rapid repeated steps (holding the d-pad) debounce until
+    // movement stops so intermediate words are skipped without delaying single steps.
     const bool quick = read_stepped.isValid() && read_stepped.elapsed() < ReadFollowMs;
     read_stepped.start();
     if (quick || read_timer.isActive()) {

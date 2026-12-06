@@ -7,27 +7,24 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 option(HOME_TESTS "Build the tests" OFF)
-# The first step of the one program (docs/one-program.md): the cores' interface
-# (../cores/reader_core.h), their loader, and the shared reader engine built here with the
-# program's console.h and registers.h. Not in the program yet: its tests, and a test core.
+# Build the core interface (../cores/reader_core.h), core loader, shared reader engine,
+# desktop reader UI, and core host tests (docs/one-program.md).
 option(HOME_CORES "Build the cores' host and its tests" OFF)
-# A published build (sommepo/furoshiki, ../tools/publish/): no game scripts and no character
-# tables built in (the user installs scripts from the consoles' published lists), none of the
-# maintainer's recorded sounds (sounds/ is private: the made ones play), and no save sync, no
-# pairing and no statistics sent anywhere: the program of the private line alone has them
-# (READER_NO_SAVE_SYNC, as in the forks; their sources are not in a public tree). Eden's core
-# is left out of its package (tools/package-windows.sh).
+# Published build (sommepo/furoshiki, ../tools/publish/): omits bundled game scripts and
+# character tables (installed from published script lists instead), private recorded menu
+# sounds (falls back to synthesized tones), save sync, pairing, and telemetry
+# (READER_NO_SAVE_SYNC). Eden's core is excluded from public packages (tools/package-windows.sh).
 option(HOME_PUBLIC "A published build: nothing private built in" OFF)
-# The game scripts, their character tables and the names dictionaries built in: a dev build's, and
-# a build with Eden's core (tools/build-*.sh READER_HOME_EDEN=1), which is never published.
+# Bundle game scripts, character tables, and names dictionaries into the binary (enabled by
+# default in dev builds and local Eden builds, disabled in public builds).
 if(HOME_PUBLIC)
 	set(HOME_BUNDLE_SCRIPTS_DEFAULT OFF)
 else()
 	set(HOME_BUNDLE_SCRIPTS_DEFAULT ON)
 endif()
 option(HOME_BUNDLE_SCRIPTS "Game scripts and names dictionaries built in" ${HOME_BUNDLE_SCRIPTS_DEFAULT})
-# The version the program says of itself (Settings, Furoshiki, Version) and, on Windows, in its
-# file's properties: a release's number, passed by what builds it (-DFUROSHIKI_VERSION=0.2.7).
+# Version string displayed in Settings and embedded in Windows file properties (pass
+# -DFUROSHIKI_VERSION=<semver> for release builds).
 set(FUROSHIKI_VERSION "dev" CACHE STRING "The version shown in Settings and in the Windows file's properties")
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Network)
@@ -35,11 +32,11 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Network)
 add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp src/play_settings.h
 	# Reading statistics shared between devices through a synced folder.
 	src/shared_stats.cpp src/shared_stats.h
-	# The log a user sends with a bug report (Settings, Share log).
+	# Diagnostic log export for bug reports (Settings -> Share log).
 	src/log_report.cpp src/log_report.h
 	src/popup_style.cpp src/popup_style.h
 	src/popup_controls.cpp src/popup_controls.h
-	# The popup made by hand in its customiser, without CSS (docs/furoshiki-3.md, 15).
+	# Visual popup customiser configuration without raw CSS (docs/furoshiki-3.md, 15).
 	src/popup_design.cpp src/popup_design.h
 	src/old_settings.cpp src/old_settings.h
 	src/app_folders.cpp src/app_folders.h
@@ -47,56 +44,53 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	src/look.cpp src/look.h
 	src/app_icon.cpp src/app_icon.h
 	src/steam_bridge.cpp src/steam_bridge.h
-	# What the controller in the hand calls its buttons, by its kind (Select or View, A or ×).
+	# Controller button labels by hardware family (for example, Select vs. View, A vs. ×).
 	src/pad_names.cpp src/pad_names.h
-	# A controller's Bluetooth address and name on Windows (pads that claim another's id told apart).
+	# Bluetooth address and device name lookup on Windows to distinguish controllers sharing a USB ID.
 	src/pad_bluetooth.cpp src/pad_bluetooth.h
 	src/addons.cpp src/addons.h
-	# Lines from a source that is no core (docs/furoshiki-3.md, "Sources"): what makes them lines,
-	# the WebSocket they come over, the titles read that way.
+	# Non-core text sources (docs/furoshiki-3.md, "Sources"): line framing, WebSocket feed, and title tracking.
 	src/line_feed.cpp src/line_feed.h
 	src/line_titles.cpp src/line_titles.h
-	# A title's figures on Jiten from its record: the shelf's difficulty badge and word count.
+	# Jiten metadata lookup for shelf difficulty badges and word counts.
 	src/jiten.cpp src/jiten.h
-	# The dictionaries' setup as a file that goes between devices (the Dictionaries page's SETUP…).
+	# Portable dictionary configuration import/export (Dictionaries page SETUP action).
 	src/dictionary_setup.cpp src/dictionary_setup.h
 	src/ws_client.cpp src/ws_client.h
-	# A window of this computer read by OCR: the windows there are and their pictures, and the
-	# OCR helper's client (Furochibi's service, at an address that is the device's setting).
+	# Desktop window OCR: window enumeration, capture, and client for the configured Furochibi OCR service.
 	src/window_list.cpp src/window_list.h
 	src/x11_windows.cpp src/x11_windows.h
 	src/ocr_client.cpp src/ocr_client.h
-	# A core's own picture read by OCR: when a picture is worth sending, and where its text is on the screens.
+	# Core frame OCR gating: frame-change detection and per-screen text region selection.
 	src/ocr_gate.cpp src/ocr_gate.h
-	# A game on several discs as one title (its discs found beside the one listed).
+	# Multi-disc game grouping by locating sibling disc images alongside the primary entry.
 	src/discs.cpp src/discs.h
-	# Hooks started by the program (docs/hooks.md): the engines' output read into threads and
-	# lines, 0xDC00's Agent scripts listed and bundled, the programs running, the engines' files
-	# fetched, an engine run against a process.
+	# Managed text hooks (docs/hooks.md): output parsing into threads/lines, bundled 0xDC00 Agent
+	# scripts, process discovery, engine downloads, game launching, and hook process management.
 	src/hook_engine.cpp src/hook_engine.h
 	src/hook_scripts.cpp src/hook_scripts.h
 	src/hook_processes.cpp src/hook_processes.h
 	src/hook_fetch.cpp src/hook_fetch.h
 	src/pc_launch.cpp src/pc_launch.h
 	src/hook_runner.cpp src/hook_runner.h
-	# Games of the cores read by hook (docs/core-hooks.md): LunaHook's and Agent's knowledge of a
-	# game on an emulator turned into a hook description the reader's engine runs.
+	# Emulator core hooks (docs/core-hooks.md): converts LunaHook and Agent definitions into
+	# hook descriptors for the reader engine.
 	src/core_hooks.cpp src/core_hooks.h
-	# A title's box art where none is built in: Steam's, VNDB's (docs/furoshiki-3.md, 14).
+	# Remote box art fetching from Steam and VNDB when no local art exists (docs/furoshiki-3.md, 14).
 	src/art_fetch.cpp src/art_fetch.h
-	# That helper installed on this computer, started when a window is read and stopped with the program.
+	# Local OCR helper process lifecycle management (started on demand and stopped on exit).
 	src/ocr_helper.cpp src/ocr_helper.h
-	# The user's own services, by one pairing link (docs/pairing.md, "The other services").
+	# Paired self-hosted services configured from a single pairing link (docs/pairing.md, "The other services").
 	src/services.cpp src/services.h)
-# A newer build of the program from the user's own Files page: the dev line's (the maintainer,
-# 2026-11-21: "remove the windows/linux updater for now"), so a published build has none.
+# Desktop self-updater backed by the private Files server; included only in dev builds,
+# omitted from published builds.
 if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/updater.cpp src/updater.h)
 endif()
 target_include_directories(home_core PUBLIC src)
 target_link_libraries(home_core PUBLIC Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
-# The windows of an X display (Linux, src/x11_windows.*): where a game that Wine or Proton runs
-# is on the screen. Without libxcb the program is built as before and follows no such window.
+# X11 window tracking on Linux (src/x11_windows.*) for Wine/Proton game windows; optional
+# when libxcb is unavailable.
 if(UNIX AND NOT APPLE AND NOT ANDROID)
 	find_path(HOME_XCB_INCLUDE xcb/xcb.h)
 	find_library(HOME_XCB_LIBRARY xcb)
@@ -112,14 +106,14 @@ if(WIN32)
 	target_link_libraries(home_core PRIVATE setupapi cfgmgr32) # pad_bluetooth.cpp
 endif()
 target_compile_definitions(home_core PUBLIC FUROSHIKI_VERSION="${FUROSHIKI_VERSION}")
-# The icon's mark and colours (icon/icon.json; tools/icon.py makes the rest from it).
+# App icon geometry and colours (icon/icon.json; tools/icon.py generates derived assets).
 qt_add_resources(home_core "icon" PREFIX "/icon" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icon" FILES icon/icon.json)
-# Furoshiki's stand-in for Agent's host, put in front of Agent's own runtime in a script's bundle.
-# How a console's page groups its core's settings (cores/setting_groups.json), the Android app's alike.
+# Core setting groups shared with the Android app (cores/setting_groups.json) and the
+# Agent host shim (hooks/agent_host.js) prepended to bundled hook scripts.
 qt_add_resources(home_core "setting_groups" PREFIX "/cores" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../cores" FILES ../cores/setting_groups.json)
 qt_add_resources(home_core "hooks" PREFIX "/hooks" BASE "${CMAKE_CURRENT_SOURCE_DIR}/hooks" FILES hooks/agent_host.js)
-# The dev line's own PC game modules (../pc/<game>/hook.js, ../pc/AGENTS.md), built in as
-# :/hooks/games/<game>/hook.js. A published build has none, and pc/ is not in the public tree.
+# Dev-only PC game hook modules (../pc/<game>/hook.js, ../pc/AGENTS.md), embedded as
+# :/hooks/games/<game>/hook.js; excluded from published builds and the public tree.
 if(NOT HOME_PUBLIC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../pc")
 	file(GLOB home_game_modules RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../pc" CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../pc/*/hook.js")
 	if(home_game_modules)
@@ -131,74 +125,69 @@ if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/pairing.cpp src/pairing.h)
 endif()
 
-# The way in is main() itself: Qt's own entry point for Windows, which a reader app's first
-# Windows package hung in, is left out. -mwindows makes it a program without a console.
+# Use standard main() directly rather than Qt's Windows entry point (which previously hung on
+# startup); -mwindows suppresses the console window on Windows.
 add_executable(reader-home src/main.cpp src/home_window.cpp src/home_window.h
 	src/dictionary_panel.cpp src/dictionary_panel.h src/conversion_box.cpp src/conversion_box.h src/scripts_panel.cpp src/scripts_panel.h
 	src/look_paint.cpp src/look_paint.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
-# The window's themes (themes/*.json, AGENTS.md "The look and its themes") and the fonts they
-# name (SIL Open Font License; fonts/OFL-*.txt): every file there, so that a theme is added
-# by adding its file and its fonts.
+# Embed all UI themes (themes/*.json) and bundled fonts (SIL Open Font License; fonts/OFL-*.txt)
+# automatically so new themes require no CMake changes.
 file(GLOB HOME_FONTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" fonts/*.ttf fonts/*.otf)
 file(GLOB HOME_THEMES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" themes/*.json)
 qt_add_resources(reader-home "fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/fonts" FILES ${HOME_FONTS})
-# The menu's recorded sounds (src/sounds.cpp says which); kept out of a public tree and of a
-# published build (or a public tree, which has no sounds/), where the sounds made from sine
-# waves play instead.
+# Embed private recorded menu sounds (see src/sounds.cpp) in dev builds when present;
+# published builds omit sounds/ and fall back to synthesized tones.
 if(NOT HOME_PUBLIC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sounds/move.wav")
 	qt_add_resources(reader-home "sounds" PREFIX "/sounds" BASE "${CMAKE_CURRENT_SOURCE_DIR}/sounds"
 		FILES sounds/move.wav sounds/select.wav sounds/back.wav)
 endif()
 qt_add_resources(reader-home "themes" PREFIX "/themes" BASE "${CMAKE_CURRENT_SOURCE_DIR}/themes" FILES ${HOME_THEMES})
-# The public box art collections' tables (../shared/art/catalogues.json, tools/art-index.py): art_fetch.cpp.
+# Public box art catalogue index (../shared/art/catalogues.json, generated by tools/art-index.py) for art_fetch.cpp.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 	qt_add_resources(reader-home "art_catalogues" PREFIX "/art" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art"
 		FILES "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 endif()
-# The titles' records (../titles/*.json, docs/titles.md): the shelf says a title by its English name.
+# Title metadata records (../titles/*.json, docs/titles.md) used to display English titles on the shelf.
 file(GLOB HOME_TITLE_RECORDS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/*.json"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/names/*.json")
 if(HOME_TITLE_RECORDS)
 	qt_add_resources(reader-home "title_records" PREFIX "/titles" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../titles" FILES ${HOME_TITLE_RECORDS})
 endif()
-# The titles' box spines, where `tools/titles.py spines` has fetched them (../titles/build/spines,
-# not in Git: a dev build's own, as the names' portraits are).
+# Box spine artwork fetched by tools/titles.py spines (../titles/build/spines, untracked; dev builds only).
 file(GLOB HOME_SPINES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/build/spines/*.jpg")
 if(HOME_SPINES AND NOT HOME_PUBLIC)
 	qt_add_resources(reader-home "spines" PREFIX "/spines" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../titles/build/spines" FILES ${HOME_SPINES})
 endif()
-# Their front covers, where `tools/titles.py covers` has fetched them (../titles/build/covers, not in
-# Git either): the stage's and the open spine's picture where a game's app gives none.
+# Front cover artwork fetched by tools/titles.py covers (../titles/build/covers, untracked; dev builds only),
+# used as fallback cover art.
 file(GLOB HOME_COVERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/build/covers/*.jpg")
 if(HOME_COVERS AND NOT HOME_PUBLIC)
 	qt_add_resources(reader-home "covers" PREFIX "/covers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../titles/build/covers" FILES ${HOME_COVERS})
 endif()
-# The study tracker, asked what was read of each title (docs/furoshiki-3.md): the dev line's, as
-# it is the maintainer's own service; it needs Qt's network module, which the cores' build has.
+# Reading progress tracker client (docs/furoshiki-3.md); dev-only because it talks to a
+# private self-hosted service. Requires Qt6::Network and core support.
 if(HOME_CORES AND NOT HOME_PUBLIC)
 	find_package(Qt6 REQUIRED COMPONENTS Network)
 	target_link_libraries(reader-home PRIVATE Qt6::Network)
 	target_compile_definitions(reader-home PRIVATE HOME_TRACKER)
 endif()
-# Furoshiki 3's page (src/shelf_page.inc): its themes, seven values and three faces each.
+# Shelf page themes (src/shelf_page.inc, shelf/*.json).
 file(GLOB HOME_SHELF_THEMES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" shelf/*.json)
 qt_add_resources(reader-home "shelf" PREFIX "/shelf" BASE "${CMAKE_CURRENT_SOURCE_DIR}/shelf" FILES ${HOME_SHELF_THEMES})
-# The controller map's pads, inputs and actions: the Android app's too (controller_map.h).
+# Controller button mappings shared with the Android app (controller_map.h).
 qt_add_resources(reader-home "controllers" PREFIX "/controllers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/controllers" FILES ../shared/controllers/controllers.json)
-# SDL's mappings of controllers it has none of its own for (SDL_GameControllerDB, zlib licence;
-# PPSSPP's copy): beside the program, where it is read at start (MainWindow), as in the packages.
+# Bundle SDL_GameControllerDB (zlib licence, copied from PPSSPP) beside the executable for MainWindow to load at startup.
 configure_file(../ppsspp/assets/gamecontrollerdb.txt "${CMAKE_CURRENT_BINARY_DIR}/gamecontrollerdb.txt" COPYONLY)
 if(HOME_PUBLIC)
-	# Explain (a line by Claude Code or Furochibi's service) is the dev line's too: READER_NO_EXPLAIN.
+	# Line explanation (via Claude Code or the Furochibi service) is dev-only: disable with READER_NO_EXPLAIN.
 	target_compile_definitions(home_core PUBLIC HOME_PUBLIC READER_NO_SAVE_SYNC READER_NO_EXPLAIN)
 endif()
 if(WIN32)
 	enable_language(RC)
-	# The icon and the version of the file's properties, in one resource file made here
-	# (icon/furoshiki.rc.in): the four numbers Windows wants are the version's own, 0 where it has
-	# none ("dev").
+	# Generate the Windows resource file (icon/furoshiki.rc.in) containing the app icon and
+	# four-part numeric version (defaulting to 0,0,0,0 for non-numeric versions like "dev").
 	set(HOME_VERSION_NUMBERS "0,0,0,0")
 	if(FUROSHIKI_VERSION MATCHES "^([0-9]+)\\.([0-9]+)(\\.([0-9]+))?(\\.([0-9]+))?")
 		set(HOME_VERSION_NUMBERS "${CMAKE_MATCH_1},${CMAKE_MATCH_2}")
@@ -214,42 +203,40 @@ if(WIN32)
 	configure_file(icon/furoshiki.rc.in "${CMAKE_CURRENT_BINARY_DIR}/furoshiki.rc" @ONLY)
 	target_sources(reader-home PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/furoshiki.rc")
 	target_link_options(reader-home PRIVATE -mwindows)
-	# The Steam Controller is read from the device itself.
+	# Direct HID access for the Steam Controller.
 	target_link_libraries(reader-home PRIVATE hid setupapi)
 endif()
 
 if(WIN32)
-	# Furoshiki's host for LunaHook (docs/hooks.md): beside the program, in hooks/. It loads
-	# LunaTranslator's DLL, which is fetched at first use and never built or shipped here.
+	# Host process for LunaHook (docs/hooks.md), placed in hooks/ beside the main executable.
+	# Loads LunaTranslator's DLL at runtime (downloaded on first use, never built or shipped here).
 	add_executable(furoshiki-luna-host hook-helper/luna_host.cpp)
 	target_link_options(furoshiki-luna-host PRIVATE -municode -static)
 	set_target_properties(furoshiki-luna-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/hooks")
 endif()
 if(HOME_TESTS)
-	# A stand-in for a game, which the hook runner's test hooks (tools/test-hooks.sh).
+	# Minimal target executable used by the hook runner tests (tools/test-hooks.sh).
 	enable_language(C)
 	add_executable(hook-target tests/hooks/hook_target.c)
 	set_target_properties(hook-target PROPERTIES ENABLE_EXPORTS ON C_VISIBILITY_PRESET default)
-	# Converts fetched hook tables and scripts and counts what converts (docs/core-hooks.md).
+	# CLI utility to convert and validate fetched hook tables and scripts (docs/core-hooks.md).
 	add_executable(core-hooks tests/core_hooks_tool.cpp)
 	target_link_libraries(core-hooks PRIVATE home_core)
 	add_executable(reader-home-tests tests/tests.cpp)
 	target_link_libraries(reader-home-tests PRIVATE home_core)
-	# The CRT picture's layers, with the shared table they are made from.
+	# CRT shader layer pipeline and shared preset table.
 	target_sources(reader-home-tests PRIVATE src/crt_layers.cpp ../shared/reader/core/crt.cpp)
 	target_include_directories(reader-home-tests PRIVATE ../shared)
-	# The themes and fonts are checked where they are kept.
+	# Locate source themes and fonts directly during tests.
 	target_compile_definitions(reader-home-tests PRIVATE HOME_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 	qt_add_resources(reader-home-tests "test_art_catalogues" PREFIX "/art" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art"
 		FILES "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 endif()
 
 if(HOME_CORES)
-	# The shared reader engine, from the repository's shared/ (shared/reader.cmake), which every
-	# fork builds too. engine/ comes first on the include path: its reader/core/console.h and
-	# registers.h are the program's, said at run time by the core. Lua, reader/core/types.h and
-	# the desktop logic's CMake file are the Flycast Reader fork's (../flycast/reader), as the
-	# program's reader was first built from that fork.
+	# Shared reader engine from ../shared (shared/reader.cmake). engine/ is placed first on
+	# the include path to provide the dynamic core console.h and registers.h headers. Lua,
+	# reader/core/types.h, and the desktop reader CMake file are reused from ../flycast/reader.
 	get_filename_component(READER_SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../shared" ABSOLUTE)
 	include("${READER_SHARED}/reader.cmake")
 	set(HOME_READER "${READER_SHARED}/reader")
@@ -261,7 +248,7 @@ if(HOME_CORES)
 			lundump lutf8lib lvm lzio)
 		list(APPEND HOME_LUA_SOURCES ${HOME_FLYCAST_READER}/lua/${name}.c)
 	endforeach()
-	# Lua is built as C++, as in the forks: its errors unwind as exceptions.
+	# Compile Lua as C++ so Lua errors unwind cleanly via C++ exceptions.
 	set_source_files_properties(${HOME_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
 	add_library(home_lua STATIC ${HOME_LUA_SOURCES})
 	target_include_directories(home_lua SYSTEM PUBLIC ${HOME_FLYCAST_READER}/lua)
@@ -285,8 +272,7 @@ if(HOME_CORES)
 	target_include_directories(home_cores PUBLIC src)
 	target_link_libraries(home_cores PUBLIC home_engine Qt6::Core)
 
-	# A core of a made-up console, as a real one is built: a module of its own, everything in
-	# it hidden but reader_core_get.
+	# Synthetic test core module exporting only reader_core_get, matching production core visibility.
 	add_library(reader_core_test MODULE ../cores/test/test_core.cpp)
 	target_include_directories(reader_core_test PRIVATE ${HOME_CORES_API})
 	set_target_properties(reader_core_test PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden
@@ -294,12 +280,9 @@ if(HOME_CORES)
 	find_package(Threads REQUIRED)
 	target_link_libraries(reader_core_test PRIVATE Threads::Threads)
 
-	# The reader's desktop logic and windows, the shared ones (shared/reader/desktop and qt),
-	# with the program's own host (src/reader_host.cpp, src/reader_emu.cpp) and its own
-	# engine/reader/qt/host.h, install.h and reader_look.* first on the include path: the
-	# reader over the game a core plays in the program's window (src/main_window.cpp).
-	# On Windows there is no zlib for the dictionaries' zip files (QuaZip) to be found: one is
-	# built here, which reader/desktop takes as an emulator's own (zlibstatic).
+	# Shared desktop reader logic and Qt UI (shared/reader/desktop and qt) paired with
+	# Furoshiki's host adapters (src/reader_host.cpp, src/reader_emu.cpp) and header overrides
+	# in engine/reader/qt/. On Windows, fetch and build zlibstatic for QuaZip dictionary archives.
 	if(WIN32)
 		include(FetchContent)
 		FetchContent_Declare(home_zlib
@@ -309,12 +292,12 @@ if(HOME_CORES)
 		FetchContent_MakeAvailable(home_zlib)
 	endif()
 	add_subdirectory(${HOME_FLYCAST_READER}/desktop ${CMAKE_CURRENT_BINARY_DIR}/reader_desktop)
-	# The hooks' scripts come as a zip, unpacked by the program (src/hook_fetch.cpp) with the
-	# reader's QuaZip: Windows' tar could not take their names that are not ASCII.
+	# Unpack zipped hook script bundles (src/hook_fetch.cpp) using QuaZip, since Windows tar
+	# fails on non-ASCII filenames.
 	target_link_libraries(home_core PRIVATE QuaZip::QuaZip)
 	target_compile_definitions(home_core PRIVATE HOME_QUAZIP=1)
 	if(TARGET zlibstatic)
-		# QuaZip's headers include zlib's, whose zconf.h Windows' own build makes (as for save sync).
+		# QuaZip headers include zlib headers, including the generated zconf.h from zlibstatic.
 		get_target_property(HOME_CORE_ZLIB_SOURCE zlibstatic SOURCE_DIR)
 		get_target_property(HOME_CORE_ZLIB_BINARY zlibstatic BINARY_DIR)
 		target_include_directories(home_core PRIVATE "${HOME_CORE_ZLIB_SOURCE}" "${HOME_CORE_ZLIB_BINARY}")
@@ -322,8 +305,7 @@ if(HOME_CORES)
 	target_include_directories(reader_desktop BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine
 		${HOME_READER}/.. ${HOME_FLYCAST_READER}/..)
 	find_package(Qt6 REQUIRED COMPONENTS Network)
-	# SDL 2: the controllers (main_window.cpp), and the Steam Controller's gamepad, which the
-	# reader's bridge makes through SDL's virtual joystick (reader_steam.cpp).
+	# SDL2 for gamepad input (main_window.cpp) and the Steam Controller virtual joystick bridge (reader_steam.cpp).
 	find_package(SDL2 REQUIRED)
 	set(HOME_READER_QT)
 	foreach(name audio_prompt lookup_flow lookup_popup popup_web reader_control reader_controller
@@ -331,10 +313,9 @@ if(HOME_CORES)
 			reader_media reader_overlay reader_pad reader_session reader_steam)
 		list(APPEND HOME_READER_QT ${HOME_READER}/qt/${name}.cpp ${HOME_READER}/qt/${name}.h)
 	endforeach()
-	# Save sync (shared/reader/save_sync): a console host for each console whose core tells its
-	# save moments, behind the program's SaveSync::Host (engine/reader/save_sync/host.h,
-	# src/save_sync_host.cpp); httplib, nlohmann's JSON and the SHA-256 are the Flycast fork's
-	# (flycast/reader/ext). A client of the maintainer's service: never in a published build.
+	# Save sync (shared/reader/save_sync) behind SaveSync::Host (engine/reader/save_sync/host.h,
+	# src/save_sync_host.cpp), reusing httplib, nlohmann/json, and SHA-256 from flycast/reader/ext.
+	# Dev-only client for the private save sync service; omitted from published builds.
 	if(NOT HOME_PUBLIC)
 	set(HOME_SAVE_SYNC)
 	foreach(name archive console_host engine naming_3ds naming_dreamcast naming_ps1 naming_ps2
@@ -380,10 +361,9 @@ if(HOME_CORES)
 	if(WIN32)
 		target_link_libraries(home_reader PRIVATE hid setupapi)
 	endif()
-	# The dictionary popup's page (../shared/popup, tools/popup.py) in a web engine: on Windows
-	# the system's WebView2 (its SDK's header, and WebView2Loader.dll beside the program, which
-	# finds the installed engine); on Linux Qt WebEngine, where the Qt this is built with has it
-	# (the official Qt's; the toolchain's usual Qt has none). Without one the popup draws itself.
+	# Web-rendered dictionary popup (../shared/popup, tools/popup.py): uses system WebView2
+	# on Windows (SDK headers plus WebView2Loader.dll beside the binary) and Qt WebEngine on
+	# Linux when available. Falls back to custom Qt painting if neither backend is present.
 	if(WIN32)
 		include(FetchContent)
 		FetchContent_Declare(home_webview2
@@ -393,8 +373,8 @@ if(HOME_CORES)
 			EXCLUDE_FROM_ALL)
 		FetchContent_MakeAvailable(home_webview2)
 		target_sources(home_reader PRIVATE ${HOME_READER}/qt/popup_web_view2.cpp)
-		# The SDK's header names EventToken.h as Windows' SDK spells it; MinGW's is eventtoken.h,
-		# and a cross-build's file names are case-sensitive.
+		# WebView2 headers include "EventToken.h", whereas MinGW provides lowercase "eventtoken.h";
+		# shim it for case-sensitive cross-compilation filesystems.
 		file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/webview2-shim/EventToken.h "#include <eventtoken.h>\n")
 		target_include_directories(home_reader SYSTEM PRIVATE ${home_webview2_SOURCE_DIR}/build/native/include
 			${CMAKE_CURRENT_BINARY_DIR}/webview2-shim)
@@ -413,10 +393,9 @@ if(HOME_CORES)
 			message(STATUS "Furoshiki: no Qt WebEngine in this Qt; the popup draws itself")
 		endif()
 	endif()
-	# The game scripts of the consoles the program has a core for, under the names the reader
-	# looks for them by (ReaderBridge, ":/reader/profiles/<ID>.lua"); a glyph table made from
-	# a game's font (<ID>.charset) where the fork's private-data.sh put one beside them. None
-	# in a published build: there the user installs them from the consoles' published lists.
+	# Embed per-console game scripts (":/reader/profiles/<ID>.lua") and any companion font
+	# glyph tables (<ID>.charset) generated by private-data.sh. Disabled in published builds,
+	# where scripts are installed from published script lists instead.
 	set(HOME_BUNDLED_PROFILES)
 	if(HOME_BUNDLE_SCRIPTS)
 		set(HOME_BUNDLED_PROFILES station/reader/profiles flycast/reader/profiles ppsspp/assets/reader/profiles
@@ -434,10 +413,9 @@ if(HOME_CORES)
 		endif()
 	endforeach()
 
-	# The games' names dictionaries (tools/titles.py: docs/titles.md), made from titles/ as the
-	# build is configured (again when a title's files change), under the folder ReaderSession
-	# installs them from as a game starts (":/reader/names/names-<title>.zip"). None in a
-	# published build: there each comes with its game's script from the published list.
+	# Build and embed character names dictionaries (tools/titles.py, docs/titles.md) into
+	# ":/reader/names/names-<title>.zip" for ReaderSession to install on game launch. Disabled
+	# in published builds, where names dictionaries are downloaded alongside game scripts.
 	if(HOME_BUNDLE_SCRIPTS)
 		find_package(Python3 COMPONENTS Interpreter QUIET)
 		set(HOME_TITLES "${CMAKE_CURRENT_SOURCE_DIR}/../titles")
@@ -471,25 +449,25 @@ if(HOME_CORES)
 		src/pad_shortcuts.cpp src/pad_shortcuts.h
 		src/hook_source.cpp src/hook_source.h
 		src/pc_keys.cpp src/pc_keys.h
-		# The computer's sound for those titles' cards, without OBS (Windows' WASAPI loopback).
+		# System audio capture for Anki cards without OBS (Windows WASAPI loopback).
 		src/loopback_audio.cpp src/loopback_audio.h)
 	target_link_libraries(reader-home PRIVATE home_reader)
 	target_compile_definitions(reader-home PRIVATE HOME_CORES)
-	# Send feedback, one of the maintainer's own links, and the playthrough guides, which come with
-	# save sync's pairing: never in a published build.
+	# Feedback submission dialog and paired playthrough guide viewer; dev-only and omitted
+	# from published builds.
 	if(NOT HOME_PUBLIC)
 		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
 		set_source_files_properties(src/feedback_dialog.cpp PROPERTIES COMPILE_DEFINITIONS HOME_BUILD="${PROJECT_VERSION}")
 	endif()
 
 	add_executable(reader-home-cores-tests tests/cores_test.cpp
-		# The controller map's bindings and the setup's shortcuts, with the map's data.
+		# Controller map bindings and setup shortcuts.
 		src/controller_map.cpp src/controller_map.h src/pad_shortcuts.cpp src/pad_shortcuts.h)
 	qt_add_resources(reader-home-cores-tests "controllers" PREFIX "/controllers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/controllers" FILES ../shared/controllers/controllers.json)
-	# reader_desktop: the walk from word to word of reading with a controller (screen_text.h).
+	# reader_desktop provides controller word-stepping logic (screen_text.h).
 	target_link_libraries(reader-home-cores-tests PRIVATE home_cores reader_desktop)
 	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_TEST_CORE="$<TARGET_FILE:reader_core_test>")
-	# Every core's own settings are to have a group on the pages.
+	# Verify that every core setting belongs to a defined UI setting group.
 	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_SETTING_GROUPS="${CMAKE_CURRENT_SOURCE_DIR}/../cores/setting_groups.json")
 	add_dependencies(reader-home-cores-tests reader_core_test)
 endif()

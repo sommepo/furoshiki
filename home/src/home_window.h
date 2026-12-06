@@ -3,11 +3,9 @@
 
 #pragma once
 
-// Furoshiki's one window: the games every reader app can read, a console at a time; the
-// reading statistics of all of them; the way into each app's own menu; the settings they
-// share. Drawn by hand on a sheet of 1280x720 that is scaled to the window, in the "Save
-// Menu" layout with a theme of the user's choice (look.h, themes/; AGENTS.md says how it is
-// drawn), worked with the keys, the pointer or a controller.
+// Main Furoshiki window showing the game library per console, aggregated reading statistics,
+// emulator menus, and shared settings. Custom-painted on a virtual 1280x720 canvas scaled to the
+// window using the selected theme (look.h, themes/), with keyboard, mouse, and controller input.
 
 #include <array>
 #include <functional>
@@ -98,9 +96,9 @@ public:
         console_games[console] = std::move(games);
         Changed();
     }
-    /// What a console needs from the user (its BIOS, keys) and where it goes: the program's
-    /// own knowledge of each console (main_window.cpp); `folders_changed` when the folders to
-    /// look for a console's games in were changed on the page.
+    /// Required console system files (BIOS, firmware, keys) and their target directory
+    /// (provided by main_window.cpp). `folders_changed` fires when a console's game directories
+    /// are updated from the page.
     struct ConsoleSetup {
         QString system_folder; ///< Where the console's BIOS, firmware or keys go
         QString status;        ///< What is there, or what is missing, in a few words
@@ -163,8 +161,8 @@ public:
     /// Rows of the Settings pages that do nothing just now because of another setting, left off
     /// their page meanwhile (Maximum height while Fit height to entry is on).
     void SetRowIdle(std::function<bool(const QString& row)> idle);
-    /// A row of the Settings page kept outside it, moved a step by the arrows (Pointer button).
-    /// Whether a row of the program's was set by the user, and that row put back to its own.
+    /// Callbacks to query whether a host-managed setting has an explicit override and to reset it
+    /// to its default, plus stepping an external setting row via left/right arrows.
     void SetSettingReset(std::function<bool(const QString& row)> is_set, std::function<void(const QString& row)> reset) {
         setting_is_set = std::move(is_set);
         setting_reset = std::move(reset);
@@ -391,6 +389,10 @@ public:
     /// picture's top and the hints along its foot, in the feet's own caps. `picture` is where the
     /// game is drawn in the painter's window; a hint is its buttons, then what they do.
     void PaintReadingHud(QPainter& p, const QRectF& picture, const QString& mark, const QList<QPair<QStringList, QString>>& hints);
+    /// A page script's word run from elsewhere (the control channel's `page WORD ...`).
+    bool ScriptCommand(const QString& word, const QString& rest) {
+        return script_commands && script_commands(word, rest);
+    }
     void SetScriptCommands(std::function<bool(const QString& word, const QString& rest)> commands) {
         script_commands = std::move(commands);
     }
@@ -422,13 +424,13 @@ private:
     /// What stands down the vertical line.
     struct Row {
         QString title;
-        QString meta;  ///< Under the title while the row is the chosen one
-        QString value; ///< At the right (not for a console's games)
+        QString meta;  ///< Subtitle shown beneath the title when this row is selected
+        QString value; ///< Right-aligned value text (unused for console game rows)
         QString cover;
-        int setting;   ///< Which row of the settings it is, or -1
-        bool dim{};    ///< The value is not this layer's own (CONSOLES: "same as all")
-        bool yours{};  ///< A setting the user set: marked, and Backspace puts it back
-        bool steps{};  ///< Left and right change it: the pages draw its two arrows for the mouse
+        int setting;   ///< Index into SettingRows, or -1
+        bool dim{};    ///< Value is inherited rather than set on this layer (CONSOLES: "same as all")
+        bool yours{};  ///< Modified from default: highlighted and resettable with Backspace
+        bool steps{};  ///< Supports left/right stepping (draws inline arrows for mouse input)
     };
     struct Hit {
         QRectF area; ///< On the sheet
@@ -566,7 +568,7 @@ private:
     /// The settings a search for `text` finds: rows of the table, by their names and pages.
     [[nodiscard]] QList<int> FoundSettings(const QString& text) const;
     void GoToSetting(int index);
-    /// The Log: the lines read of the title in hand, down from its stage.
+    /// Paints the reading Log overlay for the currently selected title.
     void PaintLog(QPainter& p);
     void SetLog(bool on);
     [[nodiscard]] const TitleReading& ReadingOf(const QString& game);
@@ -577,7 +579,7 @@ private:
         qint64 read{}, total{};
         int words{}, unique{}, speed{}, sessions{}, rating{};
         double difficulty{}, coverage{}, hours{};
-        QString last; ///< "2026-11-08", or empty
+        QString last; ///< ISO date of last reading session ("YYYY-MM-DD"), or empty
     };
     void TrackerAsk();
     [[nodiscard]] const TrackerTitle* TrackerOf(const QString& game_id) const;
@@ -609,16 +611,15 @@ private:
     /// The spine a game stands with: its box's own (built in, or found here), else one made in its
     /// console's look; none for a game of a console with no look here.
     QPixmap ShelfSpine(const Game& game);
-    /// Whether the title in hand has no front cover, as TitleCover finds one (spines do not
-    /// count); kept by the game's ID until art is found or the library is read again.
+    /// Returns whether the selected title has no front cover (spines excluded), cached by game ID
+    /// until art is fetched or the library is reloaded.
     [[nodiscard]] bool ArtMissing(const Game& game);
     QHash<QString, bool> art_missing;
-    /// Looks for the title in hand's box art (art_fetch.h), and shows it once found.
+    /// Fetches box art for the selected title (art_fetch.h) and displays it once found.
     void FindArt();
-    /// Box art for the title `id` (its name, console and file as the library has them).
+    /// Fetches box art for the given title ID, name, console, and file path.
     void FindArtOf(const QString& id, const QString& title, const QString& system, const QString& path);
-    /// The title in hand taken off the library, once the user says so: a title Furoshiki reads
-    /// by a hook, OCR or lines sent to it (the PC's and those on an emulator's shelf).
+    /// Prompts to confirm removing the selected hook, OCR, or line-source title from the library.
     void AskRemoveTitle();
     [[nodiscard]] QString ConsoleOfGame(const Game& game) const;
     void SetShelfSection(int section);
@@ -705,7 +706,7 @@ private:
     void HookFetch(const QString& kit);
     QString HookTitle(const QString& name);
     [[nodiscard]] QString HookReadBy() const;
-    /// The program a hook of Furoshiki's is put in; empty for a texthooker the user runs.
+    /// Target executable name for a Furoshiki-managed hook, or empty for an external texthooker.
     [[nodiscard]] QString HookProgram() const;
     [[nodiscard]] int HookStepCount() const;
     void PaintHook(QPainter& p);
@@ -855,16 +856,16 @@ private:
     bool shelf_gliding{};        ///< A glide of PaintShelf's own was not at its end after the last frame
     int pages_first{};           ///< The first row shown
     double pages_first_at{};     ///< Where the list stands on its way there
-    double pages_bar_at{};       ///< Where the mark of the row in hand stands, in rows
-    double page_t{1};            ///< A page just come to: 0 to 1
-    QString pages_seen;          ///< The page drawn last
-    int pages_seen_row{-1};      ///< The row in hand when it was
-    int pages_drag{};            ///< What the held button moves: 1 the slider, 2 the list's bar
+    double pages_bar_at{};       ///< Animated highlight position of the selected row, in rows
+    double page_t{1};            ///< Page transition progress: 0 to 1
+    QString pages_seen;          ///< Last painted page name
+    int pages_seen_row{-1};      ///< Selected row index during the last paint
+    int pages_drag{};            ///< Active mouse drag target: 1 slider, 2 list scrollbar
     QRectF pages_drag_area;
     int wizard_seen_step{-1};
-    double wizard_t{1};          ///< A step of the wizard just come to: 0 to 1
-    double wizard_mark_at{};     ///< Where the wizard's mark stands, in rows
-    /// The labels the user gave (the Developer page): "Page/Name" to what it is called.
+    double wizard_t{1};          ///< Wizard step transition progress: 0 to 1
+    double wizard_mark_at{};     ///< Animated highlight position in the wizard, in rows
+    /// Custom row label overrides loaded from program/labels.json ("Page/Name" -> display label).
     QHash<QString, QString> labels;
     bool labels_read{};
     bool renaming{};             ///< Enter or a click on a row gives it another label
@@ -877,8 +878,8 @@ private:
     [[nodiscard]] QString LabelsFile() const;
     void LabelsLoad();
     void LabelsSave() const;
-    /// What a row of a page (or a page: `page` "Page") is called: the user's label, else the one
-    /// it has by itself.
+    /// Returns the display label for a page row (or a page title when `page` is "Page"),
+    /// preferring any override from program/labels.json over the built-in default.
     [[nodiscard]] QString Labelled(const QString& page, const QString& name);
     /// Asks for another label for it.
     void Rename(const QString& page, const QString& name);
@@ -887,7 +888,7 @@ private:
     std::function<void()> pages_back; ///< Where leaving the pages goes, when they stand over a game
     bool shelf_log{};      ///< The Log is shown
     double log_at{};       ///< 0 the stage, 1 the Log
-    int log_line{-1};      ///< The line in hand, among the title's lines (-1: the newest)
+    int log_line{-1};      ///< Selected line index in the Log (-1 for the newest line)
     std::function<TitleReading(const QString& game)> title_reading;
     QHash<QString, TitleReading> title_readings;
     bool shelf_passing{};  ///< A key of the pages is being handed to the rows' own handling
@@ -1033,7 +1034,7 @@ private:
     /// The Dictionaries page (home_dictionaries.inc): a list of its own over the page's place for
     /// rows (dictionary_panel.h), placed and dressed as the page is drawn.
     void DictionaryImportAsk();
-    /// The user's ScreenScraper account and developer ID (Settings › Library), in a small window.
+    /// Opens a dialog to configure ScreenScraper account and developer credentials (Settings › Library).
     void ScreenScraperAccount();
     void DictionaryImportFrom(int index); ///< 0 files, 1 a folder
     [[nodiscard]] bool DictionariesShown() const;

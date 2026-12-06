@@ -92,8 +92,8 @@ class PlaySetting(
         )
 
         /**
-         * Where this app starts a console elsewhere than its core does (GameActivity). None since
-         * 2026-11-24: every console's resolution is 1× unless the user chose more (the 3DS was 3×).
+         * Per-console default overrides for Android. Empty so every console defaults to its core's
+         * native resolution (1×) unless explicitly raised in settings.
          */
         private val DEFAULTS_HERE = emptyMap<String, Map<String, String>>()
 

@@ -9,12 +9,10 @@
 
 namespace ReaderUi {
 
-// ---- The console's look: white, with a spiral (the maintainer's choice of three, 2026-10-10) ----
+// ---- Dreamcast popup theme: white background with an orange spiral motif ----
 
 namespace {
-/// A spiral of about one and three quarter turns around `centre`, `radius` at its outer end.
-/// Drawn here from a formula: it is not the console maker's mark, though it is meant to
-/// call it to mind.
+/// Draws a 1.75-turn spiral around `centre` with outer radius `radius`, generated procedurally.
 QPainterPath Spiral(const QPointF& centre, qreal radius) {
     QPainterPath path;
     constexpr int Steps = 96;

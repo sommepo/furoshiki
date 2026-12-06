@@ -42,8 +42,8 @@
 namespace Home::Lines {
 
 inline const QString AppKey = QStringLiteral("reader-home-lines");
-/// The shelf of titles read this way (the maintainer, 2026-11-10: "it should go into a PC
-/// section"); one played in an emulator here stands on that console's shelf instead (ConsoleOf).
+/// Default library shelf for line-source, hook, and OCR titles; titles running inside a known
+/// emulator are placed on that console's shelf instead (see ConsoleOf).
 inline const QString System = QStringLiteral("PC");
 inline const QString DefaultAddress = QStringLiteral("ws://localhost:6677");
 
@@ -153,9 +153,8 @@ QString AddWindow(Sources& sources, const QString& title, const QString& window,
                   const QList<Box>& more = {});
 /// The same for a title read by a hook: `hook` has its engine, script, process, codes and threads.
 QString AddHook(Sources& sources, const QString& title, const Title& hook, const QString& record_key);
-/// The titles a program seen running is read by itself: those read by a hook in `process` with
-/// "auto", when exactly one names that program (an emulator hooked for several games is the
-/// user's to choose).
+/// Returns auto-hook titles matching `process` when exactly one title is configured for it
+/// (if multiple titles share an emulator process, selection is left manual).
 [[nodiscard]] QList<Title> HookedIn(const Sources& sources, const QString& process);
 /// Takes a title off the list. False when there is none of that ID.
 bool Remove(Sources& sources, const QString& id);

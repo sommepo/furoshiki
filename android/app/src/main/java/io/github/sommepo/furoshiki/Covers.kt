@@ -13,12 +13,13 @@ import java.net.URL
 import org.json.JSONObject
 
 /**
- * A game's box art. As on the desktop the user's own comes first: a picture in the console's
- * covers folder by the game's ID, or beside the game's file by its name or in a "covers" folder
- * there. Without one it is fetched once: ScreenScraper and VNDB where the user has them on
- * (ArtFinder), then the public collections that need no account (collectionCovers), then the art
- * the game's own file carries (a PSP disc's, a Vita game's, a Switch game's icon). The pictures
- * stay on the device.
+ * Resolves and caches game box art locally, matching the desktop lookup order.
+ *
+ * Custom local images take priority (in the console covers folder by game ID, or beside the
+ * game file by filename or inside a local `covers/` folder). Otherwise, covers are fetched
+ * once from enabled sources in [ArtSources] (ScreenScraper and VNDB via [ArtFinder]), then
+ * account-free public collections ([collectionCovers]), and finally embedded game art (PSP
+ * disc assets, Vita bubbles, or Switch icons).
  */
 object Covers {
     private const val TIMEOUT_MS = 10_000
@@ -187,9 +188,9 @@ object Covers {
     }
 
     /**
-     * Fetches the game's art into the console's covers (and spines) folder; the cover, or null.
-     * ScreenScraper and VNDB first, where the user has them on (ArtSources): the Japanese box and
-     * its spine; then the public thumbnails, a serial's cover, the disc's own art.
+     * Fetches cover art (and optional spine art) into the console's covers/spines directories
+     * and returns the saved cover file, or null if none is found. Checks enabled [ArtSources]
+     * (ScreenScraper and VNDB) first, then public cover collections, then embedded game art.
      */
     fun fetch(context: Context, key: String, id: String, game: File, title: String = "", wantCover: Boolean = true, wantSpine: Boolean = true): File? {
         val safe = safeId(id)

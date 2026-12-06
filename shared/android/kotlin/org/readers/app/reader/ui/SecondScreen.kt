@@ -125,8 +125,8 @@ class SecondScreen(
         if (!started || activity.isFinishing || activity.isDestroyed) return
         val wanted = choose()
         val current = pad
-        // A window the system closed by itself (it closes a second display's window when that
-        // display changes: seen on the Thor as a game was paused, 2026-11-17) is made again.
+        // Recreate the secondary presentation window if the system dismissed it (for example,
+        // after a display configuration change while paused).
         if (current?.display?.displayId == wanted?.displayId && current?.isShowing != false) return
         release(notify = false)
         val host = host

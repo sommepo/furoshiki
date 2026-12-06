@@ -64,10 +64,10 @@ class OcrSource(
     var game: OcrGame = areas.of(gameId)
         private set
 
-    /** Whether the game has a record of its own: else it is read by OCR when no script reads it. */
+    /** Whether this game has a saved OCR configuration; otherwise OCR runs automatically when no script is loaded. */
     private var recorded = gameId.isNotEmpty() && gameId.trim().uppercase() in areas.games()
 
-    /** Whether the game's text areas were set by the user (else the first guess: the lower third). */
+    /** Whether custom text areas have been configured for this game (false means the default lower-third area is used). */
     val areaSet: Boolean get() = recorded
 
     /** Whether a script was found for the game, once the session has said. */
@@ -189,9 +189,8 @@ class OcrSource(
                         audioBegan = -1L
                     }
                     when (verdict) {
-                        // Something in the area moves (a bobbing mark, a character behind the text): the
-                        // places and the popup stay until a reading says the text itself is other
-                        // (the maintainer, 2026-11-17: lookups "very very intermittently" on a still line).
+                        // Ignore transient motion (e.g. a bobbing indicator or animated background);
+                        // keep existing glyph placements and popups until an OCR read confirms the text changed.
                         OcrWatch.Verdict.CHANGED -> Unit
                         OcrWatch.Verdict.READ -> {
                             val startAudio = if (audioBegan >= 0L) audioBegan else audioAtLook

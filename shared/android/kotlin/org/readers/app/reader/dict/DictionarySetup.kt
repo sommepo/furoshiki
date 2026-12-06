@@ -7,20 +7,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The dictionaries' setup as a file (the maintainer, 2026-12-05: "Do we have an option to
- * export/import dict settings, and will that work between devices?", then "yes exports"): each
- * dictionary by its title, in the lookup order, with on or off, its popup category ("type"),
- * whether it is collapsible ("fold"), its own name and CSS, and its language category
- * ("category"). The desktop writes and reads the same file (home/src/dictionary_setup.*), so a
- * setup goes between Android, Windows and Linux where the same dictionaries are installed. A
- * value left out is automatic (or none, for the name and the CSS). Games' names dictionaries are
- * left out: the app keeps those itself.
+ * Portable JSON format for exporting and importing dictionary configuration across devices:
+ * each dictionary by title in lookup order, along with enabled state, popup tab kind ("type"),
+ * fold state ("fold"), custom display name, custom CSS, and Anki card category ("category").
+ * Shared with desktop (home/src/dictionary_setup.*) so setups transfer between Android, Windows,
+ * and Linux where the same dictionaries are installed. Omitted fields mean automatic (or none
+ * for name and CSS). Scoped per-game names dictionaries are excluded and managed automatically.
  */
 object DictionarySetup {
     /** One installed dictionary, in the lookup order. */
     data class Installed(val id: Long, val title: String, val revision: String, val enabled: Boolean, val names: Boolean)
 
-    /** What the user set for a dictionary, by its title; null is automatic (or none). */
+    /** Per-dictionary overrides keyed by title; null fields mean automatic (or none). */
     data class Own(val kind: String? = null, val fold: String? = null, val name: String? = null, val css: String? = null, val category: String? = null)
 
     /** One installed dictionary as the file sets it. */

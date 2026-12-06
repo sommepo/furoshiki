@@ -76,13 +76,9 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
 
     companion object {
         /**
-         * On a device the popup keeps the sizes it had before themes drew it (the maintainer,
-         * 2026-11-17: "popup is now too big by default. frequencies too big, labels too big. the
-         * size of the one before was fine"): every theme's colours and lines, the base sizes,
-         * small labels. And every look compact (the maintainer, the same day: "frequencies not in
-         * pills, a bit smaller, way less empty space"): tight spacing, frequencies as plain words.
-         * The card's keys stay where the popup's corner setting puts them.
-         * Applied after the theme; the user's own CSS still comes after it.
+         * Compact device stylesheet applied after the active theme (and before custom CSS) on
+         * Android. Preserves theme colors and borders while keeping compact spacing, smaller
+         * labels, and plain-text (non-pill) frequency tags.
          */
         const val DEVICE_CSS = """
 .popup { font-size: calc(13px * var(--scale)); line-height: 1.35;

@@ -38,14 +38,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Settings › Game scripts, every console's games at once (the maintainer, 2026-11-23: "top level
- * game scripts in settings, in the same style as the new dictionaries page, which also shows status
- * of names pulled from vndb AND box art/spine art ... and the ability to pull if not", then "extend
- * the work to android"): the desktop's page (`home/src/scripts_panel.*`) for a finger and a
- * controller. Each console's published list, the user's and the app's own scripts, the library's
- * games, by console: each game's script, its names dictionary, its cover and spine. A tap marks a
- * game, a long press offers its own actions; the bar at the foot acts on the marked ones. In the
- * reader's process, as the reader's settings and dictionaries are kept there.
+ * Top-level Settings › Game scripts screen combining games across all consoles (matching desktop
+ * `home/src/scripts_panel.*`). Merges each console's published script index, custom and bundled
+ * scripts, and scanned library entries, displaying script, names dictionary, cover, and spine
+ * status with batch install and fetch actions. Runs in the `:game` process alongside reader
+ * settings and dictionaries.
  */
 class GameScriptsActivity : ReaderScreen() {
     override val titleRes = R.string.reader_games
@@ -81,7 +78,7 @@ class GameScriptsActivity : ReaderScreen() {
         val entry: ScriptStore.Entry?,
         val path: String,
         val reads: String,
-        /** Every disc's ID: a game of several discs is one row (the maintainer, 2026-11-23). */
+        /** All disc IDs belonging to this multi-disc game, merged into a single row. */
         val ids: List<String> = listOf(id),
         val english: String = "",
     )

@@ -187,7 +187,7 @@ QStringList InstallScripts(const Addon& addon, const QString& profiles, const QS
             if (ReadAll(target) == content) {
                 continue;
             }
-            // The user's own file of that name (not one an add-on put there): kept once.
+            // Back up an existing custom script once before overwriting it.
             const QString kept = target + QStringLiteral(".before-addon");
             if (!ours.contains(name) && !QFileInfo::exists(kept)) {
                 QFile::copy(target, kept);
@@ -250,8 +250,8 @@ CompanionChannel MakeCompanionChannel(const QString& program_folder) {
     const QString name = QStringLiteral("furoshiki-companion");
     return {name, QStringLiteral("\\\\.\\pipe\\") + name};
 #else
-    // A Unix socket's path is at most 107 bytes: the program's folder, else the user's runtime
-    // folder, else the temporary folder (with the user's number, as others share it).
+    // Unix socket paths are limited to 107 bytes. Try the program folder, then XDG_RUNTIME_DIR,
+    // and finally the temp directory with the PID appended to avoid collisions.
     const QString name = QStringLiteral("companion.sock");
     for (const QString& folder : {program_folder, qEnvironmentVariable("XDG_RUNTIME_DIR")}) {
         if (folder.isEmpty()) {

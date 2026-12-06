@@ -174,15 +174,15 @@ private:
     /// The settings window (settings_window.h), made when it is first opened.
     void OpenSettings(const QString& tab = {});
 #ifndef HOME_PUBLIC
-    /// Settings › Popup › Offline word audio: the Local Audio Server add-on's file chosen, or
-    /// none (WordAudio::FromLocal); what the row says of it.
+    /// Settings › Popup › Offline word audio: selects a Local Audio Server file (or clears it)
+    /// and formats its display label (WordAudio::FromLocal).
     void ChooseLocalAudio();
     [[nodiscard]] static QString LocalAudioSaid(const QString& path);
 #endif
-    /// The settings: the shelf's pages, over the game when one plays (it stands still meanwhile).
+    /// Opens the settings pages (pausing and overlaying the running game if one is active).
     void ShowSettingsPages();
-    /// Asks the paired save sync service for the user's other services (services.h); `say`: and
-    /// says on the page what came of it.
+    /// Queries the paired save sync service for companion service addresses (services.h).
+    /// When `say` is true, displays the result on the home page.
     void AskHomeServer(bool say);
 #ifndef HOME_PUBLIC
     /// Asks the Files page for another build of the program (updater.h): the dev line's.
@@ -222,7 +222,8 @@ private:
     QString ReadCommand(const QString& what);
     /// The state mark and the hint bar over the game, as the reading and the settings now are.
     void ShowReadHud();
-    /// The popup's marks for the controller in hand: the triggers at its tabs while reading.
+    /// Updates the popup's controller button labels for the active controller (including trigger
+    /// labels on tabs while reading).
     void SetPopupKeys();
     /// The triggers by the controller's own words (LT RT, L2 R2, ZL ZR).
     [[nodiscard]] QStringList TriggerWords() const;
@@ -288,7 +289,7 @@ private:
     [[nodiscard]] QString StatePicture(int slot) const;
     /// The running game's save folder, opened in the system's file manager.
     void OpenSaveFolder();
-    /// The cheats of the running game (READER_CORE_SETTING_CODES), as the user writes them.
+    /// Opens the cheat code editor for the running game (READER_CORE_SETTING_CODES).
     void EditCodes();
     void ToggleFullScreen();
 #ifndef READER_NO_SAVE_SYNC
@@ -336,8 +337,8 @@ private:
     /// A window read by OCR (ocr_source.h), and the reader's layer over that window.
     class OcrSource* ocr{};
     class OcrOverlay* overlay{};
-    // A hooked line placed over the game's own text by OCR (GameSentenceMiner's and Kimochi's way):
-    // the game window's picture read by the helper as each line comes, the two lined up.
+    // Aligns hooked text lines over the game's rendered text using OCR by reading the game window
+    // on each new line and matching character positions.
     class OcrClient* placer{};
     int place_generation{};
     QRectF place_area{0, 0, 1, 1}; ///< Where in the window the text was last: read there first
@@ -473,7 +474,7 @@ private:
     Companions* companions{};       ///< Their companions that run
     std::map<QString, QList<OwnGame>> own_games; ///< By console: found and played
     std::map<QString, QList<OwnGame>> unscripted; ///< By console: found, but no script reads them
-    int pad_style{};                ///< The controller in hand, for the feet's buttons: pad_names.family
+    int pad_style{};                ///< Active controller button style for page footers (pad_names.family)
     QString announce_console;       ///< The console whose games the page is told of once they are next found
     QString playing;                ///< The file of the game being played
     QStringList playing_discs;      ///< Its discs (Discs): the one started first, then the others in order
@@ -495,8 +496,8 @@ private:
     QString playing_id;             ///< Its ID, once known (identify, or the core's game_loaded)
     QString console_folder;         ///< program/consoles/<key> of the running core
     int state_slot{1};
-    // Resume reading (2026-12-03): the game's state kept when it is quit, in a slot beyond the
-    // ten the picker shows, and loaded when the game is started again.
+    // Resume reading: saves the game state on quit into a dedicated slot beyond the ten
+    // user-facing picker slots, and offers to load it on the next launch.
     static constexpr int ResumeSlot = 99;
     bool resume_pending{false};     ///< The game just started may go on from its resume state
     bool resume_skip{false};        ///< This start is from the beginning: nothing loaded
@@ -522,7 +523,7 @@ private:
     int pointer_screen{-1};         ///< The game's screen the pointer was last on
     QList<PlayConsole> consoles;    ///< What each core here says of its console
     std::map<QString, QString> system_folders; ///< By console: the system folder its core was given
-    /// What a console needs of the user's (its BIOS, keys) and whether it is there.
+    /// Returns required system files (BIOS, keys) for a console and whether they are present.
     [[nodiscard]] HomeWindow::ConsoleSetup SetupOf(const QString& key) const;
     /// The page's list of each console's games (for a game's own settings).
     void ShowConsoleGames(const QString& key);

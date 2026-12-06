@@ -26,12 +26,12 @@ bool ApplyTheme();
 bool LookEnabled();
 void SetLookEnabled(bool enabled);
 
-/// A game in the user's folders whose text can be read.
+/// A game in the configured library folders that has a matching reader profile.
 struct ReadableGame {
     std::string id, title, path, cover;
 };
-/// Those games as far as they are known now: the folders are looked through in the
-/// background, and a disc's product number is read a little after the disc is found.
+/// Returns currently discovered readable games; library folders are scanned asynchronously
+/// and disc product numbers are read after files are found.
 std::vector<ReadableGame> ReadableGames();
 
 } // namespace ReaderHome

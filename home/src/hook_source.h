@@ -45,9 +45,9 @@ public:
     }
     /// "TEXT HOOK · AGENT", for the strip's head.
     [[nodiscard]] QString Label() const;
-    /// For the log and the tests: "waiting for game.exe", "hooked · game.exe", a fault.
+    /// Concise status string for logs and tests (e.g. "waiting for game.exe", "hooked · game.exe", or an error).
     [[nodiscard]] QString Status() const;
-    /// For the user, as a sentence.
+    /// Human-readable status sentence for display in the UI.
     [[nodiscard]] QString Said() const;
     [[nodiscard]] const Hooks::Runner& Engine() const {
         return runner;

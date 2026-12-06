@@ -43,7 +43,7 @@ bool Search(const QString& folder, const QString& name, int depth, QString& foun
     if (depth <= 0) {
         return false;
     }
-    // Wine prefixes are large and hold Windows' own programs, never a game the user put there.
+    // Skip Wine prefix internals and hidden directories, which are large and hold system files rather than games.
     for (const QFileInfo& sub : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable)) {
         const QString base = sub.fileName();
         if (sub.isSymLink() || base.startsWith(QLatin1Char('.')) || base == QStringLiteral("pfx") || base == QStringLiteral("dosdevices") ||
@@ -190,10 +190,10 @@ std::optional<Plan> PlanFor(const QString& file, const QString& shared, const QS
     plan.program = protons.first();
     plan.arguments = {QStringLiteral("run"), info.absoluteFilePath()};
     plan.with = QFileInfo(QFileInfo(plan.program).absolutePath()).fileName();
-    // The program's own environment, less what is its alone (its Qt, its libraries, the reader's
-    // switches), and Proton's: the prefix, Steam's folder, Japanese (Proton sets Wine's language
-    // from LANG and moves LC_ALL aside, so a Western LANG gave the game a Western code page:
-    // window titles and save folders garbled, seen on the Deck, 2026-12-03).
+    // Inherit the environment without Furoshiki-specific variables (Qt, LD_LIBRARY_PATH, Python,
+    // reader flags, Wine/LC_ALL), then configure the shared Proton prefix, Steam path, and
+    // Japanese locale. Proton derives Wine's locale from LANG and drops LC_ALL, so setting LANG
+    // to ja_JP.UTF-8 prevents Western code page mojibake in window titles and save paths.
     QProcessEnvironment environment = from;
     for (const QString& key : from.keys()) {
         if (key.startsWith(QStringLiteral("QT_")) || key.startsWith(QStringLiteral("QTWEBENGINE")) || key.startsWith(QStringLiteral("READER_")) ||

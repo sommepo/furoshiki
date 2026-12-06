@@ -24,33 +24,28 @@ import android.widget.LinearLayout
 import androidx.preference.PreferenceManager
 
 /**
- * The console's buttons for a game played by touch, where they are on its controller: the d-pad
- * as a cross at the left edge of the screen with the left shoulder buttons above it and SELECT
- * (or −) below, the face buttons as the console's own diamond at the right edge ([Console.TOUCH_FACE])
- * with the right shoulder buttons above and START (or +) below. Shown only while Play by touch
- * is on and such a game runs; the space between them is the game's. A finger held on a button
- * holds the game's button. A tab above each side tucks both sides away and brings them back;
- * that choice is kept (asked for on the Fold, 2026-10-16, where a game's own subset of buttons
- * had left a menu that could not be answered; laid out as on a controller since 2026-10-17).
+ * On-screen controller overlay for touch-played games. Places the d-pad cross on the left edge
+ * (with left shoulder buttons above and SELECT/- below) and the console's face-button diamond
+ * ([Console.TOUCH_FACE]) on the right edge (with right shoulder buttons above and START/+ below).
+ * Visible only while touch play is enabled; the center area passes touches through to the game.
+ * Holding a button holds the corresponding console input. A tab above each side collapses or
+ * expands both sides, and that collapsed state persists across sessions.
  *
- * Drawn, not written (the maintainer, 2026-12-04: "fix the on screen controls arrows to be more
- * centred, and the controls themselves in general to be more in line with the app's theming"):
- * each button is a [TouchKeyFace], whose arrows and symbols are shapes placed on the button's
- * centre (a font's ▲ or ‹ stands where its line does, never in the middle), in the colours and
- * the face the app gives ([look]): the theme's ground, a hairline of its ink, the accent under a
- * finger.
+ * Each button is rendered by [TouchKeyFace] using vector shapes centered in the button bounds
+ * (avoiding font baseline offsets on glyphs such as ▲ or ‹) and styled with the app theme colors
+ * and typeface ([look]): themed background, hairline border, and accent highlight while pressed.
  */
 @SuppressLint("ViewConstructor")
 class TouchButtons(
     context: Context,
-    /** Presses (true) or releases (false) a button of the console, by its number. */
+    /** Presses (true) or releases (false) a console button by its key code. */
     private val press: (code: Int, down: Boolean) -> Unit
 ) : FrameLayout(context) {
 
-    /** One of the console's buttons: its number for [press], what the button shows. */
+    /** Definition of an on-screen button: key code for [press], label, and default accent color. */
     data class Button(val code: Int, val label: String, val colour: Int)
 
-    /** The colours and the face of this screen's buttons (the app's theme, where it gave one). */
+    /** Theme colors and typeface for the on-screen buttons. */
     private val look = lookOf(context)
     private var shownNames: List<String> = emptyList()
     private val preferences = PreferenceManager.getDefaultSharedPreferences(context)

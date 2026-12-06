@@ -171,7 +171,7 @@ object ReaderNative {
         main.post { frontend?.onGameStopped() }
     }
 
-    /** Whether the game has a profile, bundled or the user's: a console menu's list and its mark. */
+    /** Returns whether [gameId] has a bundled or custom profile, used to mark games in console menus. */
     @Keep
     @JvmStatic
     fun hasProfile(gameId: String): Boolean = appContext?.let { ReaderCatalog.covers(it, gameId) } ?: false
@@ -192,8 +192,8 @@ object ReaderNative {
     }
 
     /**
-     * The profile for a game: a file of the user's wins over the bundled one. Null when there
-     * is none.
+     * Loads the profile script for [gameId], preferring a custom file in app storage over the
+     * bundled asset. Returns null if no profile exists.
      */
     @Keep
     @JvmStatic

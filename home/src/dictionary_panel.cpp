@@ -297,7 +297,7 @@ DictionaryPanel::Kind DictionaryPanel::KindOf(const DictionaryEntry& entry) {
     if (entry.terms == 0 && entry.metas == 0) {
         return Kanji; // characters only (its kanji banks)
     }
-    // A dictionary of terms is what the popup takes it for (the user's choice, else its title).
+    // Resolve term dictionary kind from the explicit override, falling back to title heuristics.
     if (entry.kind == QStringLiteral("word")) {
         return Words;
     }
@@ -442,7 +442,7 @@ const DictionaryEntry* DictionaryPanel::EntryOf(qint64 id) const {
 }
 
 QList<qint64> DictionaryPanel::Target() const {
-    // The marked ones, in their order; else the row in hand.
+    // Return marked rows in list order, or the focused row if none are marked.
     QList<qint64> out;
     for (const DictionaryEntry& entry : all) {
         if (marked.contains(entry.id)) {
@@ -630,7 +630,7 @@ void DictionaryPanel::BeginMove() {
         Play(3);
         return;
     }
-    // What is marked (else the row in hand), but never a names dictionary: Furoshiki places those.
+    // Move marked rows (or the focused row), excluding managed names dictionaries.
     moving_ids.clear();
     for (qint64 id : Target()) {
         if (const DictionaryEntry* entry = EntryOf(id); entry != nullptr && !entry->names) {
@@ -902,10 +902,8 @@ void DictionaryPanel::SetCards(const QString& category) {
     shelf->SetCategory(CardsTarget(Target()), category.trimmed().toLower());
 }
 
-/// Whether the page shows the LANGUAGE and COLLAPSIBLE columns: the ADVANCED switch at the top
-/// (the maintainer, 2026-12-05: "one 'advanced' toggle showing the extra two columns"; it was
-/// LANGUAGE CATEGORIES, showing one), or a language filter still on. Off, the page has neither
-/// column, no language filters and no line for it at the foot.
+/// Returns true when the LANGUAGE and COLLAPSIBLE columns and language filters should be shown:
+/// either the ADVANCED toggle is enabled or a language filter is still active.
 bool DictionaryPanel::CardsUsed() const {
     return !cards.isEmpty() || shelf->ShowCategories();
 }
@@ -950,7 +948,7 @@ void DictionaryPanel::AskCards(const QList<qint64>& ids) {
 }
 
 void DictionaryPanel::Actions() {
-    // Every action on what is marked (else the row in hand) at once, for a controller's confirm.
+    // Open the action menu for marked rows (or the focused row) on right-click or controller confirm.
     const QList<qint64> target = Target();
     if (target.isEmpty() || !ask || shelf->Work().busy || shelf->Converting()) {
         Play(3);
@@ -1341,15 +1339,12 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             });
         }) - 14;
     {
-        // The page's two switches (the maintainer, 2026-12-04: "nice, compact toggles at the
-        // top"). A few files imported at a time, or one: on unless switched off
-        // (docs/dictionary-engine.md). Categories: what each dictionary is on Anki cards, as a
-        // column and filters. Sorting by type is a click on the TYPE column's head.
+        // Compact toolbar toggles: parallel imports (enabled by default; see
+        // docs/dictionary-engine.md) and advanced columns/filters. Sorting by type is triggered
+        // by clicking the TYPE column header.
         const bool faster = shelf->FasterImports();
         {
-            // What it does, said when its "?" is clicked (the maintainer, 2026-12-05: "a tooltip on
-            // faster imports to explain it batches imports using more ram", then "should be a
-            // clickable thing not hoverable").
+            // Clickable "?" button explaining that Faster Imports batches imports using more RAM.
             const QRectF mark(x - 18, 6, 18, 18);
             const bool over = hover_hit == hits.size();
             p.setPen(QPen(over ? style.ink : style.muted, 1));
@@ -1386,11 +1381,10 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             shelf->DownloadRecommended();
         }) - 8;
     }
-    // Newer revisions of the dictionaries that say where their own are: a check first, then the
-    // same button installs what it found. Always there (the maintainer, 2026-12-05): with no
-    // dictionary that knows where its updates are, it asks for them to be imported again, as
-    // those imported before the addresses were kept know none (an import of one installed adds
-    // them, DictionaryLibrary's AddUpdateAddressesLocked).
+    // Update check / apply button. Always visible: checks for newer revisions on updatable
+    // dictionaries, opens the update preview once updates are found, or prompts to re-import
+    // dictionaries imported before update URLs were stored (re-importing records their update URLs
+    // via DictionaryLibrary::AddUpdateAddressesLocked).
     {
         const int found = static_cast<int>(shelf->UpdatesFound().size());
         if (found == 0 && updates_open) {
@@ -1666,9 +1660,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             return marked.contains(id) ? Target() : QList<qint64>{id};
         };
         const bool in_sight = !dragging && top >= ListTop() - 1 && top + RowTall <= ListTop() + Rows() * RowTall + 1;
-        // With several rows marked, the cell under the pointer of a marked row lights the same cell
-        // of every marked row (the maintainer, 2026-12-05: "hovering over one of the column values,
-        // it should highlight all ... of the value selected"), since a click there sets them all.
+        // When multiple rows are marked, hovering a cell in one marked row highlights the same
+        // column across all marked rows to show that clicking edits them together.
         const bool many = is_marked && marked.size() > 1;
         const QFontMetricsF cell_metrics(style.mono_small);
         const auto cell = [&](double left, double least, const QString& text, const QColor& colour, Column column, bool can,
@@ -1697,8 +1690,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                  QTimer::singleShot(0, this, [this, target] { AskType(target); });
              });
         if (cards_column && entry.terms > 0) {
-            // What it is on Anki cards, beside its type: the user's choice in the accent, what
-            // its title says muted, as the type is; a dash where it is nothing.
+            // Anki card category cell: accent color for explicit overrides, muted for automatic
+            // title-based detection, and an en-dash when unassigned.
             const QString on_cards = entry.category.isEmpty() ? QStringLiteral("–")
                                      : entry.category == QStringLiteral("exclude") ? QStringLiteral("NO CARDS") : entry.category.toUpper();
             cell(language_left, 60, on_cards,
@@ -1831,10 +1824,9 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                 style.accent);
             return;
         }
-        // Buttons only while rows are marked, and only what the rows themselves do not offer
-        // (the maintainer, 2026-12-04, of the eight that stood here: "the weak point of the
-        // dictionaries screen"). One row: its switch, a drag, a click on its type or category,
-        // and a right click or A for the rest. Top and bottom are Home and End while moving.
+        // Show footer batch-action buttons only while rows are marked, keeping only actions not
+        // already directly clickable on rows (single-row edits use inline controls, drag-drop, or
+        // the context menu; Home/End jump to top/bottom in move mode).
         if (!marked.isEmpty()) {
             bx = button(bx, foot, QStringLiteral("DELETE…"), false, have, [this] { AskDelete(Target()); }) - 6;
             bx = button(bx, foot, QStringLiteral("MOVE…"), false, have, [this] { BeginMove(); }) - 6;
@@ -1855,8 +1847,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         }
         Put(p, marked.isEmpty() ? style.row : style.mono_small, 0, foot + 16, Fit(said, marked.isEmpty() ? style.row : style.mono_small, bx),
             marked.isEmpty() ? style.muted : style.accent);
-        // The row in hand in a line: who made it, its revision, what it is on cards, and its own
-        // card marker, which a click copies.
+        // Summary of the focused dictionary: author, revision, card category, and click-to-copy marker.
         if (const DictionaryEntry* here = EntryOf(current); here != nullptr && marked.isEmpty() && undo_order.isEmpty()) {
             QStringList parts;
             if (CardsUsed() && !here->category.isEmpty()) {
@@ -2019,7 +2010,7 @@ void DictionaryPanel::mousePressEvent(QMouseEvent* event) {
     } else if (held & Qt::ShiftModifier) {
         SetCurrent(row, true);
     } else {
-        // A plain click: this row in hand, and the start of a drag (of the marked ones, if it is one).
+        // Plain click: focus this row and prepare to drag it (or all marked rows if it is marked).
         press_at = at;
         press_id = entry.id;
         if (!marked.contains(entry.id)) {

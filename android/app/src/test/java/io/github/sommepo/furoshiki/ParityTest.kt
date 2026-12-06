@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** What the app took from the desktop program on 2026-11-13 (home/docs/android-parity.md), as far as it is plain logic. */
+/** Unit tests for pure-logic features shared with the desktop app (home/docs/android-parity.md). */
 class ParityTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -195,8 +195,8 @@ class ParityTest {
         assertEquals("-- my own", File(scripts, "SLPM-67002.lua.before-addon").readText())
         assertEquals("stretch", play.raw("picture.aspect", "ps2", "SLPM-67002"))
 
-        // The user takes the setting out and changes the add-on's script: the setting stays out, the script is the add-on's again,
-        // and the file kept aside is still the user's first own.
+        // After clearing the setting and modifying the add-on script, re-applying leaves the
+        // setting cleared, restores the add-on script, and preserves the original backup file.
         play.set("picture.aspect", "", "ps2", "SLPM-67002")
         File(scripts, "SLPM-67002.lua").writeText("-- changed")
         addons.apply(found, "ps2", "SLPM-67002")

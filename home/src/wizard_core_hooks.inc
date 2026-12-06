@@ -1,33 +1,31 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The wizard's door A, a game of a console played here that has no script of ours: READ BY HOOK
-// (docs/core-hooks.md; the maintainer, 2026-11-13: "add a title for core games without direct
-// support via hook (luna and agent do also hook emulated games too so they should be supported by
-// hook)"). From the console's step, H lists that console's games found in its folders that no
-// script reads, each with what LunaHook and Agent's scripts know of it; Enter on one writes its
-// hook description into the user's profiles (core_hooks.h, Install), and the game is then listed
-// and read like any scripted one. The last row fetches (again) LunaHook's tables and Agent's
-// scripts and converts them. Part of home_window.cpp, after wizard_hooks.inc, inside namespace Home.
+// Add game wizard door A (READ BY HOOK) for emulated console games without a dedicated script
+// (docs/core-hooks.md). From the console step, pressing H lists unscripted games found in that
+// console's folders along with matching LunaHook and Agent hook definitions. Pressing Enter on a
+// game installs its hook profile into the local profiles directory (core_hooks.h, Install) so it
+// runs like a scripted game. The final row re-fetches and converts LunaHook tables and Agent
+// scripts. Included by home_window.cpp after wizard_hooks.inc, inside namespace Home.
 
 struct HomeWindow::CoreHookSteps {
-    QString console;      ///< Its key: "psp"
-    QString console_name; ///< As the line says it
+    QString console;      ///< Console key (e.g., "psp")
+    QString console_name; ///< Console display name
     QList<UnscriptedGame> games;
-    QList<CoreHooks::Game> known; ///< Every description there is (the index)
+    QList<CoreHooks::Game> known; ///< All known hook descriptions from the index
     Hooks::Fetch fetch;
-    QStringList fetching; ///< The kits still to fetch, in turn
+    QStringList fetching; ///< Remaining hook kits queued to fetch
     QString said;
 };
 
 namespace {
 
-/// The user's own profiles: where a description goes (ReaderSession's data folder's profiles).
+/// Local profiles directory where installed hook descriptions are written (ReaderSession data dir).
 QString UserProfiles(const QString& shared) {
     return shared + QStringLiteral("/program/reader/profiles");
 }
 
-/// What is known of a game for its row: "AGENT · 3 HOOKS", or nothing.
+/// Formats known hook summary for a game row (e.g., "AGENT · 3 HOOKS") or "NO TEXT HOOK KNOWN".
 QString KnownOf(const QList<CoreHooks::Game>& found) {
     if (found.isEmpty()) {
         return QStringLiteral("NO TEXT HOOK KNOWN");

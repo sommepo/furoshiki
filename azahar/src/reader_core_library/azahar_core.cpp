@@ -98,8 +98,8 @@ std::vector<std::string> g_number_names;
 std::vector<reader_core_register_name> g_register_names;
 
 #if defined(READER_LIBRETRO_VULKAN)
-// Which of Azahar's renderers draws (Android, 2026-12-04): OpenGL ES unless Vulkan is chosen.
-// Asked for where a phone's OpenGL ES driver drew the picture wrong and its Vulkan did not.
+// Renderer selection on Android: defaults to OpenGL ES, with Vulkan available for devices
+// whose OpenGL ES driver renders incorrectly.
 const char* const RendererChoices[] = {"opengl", "vulkan"};
 #endif
 const char* const AspectChoices[] = {"auto", "stretch"};
@@ -113,7 +113,7 @@ const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_RENDERER, nullptr, READER_CORE_SETTING_CHOICE, "opengl", 0, 0, 0,
      READER_CHOICES(RendererChoices)},
 #endif
-    // The two screens' picture as it is, or stretched to the window (no 4:3 or 16:9 for it).
+    // Display both screens at their native aspect ratio or stretched to fill the window.
     {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0,
      READER_CHOICES(AspectChoices)},
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr,
@@ -130,7 +130,7 @@ const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr,
      0},
 };
-// The choices' names as the pages show them, one list per row of Settings (null: none).
+// Display labels for choice settings, aligned with Settings (nullptr if unused).
 const char* const AspectLabels[] = {"Automatic", "Stretch"};
 const char* const LanguageLabels[] = {"Japanese", "English"};
 const char* const RegionLabels[] = {"Automatic", "Japan", "USA", "Europe"};
@@ -218,9 +218,8 @@ reader_core_info MakeInfo() {
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
     info.setting_choice_labels = SettingLabels;
-    // Since 2026-10-24: a finger on the lower screen (the libretro build's touchscreen, on by
-    // default, read as libretro's pointer: the host puts it where the lower screen is drawn);
-    // save sync's moments (Azahar's save hooks, as Azahar Reader ties them to its save sync).
+    // Enable touchscreen pointer input on the lower screen (mapped via libretro's pointer
+    // interface) and save sync hooks.
     info.features = READER_CORE_HAS_POINTER | READER_CORE_HAS_SAVE_SYNC;
     info.port_count = 1;
     info.pointer_screens = 0b10;
@@ -335,14 +334,14 @@ void ApplySetting(const std::string& key, const std::string& value,
         set("citra_layout_option", value == "side_by_side"   ? "side_by_side"
                                    : value == "large_screen" ? "large_screen"
                                                              : "default");
-        // Large enough to touch: the core's four times leaves a finger too little of it.
+        // Use 2.25x proportion so the smaller screen remains large enough for touch input.
         set("citra_large_screen_proportion", "2.25");
     } else if (key == "3ds.new_3ds") {
         set("citra_is_new_3ds", value == "0" ? "Old 3DS" : "New 3DS");
 #if defined(READER_LIBRETRO_VULKAN)
     } else if (key == READER_CORE_SETTING_RENDERER) {
-        // For the next game: Azahar reads its options again while one runs, and a renderer
-        // cannot change under a picture that another is drawing.
+        // Apply only before a game starts, since Azahar reloads options at runtime and
+        // cannot switch renderers while a game is running.
         if (!Core::System::GetInstance().IsPoweredOn()) {
             set("citra_graphics_api", value == "vulkan" ? "Vulkan" : "OpenGL");
         }
@@ -350,12 +349,12 @@ void ApplySetting(const std::string& key, const std::string& value,
     }
 }
 
-// ---- Azahar's own options, as settings of their own (2026-11-30, the maintainer: "add back in
-// all emulator settings"): graphics, emulation and sound, as Azahar's libretro build lists them.
-// Left out: controllers and touch, the save folders, stereoscopic 3D (its pictures side by side
-// would put the reader's screens in the wrong places), the large screen's size (3ds.layout sets
-// it), the microphone (an input; "auto", Azahar's default, stays: the host offers no microphone),
-// and what FixedOptions keeps (OpenGL where the build has no Vulkan, the CPU's JIT).
+// ---- Azahar emulator options exposed as core settings ----
+// Covers graphics, emulation, and audio options from Azahar's libretro core.
+// Excluded: controller/touch bindings, save paths, stereoscopic 3D (side-by-side output breaks
+// screen layout coordinates), large screen proportion (managed by 3ds.layout), microphone
+// input (kept at "auto" since the host does not provide a microphone), and options locked in
+// FixedOptions (OpenGL when Vulkan is disabled, and CPU JIT).
 
 const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
 const char* const ClockValues[] = {"25%", "25", "50%", "50", "75%", "75", "100%", "100", "125%", "125", "150%", "150", "175%", "175", "200%", "200", "225%", "225", "250%", "250", "275%", "275", "300%", "300", "325%", "325", "350%", "350", "375%", "375", "400%", "400", nullptr};
@@ -378,13 +377,12 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"3ds.texture_sampling", "Texture filtering", "citra_texture_sampling", "Automatic", SamplingValues},
     {"3ds.custom_textures", "Replacement textures", "citra_custom_textures", "0", OnOff},
     {"3ds.dump_textures", "Dump textures", "citra_dump_textures", "0", OnOff},
-    // citra_swap_screen: the lower screen where the upper is, in every layout.
+    // Swaps top and bottom screen positions in all layouts.
     {"3ds.large_screen", "Swap screens", "citra_swap_screen", "0", SwapValues},
 };
 
-/// Always so here: OpenGL (the picture is drawn into the program's window with it), unless the
-/// build has Vulkan as well (Android: picture.renderer chooses), and the processor's JIT (where
-/// the reader's hooks are).
+/// Fixed core options: force OpenGL when Vulkan support is not compiled in, and keep the CPU
+/// JIT enabled so reader memory hooks function.
 const char* const FixedOptions[] = {
 #if !defined(READER_LIBRETRO_VULKAN)
     "citra_graphics_api",
@@ -396,8 +394,8 @@ const char* const FixedOptions[] = {
     nullptr,
 };
 
-/// Until the program's settings say otherwise: the Japanese console, one screen over the other,
-/// and OpenGL (Azahar's own choice on Android would be Vulkan).
+/// Default core options used when the host has not configured a value (Japanese language,
+/// stacked screens, and OpenGL instead of Azahar's Android Vulkan default).
 const char* const DefaultOptions[] = {
 #if defined(READER_LIBRETRO_VULKAN)
     "citra_graphics_api",
@@ -411,8 +409,8 @@ const char* const DefaultOptions[] = {
     nullptr,
 };
 
-/// A game's save data on the emulator's SD card (the libretro build's, in Azahar/ of the saves
-/// folder the program gives): title/<high>/<low>/data, the program ID's halves in small digits.
+/// Path to a game's save data directory on the emulated SD card: title/<high>/<low>/data
+/// using lowercase hex program ID halves.
 std::string SaveDataOf(u64 program_id) {
     return fmt::format("{}Nintendo 3DS/{}/{}/title/{:08x}/{:08x}/data", FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir),
                        SYSTEM_ID, SDCARD_ID, static_cast<u32>(program_id >> 32), static_cast<u32>(program_id));

@@ -1,16 +1,15 @@
 /* SPDX-FileCopyrightText: Reader fork contributors
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * The libretro host's Vulkan side, on Android: for a core that asks for a Vulkan context
- * (RETRO_HW_CONTEXT_VULKAN; Azahar's, 2026-12-04). libretro_core.cpp keeps the game's thread,
- * the settings and where the picture goes; this file has the instance and the device (made by
- * the core where it gives a negotiation interface), a swapchain on each of the app's Surfaces,
- * and the core's finished picture copied into them (vkCmdBlitImage: no shader of the host's is
- * drawn here, so a core that wants the CRT picture draws it itself, as Azahar's renderer does).
- * Built only where READER_LIBRETRO_VULKAN is defined (the core's CMake says so).
+ * Android Vulkan backend for the libretro host, supporting cores that request a Vulkan context
+ * (RETRO_HW_CONTEXT_VULKAN, such as Azahar). libretro_core.cpp manages the emulation thread,
+ * settings, and layout; this module owns the Vulkan instance and device (created via the core's
+ * negotiation interface if provided), per-Surface swapchains, and frame presentation via
+ * vkCmdBlitImage (no host shaders are run, so cores needing CRT effects draw them directly).
+ * Compiled only when READER_LIBRETRO_VULKAN is defined.
  *
- * Everything here is called on the game's thread, except the queue's lock, which the core takes
- * from the threads it submits on.
+ * All functions must be called from the emulation thread, except queue locking invoked by core
+ * submission threads.
  */
 
 #pragma once
@@ -20,37 +19,37 @@
 
 namespace ReaderLibretro::VulkanHost {
 
-/// A place in a window or in a picture read back, in pixels from the top left.
+/// Rectangle in window or readback image coordinates, in pixels from the top-left.
 struct Area {
     int x = 0, y = 0, width = 0, height = 0;
 };
 
-/// The instance, the device and the first window's swapchain. `negotiation` is what the core gave
-/// with SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE (a retro_hw_render_context_negotiation_
-/// interface_vulkan), or null; `window` an ANativeWindow. False when no picture can be made: Stop
-/// is then still to be called.
+/// Initializes the Vulkan instance, device, and primary window swapchain. `negotiation` is the
+/// core's retro_hw_render_context_negotiation_interface_vulkan (or null); `window` is an
+/// ANativeWindow. Returns false on failure (Stop must still be called).
 bool Start(const void* negotiation, void* window);
 
-/// What GET_HW_RENDER_INTERFACE answers (a retro_hw_render_interface_vulkan), null before Start.
+/// Returns the retro_hw_render_interface_vulkan for GET_HW_RENDER_INTERFACE, or null before Start.
 const void* Interface();
 
-/// The Surface of the first (0) or second (1) window now: null while the app has none. A new one
-/// gets a swapchain; a size that changed gets another.
+/// Updates the active ANativeWindow for window 0 or 1 (null if detached), recreating the swapchain
+/// when the surface or dimensions change.
 void FollowWindow(int which, void* window);
 
-/// The window's size in pixels; false while it has no swapchain.
+/// Retrieves the current swapchain dimensions in pixels; returns false if no swapchain exists.
 bool WindowSize(int which, int& width, int& height);
 
-/// The part `part` (x, y, width, height as fractions, from the top left) of the core's picture,
-/// which is `frame_width` by `frame_height`, into `to` of the window, the rest black, and shown.
-/// With `frame_width` 0 (no picture yet) the window is black.
+/// Blits the normalized sub-rectangle `part` ({x, y, width, height} from top-left) of a
+/// `frame_width`x`frame_height` frame into `to` on window `which`, clearing the rest to black.
+/// Clears the window to black when `frame_width` is 0.
 void Show(int which, const float part[4], const Area& to, int frame_width, int frame_height);
 
-/// The same drawn into a picture of `width` by `height` and read back: RGBA, the top row first.
+/// Renders the same sub-rectangle into an offscreen RGBA image (`width`x`height`, top row first)
+/// and reads it back into `pixels`.
 bool Read(const float part[4], const Area& to, int frame_width, int frame_height, int width, int height,
           std::vector<uint8_t>& pixels);
 
-/// Everything let go, after the core has unloaded its game.
+/// Releases all Vulkan resources; call after unloading the game.
 void Stop();
 
 } // namespace ReaderLibretro::VulkanHost

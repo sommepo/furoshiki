@@ -12,7 +12,7 @@ import org.json.JSONObject
  * character dictionary is a kanji bank (which the importer skips) or, for some, a term
  * dictionary of single characters. So, in this order:
  *
- *  1. the kind the user gave the dictionary (the dictionaries page; [parse] reads the setting);
+ *  1. explicit kind configured on the Dictionaries page ([parse] reads the setting);
  *  2. a names dictionary of the running game (its `furoshikiScope`): names;
  *  3. its title: "grammar", 文法, 文型, 語法, DOJG, Bunpro, 絵でわかる日本語, 日本語教師 → grammar;
  *     JMnedict, 人名 → names; "kanji" (not Kanjium, a pitch dictionary), 漢字, 字典, 字源, 字通, 漢和 → kanji, for an entry of one character only (a compound
@@ -40,7 +40,7 @@ object DictionaryKinds {
         else -> null
     }
 
-    /** The kind of [entry]'s dictionary; [chosen]: the kinds the user gave dictionaries, by title. */
+    /** Returns the popup tab kind of [entry]'s dictionary using explicit overrides in [chosen] first. */
     fun of(entry: TermEntry, chosen: Map<String, String> = emptyMap()): String {
         chosen[entry.dictionary]?.takeIf { it in ALL }?.let { return it }
         if (entry.scoped) return NAME

@@ -133,9 +133,8 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             override fun keepGoing(): Boolean = keepGoing()
             override fun beforeJoin() = beforeJoin()
         }
-        // The engine's threads take this thread's priority: one of Android's background threads
-        // (the app's setup, a worker) keeps them on the slow cores, where Jitendex took 5.7 s on
-        // the Y700 instead of under 2. For the import, it is an ordinary thread's.
+        // Native worker threads inherit the calling thread's priority. Raise background worker
+        // priority to THREAD_PRIORITY_DEFAULT during import so work is not pinned to efficiency cores.
         val handle = database.engineHandle
         if (handle == 0L) throw ImportException("Dictionary engine is not available")
         val before = android.os.Process.getThreadPriority(android.os.Process.myTid())
@@ -296,9 +295,8 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
                 val jobs = termBanks.map { it to true } + metaBanks.map { it to false }
                 val ahead = ArrayDeque<Pair<Future<Bank>, Long>>()
                 var next = 0
-                // The bank text held at once (read ahead, and the bank being written) is bounded
-                // by the app's heap: some dictionaries come in banks of 60 MB and more, and four
-                // of them at once ran a 256 MB heap out (2026-11-23, 明鏡 on the Y700).
+                // Cap total bank text held in memory (read-ahead plus active write) to a fraction
+                // of the app heap so large banks (60 MB+) do not exhaust a 256 MB heap.
                 val budget = heldBytes ?: (Runtime.getRuntime().maxMemory() / 8)
                 var held = 0L
                 fun sizeOf(entry: ZipEntry) = if (entry.size >= 0) entry.size else entry.compressedSize.coerceAtLeast(0) * 6
@@ -606,7 +604,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             p++
             break
         }
-        var start = p // the first row of the piece in hand
+        var start = p // start offset of the first row in the current chunk
         var depth = 1
         var inString = false
         var escaped = false
@@ -693,14 +691,11 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         const val KEY_FASTER_IMPORTS = "reader_dict_faster_imports"
 
         /**
-         * How many files the Dictionaries page imports at a time, with the engine: two on a device
-         * with six cores and 3 GB of memory free as the import starts, else one, and one when the
-         * page's Faster imports is off. Each import reads and compresses on four threads at most
-         * while one thread writes, so a second import uses cores the first leaves idle. On the
-         * Thor (eight cores, 12 GB) the Z13's set of 240 files, 172 dictionaries, took 259 s one at
-         * a time, 171 s two and 149 s three, the app's memory 1.85 GB and 1.90 GB at the most
-         * (2026-12-03, the app stopped between runs). The app's DictionaryTest can ask for another
-         * number (`--ei side N`).
+         * Returns how many dictionary archives to import concurrently with the native engine:
+         * 2 on devices with at least 6 CPU cores and 3 GB free memory when Faster imports is
+         * enabled, otherwise 1. Each import uses up to 4 worker threads and 1 writer thread, so
+         * running two concurrently utilizes cores left idle during single-file writes.
+         * DictionaryTest can override this count via `--ei side N`.
          */
         fun sideBySide(context: android.content.Context): Int {
             val faster = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_FASTER_IMPORTS, true)

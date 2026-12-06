@@ -23,15 +23,14 @@ import org.robolectric.annotation.GraphicsMode
 import org.readers.app.reader.ui.ReaderBadge
 
 /**
- * Which games the reader can read, and their mark in the game list: from what each text profile
- * says of itself in its first lines.
+ * Tests game profile metadata parsing from script headers and badge display in the game list.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w768dp-h432dp-400dpi")
 class ReaderCatalogTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
-    /** A made-up game the tests give a profile of the user's own. */
+    /** Sample game ID used to test custom profile loading. */
     private val aceAttorney = Console.Test.GAME
     private val unknown = Console.Test.UNKNOWN_GAME
 
@@ -92,19 +91,19 @@ class ReaderCatalogTest {
     @Test
     fun gamesWithoutVoicesGetNoAudioOnTheirCardsUnlessTheUserSaysOtherwise() {
         val never = ReaderSettings.CardAudio.NEVER
-        // A game whose profile says its lines have no voices.
+        // Profile declaring that the game has no voice audio.
         ownProfile(aceAttorney, "-- reader: title 作り話\n-- reader: audio never\n")
         ReaderCatalog.forget()
         assertEquals(never, ReaderCatalog.cardAudio(context, aceAttorney))
         assertEquals(never, ReaderCatalog.cardAudio(context, aceAttorney.lowercase()))
         val settings = ReaderSettings(context)
-        // The profile's word goes before the general choice and after the user's own for the game.
+        // Precedence: per-game override > profile default > global default.
         assertEquals(ReaderSettings.CardAudio.ASK, settings.cardAudioFor(Console.Test.OTHER_GAME, null))
         assertEquals(never, settings.cardAudioFor(aceAttorney, never))
         settings.setCardAudioOf(aceAttorney, ReaderSettings.CardAudio.ALWAYS)
         assertEquals(ReaderSettings.CardAudio.ALWAYS, settings.cardAudioFor(aceAttorney, never))
         settings.setCardAudioOf(aceAttorney, null)
-        // However the profile writes the word.
+        // Audio directive parsing is case-insensitive.
         ownProfile(Console.Test.OTHER_GAME, "-- reader: title X\n-- reader: audio Never\n")
         ReaderCatalog.forget()
         assertEquals(never, ReaderCatalog.cardAudio(context, Console.Test.OTHER_GAME))

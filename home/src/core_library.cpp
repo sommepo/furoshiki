@@ -182,10 +182,10 @@ bool LoadCore(const QString& path, Core& core, QString& error) {
     // Never unloaded (QLibrary leaves it loaded when it goes): an emulator keeps threads and
     // state of its own until the program ends.
 #ifdef _WIN32
-    // A core's own libraries are beside it (PCSX2's: SDL 3, zstd, ...), where Windows looks for
-    // them only when told to: loaded so first, the core is the one QLibrary then finds (its
-    // plain LoadLibrary looks beside the program and along PATH, and stops there at a folder
-    // it does not trust, as on the maintainer's PC: "untrusted mount point").
+    // Preload the core DLL with LOAD_WITH_ALTERED_SEARCH_PATH so Windows resolves sibling runtime
+    // dependencies (such as SDL3 and zstd beside the core) from the core's directory before
+    // QLibrary loads it; default LoadLibrary searches the executable directory and PATH and can
+    // fail on untrusted mount points.
     LoadLibraryExW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), nullptr,
                    LOAD_WITH_ALTERED_SEARCH_PATH);
 #endif

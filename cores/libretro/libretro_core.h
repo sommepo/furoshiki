@@ -30,16 +30,15 @@
 
 namespace ReaderLibretro {
 
-/// One of the emulator's core options shown as a setting of the program's (2026-11-30, the
-/// maintainer: "add back in all emulator settings"): the host adds a row for it after the
-/// glue's own settings and hands its value to the option. `values` are pairs, the value as the
-/// page shows and keeps it, then the option's own, ending with nullptr; a setting whose pairs
-/// are exactly "1" and "0" is a switch, any other a choice.
+/// Maps an emulator core option to a host setting. The host appends a setting entry after the
+/// glue's own settings and forwards its value to the core option. `values` is a null-terminated
+/// array of pairs: (UI/stored value, core option value). An entry with exactly "1" and "0" pairs
+/// is exposed as a switch; all others are exposed as choices.
 struct OptionSetting {
-    const char* key;           ///< "dc.mipmapping": begins with the console's key
-    const char* label;         ///< as the page shows it
-    const char* option;        ///< the core option ("reicast_mipmapping")
-    const char* default_value; ///< one of the values as the page has them: the option's own default
+    const char* key;           ///< Setting key prefixed with the console key (e.g. "dc.mipmapping")
+    const char* label;         ///< Display label in the settings UI
+    const char* option;        ///< Underlying libretro core option name (e.g. "reicast_mipmapping")
+    const char* default_value; ///< Default UI/stored value matching the core option's default
     const char* const* values;
 };
 
@@ -62,8 +61,8 @@ struct Glue {
     const char* const* fixed_options = nullptr;
     /// The same pairs for what the program may change: taken only where its settings said nothing.
     const char* const* default_options = nullptr;
-    /// Core options shown as settings of their own (OptionSetting): rows the host adds to
-    /// info.settings and answers itself, before apply_setting is asked.
+    /// Core options exposed directly as settings (OptionSetting). Appended to info.settings and
+    /// handled automatically by the host before falling back to apply_setting.
     const OptionSetting* option_settings = nullptr;
     size_t option_setting_count = 0;
     /// What is plugged into the console's first two ports, as libretro names devices
@@ -88,11 +87,10 @@ struct Glue {
     /// Each retro_run is one of the console's frames, whatever sound it gave (PPSSPP's: its
     /// sound comes from a thread of its own, unevenly over the runs): paced by the frame alone.
     bool one_frame_a_run = false;
-    /// Since 2026-10-24 (reader_core_api's of the same names; info.features says which there
-    /// are). The host itself answers savestates (READER_CORE_HAS_STATES), discs through the core's
-    /// disk control, rumble, every port, the pointer and codes (libretro's cheats); the glue says
-    /// where a game keeps its saves (and calls Host()->saves_opening and saves_written as its
-    /// emulator opens and writes them) and which patches it has.
+    /// Optional callbacks corresponding to reader_core_api (advertised via info.features).
+    /// Savestates (READER_CORE_HAS_STATES), disc control, rumble, multi-port input, pointer, and
+    /// cheats are handled directly by the host; the glue reports save locations (and notifies
+    /// Host()->saves_opening / saves_written) and available patches.
     int32_t (*save_locations)(const char* game_id, reader_core_location_fn each, void* context) = nullptr;
     int32_t (*patches)(const char* game_id, reader_core_patch_fn each, void* context) = nullptr;
 };

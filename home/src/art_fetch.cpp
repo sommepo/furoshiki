@@ -406,8 +406,8 @@ bool Finder::Start(const Want& want_, const QString& shared_) {
 }
 
 void Finder::ScreenScraper() {
-    // The user's account and developer ID, where they turned it on: the game of this console by
-    // its serial, else by its name exactly (tools/titles.py's rules), its Japanese box first.
+    // Query ScreenScraper when configured, looking up by serial first and falling back to exact
+    // title match (matching tools/titles.py rules), preferring Japanese box art.
     const int system = ScreenScraperSystem(VndbPlatform(want.system));
     if (!sources.ScreenScraperReady() || system == 0) {
         AfterScreenScraper();
@@ -574,7 +574,7 @@ QUrl Finder::ScreenScraperUrl(const QString& page, const QList<QPair<QString, QS
 }
 
 void Finder::AfterScreenScraper() {
-    // VNDB for what is still missing, where the user has it on.
+    // Fall back to VNDB for any remaining missing art when enabled.
     if (sources.vndb && !(got_cover && got_spine)) {
         Vndb();
     } else {
@@ -583,7 +583,7 @@ void Finder::AfterScreenScraper() {
 }
 
 void Finder::AfterVndb() {
-    // The public collections for a cover still missing, where the user has them on.
+    // Fall back to public cover collections when enabled and cover art is still missing.
     if (sources.collections && !got_cover) {
         Collections(CollectionCovers(want.system, want.game_id, want.path, want.gametdb, {want.title, want.english}));
     } else {

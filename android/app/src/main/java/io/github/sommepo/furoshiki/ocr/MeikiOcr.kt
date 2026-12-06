@@ -372,7 +372,7 @@ class MeikiOcr(
         private const val OVERLAP = 0.3f
         private const val EPSILON = 1e-6f
 
-        /** A mark is believed less than a character it lies over (owocr reads with this too). */
+        /** Weight down punctuation confidence when it overlaps a regular character. */
         private const val PUNCTUATION_FACTOR = 0.2f
 
         private val SWAPPED = mapOf(

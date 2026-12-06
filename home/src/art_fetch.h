@@ -1,18 +1,18 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// A title's box art found by the program itself, where none is built in (docs/furoshiki-3.md, 14;
-// the maintainer, 2026-11-10: "there should be an option where box art is missing to fetch it").
-// A game Steam installed: Steam's own portrait art of it (its app ID from its folder and Steam's
-// manifests). Any game: VNDB's box front and spine of a release on its console, the entry found
-// by its name exactly as tools/titles.py does (or by the title record's VNDB ID). Kept in the
-// shared folder's program/art as <game ID>.cover.jpg and <game ID>.spine.jpg; a spine not found
-// is made in its console's look on the shelf. Then, for a cover still missing, the public
-// collections that need no account (the maintainer, 2026-11-30): a PS1 or PS2 game's by its
-// serial (xlenore's psx-covers and ps2-covers), a PSP or Dreamcast disc's in libretro's
-// thumbnails (its serial's name there from shared/art/catalogues.json, tools/art-index.py, else
-// the file's own name), a DS, 3DS or Switch game's on GameTDB (its game code; a 3DS cartridge's
-// product code read from its file; a Switch title's GameTDB ID from its title record).
+// Automatic box art fetching for titles without bundled art (docs/furoshiki-3.md, 14).
+// Sources checked in order:
+//   - Steam portrait art for Steam-installed PC games (resolved via app manifest or steam_appid.txt).
+//   - ScreenScraper (when configured with personal and developer credentials).
+//   - VNDB box front and spine for a matching platform release (matched by title record VNDB ID or
+//     exact normalized title as in tools/titles.py).
+//   - Public no-account cover collections for remaining missing covers: xlenore psx-covers /
+//     ps2-covers by serial (PS1/PS2), libretro thumbnails via shared/art/catalogues.json or
+//     filename (PSP/Dreamcast), and GameTDB by game code, 3DS product code, or title record ID
+//     (DS/3DS/Switch).
+// Fetched art is cached under <shared>/program/art as <game ID>.cover.jpg and <game ID>.spine.jpg;
+// missing spines are generated in the console's shelf style.
 
 #pragma once
 
@@ -49,10 +49,9 @@ namespace Home::Art {
 /// Nintendo's red, not a box.
 [[nodiscard]] bool EshopCard(const QImage& picture);
 
-/// Where box art is looked for (the maintainer, 2026-11-23: "offer screenscraper and vndb as
-/// options"): kept in the program's settings (QSettings art/*). ScreenScraper needs the user's own
-/// account and a developer ID and password, which the user types too: nothing of ScreenScraper's
-/// is built in (the maintainer's developer account never goes into a build).
+/// Enabled box art sources and credentials, stored under QSettings art/*.
+/// ScreenScraper requires personal account credentials plus a developer ID and password entered
+/// in settings; no ScreenScraper developer credentials are ever embedded in builds.
 struct Sources {
     bool vndb{true};
     bool collections{true}; ///< The public collections with no account (CollectionCovers)
@@ -91,7 +90,7 @@ public:
     }
 
 signals:
-    /// `said`: what was found, for the user.
+    /// `said`: human-readable summary of what was fetched or why fetching failed.
     void Done(const QString& game_id, bool found, const QString& said);
 
 private:
@@ -100,7 +99,7 @@ private:
     void ScreenScraperGame(const QJsonObject& game);
     void ScreenScraperSearch(const QStringList& names);
     void AfterScreenScraper();
-    /// A question to ScreenScraper's API, with the user's account and developer ID.
+    /// Builds a ScreenScraper API request URL with configured account and developer credentials.
     [[nodiscard]] QUrl ScreenScraperUrl(const QString& page, const QList<QPair<QString, QString>>& params) const;
     void Vndb();
     void Releases(const QString& vn);
@@ -115,7 +114,7 @@ private:
     bool busy{}, got_cover{}, got_spine{};
     QString cover_from, spine_from;
     Sources sources;
-    QString problem; ///< What a source said was wrong (a login refused), for the user
+    QString problem; ///< Source error message (for example, rejected credentials) shown in status output
 };
 
 } // namespace Home::Art

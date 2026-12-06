@@ -327,8 +327,8 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
                      Reader::AudioTap::Instance().Position());
         }
         if (samples.size() >= shortest) {
-            // Cut to what is said (a lead the user asked for is theirs to keep, while the end is
-            // still cut to the voice), or to the last sound when voice trim is off.
+            // Trim to spoken audio (preserving any configured lead-in while still trimming the
+            // tail to speech), or trim trailing silence only when voice trim is disabled.
             ReaderApp::VoiceTrimOptions opts;
             opts.threshold = SilenceThreshold;
             opts.lead_padding_ms = VoiceLeadPaddingMs;
@@ -445,10 +445,10 @@ constexpr int FirstReadMs = 15000;
 // time, so the check waits behind a page of notes, and a slow Anki is not an absent one.
 constexpr int BehindDeckReadMs = 20000;
 
-/// The Anki setup as it was when a card was asked for: the settings are the main thread's.
+/// Snapshot of Anki settings captured on the main thread when a card request starts.
 struct Setup {
-    QString problem; ///< Why no card can be made, or empty
-    bool update_existing{}; ///< A word Anki has: its note is brought up to date (ReaderSettings::AnkiUpdateExisting)
+    QString problem; ///< Reason no card can be created, or empty
+    bool update_existing{}; ///< Update existing Anki note for this word (ReaderSettings::AnkiUpdateExisting)
     QString url;
     QString key;
     QString deck;
@@ -456,23 +456,23 @@ struct Setup {
     QMap<QString, QString> templates;
     QStringList tags;
     Duplicates duplicates{Duplicates::RefuseInDeck};
-    /// Where a word's recording is asked for, and the folder those had are kept in.
+    /// Configured word audio sources and local cache directory.
     QStringList word_sources;
     QString word_cache;
-    /// The deck existing notes are looked for in, or empty for the whole collection.
+    /// Deck scope for duplicate lookup, or empty to search the entire collection.
     QString scope;
-    /// The note type's first field, when the setup screen recorded it.
+    /// First field of the note type, if recorded during setup.
     QString key_field;
     QString game_title;
     QString game_key;
     QString console;
     int context_lines{};
-    /// The game's page, for {url} and for a card that goes through VN Library's media add-on.
+    /// Game reference URL for {url} and for cards routed through VN Library's media add-on.
     QString game_url;
-    /// The field that add-on asked an address for at this Anki address, when it did.
+    /// Field name requested by the VN Library media add-on at this Anki address, if any.
     QString address_field;
-    /// Every address Anki may answer at, in the order tried: the setup's (several may stand
-    /// there, with spaces or commas between), then the user's Anki on another computer.
+    /// Candidate AnkiConnect endpoints in priority order: configured addresses (space- or
+    /// comma-separated), followed by any fallback remote Anki address.
     QStringList addresses;
 
     [[nodiscard]] bool Complete() const {
@@ -773,10 +773,10 @@ void Flush(const Setup& setup, const QString& url) {
     }
 }
 
-/// On a thread of the miner's: looks for the word, stores the media, adds the note.
+/// Runs on the miner worker thread: checks for duplicates, stores media, and adds or updates the note.
 Miner::Outcome Send(const Setup& given, CardContext card, const QByteArray& picture,
                     const QByteArray& clip) {
-    // Where Anki answers now: the setup's address, another of the user's; nowhere: the card waits.
+    // Pick the first reachable AnkiConnect endpoint; queue the card locally if none respond.
     Setup setup = given;
     setup.url = Reachable(given);
     if (setup.url.isEmpty()) {
@@ -946,8 +946,7 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
                              (presented.line.audio_position >= 0 || media->HasKeptClip(id));
     const bool asks = audio == CardAudio::Ask && question;
     if (!wants_audio) {
-        // Why a card goes without the line's audio, for the log a user shares (2026-12-03: every
-        // card over a PC game on the Deck came without it).
+        // Log why sentence audio is omitted to help diagnose missing-audio reports.
         LOG_INFO(Frontend, "[Reader] Card without sentence audio: {}",
                  audio == CardAudio::Never ? "not asked for"
                  : !ReaderApp::CardBuilder::NeedsAudio(templates) ? "no field takes {audio}"

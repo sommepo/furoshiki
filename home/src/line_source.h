@@ -40,9 +40,9 @@ public:
     [[nodiscard]] const QString& Title() const {
         return title;
     }
-    /// For the log and the tests: where the lines come from and whether they can come now.
+    /// Concise status string for logs and tests describing the source and connection state.
     [[nodiscard]] QString Status() const;
-    /// For the user, as a sentence.
+    /// Human-readable status sentence for display in the UI.
     [[nodiscard]] QString Said() const;
     /// Text as if it had arrived (a test's, the development channel's).
     void Arrived(const QString& raw);

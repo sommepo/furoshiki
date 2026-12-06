@@ -47,7 +47,7 @@ class Miner(context: Context) {
          */
         data class Failed(val message: String, val setup: Boolean = false) : Outcome()
 
-        /** Nothing was added: the user was asked about the audio and called the card off. */
+        /** Nothing was added: card creation was cancelled at the audio confirmation prompt. */
         object Cancelled : Outcome()
     }
 
@@ -65,8 +65,8 @@ class Miner(context: Context) {
     private val main = Handler(Looper.getMainLooper())
 
     /**
-     * The configured client, or null with the reason it cannot be used. A [quick] one gives up
-     * on an Anki that does not answer soon: for questions the user is not waiting on.
+     * Returns the configured client, or null with the reason it cannot be used. When [quick] is
+     * true, uses shorter timeouts for background checks that do not block interaction.
      */
     fun client(quick: Boolean = false): Pair<AnkiClient?, String?> = when (settings.ankiTransport) {
         ReaderSettings.ANKI_ANKIDROID -> when {
@@ -114,7 +114,7 @@ class Miner(context: Context) {
         val (client, problem) = client()
         val templates = CardBuilder.parseMapping(settings.ankiFieldMap).filterValues { it.isNotBlank() }
         if (client == null) {
-            // Cards switched off is the user's choice; anything else is fixed in Anki setup.
+            // Disabled card creation is intentional; other connection issues can be fixed in Anki setup.
             callback(Outcome.Failed(problem ?: "", setup = settings.ankiTransport != ReaderSettings.ANKI_NONE))
             return
         }
@@ -286,11 +286,10 @@ class Miner(context: Context) {
     // ---- What Anki already has ----
 
     /**
-     * What this device's copy of the deck ([AnkiIndex]) says about [word] at once, without
-     * asking Anki: whether a card made from it now would be one Anki has, by the note type's
-     * first field in the deck cards go to (or anywhere, when the user chose that). [Known.setUp]
-     * is false when no card can be made (cards off, Anki not set up): there is then nothing to
-     * ask. Brings the copy up to date in the background when that is due. Main thread.
+     * Checks the local deck index ([AnkiIndex]) synchronously for [word] without querying Anki.
+     * Matches against the note type's first field in the target deck (or across all decks when
+     * configured). Sets [Known.setUp] to false when Anki mining is disabled or unconfigured.
+     * Triggers a background index refresh when stale. Must be called on the main thread.
      */
     data class Known(
         val setUp: Boolean,

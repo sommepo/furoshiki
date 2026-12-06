@@ -127,7 +127,7 @@
     <string name="companion_key_over">Show over game</string>
     <string name="companion_allow_over">Allow Furoshiki to appear on top, then come back</string>
     <string name="companion_overlay_failed">Couldn\'t show over the game. Allow Furoshiki to appear on top in Android settings.</string>
-    <!-- Box art from ScreenScraper: the user's own account (Settings › Library). -->
+    <!-- ScreenScraper account credentials for fetching box art (Settings › Library). -->
     <string name="art_ss_account">ScreenScraper account</string>
     <string name="art_ss_user">Username</string>
     <string name="art_ss_password">Password</string>

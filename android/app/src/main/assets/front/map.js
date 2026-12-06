@@ -27,10 +27,9 @@ const ANDROID_NAMES = {
   up: '↑', down: '↓', left: '←', right: '→', south: 'A', east: 'B', west: 'X', north: 'Y',
   l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', l3: 'L3', r3: 'R3', start: 'Start', select: 'Select',
 };
-// The letters the controller's buttons have (Settings › Controls › Controller layout, FaceButtons):
-// a device whose own buttons have Nintendo letters at those places (the AYN Thor in its Nintendo
-// style: B at the bottom, A on the right, Y on the left, X at the top), or a layout the user chose,
-// named as they are printed. PlayStation's are shapes at the same places as Android's letters.
+// Controller face button labels (Settings › Controls › Controller layout, FaceButtons):
+// maps physical positions to Nintendo (B bottom, A right, Y left, X top), PlayStation
+// (symbols), or Xbox/Android (A bottom, B right, X left, Y top) labels.
 let NINTENDO_LETTERS = false;
 function readLetters() {
   let letters = '';
@@ -43,10 +42,9 @@ function readLetters() {
 readLetters();
 
 /**
- * The screen's own keys go by the letters printed on them, as everywhere else in the app (A sets,
- * B goes back, the maintainer, 2026-11-17: "pressing B seems to go back everywhere except the
- * controller setup screen"); what is learnt and lit stays by place. The host hands places, so on
- * a device with Nintendo letters the face buttons are turned back into letters here.
+ * Maps physical button positions to printed face-button letters for UI navigation (A confirms,
+ * B goes back), matching the rest of the app while keeping learned bindings position-based.
+ * The host delivers physical key codes, so Nintendo-layout face buttons are remapped here.
  */
 const LETTER_OF_PLACE = {96: 97, 97: 96, 99: 100, 100: 99};
 const byLetter = code => (NINTENDO_LETTERS && LETTER_OF_PLACE[code]) || code;
@@ -111,9 +109,8 @@ function buttonName(code, pad) {
 }
 
 /**
- * The actions this app has that the shared list has not for it (they were "Shortcut buttons"'
- * own until 2026-11-20; ActionKeys.TO_MAP, GameActivity.runAction): the shortcuts are given their
- * buttons here alone now.
+ * Android-only shortcut actions not included in the shared controller action list
+ * (migrated from legacy ActionKeys.TO_MAP; executed by GameActivity.runAction).
  */
 const HERE_TOO = [
   {id: 'furoshiki_ocr_read', label: 'Read text now'},
@@ -122,11 +119,11 @@ const HERE_TOO = [
 ];
 
 function actions() {
-  // The guide's and Explain come with the home server's services (host.services), which a published app has not.
+  // Guide and Explain actions require home-server services (host.services), absent in public builds.
   const served = !!host.services;
   const shared = mapData().actions.filter(one => !one.desktop && !NOT_HERE.has(one.id) && (served || !one.id.startsWith('furoshiki_guide')));
   const more = HERE_TOO.filter(one => !shared.some(other => other.id === one.id));
-  // On-screen controls, never on a device with a second display (the maintainer, 2026-11-24).
+  // Hide the on-screen controls toggle on devices with a secondary display.
   if (!host.hasSecondDisplay?.()) more.push({id: 'furoshiki_touch_buttons', label: 'Show/hide on-screen controls'});
   if (served && !shared.some(one => one.id === 'reader_explain')) more.push({id: 'reader_explain', label: 'Explain line'});
   return [...shared, ...more];
@@ -440,8 +437,8 @@ function drawMap() {
 
 function drawFootLine() {
   const foot = $('map-foot');
-  // The controller's own hints only once a controller is in the hand (body.pad, front.js): a
-  // finger has the screen's buttons, and "B twice" means nothing to it.
+  // Show controller button hints only after gamepad input is detected (body.pad in front.js);
+  // touch users have on-screen buttons instead.
   const pad = document.body.classList.contains('pad');
   if (map.wizard) {
     foot.textContent = 'Press each button in turn · Skip to leave one as it is';
@@ -663,7 +660,7 @@ function light(code, down) {
 
 function mapPad(code, down) {
   if (!map.open) return;
-  // A controller is in the hand: its hints from here on.
+  // Gamepad input detected; enable controller button hints.
   if (down && code !== CODE.back && !document.body.classList.contains('pad')) { document.body.classList.add('pad'); drawFootLine(); }
   if (map.wizard) {
     wizardPress(code, down);

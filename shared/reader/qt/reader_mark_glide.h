@@ -12,20 +12,21 @@
 namespace ReaderUi {
 
 /**
- * How the mark on the word looked up goes from one word to the next: it glides there.
+ * Smoothly animates the word-lookup highlight between words.
  *
- * Each edge of each of the mark's rectangles (one a row) follows where it should be on a
- * critically damped spring, so a mark sent somewhere else halfway keeps its speed and turns,
- * and settles without a bounce. The edge in front is a little quicker than the one behind, so
- * the mark stretches very slightly on its way and draws itself together as it arrives. A mark
- * that appears grows in from just smaller and fades in; one taken away fades out where it was.
+ * Each edge of each highlight rectangle (one per text row) follows its target on a critically
+ * damped spring, preserving velocity when retargeted mid-flight and settling without bounce.
+ * Leading edges move slightly faster than trailing edges so the highlight stretches slightly
+ * in motion and contracts on arrival. Appearing highlights scale up and fade in; disappearing
+ * highlights fade out in place.
  *
- * The same numbers as MarkGlide.kt in the Android app.
+ * Uses the same spring constants as MarkGlide.kt on Android.
  */
 class MarkGlide {
 public:
-    /// The mark is to be at `to` (empty: nowhere). `glide`: from where it is drawn now, else at
-    /// once (the picture moved under it). A mark that was nowhere grows in either way.
+    /// Sets target rectangles (`to`; empty clears the highlight). When `glide` is false, snaps
+    /// immediately (for example when the underlying frame moves). Newly appearing highlights
+    /// always animate in.
     void SetTarget(const QList<QRectF>& to, bool glide) {
         if (to.isEmpty()) {
             opacity.target = 0;
@@ -130,8 +131,8 @@ public:
     }
 
 private:
-    /// How quickly it all moves: about a tenth of a second to the next word, so that it keeps
-    /// up with a pointer going along a line (it was a fifth until 2026-10-22).
+    /// Spring angular frequency: roughly 0.12 s to settle on the next word so the highlight
+    /// keeps up with a pointer moving along a line.
     static constexpr qreal Omega = 2 * 3.14159265358979 / 0.12;
     static constexpr qreal FadeOmega = 2 * 3.14159265358979 / 0.10;
     static constexpr qreal Lead = 1.15;

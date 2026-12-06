@@ -191,8 +191,8 @@ std::optional<std::string> AskForFile(jmethodID method, const char *what, const 
 	return result;
 }
 
-/// Whether the game `game_id` has a profile (bundled or the user's), for the menu's list. Asked
-/// of Kotlin at most every few seconds for a game: the menu asks once a second for each.
+/// Returns whether `game_id` has a bundled or custom profile, used to populate the menu list.
+/// Caches each lookup from Kotlin for 5 seconds because the menu polls once per second.
 bool HasProfile(const std::string &game_id) {
 	static std::mutex mutex;
 	static std::map<std::string, std::pair<bool, std::chrono::steady_clock::time_point>> known;

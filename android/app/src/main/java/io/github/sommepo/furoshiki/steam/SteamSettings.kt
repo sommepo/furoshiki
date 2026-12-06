@@ -10,18 +10,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The Steam Controller's pads as the user sets them (Settings › Controls, shown while one is
- * plugged in): the desktop's rows of the same names (its `steam` block), here kept with the
- * reader's settings, which the page and the game's process both read fresh. A game reads them as
- * the controller is attached ([tuning]).
+ * Steam Controller trackpad settings (shown in Settings › Controls while a controller is
+ * connected). Mirrors the desktop `steam` settings block and stores values alongside reader
+ * settings so both the home and game processes read fresh values via [tuning].
  */
 object SteamSettings {
-    /** A row: its key (the desktop's), its name, and a number's range or a switch (no range). */
+    /** Setting definition matching a desktop key, display label, and numeric range (or toggle when [high] is 0). */
     class Row(val key: String, val label: String, val default: Double, val low: Double = 0.0, val high: Double = 0.0, val step: Double = 0.0) {
         val switch get() = high == 0.0
     }
 
-    /** The desktop's rows (`home/src/home_window.cpp`, its Controls page): their names, ranges and steps. */
+    /** Matches the desktop Controls page rows (`home/src/home_window.cpp`): keys, labels, ranges, and steps. */
     val ROWS = listOf(
         Row("sensitivity", "Trackpad speed", 1.0, 0.2, 3.0, 0.1),
         Row("acceleration", "Trackpad acceleration", 1.0, 0.0, 2.0, 0.25),
@@ -78,8 +77,9 @@ object SteamSettings {
     }
 
     /**
-     * [base] with the user's settings: the speed a multiple of its swipe, the haptics' strengths of
-     * its ticks. Asked with every report of the pad, so the settings are read at most once a second.
+     * Applies saved Steam Controller settings onto [base], scaling swipe speed, scroll notches,
+     * and haptic pulse durations. Polled on every input report, with backing reads throttled to
+     * once per second.
      */
     fun tuning(context: Context, base: SteamPad.Tuning = SteamPad.Tuning()): SteamPad.Tuning {
         val values = values(context)

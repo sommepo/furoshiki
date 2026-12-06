@@ -7,87 +7,86 @@ import android.view.Surface
 import androidx.annotation.Keep
 
 /**
- * The native side of playing (app/src/main/cpp/furoshiki_jni.cpp): one core in this process
- * (cores/reader_core.h). Only a process that plays or looks through games loads it, never the
- * page's.
+ * JNI bridge to `app/src/main/cpp/furoshiki_jni.cpp` for running a single emulator core
+ * (`cores/reader_core.h`). Loaded only in game and scan processes, never in the main UI process.
  */
 object GameNative {
     init {
         System.loadLibrary("furoshiki")
     }
 
-    /** Loads the library (this object's init), for a process whose first native call is ReaderNative's. */
+    /** Triggers `init` to load `libfuroshiki.so` before any `ReaderNative` JNI calls. */
     fun ensureLoaded() = Unit
 
-    /** Loads and starts the core in [corePath] with these folders; what went wrong, or null. */
+    /** Loads and initializes the core at [corePath]; returns an error message or null on success. */
     external fun open(corePath: String, data: String, saves: String, states: String, system: String): String?
 
-    /** What the core says of itself, as JSON: key, name, system, short, types, settings. */
+    /** Returns core metadata as JSON (`key`, `name`, `system`, `short`, `types`, `settings`). */
     external fun info(): String?
 
-    /** The ID and the title of the game in [path], or null when it is no game of this core's. */
+    /** Returns `[gameId, title]` for [path], or null if not recognized by the loaded core. */
     external fun identify(path: String): Array<String>?
 
-    /** Where to draw; null while there is no surface. */
-    /** The art a game's file carries, by the core that reads it. */
+    /** Extracts embedded cover art from [path] into [to]; returns true if written. */
     external fun gameArt(path: String, to: String): Boolean
 
-    /** What the core said last that went wrong: why a game ended that nobody ended. */
+    /** Returns the last fatal error reported by the core, or null. */
     external fun lastError(): String?
 
+    /** Attaches the primary rendering surface, or detaches it when null. */
     external fun setSurface(surface: Surface?, width: Int, height: Int, scale: Float)
 
-    /** Where a console's lower screen goes on a device with two displays; null puts it back. */
+    /** Attaches the lower screen surface on dual-display devices, or clears it when null. */
     external fun setSecondSurface(surface: Surface?, width: Int, height: Int)
 
-    /** Where the two screens are, x, y, width and height of each, upper first; each in its own window. */
+    /** Returns `[x, y, w, h, ...]` for the upper and lower screens in their respective windows. */
     external fun screenRects(): IntArray?
 
-    /** A finger on [screen]: [x] and [y] from 0 to 1 across it. */
+    /** Sends normalized touch coordinates (`0..1`) to [screen]. */
     external fun pointer(screen: Int, x: Float, y: Float, pressed: Boolean)
 
-    /** Starts the game; what went wrong, or null. */
+    /** Loads and starts the game at [path]; returns an error message or null on success. */
     external fun load(path: String): String?
 
     external fun pause(paused: Boolean)
 
     external fun stop()
 
-    /** The controller: buttons by the core's bits, sticks from -32768 to 32767, triggers to 255. */
+    /** Updates controller state: core button bitmask, stick axes (`-32768..32767`), and triggers (`0..255`). */
     external fun setPad(buttons: Long, leftX: Int, leftY: Int, rightX: Int, rightY: Int, leftTrigger: Int, rightTrigger: Int)
 
-    /** The core's features (reader_core.h's READER_CORE_HAS_*): 2 discs, 16 savestates told. */
+    /** Returns the core's `READER_CORE_HAS_*` capability bitmask (bit 2: multi-disc, bit 16: savestate timestamps). */
     external fun features(): Int
 
-    /** How many savestate slots the core has, numbered from 1. */
+    /** Returns the number of savestate slots supported by the core (1-based). */
     external fun stateSlots(): Int
 
-    /** When the running game's savestate [slot] was written (ms): 0 none, -1 the core does not tell. */
+    /** Returns the timestamp (ms) when savestate [slot] was written, `0` if empty, or `-1` if unsupported. */
     external fun stateSaved(slot: Int): Long
 
     external fun discCount(): Int
     external fun discCurrent(): Int
     external fun discLabel(index: Int): ByteArray
     external fun insertDisc(index: Int): Boolean
-    /** Another disc of the running game, put after the others (0 when the core took it). */
+    /** Appends another disc path for the active game; returns 0 on success. */
     external fun addDisc(path: String): Int
 
-    /** The patches the core has for a game, as JSON: [{"name","about","on"}]. */
+    /** Returns available core patches for [gameId] as UTF-8 JSON (`[{"name","about","on"}]`). */
     external fun patches(gameId: String): ByteArray
 
     external fun saveState(slot: Int): Boolean
 
     external fun loadState(slot: Int): Boolean
 
-    /** Hands the core the CRT sliders when they changed. */
+    /** Pushes updated CRT shader parameters to the core. */
     external fun sendCrt()
 
     external fun applySetting(key: String, value: String)
 
-    /** Save sync for a console: its saves' folder, a folder of save sync's own, this device's name. */
+    /** Starts save sync for console [key] with its save directory, state directory, and device name. */
     external fun startSaveSync(key: String, savedata: String, data: String, device: String)
 
-    /** What save sync has to say to the user: shown by whoever is in front ([say]). */
+    /** Callback for displaying save sync status messages from the active screen. */
     @Volatile
     var say: ((String) -> Unit)? = null
 

@@ -834,7 +834,7 @@ void DrawSaveSync(const Sheet& s, const Input& in, float appear, bool active) {
             if (!status.empty()) {
                 ImGui::TextWrapped("%s", status.c_str());
             }
-            // Two devices both played: only the user knows which save to keep.
+            // Render unresolved save conflicts so a local or remote copy can be chosen.
             static std::vector<SaveSync::Host::Conflict> conflicts;
             if (seen != SaveSync::Host::Generation()) {
                 seen = SaveSync::Host::Generation();

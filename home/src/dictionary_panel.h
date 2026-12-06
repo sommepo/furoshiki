@@ -20,14 +20,10 @@ class QLineEdit;
 namespace Home {
 
 /**
- * Settings › Dictionaries (the maintainer, 2026-11-23: built for a hundred dictionaries and more,
- * "a hybrid approach between something winui feeling and furoshiki feeling which allows for
- * powerful mass edits"). A dense list in the page's colours and type, over the page's place for
- * rows: a search that filters as it is typed, the kinds and on or off as filters, a row a
- * dictionary (marked or not, its place in the lookup order, title, kind, entries, pictures, on
- * or off), and what can be done to the marked ones at once. The mouse works it as a list on a
- * computer does (Ctrl and Shift with a click, dragging to change the order); the page hands it its
- * keys, so a keyboard and a controller work it too (Key).
+ * Settings › Dictionaries panel designed for large collections (100+ dictionaries) with dense
+ * mass-editing workflows in Furoshiki's native style. Supports live search, kind and status
+ * filters, multi-select (Ctrl/Shift-click) for bulk edits, drag-and-drop reordering, and full
+ * keyboard/controller navigation via Key().
  */
 class DictionaryPanel : public QWidget {
 public:
@@ -43,7 +39,7 @@ public:
     void SetStyle(const Style& style);
     /// Whether the rows have the page's keys (the sections at the left have them otherwise).
     void SetActive(bool active);
-    /// The shelf's list changed: read again, the marks and the row in hand kept where they still are.
+    /// Reloads the dictionary list from the shelf while preserving current selection and focus.
     void Reload();
     /// A key the page hands on (a keyboard's or a controller's); false where it is not this list's.
     bool Key(int key);
@@ -54,10 +50,10 @@ public:
     /// sheet (its modifiers "ctrl" or "shift").
     void Search(const QString& text);
     void ChooseKind(const QString& kind);
-    /// The type given to what is marked (else the row in hand), as the actions' Type… does:
+    /// Sets the popup type for marked dictionaries (or the focused row):
     /// "words", "grammar", "kanji", "names", or anything else for automatic.
     void SetType(const QString& type);
-    /// What the marked (else the row in hand) are on Anki cards, as the actions' Anki cards… does:
+    /// Sets the Anki card category for marked dictionaries (or the focused row):
     /// "monolingual", "bilingual", "exclude", "none", or anything else for automatic.
     void SetCards(const QString& category);
     void ClickAt(const QPointF& sheet, const QString& modifiers);
@@ -109,7 +105,7 @@ private:
 
     [[nodiscard]] static Kind KindOf(const DictionaryEntry& entry);
     [[nodiscard]] static QString KindName(Kind kind);
-    /// Those of `ids` whose type the user may choose (the popup's tab for their entries).
+    /// Filters `ids` to dictionaries whose popup tab type can be configured.
     [[nodiscard]] QList<qint64> TypeTarget(const QList<qint64>& ids) const;
     /// Asks the type of those: Automatic, Words, Grammar, Kanji, Names.
     void AskType(const QList<qint64>& ids);
@@ -137,7 +133,7 @@ private:
     void AskDelete(const QList<qint64>& ids);
     void Actions();
     void Play(int which) const;
-    void Keep(); ///< The row in hand inside the rows shown
+    void Keep(); ///< Scrolls to keep the focused row visible
     [[nodiscard]] int Rows() const;    ///< How many rows the list shows at once
     /// The import box over the list (an import running, or its result not yet put away), and
     /// where the column heads and the rows stand under it.
@@ -181,9 +177,8 @@ private:
     bool dragging{};
     int drop_gap{-1};
     bool drag_said{};
-    // The drag drawn live (the maintainer, 2026-12-05: "dragging dict order on android is easier
-    // than on windows"): the rows taken follow the pointer, the others slide aside to show where
-    // they will land, and the list scrolls by itself while the pointer is held at either end.
+    // Live drag-reordering state: dragged rows track the pointer, remaining rows animate aside to
+    // open a drop gap, and the list auto-scrolls near the top and bottom edges.
     QList<qint64> drag_ids;      ///< The rows taken: the marked ones with the one pressed, else that one
     QList<qint64> drag_rest;     ///< The shown rows without them, in order
     int rest_gap{-1};            ///< Where in `drag_rest` they will land
@@ -200,14 +195,13 @@ private:
     QTimer converting_check;
     bool problems_open{}; ///< The last import's problems, in full, over the list
     bool updates_open{};  ///< Pending dictionary updates previewed before installing
-    // Each dictionary shown as it comes in (the maintainer's recording, 2026-11-23): what was there
-    // when the import began, and what came since, marked NEW until the result is put away.
+    // Tracks dictionaries present before an import started so newly imported ones appear live with
+    // a NEW badge until the import summary is dismissed.
     bool importing{};
     QSet<qint64> before_import;
     QSet<qint64> arrived;
-    // Changing the order (the maintainer, 2026-11-23: "a brilliant way of reordering dictionaries
-    // on all platforms"): a move mode for keys and a controller, dragging (with a filter too), a
-    // sort by kind, and undo.
+    // Reordering operations: keyboard/controller move mode, drag-and-drop (including while
+    // filtered), sort by kind, and single-step undo.
     void Reordered(const QList<qint64>& order); ///< Writes the order, the one before kept for undo
     void BeginMove();
     void EndMove(bool keep);
@@ -222,10 +216,9 @@ private:
 };
 
 /**
- * The old dictionary file's dictionaries moved into the dictionary engine, as a strip pinned at
- * the foot of the program's window while it lasts (the maintainer, 2026-11-23: "a converting
- * dictionaries progress bar pinned at the bottom while this happens"): how many of all, the one
- * being moved, a rule that fills. It looks every half second and goes when the move is done.
+ * Compact progress strip pinned to the bottom of the window while legacy dictionaries migrate
+ * into the dictionary engine. Polls migration progress every 500 ms, shows the current title,
+ * count, and fill bar, and hides itself on completion.
  */
 class DictionaryConversionStrip : public QWidget {
 public:

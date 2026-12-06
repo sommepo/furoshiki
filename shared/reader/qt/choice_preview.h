@@ -12,10 +12,9 @@
 namespace ReaderUi {
 
 /**
- * A list's choice shown before it is taken (the maintainer, 2026-11-24: "Lots of popup themes but
- * without a preview of them ... impossible to know the difference"): while the drop-down of [box]
- * is open, [preview] hears the index of the item the pointer or the keys are on; when it closes,
- * whether a choice was taken or not, it hears -1 (the setting's own again).
+ * Live-previews combo box items while the drop-down is open. Calls [preview] with the
+ * highlighted item index as the pointer or keyboard moves through [box], and calls [preview]
+ * with -1 when the drop-down closes so callers can restore the active setting.
  */
 inline void PreviewWhileOpen(QComboBox* box, std::function<void(int index)> preview) {
     class Closed : public QObject {

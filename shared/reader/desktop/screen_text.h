@@ -163,15 +163,13 @@ public:
 [[nodiscard]] QRectF PlaceCell(const QRectF& cell, const ScreenLayout& layout, const QRectF& area);
 
 /**
- * Hover lookups while a popup is open, for a pointer at `point` that is not on the popup
- * itself (`popup`, in the same coordinates; `word_row` is the row of the word it is about,
- * `hit` what is under the pointer, `popups_word` whether that is the popup's own word). True
- * when the pointer is still the popup's: on its own word, on a character the popup covers (its
- * middle is under the popup: one that only peeks under its edge is not), or in the narrow gap
- * between that word's row and the popup. Nothing there is looked up. Any other word
- * is looked up at once, without waiting for the pointer to rest (the maintainer, 2026-10-22:
- * "hovering on any word should be instant unless it is behind the popup directly").
- * The same rule as PlacedText.keptByPopup in the Android app.
+ * Hover lookup gating while a popup is open, for a pointer at `point` outside the popup rect
+ * (`popup` in matching coordinates; `word_row` is the active word's row, `hit` is the character
+ * under the pointer, `popups_word` indicates whether it belongs to the popup's current word).
+ * Returns true while the pointer remains over the active word, over a character whose midpoint
+ * lies behind the popup, or in the narrow gap between that word's row and the popup, suppressing
+ * new lookups. Any other visible word is looked up immediately. Matches PlacedText.keptByPopup on
+ * Android.
  */
 [[nodiscard]] bool KeptByPopup(const QPointF& point, const PlacedText::Hit& hit, bool popups_word,
                                const QRectF& popup, const QRectF& word_row);

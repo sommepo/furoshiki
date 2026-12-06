@@ -165,8 +165,8 @@ CompanionWindow::CompanionWindow(QWidget* parent)
     tick.setInterval(1000);
     connect(&tick, &QTimer::timeout, this, [this] { Tick(); });
     const QSettings settings;
-    // Unfolded at first, unless the screen is too short to hold it (the Steam Deck's desktop:
-    // it covered most of the game, 2026-12-03); the user's own choice is kept after.
+    // Start expanded unless the screen is too short to fit the expanded panel cleanly (such as on
+    // Steam Deck); once toggled, persist the chosen state.
     const QScreen* screen = QGuiApplication::primaryScreen();
     const bool fits = screen == nullptr || screen->availableGeometry().height() >= OpenHeight + 24;
     open = settings.value(QStringLiteral("companion/open"), fits).toBool();

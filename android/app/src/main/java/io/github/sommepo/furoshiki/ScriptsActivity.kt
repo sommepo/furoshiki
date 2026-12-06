@@ -9,9 +9,8 @@ import android.os.Bundle
 import io.github.sommepo.furoshiki.reader.Console
 
 /**
- * The Game scripts screen (GameScriptsActivity: every console's games, 2026-11-23), at the page's
- * choice of console, or every console's where it names none. In the reader's process. Nothing of
- * its own is shown.
+ * Trampoline activity in the `:game` process that selects the optional console filter and forwards
+ * to [GameScriptsActivity].
  */
 class ScriptsActivity : Activity() {
     override fun onCreate(state: Bundle?) {

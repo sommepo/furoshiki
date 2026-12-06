@@ -36,7 +36,7 @@ object CrtNative {
     /** Sets a ready-made look's values. False when there is no such look. */
     external fun look(key: String): Boolean
 
-    /** The look the values are those of, or "" when they are the user's own. */
+    /** Returns the active preset key, or "" when values are customized. */
     external fun currentLook(): String
 
     /** A number that changes whenever a value does: the frame is drawn again then. */
@@ -67,11 +67,10 @@ object CrtSettings {
     const val KEY_SWITCHED_OFF = "reader_crt_switched_off_once"
 
     /**
-     * The CRT picture off once for everyone (the maintainer, 2026-11-24: "are we still forcing crt
-     * filters off in settings for users? we should do on first load, and actually even if they
-     * loaded before"): kept values that switch it on are switched off, the others kept, so that
-     * switched on again it looks as it did; switched on after this, it stays on. True when it
-     * changed something.
+     * Runs a one-time migration disabling the CRT filter so it defaults to off on first load
+     * (including existing installs). Preserves all other saved CRT parameters so re-enabling
+     * restores previous settings. Subsequent re-enables stay on. Returns true if the stored
+     * preference was modified.
      */
     fun switchOffOnce(context: Context): Boolean {
         val prefs = org.readers.app.reader.ReaderSettings.fresh(context)
@@ -338,7 +337,7 @@ class CrtSettingsActivity : ReaderScreen() {
     private fun labelled(name: String, control: View): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(8f), 0, dp(4f))
-        // The name alone: no sentence under a setting (the maintainer: no explanations in settings).
+        // Display only the setting label without explanatory subtext.
         addView(body(name, 16f))
         addView(control, LinearLayout.LayoutParams(MATCH, WRAP))
     }

@@ -81,19 +81,19 @@ object Console {
     const val CONSOLE_PAGE = false
 
     /**
-     * The CRT picture's first look on this app (kept once as the user's own when nothing is kept
-     * yet), or null for the shared table's: the table's first values are a strong tube for a
-     * television, too much on a handheld's small screen. On, as the console was played on a tube.
+     * Initial default CRT shader preset for this app (saved on first run when no preset is stored
+     * yet), or null to use the shared defaults. Enabled by default with milder values tuned for
+     * small handheld screens rather than the stronger television defaults.
      */
     val CRT_FIRST_LOOK: String? =
         "enabled=1;lines=0;scanlines=0.40;beam=0.60;sharpness=0.75;mask=1;mask_strength=0.20;" +
             "warp=0.20;corners=0.15;vignette=0.20;glass=0;glow=0.15;halation=0.10;bloom=0.30;" +
             "brightness=0.95;warmth=0.20;colour=1.00;contrast=1.00;convergence=0.05;grain=0.05;flicker=0"
 
-    /** The advance button's setting as saved (reader_advance_button) at first. */
+    /** Initial default value for the saved advance button setting (reader_advance_button). */
     const val ADVANCE_DEFAULT = "13"
 
-    /** The button a saved advance setting means: one of the controller's by the emulator's number (circle 13, cross 14, Start 3). */
+    /** Maps a saved advance button setting to its emulator button index (circle 13, cross 14, Start 3). */
     fun advanceButton(saved: String?): Int = saved?.toIntOrNull()?.takeIf { it in 0..15 } ?: BUTTON_YES
 
     /** Touch play's column of buttons: every button in order, those of the left column, and each by the name scripts use. */

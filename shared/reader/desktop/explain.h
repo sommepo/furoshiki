@@ -10,12 +10,10 @@
 #include <QStringList>
 
 /**
- * A line put into English and taken apart into its grammar, as Furochibi's 解説 does it
- * (furochibi/server/console_ocr/explain.py: the same instructions and the same answer), by
- * Claude Code in print mode on this computer with the user's own login. Nothing is asked
- * unless the user asks; the line, the few lines before it and the title go to Anthropic and
- * nothing else does. Answers are kept in a file, so a line asked again costs nothing and its
- * English is there for a card's {translation}.
+ * Translates a line to English and breaks down its grammar, matching Furochibi's explain
+ * endpoint (furochibi/server/console_ocr/explain.py). Runs local Claude Code in print mode on
+ * demand, sending only the line, recent context lines, and game title. Results are cached on
+ * disk so repeated lookups are instant and translations remain available for card {translation}.
  */
 namespace ReaderApp::Explain {
 
@@ -64,15 +62,14 @@ struct Setup {
 /// Asks, waiting for the answer (some seconds; two minutes at most): not for the main thread.
 [[nodiscard]] Answer Ask(const Setup& setup, const Request& request);
 
-/// What a service of the user's answered (Furochibi's POST /api/explain: the answer's own
-/// fields, or words saying why not) as an answer.
+/// Parses a remote explain service response (Furochibi POST /api/explain) into an Answer.
 [[nodiscard]] Answer ParseService(const QByteArray& body, const QByteArray& errors = {});
-/// What that service is sent for `request`, of the game `game_id` (its names are the service's).
+/// Serializes `request` and `game_id` into the JSON body expected by the remote explain service.
 [[nodiscard]] QByteArray ServiceBody(const Request& request, const QString& game_id);
 /**
- * Asks a service of the user's instead of Claude Code on this computer: `address` is its base
- * ("https://box.example.ts.net:8794"), asked with the system's curl. The same answer on every
- * device, and no Claude Code needed on this one. Waits: not for the main thread.
+ * Queries a remote explain service via system curl instead of running local Claude Code.
+ * `address` is the base URL (for example "https://box.example.ts.net:8794"). Blocks until
+ * completion; call from a background thread.
  */
 [[nodiscard]] Answer AskService(const QString& address, const Request& request, const QString& game_id);
 

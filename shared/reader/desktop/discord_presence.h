@@ -15,15 +15,13 @@
 namespace ReaderApp {
 
 /**
- * Shows in the user's Discord status what is being read: the game, the characters read in
- * this session and the reading speed, with the time since the session began.
+ * Publishes reading session status to local Discord Rich Presence: current game, session
+ * character count, reading speed, and elapsed session time.
  *
- * It talks to the Discord program on the same computer through Discord's own local pipe
- * ("discord-ipc-0" to "-9"): a handshake that names a Discord application (whose name is what
- * the status says is being played; the user registers one and enters its ID), then
- * SET_ACTIVITY whenever the numbers changed, at most once in fifteen seconds, which is what
- * Discord takes. Nothing leaves the computer from here. Without Discord running nothing
- * happens; it is looked for again now and then.
+ * Connects to the local Discord client over its IPC pipe ("discord-ipc-0" through "-9"),
+ * handshakes with the configured Discord application ID, and sends SET_ACTIVITY updates when
+ * activity changes (rate-limited to at most once every 15 seconds per Discord's IPC limit).
+ * Operates strictly locally and periodically retries if Discord is not running.
  */
 class DiscordPresence : public QObject {
     Q_OBJECT

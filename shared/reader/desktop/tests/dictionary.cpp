@@ -633,7 +633,7 @@ TEST_CASE("Names: a game's names dictionary is found, installed once and refresh
     // A dictionary that is not a names dictionary is not one, wherever it is.
     QFile::copy(f.Main(), f.folder.filePath(QStringLiteral("bundled/names-other.zip")));
 
-    // The user's folder before what the program comes with: one pack a title.
+    // Custom folder takes precedence over bundled packs, keeping one pack per title.
     const QList<Names::Pack> both = Names::Find(
         {f.folder.filePath(QStringLiteral("user")), f.folder.filePath(QStringLiteral("bundled"))});
     REQUIRE(both.size() == 1);
@@ -779,7 +779,7 @@ TEST_CASE("Dictionary: the SQLite file's dictionaries are converted into the eng
         REQUIRE(importer.Import(f.Main()).ok);
         REQUIRE(importer.Import(f.FrequencyArchive()).ok);
         REQUIRE(importer.Import(f.Mono()).ok);
-        // The order and a switch, as the user left them.
+        // Preserve custom dictionary order and enabled/disabled state across conversion.
         QList<qint64> ids;
         for (const DictionaryInfo& info : sqlite.Dictionaries()) {
             ids.prepend(info.id);

@@ -153,10 +153,9 @@ class CompanionActivity : Activity() {
         root.addView(keys, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
 
-        // Over the game, the capture holds Furoshiki's own layer: what it draws (the popup, the word's
-        // mark, the cursor) is left out of the look, so the game moving on is seen with the popup
-        // open; the popup then closes, and the new line is read once nothing lies over it (the
-        // maintainer, 2026-11-17, Paranormasight: the popup stayed over the next line).
+        // Screen capture includes Furoshiki's own overlay; exclude drawn areas (popup, word
+        // highlight, cursor) from change detection so advancing text is still detected while
+        // a popup is open, allowing the popup to close before reading the new line.
         ocr = OcrSource(this, frames, gameId, R.string.ocr_off_here_companion) { frames.capturing && !setting && !ended }.also { source ->
             source.drawn = {
                 val layer = above
@@ -177,7 +176,7 @@ class CompanionActivity : Activity() {
         }
         val saved = getSharedPreferences("game", MODE_PRIVATE)
         over = oneScreen || saved.getBoolean(KEY_OVER, true)
-        // The line below by itself (it was the way that was not over the game, before 2026-11-17).
+        // Independent toggle for displaying the OCR text panel on the bottom screen.
         line = !oneScreen && saved.getBoolean(KEY_LINE, !over)
         applyWay()
         say()
@@ -203,10 +202,8 @@ class CompanionActivity : Activity() {
     private var over = false
 
     /**
-     * The line read, large on this display, a tap on a word looking it up here: a switch of its own
-     * beside *Over game* (the maintainer, 2026-11-17: "the text on bottom should be a separate
-     * toggle"; one key had cycled through the line, the layer and nothing). With both off, OCR
-     * still counts what is read.
+     * Toggles displaying the OCR text panel on the secondary display independently of *Show over
+     * game*. When both are off, OCR still runs in the background to track reading stats.
      */
     private var line = false
 
@@ -386,9 +383,9 @@ class CompanionActivity : Activity() {
     private var backlogView: io.github.sommepo.furoshiki.reader.ui.BacklogView? = null
 
     /**
-     * The backlog over this display's trackpad, in this window: a screen of its own on the second
-     * display would take the keys from the game (GameNative pauses then, and the keys were left
-     * with no window: "isn't responding"; seen 2026-11-17). *Close* or LOG again puts it away.
+     * Shows the backlog inline over this window's trackpad area. Launching a separate Activity on
+     * the second display would steal input focus from the game, causing apps like GameNative to
+     * pause or become unresponsive. Tapping *Close* or the backlog key dismisses it.
      */
     private fun showBacklog(shown: Boolean) {
         if (!shown) {
@@ -439,11 +436,9 @@ class CompanionActivity : Activity() {
     }
 
     /**
-     * Once the game plays, this display never takes the controller from it: its window is not
-     * focusable, so a tap here (the trackpad, a key) leaves the keys and the window's focus with the
-     * game. Before, a tap took them, the game (GameNative) paused as it lost the focus, and the next
-     * button brought it back by starting its app again (the maintainer, 2026-11-17: "pressing a
-     * seems to pause the game on top after tapping the bottom").
+     * Marks this window non-focusable once the game is running so touches on the second display
+     * (trackpad or keys) do not steal focus or gamepad input from the game on the main display.
+     * Otherwise external games (such as GameNative) pause on focus loss and require relaunching.
      */
     private fun leaveFocusToGame() {
         if (oneScreen) return
@@ -499,11 +494,9 @@ class CompanionActivity : Activity() {
     }
 
     /**
-     * One companion at a time (singleTask): Start again on the title in play brings its game back;
-     * another title, a console's game or *Quit game* on the shelf end this one first (the
-     * maintainer, 2026-11-19: "it's easy to accidentally start several furoshiki instances,
-     * especially after quitting gamenative", "not an obvious easy way to come out of gamenative
-     * cleanly"). The next game starts from the shelf once this process is gone, as after a game.
+     * Keeps a single companion session active (`singleTask`). Re-selecting the active title brings
+     * its game to the front; launching another title or choosing *Quit game* ends this session
+     * first and returns to the shelf so the next game launches cleanly after this process exits.
      */
     override fun onNewIntent(next: Intent) {
         super.onNewIntent(next)
@@ -589,10 +582,9 @@ class CompanionActivity : Activity() {
     }
 
     /**
-     * A touch on this display took the controller from the game (Android gives the keys to the
-     * display touched last), and its B button then closed this page (the maintainer, 2026-11-17,
-     * GameNative: "button presses after setting up OCR made the bottom screen go back"). The game
-     * is brought to the front again a moment after, as the shelf does from its second display.
+     * Restores focus to the game on the main display shortly after this window gains focus.
+     * Android routes gamepad input to the last-touched display, so without refocusing, controller
+     * presses (such as B) would act on this companion screen instead of the game.
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

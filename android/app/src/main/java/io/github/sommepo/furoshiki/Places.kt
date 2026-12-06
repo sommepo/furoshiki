@@ -20,7 +20,7 @@ object Places {
     const val SYSTEM_PSP = "ppsspp"
     private const val SD_ID = "00000000000000000000000000000000"
 
-    /** The consoles that need the user's BIOS, and their folders in Games/BIOS. */
+    /** Consoles that require BIOS or key files and their subfolder names under `Games/BIOS`. */
     val BIOS_FOLDERS = mapOf(
         "ps1" to "PS1", "ps2" to "PS2", "psvita" to "Vita",
     )
@@ -94,7 +94,7 @@ object Places {
 
     private fun foldersFile(context: Context) = File(context.filesDir, "folders.json")
 
-    /** The folders the user added on the page. */
+    /** Custom game folder paths added in settings. */
     fun folders(context: Context): List<String> = try {
         val list = JSONArray(foldersFile(context).readText())
         List(list.length()) { list.getString(it) }
@@ -107,8 +107,8 @@ object Places {
     }
 
     /**
-     * Where games are looked for: the user's folders, and the folders the reader apps have
-     * always used, on the device and on any card ("Games/<System>", "Reader Games").
+     * Returns all existing game root folders: configured custom folders plus default `Games` and
+     * `Reader Games` directories on internal and removable storage.
      */
     fun gameFolders(context: Context): List<File> {
         val roots = ArrayList<File>()
@@ -119,23 +119,24 @@ object Places {
     }
 
     /**
-     * Where a core looks for the console's own files. A PlayStation's BIOS is the user's, and
-     * the reader apps keep such files in Games/BIOS/<System>; found by itself like the games.
+     * Returns the system directory passed to a core. For PS1, prefers the discovered
+     * `Games/BIOS/PS1` folder containing BIOS files.
      */
     fun system(context: Context, key: String): String {
         val own = if (key == "ps1") bios(context, key) else null
         return (own ?: File(console(context, key, "system"))).path
     }
 
-    /** Where a BIOS for [key] is looked for: `BIOS/<System>` in each games folder that has one. */
+    /** Returns existing `BIOS/<System>` subdirectories across all game folders for [key]. */
     fun biosFolders(context: Context, key: String): List<File> {
         val name = BIOS_FOLDERS[key] ?: return emptyList()
         return gameFolders(context).map { File(it, "BIOS/$name") }.filter { it.isDirectory }
     }
 
     /**
-     * The user's folder with a BIOS for [key], or null: the first with a file the emulator takes
-     * ([Bios.usable]), else the first with anything in it (a zip alone: the log report shows it).
+     * Returns the best BIOS folder for [key], or null: prefers the first directory containing a
+     * usable BIOS file ([Bios.usable]), otherwise the first non-empty directory (e.g. containing
+     * unpacked archives for diagnostic reporting).
      */
     fun bios(context: Context, key: String): File? {
         val folders = biosFolders(context, key)

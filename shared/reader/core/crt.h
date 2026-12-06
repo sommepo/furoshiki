@@ -56,11 +56,11 @@ struct Preset {
 
 [[nodiscard]] float Get(const char* key);
 void Set(const char* key, float value);
-/// Every value as at first, but for whether the picture is on and the frame's.
+/// Resets all parameters to their defaults, except the enabled state and frame/screen settings.
 void Reset();
-/// Sets what `preset` names and everything else as at first. False when there is no such preset.
+/// Applies the named preset and resets unspecified parameters to defaults. Returns false if unknown.
 bool ApplyPreset(const char* preset);
-/// The key of the preset the values are those of, or "" when they are the user's own.
+/// Returns the matching preset key, or "" if the current values are customized.
 [[nodiscard]] std::string CurrentPreset();
 
 [[nodiscard]] std::string Serialize();

@@ -108,7 +108,7 @@ class PlaySettingsTest {
         )
         val settings = PlaySetting.list("3ds", info)
         assertEquals("Internal resolution", settings[0].label)
-        assertEquals("1", settings[0].default) // the core's own: every console starts at 1× (2026-11-24)
+        assertEquals("1", settings[0].default) // preserves core default: every console starts at 1×
         assertEquals("1", PlaySetting.list("psp", info)[0].default)
         assertEquals("Layout", settings[1].label)
         assertEquals(listOf("top_bottom", "large_screen"), settings[1].choices)
@@ -144,7 +144,7 @@ class PlaySettingsTest {
         assertEquals("Post-processing", settings[0].toJson().getString("group"))
     }
 
-    /** The Consoles page says a value in words (the audit of 2026-11-30: `top_bottom`, `ntsc-j` shown raw). */
+    /** Verifies setting values format as human-readable labels rather than raw keys (e.g. `top_bottom`, `ntsc-j`). */
     @Test
     fun aValueIsShownInWordsNeverAsItIsKept() {
         assertEquals("80%", volume.shown("80"))

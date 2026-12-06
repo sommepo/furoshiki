@@ -239,7 +239,7 @@ void EnsureSaveSync() {
     const std::string data = Path::Combine(EmuFolders::DataRoot, "reader-savesync");
     FileSystem::CreateDirectoryPath(cards.c_str(), true);
     FileSystem::CreateDirectoryPath(data.c_str(), true);
-    // The app names the device (its model, or what the user wrote) when it sets save sync up.
+    // Fallback device name; overwritten with the configured name when save sync is configured.
     const std::string device = "ARMSX2 Reader";
     SaveSync::Host::Start(
         cards, data,

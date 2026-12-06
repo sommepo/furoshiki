@@ -9,12 +9,11 @@
 #include <QString>
 
 /**
- * A newer build of the program from the user's own Files page (the home page's Downloads,
- * services.h's "files"): its index names the newest build made of each thing with its SHA-256,
- * and the program is offered when its own file is another. Taking it fetches the file beside
- * the program, checks it against the index, and puts it in the program's place (the running
- * file is renamed aside, which Windows allows of a program that runs), for the next start.
- * The program alone: its cores come as before. The dev line's.
+ * Self-updater fetching newer builds from a configured Files server (Downloads page,
+ * services.h "files"). Compares the current executable's SHA-256 against the remote index; when
+ * a newer build is available, downloads it alongside the executable, verifies its SHA-256, and
+ * swaps it into place (renaming the running binary aside on Windows) for the next launch.
+ * Updates only the main executable (cores update separately). Dev builds only.
  */
 namespace Home::Updater {
 
@@ -30,10 +29,9 @@ struct Offer {
         return url.isEmpty();
     }
 };
-/// The entry `id` of the index at `files` (its base address) as an offer; none when the index
-/// has no such entry, its build is the one whose SHA-256 is `own`, or its build was written before
-/// `own_written` (ms since 1970; 0: not known): an update never goes back to an older build (the
-/// maintainer, 2026-11-20, whose Update replaced a newer program with a week-old one).
+/// Parses entry `id` from `index_json` at base URL `files` into an Offer. Returns an empty Offer
+/// if missing, if its SHA-256 matches `own`, or if its timestamp is older than `own_written`
+/// (ms since Unix epoch; 0 if unknown) so updates never downgrade to an older build.
 [[nodiscard]] Offer Read(const QByteArray& index_json, const QString& files, const QString& id, const QString& own,
                          qint64 own_written = 0);
 /// The SHA-256 of a file, in small hexadecimal; empty when it cannot be read.

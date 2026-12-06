@@ -92,7 +92,7 @@ public:
         picture_changed = std::move(callback);
     }
 
-    // ---- What the interface's additions of 2026-10-24 bring (each as Features() says) ----
+    // ---- Optional core interface extensions (gated by Features()) ----
 
     /// Where a game keeps a save (reader_core_save_location), copied.
     struct SaveLocation {

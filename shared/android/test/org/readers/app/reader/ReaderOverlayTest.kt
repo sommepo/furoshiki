@@ -282,7 +282,7 @@ class ReaderOverlayTest {
             snapshot("lookup-card-corner-${corner ?: "default"}")
             val label = activity.getString(R.string.reader_lookup_add)
             val add = find<android.widget.ImageButton> { it.contentDescription == label && it.isShown }!!
-            // The headword's part the button belongs to: the frame that holds its row of boxes.
+            // Parent container for the headword section that holds the action button.
             val part = add.parent.parent as View
             val (bx, by) = positionInRoot(add)
             val (px, py) = positionInRoot(part)
@@ -290,10 +290,10 @@ class ReaderOverlayTest {
             val centreY = by + add.paddingTop + (add.height - add.paddingTop - add.paddingBottom) / 2f
             val left = centreX - px < part.width / 2f
             val top = centreY - py < part.height / 2f
-            val wanted = corner ?: "top_right" // the default since 2026-11-24
+            val wanted = corner ?: "top_right" // default corner
             assertEquals("$wanted: left", wanted.endsWith("left"), left)
             assertEquals("$wanted: top", wanted.startsWith("top"), top)
-            // No character of the headline or the senses lies under the box.
+            // Ensure no rendered character in the headword or definitions overlaps the add button.
             val boxLeft = bx + add.paddingLeft
             val boxRight = bx + add.width - add.paddingRight
             val boxTop = by + add.paddingTop

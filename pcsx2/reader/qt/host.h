@@ -36,8 +36,7 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
 /// caller's window waits, the app goes on drawing. Nothing, and `error` set, when it cannot.
 std::optional<QByteArray> HostFetch(const QUrl& url, QString* error);
 
-/// The folder the reader keeps its own files in (dictionaries, history, settings, profiles
-/// of the user's own): "reader" in the emulator's folder for the PSP's memory stick.
+/// Returns the reader data directory (dictionaries, history, settings, and custom profiles).
 [[nodiscard]] QString ReaderDirectory();
 
 /**

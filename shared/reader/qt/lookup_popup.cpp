@@ -121,8 +121,7 @@ void LookupPopup::SetCardCorner(Corner corner) {
 }
 
 LookupPopup::Corner LookupPopup::CornerOf(const QString& value) {
-    // Every value said, the default only for none: a chosen bottom left was taken for the new
-    // default top left when it was the fallback (the maintainer's add button moved, 2026-11-24).
+    // Match every saved corner explicitly so an unknown or empty value falls back to TopRight.
     if (value == QStringLiteral("bottom_left")) {
         return Corner::BottomLeft;
     }
@@ -849,8 +848,8 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         {QStringLiteral("look"), look},
         {QStringLiteral("console"), ConsoleKeyHeld()},
         {QStringLiteral("game"), ReaderSession::Instance().GameKey()},
-        // A word in a meaning is looked up on hover too, as the reader's hover setting says
-        // ("always", "shift", "off"; the maintainer, 2026-12-05: "yes add hover").
+        // Hovering words inside definitions respects the reader's hover lookup mode ("always",
+        // "shift", or "off").
         {QStringLiteral("hover"), ReaderSession::Instance().Settings().HoverLookup()},
 
         // A controller: the d-pad goes from entry to entry, and its buttons are marked.
@@ -912,12 +911,9 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
 }
 
 namespace {
-/// Whether the popup's height eases to a tab's (or an entry's) new one: on Windows only (WebView2).
-/// With Qt WebEngine (Linux, the Steam Deck, Batocera) each step of the ease is a resize of the
-/// page's view, which WebEngine takes slowly whether it draws on the GPU or not: going back to a
-/// long Words tab came in frames of 50 to 100 ms for some 600 ms (the maintainer's Deck,
-/// 2026-11-30: "back to words tab is way too slow", "it's the tab switching"); taking the new
-/// height at once, every frame of a tab's change was 17 ms there.
+/// Animate popup height transitions on Windows (WebView2) only. On Linux with Qt WebEngine, each
+/// animation frame resizes the WebEngine view at 50-100 ms per frame, causing noticeable tab-switch
+/// lag; snapping immediately to the new height keeps tab changes at 17 ms.
 bool EaseHeight() {
 #if defined(_WIN32)
     return true;
@@ -1223,9 +1219,8 @@ void LookupPopup::Layout(int max_width, int max_height) {
     const int available = std::max(60, max_width - PadLeft - PadRight);
     const int box = Scaled(BoxPx);
 
-    // Words found: always as wide as it may be, so that a short entry does not make a narrow
-    // popup and one lookup after another keeps its size (the maintainer's wish). A message is
-    // only as wide as what it says.
+    // Lookup results always expand to the full available width so popup width stays consistent
+    // across lookups; status messages size to fit their text.
     const bool results = std::any_of(entries.begin(), entries.end(),
                                      [](const Entry& entry) { return entry.is_result; });
     int natural = 0;

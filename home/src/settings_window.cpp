@@ -290,11 +290,10 @@ void SettingsWindow::AddSettingRow(QFormLayout* form, const PlaySetting& setting
     box->setCurrentIndex(own ? std::max(0, box->findData(play.Raw(key, layer.console, layer.game))) : 0);
     if (key == QStringLiteral("popup.theme")) {
         theme_box = box;
-        // Each theme shown in the preview as the list goes over it, before one is taken (the
-        // maintainer, 2026-11-24: "without a preview of them ... impossible to know the difference").
+        // Live-preview each theme while browsing the dropdown list before committing a selection.
         ReaderUi::PreviewWhileOpen(box, [this, box, next](int index) {
             const QString value = index < 0 ? QString() : box->itemData(index).toString();
-            const QString theme = index < 0 ? QString() : value.isEmpty() ? next : value; // "Default (…)": the layer's below
+            const QString theme = index < 0 ? QString() : value.isEmpty() ? next : value; // "Default (...)": fall back to the parent layer's theme
             if (trying_theme != theme) {
                 trying_theme = theme;
                 ShowPreview();
@@ -307,8 +306,8 @@ void SettingsWindow::AddSettingRow(QFormLayout* form, const PlaySetting& setting
         }
         Set(key, box->currentData().toString(), layer);
         if (key == QStringLiteral("popup.theme")) {
-            // Another look: the design over the one before is left, and the designs offered are
-            // this look's (the maintainer: "when changing base popup that ... zeroes out").
+            // Reset the custom design override when switching the base popup theme so only
+            // designs matching the new base theme are offered.
             Set(QStringLiteral("popup.design"), QString(), layer);
             QTimer::singleShot(0, this, [this] {
                 FillPopupRows();
@@ -335,7 +334,7 @@ void SettingsWindow::AddSettingRow(QFormLayout* form, const PlaySetting& setting
 
 QWidget* SettingsWindow::PopupTab() {
     auto* page = new QWidget(this);
-    // At the head: for which consoles, the look, the design over it; the style as a file.
+    // Header row: target layer selector, base theme, design preset, and custom stylesheet file.
     auto* top = new QHBoxLayout;
     popup_layer = new QComboBox(page);
     FillLayers(popup_layer);

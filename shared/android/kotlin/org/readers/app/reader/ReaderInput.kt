@@ -55,22 +55,21 @@ object ReaderInput {
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (taken.contains(code)) return true // a repeat of a key that was taken
-                // A controller is the input now: the popup marks its buttons.
+                // Mark gamepad as the active input source so the popup displays controller hints.
                 if (KeyEvent.isGamepadButton(code) || event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) {
                     PopupKeys.inputFrom(pad = true)
                 }
                 if (!ReaderSession.isActive) return false
-                // The cursor's own button stays the cursor's while a popup is open (PopupKeys), the
-                // game paused for the lookup or not; one the cursor does not take goes on to the popup.
+                // Let the cursor button keep controlling the cursor while a popup is open, whether
+                // or not the game is paused; buttons not consumed by the cursor go to the popup.
                 if (PopupKeys.isOpen && code == HoverCursor.button &&
                     HoverCursor.onButton(code, true, HoverCursor.SOURCE_KEY)) {
                     taken.add(code)
                     return true
                 }
-                // An open popup is modal: the controller's buttons are its own (PopupKeys). Before
-                // the game's test below, as a game paused for the lookup is not "in game": the
-                // shoulders then only marked the popup's tabs and never changed them (the Thor,
-                // 2026-11-27).
+                // An open popup is modal and consumes gamepad buttons (PopupKeys). Checked before
+                // inGame() because pausing the game for lookup sets inGame() to false, which would
+                // otherwise prevent shoulder buttons from switching popup tabs.
                 if (PopupKeys.isOpen && (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_P ||
                         code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
                         code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {

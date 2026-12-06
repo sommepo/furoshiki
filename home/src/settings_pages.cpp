@@ -290,9 +290,9 @@ bool SettingsWindow::UsePairing(const QString& link, QString* error) {
     sync_on->setChecked(true);
     filling = false;
     StoreSync();
-    // The user's other services the link names (the tracker, Furochibi, the guides...).
+    // Store companion service URLs included in the pairing link (tracker, Furochibi, guides, etc.).
     Home::Services::Keep(pairing->services);
-    pair_link->clear(); // the code is in it
+    pair_link->clear(); // clear the link since it contains the pairing code
     ShowTab(QStringLiteral("Save sync"));
     sync_test->setText(QStringLiteral("Paired with %1 (%2 addresses). Testing…")
                            .arg(pairing->name.isEmpty() ? QStringLiteral("the service") : pairing->name)
@@ -310,7 +310,7 @@ void SettingsWindow::TestSync() {
         return;
     }
     sync_test->setText(QStringLiteral("Testing %1 address(es)…").arg(addresses.size()));
-    // Each address on its own, in the background: which of them answers here and now.
+    // Ping each configured address individually on a background thread.
     QPointer<QLabel> out = sync_test;
     std::thread([out, addresses, settings] {
         QStringList lines;

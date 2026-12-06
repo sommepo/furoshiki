@@ -672,16 +672,16 @@ retro_proc_address_t ProcAddress(const char* name) {
     return reinterpret_cast<retro_proc_address_t>(GetProc(name));
 }
 
-// ---- Discs and rumble (the interface's additions of 2026-10-24) ----
+// ---- Discs and rumble ----
 
-/// The core's disk control, as it set it (SET_DISK_CONTROL_INTERFACE, or the extended one with
-/// labels); used on the game's thread only.
+/// Core disk control interface (SET_DISK_CONTROL_INTERFACE or extended variant with labels);
+/// accessed only on the emulation thread.
 retro_disk_control_callback g_disc{};
 #ifdef RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE
 retro_disk_control_ext_callback g_disc_ext{};
 #endif
 bool g_has_discs = false;
-/// What the program may ask from any thread, kept as the game's thread last saw it.
+/// Thread-safe snapshot of disc state updated from the emulation thread.
 std::atomic<uint32_t> g_disc_count{0};
 std::atomic<int32_t> g_disc_current{-1};
 std::mutex g_disc_labels_mutex;

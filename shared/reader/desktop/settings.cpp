@@ -65,8 +65,8 @@ const QString ReaderSettings::KeyCursorSpeed = QStringLiteral("reader_cursor_spe
 const QString ReaderSettings::KeyCursorFrame = QStringLiteral("reader_cursor_frame");
 const QString ReaderSettings::KeyCursorHome = QStringLiteral("reader_cursor_home");
 const QString ReaderSettings::KeyStatsPaused = QStringLiteral("reader_stats_paused");
-// Seconds since 2026-11-02 (it was reader_idle_minutes, five by default): a new key, so
-// the old five minutes are not kept.
+// Stored in seconds under a separate key from the old minute-based setting so old 5-minute defaults
+// are not carried over.
 const QString ReaderSettings::KeyIdleSeconds = QStringLiteral("reader_idle_seconds");
 const QString ReaderSettings::KeySessionHud = QStringLiteral("reader_session_hud");
 const QString ReaderSettings::KeyStatsStyle = QStringLiteral("reader_stats_style");
@@ -242,13 +242,12 @@ bool ReaderSettings::ScreenTextOutline() const {
     return Bool(KeyScreenTextOutline, false);
 }
 bool ReaderSettings::TouchPlay() const {
-    // Off at first on a computer: the maintainer plays by touch on a phone only.
+    // Disabled by default on desktop.
     return Bool(KeyTouchPlay, false);
 }
 QString ReaderSettings::CardCorner() const {
-    // The top right by default since 2026-11-24 (the maintainer: "put the add button in top right
-    // by default for users"): a top corner puts the buttons in the entry's headline, pinned while
-    // it scrolls. Each user's kept corner was made the top right once (MoveCardCornerOnce).
+    // Defaults to top right so card buttons sit in the entry headline and stay visible while
+    // scrolling. Existing profiles are migrated once via MoveCardCornerOnce.
     const QString value = String(KeyCardCorner, QStringLiteral("top_right"));
     return value == QStringLiteral("bottom_right") || value == QStringLiteral("bottom_left") ||
                    value == QStringLiteral("top_left")
@@ -257,8 +256,8 @@ QString ReaderSettings::CardCorner() const {
 }
 
 void ReaderSettings::MoveCardCornerOnce() {
-    // The maintainer, 2026-11-24: "on this update override their setting for this". Once, with a
-    // mark, so that a corner chosen after it stays.
+    // One-time migration moving older saved card-button corner settings to top_right; guarded by a
+    // flag so subsequent user choices are preserved.
     QSettings& file = For(KeyCardCorner);
     if (file.value(KeyCardCornerMoved, false).toBool()) {
         return;
@@ -291,7 +290,7 @@ int ReaderSettings::PopupAutoHideSeconds() const {
     return Int(KeyPopupAutoHide, 15, 0, 120);
 }
 bool ReaderSettings::PopupHideOnExit() const {
-    return Bool(KeyPopupHideOnExit, true); // on by default since 2026-11-15
+    return Bool(KeyPopupHideOnExit, true);
 }
 bool ReaderSettings::PopupMarkUnknown() const {
     return Bool(KeyPopupMarkUnknown, true);
@@ -450,7 +449,7 @@ void ReaderSettings::CarryDictionarySettings(const QString& from, const QString&
     Sync();
 }
 int ReaderSettings::PopupOpacity() const {
-    const int value = Int(KeyPopupOpacity, 90, 0, 100); // 90 by default since 2026-11-15
+    const int value = Int(KeyPopupOpacity, 90, 0, 100);
     return value == 0 ? 0 : std::max(20, value);
 }
 int ReaderSettings::PopupRadius() const {
@@ -529,10 +528,8 @@ QString ReaderSettings::DefaultBackButtonAction(int button) {
     case 2:
         return QStringLiteral("reader_pause_stats");
     case 3:
-        // The Game menu (the maintainer, 2026-11-30: "R4 empty", then "can R4 be mapped to quick
-        // menu?", then "by quickmenu i guess i meant game menu"; the Quick menu is one of its
-        // rows), on the Deck and the Steam Controller alike. In a reader app without Furoshiki's
-        // Game menu it does nothing. A grip 3 chosen before is kept.
+        // Default R4 grip opens the Game menu on both Steam Deck and Steam Controller (no-op in
+        // standalone builds without a Game menu; existing custom bindings are preserved).
         return QStringLiteral("furoshiki_game_menu");
     case 4:
         return QStringLiteral("reader_backlog");
@@ -571,10 +568,10 @@ int ReaderSettings::CursorSpeed() const {
     return Int(KeyCursorSpeed, 100, 25, 300);
 }
 bool ReaderSettings::CursorFrame() const {
-    return Bool(KeyCursorFrame, false); // off by default since 2026-11-15
+    return Bool(KeyCursorFrame, false);
 }
 bool ReaderSettings::CursorHome() const {
-    return Bool(KeyCursorHome, false); // off by default since 2026-11-15
+    return Bool(KeyCursorHome, false);
 }
 
 bool ReaderSettings::StatsPaused() const {
@@ -602,8 +599,7 @@ bool ReaderSettings::DiscordEnabled() const {
 }
 
 QString ReaderSettings::DiscordApplicationId() const {
-    // Furoshiki's own Discord application (the maintainer's, as their Windows PC had it set,
-    // 2026-11-30: "ship the correct discord application ID"); one the user types wins.
+    // Default Furoshiki Discord application ID; any user-configured ID overrides it.
     return String(KeyDiscordApplicationId, QStringLiteral("1558250174403444908")).trimmed();
 }
 

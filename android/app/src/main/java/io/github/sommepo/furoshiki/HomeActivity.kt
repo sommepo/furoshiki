@@ -79,11 +79,9 @@ class HomeActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        // The page belongs on the first display: the second display's is LowerActivity. Started on
-        // the second (a launcher icon tapped down there), it opens on the first instead and leaves
-        // nothing behind. A stray copy of it there, hidden, silenced every sound on the AYN Thor
-        // (2026-11-15): that device's game assistant counts each of an app's tasks on the second
-        // display, and holding audio focus takes only one count away (AudioFocus).
+        // HomeActivity belongs on the primary display (the secondary display runs LowerActivity).
+        // If launched on a secondary display, relaunch on the default display and remove this task;
+        // leaving a hidden task on the secondary display breaks audio routing on dual-screen handhelds.
         val shownOn = display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
         if (shownOn != android.view.Display.DEFAULT_DISPLAY) {
             val again = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -97,9 +95,7 @@ class HomeActivity : AppCompatActivity() {
         }
         page = WebView(this)
         page.setBackgroundColor(android.graphics.Color.BLACK)
-        // No grey veil over the whole page once a key is pressed: Android's default focus highlight
-        // on a focused view without its own (the maintainer, 2026-11-17: "washed out" after a press,
-        // and it stayed). The page draws its own cursor.
+        // Disable Android's default focus highlight overlay on key presses; the WebView draws its own focus cursor.
         page.defaultFocusHighlightEnabled = false
         page.settings.javaScriptEnabled = true
         page.settings.allowFileAccess = true
@@ -121,8 +117,8 @@ class HomeActivity : AppCompatActivity() {
         page.loadUrl("file:///android_asset/front/index.html")
         // The CRT picture off once for everyone, before its page or a game reads it (CrtSettings).
         io.github.sommepo.furoshiki.reader.ui.CrtSettings.switchOffOnce(this)
-        // Once the page is in front (onResume): a service may not be started before (the Thor with
-        // its display off, 2026-11-24: the page started by an intent ended at once).
+        // Defer scanning until onResume because starting background services before foregrounding
+        // fails when the activity is launched while the screen is off.
         scanWhenResumed = true
         hadAccess = hasAccess()
         homeAsked(intent)
@@ -187,7 +183,7 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
-    /** RetroAchievements: the user and the password, sent once to retroachievements.org for a token. */
+    /** Prompts for RetroAchievements credentials and exchanges them once with retroachievements.org for a token. */
     private fun askAchievements() {
         val kept = Places.playSettings(this)
         val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
@@ -453,11 +449,9 @@ class HomeActivity : AppCompatActivity() {
      * with one display, on this one, over the game.
      */
     private fun startCompanion(path: String, game: String) {
-        // Only a second display one can see: switched on, not private, not one named like the
-        // built-in screen (the reader's own choice, SecondScreen). Phones list virtual displays
-        // too (casting, a desktop mode, a recorder), and the companion opened on one of those
-        // showed nothing at all: no question about the screen, Start seemed to do nothing (a
-        // user's report, 2026-11-19).
+        // Require a visible, active, non-private presentation display distinct from the main screen
+        // (matching SecondScreen). Virtual displays (casting, desktop mode, screen recorders) would
+        // otherwise receive the companion off-screen, making Launch appear unresponsive.
         val manager = getSystemService(android.hardware.display.DisplayManager::class.java)
         val main = manager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
         val lower = LowerActivity.live?.display?.displayId
@@ -489,10 +483,8 @@ class HomeActivity : AppCompatActivity() {
 
     /** *Add a title*: its name, for a game [label] ([app], from its [activity]) plays. */
     private fun askTitle(app: String, activity: String, label: String) {
-        // On the second display where there is one: the keyboard comes up where the box is, and a
-        // handheld's lower display is the one typed on (a new user, 2026-11-19: "when doing add
-        // game you should be able to type on the bottom screen"). A display that will not show
-        // it: this one.
+        // Open the title input on the secondary display when available so the on-screen keyboard
+        // appears on the lower screen; fall back to the primary display if launching there fails.
         val display = lower?.takeIf { it.isShowing }?.display
         val asked = display != null && runCatching {
             // The page there steps aside meanwhile: its window lies over any screen on that display.
@@ -600,17 +592,15 @@ class HomeActivity : AppCompatActivity() {
         }
         front = this
         isHome = HomeScreen.chosen(this)
-        // A handheld with two displays (the Thor) stays as it is held, on its side: its second display
-        // cannot turn, so the first never does either (the user, 2026-11-15), whatever the sensor says.
+        // Lock dual-display handhelds to landscape since their secondary display does not rotate.
         requestedOrientation = if (wideDevice()) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         // The shared statistics folder is looked at again with the next figures (sharedFigures).
         sharedDue = true
         // One reload: showLower makes one itself when it puts the page on the second display.
         if (!showLower()) callPage("if (window.Front) Front.reload()")
-        // File access just given (Android's switch, from the first screen or the setup's games
-        // step): the games are looked for at once, and what was found is said. Before, a user who
-        // then skipped the folders step saw an empty library until a restart or "Scan for games".
+        // Start scanning immediately when all-files access is newly granted so the library populates
+        // even if the folder selection step is skipped.
         val access = hasAccess()
         if (access && !hadAccess) {
             scanWhenResumed = false
@@ -664,8 +654,8 @@ class HomeActivity : AppCompatActivity() {
     @Volatile private var scriptsBefore = 0L
 
     /**
-     * The page's theme, kept for the reader: the popup takes its look unless the user chose one
-     * (ReaderSettings.popupTheme). Read from the page as it leaves the front (a game is next).
+     * Saves the active shelf theme for the reader so the popup inherits it unless a custom popup
+     * theme is configured (`ReaderSettings.popupTheme`).
      */
     private fun keepShelfTheme() {
         if (!::page.isInitialized) return
@@ -733,7 +723,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** The newer release, downloaded and handed to Android's installer, which asks the user. */
+    /** Downloads the available release APK and launches Android's package installer prompt. */
     private fun installRelease() {
         val release = Updater.available(this) ?: return callPage("say('Furoshiki is up to date')")
         if (HomeScreen.playing(this) != null) return callPage("say('Quit the game first')")
@@ -759,7 +749,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    // ---- A second display (the Thor's lower screen): the title in hand and the keys ----
+    // ---- Secondary display: selected title details and controls ----
 
     /** The page of the second display, while this page is in front and there is one. */
     private var lower: LowerPage? = null
@@ -802,10 +792,8 @@ class HomeActivity : AppCompatActivity() {
             if (json.isNotEmpty()) view.evaluateJavascript("if (window.Lower) Lower.show(${org.json.JSONObject.quote(json)})", null)
         }
 
-        // One shelf over both displays (the maintainer, 2026-11-17: "i need the menu experience to
-        // be one entire thing"): a touch here gives Android's keys to this display, so the
-        // controller's buttons and sticks are handed to the shelf, and the shelf takes the keys
-        // back a moment after the finger lifts.
+        // Keep both displays acting as one shelf: forward controller keys and joystick motion to
+        // HomeActivity, and return input focus to the primary display shortly after touch release.
         override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean = this@HomeActivity.dispatchKeyEvent(event)
 
         override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean =
@@ -816,9 +804,8 @@ class HomeActivity : AppCompatActivity() {
             val taken = super.dispatchTouchEvent(event)
             if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
                 view.postDelayed({
-                    // Not once this touch has opened a page of settings on this display (this page
-                    // is then hidden): the keys are that page's, so its Back and its rows work
-                    // (seen on the Thor, 2026-11-19: Back did not close a settings page there).
+                    // Skip refocusing when this touch opened a settings screen on the lower display
+                    // so Back and navigation keys remain on that settings screen.
                     if (isShowing && onLower == null && !this@HomeActivity.hasWindowFocus()) runCatching {
                         getSystemService(android.app.ActivityManager::class.java).moveTaskToFront(taskId, 0)
                     }
@@ -894,12 +881,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     /**
-     * A look by the app itself as the page is made, where the last whole look is older than
-     * [AUTO_SCAN_MS] or a console has no list yet (the maintainer, 2026-11-24: "android version
-     * seems to scan constantly after going back to the menu and is always loudly showing scanning
-     * at the bottom, also seems to cause jitter on the main menu"). The page is made again each
-     * time Android ended the app while a game was played, and each time every console was looked
-     * at. It is quiet: the page says nothing of it.
+     * Runs an automatic library scan on activity creation only when at least one console has never
+     * been scanned or more than [AUTO_SCAN_MS] has elapsed since the last full scan. Runs quietly
+     * when lists already exist to avoid status banner churn and menu jitter after returning from games.
      */
     private fun scanIfDue() {
         val last = getSharedPreferences("home", MODE_PRIVATE).getLong(KEY_LAST_SCAN, 0)
@@ -908,7 +892,7 @@ class HomeActivity : AppCompatActivity() {
         scan(quiet = listed)
     }
 
-    /** When the user's own scripts last changed: back from Game scripts, a look only where they did. */
+    /** Returns the latest modification timestamp under the custom scripts directory to avoid unnecessary rescans. */
     private fun scriptsStamp(): Long =
         java.io.File(getExternalFilesDir(null), io.github.sommepo.furoshiki.reader.ReaderNative.PROFILE_USER_DIR)
             .walkTopDown().maxDepth(2).maxOfOrNull { it.lastModified() } ?: 0L
@@ -916,7 +900,7 @@ class HomeActivity : AppCompatActivity() {
     private fun scan(quiet: Boolean = false) {
         if (!hasAccess()) return
         importExports()
-        // One the user asked for is said, even when it joins a quiet one under way.
+        // Show scan progress if an explicit scan is requested while a quiet background scan is running.
         if (!quiet) Scans.quiet = false
         if (Scans.inFlight != null) {
             Scans.againQuiet = if (Scans.again) Scans.againQuiet && quiet else quiet
@@ -954,8 +938,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun scanNext() {
         val key = Scans.queue.removeFirstOrNull()
-        // What the scan is at, on the page (a new user, 2026-11-19: "some popup on screen showing
-        // the scan is in progress").
+        // Report current scan progress to the UI banner during explicit scans.
         val total = Places.CORES.size
         // By the console's name, never its key ("PS Vita", not "PSVITA").
         callPage("Front.scanning(" + org.json.JSONObject.quote(if (key == null || Scans.quiet) "" else "${Places.shortName(key)} · ${total - Scans.queue.size} of $total") + ")")
@@ -1057,11 +1040,9 @@ class HomeActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The mapping screen learns buttons by place (FaceButtons); the shelf's own keys stay the device's.
         if (rawKeys && rawKey(FaceButtons.byPlace(event, FaceButtons.nintendo(this)))) return true
-        // Back is the page's first: a list or box open over it shuts, then the page goes up one
-        // level (a game's page to its shelf, a group of settings to Settings, a page to the
-        // library), and only from the top does Back leave the app (a user, 2026-11-19: Back with
-        // "Choose app" open went straight to Android's home screen). A page of settings open on
-        // the second display is shut before that. The home screen has nowhere to go back to.
+        // Handle Back hierarchically: first close any settings screen on the secondary display,
+        // then let the WebView dismiss open modals or step up one navigation level, and leave the
+        // app only from the top level (never when acting as the home launcher).
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 if (closeOnLower()) return true
@@ -1073,7 +1054,7 @@ class HomeActivity : AppCompatActivity() {
         }
         val name = when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> "Enter"
-            // Start plays the title in hand at once; A opens its page first, as on a computer.
+            // Start launches the selected title directly; A opens its detail page first.
             KeyEvent.KEYCODE_BUTTON_START -> "Play"
             KeyEvent.KEYCODE_BUTTON_B -> "Escape"
             KeyEvent.KEYCODE_BUTTON_Y -> "Other"
@@ -1085,8 +1066,7 @@ class HomeActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
             else -> return super.dispatchKeyEvent(event)
         }
-        // A held A or Start is one press: its repeats started a game again and again (a companion
-        // that died at once was started some 150 times in a public user's log, 2026-11-19).
+        // Ignore key-repeat events for action buttons so holding A/Start does not repeatedly launch games.
         val once = name == "Enter" || name == "Play" || name == "Other" || name == "Escape"
         if (event.action == KeyEvent.ACTION_DOWN && !(once && event.repeatCount > 0)) callPage("Front.key('$name')")
         return true
@@ -1146,7 +1126,7 @@ class HomeActivity : AppCompatActivity() {
         /** How long one console's look may take before the next is looked at anyway. */
         private const val SCAN_AT_MOST_MS = 120_000L
 
-        /** A look by the app itself at most this often (scanIfDue); one the user asks for at any time. */
+        /** Minimum interval between automatic library scans ([scanIfDue]); manual scans run immediately. */
         private const val AUTO_SCAN_MS = 30L * 60 * 1000
         private const val KEY_LAST_SCAN = "last_scan"
 
@@ -1160,7 +1140,7 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun asset(path: String): String = assets.open("front/$path").bufferedReader().use { it.readText() }
 
-        /** Whether a second display shows the title in hand and the keys (the page is then all shelf). */
+        /** Returns true if a secondary display is showing the selected title panel so the primary screen shows only the shelf. */
         @JavascriptInterface
         fun twoScreens(): Boolean = lower != null || LowerActivity.live != null
 
@@ -1463,7 +1443,7 @@ class HomeActivity : AppCompatActivity() {
         fun reading(game: String): String {
             val days = JSONArray()
             for ((day, c) in database.dailyHistory(game, 30)) days.put(JSONObject().put("day", day).put("chars", c.characters))
-            // The last line read of it, for the second display's page of the game in hand.
+            // Include the most recent read line for the secondary display's selected-title view.
             val last = runCatching { database.recentLines(game, 1).firstOrNull()?.line?.text }.getOrNull().orEmpty()
             return JSONObject().put("days", days).put("lines", database.lineCount(game)).put("last", last).toString()
         }
@@ -1566,7 +1546,7 @@ class HomeActivity : AppCompatActivity() {
             }?.save(this@HomeActivity)
         }
 
-        /** ScreenScraper's account: the user's name and password, and the developer ID and password. */
+        /** Opens the ScreenScraper account dialog (username, password, developer ID, and developer password). */
         @JavascriptInterface
         fun askScreenScraper() = runOnUiThread { askScreenScraperAccount() }
 
@@ -1670,7 +1650,7 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun installRelease() = runOnUiThread { this@HomeActivity.installRelease() }
 
-        /** What the user called the rows, as `{"Page/Name": "label"}` (the desktop's program/labels.json). */
+        /** Returns custom UI row label overrides as `{"Page/Name": "label"}` (matching desktop `program/labels.json`). */
         @JavascriptInterface
         fun labels(): String = runCatching { labelsFile.readText() }.getOrDefault("{}")
 
@@ -1915,9 +1895,8 @@ class HomeActivity : AppCompatActivity() {
         }
 
         /**
-         * A page of settings: on a device with two displays, on the second one, where settings are
-         * changed (the maintainer's choice of 2026-11-17, 4A: "settings live on the lower screen
-         * only"); the first keeps the shelf. On one display, as before.
+         * Launches a settings screen on the secondary display when available so the primary display
+         * keeps showing the shelf (or a live preview); launches normally on single-display devices.
          */
         private fun startOnLower(intent: Intent) = runOnUiThread { startOnLowerNow(intent) }
 

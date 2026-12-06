@@ -490,10 +490,10 @@ int main(int argc, char** argv) {
         told.Add("state " + std::to_string(what) + " " + std::to_string(slot) + " " + std::to_string(result) +
                  (message.empty() ? "" : " " + message));
     });
-    // A game's file not there is said before any core has it (MainWindow::Play asks first): a
-    // path, a link to a folder since moved (a test link left after the forks' old input folder
-    // went, which a core took and the program then crashed on, 2026-11-08), a file that cannot
-    // be read. A name with no folder in it may be an installed title's ID, and a folder a game.
+    // Missing or unreadable game files are caught before passing them to a core
+    // (MainWindow::Play checks first): nonexistent paths, dangling symlinks, and unreadable
+    // files. A bare name without directory separators may be an installed title ID, and a
+    // directory itself may be a game.
     {
         const auto missing = [&](const QString& path) {
             return Home::CoreSession::MissingGame(path.toStdString());

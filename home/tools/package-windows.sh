@@ -77,10 +77,10 @@ copy_with_deps() {
   done < <("$objdump" -p "$file" | awk '/DLL Name:/ {print $3}')
 }
 copy_with_deps "$exe"
-# The hooks Furoshiki starts (docs/hooks.md): its host for LunaHook, built with the program, and
-# Frida's frida-inject, which runs Agent's scripts (tools/fetch-hooks.sh windows fetches it into
-# the build folder; it is in no repository). Neither LunaHook, Textractor nor any script is here:
-# those are fetched on the user's computer.
+# Bundle the hook helpers Furoshiki launches (docs/hooks.md): furoshiki-luna-host (built with
+# the program) and Frida's frida-inject for Agent scripts (fetched into the build folder by
+# tools/fetch-hooks.sh windows, not stored in git). LunaHook, Textractor, and hook scripts are
+# not bundled; they are downloaded on demand at runtime.
 mkdir -p "$out/hooks"
 [ -f "$build/hooks/furoshiki-luna-host.exe" ] && install -m 755 "$build/hooks/furoshiki-luna-host.exe" "$out/hooks/furoshiki-luna-host.exe" &&
   "$strip" --strip-unneeded "$out/hooks/furoshiki-luna-host.exe"
@@ -99,8 +99,8 @@ for plugin in platforms/qwindows.dll styles/qmodernwindowsstyle.dll \
   install -m 644 "$READER_QT_WINDOWS/plugins/$plugin" "$out/$plugin"
   copy_with_deps "$READER_QT_WINDOWS/plugins/$plugin"
 done
-# The cores the program loads (each a DLL that keeps its libraries inside).
-# Eden's core is the maintainer's alone: never in a published package.
+# Core DLLs loaded by Furoshiki (each statically links or bundles its own dependencies).
+# Eden's core is dev-only and must never be included in a published package.
 for core in "$forks"/station/build-core-windows/bin/reader_core_*.dll \
             "$forks"/flycast/build-core-windows/reader_core_*.dll \
             "$forks"/ppsspp/build-core-windows/reader_core_*.dll \

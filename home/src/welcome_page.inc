@@ -1,14 +1,12 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The first steps (the maintainer, 2026-11-20: "a welcome on Windows"): on a first start, with
-// nothing set up yet, the library opens on three calm steps drawn as the Add game wizard's are,
-// each one skipped with Escape, counted truly: 1 of 3 a dictionary (lookups need one), 2 of 3
-// where the games are, 3 of 3 Anki (optional). It stands in the wizard's place (Wizard::welcome),
-// so the wizard's keys, pointer and coming and going are its own; and it takes the place of the
-// shared layer's two questions at a first start (ReaderController::FirstStart leaves them out
-// where the host has settings pages). Settings, About, Setup opens it again.
-// Part of home_window.cpp, after wizard_page.inc, inside namespace Home.
+// First-run setup flow: on first launch with nothing configured, opens a 3-step setup flow styled
+// like the Add game wizard (each step skippable with Escape): 1) dictionaries, 2) game folders,
+// and 3) optional Anki setup. Reuses the wizard container (Wizard::welcome) for input and
+// transitions, replacing the shared layer's legacy first-start prompts (ReaderController::FirstStart).
+// Can be reopened from Settings › About › Setup.
+// Included by home_window.cpp after wizard_page.inc, inside namespace Home.
 
 void HomeWindow::OpenWelcome() {
     if (!shelf_on) {
@@ -104,7 +102,7 @@ void HomeWindow::WelcomeAccept() {
             // how far they are is said beside the steps, and their end at the window's foot.
             dictionaries->DownloadRecommended();
         } else {
-            // The user's own Yomitan files, imported as the Dictionaries page imports them.
+            // Import local Yomitan dictionary archives using the same flow as the Dictionaries page.
             DictionaryImportFrom(0);
         }
         if (dictionaries->Work().busy) {
@@ -202,9 +200,8 @@ void HomeWindow::PaintWelcome(QPainter& p) {
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 
-    // The step's own: its name, its rows, what is known beside them. No question and no
-    // explanation (the maintainer, 2026-12-04: "none of these should be questions",
-    // "unnecessary explanation"); the Anki step says the one thing it needs.
+    // Step header, option rows, and status facts. Uses direct imperative headings rather than
+    // questions or extra explanatory copy; only the Anki step includes a brief required note.
     QString question, note, key_label;
     QList<QPair<QString, QString>> list, facts;
     QPair<QString, QString> working;
@@ -218,9 +215,8 @@ void HomeWindow::PaintWelcome(QPainter& p) {
                 {has_dict ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
         facts = {{QStringLiteral("DICTIONARIES"), dictionaries.isEmpty() ? QStringLiteral("NONE INSTALLED") : dictionaries}};
     }
-    // A download or import begun at the first step goes on while the others are answered.
-    // How far it is, is a bar beside its name (the maintainer, 2026-12-04: "progress bar for
-    // dictionaries"): a share of the whole, or -1 while the whole is not known.
+    // Dictionary downloads/imports started in step 1 continue in the background while completing
+    // later steps, displaying a progress bar next to the status label (-1 when total is unknown).
     const DictionaryWork work = this->dictionaries != nullptr ? this->dictionaries->Work() : DictionaryWork{};
     double working_share = -1;
     if (work.busy) {

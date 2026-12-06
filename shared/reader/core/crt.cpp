@@ -15,14 +15,12 @@ namespace Reader::Crt {
 
 namespace {
 
-// The picture is off in an install that was never told, in every build (the maintainer,
-// 2026-11-22: "have CRT filter off by default"). Until then a build could turn it on at first
-// (READER_CRT_DEFAULT_ON); a user's own setting, kept under "enabled", is untouched.
+// CRT output is disabled by default on fresh installs; existing saved "enabled" values are preserved.
 
-// ---- What can be set. The order is the settings page's. ----
+// ---- Configurable parameters (in settings page display order) ----
 //
-// A new slider: a row here, a place for it in Pack(), and its use in crt_shader.glsl. A key
-// is never renamed or reused, since it is what the users' settings are kept under.
+// Adding a slider requires a row here, packing in Pack(), and reading it in crt_shader.glsl.
+// Never rename or reuse a key, as saved settings are stored under these keys.
 const std::vector<Param> kParams = {
     {"enabled", "CRT picture", "", "Show the game as on a cathode-ray tube.", Kind::Toggle, 0, 1, 1,
      0,
@@ -226,7 +224,7 @@ void EachPair(const std::string& text, F&& each) {
             const std::string key = text.substr(at, equals - at);
             const std::string value = text.substr(equals + 1, end - equals - 1);
             char* stop = nullptr;
-            // A number is written with a point whatever the user's language.
+            // Parse decimal numbers using '.' regardless of system locale.
             double number = 0;
             {
                 double sign = 1, whole = 0, part = 0, scale = 1;
@@ -354,7 +352,7 @@ std::string CurrentPreset() {
 std::string Serialize() {
     std::string text;
     for (int i = 0; i < Count; i++) {
-        // Thousandths, written without the user's language having a say in the point.
+        // Format to three decimal places with '.' regardless of system locale.
         const long thousandths = std::lround(Value(i) * 1000.f);
         const long whole = std::labs(thousandths) / 1000;
         const long part = std::labs(thousandths) % 1000;
@@ -394,8 +392,8 @@ void Pack(const Picture& picture, float out[UniformFloats]) {
     const float output_w = std::max(picture.output_width, 1.f);
     const float output_h = std::max(picture.output_height, 1.f);
 
-    // The lines: the user's number, or the console's, halved until the screen has three of
-    // its pixels for each (fewer cannot show a line and its gap).
+    // Use the configured line count, or the console's native line count halved until there are
+    // at least three output pixels per line (fewer cannot resolve a scanline and its gap).
     const float native = static_cast<float>(g_native_lines.load(std::memory_order_relaxed));
     float lines = Value(Lines);
     if (lines < 1.f) {

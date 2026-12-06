@@ -3,11 +3,10 @@
 
 #pragma once
 
-// The old reader apps' own settings, read once (docs/one-program.md, "Settings": "The old
-// files are read once, the first time the program starts, and what differs from the defaults
-// becomes console settings; after that they are not used"). What the user changed in an
-// app's emulator (its value differs from that emulator's own default) and the program has a
-// setting for becomes that console's setting here, unless the console already has one.
+// One-time import of settings from legacy standalone reader apps (docs/one-program.md, "Settings").
+// On first startup, any emulator setting that differs from its emulator default and maps to a
+// Furoshiki setting is copied into that console's layer unless already set; legacy files are
+// ignored thereafter.
 
 #include <QList>
 #include <QString>
@@ -32,10 +31,9 @@ struct Source {
     QString file;
 };
 
-/// The old apps' settings files that are there: on Windows those of the apps beside the
-/// program's folder (C:\Readers\StationReader\settings.ini, FlycastReader\emu.cfg,
-/// PPSSPPReader\memstick\PSP\SYSTEM\ppsspp.ini) or in the user's folders where an app keeps
-/// them without its portable.txt; on Linux the apps' folders in the user's.
+/// Locates existing settings files from legacy reader apps: on Windows, sibling portable folders
+/// (StationReader\settings.ini, FlycastReader\emu.cfg, PPSSPPReader\memstick\PSP\SYSTEM\ppsspp.ini)
+/// or standard per-user app data directories; on Linux, standard per-user config directories.
 [[nodiscard]] QList<Source> Sources(const QString& program_folder);
 
 /// What a file's text holds that differs from its emulator's defaults, as the program's

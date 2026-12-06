@@ -45,7 +45,7 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
         REQUIRE_FALSE(info.title.trimmed().isEmpty());
         REQUIRE_FALSE(info.reads.trimmed().isEmpty());
         REQUIRE_FALSE(info.version.trimmed().isEmpty());
-        // A profile that speaks of the audio says one of the three choices.
+        // If a profile specifies an audio policy, it must be one of the valid CardAudio values.
         if (!info.audio.isEmpty()) {
             REQUIRE(ReaderSettings::CardAudioOfValue(info.audio).has_value());
             if (info.audio == QStringLiteral("never")) {
@@ -53,8 +53,8 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
             }
         }
     }
-    // The games whose lines have no voices get no audio on their cards unless the user says
-    // otherwise. None of the bundled games is one so far.
+    // Unvoiced games default to "never" for card audio unless overridden; none of the bundled
+    // profiles are unvoiced.
     REQUIRE(without_voices.isEmpty());
     std::sort(ids.begin(), ids.end());
     REQUIRE(ids == QStringList{QStringLiteral("6107179"), QStringLiteral("HDR-0072"), QStringLiteral("HDR-0074"), QStringLiteral("HDR-0151"),

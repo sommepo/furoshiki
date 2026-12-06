@@ -20,10 +20,9 @@ import org.readers.app.reader.ReaderSession
 import org.readers.app.reader.ScriptStore
 
 /**
- * The game scripts: the games whose text the reader can read (their scripts installed or
- * bundled, each with what it says of itself) and the scripts of the published list, to
- * install, update or remove; and scripts of the user's own, installed from files. In the game
- * list the games with a script carry the reader's badge.
+ * Manages game hook scripts: displays bundled, installed, and custom file-imported scripts along
+ * with the published catalog for installing, updating, or removing scripts. Supported games
+ * display a reader badge in the main game list.
  */
 class ReaderGamesActivity : ReaderScreen() {
     override val titleRes = R.string.reader_games

@@ -167,8 +167,8 @@ TEST_CASE("PopupModel: each sense says its dictionary's kind, for the popup's ta
     REQUIRE(kind(QStringLiteral("JMdict")) == QStringLiteral("word"));
     REQUIRE(kind(Q(u"漢字辞典"), Q(u"位")) == QStringLiteral("kanji"));
     REQUIRE(kind(Q(u"漢字辞典"), Q(u"位置")) == QStringLiteral("word"));
-    // Titles the rule missed (2026-11-26): a pitch dictionary named after kanji is not a kanji
-    // dictionary, 字源 is one, and two grammar dictionaries say neither 文法 nor grammar.
+    // Edge cases for title-based kind detection: pitch dictionaries mentioning "kanji" are word
+    // dictionaries, 字源 titles are kanji dictionaries, and some grammar dictionaries omit 文法/grammar.
     REQUIRE(kind(QStringLiteral("Kanjium Pitch Accents"), Q(u"位")) == QStringLiteral("word"));
     REQUIRE(kind(Q(u"角川新字源 改訂新版"), Q(u"髪")) == QStringLiteral("kanji"));
     REQUIRE(kind(Q(u"旺文社漢字典 第四版"), Q(u"髪")) == QStringLiteral("kanji"));
@@ -176,7 +176,7 @@ TEST_CASE("PopupModel: each sense says its dictionary's kind, for the popup's ta
     REQUIRE(kind(Q(u"毎日のんびり日本語教師")) == QStringLiteral("grammar"));
     REQUIRE(kind(Q(u"JLPT文法解説まとめ")) == QStringLiteral("grammar"));
     REQUIRE(kind(Q(u"名前 · Game"), Q(u"紅莉栖"), true) == QStringLiteral("name"));
-    // The user's kind wins.
+    // Explicit kind override takes precedence over title detection.
     TermEntry other = Sense(Q(u"大辞林"), {}, QStringLiteral("[]"));
     REQUIRE(PopupModel::KindOf(other, {{Q(u"大辞林"), QStringLiteral("grammar")}}) == QStringLiteral("grammar"));
 
@@ -288,8 +288,8 @@ TEST_CASE("PopupModel: models of real lookups, for pictures", "[.model]") {
     }
 }
 
-// How long a hover takes with a real library: a lookup starting at every character of a few
-// ordinary sentences (as Hachidori's JMdict benchmark does), then the popup's model of it.
+// Measures hover lookup latency with a real dictionary library by running a lookup at every
+// character across six Japanese sentences and building the popup model.
 //   READER_LOOKUP_DB=reader_dict.db reader_desktop_tests "[.lookup]"
 TEST_CASE("PopupModel: lookup timing with a real library", "[.lookup]") {
     const QString path = qEnvironmentVariable("READER_LOOKUP_DB");
@@ -298,7 +298,7 @@ TEST_CASE("PopupModel: lookup timing with a real library", "[.lookup]") {
     }
     DictionaryDatabase db{path};
     DictionaryLookup lookup{db};
-    // READER_LOOKUP_MAX: results per lookup (24, the popup's; Hoshidicts' own bench uses 16).
+    // READER_LOOKUP_MAX: maximum results per lookup (defaults to 24, matching the popup).
     const int max = qEnvironmentVariableIntValue("READER_LOOKUP_MAX") > 0
                         ? qEnvironmentVariableIntValue("READER_LOOKUP_MAX")
                         : 24;

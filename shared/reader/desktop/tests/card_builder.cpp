@@ -225,7 +225,7 @@ TEST_CASE("CardBuilder: a first setup's deck and note type", "[reader][cards]") 
     const QString in_empty = CardBuilder::ChooseNoteType(types, [](const QString&) -> qsizetype { return 0; }, fields);
     REQUIRE_FALSE(in_empty.isEmpty());
     REQUIRE(CardBuilder::SuggestMapping(fields(in_empty)).values().join(QLatin1Char(' ')).contains(QStringLiteral("{expression}")));
-    // None says: the user chooses.
+    // No field names indicate a word field, so leave the selection empty.
     REQUIRE(CardBuilder::ChooseNoteType({QStringLiteral("Cloze")}, [](const QString&) -> qsizetype { return 0; }, fields).isEmpty());
 }
 
@@ -313,7 +313,7 @@ TEST_CASE("CardBuilder: definitions by a dictionary's category", "[reader][cards
     REQUIRE(One(QStringLiteral("{monolingual-definition-fallback}"), card).contains(QStringLiteral("to eat")));
     REQUIRE_FALSE(One(QStringLiteral("{monolingual-definition-fallback-brief}"), card).contains(QStringLiteral("<i>(")));
     REQUIRE(One(QStringLiteral("{monolingual-definition-fallback-no-dictionary}"), card).contains(QStringLiteral("<i>(v1, vt)</i> ")));
-    // Without a choice a dictionary's title says what it is; "none" is the user's word against it.
+    // Without an explicit category, detect it from the dictionary title; "none" disables detection.
     REQUIRE(CardBuilder::CategoryOfTitle(QStringLiteral("JMdict (English)")) == QStringLiteral("bilingual"));
     REQUIRE(CardBuilder::CategoryOfTitle(QStringLiteral("Jitendex.org [2025-01-01]")) == QStringLiteral("bilingual"));
     REQUIRE(CardBuilder::CategoryOfTitle(Q(u"大辞林 第四版")) == QStringLiteral("monolingual"));
@@ -356,7 +356,7 @@ TEST_CASE("CardBuilder: definitions from names dictionaries", "[reader][cards]")
     CardContext card = WordCard();
     // No names dictionary among them: empty, and {glossary} as before.
     REQUIRE(One(QStringLiteral("{name-glossary}"), card).isEmpty());
-    // By its title (JMnedict), by the user's choice, and a game's own names dictionary.
+    // Detected by title (JMnedict), explicit kind override, or a game-scoped names dictionary.
     card.word->entries[1].dictionary = QStringLiteral("JMnedict");
     QString names = One(QStringLiteral("{name-glossary}"), card);
     REQUIRE(names.contains(Q(u"食物")));

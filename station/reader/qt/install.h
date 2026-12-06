@@ -38,10 +38,9 @@ bool PointerPress(float x, float y, bool left_button);
 bool PointerMove(float x, float y);
 bool PointerRelease(float x, float y);
 
-/// The system's own window for choosing a folder (on Windows: with the network and every
-/// drive in it, which the emulator's built-in list has not). False where there is none to
-/// be had (the built-in list is used then) ; true when it was shown: `folder` is the chosen
-/// one, or empty when the user closed the window.
+/// Opens the native OS folder picker (on Windows, this includes network paths and all drives,
+/// unlike the emulator's built-in picker). Returns false if unavailable (fall back to the
+/// built-in picker), or true if shown, setting `folder` to the selected path or empty if cancelled.
 bool PickFolder(const char* title, std::string& folder);
 
 } // namespace ReaderUi

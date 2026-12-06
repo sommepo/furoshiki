@@ -1,25 +1,18 @@
 // SPDX-FileCopyrightText: PCSX2 Reader fork contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// PCSX2's own settings as settings of the program's (2026-11-30, the maintainer: "add back in all
-// emulator settings (relating to technical stuff like graphics, emulation, not controller settings
-// etc) for all consoles on all platforms"). The rows of PCSX2's Emulation, Graphics (Display,
-// Rendering, Hardware Fixes, Upscaling Fixes, Texture Replacement, Post-Processing) and Advanced
-// pages, each a key of PCSX2.ini. Shared by PCSX2's core (pcsx2_core.cpp) and ARMSX2's
-// (../../../armsx2/.../reader/core_library/armsx2_core.cpp), whose PCSX2 has the same keys.
+// Exposes PCSX2 technical settings (Emulation, Graphics, Hardware Fixes, Upscaling Fixes, Texture
+// Replacement, Post-Processing, and Advanced) as core settings backed by PCSX2.ini keys. Shared
+// between PCSX2 (pcsx2_core.cpp) and ARMSX2 (../../../armsx2/.../reader/core_library/armsx2_core.cpp).
 //
-// Left out: controllers and hotkeys, memory cards, folders, the OSD (Furoshiki shows its own),
-// capture and dumping, the network and the hard disk, the audio output (the program plays the
-// sound), the TV shaders (the CRT picture is the program's), and what the cores keep themselves
-// (renderer, resolution, aspect, vsync, blending, texture filter, fast boot, widescreen patches,
-// the volume). PCSX2's sound settings belong to its output, which the cores replace with the
-// program's, so there are none here.
+// Intentionally omitted: controllers and hotkeys, memory cards, folders, OSD (handled by the host),
+// capture/dumping, network/HDD, audio output (replaced by the host), TV shaders (replaced by the
+// host CRT shader), and base settings already managed directly by the cores (renderer, resolution,
+// aspect ratio, vsync, blending, texture filter, fast boot, widescreen patches, volume).
 //
-// A setting the program says nothing of is taken out of the core's layer, so PCSX2's own default
-// applies. The desktop program hands every setting a core lists, its default included, so there
-// every row is written: each default here is PCSX2's own (checked against Pcsx2Config.cpp), and a
-// game's entry of PCSX2's game database still goes over it. Android hands only the values set in
-// a layer.
+// Unspecified settings are removed from the core layer so PCSX2's own defaults apply. Desktop
+// passes every listed setting including defaults (matched against Pcsx2Config.cpp, still
+// overridable by PCSX2's GameDB); Android passes only explicitly overridden values.
 
 #pragma once
 

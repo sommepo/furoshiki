@@ -216,7 +216,7 @@ bool OcrHelper::Start(const Lines::Helper& helper, QString& problem) {
     }
     process = new QProcess(this);
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    // Nothing of a Python the user has of their own reaches the helper's.
+    // Clear system Python environment variables so the helper uses its own bundled Python.
     environment.remove(QStringLiteral("PYTHONHOME"));
     environment.remove(QStringLiteral("PYTHONPATH"));
     for (const auto& [name, value] : local.environment) {

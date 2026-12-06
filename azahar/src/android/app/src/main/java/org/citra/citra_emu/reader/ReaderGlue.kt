@@ -127,8 +127,8 @@ object ReaderGlue {
     }
 
     /**
-     * Until 2026-10-17 this app wrote "no button" as 0, the other reader apps as -1, which the
-     * shared settings offer now: a 0 kept from then is made -1 once.
+     * Migrates legacy "no button" preference values from "0" to "-1" to match the shared
+     * reader settings convention.
      */
     private fun noneIsMinusOne(context: Context) {
         val preferences = ReaderSettings(context).preferences
@@ -144,13 +144,12 @@ object ReaderGlue {
         if (changed) edit.apply()
     }
 
-    // ---- The user's own scripts ----
+    // ---- Custom game scripts ----
 
     /**
-     * The user's own game scripts were kept in the user folder's reader/profiles until
-     * 2026-10-17; since then they are in the app's own folder, as in the other reader apps
-     * (Reader settings, Supported games, Install from a file). What is in the old folder is
-     * copied over once, never over a file of the same name.
+     * One-time migration that copies custom game scripts from the legacy `reader/profiles`
+     * directory inside the Citra data directory into the app's own profiles directory (matching
+     * the other reader apps), without overwriting existing files.
      */
     private fun moveUserProfiles(context: Context) {
         val settings = ReaderSettings(context)

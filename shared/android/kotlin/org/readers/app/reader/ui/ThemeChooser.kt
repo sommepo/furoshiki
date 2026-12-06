@@ -17,11 +17,9 @@ import org.readers.app.reader.Console
 import org.readers.app.reader.ReaderSettings
 
 /**
- * The popup theme chosen with the popup in front of you (the maintainer, 2026-11-24: "Lots of popup
- * themes but without a preview of them on the popup page ... impossible to know the difference"):
- * in place of the list's plain radio buttons, a dialog with the popup drawn above the themes, a
- * word and its grammar entry in the theme in hand. A tap on a theme, or a controller's d-pad
- * moving to it, draws it there at once; OK keeps it, Cancel leaves the setting as it was.
+ * Popup theme picker dialog with a live [PopupPage] preview above the theme list, showing a
+ * sample word and grammar entry. Tapping or navigating with the d-pad updates the preview
+ * immediately; OK saves the selection and Cancel discards changes.
  */
 object ThemeChooser {
     fun show(context: Context, preference: ListPreference) {

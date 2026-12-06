@@ -9,8 +9,8 @@ import java.io.File
 import org.readers.app.reader.ReaderLog as Log
 
 /**
- * Plays a card's audio clip, for the user to hear what the card would get before it is made.
- * The game is not silenced meanwhile: what it plays now is heard along with the clip. Main thread.
+ * Previews a card's captured audio clip before card creation.
+ * Game audio is not muted during playback, so the clip plays alongside it. Main thread.
  */
 class ClipPlayer {
     private var player: MediaPlayer? = null

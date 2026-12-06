@@ -40,17 +40,15 @@ object ConsoleLook {
     fun drawPointer(canvas: Canvas, paint: Paint, x: Float, y: Float, size: Float) =
         look.drawPointer(canvas, paint, x, y, size)
 
-    /** The screens that are not a page of the settings: their header is their own name alone. */
+    /** Standalone reader screens whose toolbar titles omit the "Settings · " prefix. */
     private val OWN_HEADER = setOf("ReaderStatsActivity", "ReaderBacklogActivity", "ReaderStartActivity")
 
     /**
-     * Dresses one of the reader's screens ([ReaderScreen]: the settings' pages, Dictionaries, Anki
-     * setup, Statistics, Game scripts, the CRT filter) as the home page is drawn, so that a
-     * setting does not change its look one tap in (the maintainer, 2026-11-20): the page's faces
-     * (its text face for names, its small tracked capitals for values, buttons and the header),
-     * the theme's colours ([theme]), the header as the page's "‹ Settings · Reading" with a
-     * hairline under it. The rows of the settings themselves are layout/shelf_preference. Views
-     * that come later (a list's rows) are dressed as they are laid out.
+     * Styles a reader activity ([ReaderScreen]: settings pages, Dictionaries, Anki setup,
+     * Statistics, Game scripts, CRT filter) to match the home shelf theme so sub-screens stay
+     * visually consistent. Applies the active theme colours ([theme]), typography (body face for
+     * labels, tracked uppercase monospace for headers, values, and buttons), and the "‹ Settings ·
+     * Section" header bar with a hairline divider. Dynamically added list rows are styled on layout.
      */
     @Suppress("UNUSED_PARAMETER")
     fun dressScreen(activity: android.app.Activity, root: android.widget.LinearLayout,

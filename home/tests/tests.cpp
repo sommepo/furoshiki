@@ -129,16 +129,16 @@ int main(int argc, char** argv) {
     Home::Library library = Home::Load(folder.path());
     const Home::Library whole = library;
     {
-        // Days read in a row: today need not be read yet, a day missed ends the run.
+        // Consecutive reading streak: today does not need activity yet; a missed day breaks the streak.
         const QList<Home::Day> days{{QStringLiteral("2026-11-05"), 900, 0}, {QStringLiteral("2026-11-07"), 10, 0},
                                     {QStringLiteral("2026-11-08"), 0, 0},   {QStringLiteral("2026-11-09"), 1200, 0},
                                     {QStringLiteral("2026-11-10"), 300, 0}};
         CHECK(Home::CharsOn(days, QStringLiteral("2026-11-09")) == 1200);
         CHECK(Home::CharsOn(days, QStringLiteral("2026-11-06")) == 0);
         CHECK(Home::Streak(days, QStringLiteral("2026-11-10")) == 2);
-        CHECK(Home::Streak(days, QStringLiteral("2026-11-11")) == 2); // not read yet today
+        CHECK(Home::Streak(days, QStringLiteral("2026-11-11")) == 2); // no reading recorded yet today
         CHECK(Home::Streak(days, QStringLiteral("2026-11-12")) == 0);
-        CHECK(Home::Streak(days, QStringLiteral("2026-11-08")) == 1); // the 7th; the 8th read nothing
+        CHECK(Home::Streak(days, QStringLiteral("2026-11-08")) == 1); // counts Nov 7; Nov 8 has 0 chars
         CHECK(Home::Streak({}, QStringLiteral("2026-11-10")) == 0);
     }
     // The consoles in their order, whatever the files are called.
@@ -398,8 +398,8 @@ int main(int argc, char** argv) {
         CHECK(layered("reader_popup_hide_tags", "3ds") == QStringLiteral("true"));
     }
 
-    // The popup's controls (popup_controls.h): one block of the user's CSS, read back as it was
-    // written, replaced in place, taken out when every control is the look's own.
+    // Popup style controls (popup_controls.h): stored as a managed block in custom CSS, parsed
+    // back identically, updated in place, and removed when all controls match theme defaults.
     {
         namespace Controls = Home::PopupControls;
         const QString mine = QStringLiteral(".popup { border-radius: 9px; }\n");
@@ -438,14 +438,14 @@ int main(int argc, char** argv) {
             }
             return false;
         };
-        // DuckStation's file as Station Reader writes it, everything at its default...
+        // DuckStation config as Station Reader writes it with all defaults...
         const QString station = QStringLiteral(
             "[Console]\nRegion = Auto\n\n[GPU]\nRenderer = OpenGL\nResolutionScale = 1\nTrueColor = false\n"
             "TextureFilter = Nearest\nPGXPEnable = false\n\n[Display]\nAspectRatio = Auto (Game Native)\n"
             "Stretch = false\nVSync = false\n\n[CDROM]\nReadSpeedup = 1\n\n[Audio]\nOutputVolume = 100\n"
             "OutputMuted = false\n\n[BIOS]\nPatchFastBoot = false\n\n[Reader]\nPlayStationHome = true\n");
         CHECK(Home::OldSettings::FromStation(station).isEmpty());
-        // ... and with what a user changes.
+        // ...and with custom overrides.
         QString changed = station;
         changed.replace(QStringLiteral("ResolutionScale = 1"), QStringLiteral("ResolutionScale = 3"))
             .replace(QStringLiteral("TrueColor = false"), QStringLiteral("TrueColor = true"))
@@ -461,7 +461,7 @@ int main(int argc, char** argv) {
         CHECK(has(from_station, "ps1", "picture.aspect", "4:3"));
         CHECK(has(from_station, "ps1", "sound.volume", "60"));
         CHECK(has(from_station, "ps1", "ps1.region", "ntsc-j"));
-        // Flycast's emu.cfg: the USA and English are its defaults, not the user's choice.
+        // Flycast emu.cfg: USA region and English language are defaults, not custom overrides.
         const QString flycast = QStringLiteral(
             "[config]\nDreamcast.Language = 1\nDreamcast.Region = 1\naica.Volume = 100\nrend.Resolution = 1440\n"
             "rend.TextureFiltering = 0\nrend.WideScreen = yes\n[window]\n");
@@ -521,8 +521,8 @@ int main(int argc, char** argv) {
         QDir(eden).mkpath(QStringLiteral("nand"));
         const Home::AppFolders::Folders the_switch = Home::AppFolders::Of(QStringLiteral("switch"), {});
         CHECK(the_switch.system == eden && the_switch.saves == eden + QStringLiteral("/nand"));
-        // The program's own Switch folder counts with its keys only: Eden makes nand/ there by
-        // itself, and that kept the app's keys away on the maintainer's Z13.
+        // The program's own Switch folder counts as populated only when keys are present; Eden
+        // creates nand/ automatically, which would otherwise shadow an existing keys folder.
         const QString own = apps.filePath(QStringLiteral("own-switch"));
         QDir(own).mkpath(QStringLiteral("nand"));
         CHECK(!Home::AppFolders::HasSystemFiles(QStringLiteral("switch"), own));
@@ -629,7 +629,7 @@ int main(int argc, char** argv) {
         }
         CHECK(Home::LooksLikePairing(QStringLiteral("  READERSYNC://pair?v=1")));
         CHECK(!Home::LooksLikePairing(QStringLiteral("/games/a.iso")));
-        // The user's other services a link may name; what it does not know is left alone.
+        // Optional service URLs included in a pairing link; unknown keys are ignored.
         const auto with = Home::ParsePairing(QStringLiteral(
             "readersync://pair?v=1&sync=10.0.0.2&code=X&tracker=http%3A//10.0.0.5%3A8788&furochibi=https://box.example.ts.net:8794/&bridge=x"));
         CHECK(with.has_value());
@@ -699,9 +699,9 @@ int main(int argc, char** argv) {
         }
     }
 
-    // The CRT picture switched off once (2026-11-24): a kept line that switches it on is turned off
-    // with its other values as they were; one that does not is left alone; every layer with a value
-    // of its own is found.
+    // One-time CRT disable migration: any stored CRT config with enabled=1 is switched to
+    // enabled=0 while preserving all other parameters; configs without enabled=1 are unchanged,
+    // and every layer with an explicit CRT override is enumerated.
     {
         using namespace Home::CrtLayers;
         CHECK(Off(QStringLiteral("enabled=1.000;warp=0.300;frame=2.000")) == QStringLiteral("enabled=0.000;warp=0.300;frame=2.000"));
@@ -766,8 +766,8 @@ int main(int argc, char** argv) {
         CHECK(again.Raw(Key, QStringLiteral("ps1")) == QStringLiteral("frame=0.000"));
     }
 
-    // The game add-ons: found in the shared folder's addons and beside the program's folder,
-    // their scripts copied in (a user's own kept once), their settings put in once.
+    // Game add-ons: discovered in shared/addons and beside the program directory; their scripts
+    // are copied in (backing up any existing custom script once) and settings are applied once.
     {
         QTemporaryDir root;
         const QString shared = root.filePath(QStringLiteral("shared"));
@@ -813,7 +813,7 @@ int main(int argc, char** argv) {
             CHECK(Home::ApplySettings(*kakuremino, play, QStringLiteral("ps2"), QStringLiteral("SLPM-67002"), state));
             CHECK(play.Raw(QStringLiteral("picture.aspect"), QStringLiteral("ps2"), QStringLiteral("SLPM-67002")) ==
                   QStringLiteral("stretch"));
-            // The user takes it out: it is not put back.
+            // Once cleared, the add-on does not re-apply the setting.
             play.Clear(QStringLiteral("picture.aspect"), QStringLiteral("ps2"), QStringLiteral("SLPM-67002"));
             CHECK(!Home::ApplySettings(*kakuremino, play, QStringLiteral("ps2"), QStringLiteral("SLPM-67002"), state));
             CHECK(!play.IsSet(QStringLiteral("picture.aspect"), QStringLiteral("ps2"), QStringLiteral("SLPM-67002")));
@@ -1828,9 +1828,9 @@ server.serve_forever()
                 delete other;
             }
 #endif
-            // Wine since 10 (GE-Proton 11 on a Deck, 2026-12-03): the game runs in
-            // lib/wine/<arch>-unix, the launcher is bin/wine three folders up, and the game's
-            // environment has what Wine set for that one process.
+            // Wine 10+ layout (e.g. GE-Proton 11): the game process runs from
+            // lib/wine/<arch>-unix, the launcher is bin/wine three directories up, and the
+            // process environment contains Wine-internal variables that must be filtered out.
             {
                 const QString proc11 = made.path() + QStringLiteral("/wine11/proc"), files = made.path() + QStringLiteral("/wine11/GE-Proton11/files");
                 QDir().mkpath(files + QStringLiteral("/lib/wine/i386-unix"));
@@ -2101,7 +2101,7 @@ function handler(regs, index) {
 }
 )js"), &busy_count);
         CHECK(busy_count.converted == 0 && busy_count.why_not.size() == 1);
-        // Kept, found, installed beside the user's own scripts, chosen.
+        // Round-trip JSON storage, lookup, installation alongside custom scripts, and hook selection.
         const QList<Game> back = FromJson(ToJson(psp + agent));
         CHECK(back.size() == psp.size() + agent.size() && Find(back, QStringLiteral("psp"), QStringLiteral("NPJH00001")).value(0).source == QStringLiteral("Agent"));
         QTemporaryDir profiles;
@@ -2215,8 +2215,8 @@ function handler(regs, index) {
         SetCurrent(OfFamily(Xbox));
     }
 
-    // A controller's Bluetooth address in Windows' instance ids and device paths (pad_bluetooth.h),
-    // as the maintainer's PC has them for the 8BitDo Pro 2, the SN30 Pro and the Xbox controller.
+    // Bluetooth address extraction from Windows instance IDs and HID device paths
+    // (pad_bluetooth.h), covering 8BitDo Pro 2, SN30 Pro, and Xbox Wireless controller formats.
     {
         using namespace Home::PadBluetooth;
         const QString hid_child = QStringLiteral(
@@ -2630,7 +2630,7 @@ function handler(regs, index) {
         };
         CHECK(length(1.0 / 60) > 0.25 && length(1.0 / 60) < 0.40);
         CHECK(length(0.045) < 0.45);
-        CHECK(length(0.100) < 0.45); // two seconds, until 2026-12-04
+        CHECK(length(0.100) < 0.45); // slow frames still finish the glide promptly
         CHECK(length(0.300) <= 0.60); // two frames
         // After standing still: one frame on, as long as a frame takes here, whatever time passed.
         CHECK(std::fabs(Home::ShelfTimeStep(30.0, false, 6) - 1.0 / 60) < 1e-9);

@@ -9,13 +9,13 @@ import java.net.URL
 import java.security.SecureRandom
 
 /**
- * Google Lens as an OCR engine: the text area is sent to Google's Lens service, the one Chrome's
- * own Lens overlay asks, and its answer (paragraphs, lines, words and where each lies) is read
- * back. The best reading of Japanese there is, at about a second or two a line; **every area read
- * goes to Google**, so it is never the default (the user chooses it in Settings, *OCR engine*).
+ * Google Lens OCR client using the same endpoint as Chrome's Lens overlay, returning paragraphs,
+ * lines, words, and bounding boxes. Provides high-accuracy Japanese OCR (~1-2 s per line), but
+ * **sends every captured text region to Google**, so it is never enabled by default and must be
+ * explicitly selected in Settings (*OCR engine*).
  *
- * The request and the answer are protocol buffers, written and read here by hand: only the few
- * fields this needs ([Proto]), so no library comes with it.
+ * Uses a minimal hand-written protobuf encoder/decoder ([Proto]) for the required fields only,
+ * avoiding a protobuf runtime dependency.
  */
 object GoogleLens {
     private const val ADDRESS = "https://lensfrontend-pa.googleapis.com/v1/crupload"

@@ -102,11 +102,9 @@ WineStart InjectUnderWine(const WineProcess& wine, qint64 pid, const QString& in
         start.command.prepend(wrapper);
     }
     if (!terminal.isEmpty()) {
-        // frida-inject.exe under Wine stops at its start without a terminal (it asks Windows for
-        // the console's code page, is refused, and its warning about that ends it: seen on a
-        // Deck, GE-Proton 11, 2026-12-03). script(1) gives it one. A terminal breaks a line at
-        // its width, so it is made as wide as it may be; the host sends longer messages in
-        // parts (hooks/agent_host.js).
+        // Under Wine/GE-Proton, frida-inject.exe exits at startup without a PTY because its
+        // console code page query fails. Wrapping it with script(1) provides a PTY; set a wide
+        // column width to avoid line wrapping, and split longer messages in hooks/agent_host.js.
         QStringList words;
         for (const QString& word : start.command) {
             words.append(ShellWord(word));

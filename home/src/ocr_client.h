@@ -76,7 +76,7 @@ public:
     void Unfollow();
     /// For the log and the tests: "reading · http://…", "no answer · http://… · connection refused".
     [[nodiscard]] QString Status() const;
-    /// For the user, as a sentence: what the helper is doing, or what to do about it.
+    /// Human-readable status sentence describing what the helper is doing or any required action.
     [[nodiscard]] QString Said() const;
     /// Pictures sent and taken since Set (a test's figures).
     [[nodiscard]] int Sent() const {

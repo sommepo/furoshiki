@@ -11,19 +11,17 @@ class ReaderSettings(context: Context) {
     val preferences: SharedPreferences = fresh(context)
 
     /**
-     * A device with a second display (the AYN Thor): it never shows on-screen controls (the
-     * maintainer, 2026-11-24: "on screen controls shouldnt appear on dual screen devices ever").
+     * True on devices with a second display (such as the AYN Thor). On-screen touch controls are
+     * always suppressed on dual-screen devices.
      */
     val twoScreens: Boolean = secondDisplay(context)
 
     init {
-        // The add button's corner, moved to the top right once (the getter does it).
+        // Run the one-time migration that moves the card button corner to the top right.
         cardCorner
-        // Tap to advance on again, once, where a device has no controls of its own: the maintainer,
-        // 2026-11-30, on the Y700 ("tap to advance seems to no longer work at all (both should
-        // work)"), where it was kept off. Its first value was kept as the device looked when a
-        // settings page first opened ([keepTouchPlayDefault]), so a tablet in a controller that
-        // counted as its own could keep it off for good. Off on purpose stays off after this.
+        // One-time migration to re-enable touch play on devices without built-in controls (such as
+        // tablets where it was previously saved as false while an external controller was attached).
+        // Explicit changes after this migration are preserved.
         if (!preferences.getBoolean(KEY_TOUCH_PLAY_ONCE, false)) {
             val edit = preferences.edit().putBoolean(KEY_TOUCH_PLAY_ONCE, true)
             if (!ayn && preferences.contains(KEY_TOUCH_PLAY) && !preferences.getBoolean(KEY_TOUCH_PLAY, true)) {
@@ -31,7 +29,7 @@ class ReaderSettings(context: Context) {
             }
             edit.apply()
         }
-        // What the setting *Next line button* kept until it went (2026-11-30): no longer read.
+        // Remove obsolete preference keys left over from the removed Next line button setting.
         if (FORMER_KEYS.any { preferences.contains(it) }) {
             preferences.edit().apply { for (key in FORMER_KEYS) remove(key) }.apply()
         }
@@ -56,12 +54,11 @@ class ReaderSettings(context: Context) {
     val wordMarkColour: String get() = preferences.getString(KEY_WORD_MARK_COLOUR, WORD_MARK_COLOUR_DEFAULT)!!
 
     /**
-     * The corner of each headword's part of the popup where its card buttons stand:
-     * "top_right" (the default), "top_left", "bottom_left" or "bottom_right".
+     * Corner of each popup headword section where Anki card buttons are placed:
+     * "top_right" (default), "top_left", "bottom_left", or "bottom_right".
      *
-     * The maintainer, 2026-11-24: "put the add button in top right by default for users, on this
-     * update override their setting for this". So once ([KEY_CARD_CORNER_MOVED]) whatever was kept
-     * becomes the top right; a corner chosen after that stays.
+     * A one-time migration ([KEY_CARD_CORNER_MOVED]) resets existing saved values to "top_right";
+     * subsequent changes are preserved.
      */
     val cardCorner: String
         get() {
@@ -82,20 +79,20 @@ class ReaderSettings(context: Context) {
     val popupAutoHideSeconds get() = preferences.getInt(KEY_POPUP_AUTOHIDE, 15).coerceIn(0, 120)
 
     /**
-     * With the cursor: the popup goes away when the cursor leaves its word and the popup. On by
-     * default since 2026-11-15 (the maintainer's choice on the Thor, made the published default).
+     * Automatically hides the dictionary popup when the cursor moves off both the looked-up word
+     * and the popup itself. Enabled by default.
      */
     val popupHideOnCursorExit get() = preferences.getBoolean(KEY_POPUP_HIDE_ON_EXIT, true)
 
     /**
-     * The popup's look: "console" (the popup page in the console's colours), one of
-     * [POPUP_THEMES] ("furoshiki", "yomitan-dark", "paper"...), or "classic" (drawn as before the
-     * page). Unless the user chose one ("auto", the first value and the default since
-     * 2026-11-17), the look of the home page's theme ([shelfTheme], [popupThemeOfShelf]).
+     * Active popup visual theme: "console" (console accent colours), one of [POPUP_THEMES]
+     * ("furoshiki", "yomitan-dark", "paper", etc.), or "classic" (legacy native renderer).
+     * Defaults to "auto", which derives the theme from the home shelf theme
+     * ([shelfTheme], [popupThemeOfShelf]).
      */
     val popupTheme: String get() = themeOf(preferences.getString(KEY_POPUP_THEME, POPUP_THEME_AUTO))
 
-    /** The look a value of the popup theme setting stands for (the theme chooser's preview too). */
+    /** Resolves a popup theme preference value to its effective theme name. */
     fun themeOf(value: String?): String = when (value) {
         "classic", "console" -> value
         in POPUP_THEMES -> value!!
@@ -108,11 +105,11 @@ class ReaderSettings(context: Context) {
      */
     val shelfTheme: String? get() = preferences.getString(KEY_SHELF_THEME, null)
 
-    /** What the user said dictionaries are on Anki cards, by title (DictionaryCategories). */
+    /** Per-dictionary Anki card category overrides keyed by dictionary title (DictionaryCategories). */
     val dictionaryCategories: Map<String, String> get() =
         org.readers.app.reader.dict.DictionaryCategories.parse(preferences.getString(KEY_DICTIONARY_CATEGORIES, null))
 
-    /** The kinds the user gave dictionaries, by title (DictionaryKinds): the popup's tabs. */
+    /** Per-dictionary popup tab kind overrides keyed by dictionary title (DictionaryKinds). */
     val dictionaryKinds: Map<String, String> get() =
         org.readers.app.reader.dict.DictionaryKinds.parse(preferences.getString(KEY_DICTIONARY_KINDS, null))
 
@@ -165,11 +162,11 @@ class ReaderSettings(context: Context) {
     val dictionaryFolds: org.json.JSONObject get() =
         runCatching { org.json.JSONObject(preferences.getString(KEY_DICTIONARY_FOLDS, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
 
-    /** A dictionary's name in the popup where the user gave it one: a JSON object, title → name. */
+    /** Custom display names for dictionaries in the popup, stored as a JSON map of title to name. */
     val dictionaryNames: org.json.JSONObject get() =
         runCatching { org.json.JSONObject(preferences.getString(KEY_DICTIONARY_NAMES, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
 
-    /** A dictionary's own CSS, for its meanings alone, after its stylesheet: a JSON object, title → CSS. */
+    /** Per-dictionary custom CSS applied after the dictionary's own stylesheet, stored as a JSON map of title to CSS. */
     val dictionaryCss: org.json.JSONObject get() =
         runCatching { org.json.JSONObject(preferences.getString(KEY_DICTIONARY_CSS, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
 
@@ -191,7 +188,7 @@ class ReaderSettings(context: Context) {
     /** The Local Audio Server add-on's file on this device, asked before every other source (WordAudio.fromLocal); empty: none. */
     val wordAudioLocal: String get() = preferences.getString(KEY_WORD_AUDIO_LOCAL, "")!!
 
-    /** The user's own CSS for the popup page, applied after its theme (shared/popup/README.md). */
+    /** Custom CSS injected into the dictionary popup page after its theme stylesheet (shared/popup/README.md). */
     val popupCss: String get() = preferences.getString(KEY_POPUP_CSS, "")!!
 
     /** A word that is not in Anki is marked in the popup (a soft tint behind it). */
@@ -222,9 +219,8 @@ class ReaderSettings(context: Context) {
     )
 
     /**
-     * A word not in Anki that is among the commonest this many (by the frequency dictionaries'
-     * ranks) counts as well known; 0 for none. 2000 by default: of the user's mined words, under
-     * 1 % rank higher than that (measured 2026-11-13).
+     * Frequency rank threshold below which words not in Anki are treated as well known (0 disables).
+     * Defaults to 2000, above which fewer than 1% of mined vocabulary words typically rank.
      */
     val wordMarkCommonRank get() = preferences.getInt(KEY_WORD_MARKS_COMMON, 2000).coerceIn(0, 100_000)
 
@@ -247,9 +243,9 @@ class ReaderSettings(context: Context) {
     val popupHeightPercent get() = preferences.getInt(KEY_POPUP_HEIGHT, 27).coerceIn(10, 80)
 
     /**
-     * The popup is as tall as the entry in hand (the first, or the one the d-pad is on), up to
-     * [POPUP_FIT_LIMIT_PERCENT] of the screen; off: as its content up to [popupHeightPercent].
-     * On by default (the maintainer, 2026-11-20: a definition must never be out of sight).
+     * Sizes the popup height to fit the active entry (first entry or d-pad selection) up to
+     * [POPUP_FIT_LIMIT_PERCENT] of the screen height so definitions stay visible; when off,
+     * caps height at [popupHeightPercent]. Enabled by default.
      */
     val popupFitEntry get() = preferences.getBoolean(KEY_POPUP_FIT, true)
 
@@ -287,20 +283,20 @@ class ReaderSettings(context: Context) {
     val cursorSpeed get() = preferences.getInt(KEY_CURSOR_SPEED, 100).coerceIn(25, 300)
 
     /**
-     * How long the pointer rests on a word before it is looked up, in milliseconds (0 to 700, 100
-     * by default): sweeping across words no longer looks each up (the maintainer, 2026-11-17).
+     * Delay in milliseconds before hovering over a word triggers a lookup (0 to 700, default 100),
+     * preventing accidental lookups while sweeping the cursor across text.
      */
     val hoverDelayMs get() = preferences.getInt(KEY_HOVER_DELAY, HOVER_DELAY_DEFAULT).coerceIn(0, 700)
 
     /**
-     * On a character of the game's text the cursor is a frame around that character. Off: it
-     * stays a ring that moves freely over the text. Off by default since 2026-11-15.
+     * When enabled, snaps the cursor into a highlight frame around the hovered character;
+     * when off (default), renders a free-moving ring over the text.
      */
     val cursorFrame get() = preferences.getBoolean(KEY_CURSOR_FRAME, false)
 
     /**
-     * With a new line the cursor is put just before its first character. Off: it stays where
-     * it was left. Off by default since 2026-11-15.
+     * When enabled, moves the cursor just before the first character on each new line;
+     * when off (default), keeps the cursor at its last position.
      */
     val cursorHome get() = preferences.getBoolean(KEY_CURSOR_HOME, false)
 
@@ -308,9 +304,8 @@ class ReaderSettings(context: Context) {
     val panelEnabled get() = preferences.getBoolean(KEY_PANEL_ENABLED, true)
 
     /**
-     * The device's volume buttons go on to the next line, as a tap does in a game played by touch
-     * (the advance button), instead of changing the volume. Off by default; switched in the game menu
-     * (a two-finger tap; the maintainer, 2026-11-30).
+     * Uses hardware volume buttons to advance to the next line instead of adjusting volume.
+     * Disabled by default; toggled from the in-game menu (two-finger tap).
      */
     var volumeAdvance
         get() = preferences.getBoolean(KEY_VOLUME_ADVANCE, false)
@@ -328,10 +323,9 @@ class ReaderSettings(context: Context) {
     val rereadColour get() = preferences.getBoolean(KEY_REREAD_COLOUR, true)
 
     /**
-     * The game's button pressed by the panel's advance control, by touch play and by the volume
-     * buttons: the console's confirm button ([Console.advanceButton]). There was a setting for it,
-     * *Next line button*, until 2026-11-30, when the maintainer asked for it to go ("it seems like
-     * something that shouldnt exist"): a value saved by it is no longer read.
+     * Console button pressed by the panel advance control, touch play, and volume-button advance.
+     * Always uses the console's confirm button ([Console.advanceButton]); legacy preference keys
+     * from the removed Next line button setting are ignored.
      */
     val advanceButton: Int get() = Console.advanceButton(null)
 
@@ -346,19 +340,18 @@ class ReaderSettings(context: Context) {
     private val ayn get() = android.os.Build.MANUFACTURER.equals("AYN", ignoreCase = true)
 
     /**
-     * The controller's buttons drawn small over every game (ui/TouchButtons: the d-pad at the
-     * left, the face buttons at the right, tucked away by their tabs), with the menu's button
-     * in the corner: on at first where the device has no game controls of its own, and the
-     * user's to switch on any device (a handheld's owner who wants them all the same).
+     * Compact on-screen gamepad overlay (ui/TouchButtons: d-pad on the left, face buttons on the
+     * right, collapsible via tabs, plus a corner menu button). Enabled by default on devices
+     * without built-in game controls, and disabled on dual-screen devices.
      */
     var touchButtons
         get() = !twoScreens && preferences.getBoolean(KEY_TOUCH_BUTTONS, touchPlayAtFirst())
         set(value) = preferences.edit().putBoolean(KEY_TOUCH_BUTTONS, value).apply()
 
     /**
-     * Keeps Play by touch's first value, so that its switch shows it: on for a phone or tablet,
-     * off for a handheld with a controller of its own (an AYN Thor) — the maintainer plays by
-     * touch on the Fold only.
+     * Persists the initial touch-play and touch-buttons defaults so settings switches reflect them:
+     * enabled on phones and tablets without built-in controls, disabled on dedicated handhelds
+     * with built-in controllers (such as the AYN Thor).
      */
     fun keepTouchPlayDefault() {
         if (!preferences.contains(KEY_TOUCH_PLAY)) {
@@ -424,7 +417,7 @@ class ReaderSettings(context: Context) {
     enum class CardAudio(val value: String) {
         ALWAYS("always"),
 
-        /** The user is asked for each card, and can listen first. */
+        /** Prompts on each card with an option to preview the audio clip first. */
         ASK("ask"),
         NEVER("never");
 
@@ -454,9 +447,8 @@ class ReaderSettings(context: Context) {
     }
 
     /**
-     * What a card of the game [gameKey] does with its line's audio: the user's choice for the
-     * game, else what the game's profile says of it ([profileDefault]: a game without voices
-     * says *never*), else the general choice.
+     * Resolves card line audio behaviour for [gameKey]: per-game override first, then the game
+     * profile default ([profileDefault], e.g. NEVER for unvoiced games), then [cardAudioGeneral].
      */
     fun cardAudioFor(gameKey: String, profileDefault: CardAudio? = null): CardAudio =
         cardAudioOf(gameKey) ?: profileDefault ?: cardAudioGeneral
@@ -588,8 +580,8 @@ class ReaderSettings(context: Context) {
         private const val STEAM_VENDOR = 0x28DE
 
         /**
-         * The tags a card gets until the user sets their own: the app's key unless an app that
-         * plays several consoles names its own (Furoshiki: "furoshiki", not the running core's key).
+         * Default tags applied to newly created cards when no custom tags are configured:
+         * uses the app key unless a multi-console host sets its own (e.g. "furoshiki").
          */
         @JvmStatic
         var ankiTagsDefault: String? = null
@@ -613,12 +605,12 @@ class ReaderSettings(context: Context) {
 
         const val KEY_TOUCH_BUTTONS = "reader_touch_buttons"
 
-        /** A tick in the hand when a card lands and as the popup steps to another entry (ReaderHaptics). */
+        /** Haptic feedback when a card is created or when stepping between popup entries (ReaderHaptics). */
         const val KEY_HAPTICS = "reader_haptics"
         const val KEY_SCREEN_TEXT = "reader_screen_text"
         const val KEY_SCREEN_TEXT_OUTLINE = "reader_screen_text_outline"
         const val KEY_CARD_CORNER = "reader_card_corner"
-        /** The top right since 2026-11-24: the card buttons in the pinned headline, in view. */
+        /** Default card button placement in the top-right pinned header so controls remain in view. */
         const val CARD_CORNER_DEFAULT = "top_right"
         const val KEY_CARD_CORNER_MOVED = "reader_card_corner_top_right"
         const val KEY_WORD_MARK = "reader_word_mark"

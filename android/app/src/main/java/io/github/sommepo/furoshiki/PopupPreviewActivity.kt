@@ -19,11 +19,9 @@ import io.github.sommepo.furoshiki.reader.ui.ReaderSettingsActivity
 import org.json.JSONObject
 
 /**
- * The popup as its settings make it, on the first display while those settings are changed on
- * the second (the maintainer's choice of 2026-11-17, 4A: "the top shows what the page changes:
- * the popup"). A made-up word and grammar entry, drawn again at every change. It runs in the
- * settings page's own process (`:game`), where their changes are heard, and goes when that page
- * does.
+ * Live dictionary popup preview displayed on the primary screen while popup settings are edited on
+ * the secondary screen. Renders a sample word and grammar entry, redraws on preference changes,
+ * runs in the `:game` process alongside settings, and closes automatically when settings exit.
  */
 class PopupPreviewActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     private lateinit var page: PopupPage
@@ -88,7 +86,7 @@ class PopupPreviewActivity : Activity(), SharedPreferences.OnSharedPreferenceCha
         page.call("Reader.show($model)")
     }
 
-    /** Gone with the page of settings (another task, maybe another display): looked at twice a second. */
+    /** Polls twice a second and finishes once [ReaderSettingsActivity] is no longer open. */
     private fun watch() {
         val tasks = getSystemService(ActivityManager::class.java)
         val name = ReaderSettingsActivity::class.java.name

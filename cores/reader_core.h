@@ -136,7 +136,7 @@ struct reader_core_setting_value {
     const char* value;
 };
 
-/* ---- Since 2026-10-24: what Furoshiki needs to do all the reader apps did ---- */
+/* ---- Cheats, feature flags, and RetroAchievements ---- */
 
 /** Cheats a core takes as settings (TEXT, set for one game): codes one to a line, in the form
  *  the console's players know them by; the names of the patches turned on (reader_core_api.patches),
@@ -162,9 +162,9 @@ struct reader_core_setting_value {
                                                handed whether listed or not; its unlocks drawn
                                                over the game by the core */
 
-/** RetroAchievements (since 2026-10-25), handed at a game's start to a core that has them: the
- *  user's name and API token (the token the site's login gives; never a password), both empty
- *  for none, and hardcore mode ("1": no savestates, cheats or slow motion, as the site asks). */
+/** RetroAchievements settings passed at game start to cores advertising READER_CORE_HAS_ACHIEVEMENTS:
+ *  account username and login API token (never a password; both empty if disabled), plus hardcore
+ *  mode ("1" disables savestates, cheats, and slow motion). */
 #define READER_CORE_SETTING_ACHIEVEMENTS_USER "achievements.user"
 #define READER_CORE_SETTING_ACHIEVEMENTS_TOKEN "achievements.token"
 #define READER_CORE_SETTING_ACHIEVEMENTS_HARDCORE "achievements.hardcore"
@@ -215,7 +215,7 @@ struct reader_core_info {
     struct reader_core_cpu cpu;
     const struct reader_core_setting* settings;
     uint32_t setting_count;
-    /* ---- Since 2026-10-24; read only where struct_size reaches them ---- */
+    /* ---- Extended fields; read only if struct_size includes them ---- */
     uint32_t features;            /**< READER_CORE_HAS_* */
     uint32_t port_count;          /**< Controllers the console takes (0: one) */
     const struct reader_core_device* devices; /**< Kinds a port may have (none: one kind) */
@@ -223,10 +223,10 @@ struct reader_core_info {
     uint32_t pointer_screens;     /**< Bit n: screen n takes a pointer or a finger (0 the upper) */
     int32_t state_slots;          /**< Savestate slots, numbered from 1 (0: none) */
     const uint32_t* setting_flags; /**< One per settings entry (READER_CORE_SETTING_AT_START...), or null */
-    /* ---- Since 2026-11-30; read only where struct_size reaches it ---- */
-    /** One per settings entry, or null: a choice's names as the page shows them, in the order of
-     *  its choices ("NTSC-J" for "ntsc-j"). The choices stay what is kept and handed over; a null
-     *  entry, or a null name, shows the choice itself. */
+    /* ---- Setting choice display labels; read only if struct_size includes it ---- */
+    /** Optional per-setting array of display labels parallel to settings[i].choices (e.g.
+     *  "NTSC-J" for "ntsc-j"). Stored/passed values remain the raw choice strings; a null array
+     *  or null entry falls back to displaying the raw choice string. */
     const char* const* const* setting_choice_labels;
 };
 
@@ -238,7 +238,7 @@ struct reader_core_paths {
     const char* data;   /**< Its own data (caches, shaders): <program's data>/cores/<key> */
     const char* saves;  /**< The games' saves (memory cards, save data); save sync's folder */
     const char* states; /**< Save states */
-    const char* system; /**< BIOS, firmware, keys: the user's own, put there by the user */
+    const char* system; /**< BIOS, firmware, and keys supplied externally */
 };
 
 /** A native window for the core to draw the game into, and how. */
@@ -285,7 +285,7 @@ struct reader_core_region {
 
 enum reader_core_log_level { READER_CORE_LOG_INFO = 0, READER_CORE_LOG_WARNING = 1, READER_CORE_LOG_ERROR = 2 };
 
-/* ---- Since 2026-10-24: saves, discs, the pointer, savestates, patches ---- */
+/* ---- Saves, discs, pointer input, savestates, and patches ---- */
 
 /** Where a game keeps a save, within reader_core_paths.saves: save sync sends and fetches what is
  *  there, named as the console's reader app named it. */
@@ -384,7 +384,7 @@ struct reader_core_host {
     void (*saved)(void* user, const char* path);
     /** The state of the console's controller `port`, asked once a frame. */
     void (*pad)(void* user, uint32_t port, struct reader_core_pad* state);
-    /* ---- Since the Station core (2026-10-21); read only where struct_size reaches them ---- */
+    /* ---- Extended host callbacks; read only if struct_size includes them ---- */
     /** Any thread. How many hooks the reader has now: a core that runs the game differently
      *  while there are hooks (an interpreter that asks is_hooked of every instruction) asks
      *  after hooks_changed. */
@@ -396,12 +396,12 @@ struct reader_core_host {
      *  console's sound for the program to play, `frames` stereo frames of 16-bit samples, left
      *  first, as they come, at the console's pace. (audio is still called for the reader.) */
     void (*play)(void* user, const int16_t* samples, size_t frames, uint32_t sample_rate);
-    /* ---- Since the Azahar core (2026-10-21) ---- */
+    /* ---- Dual-screen layout callback ---- */
     /** For a console with two screens (reader_core_info.lower_screen_width): where screen
      *  `screen` (0 the upper, 1 the lower) is drawn in the window, in its pixels from the top
      *  left, a width of 0 for one not shown; told when it changes. */
     void (*screen_rect)(void* user, int32_t screen, int32_t x, int32_t y, int32_t width, int32_t height);
-    /* ---- Since 2026-10-24 (each as reader_core_info.features says) ---- */
+    /* ---- Optional feature callbacks (gated by reader_core_info.features) ---- */
     /** READER_CORE_HAS_SAVE_SYNC. The game is about to open its saves: called on the core's
      *  thread before the emulator first reads or makes one (and again when a disc change gives
      *  the game another ID), and waited for: save sync puts the newest save there meanwhile.
@@ -420,7 +420,7 @@ struct reader_core_host {
     /** READER_CORE_HAS_STATES. A savestate was written (`what` 0) or loaded (1): `result` 0 when it
      *  was, else `message` says why. */
     void (*state_done)(void* user, uint32_t what, int32_t slot, int32_t result, const char* message);
-    /* ---- Since 2026-10-26 ---- */
+    /* ---- Overlay notifications ---- */
     /** Any thread. A message for the player, shown over the game for a moment: RetroAchievements'
      *  login, an unlock, a leaderboard (READER_CORE_HAS_ACHIEVEMENTS, where the core does not draw
      *  them itself). A title and a line under it; either may be empty. */
@@ -476,18 +476,18 @@ struct reader_core_api {
     /** Presses or lets go of a console's button (by its bit) on the first controller, over
      *  what the pad callback says: the reader's touch play and its "next line". */
     void (*press_button)(int32_t bit, int32_t down);
-    /* ---- Since the Station core (2026-10-21); used only where struct_size reaches them ---- */
-    /** Any thread. Takes a picture (reader_core_grab_kind) after the next frame the core draws
-     *  and hands it to `done` on the core's thread; 0 when it was asked. */
+    /* ---- Extended core callbacks; used only if struct_size includes them ---- */
+    /** Any thread. Captures a frame (reader_core_grab_kind) after the next rendered frame and
+     *  delivers it to `done` on the core's thread. Returns 0 if queued. */
     int32_t (*grab)(uint32_t what, reader_core_grab_fn done, void* context);
-    /** Any thread, also while a game runs. What the file `path` is, without running it: the
-     *  game's ID (as game_loaded would say it) into `id`, and a title where the file has one
-     *  (else empty) into `title`, each ending with a zero. 0 when it is a game of this console;
-     *  the program lists the games it finds this way (since 2026-10-21). */
+    /** Any thread, including while a game is running. Identifies the game file at `path` without
+     *  booting it, writing a null-terminated game ID (matching game_loaded) to `id` and an
+     *  optional title (or empty string) to `title`. Returns 0 if the file belongs to this console;
+     *  used by the host to populate the game library. */
     int32_t (*identify)(const char* path, char* id, size_t id_size, char* title, size_t title_size);
-    /* ---- Since 2026-10-24 (each as reader_core_info.features says). The program identifies a
-     * game before load_game and hands over that game's settings (its own, those that take
-     * effect only at start) before it starts; identify says the ID game_loaded will. ---- */
+    /* ---- Optional feature APIs (gated by reader_core_info.features). The host calls identify
+     * before load_game and applies per-game startup settings beforehand; identify must return
+     * the same ID that game_loaded will report. ---- */
     /** READER_CORE_HAS_SAVE_SYNC. Any thread, no game needed. Where the game of `game_id` keeps
      *  its saves, each handed to `each` (within reader_core_paths.saves); how many, -1 when the
      *  core does not know the game. */
@@ -510,15 +510,15 @@ struct reader_core_api {
     /** READER_CORE_HAS_PATCHES. Any thread. The patches the core has for the game of `game_id`,
      *  each handed to `each`; how many. */
     int32_t (*patches)(const char* game_id, reader_core_patch_fn each, void* context);
-    /** Since 2026-11-02, for a console with two screens on a device with two displays: the
-     *  window the lower screen goes to, of the kind set_window was given, and set_window's
-     *  window then has the upper screen alone; screen_rect tells each screen's place in its own
-     *  window. A null handle puts both back in one. 0 when it is taken. */
+    /** Optional second-display target for dual-screen consoles (same window kind as set_window).
+     *  When set with a non-null handle, the primary window renders only the upper screen and this
+     *  window renders the lower screen, with screen_rect reporting coordinates within each window.
+     *  Pass a null handle to return both screens to the primary window. Returns 0 on success. */
     int32_t (*set_second_window)(const struct reader_core_window* window);
 
-    /** Since 2026-11-03, for a console whose game files carry their art, which no catalogue has:
-     *  writes the picture of the game in `path` (a PNG or a JPEG) to the file `to`. Between init
-     *  and shutdown, as identify, no game needed. 0 when it is written. */
+    /** Optional cover art extractor for consoles whose game files embed artwork directly. Writes
+     *  the image (PNG or JPEG) from `path` to `to`. Callable between init and shutdown without a
+     *  running game. Returns 0 on success. */
     int32_t (*game_art)(const char* path, const char* to);
 };
 

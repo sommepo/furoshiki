@@ -32,14 +32,14 @@ xcb_atom_t Atom(xcb_connection_t* connection, const char* name, bool only_if_the
     return atom;
 }
 
-/// The display DISPLAY names, connected once and again after it was lost (asked for at most
-/// every three seconds while there is none).
+/// Returns the cached X11 connection for DISPLAY, reconnecting after errors at most once every
+/// three seconds.
 Display* Open() {
     static Display display;
     if (display.connection != nullptr) {
         if (xcb_connection_has_error(display.connection) == 0) {
-            // Nothing is listened for here: what the display sent meanwhile (an error for a
-            // window that closed) is thrown away.
+            // Drain queued events/errors (such as BadWindow for closed windows) since we do
+            // not run an X11 event loop here.
             while (xcb_generic_event_t* sent = xcb_poll_for_event(display.connection)) {
                 free(sent);
             }
@@ -73,7 +73,7 @@ Display* Open() {
     display.utf8 = Atom(connection, "UTF8_STRING");
     display.pid = Atom(connection, "_NET_WM_PID");
     display.managed = Atom(connection, "_NET_CLIENT_LIST_STACKING");
-    // gamescope names this when it starts, and nothing else does: there only on its displays.
+    // GAMESCOPE_EXTERNAL_OVERLAY is interned by gamescope at startup and absent on other X servers.
     display.gamescope = Atom(connection, "GAMESCOPE_EXTERNAL_OVERLAY", true);
     if (display.gamescope != XCB_ATOM_NONE) {
         display.app = Atom(connection, "STEAM_GAME");
@@ -104,7 +104,7 @@ struct Asked {
     xcb_get_property_cookie_t title{}, old_title{}, program{}, pid{};
 };
 
-/// Whether it is shown and a window of its own, and where its inside is on the display.
+/// Returns true if the window is viewable and input-output, writing its screen rect and override-redirect flag.
 bool Shown(Display& display, const Asked& asked, QRect& place, bool& unmanaged) {
     xcb_connection_t* connection = display.connection;
     xcb_get_window_attributes_reply_t* attributes = xcb_get_window_attributes_reply(connection, asked.attributes, nullptr);
@@ -130,8 +130,8 @@ QList<Window> Windows() {
         return {};
     }
     xcb_connection_t* connection = display->connection;
-    // What the window manager says it manages, the lowest first; where none says (gamescope),
-    // the display's own top-level windows, in the same order.
+    // Query _NET_CLIENT_LIST_STACKING (bottom-to-top); fall back to root children when no EWMH
+    // window manager populates it (such as under gamescope).
     QList<xcb_window_t> ids;
     const QByteArray managed = Property(connection, xcb_get_property(connection, 0, display->root, display->managed, XCB_ATOM_WINDOW, 0, 4096));
     for (qsizetype at = 0; at + 4 <= managed.size(); at += 4) {
@@ -148,7 +148,7 @@ QList<Window> Windows() {
             free(tree);
         }
     }
-    // Everything asked first and read after: one trip to the display for all of them.
+    // Pipeline all XCB requests first so replies are fetched in a single round trip.
     QList<Asked> asked;
     for (auto id = ids.crbegin(); id != ids.crend(); ++id) {
         Asked one;
@@ -180,7 +180,7 @@ QList<Window> Windows() {
             window.pid = number;
         }
         window.program = QString::fromUtf8(program.left(program.indexOf('\0') < 0 ? program.size() : program.indexOf('\0')));
-        // The old name is Latin-1 by its type; a program that writes UTF-8 there says so.
+        // WM_NAME with type STRING is Latin-1; other types (e.g., UTF8_STRING) are decoded as UTF-8.
         window.title = !title.isEmpty() ? QString::fromUtf8(title) : old_type == XCB_ATOM_STRING ? QString::fromLatin1(old_title) : QString::fromUtf8(old_title);
         window.title = window.title.trimmed();
         if (window.title.isEmpty()) {
@@ -246,17 +246,17 @@ Over ShowOver(quint32 own, quint32 game, quint32 steam_app, bool decoration) {
     };
     quint32 app = number(game, display->app);
     if (app == 0) {
-        // Steam says which app gamescope shows by this on the display: with it there, the game's
-        // app is Steam's and nothing of the game's window is changed.
+        // When GAMESCOPECTRL_BASELAYER_APPID is set on the root window, Steam already manages
+        // the game's app ID on this display, so avoid modifying the game window's properties.
         bool steam = false;
         number(display->root, display->steam, &steam);
         if (steam) {
             app = steam_app;
         } else if (steam_app != 0) {
-            // Steam started the game, but that mark is on the other X display of Game Mode
-            // (Steam's own): gamescope knows the game's app from its process, and its window is
-            // given that app too. The window's own number there took the game away from Steam's
-            // app, and Steam showed "Abort game" over a black screen (the Deck, 2026-12-03).
+            // Steam launched the game, but GAMESCOPECTRL_BASELAYER_APPID lives on Game Mode's
+            // separate Steam X display. Assign the Steam app ID to the game window as well;
+            // setting a synthetic ID (like the window ID) detaches the window from Steam's app
+            // tracking and causes Steam to show an "Abort game" black screen.
             app = steam_app;
             give(game, display->app, app);
         } else {
@@ -269,7 +269,7 @@ Over ShowOver(quint32 own, quint32 game, quint32 steam_app, bool decoration) {
     }
     give(own, display->app, app);
     if (decoration) {
-        // WS_EX_LAYERED | WS_EX_TRANSPARENT, as Wine writes a window's extended style.
+        // Mark as WS_EX_LAYERED | WS_EX_TRANSPARENT using Wine's extended style property.
         give(own, display->style, 0x00080000u | 0x00000020u);
     } else {
         xcb_delete_property(connection, own, display->style);

@@ -9,7 +9,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A request and its answer as text; anything but a 2xx is an error. Never on the main thread. */
+/** Minimal HTTP GET/POST helper throwing on non-2xx responses. Call off the main thread. */
 object Http {
     fun get(address: String, bearer: String = "", timeoutMs: Int = 15000): String = ask(address, null, bearer, timeoutMs)
 
@@ -36,22 +36,20 @@ object Http {
 }
 
 /**
- * The user's other services, as the save sync service this device is paired with names them
- * (docs/pairing.md, "The other services": `tracker`, `furochibi`, `guides`, `files`, `anki`), the
- * desktop's `home/src/services.*`. Asked with a GET of `/v1/pair` and kept in a file of the app's,
- * which both of its processes read: the page's (the tracker's figures) and a game's (Explain).
- * A device that is not paired knows none.
+ * Discovers companion service URLs advertised by the paired save sync server (`GET /v1/pair`:
+ * `tracker`, `furochibi`, `guides`, `files`, `anki`), matching desktop `home/src/services.*`.
+ * Cached in `services.json` so both the UI process and the `:game` process can read it.
  */
 object Services {
     private fun file(context: Context) = File(context.filesDir, "services.json")
 
-    /** The address of the service of that name, without a slash at its end; empty when none is known. */
+    /** Returns the base URL for service [name] without a trailing slash, or empty if unknown. */
     fun of(context: Context, name: String): String =
         runCatching { JSONObject(file(context).readText()).optString(name) }.getOrDefault("").trim().trimEnd('/')
 
     /**
-     * The service's statistics (`GET /v1/stats`: `devices[{device|app, days[{game, day, chars}]}]`) as
-     * `{game: {device, day}}`: the device that read each game last, this one ([own], its name there) left out.
+     * Parses `/v1/stats` into `{game: {device, day}}` recording the most recent other device that
+     * read each game, excluding [own].
      */
     fun readElsewhere(stats: String, own: String): JSONObject {
         val out = JSONObject()

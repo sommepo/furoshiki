@@ -12,26 +12,25 @@
 #include <QStringList>
 
 /**
- * The user's own services, as a paired save sync service names them (docs/pairing.md, "The
- * other services"): the study tracker, Furochibi's service, the playthrough guides, the home
- * page's Files and an Anki on another computer. Their addresses are settings of the device
- * (QSettings, "services/<name>"), taken from a pairing link or asked of the save sync service a
- * device is paired with already, so that one link sets a device up for all of them. The dev
- * line's: a published build has no save sync to be paired with.
+ * Companion service addresses announced by a paired save sync server (docs/pairing.md, "The
+ * other services"): the study tracker, Furochibi service, playthrough guides, Files downloads, and
+ * remote Anki. Addresses are stored per device in QSettings ("services/<name>"), populated from a
+ * pairing link or queried from the paired save sync server so one link configures all services.
+ * Dev builds only (public builds omit save sync pairing).
  *
- * What is asked of them goes through the system's curl, as the hooks' files are fetched: an
- * https address needs nothing of Qt's that a Windows package may lack.
+ * Requests use the system curl binary (matching hook fetching) so HTTPS works without bundling
+ * TLS libraries in Windows packages.
  */
 namespace Home::Services {
 
-/// A service's address without a "/" at its end, or empty when it is not known.
+/// Returns a service base URL without a trailing "/", or empty if unconfigured.
 [[nodiscard]] QString Of(const QString& name);
-/// Every service known, by name.
+/// Returns all configured services keyed by name.
 [[nodiscard]] QMap<QString, QString> All();
-/// Keeps the addresses given (a name of PairingServices each); one left out stays as it is.
+/// Saves the given service URLs (keys from PairingServices); omitted entries remain unchanged.
 void Keep(const QMap<QString, QString>& services);
 
-/// What a request came to: the answer's bytes, or why there is none.
+/// Result of an HTTP request: response body bytes, or an error string on failure.
 struct Answer {
     QByteArray body;
     QString error;
@@ -40,35 +39,34 @@ struct Answer {
     }
 };
 /**
- * Asks `address` (GET, or POST with `body` as JSON) and hands `done` the answer on the
- * caller's thread, while `context` lives. `bearer` goes as Authorization where it is not
- * empty. `seconds` is how long it may take.
+ * Sends an HTTP request to `address` (GET, or JSON POST when `body` is non-empty) and invokes
+ * `done` on the caller's thread while `context` is alive. Sends `bearer` as a Bearer
+ * Authorization header when non-empty. `seconds` sets the timeout.
  */
 void Ask(QObject* context, const QString& address, const QByteArray& body, const QString& bearer, int seconds,
          std::function<void(const Answer&)> done);
 
-/// Asks the paired save sync service for `path` ("/v1/stats"), each of its addresses in turn
-/// until one answers, each given `seconds`.
+/// Queries the paired save sync server for `path` (e.g., "/v1/stats"), trying each address in
+/// order until one responds within `seconds`.
 void AskSync(QObject* context, const QStringList& sync_addresses, const QString& code, const QString& path,
              std::function<void(const Answer&)> done, int seconds = 6);
 
-/// Where and when a game was read last on another device.
+/// Last device and date a game was read on another machine.
 struct Elsewhere {
     QString device;
-    QString day; ///< "2026-11-09"
+    QString day; ///< ISO date string ("YYYY-MM-DD")
 };
 /**
- * From the service's GET /v1/stats (every device's statistics record): for each game's ID the
- * device that read it on the latest day, this install (`own`) left out. A record without a
- * device's name is called by its app.
+ * Parses GET /v1/stats across all devices and returns the most recent reading device per game ID,
+ * excluding this installation (`own`). Records without a device name fall back to the app name.
  */
 [[nodiscard]] QHash<QString, Elsewhere> ReadElsewhere(const QByteArray& stats_json, const QString& own);
 
-/// The services a save sync service's GET /v1/pair names; empty when it names none.
+/// Extracts companion service URLs from a save sync server's GET /v1/pair response.
 [[nodiscard]] QMap<QString, QString> FromPairAnswer(const QByteArray& json);
 /**
- * Asks the save sync service the device is paired with (its addresses in the order tried, its
- * code) for the other services, keeps them, and says how many it has now (-1: none answered).
+ * Queries the paired save sync server (trying `sync_addresses` in order with `code`) for
+ * companion service URLs, stores them, and passes the count found to `done` (-1 if none answered).
  */
 void AskPaired(QObject* context, const QStringList& sync_addresses, const QString& code, std::function<void(int)> done);
 

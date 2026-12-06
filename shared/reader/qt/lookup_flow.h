@@ -57,7 +57,7 @@ public:
 
     /// Marks [first, last] of the line `backlog_id`'s text, or takes the mark away (-1).
     std::function<void(qint64 backlog_id, int first, int last)> mark;
-    /// Says a few words to the user: how a card request ended.
+    /// Callback for brief status notifications (for example, card creation outcomes).
     std::function<void(const QString&)> notify;
     /// The popup's "open the dictionaries" was pressed.
     std::function<void()> open_dictionaries;

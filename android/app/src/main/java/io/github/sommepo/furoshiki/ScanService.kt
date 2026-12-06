@@ -17,21 +17,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Looks through the game folders for one console, in a process of its own where its core may be
- * loaded, and writes what it finds to [Places.gamesFile]; HomeActivity starts it for each console
- * in turn. As on the desktop only the games with a text profile are listed, under the profile's
- * title: the core says what a file is (`identify`), never the app.
+ * Scans game folders for a single console in a dedicated process where its core can be loaded,
+ * writing discovered entries to [Places.gamesFile]. [HomeActivity] invokes this service one
+ * console at a time; game identification is delegated to the core (`identify`).
  */
 class ScanService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val key = intent?.getStringExtra(EXTRA_CONSOLE).orEmpty()
-        // One console a process: its core stays loaded for good. A look at another console sent
-        // here before this process went (two pages looking at once, or a look asked for again
-        // while the last went on) would have that core say what the other's files are, and the
-        // other's list would be written from them (the Thor, 2026-11-15: Dreamcast discs on the
-        // 3DS's list, PS2 discs on the PlayStation's, consoles' lists emptied). It is handed back.
+        // Each scan process loads at most one core because cores cannot be unloaded. If a scan for
+        // a different console arrives before this process exits, reject it with EXTRA_AGAIN so
+        // HomeActivity retries in a fresh process instead of misidentifying files with the wrong core.
         synchronized(ScanService) {
             if (claimed != null) {
                 if (claimed != key) {
@@ -102,9 +99,8 @@ class ScanService : Service() {
         val found = JSONArray()
         val seen = HashSet<String>()
         val all = getSharedPreferences("home", MODE_PRIVATE).getBoolean(Places.KEY_ALL_GAMES, true)
-        // What each file is, first: a game found whose script is on the published list and not on
-        // the device gets it now (a new user, 2026-11-19: every supported game stood with a "?",
-        // as a published build bundles no scripts and nothing said to fetch them).
+        // Identify all matching files first, then auto-download any missing published scripts so
+        // builds that do not bundle scripts recognize supported games on the first scan.
         val saidOf = HashMap<String, Array<String>?>()
         for (folder in Places.gameFolders(this)) {
             folder.walkTopDown().maxDepth(4)
@@ -145,11 +141,9 @@ class ScanService : Service() {
                     found.put(entry)
                 }
         }
-        // The user, 2026-11-14: the Dreamcast and the PS2 gone from the shelf after a restart.
-        // An empty look keeps the last list only while the games could not be looked at: a card
-        // not mounted yet (the Thor's, just after it starts) or folders not readable yet. Folders
-        // that could be read with nothing in them for this core: none (a list another core once
-        // wrote here, the Thor's 3DS list of Dreamcast discs, does not stay because its files do).
+        // Preserve the previous list when a scan finds zero games only if a previously used volume
+        // is not mounted yet or game folders are unreadable (e.g. right after boot). If all folders
+        // are readable and truly empty for this core, overwrite the list.
         val games = oneEntryAGame(found, records(this))
         val kept = games.length() == 0 && (onMissingVolume(key) || !foldersReady())
         if (kept) {
@@ -189,13 +183,12 @@ class ScanService : Service() {
         if (fetched && !kept) save(key, games)
     }
 
-    /** Whether every game folder can be read: just after the device starts the storage may not be. */
+    /** Returns true if every configured game folder exists and is currently readable. */
     private fun foldersReady(): Boolean = Places.gameFolders(this).all { it.isDirectory && it.listFiles() != null }
 
     /**
-     * Whether the console's last list has a game on a card not mounted yet: the Thor's SD card
-     * comes some time after the device starts, and its games looked gone until then (the user,
-     * 2026-11-14).
+     * Returns true if any game in the previous scan list lives on a removable storage volume that
+     * is not mounted or readable yet (common immediately after device boot).
      */
     private fun onMissingVolume(key: String): Boolean = runCatching {
         val last = JSONArray(Places.gamesFile(this, key).readText())
@@ -237,11 +230,10 @@ class ScanService : Service() {
         private val DISC = Regex("\\(Disc (\\d+)\\)")
 
         /**
-         * A game on several discs as one entry (the user, 2026-11-13): its first disc's, under its
-         * title without "(Disc N)", with how many discs it has and their files in order (`paths`),
-         * which the game is given as it starts (GameActivity). Discs named alike are one game only
-         * when their IDs are one title's ([records]: game ID to its title record, titles.json):
-         * Grisaia's two discs are one game, Da Capo I&II's two discs two games (2026-11-17).
+         * Collapses multi-disc games into a single entry using the first disc's metadata, stripped
+         * title, disc count (`discs`), and ordered file list (`paths`) for [GameActivity].
+         * Similarly named discs are merged only when their game IDs share the same title record in
+         * [records] (`titles.json`), keeping separate-title multi-disc compilations distinct.
          */
         fun oneEntryAGame(found: JSONArray, records: Map<String, String> = emptyMap()): JSONArray {
             val groups = LinkedHashMap<String, MutableList<JSONObject>>()

@@ -19,11 +19,11 @@ import android.widget.TextView
 import io.github.sommepo.furoshiki.companion.AppTitles
 
 /**
- * *Add a game*'s name, asked on the second display of a device with two (a new user, 2026-11-19:
- * "when doing add game you should be able to type on the bottom screen"): a screen of its own
- * there, because only an activity's window gets the keyboard on that display (a dialog made from
- * the second display's page opened on the first, and a Presentation there was never given the
- * keyboard: both seen on the Thor). The shelf reads its titles again when this has added one.
+ * Prompts for a game title on the secondary display of dual-screen devices.
+ *
+ * Implemented as a standalone Activity because Android only routes the soft keyboard to an
+ * Activity window on the secondary display; dialogs from the secondary WebView open on the
+ * primary display, and Presentation windows do not receive IME focus.
  */
 class AddTitleActivity : Activity() {
     override fun onCreate(state: Bundle?) {
@@ -84,7 +84,7 @@ class AddTitleActivity : Activity() {
         name.postDelayed({ getSystemService(InputMethodManager::class.java)?.showSoftInput(name, InputMethodManager.SHOW_IMPLICIT) }, 250)
     }
 
-    /** Added or not, the shelf is told: its page on this display comes back, and reads its titles again. */
+    /** Notify the library to refresh and return focus to the shelf page on this display. */
     override fun onDestroy() {
         sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(ScanService.EXTRA_LISTED, true).putExtra(EXTRA_DONE, true))
         super.onDestroy()

@@ -187,8 +187,7 @@ TEST_CASE("Settings: the line's audio on a card is a choice, for all games and p
     settings.SetCardAudioOf(game, std::nullopt);
     REQUIRE_FALSE(settings.CardAudioOf(game).has_value());
     REQUIRE(settings.CardAudioFor(game) == Audio::Always);
-    // What the game's profile says stands between the two: before the general choice, after
-    // the user's own for the game.
+    // Profile default takes precedence over the global setting, but yields to a per-game override.
     REQUIRE(settings.CardAudioFor(game, Audio::Never) == Audio::Never);
     settings.SetCardAudioOf(game, Audio::Ask);
     REQUIRE(settings.CardAudioFor(game, Audio::Never) == Audio::Ask);

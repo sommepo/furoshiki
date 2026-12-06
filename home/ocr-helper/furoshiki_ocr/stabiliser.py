@@ -41,10 +41,9 @@ class StabiliserSettings:
     # this far from its look when it last changed, that is change too. Well above a blinking
     # cursor or arrow (about 0.5 %), well below a new line (several percent).
     drift: float = 0.02
-    # An area that never settles (the area reaches into an animated scene, 2026-10-28: a
-    # character's hair moving along its bottom edge, 2 % a frame) is read anyway this long after
-    # it began to change, and again every so long while it goes on: the same text again is
-    # dropped as the same line, so only a new line is kept.
+    # Fallback interval for areas that never fully settle (for example, when an animated scene
+    # element like moving hair overlaps the text box edge). Triggers a read after this duration
+    # and repeats periodically while motion continues; duplicate OCR output is deduplicated later.
     restless_ms: int = 2500
 
 

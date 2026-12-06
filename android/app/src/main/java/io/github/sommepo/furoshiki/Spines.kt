@@ -13,14 +13,12 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /**
- * A spine drawn in its console's look where no picture of the real one is had (the maintainer,
- * 2026-11-23: "i preferred the spines when they looked like the original consoles' real spines ...
- * a tool in the public build to generate those when spine art is missing? android and windows"):
- * the desktop's `MadeSpine` (`home/src/shelf_page.inc`), the same table and drawing. The band at
- * its head with the console's name in plain type, the title set down it as a Japanese book's is,
- * the serial at its foot. Only colours, bands and type: nothing of a console maker's (no logo,
- * wordmark or rating board's mark), as everywhere in Furoshiki. Kept beside the found spines as
- * `<ID>.drawn.png`, which a found one replaces.
+ * Generates fallback console-styled game spines when real spine artwork is unavailable, matching
+ * desktop `MadeSpine` (`home/src/shelf_page.inc`). Each spine has a top band with the console
+ * name in plain type, a vertically set title (matching Japanese book spines), and the game serial
+ * at the bottom. Uses only colours, bands, and plain typography without manufacturer logos,
+ * wordmarks, or rating marks. Cached beside real spines as `<ID>.drawn.png`, and superseded when
+ * real artwork is found.
  */
 object Spines {
     private class Style(
@@ -57,16 +55,16 @@ object Spines {
     )
 
     private const val HEIGHT = 1000
-    /** This drawing's version: a spine drawn by an older one is drawn again. */
+    /** Drawing format version; incrementing it forces existing generated spines to be redrawn. */
     private const val DRAWING = 1
 
-    /** The drawn spine's file of a game. */
+    /** Path to the generated spine image for a game. */
     fun fileOf(context: Context, key: String, id: String) =
         File(Places.console(context, key, "spines"), "${Covers.safeId(id)}.drawn.png")
 
     /**
-     * The game's drawn spine, made where there is none yet (or [title] changed); null for a
-     * console with no look of its own here (the DS).
+     * Returns the generated spine image for a game, creating or regenerating it when missing or
+     * when [title] or [DRAWING] changed. Returns null for consoles without a spine style (e.g. DS).
      */
     fun drawn(context: Context, key: String, id: String, title: String): File? {
         val style = STYLES[key] ?: return null

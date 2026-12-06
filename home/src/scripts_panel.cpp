@@ -147,16 +147,15 @@ void ScriptsPanel::PlaceSearch() {
 
 void ScriptsPanel::Reload() {
     if (!asked_lists && !shelf->ListsFetched()) {
-        asked_lists = true; // the lists, once, the first time the page is shown
+        asked_lists = true; // fetch indexes once when the page is first shown
         shelf->FetchLists();
     }
-    // A game of several discs is one row (the maintainer, 2026-11-23: "the multidisc games
-    // shouldnt show up once per disc"): its discs are the same title on the same console once a
-    // "(Disc 2)" or "ディスク2" at its end is set aside; the row stands for every disc's ID.
+    // Group multi-disc games into a single row by stripping trailing disc suffixes
+    // (such as "(Disc 2)" or "ディスク2") on the same console; the row tracks all disc IDs.
     static const QRegularExpression disc_end(QStringLiteral("\\s*[(（\\[]?\\s*(?:disc|disk|ディスク)\\s*\\d+\\s*[)）\\]]?\\s*$"),
                                              QRegularExpression::CaseInsensitiveOption);
     const auto rank = [](Script script) {
-        // Which of its discs' states the row says: what wants doing first.
+        // Priority order for the merged row's displayed script status (most actionable first).
         switch (script) {
         case Script::Update: return 0;
         case Script::NotInstalled: return 1;
@@ -194,7 +193,7 @@ void ScriptsPanel::Reload() {
         QStringList ids = discs.take(row.id);
         ids.append(game.id);
         if (game.in_library && !row.in_library) {
-            row.id = game.id; // the disc on the shelf stands for the game: its box art is that one's
+            row.id = game.id; // prefer the in-library disc ID so its box art is used
         }
         row.in_library = row.in_library || game.in_library;
         row.in_list = row.in_list || game.in_list;
@@ -702,7 +701,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
         installed += game.script == Script::Installed || game.script == Script::BuiltIn || game.script == Script::Own ? 1 : 0;
         ++per_console[game.console];
     }
-    // The toolbar: the search, then every update at once, scripts from files, the lists again.
+    // Toolbar actions: refresh indexes, install from local files, and update all outdated scripts.
     double x = right;
     x = button(x, 3, QStringLiteral("REFRESH"), false, !work.busy, [this] {
             Play(1);
@@ -730,8 +729,8 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
                }
            });
 
-    // The consoles, a row of their own as one strip of boxes (the maintainer, 2026-11-23: across
-    // the top they took too much room and were not told apart from the other filters).
+    // Render console filters on their own row as a segmented bar so they stay compact and visually
+    // distinct from the status filter chips below.
     {
         double cx = 0;
         const auto segment = [&](const QString& text, int n, bool on, std::function<void()> act) {
@@ -758,7 +757,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
             }
         }
     }
-    // What the games want or have: one at a time.
+    // Status filter chips (single selection).
     {
         const auto set_state = [this](State to) {
             return [this, to] {

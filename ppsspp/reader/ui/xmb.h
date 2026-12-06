@@ -20,41 +20,41 @@ class ViewGroup;
 
 namespace ReaderXmb {
 
-/// What the main screen does for the entries.
+/// Callbacks invoked by main screen menu entries.
 struct Host {
 	std::function<void(const Path &)> launch;
 	std::function<void()> settings;
-	std::function<void()> classic; ///< Show the emulator's own main screen instead
-	std::function<void()> folder;  ///< Let the user choose a folder that has games
-	std::function<void()> save_sync; ///< The page of save sync
+	std::function<void()> classic; ///< Switch to PPSSPP's classic main screen
+	std::function<void()> folder;  ///< Open the game directory picker
+	std::function<void()> save_sync; ///< Open the save sync screen
 	std::function<void()> exit;
-	std::function<void()> rebuild; ///< Build the screen again (a setting of its own changed)
+	std::function<void()> rebuild; ///< Rebuild the screen after an internal setting changes
 };
 
-/// True unless the user chose the emulator's own main screen.
+/// Returns true when the reader XMB is active (false when the classic main screen is selected).
 bool Enabled();
 void SetEnabled(bool enabled);
 
-/// The Games list shows every game found, not only those whose text can be read (off unless
-/// the user switches it on).
+/// Returns true when the Games list shows all detected games rather than only supported titles
+/// (disabled by default).
 bool AllGames();
 void SetAllGames(bool all);
 
-/// A folder the user chose for their games: looked in from now on.
+/// Adds a game directory to the persisted scan list.
 void RememberFolder(const std::string &folder);
 
-/// This month's colour of the ground (ABGR), for the emulator's other screens.
+/// Returns the current month's background color (ABGR) for secondary emulator screens.
 uint32_t GroundColor();
 
-/// The screen's contents.
+/// Builds the reader XMB view hierarchy.
 UI::ViewGroup *Build(const Host &host);
 
-/// A game in the user's folders whose text can be read.
+/// Metadata for a supported game found in the configured game directories.
 struct ReadableGame {
 	std::string id, title, path;
 };
-/// Those games as far as they are known now: a game's ID is read from its file in the
-/// background, so one that was just found is missing until it has been.
+/// Returns supported games discovered so far; newly added files appear once background ID
+/// scanning completes.
 std::vector<ReadableGame> ReadableGames();
 
 }  // namespace ReaderXmb

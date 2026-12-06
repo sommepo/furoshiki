@@ -180,11 +180,9 @@ reader_core_info MakeInfo() {
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
     info.setting_choice_labels = SettingLabels;
-    // Since 2026-10-24: CWCheat codes through the libretro build's cheats (the host hands them
-    // over); one controller; save sync's moments (the game's SAVEDATA folders, as PPSSPP Reader
-    // keeps them: the saves folder is the memory stick).
-    // Since 2026-11-17 discs: a game on two UMDs (Grisaia no Kajitsu) changes them through
-    // libretro's disk control, PPSSPP's own Swap UMD (libretro/libretro.cpp).
+    // Supported core features: CWCheat codes via libretro cheats, per-game SAVEDATA save sync
+    // (using the saves folder as the memory stick root), single controller, and multi-UMD disc
+    // swapping (e.g. Grisaia no Kajitsu) via libretro disk control / Swap UMD.
     info.features = READER_CORE_HAS_CODES | READER_CORE_HAS_SAVE_SYNC | READER_CORE_HAS_DISCS;
     info.port_count = 1;
     return info;
@@ -323,11 +321,10 @@ void ApplySetting(const std::string& key, const std::string& value,
     }
 }
 
-// ---- PPSSPP's own options, as settings of their own (2026-11-30, the maintainer: "add back in
-// all emulator settings"): graphics, emulation and sound, as PPSSPP's options list them. Left out:
-// controllers, the network, cheats, the frame skipping type (listed, never read by this PPSSPP),
-// anti-aliasing (PPSSPP's OpenGL backend, the one it has here, offers no level of it), and what
-// FixedOptions keeps (the backend). The software renderer is picture.renderer above.
+// ---- PPSSPP technical core options (graphics, emulation, and sound) ----
+// Intentionally omitted: controllers, network, cheats, frame skipping type (unused by this build),
+// anti-aliasing (unsupported by the OpenGL backend used here), and FixedOptions (backend).
+// Software rendering is exposed via picture.renderer above.
 
 const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
 const char* const ModelValues[] = {"PSP-1000", "psp_1000", "PSP-2000/3000", "psp_2000_3000", nullptr};
@@ -382,9 +379,9 @@ const char* const FixedOptions[] = {
     nullptr, nullptr,
 };
 
-/// Until the program's settings say otherwise: the Japanese console that says yes with circle.
-/// Not fixed: the settings psp.language and psp.confirm set them (a fixed option would be put
-/// back after them, as Azahar's layout and language were until 2026-11-30).
+/// Default console options (Japanese language, Circle to confirm). Kept in DefaultOptions rather
+/// than FixedOptions so psp.language and psp.confirm settings can override them without being
+/// overwritten back.
 const char* const DefaultOptions[] = {
     "ppsspp_language", "Japanese",
     "ppsspp_button_preference", "Circle",

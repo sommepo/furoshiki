@@ -1,8 +1,8 @@
 /* SPDX-FileCopyrightText: Readers contributors
    SPDX-License-Identifier: GPL-2.0-or-later
-   The popup's layout, and the "console" theme: today's popup in the console's own colours, which
-   the app hands over as the variables below (Style:: on the desktop, ReaderStyle on Android).
-   A theme (themes/*.css) comes after this, the user's own CSS after that. */
+   Base popup layout and default "console" theme using the console's palette passed via CSS custom
+   properties (Style:: on desktop, ReaderStyle on Android). A theme (themes/*.css) loads after
+   this, followed by custom user CSS. */
 :root {
   --text: #ffffff;
   --dim: #b4b4c0;
@@ -14,9 +14,9 @@
   --sign: #ffffff;
   --book: #ffffff;
   --scale: 1;
-  /* The look's settings (Reader.show's model.look): how solid the ground is (1 as the theme
-     has it), and the corners. A theme sets --ground and --radius; .popup uses them through
-     these, so the user's sliders work in every theme. */
+  /* Appearance settings (Reader.show's model.look): background opacity (1 uses the theme's
+     default) and corner radius. Themes set --ground and --radius; .popup reads them through
+     these variables so appearance sliders work across all themes. */
   --opacity: 1;
   --radius: 4px;
   --font: "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo", sans-serif;
@@ -41,11 +41,10 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
-/* No blur of the page's own: in the apps the game is another window or surface under the page,
-   which a page cannot see (the programs paint the game's blur under the popup themselves), and
-   drawn without the GPU the blur made every moving frame slow: on the Steam Deck a tab's change
-   ran at 15 to 30 frames a second, at 60 without it (2026-11-30). A page that is composed with
-   what is behind it (a browser's preview) sets html.blur-behind to keep it. */
+/* Disable CSS backdrop-filter by default: in the apps, the game runs in a separate window or
+   surface behind the WebView so CSS backdrop-filter has nothing to blur (hosts paint blurred game
+   content behind the popup directly), and software backdrop blur severely drops animation frame
+   rates. Browser previews that composite over background content set html.blur-behind to keep it. */
 html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
@@ -340,10 +339,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 /* A picture from the dictionary's zip: within the popup's width, at the size it asks for. */
 .sc .gloss-image-link { display: inline-block; max-width: 100%; vertical-align: middle; line-height: 0; }
 .sc .sc-img.gloss-image-container { display: inline-block; position: relative; max-width: 100%; vertical-align: middle; line-height: 0; }
-/* As Yomitan has it: in a picture's box an em is a fourteenth of the text (a pixel at Yomitan's
-   14 px), which dictionaries' stylesheets size their pictures by: 明鏡's symbols are "15em" wide,
-   which came out fifteen characters wide here (2026-11-23). A picture sized in em by its own
-   structured content takes the text's em. */
+/* Match Yomitan's image container sizing: 1em inside .gloss-image-container equals 1/14 of the
+   base text size (1px at Yomitan's 14px), which dictionary stylesheets rely on (e.g. 明鏡 sizes
+   inline symbols as 15em). Images sized explicitly in em by structured content use .em-units to
+   restore 1em to the surrounding text size. */
 .sc .sc-img.gloss-image-container { font-size: calc(1em / 14); }
 .sc .sc-img.gloss-image-container.em-units { font-size: 1em; }
 .sc .sc-img.gloss-image-container.natural { width: auto; height: auto; }
@@ -367,8 +366,7 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .pitch-text .mora { display: inline-block; padding-top: 1px; border-top: 1.5px solid transparent; }
 .pitch-text .mora.high { border-top-color: currentColor; }
 .pitch-text .mora { position: relative; }
-/* Where the pitch falls: a short hook down from the line, not a line as tall as the kana
-   (a tester, 2026-12-04: "the drop is a little too long", beside Hoshi Reader's). */
+/* Pitch downstep marker: a short vertical hook (0.4em) descending from the overline. */
 .pitch-text .mora.high.end { padding-right: 2.5px; }
 .pitch-text .mora.high.end::after { content: ""; position: absolute; top: 0; right: 0; width: 1.5px;
   height: 0.4em; background: currentColor; }
@@ -423,9 +421,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .kanji-rows dt { color: var(--dim); font-size: calc(9.5px * var(--scale)); letter-spacing: 0.12em; text-transform: uppercase; padding-top: 0.25em; }
 .kanji-rows dd { margin: 0; }
 .kanji-side { min-width: 0; }
-/* The kanji rail as a card's tab (the maintainer, 2026-11-27, "B"): the character in hand is the tab
-   of the card under it, one ground without a seam; the tab slides and stretches to the next
-   (popup.js, the marks), and the character settles in. */
+/* Folder-tab style for the kanji rail: the active character chip connects seamlessly to the card
+   below it with the same background, and the sliding indicator (.kanji-tab) animates between
+   characters via popup.js. */
 .popup.folder .kanji-rail { position: relative; border-bottom: 0; padding-bottom: 0; margin-bottom: 0; gap: calc(2px * var(--scale)); }
 .popup.folder .kanji-chip { position: relative; z-index: 2; border-color: transparent; background: none; font-weight: 600; }
 .popup.folder .kanji-chip.active { background: none; border-color: transparent; }
@@ -449,8 +447,8 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .kanji-deck .entry + .entry { border-top: 1px solid var(--edge); margin-top: calc(6px * var(--scale)); padding-top: calc(6px * var(--scale)); }
 /* The deck's corner under the tab is square where the tab stands at its very left. */
 .popup.folder.first-char .kanji-deck { border-top-left-radius: 0; }
-/* The card is the mark of the character in hand: a theme's own mark before an entry (Yomitan dark's
-   arrow, the controller's hairline) is not drawn on it. */
+/* The folder card already highlights the active character, so suppress per-entry theme markers
+   inside the kanji deck. */
 .kanji-deck .entry::before { display: none; }
 .popup.folder.pad.choosing > .entry-lift, .popup.folder.pad.choosing .tab-pane > .entry-lift { display: none; }
 .popup.folder.pad.choosing > .entry:not(.chosen), .popup.folder.pad.choosing .tab-pane > .entry:not(.chosen) { opacity: 1; }

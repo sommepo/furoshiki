@@ -11,97 +11,97 @@
 
 namespace Home {
 
-/// A game the Game scripts page lists: one of a console's published list, one with a script of
-/// the user's or the program's own, or one of the library.
+/// A game entry shown on the Game scripts page: from a published console index, a local or
+/// built-in script, or the game library.
 struct ScriptGame {
     QString id;
     QString title;
-    QString console;      ///< The console's key ("ps2"); empty where it is not known
+    QString console;      ///< Console key (e.g., "ps2"), or empty if unknown
     enum class Script {
-        None,         ///< No script anywhere: the list has none, nor the user, nor the program
-        NotInstalled, ///< The list has one, nothing here
-        Installed,    ///< The list's, installed from it as it is now
-        BuiltIn,      ///< The program's own, the same as the list's or not in a list
-        Update,       ///< The list has another than the one installed or built in
-        Own,          ///< The user's own, not the list's as it is now
-        TooNew,       ///< The list's needs a newer program
+        None,         ///< No script available in any index, local folder, or built-in resources
+        NotInstalled, ///< Available in the published index, not installed locally
+        Installed,    ///< Installed locally and matches the published index
+        BuiltIn,      ///< Bundled with the application, matching the index or unlisted
+        Update,       ///< Published index has a different version than the installed or built-in one
+        Own,          ///< Custom local script differing from the published index
+        TooNew,       ///< Published script requires a newer application version
     } script{Script::None};
     enum class Names {
-        None,      ///< Its title has no names dictionary
-        Available, ///< The list has one; not here yet
-        Ready,     ///< Here (installed with the script, or built in), put in the dictionaries as the game starts
-        Installed, ///< In the dictionaries
+        None,      ///< No names dictionary exists for this title
+        Available, ///< Available in the published index; not downloaded yet
+        Ready,     ///< Downloaded or built-in; loaded into dictionaries when the game starts
+        Installed, ///< Installed in the active dictionaries
     } names{Names::None};
-    bool in_list{};    ///< A console's published list has it
-    bool in_library{}; ///< On the shelf
-    QString reads;     ///< What of its text is read, as the list says
+    bool in_list{};    ///< Present in a published console index
+    bool in_library{}; ///< Present in the local game library
+    QString reads;     ///< Description of the text this script captures, from the index
 };
 
-/// A game of the library, as the page is told of it.
+/// A game from the local library passed into the scripts shelf.
 struct ScriptLibraryGame {
     QString id, title, console;
 };
 
-/// What the page says while it works.
+/// Current background task status displayed on the page.
 struct ScriptWork {
     bool busy{};
-    QString doing; ///< "Fetching the lists", "Installing 428"
+    QString doing; ///< Current status label (e.g., "Fetching the lists", "Installing 428")
     int done{};
     int total{};
 };
 
 /**
- * The Game scripts page's work (Settings › Game scripts): every console's published list of game
- * scripts, what the program and the user have, each game's names dictionary, and installing,
- * updating or removing them, one or many at once. Its network work is done in the background, one
- * file after the other. Made where the reader is built in (script_shelf.cpp).
+ * Backend for Settings › Game scripts: manages each console's published script index, local and
+ * built-in scripts, and per-game names dictionaries, including batch install, update, and removal.
+ * Network operations run asynchronously one file at a time. Implemented in script_shelf.cpp when
+ * the reader is built in.
  */
 class ScriptShelf {
 public:
     virtual ~ScriptShelf() = default;
 
-    /// Every game, sorted by console and title; read again after each change.
+    /// Returns all games sorted by console and title; re-read after each change.
     [[nodiscard]] virtual QList<ScriptGame> Games() = 0;
-    /// The consoles' keys and names, in the page's order.
+    /// Console keys and display names in page order.
     [[nodiscard]] virtual QList<std::pair<QString, QString>> Consoles() const = 0;
-    /// Fetches every console's list again (the page does at its first showing).
+    /// Refreshes all console script indexes (called automatically when the page first opens).
     virtual void FetchLists() = 0;
     [[nodiscard]] virtual bool ListsFetched() const = 0;
     [[nodiscard]] virtual ScriptWork Work() const = 0;
-    /// The last action in a line ("Installed 12 scripts · 2 couldn't be installed"), and its
-    /// problems in full; empty when there is none.
+    /// Summary of the last completed action (e.g., "Installed 12 scripts · 2 couldn't be installed")
+    /// and detailed error messages; empty if none.
     [[nodiscard]] virtual QString LastAction() const = 0;
     [[nodiscard]] virtual QStringList Problems() const = 0;
     virtual void ClearProblems() = 0;
 
-    /// The list's scripts of these games installed (or updated), each with its data files and
-    /// names dictionary; those the list does not have are passed by.
+    /// Installs or updates published scripts for the given game IDs along with their data files
+    /// and names dictionaries; IDs absent from the index are skipped.
     virtual void Install(const QStringList& ids) = 0;
-    /// Games found in the game folders that no script reads yet: the list's scripts of those it
-    /// has are installed without being asked (the lists fetched first where they are not), each
-    /// game once, so that a script the user removed stays removed. The same games are not looked
-    /// for again for a week. True when it has begun to look (its end is said).
+    /// Auto-installs published scripts for newly discovered library games that have no script yet,
+    /// fetching indexes first if needed. Each game ID is auto-installed at most once so manually
+    /// removed scripts stay removed, and the same set of unscripted games is not re-checked for
+    /// 7 days. Returns true if a lookup was started.
     virtual bool InstallFound(const QStringList& ids) = 0;
-    /// Their names dictionaries fetched where they are not here, and put in the dictionaries.
+    /// Downloads any missing names dictionaries for the given game IDs and installs them.
     virtual void InstallNames(const QStringList& ids) = 0;
-    /// The user's scripts of these games taken out (the program's own and the list's stay).
+    /// Removes locally installed scripts for the given game IDs (built-in and indexed entries remain).
     virtual void Remove(const QStringList& ids) = 0;
-    /// Scripts and data files the user chose ("<ID>.lua", "<ID>.<name>").
+    /// Installs manually selected script and data files ("<ID>.lua", "<ID>.<name>").
     virtual void InstallFiles(const QStringList& paths) = 0;
     virtual void Cancel() = 0;
 
-    /// The library's games (HomeWindow tells them).
+    /// Callback returning the current library games (provided by HomeWindow).
     std::function<QList<ScriptLibraryGame>()> library;
-    /// Said on the window's thread whenever what the page shows changes.
+    /// Invoked on the UI thread whenever displayed state changes.
     std::function<void()> changed;
     std::function<void(const QString&)> say;
-    /// Scripts were installed or removed: the program looks for its games again.
+    /// Invoked after scripts are installed or removed so the library can rescan games.
     std::function<void()> scripts_changed;
-    /// Names dictionaries were installed: the Dictionaries page reloads.
+    /// Invoked after names dictionaries are installed so the Dictionaries page reloads.
     std::function<void()> dictionaries_changed;
 };
 
-/// The reader's scripts and dictionaries; null where the reader is not built in.
+/// Creates the reader-backed ScriptShelf, or returns null when the reader is not built in.
 std::unique_ptr<ScriptShelf> MakeReaderScriptShelf();
 
 } // namespace Home

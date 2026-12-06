@@ -502,11 +502,9 @@ struct SteamControllerBridge::Private {
 SteamControllerBridge::SteamControllerBridge(QObject* parent)
     : QObject(parent), d{std::make_unique<Private>()} {
 #if defined(_WIN32) && defined(SDL_HINT_JOYSTICK_HIDAPI_STEAM)
-    // On Windows the controller is this bridge's gamepad. SDL 3.4 has a driver of its own for
-    // it, and with both the emulator saw the controller twice (PCSX2 Reader, 2026-10-23): its
-    // buttons were bound as chords of the two, and SDL's also offers the grips' and sticks'
-    // touch sensors as buttons, which a binding took up as the hand moved. SDL's is left out.
-    // Needs testing with Steam running (its own virtual gamepad is the emulator's then).
+    // Disable SDL's built-in Steam Controller HIDAPI driver on Windows so the controller is not
+    // exposed twice (which would duplicate inputs and expose touch-pad contact sensors as buttons).
+    // Needs testing when Steam is running its own virtual gamepad.
     SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "0", SDL_HINT_OVERRIDE);
 #endif
     // Every three seconds: the sliders' file when it has changed, and (on Windows) the

@@ -342,12 +342,11 @@ public:
     }
 
 protected:
-    // A core's sound comes in pieces, a frame's at a time, and not evenly (on Windows a core's
-    // frames often come two at once, a thirtieth of a second apart). The output's own buffer
-    // (a tenth of a second) is the cushion for that: it is handed only the sound there is, never
-    // silence in its place, which was a gap whenever a piece came late (the Z13 heard it some
-    // eight times a second, 2026-10-30). Nothing is handed over until CushionMs waits, at the
-    // start and again after the output ran dry (RanDry), and then it fades in (FadeFrames).
+    // Core audio arrives in uneven frame-sized chunks (for example, pairs of frames spaced
+    // roughly 1/30 s apart on Windows). The output's 100 ms buffer absorbs that jitter: return
+    // only available audio rather than padding with silence, which would create audible gaps when
+    // a chunk arrives late. Wait until CushionMs of audio is buffered on startup and after an
+    // underrun (RanDry), then fade in over FadeFrames.
     qint64 readData(char* data, qint64 size) override {
         std::scoped_lock lock{mutex};
         if (!primed) {
@@ -702,9 +701,8 @@ MainWindow::MainWindow() {
                 const int need = static_cast<int>(std::ceil(message.value(QStringLiteral("need")).toDouble(0)));
                 const int tall = settings.PopupFitEntry() ? std::min(entry, height() * ReaderApp::ReaderSettings::PopupFitLimitPercent / 100)
                                                           : std::min(content, std::max(need, height() * settings.PopupHeightPercent() / 100));
-                // Resized after the page's message is handled, never inside it: WebView2 resized from
-                // within its own message callback can stop answering (a freeze while themes were
-                // stepped through quickly on the Z13, 2026-11-27).
+                // Resize asynchronously after returning from the message handler: resizing
+                // WebView2 from inside its own message callback can cause it to freeze.
                 const int wanted = std::clamp(tall, 40, popup_preview_place.height());
                 QTimer::singleShot(0, this, [this, wanted] {
                     if (popup_preview != nullptr && popup_preview->height() != wanted) {
@@ -738,11 +736,11 @@ MainWindow::MainWindow() {
     });
     // The Reader settings' popup page opens this program's customiser (the settings window's Popup tab).
     ReaderUi::PopupCustomiser() = [this] { OpenSettings(QStringLiteral("Popup")); };
-    // What the paired save sync service says of the user's other services, a moment after the start.
+    // Query the paired save sync service for configured companion services shortly after startup.
     QTimer::singleShot(4000, this, [this] { AskHomeServer(false); });
-    // A line is explained by Furochibi's service where the device knows it (services.h).
+    // Route line explanations to the configured Furochibi service when available (services.h).
     ReaderUi::ExplainService() = [] { return Home::Services::Of(QStringLiteral("furochibi")); };
-    // Cards go to the user's Anki on another computer when none answers here (services.h).
+    // Fall back to a remote Anki service when no local Anki instance responds (services.h).
     ReaderUi::AnkiElsewhere() = [] { return Home::Services::Of(QStringLiteral("anki")); };
     // A card's tag is the program's, not the running core's app key ("ppsspp-reader").
     ReaderApp::ReaderSettings::AnkiTagsDefault() = QStringLiteral("furoshiki {source}");
@@ -780,10 +778,8 @@ MainWindow::MainWindow() {
             ReaderUi::SetPointerButton(-1);
         }
     }
-    // The CRT picture off once for everyone (the maintainer, 2026-11-24: "are we still forcing crt
-    // filters off in settings for users? we should do on first load, and actually even if they
-    // loaded before"): every kept line that switches it on, in reader.ini and in every layer, is
-    // switched off with its other values kept; switched on again after this, it stays on.
+    // One-time migration: turn off the CRT filter across reader.ini and all saved settings layers
+    // while keeping the remaining CRT parameters intact. Re-enabling CRT afterwards is preserved.
     if (QSettings program; !program.contains(QStringLiteral("crt_switched_off_once"))) {
         int changed = 0;
         bool play_changed = false;
@@ -811,9 +807,9 @@ MainWindow::MainWindow() {
         program.setValue(QStringLiteral("crt_switched_off_once"), true);
         qInfo("CRT picture switched off once: %d kept settings changed", changed);
     }
-    // Reading time counted before it was tidied when a game stops (2026-11-02): once, every
-    // earlier session is tidied too (ReaderDatabase::TidyReadingTime; the Reading tab of the
-    // settings window puts it back or does it again).
+    // One-time migration: tidy reading time for older sessions recorded before automatic cleanup
+    // on game exit (ReaderDatabase::TidyReadingTime; reversible or repeatable from the Reading
+    // settings tab).
     if (QSettings program; !program.contains(QStringLiteral("reading_time_tidied"))) {
         program.setValue(QStringLiteral("reading_time_tidied"), true);
         ReaderUi::ReaderSession::Instance().TidyReadingTime([this](const ReaderApp::TidyReport& report) {
@@ -1265,13 +1261,12 @@ MainWindow::MainWindow() {
         });
     }
     ReaderUi::LookupPopup::SetFeedback([this](const QString& kind) {
-        // A card made has its tick; going from entry to entry is silent (the maintainer, 2026-11-20).
+        // Play a confirmation tick when a card is created; keep entry navigation silent.
         if (kind == QStringLiteral("land")) {
             home->Tick(true);
         }
     });
-    // A menu's foot names the controller's buttons while it is the input (the maintainer,
-    // 2026-11-27: no keyboard keys with a controller in use).
+    // Show controller button labels in menu footers instead of keyboard keys while a controller is active.
     Home::ChoicePicker::PadFoot() = [this] {
         if (!ReaderUi::LookupPopup::PadInUse()) {
             return QString();
@@ -1370,6 +1365,20 @@ MainWindow::MainWindow() {
             }
             return true;
         }
+        // pad-virtual-axis N V: the made-up controller's axis N (SDL's number: 0 left x, 1 left y,
+        // down positive) set to V, from -32768 to 32767; 0 lets it go back to the middle.
+        if (word == QStringLiteral("pad-virtual-axis")) {
+            const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+                if (SDL_JoystickIsVirtual(i)) {
+                    if (SDL_Joystick* joystick = SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(i))) {
+                        SDL_JoystickSetVirtualAxis(joystick, parts.value(0).toInt(),
+                                                   static_cast<Sint16>(std::clamp(parts.value(1).toInt(), -32768, 32767)));
+                    }
+                }
+            }
+            return true;
+        }
         if (word == QStringLiteral("pad-virtual-off")) {
             for (int i = SDL_NumJoysticks() - 1; i >= 0; --i) {
                 if (SDL_JoystickIsVirtual(i)) {
@@ -1455,11 +1464,10 @@ MainWindow::MainWindow() {
     // HIDAPI on Windows): SDL makes sure one pad is opened once. The log says which way found
     // each (its GUID and path), so a pad seen twice would show there.
 #if defined(_WIN32)
-    // On Windows SDL 2 reads pads through raw input by default, whose messages go to a window of
-    // the thread that started it and are lost when nothing hands them on (the maintainer's
-    // 8BitDo, 2026-11-20: added through raw input, then not one press in the log). XInput pads
-    // (the 8BitDo in X-input mode, Xbox pads) are read through XInput instead, which is asked
-    // for each time; SDL's own thread takes the device messages that are left.
+    // Disable SDL 2 raw input on Windows because raw input messages require a message pump on the
+    // initializing thread and are otherwise dropped (for example, XInput-mode 8BitDo pads would
+    // connect with no button events). Poll XInput controllers directly instead, and use SDL's
+    // joystick thread for remaining device events.
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
 #ifdef SDL_HINT_JOYSTICK_HIDAPI_STEAM
@@ -1469,9 +1477,9 @@ MainWindow::MainWindow() {
 #endif
     SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
     {
-        // Mappings for pads SDL knows no layout of: the bundled SDL_GameControllerDB beside the
-        // program (PPSSPP's assets in an older package), then the user's own file in the
-        // program's folder, whose lines win.
+        // Load extra controller mappings for pads unknown to SDL: first the bundled
+        // SDL_GameControllerDB next to the binary (or in PPSSPP's assets in older packages), then
+        // any custom gamecontrollerdb.txt in the program data folder so local entries take precedence.
         const QString beside = QCoreApplication::applicationDirPath();
         QStringList files;
         for (const QString& file : {beside + QStringLiteral("/gamecontrollerdb.txt"), beside + QStringLiteral("/cores/ppsspp/gamecontrollerdb.txt")}) {
@@ -1600,7 +1608,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
                           });
         return;
     }
-    // Why the program ends, for a log that otherwise stops as a crash would (2026-11-20).
+    // Log why the window closed so a normal exit is distinguishable from a crash in the log.
     qInfo("quitting: the window %s%s", event->spontaneous() ? "was closed by Windows or its close button" : "was closed by the program",
           current != nullptr && current->session && current->session->Running() ? ", a game running" : "");
     // The window may be hidden behind the companion: ending the reading must not show it again,
@@ -1641,10 +1649,10 @@ bool MainWindow::StartSession(Loaded* entry, QString& error) {
     // it is played or only its files are looked at (a libretro-made core tells a disc only then).
     const reader_core_info& info = *entry->core.info;
     entry->session = std::make_unique<CoreSession>(entry->core);
-    // Each console's folders together: program/consoles/<key>/data, saves, states, system (the
-    // BIOS or firmware the user puts there). (A folder named after the console would be read
-    // by some emulators as their own: PPSSPP takes a memory stick folder named "psp" for its
-    // PSP folder.)
+    // Group each console's directories under program/consoles/<key>/{data,saves,states,system}
+    // (system holds placed BIOS/firmware files). Avoid naming a subdirectory after the console
+    // itself because some emulators misinterpret it (e.g. PPSSPP treats a memory stick folder
+    // named "psp" as its internal PSP directory).
     const QString folder = ProgramFolder() + QStringLiteral("/consoles/") + QString::fromUtf8(info.key);
     const QByteArray data = (folder + QStringLiteral("/data")).toUtf8();
     QByteArray saves = (folder + QStringLiteral("/saves")).toUtf8();
@@ -2076,10 +2084,9 @@ void MainWindow::ApplyPlaySettings(const QString& game) {
                     values.emplace_back(name, play_settings.Raw(setting, key, game).toStdString());
                 }
             }
-            // RetroAchievements: the user's name and token from the settings' layers
-            // (`achievements.*` in program/settings.json), else from the environment, where a
-            // front end that keeps its own login hands it over (the Batocera box's launcher
-            // reads batocera.conf's): READER_RA_USER, READER_RA_TOKEN, READER_RA_HARDCORE.
+            // RetroAchievements credentials: read from layered settings (`achievements.*` in
+            // program/settings.json), falling back to environment variables (READER_RA_USER,
+            // READER_RA_TOKEN, READER_RA_HARDCORE) provided by an external launcher such as Batocera.
             if ((features & READER_CORE_HAS_ACHIEVEMENTS) != 0) {
                 for (const auto& [name, variable] :
                      {std::pair{READER_CORE_SETTING_ACHIEVEMENTS_USER, "READER_RA_USER"},
@@ -2638,7 +2645,7 @@ bool MainWindow::StartPcProgram(const Lines::Title& title) {
     folders += PcLaunch::UsualFolders(QDir::homePath());
     QString file = PcLaunch::FindProgram(title.process, title.path, folders);
     if (file.isEmpty()) {
-        // Never seen running and not in a game folder: the user says where it is.
+        // Executable was not found in configured folders or running processes; prompt for its path.
         file = QFileDialog::getOpenFileName(home, QStringLiteral("Where is %1?").arg(title.process), QDir::homePath(),
                                             QStringLiteral("%1 (%1);;Programs (*.exe)").arg(title.process));
         if (file.isEmpty()) {
@@ -2801,11 +2808,10 @@ void MainWindow::CardsFromWindow() {
             return;
         }
         const int width = std::max(max_width, 320);
-        // gamescope's screenshot has what is laid over the game in it. With the popup up (a card
-        // being made) the layer's clean picture of this line is taken, and the popup stays. Where
-        // it has none yet, the popup and the word's mark go out of sight for that moment. No frame
-        // flashes round the game's window then (the maintainer, 2026-12-03: "the red flash outline
-        // needs to go, it's distracting").
+        // Under gamescope, screenshots include overlay windows. When capturing a card image while
+        // the popup is open, reuse the cached clean frame for this line so the popup stays visible.
+        // If no clean frame is cached yet, briefly hide the popup and highlight without flashing a
+        // capture outline around the window.
         QPointer<OcrOverlay> layer = overlay;
         const bool clear = layer != nullptr && X11::Gamescope() && layer->PopupShown();
         if (clear) {
@@ -3627,10 +3633,8 @@ void MainWindow::MakeGuideKeys() {
     auto* menu_key = new QAction(this);
     menu_key->setObjectName(QStringLiteral("furoshiki_game_menu"));
     connect(menu_key, &QAction::triggered, this, [this] { OpenMenu(); });
-    // The Quick menu as the program draws it (a picker, OpenReadingMenu): the reader's
-    // "reader_menu" shortcut opens this one where it is found (ReaderController::RunAction), not
-    // the reader's old menu (the maintainer, 2026-11-30: "the R4 quick menu needs to be the
-    // native feeling one").
+    // Native Quick menu overlay (ChoicePicker via OpenReadingMenu): when present, the reader's
+    // "reader_menu" action triggers this picker instead of the legacy QMenu.
     auto* quick_key = new QAction(this);
     quick_key->setObjectName(QStringLiteral("furoshiki_quick_menu"));
     connect(quick_key, &QAction::triggered, this, [this] { OpenReadingMenu(); });
@@ -3778,7 +3782,7 @@ void MainWindow::FindGames() {
         for (uint32_t i = 0; i < info.file_type_count; ++i) {
             task.types.append(QString::fromUtf8(info.file_types[i]));
         }
-        // Where the user keeps them: where the apps' files and the games played say.
+        // Collect game directories from existing app libraries and previously played titles.
         for (const Game& game : library.games) {
             const App* app = nullptr;
             for (const App& candidate : library.apps) {
@@ -3832,9 +3836,8 @@ void MainWindow::FindGames() {
                 }
             }
             for (const QString& folder : task.folders) {
-                // The folder and the folders in it, four levels of files as Furoshiki for
-                // Android looks (a console's folder, a game's, a disc's): until 2026-12-04 two,
-                // and a game one folder deeper was found on a phone and not here.
+                // Scan up to GameFolderDepth (4) directory levels to match Furoshiki for Android
+                // (e.g. root/console/game/disc).
                 QStringList paths;
                 QStringList level{folder};
                 for (int depth = 0; depth < GameFolderDepth && !level.isEmpty(); ++depth) {
@@ -3897,9 +3900,8 @@ void MainWindow::FindGames() {
                         readable.append(game);
                         continue;
                     }
-                    // No script reads it: in the library all the same (the maintainer,
-                    // 2026-12-04: "show all and show an icon with 'No game script found'", as
-                    // Furoshiki for Android lists every game it finds), marked unless OCR reads it.
+                    // Include games without a script in the library to match Furoshiki for Android,
+                    // flagged with a missing-script indicator unless OCR is configured for them.
                     game.script = false;
                     if (const Lines::CoreGame* read = Lines::GameOf(sources, game.id)) {
                         game.title = read->title.isEmpty() ? game.title : read->title;
@@ -4014,8 +4016,8 @@ void MainWindow::TakeOthersStats() {
         if (!answer.Ok()) {
             return;
         }
-        // Which device read each game last, for the stage (AskHomeServer asked for it on its
-        // own until 2026-11-30: the same megabyte twice at every start).
+        // Extract which device last read each game from the same /v1/stats payload to avoid
+        // fetching the full stats record twice on startup.
         QHash<QString, QPair<QString, QString>> read;
         const auto found = Home::Services::ReadElsewhere(answer.body, own);
         for (auto it = found.constBegin(); it != found.constEnd(); ++it) {
@@ -4025,7 +4027,7 @@ void MainWindow::TakeOthersStats() {
         if (Home::SharedStats::TakeFromService(Home::SharedStats::Folder(), answer.body, own) > 0) {
             home->Refresh();
         }
-    }, 30); // every device's whole record: a megabyte took 4.4 s over the Deck's Wi-Fi
+    }, 30); // 30 s timeout: the combined stats payload can exceed 1 MB over Wi-Fi
 #endif
 }
 
@@ -4180,9 +4182,9 @@ void MainWindow::WriteOwnFile(const QString& key, bool stats) {
                                           {}, {}, console->name, -1};
     QList<ReaderUi::HomeLink::Game> list;
     QSet<QString> ids;
-    // Each game's cover: the user's own in program/consoles/<key>/covers/<ID>.png (or .jpg),
-    // else a picture beside the game's file by its name (or in a "covers" folder there), else
-    // the one a reader app listed for the same game.
+    // Resolve cover art in order: custom cover in program/consoles/<key>/covers/<ID>.{png,jpg,jpeg},
+    // an image beside the game file (or in a sibling "covers" directory), or a cover listed by
+    // another reader app for the same game ID.
     const Library library = Load(SharedFolder());
     const auto cover_of = [&](const OwnGame& game) {
         const QFileInfo file(game.path);
@@ -4632,15 +4634,13 @@ void MainWindow::PollPads() {
         menu_stick_y = 0;
         menu_repeat_key = 0;
     }
-    // An open dictionary popup is modal, as on Android (PopupKeys): the d-pad goes from entry to
-    // entry, L1 and R1 from tab to tab (words, grammar, kanji, names), north makes a card of the
-    // entry without the line's audio and west one with it (the popup's two pluses stand in that
-    // order, the left one west's), east opens or closes the chosen entry's "more" (the maintainer,
-    // 2026-11-27: a grammar entry's "more" had no button), south closes it, and the left stick
-    // scrolls. By position, as SDL numbers them: on the Steam Controller Y is north, B east, A
-    // south, X west. The game hears none of the controller meanwhile, and a button pressed in the
-    // popup stays away from it until it is let go (A closing the popup does not press A in the
-    // game). The cursor's button, the menu's (Guide; Select and Start) and the back grips stay theirs.
+    // An open dictionary popup is modal, matching Android (PopupKeys): d-pad moves between entries,
+    // L1/R1 switch tabs (words, grammar, kanji, names), north creates a card without line audio,
+    // west creates one with audio (matching the left-to-right order of the two plus buttons), east
+    // toggles the selected entry's "more" section, south closes the popup, and the left stick
+    // scrolls. Buttons are addressed by physical position per SDL (on Steam/Xbox layouts: Y=north,
+    // B=east, A=south, X=west). Controller input is withheld from the game while open and until
+    // pressed buttons are released, except for the cursor, menu (Guide, Select+Start), and back grips.
     ReaderUi::LookupFlow* const open_popup = OpenPopup();
     // Reading with the d-pad (below): buttons kept from the game for now (what starts reading,
     // and a button of a two-button start for a moment), ones it has a moment late, and whether
@@ -4663,9 +4663,8 @@ void MainWindow::PollPads() {
                 down_now |= 1U << (role.sdl >= 0 ? role.sdl : role.filter == 104 ? 30 : 31);
             }
         }
-        // A controller is the input from its first press or push of a stick, whether or not a
-        // popup is open: the popup then comes up with its buttons marked (the maintainer,
-        // 2026-11-20: the marks only showed after a button was pressed in the popup).
+        // Switch to controller input mode on the first button press or stick movement, even when no
+        // popup is open, so the popup displays controller button badges immediately on opening.
         bool pushed = false;
         if (pad != nullptr) {
             for (const SDL_GameControllerAxis axis : {SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY,
@@ -4951,11 +4950,10 @@ void MainWindow::PollPads() {
         }
         popup_held = down_now;
         popup_swallow &= down_now;
-        // A PC game Furoshiki reads hears its controller by itself (DirectInput, XInput), and the
-        // d-pad that went through the popup's entries turned the game's page too (the maintainer,
-        // 2026-12-04). While the popup over it has the controller, and until every button pressed
-        // meanwhile is let go and the sticks are back, the game is told the controller is at rest
-        // (hooks/agent_host.js, keepPadFromGame) and the Steam Controller sends it no keys.
+        // Hooked PC games read controllers directly (DirectInput/XInput), so popup navigation would
+        // also pass through to the game. While the popup owns controller input, and until all
+        // buttons are released and sticks return to center, report a neutral controller state to
+        // the game (hooks/agent_host.js, keepPadFromGame) and suppress Steam Controller keys.
         static bool kept = false;
         bool moved = false;
         if (pad != nullptr) {
@@ -5022,12 +5020,10 @@ void MainWindow::PollPads() {
                 QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, key, Qt::NoModifier));
             }
         };
-        // On Windows the Steam Controller works the page itself; SDL may see it as well.
-        // While another program's game is read, SDL still has the controller (background events
-        // are on, for the cores), and its presses in that game turned the library and started
-        // the next title too (the maintainer's Deck, 2026-12-03: Rance X started over Rance 01).
-        // Then the page takes them only while it is in front: this window or one of its dialogs
-        // has the keyboard, as the Steam Controller's own keys (HomeWindow::Step) have always had it.
+        // On Windows the Steam Controller drives the page directly, though SDL may also see it.
+        // Because SDL background joystick events stay enabled for emulator cores, an active external
+        // PC game would otherwise trigger library navigation in the background. Only route SDL
+        // input to the page while this window or one of its dialogs is active.
         const bool page_in_front = QApplication::activeWindow() == this || QApplication::activeModalWidget() != nullptr;
         const bool page_shown = !game_shown && pad != nullptr && !steam_last && open_popup == nullptr && (page_in_front || !OtherProgramRead());
         uint32_t now_held = 0;
@@ -5436,9 +5432,8 @@ Home::PadNames::Names MainWindow::NamesInUse() const {
     }
     const Home::PadNames::Names names = Home::PadNames::Of({KindOf(SDL_GameControllerGetType(pad)), SDL_GameControllerGetVendor(pad),
                                                             SDL_GameControllerGetProduct(pad), PadName(pad)});
-    // A PC game is played with the Deck's own letters: north Y, west X, whatever layout the
-    // Deck's controller was given for the consoles (the maintainer, 2026-12-03: "for PC games north
-    // is always Y, west is always X"). Valve's pads are printed A B X Y.
+    // For PC games played with Valve controllers (printed A/B/X/Y), always use Xbox face-button
+    // labels (north = Y, west = X) regardless of any layout configured for emulated consoles.
     constexpr uint16_t Valve = 0x28DE;
     if (OtherProgramRead() && SDL_GameControllerGetVendor(pad) == Valve) {
         return Home::PadNames::WithLayout(names, Home::PadNames::Xbox);
@@ -6065,9 +6060,8 @@ void MainWindow::OpenPickerOverlay(const QString& title, const QStringList& labe
         },
         {}, {}, note);
     if (current != nullptr) {
-        // Over a game the picker blurs the game's own picture: a grab of the screen widget cannot
-        // see what the core draws there (stripes on the Steam Deck, 2026-11-30: "quick menu ...
-        // messes up the background").
+        // Blur a frame grabbed directly from the core instead of capturing the screen widget,
+        // since widget grabs cannot read the core's native render surface cleanly.
         game_picker->ClearBehind();
         const QPointer<Home::ChoicePicker> picker = game_picker;
         PictureBehind(picker, paused, [picker](const QImage& frame, const QRectF& where) {
@@ -6192,7 +6186,7 @@ void MainWindow::OpenMenu() {
     const reader_core_info& info = *current->core.info;
     add(QStringLiteral("Resume"), [] {});
     add(QStringLiteral("Backlog"), [this] { OpenBacklogOverlay(); });
-    // The popup's own rows first, not behind the Quick menu (the maintainer, 2026-11-27).
+    // Place popup and dictionary items directly above the Quick menu.
     add(QStringLiteral("Popup"), [this] {
         ShowSettingsPages();
         home->ShowSettingsSection(QStringLiteral("Popup"));
@@ -6303,7 +6297,7 @@ void MainWindow::OpenMenu() {
     }
     add(QStringLiteral("Quit game"), [this, resumes] {
         if (resumes && ResumeAsks()) {
-            // The player says whether this place is kept (the maintainer, 2026-12-05).
+            // Ask whether to save a resume state before quitting.
             OpenPickerOverlay(QStringLiteral("Quit game?"),
                               {QStringLiteral("Cancel"), QStringLiteral("Save state and quit"), QStringLiteral("Quit without saving")}, 0,
                               [this](int idx) {
@@ -6503,8 +6497,8 @@ void MainWindow::OfferResume() {
         LoadResume();
         return;
     }
-    // The player says whether the game goes on from the state kept at the last quit (the
-    // maintainer, 2026-12-05). Declined, the state stays until the next quit decides.
+    // Ask whether to continue from the saved resume state. If declined, keep the saved state on
+    // disk until the next quit overwrites or clears it.
     OpenPickerOverlay(QStringLiteral("Continue from saved state?"),
                       {QStringLiteral("Continue"), QStringLiteral("Start from the beginning")}, 0,
                       [this, started = playing](int idx) {
@@ -6906,6 +6900,13 @@ bool MainWindow::ProgramCommand(const QString& name, const QStringList& parts,
         qInfo("quitting: the control channel's quit");
         reply(QStringLiteral("OK"));
         QTimer::singleShot(0, this, [this] { close(); });
+        return true;
+    }
+    if (name == QStringLiteral("page")) {
+        // page WORD [ARGS]: a page script's word (pad-virtual, pad-virtual-axis 1 -32767, ...),
+        // for a test driving a running game, where no script file is read.
+        const bool known = home->ScriptCommand(parts.value(1), parts.mid(2).join(QLatin1Char(' ')));
+        reply(known ? QStringLiteral("OK") : QStringLiteral("ERR unknown page word"));
         return true;
     }
 #ifndef READER_NO_SAVE_SYNC

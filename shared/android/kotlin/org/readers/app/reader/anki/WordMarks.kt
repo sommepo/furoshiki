@@ -25,7 +25,7 @@ data class WordMarkRule(
     val unreviewed: String = UNREVIEWED_NEW,
     /** A suspended card: [SUSPENDED_RULE] (as any other), [SUSPENDED_KNOWN] or [SUSPENDED_NEW]. */
     val suspended: String = SUSPENDED_RULE,
-    /** A search of the user's own for "well known", in place of the limits above. */
+    /** Custom Anki search query for "well known" words, overriding the numeric thresholds above. */
     val search: String = "",
 ) {
     /** The rule's own part of the search: what a learnt card must also be to be well known. */

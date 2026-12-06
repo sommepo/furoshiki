@@ -31,16 +31,14 @@ import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.mining.Miner
 
 /**
- * Chooses where cards go (AnkiDroid here, or Anki on a computer through AnkiConnect), the deck,
- * the note type and what each of its fields receives.
+ * Configures Anki card export: destination (AnkiDroid or AnkiConnect), deck, note type, and
+ * field templates.
  *
- * Drawn as the settings are (the maintainer, 2026-12-04: "we need to make the anki setup screens
- * for handlebars etc in our native look"): a row a value, its name at the left and what it is set
- * to at the right, a hairline under each; a tap opens a sheet in the screen's own colours
- * ([ReaderSheet]) to choose or type. A field's sheet has its content to type and, under it, the
- * markers with what each gives: a tap puts one in. What few users change (tags, duplicates) is
- * under More. Nothing is written before Save, but the destination and its address, which Connect
- * keeps.
+ * Uses the native settings row layout (label on the left, current value on the right, hairline
+ * divider) with themed [ReaderSheet] dialogs for selection and editing. Field editor sheets show
+ * the template input above clickable marker rows. Less common options (tags, duplicate handling)
+ * are grouped under More. Changes are persisted on Save, except connection target and address
+ * which are saved on Connect.
  */
 class AnkiSetupActivity : ReaderScreen() {
     override val titleRes = R.string.reader_anki_setup
@@ -50,7 +48,7 @@ class AnkiSetupActivity : ReaderScreen() {
     /** Each installed dictionary of terms has a marker of its own ({single-glossary-...}); read once, off the main thread. */
     @Volatile
     private var dictionaryMarkers: List<Pair<String, String>> = emptyList()
-    /** The dictionaries of terms that are on, in the user's order, by what they are on cards. */
+    /** Enabled term dictionaries in configured order, grouped by their Anki card category. */
     @Volatile
     private var ofCategory: Map<String?, List<String>> = emptyMap()
     private lateinit var settings: ReaderSettings
@@ -237,8 +235,8 @@ class AnkiSetupActivity : ReaderScreen() {
                 .groupBy({ DictionaryCategories.of(it.title, chosen, it.scope.isNotEmpty()) }, { it.title })
             runOnUiThread { if (!isDestroyed) sayCategories() }
         }
-        // Connect right away where that takes nothing from the user. Asking for access to
-        // AnkiDroid is their move: it waits for a tap on Connection.
+        // Connect automatically when no permission prompt is needed; requesting AnkiDroid access
+        // waits for an explicit tap on Connection.
         connect(mayAsk = false)
     }
 
@@ -370,7 +368,7 @@ class AnkiSetupActivity : ReaderScreen() {
         }
     )
 
-    /** What is said under Connection: a fault, or what the user is to do. Empty: nothing. */
+    /** Updates the status message below Connection (error or next step), hiding it when empty. */
     private fun say(said: CharSequence) {
         status.text = said
         status.visibility = if (said.isEmpty()) View.GONE else View.VISIBLE
@@ -584,13 +582,14 @@ class AnkiSetupActivity : ReaderScreen() {
     }
 
     /**
-     * Under the fields: which dictionaries {monolingual-definition} and {bilingual-definition}
-     * take from, in the user's order, and a word when a field uses one no dictionary is set to.
+     * Displays a summary below the fields listing which dictionaries feed
+     * `{monolingual-definition}` and `{bilingual-definition}` in priority order, plus a warning
+     * if a template uses a category with no assigned dictionaries.
      */
     private fun sayCategories() {
         val used = templates.values.joinToString(" ")
         val lines = ArrayList<String>()
-        // Said only to a user whose fields take a category's definitions: nobody else needs it.
+        // Shown only when a field template uses category-based definition markers.
         val any = used.contains("{monolingual-definition") || used.contains("{bilingual-definition")
         fun line(category: String, name: Int) {
             if (!any) return

@@ -74,7 +74,7 @@ public:
     [[nodiscard]] const QString& Key() const {
         return key;
     }
-    /// For the user: what it is doing, or how it ended.
+    /// Human-readable status text describing current progress or the final result.
     [[nodiscard]] const QString& Said() const {
         return said;
     }

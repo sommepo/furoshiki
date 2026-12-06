@@ -6,22 +6,21 @@ package io.github.sommepo.furoshiki
 import android.view.KeyEvent
 
 /**
- * The device's volume buttons while a game plays and *Volume buttons advance text* is on (the
- * game menu, a two-finger tap; `ReaderSettings.volumeAdvance`; the maintainer, 2026-11-30: "use volume button to
- * proceed to next line, similar to tap to proceed"). Up and down do the same: what a tap on the
- * game's picture does in a game played by touch. With the popup open it closes; else the game's
- * advance button is pressed once. A held button does it once, not again as the key repeats, and
- * the volume does not change. Off, the buttons are the system's.
+ * Handles device volume buttons during gameplay when *Volume buttons advance text* is enabled
+ * (`ReaderSettings.volumeAdvance`, toggled via the game menu). Both volume up and volume down
+ * behave like a tap-to-advance gesture: closing an open popup, or pressing the game's advance
+ * button once. Key repeats are ignored and system volume changes are suppressed. When disabled,
+ * volume keys pass through to the system.
  */
 object VolumeKeys {
     enum class Act { NONE, CLOSE_POPUP, ADVANCE }
 
     fun isVolume(code: Int) = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
 
-    /** Whether the key is taken from the system: every press and release of a volume button while on. */
+    /** Returns true when volume key events should be intercepted instead of passed to the system. */
     fun takes(code: Int, on: Boolean) = on && isVolume(code)
 
-    /** What a volume button's event does in the game, once [takes] has said it is ours. */
+    /** Maps an intercepted volume key event to its in-game action. */
     fun act(action: Int, repeat: Int, popupOpen: Boolean): Act = when {
         action != KeyEvent.ACTION_DOWN || repeat > 0 -> Act.NONE
         popupOpen -> Act.CLOSE_POPUP

@@ -9,9 +9,9 @@
 // (popup.theme, popup.design, popup.mark_unknown, popup.lookups). The reader asks for them through
 // ReaderSettings::SetLayered and takes its own settings (reader.ini) where no layer has one.
 //
-// The designs are files: <program>/popup-styles/<name>.json, each a choice of popup.design (the
-// user's CSS files of before are no longer drawn). A popup style travels as one file (Export,
-// Import) that the Android apps read and write too; its "css" is the design's stylesheet:
+// Designs are stored as <program>/popup-styles/<name>.json and exposed as choices for popup.design
+// (legacy standalone CSS files are no longer applied). A complete popup style can be exported or
+// imported as a single JSON file shared with Android, with "css" containing the compiled design:
 //   { "format": 1, "kind": "reader-popup-style", "theme": "yomitan-dark", "design": { ... },
 //     "markUnknown": true, "lookups": "where", "css": "...",
 //     "look": { "opacity": 85, "radius": -1, "compact": 2, "hideTags": false, "portrait": "small" } }
@@ -30,7 +30,7 @@ namespace Home::PopupStyle {
 /// _portrait).
 [[nodiscard]] QJsonObject LookOf(const std::function<QString(const QString&)>& value);
 
-/// Where the user's CSS files are.
+/// Returns the popup-styles directory (<program>/popup-styles), creating it if needed.
 [[nodiscard]] QString Folder(const QString& program_folder);
 /// The popup's settings as the CONSOLES page shows them, popup.design with a choice for each
 /// design in `folder` ("none" first).

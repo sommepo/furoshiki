@@ -35,7 +35,7 @@ public:
     ReaderSettings(const QString& file_path, const QString& shared_path);
     /// Whether a setting is one of the app's own rather than one every reader app shares.
     [[nodiscard]] static bool IsAppsOwn(const QString& key);
-    /// The add button's corner made the top right once (the maintainer, 2026-11-24).
+    /// One-time migration that moves the default card button corner to the top right.
     void MoveCardCornerOnce();
     ~ReaderSettings();
 
@@ -61,12 +61,12 @@ public:
     }
     /// This file's own value of a key, whatever a layer says.
     [[nodiscard]] QVariant FileValue(const QString& key, const QVariant& fallback = {}) const;
-    /// The user's own CSS for the popup page (applied after its theme), or empty.
+    /// Custom CSS for the popup page (applied after the theme), or empty.
     [[nodiscard]] QString PopupCss() const;
     void SetValue(const QString& key, const QVariant& value);
     /// Writes this file's own value of a key, whatever a layer would take (a one-time change).
     void SetFileValue(const QString& key, const QVariant& value);
-    /// Whether `key` has a value of the user's (not its default), and that value forgotten.
+    /// Returns whether `key` has an explicitly saved value (not the default), and removes it.
     [[nodiscard]] bool Has(const QString& key) const;
     void Remove(const QString& key);
     void Sync();
@@ -92,9 +92,9 @@ public:
     [[nodiscard]] int PopupScale() const;
     /// How tall the dictionary popup may get, in percent of the picture's height.
     [[nodiscard]] int PopupHeightPercent() const;
-    /// The popup is as tall as the entry in hand (the first, or the one the d-pad is on), up to
-    /// PopupFitLimitPercent of the picture; off: as tall as its content up to PopupHeightPercent.
-    /// On by default since 2026-11-20 (the maintainer: a definition must never be out of sight).
+    /// Sizes the popup to fit the selected entry (first entry, or d-pad selection) up to
+    /// PopupFitLimitPercent of the picture height; when off, fits all content up to
+    /// PopupHeightPercent. Enabled by default so the active definition stays in view.
     [[nodiscard]] bool PopupFitEntry() const;
     /// How much of the picture's height a popup fitted to its entry may take.
     static constexpr int PopupFitLimitPercent = 70;
@@ -108,10 +108,9 @@ public:
     /// What the popup says of how often a word was looked up: "off", "count" (the first
     /// value) or "where" (with when and in which game first).
     [[nodiscard]] QString PopupLookups() const;
-    /// The popup's look: "console" (the popup page in the console's colours), "furoshiki",
-    /// "yomitan-dark", "paper", "paper-dark"..., or "classic" (drawn as before the page). Unless
-    /// one was chosen ("auto", the default since 2026-11-17), the look of the program's shelf
-    /// theme (SetPopupThemeDefault; "console" in an app without a shelf).
+    /// Popup theme: "console" (console colours), "furoshiki", "yomitan-dark", "paper",
+    /// "paper-dark", etc., or "classic" (native Qt renderer). Defaults to "auto", which follows
+    /// the app's shelf theme via SetPopupThemeDefault (or "console" in apps without a shelf).
     [[nodiscard]] QString PopupTheme() const;
     // These four are here in the header, as PopupThemes is: Furoshiki's pages use them without
     // the reader's library.
@@ -146,11 +145,11 @@ public:
     [[nodiscard]] static QString PopupThemeDefault() {
         return PopupThemeDefaultHeld();
     }
-    /// The kinds the user gave dictionaries, by title ("word", "grammar", "kanji", "name"): the
-    /// popup's tabs (PopupModel::KindOf). A JSON object in reader_dictionary_kinds.
+    /// Custom dictionary kinds by title ("word", "grammar", "kanji", "name") for popup tabs
+    /// (PopupModel::KindOf), stored as a JSON object in reader_dictionary_kinds.
     [[nodiscard]] QHash<QString, QString> DictionaryKinds() const;
-    /// Gives the dictionary of that title a kind, or with an empty (or unknown) kind takes the
-    /// user's choice back, so that its title decides again.
+    /// Overrides the kind for a dictionary title; an empty or unknown value clears the override
+    /// and restores automatic detection from the title.
     void SetDictionaryKind(const QString& title, const QString& kind);
     /// How many of a word's dictionaries the popup opens at first, the rest folded to a line
     /// each: -1 by itself (the first two of more than three), 0 all of them, 1 to 9.
@@ -175,23 +174,23 @@ public:
     [[nodiscard]] QJsonObject DictionaryFolds() const;
     /// Sets that for the dictionary of that title, or with any other word takes the choice back.
     void SetDictionaryFold(const QString& title, const QString& fold);
-    /// A dictionary's name in the popup where the user gave it one, by title (reader_dictionary_names),
-    /// and its own CSS, for its meanings alone (reader_dictionary_css); the same on Android.
+    /// Custom display names (reader_dictionary_names) and per-dictionary CSS
+    /// (reader_dictionary_css) keyed by dictionary title; matches Android.
     [[nodiscard]] QJsonObject DictionaryNames() const;
     [[nodiscard]] QJsonObject DictionaryCss() const;
-    /// Nothing typed takes the name or the CSS away.
+    /// Sets a custom display name or CSS for a dictionary; passing an empty string clears it.
     void SetDictionaryName(const QString& title, const QString& name);
     void SetDictionaryCss(const QString& title, const QString& css);
-    /// What the user said each dictionary is on Anki cards, by title: "monolingual", "bilingual"
-    /// (the {monolingual-definition} and {bilingual-definition} markers), "exclude" (on no
-    /// card) or "none"; one that is not in it is what its title says (CardBuilder::CategoryOf).
-    /// A JSON object in reader_dictionary_categories; the same on Android.
+    /// Per-dictionary Anki card categories keyed by title: "monolingual", "bilingual" (for
+    /// {monolingual-definition} and {bilingual-definition}), "exclude" (omit from cards), or
+    /// "none". Unlisted dictionaries fall back to title detection (CardBuilder::CategoryOf).
+    /// Stored as a JSON object in reader_dictionary_categories; matches Android.
     [[nodiscard]] QHash<QString, QString> DictionaryCategories() const;
-    /// Gives the dictionary of that title a category, or with an empty (or unknown) one takes the
-    /// user's choice back, so that its title decides again.
+    /// Sets the Anki card category for a dictionary title; an empty or unknown value clears the
+    /// override and restores automatic detection from the title.
     void SetDictionaryCategory(const QString& title, const QString& category);
-    /// Moves the user's title-keyed dictionary settings (name, CSS, fold, kind, category) from
-    /// `from` to `to` where `to` has none, and syncs settings.
+    /// Migrates title-keyed dictionary settings (name, CSS, fold, kind, category) from `from`
+    /// to `to` where `to` has no value, and syncs settings.
     void CarryDictionarySettings(const QString& from, const QString& to);
     [[nodiscard]] static QString& PopupThemeDefaultHeld() {
         static QString theme{QStringLiteral("console")};
@@ -275,8 +274,8 @@ public:
     /// How the session line is drawn: "paper" (a cream slip, the default), "paper-dark",
     /// "card" (a small pink-edged card, a row for each figure) or "ink" (no box).
     [[nodiscard]] QString StatsStyle() const;
-    /// The Discord status (DiscordPresence): off until switched on, and of no effect without
-    /// the ID of a Discord application of the user's.
+    /// Discord Rich Presence (DiscordPresence): disabled by default, and inactive unless a
+    /// Discord application ID is configured.
     [[nodiscard]] bool DiscordEnabled() const;
     [[nodiscard]] QString DiscordApplicationId() const;
 
@@ -295,7 +294,7 @@ public:
      */
     enum class CardAudio {
         Always,
-        Ask, ///< The user is asked for each card, and can listen first.
+        Ask, ///< Prompt for each card, with an option to preview the clip first.
         Never
     };
     [[nodiscard]] static QString CardAudioValue(CardAudio choice);
@@ -307,9 +306,8 @@ public:
     [[nodiscard]] std::optional<CardAudio> CardAudioOf(const QString& game_key) const;
     /// Sets the choice for the game; nothing makes it follow the general one again.
     void SetCardAudioOf(const QString& game_key, std::optional<CardAudio> choice);
-    /// What a card of the game `game_key` does with its line's audio.
-    /// The user's choice for the game, else what the game's profile says (`profile_default`:
-    /// a game without voices says never), else the general choice.
+    /// Resolves the line audio setting for `game_key`: per-game override first, then the game
+    /// profile default (`profile_default`, e.g. Never for unvoiced games), then the global default.
     [[nodiscard]] CardAudio CardAudioFor(const QString& game_key,
                                          std::optional<CardAudio> profile_default = {}) const;
 
@@ -336,8 +334,8 @@ public:
     [[nodiscard]] QString AnkiModel() const;
     [[nodiscard]] QString AnkiFieldMap() const;
     [[nodiscard]] QString AnkiTags() const;
-    /// The tags a card gets until the user sets their own: the app's key ("ppsspp-reader") unless
-    /// a program that plays several consoles names its own (Furoshiki: "furoshiki").
+    /// Default tags added to new cards before custom tags are configured: the app key
+    /// ("ppsspp-reader"), or a custom default for multi-console apps (e.g. "furoshiki").
     static QString& AnkiTagsDefault();
     [[nodiscard]] QString AnkiConnectUrl() const;
     [[nodiscard]] QString AnkiConnectKey() const;
@@ -360,7 +358,7 @@ public:
     [[nodiscard]] static QString AddressFieldValue(const QString& address, const QString& field);
 
     // ---- Save sync ----
-    /// Where the saves are kept, which the user chooses.
+    /// Configured save sync mode.
     enum class SaveSyncMethod {
         Off,
         /// This computer keeps them: the app runs the service itself (SaveSync::Hub).
@@ -375,7 +373,7 @@ public:
     [[nodiscard]] bool SaveSyncEnabled() const;
     /// The port this computer answers on when it keeps the saves.
     [[nodiscard]] int SaveSyncPort() const;
-    /// The user was asked once, at the first start, whether they want save sync.
+    /// True once the first-run save sync prompt has been shown.
     [[nodiscard]] bool SaveSyncAsked() const;
     /// Whether another question of the first start (one of the KeySetup…Asked) was asked.
     [[nodiscard]] bool SetupAsked(const QString& key) const;
@@ -405,7 +403,7 @@ public:
     static const QString KeyWordMark;
     static const QString KeyWordMarkColour;
     static const QString KeyCardCorner;
-    /// Set once the kept corner was made the top right (2026-11-24): a later choice stays.
+    /// Marks that the one-time migration to the top-right card corner has run so later changes persist.
     static const QString KeyCardCornerMoved;
     static const QString KeyPopupScale;
     static const QString KeyPopupHeight;

@@ -3,10 +3,11 @@
 
 #pragma once
 
-// A WebSocket client for the lines another program sends (a texthooker's server, such as
-// ws://localhost:6677): text frames in, nothing out but the handshake, pongs and the closing
-// frame. Plain ws:// only. It goes on trying while it is open: the other program may be started
-// later, or again. (Qt's own WebSockets module is not in the Qt the program is built with.)
+// Minimal plain ws:// WebSocket client for receiving text lines from an external texthooker
+// server (such as ws://localhost:6677). Receives text frames and only sends the HTTP upgrade
+// handshake, pong replies, and close frames. Automatically reconnects while open in case the
+// server starts later or restarts. Implemented directly over QTcpSocket because Qt WebSockets
+// is not bundled in this build.
 
 #include <QByteArray>
 #include <QObject>
@@ -22,20 +23,20 @@ class WsClient : public QObject {
 public:
     explicit WsClient(QObject* parent = nullptr);
 
-    /// Connects to `address` (ws://host:port/path) and keeps trying. False when it is no such address.
+    /// Connects to `address` (ws://host:port/path) and retries until closed. Returns false if the URL is invalid.
     bool Open(const QString& address);
     void Close();
     [[nodiscard]] bool Connected() const {
         return upgraded;
     }
-    /// For the log and the tests: "connected · ws://…", "waiting · ws://… · connection refused".
+    /// Compact status string for logs and tests (e.g., "connected · ws://…", "waiting · ws://… · connection refused").
     [[nodiscard]] QString Status() const;
-    /// For the user, as a sentence.
+    /// Human-readable status sentence formatted for display in the UI.
     [[nodiscard]] QString Said() const;
-    /// How long after a failure it tries again.
+    /// Delay in milliseconds before reconnecting after a connection failure.
     int retry_ms{2000};
 
-    /// A frame's largest payload; a server that sends more is let go.
+    /// Maximum allowed message payload size in bytes; larger messages trigger a disconnect.
     static constexpr qsizetype MaxMessage = 1 << 20;
 
 signals:
@@ -47,7 +48,7 @@ private:
     void Dropped(const QString& why);
     void Read();
     bool ReadHandshake();
-    /// One frame out of the buffer; false when it does not hold a whole one yet.
+    /// Parses one WebSocket frame from the receive buffer; returns false if incomplete.
     bool ReadFrame();
     void Send(quint8 opcode, const QByteArray& payload);
 
@@ -59,7 +60,7 @@ private:
     bool dropping{};
     QByteArray key;
     QByteArray buffer;
-    QByteArray message; ///< A text message's frames so far
+    QByteArray message; ///< Accumulated payload for a fragmented text message
     bool in_text{};
     QString last_error;
 };

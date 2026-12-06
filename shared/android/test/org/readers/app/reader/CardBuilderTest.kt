@@ -140,7 +140,7 @@ class CardBuilderTest {
 
     @Test
     fun definitionsByCategory() {
-        // Without a choice the titles say it (JMdict, 大辞林); "none" is the user's word against them.
+        // Categories default from dictionary titles (JMdict, 大辞林); setting "none" overrides auto-detection.
         assertTrue(fill("{monolingual-definition}").contains("番をする"))
         assertTrue(fill("{bilingual-definition}").contains("to keep watch"))
         val neither = context.copy(dictionaryCategories = mapOf("JMdict" to "none", "大辞林" to "none"))
@@ -158,12 +158,12 @@ class CardBuilderTest {
         assertFalse(fill("{bilingual-definition}", both).contains("番をする"))
         assertTrue(fill("{bilingual-definition-no-dictionary}", both).contains("<i>(v5)</i> "))
         assertFalse(fill("{bilingual-definition-brief}", both).contains("<i>("))
-        // The other category stands in only for the "-fallback" forms.
+        // The alternate category is only used by "-fallback" markers.
         val one = context.copy(dictionaryCategories = mapOf(first to "bilingual", second to "none"))
         assertEquals("", fill("{monolingual-definition}", one))
         assertTrue(fill("{monolingual-definition-fallback}", one).contains("to keep watch"))
         assertFalse(fill("{monolingual-definition-fallback-brief}", one).contains("<i>("))
-        // A dictionary kept off cards: in no field but its own.
+        // Dictionaries marked "exclude" are omitted from general glossary markers but still available via single-glossary markers.
         val off = context.copy(dictionaryCategories = mapOf(first to "exclude"))
         assertFalse(fill("{glossary}", off).contains("to keep watch"))
         assertTrue(fill("{glossary}", off).contains("番をする"))
@@ -174,9 +174,9 @@ class CardBuilderTest {
 
     @Test
     fun definitionsFromNamesDictionaries() {
-        // No names dictionary among them: empty.
+        // Empty when no names dictionary is present.
         assertEquals("", fill("{name-glossary}"))
-        // By its title (JMnedict), by the user's choice, and a game's own names dictionary.
+        // Names dictionaries are matched by title (JMnedict), explicit kind override, or scoped game-dictionary flag.
         fun named(second: TermEntry) = context.copy(word = word.copy(entries = listOf(word.entries[0], second)))
         val byTitle = named(word.entries[1].copy(dictionary = "JMnedict"))
         assertTrue(fill("{name-glossary}", byTitle).contains("番をする"))

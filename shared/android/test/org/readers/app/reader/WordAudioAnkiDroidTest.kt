@@ -27,11 +27,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The word's recording reaches AnkiDroid (the maintainer, 2026-12-03: "i believe we don't send
- * anything right now"). AnkiDroid is handed the file itself, through the app's file provider,
- * which hands out only what is in the card media folder. The recording used to be written to
- * the app's temporary folder, the provider refused it, the refusal was caught without a word,
- * and every card made through AnkiDroid went without it; cards made through AnkiConnect got it.
+ * Verifies that word audio files are written into the shared card media directory exposed by
+ * [FileProvider] so AnkiDroid can import them. Files written directly to the app cache directory
+ * are rejected by [FileProvider] and never reach AnkiDroid.
  */
 @RunWith(RobolectricTestRunner::class)
 class WordAudioAnkiDroidTest {
@@ -42,8 +40,7 @@ class WordAudioAnkiDroidTest {
     @Before
     fun setUp() {
         TakesMedia.taken.clear()
-        // The file provider remembers its folders by the first app it saw, and each test here is
-        // given a data folder of its own: forgotten, so that it reads them again.
+        // Clear FileProvider's static path cache so each test resolves its own isolated data directory.
         FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
             .let { (it.get(null) as MutableMap<*, *>).clear() }
         Robolectric.buildContentProvider(TakesMedia::class.java)
@@ -58,7 +55,7 @@ class WordAudioAnkiDroidTest {
 
     @Test
     fun aFileInTheTemporaryFolderIsRefusedBeforeAnkiDroidSeesIt() {
-        // The fault as it was: File.createTempFile("word", ".mp3") is in the cache folder itself.
+        // Regression check: files directly in cacheDir are outside the FileProvider media path.
         val file = File.createTempFile("word", ".mp3", context.cacheDir).apply { writeBytes(recording) }
         try {
             AnkiDroidClient(context).storeMedia(file, "reader_word_0123456789abcdef.mp3")
@@ -79,7 +76,7 @@ class WordAudioAnkiDroidTest {
         assertTrue(uri, uri.startsWith("content://" + AnkiDroidClient.fileAuthority(context) + "/reader_media/word"))
         assertEquals(WordAudio.fileName("警部", "けいぶ").removeSuffix(".mp3"), preferred)
         assertEquals(preferred + "_1.mp3", name)
-        // Nothing of it is left behind.
+        // Temporary audio file is cleaned up after AnkiDroid imports it.
         assertTrue(folder.listFiles().orEmpty().none { it.name.startsWith("word") })
     }
 
@@ -90,7 +87,7 @@ class WordAudioAnkiDroidTest {
         assertTrue(TakesMedia.taken.isEmpty())
     }
 
-    /** AnkiDroid's provider as far as media goes: it is given a file's address and a name, and answers with the stored file. */
+    /** Minimal stub of AnkiDroid's media ContentProvider that records incoming file URIs and preferred names. */
     class TakesMedia : ContentProvider() {
         companion object {
             val taken = ArrayList<Pair<String, String>>()

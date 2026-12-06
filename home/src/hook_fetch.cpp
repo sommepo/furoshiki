@@ -76,10 +76,10 @@ QStringList TextractorMembers() {
     return members;
 }
 
-/// Unpacks a zip into a folder, its first folder left out (GitHub's zip has the whole tree under
-/// "scripts-main/"), with its names as the zip says them in UTF-8. Done here, not by tar: Windows'
-/// tar turns names into the console's code page, could not with four of the scripts' (＆, ē, ’, β:
-/// "Error exit delayed from previous errors", 2026-11-10 on the Z13) and gave up on all of them.
+/// Unpacks a zip archive into `into`, stripping the top-level directory (e.g. GitHub's
+/// "scripts-main/") and preserving UTF-8 entry names. Handled directly with QuaZip rather than
+/// Windows tar, which converts filenames to the console code page and fails on non-ASCII script
+/// names (such as full-width symbols or accented characters).
 bool Unzip(const QString& file, const QString& into, QString& why) {
 #ifndef HOME_QUAZIP
     (void)file;

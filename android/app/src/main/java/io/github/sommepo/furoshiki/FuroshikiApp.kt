@@ -14,21 +14,19 @@ import io.github.sommepo.furoshiki.reader.ReaderSettings
 import io.github.sommepo.furoshiki.reader.dict.SharedDictionaries
 import kotlin.concurrent.thread
 
-/** What each of the app's processes needs before its first screen. */
+/** Process-level initialization run before the first screen is created. */
 class FuroshikiApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        // A card's tag is the app's, not the running core's key ("ppsspp-reader").
+        // Use the app-level Anki tag prefix instead of the active core key (e.g. "ppsspp-reader").
         ReaderSettings.ankiTagsDefault = "furoshiki {source}"
         if (getProcessName().endsWith(":game")) {
-            // The page's process has a WebView, and two processes cannot share its data folder:
-            // the dictionary popup is a web page in this one.
+            // The main process also uses WebView, and Android requires separate WebView data
+            // directories per process. The dictionary popup runs in a WebView here.
             WebView.setDataDirectorySuffix("game")
-            // The native library before anything of the reader's: a screen here that is no game's
-            // (another app's companion) calls ReaderNative first, and only touching GameNative loads
-            // it. On the dev line save sync below touched it; a published build has no save sync,
-            // and the companion died at its first call there (a public user's Thor, 2026-11-19:
-            // UnsatisfiedLinkError, ReaderNative.setAudioCapture).
+            // Load the native library before any ReaderNative calls. Non-game screens in this
+            // process (such as the companion) call ReaderNative before touching GameNative, which
+            // otherwise throws UnsatisfiedLinkError in builds without save sync.
             GameNative.ensureLoaded()
             SharedDictionaries.plainFolder = { Places.dictionaryFolder(it) }
             AppSetup.seed(this)

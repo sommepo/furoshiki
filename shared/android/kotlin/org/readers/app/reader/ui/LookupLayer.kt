@@ -585,7 +585,7 @@ class LookupLayer(
             }.getOrNull() else null
             post {
                 val handed_at = android.os.SystemClock.elapsedRealtime()
-                // Where a lookup's time goes (the maintainer, 2026-11-28: the popup slow on the Thor).
+                // Log lookup and model-preparation timings for performance diagnostics.
                 ReaderLog.info("[Reader] lookup: ${results.size} results in ${found_at - asked_at} ms, " +
                     "model ready and on the main thread after ${handed_at - asked_at} ms")
                 if (request != asked) return@post
@@ -924,10 +924,9 @@ class LookupLayer(
         }
 
         /**
-         * Tells the user how a card request ended. One they called off themselves needs no telling.
-         * A card that failed because Anki is not set up goes to [offerSetup] where there is one: a
-         * box with the reason and a button that opens Anki setup, in place of a toast that only
-         * named a button the game does not have.
+         * Displays feedback for a card mining [outcome] (silent when cancelled). If mining failed
+         * due to missing Anki setup and [offerSetup] handles it, shows an actionable setup prompt
+         * instead of a plain toast.
          */
         fun report(context: Context, outcome: Miner.Outcome, offerSetup: ((String) -> Boolean)? = null) {
             if (outcome is Miner.Outcome.Failed && outcome.setup && offerSetup?.invoke(outcome.message) == true) return

@@ -147,7 +147,7 @@ object ScriptStore {
         return file.takeIf { idOfFile(it.file) != null && it.sha256.length == 64 && it.size >= 0 }
     }
 
-    /** How [entry] compares with the user's script, the bundled one and what was recorded. */
+    /** Compares remote [entry] against any local override, bundled script, and recorded install hash. */
     fun stateOf(entry: Entry, user: ByteArray?, bundled: ByteArray?, recorded: String): State {
         if (entry.api > API) return State.TOO_NEW
         if (user != null) {
@@ -185,7 +185,7 @@ object ScriptStore {
         false
     }
 
-    /** The user's profiles folder: what is in it, and what came from the list (`.installed.json`). */
+    /** Local profiles directory and its installation manifest (`.installed.json`). */
     class Folder(val dir: File) {
         fun script(id: String): ByteArray? = File(dir, "$id.lua").takeIf { it.isFile }?.readBytes()
 
@@ -255,8 +255,8 @@ object ScriptStore {
         }
 
         /**
-         * Installs files the user chose, by name: `<ID>.lua` a script, `<ID>.<name>` a data
-         * file. Returns the IDs of the scripts installed and what was not taken, and why.
+         * Installs locally selected files by filename: `<ID>.lua` for a script, `<ID>.<name>` for
+         * a data file. Returns the installed game IDs and any rejected file error messages.
          */
         fun installFiles(files: List<Pair<String, ByteArray>>): Pair<List<String>, List<String>> {
             val installed = ArrayList<String>()
@@ -289,7 +289,7 @@ object ScriptStore {
                 }
                 if (script) {
                     installed.add(id)
-                    root.remove(id) // the user's own now
+                    root.remove(id) // mark as a custom local override
                 }
             }
             runCatching { write(RECORD, root.toString(2).toByteArray()) }

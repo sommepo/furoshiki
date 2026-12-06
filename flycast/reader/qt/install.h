@@ -38,10 +38,10 @@ bool PointerPress(float x, float y, bool left_button);
 bool PointerMove(float x, float y);
 bool PointerRelease(float x, float y);
 
-/// The system's own window for choosing a folder (on Windows: with the network and every
-/// drive in it, which the emulator's built-in list has not). False where there is none to
-/// be had (the built-in list is used then) ; true when it was shown: `folder` is the chosen
-/// one, or empty when the user closed the window.
+/// Opens the native folder picker dialog (on Windows, includes network shares and all drives,
+/// which Flycast's built-in picker omits). Returns false if no native dialog is available
+/// (falling back to the built-in picker); returns true if shown, setting `folder` to the
+/// selected path or empty if cancelled.
 bool PickFolder(const char* title, std::string& folder);
 
 } // namespace ReaderUi

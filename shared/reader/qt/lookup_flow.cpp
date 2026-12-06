@@ -967,7 +967,7 @@ void LookupFlow::Report(const Miner::Outcome& outcome) {
         notify(tr("Anki not reachable. Card saved for later"));
         break;
     case Miner::Outcome::Kind::Cancelled:
-        break; // the user called it off: nothing to say
+        break; // cancelled: no notification needed
     }
 }
 

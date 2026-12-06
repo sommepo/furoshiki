@@ -13,8 +13,8 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 /**
- * AnkiDroid on this device, through its content provider (the same contract its "AddContentApi"
- * library uses). Needs AnkiDroid's READ_WRITE_DATABASE permission, which the user grants once.
+ * AnkiDroid client using its content provider (matching the AddContentApi contract).
+ * Requires AnkiDroid's READ_WRITE_DATABASE runtime permission.
  */
 class AnkiDroidClient(private val context: Context) : AnkiClient {
     private class Model(val id: Long, val name: String, val fields: List<String>)
@@ -77,12 +77,9 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
             put("flds", ordered.joinToString(FIELD_SEPARATOR))
             put("tags", tags.joinToString(" ") { it.trim().replace(' ', '_') })
         }
-        // AnkiDroid adds a single note to its note type's own deck (the deck that note type was
-        // last used with), whatever deck is asked for: its provider reads a deckId only in a bulk
-        // insert, which gives no note id back. Its own AddContentApi moves the new cards
-        // afterwards, and so does this. Before 2026-11-22 the deck was sent as a deckId on the
-        // address and the cards stayed in the note type's deck (a user's went to "Mining"
-        // instead of "Mining deck").
+        // AnkiDroid's single-note insert always places new cards in the note type's last-used deck
+        // (deckId is only honoured by bulkInsert, which does not return a note ID). Match
+        // AddContentApi by moving the newly created cards to the target deck immediately after insert.
         val created = guard { resolver.insert(NOTES_URI, values) }
             ?: throw AnkiException("AnkiDroid did not create the note")
         unsynced = true
@@ -253,9 +250,9 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
             ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
         /**
-         * Cards added here since AnkiDroid was last asked to sync. AnkiDroid syncs by itself only
-         * when it is opened or closed, so a card made in a game would wait on the device; the
-         * user's (2026-11-13) is a sync server of their own, and new cards are to reach it.
+         * True when cards have been added since the last requested AnkiDroid sync. AnkiDroid
+         * normally syncs only when opened or closed, so triggering a sync ensures new cards reach
+         * configured sync servers without waiting for AnkiDroid to be launched.
          */
         @Volatile
         var unsynced = false

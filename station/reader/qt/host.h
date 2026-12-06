@@ -25,16 +25,15 @@ enum class HostLog { Info, Warning, Error };
 /// A line for the emulator's log.
 void WriteLog(HostLog level, const std::string& message);
 
-/// The folder the reader keeps its own files in (dictionaries, history, settings, profiles
-/// of the user's own): "reader" in the emulator's folder for the PSP's memory stick.
+/// Directory for reader data files (dictionaries, history, settings, and custom profiles):
+/// the "reader" subdirectory inside the emulator's data directory.
 [[nodiscard]] QString ReaderDirectory();
 
 /**
- * Runs something on the main thread soon (within a few milliseconds), in the order asked.
- * **This is how the emulator's own threads reach the reader's Qt side**: the loader, the
- * CPU and the audio threads are not Qt's, and on Windows a thread that has used Qt objects
- * and then ends takes the program down with it (the first Windows package froze at every
- * game start that way). Nothing of Qt is touched by the call itself.
+ * Queues a callback to run in order on the main Qt thread within a few milliseconds.
+ * Use this to marshal calls from non-Qt emulator threads (loader, CPU, audio) into the UI:
+ * on Windows, destroying a non-Qt thread that touched Qt objects can freeze or crash the app.
+ * Calling this function does not touch any Qt state.
  */
 void PostToGui(std::function<void()> task);
 /// Where short-lived files go (a card's picture and sound on their way to Anki).

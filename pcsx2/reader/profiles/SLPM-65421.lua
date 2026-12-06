@@ -4,10 +4,9 @@
 -- reader: version SLPM-65421, disc version 1.01
 -- reader: touch press
 -- reader: buttons start select up down circle cross
--- Touch play's buttons (found in the harness, 2026-10-16): START at the title (○ does nothing
--- there), up and down for the title's and the menu's lists, ○ to choose (a tap on the picture
--- is ○ too, but a button is sure), × back out; SELECT the system menu
--- (save, load), △ the message history, □ skip.
+-- Touch controls: START on the title screen (○ is ignored there), Up/Down for title and menu
+-- lists, ○ to confirm (a dedicated button avoids accidental taps), × to cancel, SELECT for the
+-- system menu (save/load), △ for message history, and □ to skip.
 --
 -- Ever17 -the out of infinity- Premium Edition (KID, PS2, 2003), SLPM-65421. Program C577D399.
 --

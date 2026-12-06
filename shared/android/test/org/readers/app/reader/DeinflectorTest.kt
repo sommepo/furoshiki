@@ -68,7 +68,7 @@ class DeinflectorTest {
         assertReaches("行っちゃった", "行く", v5)
     }
 
-    /** A tester's line, 2026-12-04: 練習でもしよっかな was read as 知る. */
+    /** Verifies casual volitional forms (e.g. 練習でもしよっかな must reduce to する, not 知る). */
     @Test
     fun casualVolitional() {
         assertReaches("しよっか", "する", WordClass.VS)
@@ -81,7 +81,7 @@ class DeinflectorTest {
         assertReaches("来よっか", "来る", WordClass.VK)
     }
 
-    /** Speech as games write it, 2026-12-05: casual, rough, Kansai and old forms. */
+    /** Verifies colloquial, rough, Kansai dialect, and archaic verb and adjective inflections. */
     @Test
     fun spokenAndOldForms() {
         assertReaches("行きゃ", "行く", WordClass.V5)

@@ -157,11 +157,10 @@ public:
     /// the cursor's clicks.
     [[nodiscard]] QRect AddBox(int index) const;
     /**
-     * Whether the pointer at `global` is on the popup, or still where the popup was before it
-     * got smaller under the pointer (another tab's shorter list, say): that place counts as the
-     * popup's until the pointer comes onto the popup or leaves the place (the maintainer,
-     * 2026-12-04: after a click on the kanji tab the popup "will then just hide immediately
-     * when moving the mouse").
+     * Returns true if `global` lies inside the popup or inside the area the popup occupied right
+     * before shrinking (for example, when switching to a shorter tab). Keeping that previous area
+     * active until the pointer enters the resized popup or leaves the old footprint prevents the
+     * popup from closing immediately on small mouse movements after a tab click.
      */
     [[nodiscard]] bool Covers(const QPoint& global) const;
     [[nodiscard]] QRect BookBox(int index) const;

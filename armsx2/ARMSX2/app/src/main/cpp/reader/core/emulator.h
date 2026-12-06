@@ -24,9 +24,9 @@ namespace Reader::Emu {
 void OnGameChanged(const std::string& serial, uint32_t crc, const std::string& title);
 void OnShutdown();
 
-// Save sync (reader/save_sync): every game has a memory card of its own in the first slot,
-// an ordinary card file "card.ps2" in a folder named by the game's serial in "reader-saves"
-// of the memory cards folder, and that folder is what goes to the user's other devices.
+// Save sync (reader/save_sync): each game gets its own slot-1 memory card file ("card.ps2")
+// inside "reader-saves/<serial>/" under the memory cards directory; that folder is synced
+// across devices.
 /// The memory cards are about to be opened for the disc with this serial (empty: none, the
 /// console's own menu). The game's card is made the first slot's, and its newest save is
 /// fetched first (this waits for the service, a few seconds at most when it is away).

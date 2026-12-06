@@ -6,29 +6,28 @@ package io.github.sommepo.furoshiki
 import java.io.File
 
 /**
- * A game on several discs is one title (the user, 2026-11-13: "make multi disc games show as one
- * thing"): its files are named alike but for "(Disc N)" (Redump's naming, as the user's games are),
- * in one folder. The shelf lists the first disc; the game is given the others as it starts, so the
- * menu over it changes discs; the disc it was left on is the one it starts with next time.
+ * Groups multi-disc games into a single library entry. Disc files share the same folder and base
+ * name differing only by "(Disc N)" (Redump naming). The library lists the first disc, passes the
+ * remaining discs to the core on startup for disc switching, and remembers the last active disc.
  */
 object Discs {
     private val DISC = Regex("""\s*\((?:Disc|Disk|CD)\s*(\d+)(?:\s+of\s+\d+)?\)""", RegexOption.IGNORE_CASE)
 
-    /** The disc's number in its file's name, or null for a game on one disc. */
+    /** Returns the disc number parsed from the filename, or null for single-disc games. */
     fun number(name: String): Int? = DISC.find(name)?.groupValues?.get(1)?.toIntOrNull()
 
-    /** The name with the disc taken out: alike for every disc of a game. */
+    /** Returns the lowercase path without the disc suffix, matching all discs of the same game. */
     fun groupKey(path: String): String {
         val file = File(path)
         return File(file.parentFile, DISC.replace(file.name, "")).path.lowercase()
     }
 
-    /** A title without its " (Disc N)". */
+    /** Removes the " (Disc N)" suffix from a title. */
     fun withoutDisc(title: String): String = DISC.replace(title, "").trim()
 
     /**
-     * Every disc of the game [path] is one of, in the order of their numbers, [path]'s own among
-     * them; only [path] for a game on one disc. Discs are files of the same kind beside it.
+     * Returns all sibling disc files belonging to the same game as [path], sorted by disc number.
+     * Returns only [path] for single-disc games.
      */
     fun of(path: String): List<String> {
         val file = File(path)

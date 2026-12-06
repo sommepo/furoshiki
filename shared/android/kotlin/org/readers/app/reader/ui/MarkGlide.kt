@@ -160,8 +160,8 @@ class MarkGlide(private val view: View) {
 
     private companion object {
         /**
-         * How quickly it all moves: about a tenth of a second to the next word, so that it keeps
-         * up with a cursor going along a line (it was a fifth until 2026-10-22).
+         * Spring angular frequency (~0.1s transition between words) so the highlight keeps up with
+         * cursor movement along a line.
          */
         const val OMEGA = (2 * PI / 0.12).toFloat()
         const val FADE_OMEGA = (2 * PI / 0.10).toFloat()

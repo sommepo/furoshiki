@@ -100,10 +100,9 @@ class DictionaryManagerActivity : ReaderScreen() {
             if (uri != null) importSetup(uri)
         }
 
-    // The list and its order (the maintainer, 2026-11-23: "a brilliant way of reordering
-    // dictionaries on all platforms", the desktop's Settings › Dictionaries): a handle (or a long
-    // press) drags a row, live; marked rows are switched, moved to an end or deleted at once; a move
-    // mode carries them with a controller's d-pad; a sort by kind; every change of the order undone.
+    // Dictionary list and reordering state (matching desktop Settings > Dictionaries): supports
+    // live drag via handle or long press, multi-select batch toggle/move/delete, d-pad move mode,
+    // sort by kind, and single-step undo for order changes.
     private lateinit var recycler: RecyclerView
     private lateinit var touch: ItemTouchHelper
     private lateinit var barText: TextView
@@ -116,10 +115,8 @@ class DictionaryManagerActivity : ReaderScreen() {
     private var moving = false
     private var movingFrom: List<Long> = emptyList()
 
-    // The import's card (the maintainer, 2026-11-24, on the Fold: "i imported a dict on my fold and
-    // didnt see a progress bar or confirmation the upload had even happened"): how far it is with a
-    // bar, the dictionary coming in, then what came of it, kept until OK. Each dictionary shows in
-    // the list as it comes in, marked New until then.
+    // Import status card displaying progress bar, active dictionary name, and completion summary
+    // until dismissed with OK. Newly imported dictionaries appear in the list marked "New" until then.
     private lateinit var importCard: LinearLayout
     private lateinit var importHead: TextView
     private lateinit var importName: TextView
@@ -129,10 +126,9 @@ class DictionaryManagerActivity : ReaderScreen() {
     private var beforeImport: Set<Long> = emptySet()
     private val arrived = HashSet<Long>()
 
-    // The recommended dictionaries (RecommendedDictionaries), for a user who has none and does not
-    // know where to find one: a button while either is not installed, which downloads what is
-    // missing into the app's cache, imports it and deletes the files. The card above shows how far
-    // the download is, and what went wrong with a way to try again.
+    // Recommended dictionaries banner (RecommendedDictionaries): shown while any starter
+    // dictionary is missing, downloading missing packs to cache, importing them, and cleaning up.
+    // Reuses the import card above for download progress and retry on failure.
     private lateinit var recommendedBox: LinearLayout
     private lateinit var recommendedButton: Button
     private lateinit var recommendedNote: TextView
@@ -156,9 +152,8 @@ class DictionaryManagerActivity : ReaderScreen() {
         importButton = Button(this).apply {
             setText(R.string.reader_dict_import)
             isAllCaps = false
-            // Files or a folder, as the desktop asks (the maintainer, 2026-11-24: "the import choice
-            // should just be "files" or "folders""). A folder is the Readers folder: what is put in
-            // it is imported whenever this screen opens.
+            // Offers a two-way choice between importing files or choosing a watched folder (matching
+            // desktop). Contents of the chosen folder are auto-imported whenever this screen opens.
             setOnClickListener {
                 showDialog(
                     MaterialAlertDialogBuilder(this@DictionaryManagerActivity)
@@ -212,9 +207,8 @@ class DictionaryManagerActivity : ReaderScreen() {
             isChecked = preferences.getBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, true)
             setOnCheckedChangeListener { _, on -> preferences.edit().putBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, on).apply() }
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
-        // What it does, behind a "?" a tap opens (the maintainer, 2026-12-05: "a tooltip on faster
-        // imports to explain it batches imports using more ram", then "should be a clickable thing
-        // not hoverable").
+        // Clickable "?" help button opening a dialog explaining that faster imports batch files
+        // at the cost of higher RAM usage.
         buttons.addView(TextView(this).apply {
             text = "?"
             gravity = Gravity.CENTER
@@ -657,9 +651,8 @@ class DictionaryManagerActivity : ReaderScreen() {
             row.addView(CheckBox(this@DictionaryManagerActivity))
             row.addView(LinearLayout(this@DictionaryManagerActivity).apply { orientation = LinearLayout.VERTICAL },
                 LinearLayout.LayoutParams(0, WRAP, 1f))
-            // Its options (popup tab, Anki cards, card marker): the same sheet a tap on its name
-            // opens, behind a button that can be seen (the maintainer, 2026-12-04: "where is the
-            // categories setting? should be in dictionaries itself").
+            // Visible overflow button opening the same per-dictionary options sheet (popup tab,
+            // Anki card category, card marker) as tapping the dictionary title.
             row.addView(ImageButton(this@DictionaryManagerActivity, null, android.R.attr.borderlessButtonStyle).apply {
                 setImageResource(R.drawable.ic_reader_x_more_vert)
                 imageTintList = android.content.res.ColorStateList.valueOf(
@@ -690,11 +683,9 @@ class DictionaryManagerActivity : ReaderScreen() {
             check.setOnCheckedChangeListener { _, on -> if (on) marked.add(info.id) else marked.remove(info.id); renderBar() }
             text.removeAllViews()
             text.addView(body(if (info.id in arrived) newTitle(position, info.title) else "${position + 1}. ${info.title}"))
-            // One short line: what it is and how much it has ("Words · 419,067 entries"). Its
-            // revision, the counts apart and what the program worked out by itself are in the
-            // sheet a tap opens; what the user chose there themself is said here too (the
-            // maintainer, 2026-12-04, of the line before: "i see this as a beginner and it looks
-            // very complicated").
+            // Keep the row subtitle concise: type, total entry count, and any explicit overrides
+            // (custom display name, tab, fold state, or Anki category). Revision, broken-down
+            // counts, and inferred defaults stay inside the options sheet.
             val chosenCategory = settings.dictionaryCategories[info.title]
             text.addView(
                 note(
@@ -1111,7 +1102,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         else -> DictionaryKinds.ofTitle(info.title) ?: DictionaryKinds.WORD
     }
 
-    /** The kind the popup gives [info]'s entries: the user's, or what its title says. */
+    /** Returns the popup tab kind for [info], using the configured override or auto-detection. */
     private fun kindOf(info: DictionaryInfo): String =
         settings.dictionaryKinds[info.title] ?: automaticKind(info)
 
@@ -1130,7 +1121,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         }
     )
 
-    /** What [info] is on Anki cards: the user's choice, else what its title says; null for none. */
+    /** Returns the Anki card category for [info] (configured override or inferred), or null if none. */
     private fun categoryOf(info: DictionaryInfo): String? = when {
         info.termCount == 0L -> null
         info.scope.isNotEmpty() -> settings.dictionaryCategories[info.title].takeIf { it != DictionaryCategories.NONE }
@@ -1447,9 +1438,9 @@ class DictionaryManagerActivity : ReaderScreen() {
             return
         }
         if (installed.none { org.readers.app.reader.dict.DictionaryUpdates.updatable(it) }) {
-            // Checking for updates is new (the maintainer, 2026-12-05: "should prompt user to
-            // reimport"): dictionaries imported before it know no addresses, and one imported
-            // again keeps everything and learns them (the engine's AddUpdateAddressesLocked).
+            // Dictionaries imported without stored update URLs cannot be checked directly; prompt
+            // to re-import so existing settings are preserved while update URLs are recorded
+            // (see engine AddUpdateAddressesLocked).
             showDialog(
                 MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.reader_dict_updates_reimport_title)

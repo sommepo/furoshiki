@@ -166,11 +166,11 @@ class CursorModeTest {
         HoverCursor.holdSticks = { held -> told.add(held) }
         HoverCursor.watchButton = {}
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        // Of the reader's taps alone: touch play has tests of its own (ScreenTextOverlayTest).
+        // Disable touch play here; touch play is covered separately in ScreenTextOverlayTest.
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(activity).edit()
             .putBoolean(ReaderSettings.KEY_TOUCH_PLAY, false)
-            // These tests are of the cursor framing its character, going home with a new line and a popup
-            // that stays: chosen here, as the defaults are the other way since 2026-11-15.
+            // Explicitly enable character framing, auto-home on new lines, and sticky popups
+            // (all opposite to the current defaults) for the behavior tested below.
             .putBoolean(ReaderSettings.KEY_CURSOR_FRAME, true)
             .putBoolean(ReaderSettings.KEY_CURSOR_HOME, true)
             .putBoolean(ReaderSettings.KEY_POPUP_HIDE_ON_EXIT, false)

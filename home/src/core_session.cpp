@@ -29,9 +29,8 @@ const char* Or(const char* given, const char* otherwise) {
 
 } // namespace
 
-/// Where a console's published list of game scripts is: the scripts repository
-/// (sommepo/furoshiki-scripts, since 2026-11-22; pull requests are merged there), whatever list
-/// a core names (each fork's app named its own repository's).
+/// Returns the published script index URL for `key` from sommepo/furoshiki-scripts, overriding
+/// any legacy per-fork repository URL embedded in a core.
 const char* ScriptListOf(const char* key) {
     static const std::pair<std::string_view, const char*> lists[] = {
         {"psp", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/psp/index.json"},

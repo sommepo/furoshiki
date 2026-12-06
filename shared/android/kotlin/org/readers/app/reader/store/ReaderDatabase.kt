@@ -134,12 +134,11 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
     private val countedOnLine = LinkedHashSet<String>()
 
     /**
-     * One more lookup of a word, unless that word was already counted on that line of that game:
-     * a word looked up again while its line is still being read is one lookup (seen on the Thor,
-     * 2026-11-20: the popup's count went up at each look). The line is told by its text, not by
-     * the entry it got in the backlog: a line shown again, read again by OCR or looked at on
-     * another display is the same line. Kept in memory for the last [COUNTED_LINES] lookups.
-     * True when it was counted.
+     * Increments the lookup count for a word unless it was already counted on the same line of
+     * [game], preventing repeated hovers on the same line from inflating the count. Lines are
+     * deduplicated by normalized text rather than backlog ID so re-displayed, OCR re-read, or
+     * secondary-display lines match. Tracks the last [COUNTED_LINES] lookups in memory and
+     * returns true if the lookup was counted.
      */
     fun countLookupOnLine(expression: String, reading: String, game: String, line: String, ts: Long): Boolean {
         val key = listOf(game, line.filterNot { it.isWhitespace() }, expression, reading).joinToString("\u001f")

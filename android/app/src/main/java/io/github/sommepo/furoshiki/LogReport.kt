@@ -17,18 +17,16 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The log a user sends with a bug report (Settings › Sync & About › Share log).
+ * Collects diagnostic logs for bug reports (Settings › Sync & About › Share log).
  *
- * The game process (`:game`) keeps its own log in a file, `files/logs/game.log`: Android's
- * log holds only the last minutes of the whole device, and what a core says as a game starts is
- * gone by the time the user comes back to the settings. [startGameLog] has Android's own
- * `logcat` write every line of the game process there, at most 1 MB a file and two files; the
- * process before's is kept as `game-before.log`.
+ * The `:game` process writes its own logcat stream to `files/logs/game.log` because Android's
+ * system log buffer rolls over quickly and often drops core startup output before settings are
+ * opened. [startGameLog] launches `logcat` rotating up to two 1 MB files and preserves the
+ * previous session as `game-before.log`.
  *
- * [build] puts together what helps with a report: the app's version, the device, the game and
- * BIOS folders (the files' kinds and sizes, never a game's name), the game's log and this app's
- * recent lines from Android's log. Passwords, tokens and keys the app keeps are taken out
- * ([redact]). [share] writes it to a file and opens Android's share sheet.
+ * [build] assembles app version, device details, game and BIOS folder summaries (file extensions
+ * and sizes only, omitting game names), the game logs, and recent app logcat lines, redacting
+ * stored credentials and server hosts ([redact]). [share] writes the report and opens the share sheet.
  */
 object LogReport {
     private const val MAX_FILE = 1024 // kB, logcat's -r
@@ -37,13 +35,13 @@ object LogReport {
 
     private fun logs(context: Context) = File(context.filesDir, "logs")
 
-    /** The game process's lines into files/logs/game.log, once a process. */
+    /** Starts a per-process `logcat` capture into `files/logs/game.log` once per `:game` process. */
     @Synchronized
     fun startGameLog(context: Context) {
         if (gameLog?.isAlive == true) return
         val folder = logs(context).apply { mkdirs() }
         val log = File(folder, "game.log")
-        // The process before's, as it ended: the newest part, then the one before it.
+        // Preserve the previous process's rotated log chunks in chronological order.
         val before = File(folder, "game-before.log")
         if (log.isFile) {
             runCatching {
@@ -155,13 +153,13 @@ object LogReport {
     )
 
     /**
-     * A folder's name as the report tells it: a console's as it is, any other as "(a folder)". A
-     * games folder the user added may hold a folder a game, and a game's name is never in the report.
+     * Sanitizes a subfolder name for the report: keeps recognized console folder names and replaces
+     * all others with "(a folder)" so individual game titles are never leaked.
      */
     internal fun folderName(name: String): String =
         if (name.lowercase().filter { it.isLetterOrDigit() } in CONSOLE_WORDS) name else "(a folder)"
 
-    /** "12 files: .chd 10, .iso 2", counted three folders deep. */
+    /** Summarizes file extension counts up to 3 directories deep (e.g. "12 files: .chd 10, .iso 2"). */
     internal fun kinds(folder: File): String {
         val count = sortedMapOf<String, Int>()
         var files = 0
@@ -204,11 +202,11 @@ object LogReport {
     private val BETWEEN = Regex("[,;\\s]+")
     private val PLAIN_HOST = Regex("^[A-Za-z0-9.:-]+$")
 
-    /** A preferences file writes & < > " ' as entities: the log has the characters themselves. */
+    /** Decodes XML character entities so values from SharedPreferences XML match raw log output. */
     private fun unescaped(value: String) = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
         .replace("&apos;", "'").replace("&amp;", "&")
 
-    /** The hosts of a kept address or list of them, but never this device's own name for itself. */
+    /** Extracts non-loopback hostnames from a stored address or delimiter-separated list of addresses. */
     private fun hostsIn(value: String): Set<String> = value.split(BETWEEN).filter { it.isNotEmpty() }.mapNotNull { one ->
         val rest = one.substringAfter("://").substringBefore('/').substringBefore('?')
         val host = if (rest.startsWith("[")) rest.substringAfter("[").substringBefore("]") else rest.substringBeforeLast(':', rest).let {
@@ -218,8 +216,8 @@ object LogReport {
     }.toSet()
 
     /**
-     * The values the app keeps under a name like a password's, a token's or a key's, and the hosts
-     * of what it keeps under a name like an address's (a save sync or OCR service of the user's).
+     * Extracts stored credential values (passwords, tokens, keys) and configured service hostnames
+     * (such as save sync or OCR servers) from XML or JSON preferences for redaction.
      */
     internal fun secretsIn(text: String): Set<String> {
         val found = mutableSetOf<String>()

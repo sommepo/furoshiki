@@ -3,13 +3,12 @@
 
 #pragma once
 
-// Game add-ons (AGENTS.md, "Add-ons"): a folder with an addon.json that changes how one or more
-// games play here, with nothing to start by hand. It names its games and may bring
-//   - game scripts (a folder whose files go into the reader's profiles before the game starts),
-//   - settings for those games (put into each game's layer once: what the user changes stays),
-//   - a companion: a program started as one of its games starts (and stopped when Furoshiki
-//     quits) that drives the game over the companion channel, the reader's control channel
-//     opened without a test run's ways (READER_COMPANION_CONTROL).
+// Game add-ons (AGENTS.md, "Add-ons"): a folder with an addon.json that configures how one or
+// more games play without manual startup. An add-on specifies target games and may provide:
+//   - game scripts (copied into the reader's profiles folder before launch),
+//   - per-game settings (applied once to each game's settings layer; later edits are preserved),
+//   - a companion process started when a matching game launches (and stopped when Furoshiki
+//     exits) that drives the game over the companion control channel (READER_COMPANION_CONTROL).
 //
 //   { "format": 1, "name": "Kakuremino", "console": "ps2", "games": [ "SLPM-67002" ],
 //     "scripts": "profile", "settings": { "picture.aspect": "stretch" },
@@ -64,15 +63,14 @@ inline constexpr int AddonFormat = 1;
 /// One addon.json; nullopt-like (an empty name) with the reason in `problem`.
 [[nodiscard]] Addon ReadAddon(const QString& folder, QString* problem = nullptr);
 
-/// Copies the add-on's game scripts into `profiles` (the reader's user profiles), where they
-/// differ; a user's own file of that name that did not come from an add-on is kept once as
-/// NAME.before-addon. What came from an add-on is recorded in `state_file` (program/addons.json).
-/// The names copied.
+/// Copies the add-on's game scripts into `profiles` where they differ. An existing custom script
+/// not installed by an add-on is backed up once as NAME.before-addon. Add-on-managed scripts are
+/// tracked in `state_file` (program/addons.json). Returns the names of copied files.
 QStringList InstallScripts(const Addon& addon, const QString& profiles, const QString& state_file);
 
-/// Puts the add-on's settings into the game's layer, each once (the record is `state_file`,
-/// program/addons.json): one already set for the game is left as it is, and one the user
-/// later changes or takes out stays so. True when `settings` changed (and is to be saved).
+/// Applies the add-on's settings to the game's settings layer once, tracking applied keys in
+/// `state_file` (program/addons.json). Existing per-game values are left intact, and later edits
+/// or removals are not overwritten. Returns true if `settings` changed and should be saved.
 bool ApplySettings(const Addon& addon, PlaySettings& settings, const QString& console_key, const QString& game,
                    const QString& state_file);
 

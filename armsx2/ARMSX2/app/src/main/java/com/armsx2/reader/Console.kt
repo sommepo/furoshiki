@@ -78,9 +78,9 @@ object Console {
     const val CONSOLE_PAGE = false
 
     /**
-     * The CRT picture's first look on this app (kept once as the user's own when nothing is kept
-     * yet): the shared table's first values are a strong tube for a television, too much on a
-     * handheld's small screen (bright parts came out blown). On, as the console was played on a tube.
+     * Default CRT shader preset applied on first launch before custom settings are saved.
+     * Uses softer values than the shared desktop preset to avoid blown-out highlights on small
+     * handheld screens, enabled by default to match a CRT display.
      */
     val CRT_FIRST_LOOK: String? =
         "enabled=1;lines=0;scanlines=0.40;beam=0.60;sharpness=0.75;mask=1;mask_strength=0.20;" +
@@ -91,9 +91,8 @@ object Console {
     const val ADVANCE_DEFAULT = "5"
 
     /**
-     * The button a saved advance setting means, by the emulator's numbers. Kept by the PSP's
-     * numbers before 2026-10-16 (13 ○, 14 ✕, 9 R, copied from PPSSPP Reader): such a value is
-     * the button it meant.
+     * Converts a saved advance-button preference into a DualShock 2 button code.
+     * Maps legacy PPSSPP button codes (13 = ○, 14 = ✕, 9 = R) to their PS2 equivalents.
      */
     fun advanceButton(saved: String?): Int = when (val kept = saved?.toIntOrNull()) {
         null -> BUTTON_YES

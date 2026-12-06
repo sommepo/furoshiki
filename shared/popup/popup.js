@@ -77,9 +77,9 @@
   }
 
   /**
-   * The card with the line's audio: the same plus as the plain card's, and a small speaker in the
-   * button's upper corner (a speaker alone read as "play the audio"; the maintainer, 2026-11-20:
-   * both buttons one size, the plus most of the button, the speaker smaller).
+   * Small speaker badge placed in the upper corner of the add-card-with-audio button. Both card
+   * buttons share the same size and primary plus icon so the audio button reads as "add with audio"
+   * rather than "play audio".
    */
   function speaker() {
     const svg = document.createElementNS(SVG, "svg");
@@ -108,11 +108,10 @@
   }
 
   /**
-   * The controller's button for each card button (PopupKeys on Android): north for the card
-   * without audio, west for the one with it, so that the left plus is the left button (the
-   * maintainer, 2026-11-27); east opens "more". An app names them as its controller prints them
-   * (model.keys: Furoshiki on a computer says Y and X, the Steam Controller's letters); the tab
-   * row's L and R likewise (keys.left, keys.right).
+   * Controller button hints for popup actions (PopupKeys on Android): north adds a card without
+   * audio, west adds a card with audio (matching the left-to-right button order), east expands
+   * "more", and L3 plays word audio. Hosts can override labels in model.keys (including keys.left
+   * and keys.right for tab switching) to match the active controller layout.
    */
   const KEYS = { add: "△", addAudio: "□", more: "○", say: "L3" };
   function keyOf(kind) {
@@ -166,14 +165,9 @@
   }
 
   /**
-   * The buttons an entry offers in its state: the card without the line's audio and the card
-   * with it (the controller's △ and ○), the book, or all three.
-   */
-  /**
-   * Where an entry's card buttons go: with a top corner (the default since 2026-11-24, the
-   * maintainer: "visible without scrolling"), in its headline, which stays pinned at the top
-   * while a long entry of many dictionaries scrolls (left: just after the word; right: at the
-   * edge); with a bottom corner, after the entry as before.
+   * Places an entry's card buttons: for top corners (the default, so buttons stay visible without
+   * scrolling), inserts them into the sticky headline (after the headword on the left, or at the
+   * right edge); for bottom corners, appends them at the bottom of the entry.
    */
   function placeButtons(section, box) {
     const head = section.querySelector(":scope > .head");
@@ -240,10 +234,9 @@
   }
 
   /**
-   * Whether an entry is shown at all: a character of a kanji dictionary found by its reading
-   * (其, 夫 and a dozen more for それを) is not, unless it is in the text that was looked up
-   * (the maintainer, 2026-11-28: "showing 14 kanji on this 3 hiragana lookup"). The characters of
-   * the word itself come from the kanji banks (entry.kanji), which are always shown.
+   * Returns whether an entry should be displayed. Kanji-only term entries matched by kana reading
+   * (e.g. kanji dictionaries matching hiragana queries) are filtered out unless the character
+   * actually appears in the looked-up text; entries from kanji banks (entry.kanji) are always shown.
    */
   function wanted(entry) {
     if (kanjiAllowed(entry)) return true;
@@ -288,9 +281,9 @@
     const shown = (entries || []).filter(wanted);
     shown.forEach((entry) => kindsOf(entry).forEach((kind) => { counts[kind] = (counts[kind] || 0) + 1; }));
     const tabs = KINDS.filter((kind) => counts[kind]).map((kind) => ({ kind: kind, count: counts[kind] }));
-    // The Kanji tab says its kanji dictionaries, then its characters: "10 (1)" for one character
-    // in ten dictionaries, "1 (2)" for two characters in one (the maintainer, 2026-11-28; it said
-    // its entries, one a character a dictionary, which read as ten kanji for one).
+    // Display the Kanji tab count as "<dictionaries> (<characters>)", e.g. "10 (1)" for one
+    // character across ten dictionaries or "1 (2)" for two characters in one dictionary, rather
+    // than raw entry count.
     const kanjiTab = tabs.find((one) => one.kind === "kanji");
     if (kanjiTab) {
       const dictionaries = new Set();
@@ -474,12 +467,11 @@
   /** A controller is the input (Reader.setPad, model.pad). */
   let pad = false;
 
-  // ---- The marks that move: the tab's ink and the kanji rail's folder tab ----
-  // As Furochibi's rail (the maintainer, 2026-11-27: tabs "B", the kanji rail "B"): a mark goes
-  // from one place to the next on springs, the edge in front quickly and the other slowly, so it
-  // stretches and then gathers. Springs as Compose's (damping ratio, stiffness), stepped once a
-  // frame only while one moves; what they move is written as a transform or as the left and
-  // width of an absolutely placed mark, so nothing else on the page is laid out again.
+  // ---- Animated indicators: tab bar ink and kanji rail folder tab ----
+  // Indicators animate between targets using dual springs (damping ratio and stiffness): the
+  // leading edge moves faster than the trailing edge so the indicator stretches and settles.
+  // Springs step only while moving and update transforms on absolutely positioned elements to
+  // avoid triggering page relayout.
   const QUICK = [0.78, 620], SLOW = [0.86, 260];
   function spring() { return { x: NaN, v: 0, to: NaN, z: 0.9, k: 420 }; }
   const marks = { tab: [spring(), spring()], kanji: [spring(), spring()], entry: [spring(), spring()] };
@@ -499,9 +491,8 @@
     if (!marking) { markLast = 0; marking = requestAnimationFrame(markFrame); }
   }
   function stepSpring(s, dt) {
-    // In steps of at most 4 ms however long the frame was, so that a mark gets there in the
-    // same time on a page drawn slowly (the Steam Deck's software-drawn popup, 2026-11-30: "the
-    // animation when hitting L and R on popup extremely sluggish") as on a fast one.
+    // Substep integration at <= 4 ms per step so spring animations finish in the same wall-clock
+    // duration even when frame rates are low (e.g. software rendering).
     const steps = Math.max(2, Math.ceil(dt / 0.004));
     for (let i = 0; i < steps; i++) {
       s.v += (-s.k * (s.x - s.to) - 2 * s.z * Math.sqrt(s.k) * s.v) * dt / steps;
@@ -511,8 +502,8 @@
     return true;
   }
   function markFrame(time) {
-    // The time that really passed (up to a fifth of a second, after a stall): a cap of one
-    // frame at 30 a second made the marks crawl wherever frames came slower than that.
+    // Use actual elapsed frame time (capped at 200 ms after stalls) so low frame rates do not
+    // slow down spring motion.
     const dt = markLast ? Math.min(0.2, (time - markLast) / 1000) : 0.016;
     markLast = time;
     let moving = false;
@@ -569,12 +560,10 @@
     placePaneMarks(true);
   }
   /**
-   * The entry the d-pad is on lies on a raised panel (the maintainer, 2026-11-27: entries "B and C
-   * at the same time", "no edge line"): the panel slides and stretches to the next entry as the
-   * marks do, and the others step back. Its target box is set once per aim, and each frame animates
-   * transform only (GPU-composited; cleared when settled so corners stay crisp).
-   * Since 2026-11-28 (0ac1e7fb48) base.css hides the panel: while it is not displayed nothing is
-   * measured, written or set moving, so a step of the d-pad starts no springs for it.
+   * Positions and animates the raised highlight panel (.entry-lift) behind the selected entry
+   * when active. Target bounds are set once per move and animated via GPU-composited transform
+   * (cleared once settled for crisp corners). When base.css hides .entry-lift (display: none),
+   * measurement and spring animation are skipped.
    */
   function aimEntry(snap) {
     const root = activeRoot();
@@ -642,11 +631,9 @@
     liftNode.style.transform = "translate3d(0," + (a.x - liftBox[0]) + "px,0) scaleY(" + scaleY + ")";
   }
   /**
-   * An entry made longer or shorter ("more" opened or closed, a part of it unfolded): it grows to
-   * its new height on the same curve as the marks settle, the panel under it with it, and the host
-   * eases the popup's height (the maintainer, 2026-11-27: "as smooth as moving through entries").
-   * [change] makes the change; the entry's height is animated from what it was ([from], where the
-   * change was made already).
+   * Smoothly animates an entry's height when expanding or collapsing content (such as "more" or
+   * folded sections) and signals the host to ease the popup height. Invokes [change] to apply the
+   * DOM update; pass [from] if the height change has already occurred.
    */
   function grow(section, change, from) {
     if (!section || still) { change(); reportSoon(); return; }
@@ -710,11 +697,11 @@
     });
   }, true);
 
-  // ---- The word said aloud (2026-12-05) ----
-  // A speaker by the word asks the app for its recording ({type:"say", index}); the app answers
-  // Reader.said(index, address) with a recording the page plays (a data: address), or with
-  // nothing where no source has one. A recording heard once is kept for the next press.
-  // look.audio: "button" (the default), "auto" (the first word is said as the popup opens) or "off".
+  // ---- Word audio playback ----
+  // Clicking the speaker button requests audio from the host ({type:"say", index}), which replies
+  // via Reader.said(index, address) with a data URL or an empty string if unavailable. Fetched
+  // recordings are cached per headword/reading. look.audio is "button" (default), "auto" (plays
+  // the first word after opening), or "off".
   const voices = new Map();
   let voice = null;
   let autoSay = 0;
@@ -777,10 +764,10 @@
     post({ type: "say", index: index });
   }
 
-  // ---- A word inside a meaning is looked up in the popup itself (2026-12-05) ----
-  // A tap or click on Japanese text in a definition asks the app for that word ({type:"lookup"});
-  // the app answers with a new model whose "trail" lists the words that led here, drawn as a row
-  // of steps above the result. A step (or the arrow) goes back to it ({type:"back", to}).
+  // ---- Recursive in-popup dictionary lookup ----
+  // Clicking or tapping Japanese text inside a definition sends {type:"lookup"} to the host,
+  // which responds with a new model containing a breadcrumb "trail" of prior lookups. Clicking
+  // a trail item or back button sends {type:"back", to} to navigate back.
   const JAPANESE = /[々-〇ぁ-ゖァ-ヺー㐀-䶿一-鿿豈-﫿ｦ-ﾟ]/;
   const INSIDE_LENGTH = 24;
 
@@ -834,8 +821,8 @@
     if (design || (model.look || {}).inside === "off") return;
     const target = event.target;
     if (!target.closest) return;
-    // With a controller in the hand a click on plain text does nothing, as before; a
-    // dictionary's own link is still a link (the maintainer, 2026-12-05: "this doesnt work either").
+    // In controller mode, ignore clicks on plain definition text, but still allow clicking
+    // explicit dictionary cross-reference links (.link).
     if (pad && !target.closest(".link")) return;
     if (!insideArea(target)) return;
     const selected = window.getSelection && String(window.getSelection());
@@ -849,11 +836,10 @@
     post({ type: "feedback", kind: "step" });
   });
 
-  // ---- And on hover, with a mouse (the maintainer, 2026-12-05: "yes add hover") ----
-  // As the app's own hover setting says (model.hover: "always", "shift" or "off"; the desktop
-  // hands it over, a touch screen has none). The pointer rests a moment on the word first, and
-  // after a new result it must move before the next: the words under it change with the result,
-  // and a pointer at rest would otherwise go on looking up whatever came under it.
+  // ---- Mouse hover lookup inside definitions ----
+  // Follows model.hover ("always", "shift", or "off"; desktop only). Waits briefly for the
+  // pointer to rest before triggering a lookup, and requires pointer movement after a new result
+  // renders so the stationary cursor does not immediately chain-lookup the replacement text.
   let lastPointer = null;
   document.addEventListener("pointermove", (event) => { lastPointer = { x: event.clientX, y: event.clientY }; }, { passive: true });
   const HOVER_REST_MS = 180;
@@ -981,11 +967,11 @@
     return row;
   }
 
-  // ---- The box's height eased by the page (Reader.easeInPage) ----
-  // Where the app's window cannot ease its own height smoothly (Qt WebEngine: every step a resize
-  // of the page's view, slow even on the GPU; the Steam Deck, 2026-11-30), the page eases the box:
-  // the window takes the taller of the two heights at once, the box goes from the old height to
-  // the new one, and the page says "eased" so that a window that is to be shorter shrinks only then.
+  // ---- In-page popup height easing (Reader.easeInPage) ----
+  // When the host window cannot animate height smoothly (e.g. Qt WebEngine, where per-frame
+  // viewport resizes are expensive), the page animates .popup height itself: the host expands
+  // immediately to the taller height, the CSS height transitions to the target, and the page
+  // posts {type:"eased"} when finished so the host can shrink the window if needed.
   let pageEase = false, easeToEntry = false, heightEase = null, lastFit = 0, lastContent = 0;
   // True for the one report a tab's change sends before its ease starts: the app reads it as
   // "an ease follows" (the size message's pageEase), and keeps the taller window until "eased".
@@ -1190,11 +1176,10 @@
   }
 
   /**
-   * A structured-content data key as Yomitan names its attribute (dataset["sc" + Key]): the first
-   * letter as a capital, so "Contents" and "contents" are both data-sc-contents. 大辞泉's keys
-   * begin with a capital; written data-sc--contents, its stylesheet's "1.5em" missed them and its
-   * text came out at 0.7 of the size (2026-11-24). Keys in Japanese ("歴史") are kept as they
-   * are, which its stylesheet names too (span[data-sc歴史]).
+   * Converts a Yomitan structured-content data key into its HTML attribute name, matching
+   * dataset["sc" + Key]: capitalizes the first character so both "Contents" and "contents" map
+   * to data-sc-contents (avoiding double hyphens for capitalized keys such as 大辞泉's), while
+   * preserving non-ASCII keys such as "歴史" as data-sc歴史 for dictionary stylesheets.
    */
   function dataName(key) {
     const camel = key.charAt(0).toUpperCase() + key.slice(1);
@@ -1453,12 +1438,10 @@
     // look.pitch "over" (the default): the pitch line is drawn over the reading's kana, where the
     // reading is (the furigana, the reading beside the word, or a kana word itself).
     const first = overReading(entry);
-    // A word with a reading of its own that is said in several ways: no fall is the reading's
-    // own. The reading over or beside the word has no line, and the falls stand in one row
-    // beside the word, alike (the maintainer, 2026-12-04, after a tester asked for them to be
-    // "unified": "Build equal row"). Which of them a dictionary lists first says little, and in a
-    // theme with furigana the first stood over the word and the others beside it. A word written
-    // in kana keeps the first line on itself: the row would say the word a third time.
+    // When a kanji word has multiple pitch accents for its reading, leave the reading plain and
+    // render all pitch variants in a single uniform row beside the headword rather than drawing
+    // the first over the furigana and the rest beside it. Kana-only headwords still render the
+    // first pitch line on the headword itself to avoid repeating the word.
     const row = !!(first && entry.reading && first.several);
     const over = row ? null : first;
     word.appendChild(over && !entry.reading ? over.draw() : document.createTextNode(entry.expression));
@@ -1468,11 +1451,10 @@
       word.appendChild(rt);
     }
     head.appendChild(word);
-    // The pitch accents of this very reading stand where the reading is. Written out as readings
-    // ("text", "all") they are the reading beside the word, which is then not said a second time
-    // without its pitch (a tester, 2026-12-04: "this redundant reading is still listed on the
-    // left"); a theme's furigana over the word stays. With "over" a single fall is the line over
-    // the reading, and several are the row (above), in the reading's look.
+    // Place pitch accents matching the entry's reading in the reading position. In "text" or
+    // "all" modes (or multi-pitch "over" rows), omit the plain .reading span so the reading is
+    // not duplicated beside the pitch-annotated reading; furigana (<rt>) above the headword is
+    // still kept.
     const form = (model.look || {}).pitch || "over";
     const pitches = pitchesOf(entry, first, row);
     const readingHira = toHiragana(entry.reading || "");
@@ -1484,8 +1466,7 @@
       head.appendChild(reading);
     }
     own.forEach((node) => head.appendChild(node));
-    // A name in this game is shown on the Names tab, with no badge of its own by the word (the
-    // maintainer, 2026-11-23: "dont put name in japanese on the popup").
+    // Game character/place names appear on the Names tab without an inline badge beside the headword.
     if (entry.reasons && entry.reasons.length) head.appendChild(element("span", "reasons", "« " + entry.reasons.join(" « ")));
     pitches.filter((node) => own.indexOf(node) < 0).forEach((node) => head.appendChild(node));
     if (speaks(entry)) head.appendChild(sayButton());
@@ -1776,7 +1757,7 @@
 
   /** A dictionary's name as a label: without the date or revision its title ends in. */
   function dictionaryLabel(name) {
-    // The user's own name for it (look.names, by title), where one is set.
+    // Use the custom display alias from look.names if configured for this dictionary title.
     const own = ((model.look || {}).names || {})[name];
     if (own) return String(own);
     const short = String(name).replace(/\s*[\[(（]?(?:rev\.?\s*)?\d{4}[-./]\d{1,2}[-./]\d{1,2}[\])）]?\s*$/i, "").trim();
@@ -1784,8 +1765,8 @@
   }
 
   /**
-   * A sense whose definition came out with nothing to read or see (a dictionary's empty
-   * numbered heading: the maintainer's recording showed "1" and "3" alone) is not shown.
+   * Hides senses whose rendered definition has no visible text or media (such as empty numbered
+   * headings in some dictionaries). Also marks Yomitan gloss lists as uncut for compact mode.
    */
   function emptied(item, made) {
     // Compact leaves Yomitan-style gloss lists whole (clampSenses): known as soon as it is drawn.
@@ -1843,7 +1824,7 @@
     return plainOf(node.content, room);
   }
 
-  /** What a folded dictionary says of the word in one line: the start of its first meaning. */
+  /** Single-line preview for a folded dictionary: the beginning of its first meaning. */
   function previewOf(sense) {
     const flat = (sense.glosses || []).join("; ");
     const text = flat || plainOf(sense.content, { left: 120 });
@@ -2058,9 +2039,9 @@
   }
 
   /**
-   * The ground at the look's opacity as a plain rgba colour (--ground-see), for a WebView without
-   * color-mix (the AYN Thor's is 109), where base.css falls back on it: the opacity was not kept
-   * there before, and the popup was solid whatever was set (the maintainer, 2026-11-27).
+   * Computes plain rgba fallback variables (--ground-see, --fold-see) with the configured opacity
+   * applied for WebViews that do not support CSS color-mix() (such as Chromium/WebView 109),
+   * keeping translucent popup backgrounds working when base.css falls back from color-mix().
    */
   let styleEpoch = 0, groundCacheKey = "";
   /** A colour's red, green, blue and its own alpha (1 where it has none), or null. */
@@ -2371,9 +2352,9 @@
       boxes.push({ index: Number(node.dataset.index), kind: node.dataset.kind, x: r.left, y: r.top, w: r.width, h: r.height });
     });
     const content = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
-    // fit: the height that shows the entry in hand whole (the chosen one, else the first), with
-    // the tab row above the first. need: the least that still shows where its definition begins
-    // (two lines of it): a popup is never so short that the meaning is out of sight.
+    // fit: height needed to show the active entry in full (selected entry, or the first entry
+    // including the tab row). need: minimum height showing at least two lines of the first
+    // definition so the meaning is never clipped out of view.
     const frame = popup.offsetHeight - popup.clientHeight;
     const style = getComputedStyle(popup);
     const under = parseFloat(style.paddingBottom) || 0;
@@ -2473,14 +2454,11 @@
   }, { passive: true });
 
   /**
-   * The height follows the entry as the popup is scrolled (look.fit, the "fit height to entry"
-   * setting; the maintainer, 2026-11-24: "as you scroll, the height begins to match the next entry
-   * down"). Once a scroll comes to rest (a finger lifted, a fling or the wheel stopped), the popup
-   * steps to the entry it was scrolled towards, as the controller's d-pad does: that entry's top
-   * glides to the top and the host brings the height to it. Down goes on to an entry after the
-   * one in hand, up back to one before it, so a short entry is never left half shown with the next
-   * one's start under it and a short scroll never springs back. Inside an entry taller than the
-   * popup the scroll is free until its end (or its start, going up) comes into view.
+   * Implements "fit height to entry" (look.fit) during scrolling. Once scrolling settles (touch
+   * released or wheel/fling ends), snaps to the entry scrolled toward by gliding its top into
+   * view and reporting its height so the host resizes to fit it. Scrolling down advances past the
+   * active entry and scrolling up moves to an earlier entry; within an entry taller than the
+   * viewport, free scrolling continues until its bottom (or top) reaches the viewport edge.
    */
   function settleSoon() {
     clearTimeout(settling);
@@ -2861,17 +2839,16 @@
       if ((model.look || {}).audio === "auto" && model.entries && model.entries[0] && speaks(model.entries[0])) {
         autoSay = setTimeout(() => say(0), 350);
       }
-      // How long the page took, for the app's log (the maintainer, 2026-11-28: the popup slow on
-      // the Thor); the first frame after it says when it was on the screen.
+      // Report draw and first-paint timing metrics to the host for performance logging.
       const drawn = performance.now();
       requestAnimationFrame(() => post({ type: "timing", draw: Math.round(drawn - began),
         marks: Math.round(spent.marks), report: Math.round(spent.report),
         shown: Math.round(performance.now() - began), entries: (model.entries || []).length }));
     },
     /**
-     * The same words with more of their definitions (Android reads the first headwords' before
-     * the popup shows and the rest straight after): drawn again on the same tab, at the same
-     * scroll, the entry in hand kept.
+     * Updates the current lookup with additional definitions loaded asynchronously (e.g. Android
+     * renders initial headwords first and streams the rest immediately after), preserving the
+     * active tab, scroll position, and selected entry.
      */
     fill(next) {
       if (!next || !Array.isArray(next.entries)) return;
@@ -3152,7 +3129,7 @@
     setStyle(id, css) {
       const node = document.getElementById(id);
       if (node) node.textContent = css || "";
-      // A new ground for the see-through colours (seeThroughGround), the user's CSS included.
+      // Recompute rgba fallback background colours after theme, console, or custom CSS changes.
       if (id === "theme" || id === "console" || id === "user") {
         styleEpoch++;
         seeThroughGround();

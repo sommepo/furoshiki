@@ -20,7 +20,7 @@ import org.json.JSONObject
  */
 object AppIcon {
     private class Choice(val key: String, val name: String) {
-        // By its name alone: the number is the file's, not the user's.
+        // Display only the colour name; the numeric key is internal to asset naming.
         override fun toString() = name
     }
 

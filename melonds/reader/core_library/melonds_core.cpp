@@ -56,9 +56,9 @@ const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_FRAME_LIMIT, nullptr, READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
     {"nds.layout", "Screen layout", READER_CORE_SETTING_CHOICE, "top_bottom", 0, 0, 0, READER_CHOICES(LayoutChoices)},
-    // A game held like a book (Wish Room) is drawn on its side, as the DS is held: by default the
-    // picture is the DS's own and the device is turned (the user, 2026-11-15: "as designed");
-    // "auto" turns it for the games known to be held so, on a device that is not turned.
+    // Book-style DS games (such as Wish Room) draw sideways for a physically rotated console.
+    // Defaults to "none" (native DS orientation); "auto" rotates known book-style games for
+    // upright displays.
     {"nds.rotation", "Screen rotation", READER_CORE_SETTING_CHOICE, "none", 0, 0, 0, READER_CHOICES(RotationChoices)},
     {"nds.gap", "Screen gap", READER_CORE_SETTING_NUMBER, "0", 0, 126, 2, nullptr, 0},
     {"nds.language", "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, READER_CHOICES(LanguageChoices)},
@@ -259,16 +259,14 @@ void ApplySetting(const std::string& key, const std::string& value,
         set("melonds_language", value == "english" ? "English" : "Japanese");
     } else if (key == "nds.fast_boot") {
         set("melonds_boot_directly", value == "0" ? "disabled" : "enabled");
-    } else if (key == "nds.boot_menu") { // the opposite switch this was until 2026-11-30
+    } else if (key == "nds.boot_menu") { // legacy inverse of nds.fast_boot
         set("melonds_boot_directly", value == "1" ? "disabled" : "enabled");
     }
 }
 
-// ---- melonDS's own options, as settings of their own (2026-11-30, the maintainer: "add back in
-// all emulator settings"): the sound and the screens' options of melonDS 0.9's libretro build.
-// Left out: the OpenGL renderer and its options (the host draws the software renderer's picture),
-// the JIT (not built: the reader's hooks are in the interpreter), the DSi, the network, touch, the
-// microphone (an input; melonDS's default, blowing, stays).
+// ---- melonDS core options (audio and screen settings from melonDS 0.9 libretro) ----
+// Omitted: OpenGL renderer (the host renders the software framebuffer), JIT (not built, since
+// reader hooks live in the interpreter), DSi, networking, touch mode, and microphone input.
 
 const char* const BitrateValues[] = {"Automatic", "Automatic", "10-bit", "10-bit", "16-bit", "16-bit", nullptr};
 const char* const InterpolationValues[] = {"Off", "None", "Linear", "Linear", "Cosine", "Cosine", "Cubic", "Cubic",
@@ -291,8 +289,8 @@ const char* const FixedOptions[] = {
     nullptr, nullptr,
 };
 
-/// Until the program's settings say otherwise: a Japanese console, one screen over the other,
-/// straight into the game, the picture turned for a game held like a book.
+/// Default core options before host settings are applied: Japanese console, top/bottom layout,
+/// direct boot, no screen rotation, zero gap, and cubic audio interpolation.
 const char* const DefaultOptions[] = {
     "melonds_language", "Japanese", "melonds_screen_layout", "Top/Bottom",
     "melonds_boot_directly", "enabled", "melonds_reader_rotation", "none",

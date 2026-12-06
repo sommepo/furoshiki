@@ -237,14 +237,14 @@ reader_core_info MakeInfo() {
     info.cpu.hook_alignment = 4;
     info.cpu.thumb_odd = 0;
     info.cpu.highest_address = ~0ULL; // as registers.h: Lua's negative numbers are the top of it
-    // PCSX2's own settings after these (ps2_settings.h, 2026-11-30).
+    // Append PCSX2-specific settings (ps2_settings.h).
     const auto& table = Ps2Settings::Table(CoreSettings, std::size(CoreSettings));
     info.settings = table.data();
     info.setting_count = static_cast<uint32_t>(table.size());
     info.setting_choice_labels = Ps2Settings::Labels(CoreLabels, std::size(CoreLabels)).data();
-    // Since 2026-10-24: the game's own card for save sync (asked for before it is opened, made
-    // and formatted after if new, every write told), two DualShock 2s with rumble, a disc
-    // changed by its file, savestates answered.
+    // Supported core features: per-game memory cards with save sync (fetched before open,
+    // created and formatted if missing, notified on writes), two DualShock 2 controllers with
+    // rumble, disc swapping by file path, savestates, and RetroAchievements.
     info.features = READER_CORE_HAS_SAVE_SYNC | READER_CORE_HAS_DISCS | READER_CORE_HAS_RUMBLE | READER_CORE_HAS_STATES |
                     READER_CORE_HAS_ACHIEVEMENTS;
     info.port_count = 2;
@@ -302,8 +302,8 @@ void PutSettings() {
     g_speed = speed > 0.0f ? speed : 100.0f;
     g_frame_limit = on(Value(READER_CORE_SETTING_FRAME_LIMIT, "1")) && speed > 0.0f;
     si.SetFloatValue("Framerate", "NominalScalar", std::clamp(g_speed / 100.0f, 0.05f, 10.0f));
-    // RetroAchievements, with the user's token from the program (PCSX2 logs in with it itself);
-    // its notifications are the only messages PCSX2 draws over the game here.
+    // Configure RetroAchievements using the credentials passed by the host (PCSX2 handles login);
+    // achievement notifications are the only OSD messages PCSX2 renders over the game.
     const std::string ra_user = Value(READER_CORE_SETTING_ACHIEVEMENTS_USER, "");
     const std::string ra_token = Value(READER_CORE_SETTING_ACHIEVEMENTS_TOKEN, "");
     const bool achievements = !ra_user.empty() && !ra_token.empty();
@@ -318,8 +318,8 @@ void PutSettings() {
     si.SetBoolValue("Achievements", "Notifications", true);
     si.SetBoolValue("Achievements", "LeaderboardNotifications", true);
     si.SetBoolValue("Achievements", "SoundEffects", false); // PCSX2's sounds go past the program's sound
-    // The program plays what the core hands it (OnAudioFloat, host.play): PCSX2's own output as
-    // well played every sound twice (the user, 2026-11-14: CLANNAD's sound doubled on the Fold).
+    // Use the Null audio backend when the host plays audio via host.play (OnAudioFloat);
+    // leaving PCSX2's own audio output active at the same time causes doubled audio.
     si.SetStringValue("SPU2/Output", "Backend", READER_HOST_HAS(play) && g_host->play != nullptr ? "Null" : "Oboe");
     si.SetBoolValue("EmuCore", "EnableFastBoot", on(Value("ps2.fast_boot", "1")));
     si.SetBoolValue("EmuCore", "EnableWideScreenPatches", on(Value("ps2.widescreen", "0")));
@@ -359,9 +359,8 @@ bool HasBios(const std::string& folder) {
     });
 }
 
-/// The settings of PCSX2 Reader, the PS2 app, where it keeps them: its data folder in the
-/// user's documents (or ~/.config), or the app's own folder beside Reader Home's in an
-/// install of the reader apps (C:\Readers\PCSX2Reader, with its portable.txt).
+/// Candidate paths for standalone PCSX2 Reader settings (Documents or ~/.config, or a
+/// sibling portable PCSX2Reader directory next to Reader Home).
 std::vector<std::string> AppSettingsFiles() {
     std::vector<std::string> roots;
 #ifdef _WIN32
@@ -388,12 +387,11 @@ std::vector<std::string> AppSettingsFiles() {
     return files;
 }
 
-/// Where the BIOS is: the console's system folder the program gives, when there is one there
-/// (Reader Home gives PCSX2 Reader's BIOS folder while its own is empty: then the file the
-/// app's settings name, as that folder may hold several); otherwise the one PCSX2 Reader's
-/// settings name, wherever it is, so that a BIOS set up for the app is the core's too (on the
-/// maintainer's PC a drive of its own, B:, which is there only in the user's session: asked
-/// again at each game's start). CPU thread, or before it runs.
+/// Resolves the PS2 BIOS path. Uses the host-provided system directory when it contains a
+/// BIOS image (picking the filename configured in PCSX2 Reader's settings if multiple exist
+/// there), and otherwise falls back to the BIOS configured in PCSX2 Reader's settings.
+/// Re-evaluated on each game start because mapped drives or external paths may appear after
+/// startup. Called on the CPU thread or before it starts.
 void PutBios() {
     const bool own = HasBios(g_paths.system);
     std::string folder = g_paths.system, file;

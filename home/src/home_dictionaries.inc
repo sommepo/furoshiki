@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Included by home_window.cpp: the settings' Dictionaries page (the maintainer, 2026-11-23: "the
-// dictionary importer and enabler should feel native to the app, not a separate popup ... inside
-// a separate dictionaries area of settings"), then for a hundred and more ("a hybrid approach
-// between something winui feeling and furoshiki feeling which allows for powerful mass edits"):
-// the page's place for rows is a list of its own (dictionary_panel.h), placed over it as the page
-// is drawn and handed the page's keys. The work is DictionaryShelf's.
+// Included by home_window.cpp: the Dictionaries settings page. Renders an embedded native list
+// widget (dictionary_panel.h) supporting bulk edits for large dictionary collections, positioned
+// over the settings row area and receiving the page's keyboard input. Data operations live in
+// DictionaryShelf.
 
 void HomeWindow::SetDictionaries(DictionaryShelf* shelf) {
     dictionaries = shelf;
@@ -14,11 +12,8 @@ void HomeWindow::SetDictionaries(DictionaryShelf* shelf) {
     delete conversion_strip;
     delete conversion_box;
     if (dictionaries != nullptr) {
-        // While the old dictionary file is moved into the engine, a strip at the program window's
-        // foot, whatever it shows (dressed and started as the page is first drawn), and first a
-        // box over the window that says what is happening (the maintainer, 2026-11-24: "it needs
-        // to be a prompt so they are aware it's happening, with a progress bar"); the strip
-        // brings the box back.
+        // While legacy dictionary files migrate into the engine, display a progress prompt over
+        // the window and a footer status strip that reopens the prompt when clicked.
         conversion_strip = new DictionaryConversionStrip(window(), dictionaries);
         conversion_box = new DictionaryConversionBox(window(), dictionaries);
         conversion_box->may_show = [this] { return running.isEmpty() && !playing_game; };
@@ -482,8 +477,8 @@ void HomeWindow::DictionaryImportFrom(int index) {
 
 
 void HomeWindow::ScreenScraperAccount() {
-    // ScreenScraper asks every program for a developer ID besides the user's own account; the
-    // user types both (nothing of ScreenScraper's is built in). Kept in the program's settings.
+    // ScreenScraper requires both an account and a developer ID/password. Neither is bundled;
+    // both are entered in this dialog and stored in application settings.
     if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
         Say(QStringLiteral("Couldn't open the account window: there is no display"));
         return;

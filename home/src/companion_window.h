@@ -3,14 +3,12 @@
 
 #pragma once
 
-// The companion (the maintainer, 2026-12-02): while a PC title is read (a hook, a window read by
-// OCR, lines sent to Furoshiki), the game is another program's window, so Furoshiki's own window
-// becomes this small one beside it instead of the library. Its bar has the title, how it is
-// read, the line being read and the line's buttons; it unfolds downward into tabs (the lines
-// read, the cards made, the source, the guide) and folds back into the bar, with the bar where it
-// was. What it does is the program's: it is handed the actions (Actions) and asked what the
-// source says (Info), and the actions it is not handed are not shown (Explain and the guide are
-// not in a published build).
+// Compact companion window shown alongside an external PC game (hook, window OCR, or incoming
+// line feed) instead of the full library window. The top bar displays the title, active text
+// source, current line, and line actions; it expands downward into tabs (Backlog, Cards, Source,
+// Guide) and collapses back to the bar at its saved position. Callbacks (Actions) and status
+// polling (Info) are injected by the caller; omitted actions (such as Explain and Guide in
+// public builds) are hidden automatically.
 
 #include <climits>
 #include <functional>
@@ -148,7 +146,7 @@ private:
     Tab tab{Backlog};
     bool open{true};
     double openness{1}; ///< 0 the bar, 1 unfolded
-    int bar_y{INT_MIN}; ///< Where the user left the bar; the unfolded window may stand higher (Resize)
+    int bar_y{INT_MIN}; ///< Saved vertical position of the collapsed bar; expanded window may shift upward in Resize()
     double scroll{};    ///< How far the tab's list is moved up, in pixels
     double scroll_max{};
     bool on_top{true};

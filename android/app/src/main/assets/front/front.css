@@ -7,9 +7,9 @@
  * colours, set as variables by front.js. Sizes are the desktop's sheet of 1280x720: --s is what
  * one of its pixels is here.
  *
- * A console's page is its shelf: its games as spines side by side, the one in hand open at the
- * left with its cover, its figures and the key. The other pages are rows between hairlines with
- * the row in hand said large at the left. */
+ * A console page displays games as spines, with the selected game's cover, stats, and action button
+ * on the left. Other pages display hairline-separated rows with the selected row's details on the
+ * left. */
 
 @font-face { font-family: "Machine"; src: url("fonts/Michroma-Regular.ttf"); }
 @font-face { font-family: "TextLatin"; font-weight: 500; src: url("fonts/SpaceGrotesk-Medium.ttf"); unicode-range: U+0000-024F, U+2000-206F; }
@@ -35,8 +35,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  /* One column no wider than the screen: an auto column took the widest line's width (the clock and
-     Add game went off an open Fold's right edge, 2026-11-24). */
+  /* Cap column width to the viewport so wide content (such as the clock or Add game on an open
+     Fold) cannot overflow past the right edge. */
   grid-template-columns: minmax(0, 1fr);
   padding: max(calc(22 * var(--s)), env(safe-area-inset-top)) max(calc(40 * var(--s)), env(safe-area-inset-right))
     max(calc(12 * var(--s)), env(safe-area-inset-bottom)) max(calc(40 * var(--s)), env(safe-area-inset-left));
@@ -57,7 +57,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #status { color: var(--muted); }
 #status:empty { display: none; }
 
-/* ---- The body: the row in hand at the left, the rows at the right ---- */
+/* ---- Main body: selected row details on the left, list on the right ---- */
 #main {
   min-height: 0;
   display: grid;
@@ -257,44 +257,41 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 #scan:empty { display: none; }
 
-/* ---- A screen held upright: the row in hand above, the rows under it ---- */
+/* ---- Portrait layout: selected item card above, list below ---- */
 @media (orientation: portrait) {
   #main, #main.shelf { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: calc(18 * var(--s)); }
   #main.shelf #art { max-width: 34vw; max-height: 30vh; }
   #title { -webkit-line-clamp: 2; }
-  /* A tablet held upright (the Y700): every page's tab in sight, on two lines where one is too short. */
+  /* Wrap tabs onto multiple lines on portrait tablets where a single row would overflow. */
   #tabs { flex-wrap: wrap; overflow: visible; row-gap: calc(4 * var(--s)); }
 }
 
-/* A page's row in hand: its words at the top, its key at the foot of the column. */
+/* Detail card on list pages: text at top, action buttons anchored to the bottom. */
 #main:not(.shelf) #card { display: flex; flex-direction: column; }
 #main:not(.shelf) #card .keys { margin-top: auto; }
 #main:not(.shelf) #art { flex: 1; min-height: calc(40 * var(--s)); }
-/* Upright (the Fold closed, a phone): one height for every row's card, so the rows under it stay
-   put from row to row (the maintainer, 2026-12-05, "still some of this on android"): three lines
-   kept for the words under the title had a row fewer or none, and one line for the value had it
-   none. The card had grown and shrunk with them, the list under it with it. */
+/* Portrait layout (phones and closed foldables): reserve fixed space for the subtitle (three
+   lines) and single-line value so card height stays constant and the list below does not jump
+   between rows. */
 @media (orientation: portrait) {
   body:not(.square):not(.lower) #main:not(.shelf) #sub { min-height: 4.5em; }
   body:not(.square):not(.lower) #main:not(.shelf) #art { flex: none; min-height: calc(48 * var(--s)); display: flex; align-items: flex-end; }
   body:not(.square):not(.lower) #main:not(.shelf) #value { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.1; }
 }
 
-/* ---- An open Fold (a screen near square): the title in hand above, its shelf or rows under it ---- */
+/* ---- Square layout (open foldable or 16:10 tablet): selected item above, list below ---- */
 body.square #main, body.square #main.shelf { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: calc(20 * var(--s)); }
 body.square #main.shelf #card { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto; min-height: calc(230 * var(--s)); max-height: 42vh; }
 body.square #main.shelf #art { max-height: 40vh; max-width: calc(220 * var(--s)); }
-/* One shape for every row, so that nothing moves from row to row (the maintainer, 2026-12-05: "This
-   settings experience with all elements moving is bad"): the words at the top, the value on a line
-   of its own under them, the key at the end of that line, and room kept for both where a row has
-   neither. The value had wrapped beside the title when short and under it when long, and the card's
-   height followed, the rows under it with it. */
+/* Keep a fixed card geometry across all rows so elements do not shift when moving selection:
+   title and subtitle at top, value on its own line below, action buttons at the right of that
+   line, with space reserved even when a row has no subtitle or value. */
 body.square #main:not(.shelf) #card {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) calc(52 * var(--s));
   gap: calc(10 * var(--s)) calc(28 * var(--s)); align-items: end;
 }
 body.square #main:not(.shelf) #card-text { grid-column: 1; grid-row: 1; align-self: start; min-width: 0; }
-/* Two lines kept for the words under the title, in its own size (at least 12px), had it one or none. */
+/* Reserve two lines for the subtitle (at least 12px) even when shorter or empty. */
 body.square #main:not(.shelf) #sub { -webkit-line-clamp: 2; min-height: 3em; }
 body.square #main:not(.shelf) #sub.long { -webkit-line-clamp: 14; }
 body.square #main:not(.shelf) #figures { grid-column: 2; grid-row: 1; align-self: start; }
@@ -677,8 +674,8 @@ body.square .map-row { min-height: calc(44 * var(--s)); }
 @keyframes wiz-ask { 50% { fill-opacity: .45; } }
 #map-svg .given .pad-key { stroke: var(--accent); }
 
-/* The second display, for a finger alone (2026-11-13): no artwork; the shelves and the pages as
-   big keys; a page of settings as a list of rows to tap. */
+/* Touch-oriented secondary display layout: hide cover artwork, show large tab buttons,
+   and render settings pages as tappable lists. */
 body.lower #art, body.lower #main.shelf #art { display: none !important; }
 body.lower #card-text, body.lower #figures, body.lower #card:not(.boxed) #card-text, body.lower #card:not(.boxed) #figures { grid-column: 1 / 3; }
 body.lower #foot { padding-top: calc(10 * var(--s)); }
@@ -710,10 +707,10 @@ body.lower #tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 body.lower:not(.listed) #sub { display: none; }
 body.lower #figures { overflow: hidden; }
 
-/* ---- 2026-11-17, the maintainer's choice (1A): the shelves down the side, on both displays ---- */
+/* ---- Vertical side navigation rail for shelves and pages on dual-screen displays ---- */
 #add-game { display: none; }
 #tabs .sep { flex: none; display: block; height: 1px; background: var(--rule); }
-/* The first display of two: the shelf, its consoles and pages down the right. */
+/* Primary screen on dual-display devices: shelves and pages listed down the right side. */
 body.two #sheet { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); column-gap: calc(26 * var(--s)); }
 body.two #head { grid-column: 1 / 3; }
 body.two #main { grid-column: 1; grid-row: 2; }
@@ -770,18 +767,18 @@ body.lower #add-game:active { transform: scale(.97); }
 #main:not(.shelf) .row .mark { display: none; }
 
 
-/* A page of rows with the pages' rail in hand (front.js, setInList): the row is not marked, the
- * page's tab is. A or left takes the rows. */
+/* Dim the active row highlight while controller focus is on the left navigation rail
+ * (front.js, setInList); pressing A or Right enters the row list. */
 body.rail #main:not(.shelf) .row.on::before { opacity: .25; animation: none; }
 body.rail #main:not(.shelf) .row.on, body.rail #main:not(.shelf) .row.on .no, body.rail #main:not(.shelf) .row.on .side { color: inherit; }
 body.lower:not(.away) #status { display: none; }
 
-/* What a choice is about, under its title (the setup's steps). */
+/* Explanatory note displayed below the picker dialog title (e.g. setup steps). */
 #pick-note { white-space: pre-line; margin: 0; padding: calc(14 * var(--s)) calc(18 * var(--s)); font: 500 max(12px, calc(14 * var(--s)))/1.45 var(--text); color: var(--ink); border-bottom: 1px solid var(--rule); max-width: calc(620 * var(--s)); }
 #pick-note:empty { display: none; }
 
-/* ---- 2026-11-19, the audit of the app's words ---- */
-/* A controller's hints (L and R at the tabs' ends) only once a controller is in the hand. */
+/* ---- Controller hints, picker headers, and single-screen controls ---- */
+/* Show L/R tab hints only after controller input is detected. */
 body:not(.pad) .lr { display: none; }
 /* A list's heading among its rows ("Other apps"), and its Cancel at the foot. */
 #pick-rows li.head {
@@ -803,9 +800,9 @@ body:not(.two):not(.lower) #add-game:active { transform: scale(.97); }
 #stage-name { overflow-wrap: anywhere; }
 body.tall .fact { min-height: calc(29 * var(--s)); padding: calc(4 * var(--s)) 0; }
 body.tall .fact dd { white-space: normal; }
-/* A phone's header on one line (2026-11-20): the page's name alone at the left (no "Library · "
-   or "Furoshiki · " before it), cut with an ellipsis where it is long; the battery and the clock
-   at the right (front.js, statusWords, leaves the network and "charging" out there). */
+/* Compact single-line header for narrow portrait screens: show only the current page name
+   (hiding the "Library · " / "Furoshiki · " prefix) with ellipsis truncation, and keep battery
+   and clock on the right (statusWords in front.js omits network and charging text here). */
 body.tall #head { gap: calc(12 * var(--s)); }
 body.tall #tab { min-width: 0; flex: 1 1 auto; }
 body.tall #tab-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -850,7 +847,7 @@ body.two #main.shelf .row {
 #main.shelf .row .spine-wrap,
 #main.shelf .row img.spine,
 body.two #main.shelf .row .plate { display: none !important; }
-/* Iteration A: Authentic Studio Cases — uniform per-console generated horizontal spines. */
+/* Uniform per-console generated horizontal game case spines. */
 #main.shelf .row.cased,
 body.square #main.shelf .row.cased,
 body.two #main.shelf .row.cased {
@@ -1051,8 +1048,8 @@ body.lower #main.shelf #art.boxed {
     linear-gradient(var(--accent), var(--accent)) bottom right / 1px 7px no-repeat;
 }
 
-/* ---- The places down the left edge (the maintainer, 2026-11-27: Furochibi's side tabs): the
-   words set down it in the display face, the one in hand ink with the ground's colour. ---- */
+/* ---- Left navigation rail (vertical Michroma tabs, matching Furochibi's layout): active tab
+   inverted in foreground ink against background ground. ---- */
 body { display: flex; }
 #sheet { flex: 1 1 0; min-width: 0; }
 body:not(.lower) #sheet { padding-left: calc(28 * var(--s)); }
@@ -1081,7 +1078,7 @@ body.lower #rail { display: none; }
   font: 400 max(11px, calc(10.5 * var(--s))) var(--display); letter-spacing: .2em; text-transform: uppercase;
 }
 #rail button.on { color: var(--ground); }
-/* The rail in hand (a controller): the place's edge in the accent. */
+/* Highlight the active rail tab edge in accent colour when controller focus is on the rail. */
 body.rail.pad #rail button.on { box-shadow: inset calc(-4 * var(--s)) 0 0 var(--accent); }
 #rail .lr { display: none; text-align: center; padding: calc(8 * var(--s)) 0; font: max(11px, calc(10 * var(--s))) var(--mono); }
 body.pad #rail .lr { display: block; }
@@ -1181,9 +1178,8 @@ body.tall .stile.setting { grid-column: 1 / -1; padding-right: 0; }
 body.tall .stile.setting + .stile { border-left: 0; padding-left: 0; }
 body.tall .stile.setting { border-left: 0; padding-left: 0; }
 
-/* ---- The first of two displays (the Thor): the console in hand as a heading, its neighbours
-   beside it, as left and right go along them (front.js, drawConsoleHead). The foot's words are
-   not shown there. ---- */
+/* ---- Dual-display primary screen console header: active console centred with previous/next
+   neighbours for left/right switching (front.js, drawConsoleHead); bottom tabs hidden. ---- */
 body.two #foot { display: none; }
 body.two #sheet { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 body.two #main { grid-column: 1; }
@@ -1273,9 +1269,9 @@ body.lowpage.away #lowpage { display: none; }
   .row .mark.script { background: rgba(128, 128, 128, 0.14); }
 }
 
-/* ---- A phone on its side (2026-11-30): the date and the play time beside a spine one over the
-   other, in a narrower column, so the spine keeps the room for its title. A tablet on its side now
-   has the open Fold's shelf (fit() in front.js). ---- */
+/* ---- Landscape phone layout: stack date and play time vertically in a narrower column so
+   game spines keep enough horizontal width for titles (landscape tablets use the square layout
+   configured in fit() in front.js). ---- */
 body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased {
   grid-template-columns: calc(28 * var(--s)) minmax(0, 1fr) max(80px, calc(74 * var(--s))) calc(22 * var(--s));
   min-height: max(38px, calc(46 * var(--s)));

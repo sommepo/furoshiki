@@ -5,7 +5,7 @@ package org.readers.app.reader.anki
 
 import java.io.File
 
-/** Something went wrong talking to Anki; the message is shown to the user. */
+/** Error communicating with Anki; the message is suitable for display in UI error dialogs. */
 class AnkiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** What Anki itself is asked to do about a note whose first field it already has. */

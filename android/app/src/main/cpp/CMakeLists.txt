@@ -45,8 +45,8 @@ add_library(furoshiki SHARED
 	${HOME}/src/reader_emu.cpp
 	${LUA_SOURCES})
 
-# Save sync: the shared engine and the program's host of every console (home/src/save_sync_host.cpp).
-# A client of the maintainer's service: never in a published build (-DREADER_SAVE_SYNC=OFF).
+# Save sync: shared engine and per-console host (home/src/save_sync_host.cpp).
+# Private dev-line feature; disabled in public builds with -DREADER_SAVE_SYNC=OFF.
 option(READER_SAVE_SYNC "Save sync" ON)
 if(READER_SAVE_SYNC)
 	foreach(name archive console_host engine naming_3ds naming_dreamcast naming_ps1 naming_ps2

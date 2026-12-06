@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The Game scripts page's work (script_shelf.h): every console's published list of scripts
-// (sommepo/furoshiki-scripts), the user's scripts folder and the program's own, the games' names
-// dictionaries; what the old one-console window did (shared/reader/qt/reader_games.cpp), for every
-// console at once and many games at a time, its fetching done in the background.
+// Backend for the Game scripts page (script_shelf.h): manages each console's published script
+// index (sommepo/furoshiki-scripts), local and built-in scripts, and per-game names dictionaries.
+// Handles background fetching and batch operations across all consoles at once, replacing the
+// older per-console window (shared/reader/qt/reader_games.cpp).
 
 #include <algorithm>
 #include <atomic>
@@ -102,9 +102,9 @@ std::optional<QByteArray> ReadFile(const QString& path) {
     return file.readAll();
 }
 
-/// Any console's game IDs while the page reads lists, scripts and folders: the program's pattern
-/// is the console it last set up (ApplyConsole), which would pass every other console's games
-/// over (the Z13, 2026-11-23: whole lists empty, built-in scripts missing). Put back after.
+/// Temporarily widens ConsoleTraits::GameIdPattern to match game IDs from any console while
+/// reading script indexes, local scripts, and folders. ApplyConsole restricts the pattern to the
+/// last active console, which would otherwise skip other consoles' entries. Restores it on exit.
 class AnyGameId {
 public:
     AnyGameId() : was(Reader::ConsoleTraits::GameIdPattern) {
@@ -287,7 +287,7 @@ public:
             }
             last = parts.join(QStringLiteral(" · "));
             if (const QStringList found = std::exchange(found_installing, {}); !found.isEmpty() && problems.isEmpty() && !cancelled) {
-                // Installed without being asked: not again, should the user remove one.
+                // Record auto-installed script IDs so manually removed scripts are not reinstalled.
                 QSettings settings;
                 QStringList record = settings.value(QStringLiteral("scripts/installed_by_themselves")).toStringList();
                 record += found;
@@ -313,8 +313,8 @@ public:
         if (fresh.isEmpty()) {
             return false;
         }
-        // The same games as the last time, looked for within the week: the lists are not fetched
-        // at every start for games that have no script.
+        // Skip fetching indexes if the same set of unscripted games was already checked within
+        // the past 7 days.
         QStringList sorted = fresh;
         sorted.sort(Qt::CaseInsensitive);
         const QString key = sorted.join(QLatin1Char('|')).toUpper();
@@ -324,7 +324,7 @@ public:
             return false;
         }
         if (work.busy) {
-            found_waiting = fresh; // once what is going on has ended (Finish)
+            found_waiting = fresh; // run after the current operation finishes
             return true;
         }
         if (!fetched) {
@@ -678,7 +678,7 @@ private:
             }
             return listed ? ScriptGame::Names::Available : ScriptGame::Names::None;
         };
-        // The lists' games.
+        // Games from published console indexes.
         for (auto list = lists.cbegin(); list != lists.cend(); ++list) {
             for (const Scripts::Entry& entry : list->index.entries) {
                 ScriptGame game;
@@ -700,7 +700,7 @@ private:
                 by_id.insert(entry.id.toUpper(), game);
             }
         }
-        // Scripts of the user's and the program's own that no list has.
+        // Local and built-in scripts not present in any published index.
         const auto take = [&](const QString& where, bool own) {
             for (const QString& name : QDir(where).entryList({QStringLiteral("*.lua")}, QDir::Files)) {
                 const auto id = ReaderApp::Catalog::TitleIdOf(name);
@@ -721,7 +721,7 @@ private:
         };
         take(ReaderUi::ReaderBridge::UserProfileDirectory(), true);
         take(Bundled, false);
-        // The library's, with or without a script.
+        // Games from the local library, with or without scripts.
         if (library) {
             for (const ScriptLibraryGame& own : library()) {
                 const QString key = own.id.toUpper();

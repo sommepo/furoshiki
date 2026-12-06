@@ -105,9 +105,8 @@ namespace ReadingRules {
 inline constexpr int DayStartMinutes = 4 * 60 + 1;
 /// A break shorter than this continues the previous session.
 inline constexpr qint64 SessionGapMs = 4 * 60 * 60 * 1000LL;
-/// Active time stops accruing after this long without reading activity: the tracker's own
-/// default, and the longest the setting allows. The setting itself is 30 s unless changed
-/// (ReaderSettings::IdleTimeoutMs; the user, 2026-11-02: a passage is seldom read for longer).
+/// Maximum idle timeout before active reading time stops accruing, and the tracker's built-in
+/// default. The configurable setting defaults to 30 s (ReaderSettings::IdleTimeoutMs).
 inline constexpr qint64 DefaultIdleTimeoutMs = 5 * 60 * 1000LL;
 inline constexpr qint64 MaxIdleTimeoutMs = DefaultIdleTimeoutMs;
 /// A single heartbeat never credits more than this.
@@ -181,7 +180,7 @@ public:
     /// Takes a counted line (its source, else its text) out of the day and session it was
     /// counted in, which may be earlier ones: the characters taken back, 0 if it counted none.
     int TakeBack(const QString& source_id, const QString& text);
-    /// The user did something that shows they are still reading (lookup, advance, scroll).
+    /// Records a reading interaction (lookup, advance, or scroll) to reset the idle timer.
     void OnInteraction(qint64 now);
     /**
      * Credits active time up to `now`. `reading` is false while emulation is paused, hidden
@@ -190,7 +189,7 @@ public:
     void OnHeartbeat(qint64 now, bool reading);
     /// Writes unsaved contributions. Call regularly and whenever reading stops.
     void Flush();
-    /// Forgets the open session, for example after the user deleted or cleared it.
+    /// Clears the active session state, for example after it has been deleted or reset.
     void Reset();
     /**
      * Reads the open session's figures and counted sources from the store again, after lines
@@ -224,9 +223,8 @@ private:
 };
 
 /**
- * Reading time worked out again from when each line came (the user, 2026-11-02: time that was
- * counted while the game was played without new text, up to the idle timeout each time, made
- * the reading speed sent to the study tracker too low).
+ * Recomputes reading time from line presentation timestamps so that idle time accrued while
+ * playing without new text does not deflate the reported reading speed.
  *
  * A line is read from when it comes until the next one does. The reader's own pace is taken
  * from the gaps that look like reading (no longer than the idle timeout, no word looked up in

@@ -9,10 +9,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * The dictionaries the app offers to download for a user who has none: a words dictionary and a
- * kanji dictionary, both free to share (CC BY-SA 4.0). The setup's dictionary step and the
- * dictionaries screen download them, in this order, and import them with [DictionaryImporter].
- * **The addresses and sizes are here and nowhere else.**
+ * Default recommended dictionaries offered when no dictionaries are installed: a word dictionary
+ * and a kanji dictionary, both licensed CC BY-SA 4.0. Downloaded in order by setup and the
+ * Dictionaries screen and imported via [DictionaryImporter].
+ * **The URLs and sizes are defined here and nowhere else.**
  */
 object RecommendedDictionaries {
     data class Entry(
@@ -131,7 +131,7 @@ object RecommendedDictionaries {
 
     class DownloadException(val problem: Problem, message: String) : IOException(message)
 
-    /** A download the user called off. */
+    /** Thrown when a download is cancelled before completion. */
     class Cancelled : IOException("cancelled")
 
     /**

@@ -3,20 +3,18 @@
 
 #pragma once
 
-// The dictionary popup made by hand without CSS (the maintainer, 2026-11-10: "move away from CSS
-// altogether now and just have sliders for every possible element, also the ability to move
-// elements around graphically and resize elements within a popup customiser"). A design belongs to
-// one look (popup.theme) and holds what differs from it: a value for any of the elements' settings
-// below, and the order of an entry's blocks and of its headline's parts. It is drawn by the page as
-// the user's stylesheet always was (Reader.setStyle "user"), made from the design here: the same
-// on every engine, every look and the Android apps, and nothing of CSS for the user to see.
+// Visual dictionary popup customization without hand-written CSS. A design extends a base theme
+// (popup.theme) with per-element property overrides (sizes, colors, toggles, choices) and custom
+// ordering for entry blocks and header parts. At render time, the design is compiled into CSS and
+// applied via Reader.setStyle("user") so it works identically across all desktop engines, themes,
+// and Android without exposing raw CSS.
 //
-// A design is a file: <program>/popup-styles/<name>.json,
+// Designs are stored as JSON in <program>/popup-styles/<name>.json:
 //   { "format": 1, "kind": "reader-popup-design", "name": "yomitan-dark-mine", "base": "yomitan-dark",
 //     "values": { "headword.size": 30, "glosses.colour": "#f2f2f2" },
 //     "order": { "entry": ["head", "senses", "card", "forms", "buttons", "lookups"], "head": [...] } }
-// The program's popup.design names the one in use on a layer; one made for another look than the
-// layer's is not drawn (and changing the look leaves the design).
+// The popup.design setting selects the active design for a settings layer; a design targeting a
+// different base theme is ignored until the matching theme is active.
 
 #include <QJsonObject>
 #include <QList>

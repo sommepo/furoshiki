@@ -8,16 +8,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Game add-ons (the desktop's `home/src/addons.*`, home/AGENTS.md, "Game add-ons"): a folder
- * with an `addon.json`, here in a folder `Addons` beside the games (`Games/Addons/<name>`). When
- * a game of an add-on starts, the files of its `scripts` folder go into the user's scripts
- * where they differ (the user's own file of that name is kept once as `NAME.before-addon`), and
- * its `settings` go into that game's layer, each once: one the game has already is left, one
- * the user changes or takes out later stays so. What was put where is kept in [record]
- * (`files/addons.json`, the desktop's `program/addons.json`).
+ * Game add-on loader matching the desktop implementation (`home/src/addons.*`).
  *
- * **Not here**: an add-on's companion. It is a program run beside Furoshiki on a computer and
- * talks to it through a socket of the desktop's reader; Android runs no such program.
+ * Scans `Addons/<name>` folders alongside game directories for `addon.json` manifests. When a
+ * matching game starts, differing script files are copied into the scripts directory (backing up
+ * any pre-existing custom script once as `NAME.before-addon`), and per-game settings are applied
+ * once without overwriting existing or later-modified values. Applied state is tracked in
+ * [record] (`files/addons.json`).
+ *
+ * Desktop companion executables are not supported on Android.
  */
 class Addons(private val record: File, private val scripts: File, private val play: PlaySettings) {
     class Addon(val name: String, val folder: File, val console: String, val games: List<String>, val scripts: String, val settings: Map<String, String>)
@@ -39,7 +38,7 @@ class Addons(private val record: File, private val scripts: File, private val pl
                 for (file in from.listFiles().orEmpty().filter { it.isFile }) {
                     val to = File(scripts, file.name)
                     if (to.isFile && to.readBytes().contentEquals(file.readBytes())) continue
-                    // The user's own file of that name (none an add-on put there): kept, once.
+                    // Back up any pre-existing custom script once before overwriting with an add-on script.
                     val aside = File(scripts, file.name + ".before-addon")
                     if (to.isFile && !owned.has(file.name) && !aside.exists()) to.copyTo(aside)
                     file.copyTo(to, overwrite = true)

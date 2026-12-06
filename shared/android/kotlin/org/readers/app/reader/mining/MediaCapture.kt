@@ -223,8 +223,8 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         if (samples == null || samples.size < rate / 5 * CHANNELS) {
             null
         } else {
-            // Cut to what is said (a lead the user asked for is theirs to keep, while the end is
-            // still cut to the voice), or to the last sound when voice trim is off.
+            // Trim to the detected voice (preserving any configured lead padding while still
+            // trimming the tail), or trim trailing silence when voice trimming is off.
             val trimmed = if (voice) {
                 PcmTools.trimToVoice(
                     samples,

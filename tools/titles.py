@@ -1128,7 +1128,7 @@ def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool)
     """One title's names dictionary as the bytes of its zip (docs/titles.md). `notes` (short
     descriptions in the glosses) are left out of a public one: names, readings and aliases only."""
     notes = {} if public or not notes else notes
-    # A dev line's zip carries the pictures that were fetched (titles.py portraits), as img/<id>.jpg.
+    # Dev builds include fetched portraits (from titles.py portraits) under img/<id>.jpg.
     pictures: dict[str, bytes] = {}
     if not public:
         for e in names.get("entries", []):
@@ -1138,9 +1138,9 @@ def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool)
     images = {entry_id: f"img/{portrait_path(key, entry_id).name}" for entry_id in pictures}
     rows = dictionary_rows(rec, names, notes, public, images)
     source = names.get("source", {})
-    # What the zip holds besides the names' own date: the card's form (c1), the dev line's notes,
-    # and its pictures (a zip with other pictures is another revision, so a device takes it).
-    # c2 (2026-11-26): each person of a family answers to the family name, not only the first.
+    # Revision suffix tracks schema/content changes beyond the source date:
+    # c2 includes every family member under a shared family name (replacing c1), "-dev" marks
+    # dev-line notes, and the portrait hash ensures devices pick up updated images.
     marks = "-c2" + ("" if public else "-dev")
     if pictures:
         digest = hashlib.sha256(b"".join(pictures[k] for k in sorted(pictures))).hexdigest()[:8]
@@ -1156,12 +1156,12 @@ def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool)
         "attribution": "Character data from VNDB (vndb.org), Open Database License; contents under the "
                        "Database Contents License." if from_vndb else
                        "Names drafted by hand from the game and Japanese reference pages; not from VNDB.",
-        # A title also read from lines (docs/titles.md, "lines") has the ID Furoshiki makes for that.
+        # Titles read from line files also include Furoshiki's synthetic LINES-<KEY> scope ID.
         "furoshikiScope": rec.get("ids", []) + rec.get("furochibi", []) + ([f"LINES-{key.upper()}"] if rec.get("lines") else []),
         "furoshikiTitle": key,
     }
     out = io.BytesIO()
-    # A fixed date in every entry: the same names make the same bytes (the script list's SHA-256).
+    # Use a fixed timestamp for deterministic zip bytes and stable SHA-256 checksums.
     def put(z: zipfile.ZipFile, name: str, text: str) -> None:
         z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), text, zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

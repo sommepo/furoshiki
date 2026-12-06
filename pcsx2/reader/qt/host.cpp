@@ -423,14 +423,14 @@ void Install(QMainWindow* main_window, MainWindowHooks hooks) {
             TellHomeStats();
         });
     });
-    // A game that can be read: a bundled profile, or one of the user's.
+    // A game is supported if a bundled or custom profile script exists for its ID.
     Reader::Emu::SetProfileCheck([](const std::string& game_id) {
         const QString name = QString::fromStdString(game_id) + QStringLiteral(".lua");
         return QFile::exists(QStringLiteral(":/reader/profiles/") + name) ||
                QFile::exists(ReaderSession::DataDirectory() + QStringLiteral("/profiles/") + name);
     });
 
-    // Whether the game is running (not paused) is asked.
+    // Poll whether emulation is actively running (not paused).
     auto* watch = new QTimer(g_controller);
     watch->setInterval(150);
     QObject::connect(watch, &QTimer::timeout, g_controller, [] {

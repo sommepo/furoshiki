@@ -18,7 +18,7 @@ import org.readers.app.reader.ui.PopupModel
 import org.readers.app.reader.ui.PopupStyle
 import org.robolectric.RobolectricTestRunner
 
-/** A popup style as one file, the same as Furoshiki's (home/src/popup_style.h); the page's data. */
+/** Tests popup style JSON import/export compatibility with the desktop format (home/src/popup_style.h). */
 @RunWith(RobolectricTestRunner::class)
 class PopupStyleTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
@@ -26,7 +26,7 @@ class PopupStyleTest {
 
     @Test
     fun aStyleGoesOutAndComesBackIn() {
-        // A file Furoshiki wrote.
+        // Sample desktop-exported popup style JSON.
         val furoshiki = JSONObject(
             """{"format":1,"kind":"reader-popup-style","theme":"yomitan-dark","markUnknown":false,
                "lookups":"where","css":".popup { border-radius: 9px; }"}"""
@@ -41,24 +41,23 @@ class PopupStyleTest {
         assertEquals("reader-popup-style", out.getString("kind"))
         assertEquals(furoshiki.getString("css"), out.getString("css"))
         assertEquals(false, out.getBoolean("markUnknown"))
-        // Something else is refused, and a theme this app does not have is left as it was.
+        // Invalid documents are rejected; unknown theme names preserve the existing theme.
         assertNotNull(PopupStyle.import(JSONObject("""{"theme":"paper"}"""), preferences))
         assertNull(PopupStyle.import(JSONObject("""{"format":1,"kind":"reader-popup-style","theme":"neon"}"""), preferences))
         assertEquals("yomitan-dark", settings.popupTheme)
     }
 
-    /** The look's own settings (how solid, the corners, how many senses...) travel in the file too. */
+    /** Verifies that visual appearance settings (opacity, corner radius, compact count, etc.) round-trip in style JSON. */
     @Test
     fun theLooksSettingsTravelWithTheStyle() {
         val settings = ReaderSettings(context)
-        // As they are before anything was chosen: the ground solid (100 %, one of the presets 100, 80,
-        // 60 and 40 since 0.7.24), the rest as each look has it.
+        // Verify default popup and pointer settings before any overrides are applied.
         assertEquals(100, settings.popupOpacity)
-        // The pointer's defaults since 2026-11-15: free over the text, left where it was, the popup gone when it leaves.
+        // Pointer defaults: free cursor over text, keep position across lines, close popup on cursor exit.
         assertFalse(settings.cursorFrame)
         assertFalse(settings.cursorHome)
         assertTrue(settings.popupHideOnCursorExit)
-        assertEquals(0, settings.popupRadius) // Sharp, the first of Sharp, Rounded and Rounded+ (0.7.24)
+        assertEquals(0, settings.popupRadius) // Sharp corners (default preset)
         assertEquals("small", settings.popupPortrait)
         val style = JSONObject(
             """{"format":1,"kind":"reader-popup-style","theme":"glass","css":"",
@@ -74,13 +73,13 @@ class PopupStyleTest {
         val look = PopupStyle.export(settings).getJSONObject("look")
         assertEquals(70, look.getInt("opacity"))
         assertEquals("large", look.getString("portrait"))
-        // What is out of range is brought in; a portrait this app does not know is left.
+        // Out-of-range numeric values are clamped; unrecognized portrait values are ignored.
         assertNull(PopupStyle.import(JSONObject(
             """{"format":1,"kind":"reader-popup-style","look":{"opacity":7,"radius":90,"portrait":"huge"}}"""), preferences))
         assertEquals(20, settings.popupOpacity)
         assertEquals(28, settings.popupRadius)
         assertEquals("large", settings.popupPortrait)
-        // A file from before these settings changes none of them.
+        // Older style files omitting the "look" object leave existing appearance settings unchanged.
         assertNull(PopupStyle.import(JSONObject("""{"format":1,"kind":"reader-popup-style","theme":"paper"}"""), preferences))
         assertEquals(2, settings.popupCompact)
     }

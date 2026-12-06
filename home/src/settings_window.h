@@ -74,31 +74,29 @@ public:
         /// is when a save was last synced here.
         std::function<QStringList()> sync_folders;
 #endif
-        /// Reading time was tidied: the statistics shown and sent are made again.
+        /// Invoked after reading time is edited so statistics are recalculated and re-synced.
         std::function<void()> stats_changed;
-        /// A console's game folders changed: the games are looked for again.
+        /// Invoked when a console's game folders change so the library rescans.
         std::function<void()> folders_changed;
     };
 
     SettingsWindow(QWidget* parent, PlaySettings& play, const QList<PlayConsole>& consoles, QString popup_folder,
                    HomeWindow* home, Hooks hooks);
 
-    /// Shows it again with what is set now (the pages may have changed something).
+    /// Reloads controls from current settings.
     void Refresh();
-    /// Brings a tab to the front by its name ("Popup", "CRT", "Save sync", "Achievements", "Reading").
+    /// Switches to the named tab ("Popup", "CRT", "Save sync", "Achievements", "Reading").
     void ShowTab(const QString& name);
-    /// The Popup tab's theme list opened at item [index], as the keys would move it (for a page
-    /// script's pictures: "settings Popup theme N").
+    /// Opens the Popup tab's theme list at item `index` (used by screenshot scripts: "settings Popup theme N").
     void TryTheme(int index);
 #ifndef READER_NO_SAVE_SYNC
-    /// A pairing link given to the program (pasted, or as its argument): read into the Save
-    /// sync tab and kept. False, with why in `error`, when it is not one.
+    /// Parses and applies a pairing link into the Save sync tab. Returns false with `error` if invalid.
     bool UsePairing(const QString& link, QString* error = nullptr);
 #endif
 
 protected:
-    /// The wheel over a list or a number not chosen first passes it by: it changed settings on
-    /// its way (the maintainer found the consoles' speed limit off).
+    /// Ignores mouse wheel events on unfocused combo boxes and spin boxes so scrolling the page
+    /// does not accidentally alter settings.
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:

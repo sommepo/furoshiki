@@ -221,8 +221,8 @@ void PadSetup::Pressed(const QString& input) {
                       input == QStringLiteral("north");
     if (step == 0) {
         if (input == QStringLiteral("up") || input == QStringLiteral("down")) {
-            // Up and down go through the three rows in turn (the maintainer, 2026-11-20: down
-            // went from the first straight to the third); right then goes on with the one marked.
+            // Up and down step sequentially through the three layout rows; right advances with the
+            // selected row.
             static const int rows[] = {PadNames::Xbox, PadNames::Nintendo, PadNames::PlayStation};
             int at = answer == PadNames::Nintendo ? 1 : answer == PadNames::PlayStation ? 2 : 0;
             at = std::clamp(at + (input == QStringLiteral("down") ? 1 : -1), 0, 2);

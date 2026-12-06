@@ -13,9 +13,8 @@
 //    pad as the wheel with the right mouse button when pressed.
 // The grips and the "..." button stay the reader's own (reader_pad).
 //
-// On other systems nothing is read: there the system or a bridge of its own does this (the
-// maintainer's Batocera box runs sc_bridge.py). The development channel can hand it a
-// report anywhere, which is how the gamepad half is tried without a controller.
+// On other platforms this bridge is inactive and OS/external drivers handle input. The
+// development control channel can still inject test reports on any platform.
 //
 // The same file is in every reader fork.
 

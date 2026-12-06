@@ -8,23 +8,22 @@
 
 namespace ReaderApp {
 
-/// What a text profile says of itself in its first lines.
+/// Metadata parsed from a text profile's header comments.
 struct ProfileInfo {
     QString title_id;
-    /// The game's name; the title ID when the profile does not say.
+    /// Game title; defaults to the title ID if unspecified in the profile.
     QString title;
-    /// What of the game's text is read, in a line; may be empty.
+    /// Short description of which game text the profile captures; may be empty.
     QString reads;
-    /// The version of the game the profile was written for; may be empty.
+    /// Target game version for the profile; may be empty.
     QString version;
-    /// A profile the user put in the app's folder, which is used instead of a bundled one.
+    /// True if loaded from the local profiles folder, overriding any bundled profile.
     bool own{};
-    /// What the profile says a card does with its line's audio ("never", "ask" or "always"),
-    /// for a game whose lines have no voices; empty when it says nothing. The user's own
-    /// choice for the game goes before it.
+    /// Default card audio behavior declared by the profile ("never", "ask", or "always") for
+    /// unvoiced games; empty if unspecified. Overridden by any per-game setting.
     QString audio;
-    /// How the game is played by touch alone ("-- reader: touch <how>"): "game", it takes
-    /// touches itself; "press", the reader presses its buttons; empty, not played by touch.
+    /// Touch-play mode declared by "-- reader: touch <mode>": "game" (game handles touch input
+    /// directly), "press" (reader translates taps to button presses), or empty (disabled).
     QString touch;
 };
 

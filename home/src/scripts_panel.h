@@ -18,12 +18,9 @@ class QLineEdit;
 namespace Home {
 
 /**
- * Settings › Game scripts (the maintainer, 2026-11-23: "top level game scripts in settings, in
- * the same style as the new dictionaries page, which also shows status of names pulled from vndb
- * AND box art/spine art ... and the ability to pull if not"). Every console's games in one list,
- * grouped by console: each game's script (built in, installed, an update, not installed, the
- * user's own), its names dictionary, its cover and spine; marks and the same mass actions as the
- * Dictionaries page (DictionaryPanel), its look and keys.
+ * Settings › Game scripts page, styled to match DictionaryPanel. Lists all games across consoles
+ * with their script status (built-in, installed, update available, not installed, or custom),
+ * VNDB names dictionary status, and box/spine art status, supporting selection and batch actions.
  */
 class ScriptsPanel : public QWidget {
 public:
@@ -35,7 +32,7 @@ public:
     void RefreshArt();
     bool Key(int key);
     [[nodiscard]] QList<QPair<QString, int>> KeyHints() const;
-    /// One console only (its key), or every console (empty).
+    /// Filters to a single console key, or shows all consoles when empty.
     void ChooseConsole(const QString& key);
     void Search(const QString& text);
     void ClickAt(const QPointF& sheet, const QString& modifiers);
@@ -44,17 +41,17 @@ public:
     std::function<void(int sound)> sound;
     std::function<void()> entered;
     std::function<void(const QString&)> say;
-    /// Whether a game has its cover and its spine (built in or fetched).
+    /// Returns whether a game has cover and spine art (built-in or fetched).
     std::function<std::pair<bool, bool>(const QString& id)> art;
-    /// Box art looked for, for these games (one after the other).
+    /// Queues sequential box art lookups for the given games.
     std::function<void(const QList<ScriptGame>& games)> fetch_art;
-    /// Stop queued box art lookups.
+    /// Cancels queued box art lookups.
     std::function<void()> cancel_art;
-    /// Whether box art is being looked for, and how far (done, total).
+    /// Returns box art lookup progress as (done, total).
     std::function<std::pair<int, int>()> art_work;
-    /// A game's English name from its title record, which the search finds too.
+    /// Returns a game's English title from its title record for search matching.
     std::function<QString(const QString& id)> english;
-    /// Scripts of one's own from files (a file chooser).
+    /// Opens a file chooser to install local script files.
     std::function<void()> files_ask;
 
 protected:

@@ -11,12 +11,11 @@
 //   each frame, the first controller's buttons (or a pressed button) are kept at 0x4000, the
 //             second's at 0x4008; B held on the first sets its rumble going (and stops it)
 //
-// The settings it is handed are kept at 0x5000 ("key=value\n" each). Since the interface's
-// additions of 2026-10-24 it also has everything Furoshiki needs of a core: its save (the folder
-// <saves>/TEST-00001, asked for before the game opens it, written at frame 3 and flushed by the
-// "emulator" when the game stops, each told), two discs (the one in kept at 0x6000), a pointer on
-// either screen (the last kept at 0x7000), ten savestate slots (files in <states>), patches.
-// Built as a module of its own with everything hidden but reader_core_get, as a real core is.
+// Applied settings are stored at 0x5000 ("key=value\n" per entry). The mock core also implements
+// save sync (<saves>/TEST-00001, requested before opening, written on frame 3, and flushed on stop),
+// two discs (active index stored at 0x6000), pointer input on either screen (latest state at
+// 0x7000), ten savestate slots (in <states>), and patches. Built as a shared module with only
+// reader_core_get exported, matching real cores.
 
 #include <atomic>
 #include <chrono>
@@ -72,7 +71,7 @@ const reader_core_setting settings[] = {
 };
 const uint32_t setting_flags[] = {0, READER_CORE_SETTING_AT_START, READER_CORE_SETTING_PER_GAME,
                                   READER_CORE_SETTING_PER_GAME};
-// The choices' names as the page shows them (since 2026-11-30): "slow" is kept, "Slow" shown.
+// Display labels for choice settings: "slow" is stored while "Slow" is displayed.
 const char* const speed_labels[] = {"Slow", "Fast"};
 const char* const* const setting_choice_labels[] = {nullptr, speed_labels, nullptr, nullptr};
 const reader_core_device devices[] = {{"Pad", 1, 0b11}, {"Gun", 2, 0b10}};

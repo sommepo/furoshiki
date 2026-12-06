@@ -8,15 +8,15 @@
 #include <QString>
 
 /**
- * Text replacements made before a lookup (the setting "Text replacements", 2026-12-05): a line a
- * rule, `pattern => replacement`, the pattern a regular expression and the replacement what its
- * matches become ($1...$9 its groups, $0 the match, $$ a dollar sign; nothing after the arrow
- * takes the match out). For text a game hands over with something in the way of its words: a
- * space or a line break inside them, furigana written into the line, a letter said twice.
+ * Text replacements applied before lookup ("Text replacements" setting): one rule per line,
+ * `pattern => replacement`, where the pattern is a regular expression and the replacement expands
+ * capture groups ($1..$9, $0 for the full match, $$ for a literal dollar sign; an empty replacement
+ * strips the match). Used to normalise game text that has extra spaces, line breaks, inline
+ * furigana, or repeated letters.
  *
- * The line itself is not changed: what is looked up is, and Replaced::SourceLength says how much
- * of the line a match of the changed text stands for, so the word marked in the line and the
- * word put on a card are the line's own. The same on Android (ScanText.kt).
+ * The original line is left unchanged; Replaced::SourceLength maps each match length back to the
+ * original text so highlights and Anki cards keep the game's own wording. Matches ScanText.kt on
+ * Android.
  */
 namespace ReaderApp::ScanText {
 

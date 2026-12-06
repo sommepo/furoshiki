@@ -6,7 +6,7 @@ package org.readers.app.reader
 import android.content.Context
 import java.io.File
 
-/** What a text profile says of itself in its first lines. */
+/** Metadata parsed from header comments at the top of a text profile. */
 data class ProfileInfo(
     val titleId: String,
     /** The game's name; the title ID when the profile does not say. */
@@ -15,12 +15,11 @@ data class ProfileInfo(
     val reads: String,
     /** The version of the game the profile was written for; may be empty. */
     val version: String,
-    /** A profile the user put in the app's folder, which is used instead of a bundled one. */
+    /** True if loaded from a custom profile in app storage, overriding any bundled profile. */
     val own: Boolean,
     /**
-     * What the profile says a card does with its line's audio ("never", "ask" or "always"), for
-     * a game whose lines have no voices; empty when it says nothing. The user's own choice for
-     * the game goes before it.
+     * Profile default for card line audio ("never", "ask", or "always"), used for
+     * unvoiced games; empty if unspecified. Per-game settings override this value.
      */
     val audio: String = "",
     /**
@@ -38,8 +37,8 @@ data class ProfileInfo(
 )
 
 /**
- * The games whose text can be read: those with a profile bundled with the app, and those the
- * user has put a profile of their own in the app's folder for.
+ * Catalog of games with available text profiles, combining bundled assets and
+ * custom overrides in app storage.
  */
 object ReaderCatalog {
     /** A game's script: named after its ID, as the console writes it ([Console.GAME_ID]). */
@@ -95,7 +94,7 @@ object ReaderCatalog {
     /** The title ID a profile file of this name is for, or null when it is not a profile. */
     fun titleIdOf(fileName: String): String? = PROFILE_NAME.matchEntire(fileName)?.groupValues?.get(1)
 
-    /** Every game with a profile, by title. The user's own profile of a game stands for it. */
+    /** Returns all games with an available profile, sorted by title; custom profiles override bundled ones. */
     fun games(context: Context): List<ProfileInfo> {
         val games = LinkedHashMap<String, ProfileInfo>()
         for (file in userProfiles(context)) {
@@ -125,27 +124,27 @@ object ReaderCatalog {
         return titleId.uppercase() in ids
     }
 
-    /** What the profile of the game [titleId] says of its lines' audio, or null. */
+    /** Returns the card audio default declared by the profile for [titleId], or null. */
     fun cardAudio(context: Context, titleId: String): ReaderSettings.CardAudio? {
         if (audioSaid == null) games(context)
         return ReaderSettings.CardAudio.of(audioSaid?.get(titleId.uppercase()))
     }
 
-    /** How the profile of the game [titleId] says it is played by touch: TOUCH_GAME, TOUCH_PRESS or "". */
+    /** Returns the touch-play mode declared by the profile for [titleId]: [TOUCH_GAME], [TOUCH_PRESS], or "". */
     fun touch(context: Context, titleId: String): String {
         if (titleId.isEmpty()) return ""
         if (touchSaid == null) games(context)
         return touchSaid?.get(titleId.uppercase()).orEmpty()
     }
 
-    /** The buttons the profile of the game [titleId] says playing by touch still needs. */
+    /** Returns extra console buttons declared by the profile for [titleId] during touch play. */
     fun buttons(context: Context, titleId: String): List<String> {
         if (titleId.isEmpty()) return emptyList()
         if (buttonsSaid == null) games(context)
         return buttonsSaid?.get(titleId.uppercase()).orEmpty()
     }
 
-    /** Looks again at the next question: for tests, and after a profile was added or removed. */
+    /** Clears cached profile metadata so the next query rescans storage and assets. */
     fun forget() {
         known = null
         audioSaid = null

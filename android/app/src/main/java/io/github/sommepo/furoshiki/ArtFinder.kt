@@ -15,11 +15,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * A game's box front and spine from ScreenScraper and VNDB, each where the user has it on
- * (ArtSources): the desktop's way (`home/src/art_fetch.cpp`), on a worker thread. ScreenScraper:
- * the game of that console by its serial, else by its exact name, its Japanese box first. VNDB:
- * the entry named exactly so (or the title record's), a release on that console, Japanese first,
- * no picture VNDB marks as sexual. Never a looser match: another game's box is worse than none.
+ * Fetches box front covers and spines from ScreenScraper and VNDB when enabled in [ArtSources],
+ * matching the desktop implementation (`home/src/art_fetch.cpp`), on a worker thread.
+ * ScreenScraper queries by console serial first and falls back to exact title match (preferring
+ * Japanese box art). VNDB matches exact titles (or the title record's VNDB ID) on the same
+ * console, preferring Japanese releases and excluding images flagged as sexual. Loose matches
+ * are rejected so wrong box art is never saved.
  */
 object ArtFinder {
     private const val TIMEOUT_MS = 15_000

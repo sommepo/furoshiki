@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Run Furoshiki as a new user would see it: on the stand-in screen (desktop.sh), in a home
-# folder made empty for the run. No settings, dictionaries, Anki setup, deck or note type of the
-# maintainer's, no save sync and no game scripts but what the program installs itself. Use it
-# for every check of what a user meets (docs/maintainer.md, "Test as a new user").
+# Run Furoshiki in a clean temporary home directory on the headless display (desktop.sh) to
+# verify the first-run experience: no pre-existing settings, dictionaries, Anki configuration,
+# save sync, or game scripts other than what the program installs itself (see docs/maintainer.md).
 #   tools/fresh-user.sh [--bios] [--keep] [arguments for desktop.sh...] &
-# --bios copies the PlayStation and PS2 BIOS files into the new home, from the test home named by
-# FRESH_USER_BIOS_FROM (private/agent-test by default)
-# (a user puts their own there before a PS1 or PS2 game starts; PSP and Dreamcast need none).
-# --keep leaves the home after the run (its path is printed); without it the home is removed
-# when Furoshiki quits. The control channel is at <home>/sock, as with desktop.sh.
+# --bios copies PS1 and PS2 BIOS files into the temporary home from FRESH_USER_BIOS_FROM
+# (default: private/agent-test); PSP and Dreamcast require no BIOS files.
+# --keep preserves the temporary home directory after exit (its path is printed); otherwise it
+# is removed when Furoshiki quits. The control socket is at <home>/sock, as with desktop.sh.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -38,8 +36,8 @@ cleanup() {
   if [ "$keep" = 1 ]; then
     echo "fresh-user: kept $home" >&2
   else
-    # desktop.sh leaves its stand-in screen running for the next run in the same home; this
-    # home goes, so its screen (Weston, with its Xwayland and helpers) goes too.
+    # desktop.sh leaves its headless Weston display running for reuse in the same home; since
+    # this temporary home is being removed, stop Weston (and its Xwayland/helper children) too.
     for pid in $(pgrep -u "$(id -u)" -f "weston.*--log=$home/" || true); do
       pkill -P "$pid" || true
       kill "$pid" || true

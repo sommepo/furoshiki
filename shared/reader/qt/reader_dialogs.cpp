@@ -1438,9 +1438,7 @@ void ReaderSettingsDialog(QWidget* parent) {
     check(text, Tr("Outline clickable text"), Settings::KeyScreenTextOutline,
           settings.ScreenTextOutline());
 
-    // The popup: its look and what it shows, beside a demo of it drawn as it will be (the
-    // maintainer, 2026-11-10: "the popup settings from within the client should also show a
-    // preview of what the popup looks like with a small demo").
+    // Popup appearance settings alongside a live preview of the popup.
     auto* popup_page = new QWidget;
     auto* popup_row = new QHBoxLayout(popup_page);
     auto* look = new QFormLayout;

@@ -364,8 +364,8 @@ bool Dictionary::Open(const std::string& path, std::string& error, int cache_kib
         db = nullptr;
         return false;
     }
-    // The games a dictionary is for: a file the desktop or Android wrote before 2026-11-08 has
-    // no such column, and all its dictionaries are for every game.
+    // Older databases lack the `scope` column on `dictionaries`; in that case every dictionary
+    // applies to all games.
     has_scope =
         sqlite3_prepare_v2(db, "SELECT 1 FROM pragma_table_info('dictionaries') WHERE name = 'scope'",
                            -1, &statement, nullptr) == SQLITE_OK &&

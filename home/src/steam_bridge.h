@@ -3,13 +3,12 @@
 
 #pragma once
 
-// Valve's Steam Controller (2026) without Steam: what its state reports mean, as a gamepad
-// and a trackpad mouse. This is the reading half of the bridge that runs on the maintainer's
-// Batocera box (sc_bridge.py), in C++ and free of any system: the reports come in, and what
-// they amount to goes out to a Sink. The report layout is that of SDL's
-// SDL_hidapi_steam_triton.c.
+// Decoder for Valve's Steam Controller (2026) raw HID state reports without Steam, translating
+// them into gamepad and trackpad mouse events. Platform-independent C++ port of the reading half
+// of the Batocera bridge (sc_bridge.py): feeds decoded events into a Sink using the report layout
+// from SDL's SDL_hidapi_steam_triton.c.
 //
-// The same file is in every reader fork.
+// Shared across all reader forks.
 
 #include <array>
 #include <cstddef>
@@ -51,10 +50,9 @@ struct Tuning {
     /// How far a roll goes against friction's own: 0.5 half as far, 2 twice as far. The
     /// friction used is 1 - (1 - friction) / glide.
     double glide = 1.0;
-    /// Reports of the right pad held back before the pointer moves, and dropped when the thumb
-    /// leaves: the Steam Deck's pad reports the thumb rolling off as a last quick move, which
-    /// threw the pointer and set it rolling (the maintainer, 2026-12-03: "when i lift my thumb,
-    /// the pointer moves a lot"). 0 for the Steam Controller.
+    /// Number of right-pad reports buffered before moving the pointer and discarded on release.
+    /// Prevents the Steam Deck trackpad from registering thumb lift-off roll as a sudden swipe
+    /// and unintended trackball flick. Set to 0 for the Steam Controller.
     int lift_hold = 0;
     bool haptics = true;        ///< The pads tick under the finger
     double tick_pixels = 45;    ///< Pointer travel for one tick of the right pad
@@ -89,12 +87,12 @@ constexpr std::size_t FeatureLength = 64;
 constexpr std::uint32_t Grip1 = 0x00020000, Grip2 = 0x00040000, Grip3 = 0x00000080,
                         Grip4 = 0x00000100, Dots = 0x00000010;
 
-/// One controller: what was last said of it, so that only changes are passed on.
+/// Tracks controller state across reports so only state changes are forwarded to the Sink.
 class Pad {
 public:
     explicit Pad(Tuning tuning = {}) : tuning{tuning} {}
 
-    /// How the pads feel from now on (the user moved a slider).
+    /// Updates trackpad feel parameters at runtime (e.g., after adjusting settings sliders).
     void SetTuning(const Tuning& changed) {
         tuning = changed;
     }

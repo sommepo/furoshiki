@@ -72,8 +72,8 @@ GameBacklogOverlay::GameBacklogOverlay(QWidget* over, const ChoicePicker::Colour
     setObjectName(QStringLiteral("game-backlog-overlay"));
     setGeometry(over->rect());
     setMouseTracking(true);
-    // Its own pointer, the reader's: before the game's first line the game's window shows none,
-    // and the backlog was read without one (the maintainer, 2026-11-27).
+    // Use the reader's pointer cursor explicitly; the game window hides its cursor before the
+    // first line arrives, so the backlog overlay sets its own.
     setCursor(ReaderUi::Style::PointerCursor(ReaderUi::Style::PointerSize(over), over->devicePixelRatioF()));
     setFocusPolicy(Qt::StrongFocus);
     lookups = std::make_unique<ReaderUi::LookupFlow>(over->window() ? over->window() : over);
@@ -84,8 +84,8 @@ GameBacklogOverlay::GameBacklogOverlay(QWidget* over, const ChoicePicker::Colour
         update();
     };
     lookups->notify = [this](const QString& text) { Notify(text); };
-    // Nothing of the window behind is grabbed: a grab cannot see what the core draws. The
-    // program hands the game's own picture (SetGamePicture).
+    // Do not grab the underlying widget because widget grabs miss core rendering; the caller
+    // supplies the game frame via SetGamePicture.
     frames.setInterval(16);
     connect(&frames, &QTimer::timeout, this, [this] {
         const qint64 t = clock.elapsed();
@@ -526,7 +526,7 @@ bool GameBacklogOverlay::Key(int key) {
     if (leaving) {
         return true;
     }
-    // While Clear duplicates asks, any other key only takes the question back.
+    // While the "Clear duplicates" confirmation is active, any other key cancels it.
     if (key != Qt::Key_Delete && CancelClear()) {
         return true;
     }
@@ -546,8 +546,8 @@ bool GameBacklogOverlay::Key(int key) {
             return true;
         case Qt::Key_Left:
         case Qt::Key_Right:
-            // On the Kanji tab of a word of several characters they go along its characters, as
-            // over the game (the maintainer, 2026-11-27); else to the word before or after.
+            // On the Kanji tab for a multi-character word, left/right move between kanji
+            // characters (matching in-game behavior); otherwise they move to the previous or next word.
             if (lookups->Popup() != nullptr && lookups->Popup()->KanjiRail()) {
                 lookups->OnPad(key == Qt::Key_Right ? PK::KanjiNext : PK::KanjiBefore);
                 return true;
@@ -900,9 +900,8 @@ void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
             }
         }
     }
-    // A word under the pointer is looked up at once, as over the game (the maintainer,
-    // 2026-11-27: "Backlog shouldnt need click only hover"), as the reader's hover setting says:
-    // always, with Shift held, or never (a click still does).
+    // Look up the word under the pointer on hover, matching in-game behavior according to the
+    // reader's hover lookup setting: always, with Shift held, or on click only.
     const QString hover_lookup = ReaderUi::ReaderSession::Instance().Settings().HoverLookup();
     const bool wanted = hover_lookup == QStringLiteral("always") ||
                         (hover_lookup == QStringLiteral("shift") && (event->modifiers() & Qt::ShiftModifier) != 0);
@@ -914,7 +913,7 @@ void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
         }
         lookups->PointerMoved(true);
     } else if (lookups && lookups->IsOpen()) {
-        // Off the words a popup that is open stays, unless the reader's settings close it then.
+        // Keep an open popup visible when moving off text unless auto-close on leave is enabled.
         lookups->PointerMoved(false);
     }
     if (hover != prev_hover) {
@@ -927,7 +926,7 @@ void GameBacklogOverlay::mousePressEvent(QMouseEvent* event) {
         return;
     }
     const QPointF pt = event->position();
-    // While Clear duplicates asks, a click anywhere but its button only takes the question back.
+    // While the "Clear duplicates" confirmation is active, clicking outside its button cancels it.
     const bool on_clear = std::any_of(btn_hits.cbegin(), btn_hits.cend(), [&pt](const BtnHit& b) {
         return b.key == Qt::Key_Delete && b.rect.contains(pt);
     });

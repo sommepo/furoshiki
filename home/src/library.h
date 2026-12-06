@@ -29,7 +29,7 @@ struct Game {
     QString cover;    ///< A picture's file, or empty
     qint64 chars{};   ///< Characters read, all days
     qint64 active_ms{};
-    QString last_day; ///< The last day it was read on ("2026-10-10"), or empty
+    QString last_day; ///< ISO date of the last reading session ("YYYY-MM-DD"), or empty
     /// False for a game the program found that no game script reads ("script": false in its
     /// file): shown all the same, with a mark, unless it is read by OCR.
     bool script{true};
@@ -83,7 +83,7 @@ struct Library {
     QStringList problems;  ///< Files that could not be read, for the Readers page
 };
 
-/// The characters read on `day` ("2026-11-10").
+/// Returns the total characters read on `day` (ISO date "YYYY-MM-DD").
 [[nodiscard]] qint64 CharsOn(const QList<Day>& days, const QString& day);
 /// How many days in a row were read, up to `today`; a day not read yet today does not end it.
 [[nodiscard]] int Streak(const QList<Day>& days, const QString& today);
@@ -92,8 +92,8 @@ struct Library {
 /// out with a problem rather than misread.
 inline constexpr int AppFileFormat = 1;
 
-/// The folder the apps and Furoshiki share: READER_HOME_DIR when set (tests), else
-/// "reader-home" in the user's local data folder.
+/// Returns the shared data directory for Furoshiki and reader apps: READER_HOME_DIR when set
+/// (for tests), otherwise "reader-home" under the local application data directory.
 [[nodiscard]] QString SharedFolder();
 /// Once: the folder of the program's former name (reader-home) becomes Furoshiki's, all of it
 /// (settings, dictionaries, statistics, the consoles' folders). Not while the old one is in use

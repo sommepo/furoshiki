@@ -266,9 +266,8 @@ class ReaderScreensTest {
 
     @Test
     fun anImportShowsItsDictionariesAndSaysWhatCameOfIt() {
-        // The maintainer on the Fold (2026-11-24): no progress bar or confirmation that the import
-        // had happened. Each dictionary shows in the list as it comes in, marked New, and a card
-        // says what came of it until OK.
+        // Each imported dictionary appears in the list with a "New" badge, and a completion
+        // summary card stays visible until dismissed with OK.
         installDictionary("Old Dict")
         val activity = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
         TestSupport.await("dictionary list") { text(activity).contains("Old Dict") }
@@ -284,7 +283,7 @@ class ReaderScreensTest {
         }
         assertFalse(text(activity), text(activity).contains("  New"))
 
-        // Several: counted, one already installed and one no dictionary said apart.
+        // Multiple imports report imported, already-installed, and failed counts separately.
         val broken = File(context.cacheDir, "broken.zip").apply { writeText("not a zip") }
         activity.import(listOf("Second Dict", "Third Dict", "Old Dict").map { android.net.Uri.fromFile(dictionaryZip(it)) } +
             android.net.Uri.fromFile(broken))
@@ -489,7 +488,7 @@ class ReaderScreensTest {
         assertFalse("still open", activity.isFinishing)
     }
 
-    /** What *Next line button* kept (gone 2026-11-30) is taken out of the preferences, not left there unread. */
+    /** Verifies that obsolete "Next line button" preference keys are removed on settings initialization. */
     @Test
     fun aGoneSettingsValueIsTakenOut() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -501,8 +500,8 @@ class ReaderScreensTest {
     }
 
     /**
-     * Tap to advance kept off is turned on once (the maintainer, 2026-11-30, on the Y700: "tap to
-     * advance seems to no longer work at all"); turned off after that, it stays off.
+     * Verifies the one-time migration that re-enables "Tap to advance" if previously stored as off;
+     * disabling it again afterward persists.
      */
     @Test
     fun tapToAdvanceKeptOffIsOnAgainOnce() {
@@ -558,7 +557,7 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_SESSION_HUD, ReaderSettings.KEY_STATS_STYLE, ReaderSettings.KEY_STATS_PAUSED,
                 ReaderSettings.KEY_IDLE_MINUTES, ReaderSettings.KEY_CLIPBOARD_AUTO, ReaderSettings.KEY_SCAN_REPLACEMENTS,
                 // Popup
-                // Corners and opacity stand right after the theme since the settings were tidied (0.7.24).
+                // Corners and opacity appear immediately after theme.
                 ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
                 // (the pointer's delay and leaving only where a controller is in reach)
                 ReaderSettings.KEY_POPUP_SCALE, ReaderSettings.KEY_POPUP_FIT, ReaderSettings.KEY_POPUP_HEIGHT,
@@ -663,7 +662,7 @@ class ReaderScreensTest {
 
     @Test
     fun theSupportedGamesAreListedWithWhatIsReadOfThem() {
-        // A made-up game, with a profile in the app's folder as a user would put one there.
+        // Seed a custom game profile in the app's external profiles directory.
         val folder = java.io.File(context.getExternalFilesDir(null), "reader/profiles").apply { mkdirs() }
         java.io.File(folder, "${Console.Test.GAME}.lua").writeText(
             "-- reader: title 作り話 (A Made-up Game)\n-- reader: reads The story's text and choices\n" +

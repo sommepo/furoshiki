@@ -2,8 +2,7 @@
 # Everything lives outside the repository in a path without spaces (NDK and
 # conda toolchains are unreliable under paths containing spaces).
 export READER_TOOLCHAINS="${READER_TOOLCHAINS:-$HOME/.local/share/azahar-reader}"
-# A JDK 21: the toolchains' own (on the maintainer's machine a link to the JDK it was first
-# taken from), unless JAVA_HOME names one.
+# JDK 21 from the local toolchains directory, unless JAVA_HOME is already set.
 export JAVA_HOME="${JAVA_HOME:-$READER_TOOLCHAINS/jdk-21}"
 export ANDROID_HOME="$READER_TOOLCHAINS/android-sdk"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
@@ -31,10 +30,9 @@ fi
 export READER_JOBS="${READER_JOBS:-8}"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmake/3.31.6/bin:$PATH"
 
-# The desktop app (Qt): a build for Linux, which is what the desktop reader layer is tried with
-# here (without a display), and one for Windows, cross-compiled with MinGW. Qt for both, the
-# MinGW compiler, the shader compiler and the software Vulkan driver are the ones Eden Reader's
-# setup unpacked (its tools/reader/setup.sh windows desktop), used and not changed.
+# Desktop Qt builds: Linux (for headless testing of the desktop reader layer) and Windows
+# (cross-compiled with MinGW). Reuses Qt, MinGW, the shader compiler, and the software Vulkan
+# driver unpacked by Eden Reader's setup script (tools/reader/setup.sh windows desktop).
 export READER_EDEN_TOOLCHAINS="${READER_EDEN_TOOLCHAINS:-$HOME/.local/share/eden-reader}"
 export READER_QT_VERSION="${READER_QT_VERSION:-6.9.3}"
 export READER_QT_LINUX="$READER_EDEN_TOOLCHAINS/qt/linux-amd64-$READER_QT_VERSION"

@@ -9,17 +9,15 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * The buttons of "Shortcut buttons", as they were until 2026-11-20: a list of its own
- * (`files/action-keys.json`, `{"<action>": <Android key code>}`) beside the controller screen's
- * shortcuts (ButtonMap), so that an action could be given a button in two places. There is one
- * place now, Settings › Controls › Controller: what a user had set here is given to the same
- * actions there once ([migrate]) and the file is gone. Every action the list had is one of the
- * controller screen's ([TO_MAP]; map.js lists them, GameActivity.runAction does them).
+ * One-time migration from the legacy standalone shortcut bindings file
+ * (`files/action-keys.json`, mapping action names to Android key codes) into the unified
+ * controller mapping ([ButtonMap] under Settings › Controls › Controller). After [migrate]
+ * transfers existing bindings via [TO_MAP], the legacy file is removed.
  *
- * What is still used of it: how a button is called ([name]), the same on every screen.
+ * Also provides [name] for formatting Android key codes into display labels.
  */
 object ActionKeys {
-    /** Each action of the old list, and the controller screen's action it is. */
+    /** Maps each legacy shortcut action name to its controller mapping action ID. */
     val TO_MAP = linkedMapOf(
         "pause" to "reader_pause_game",
         "stats" to "reader_pause_stats",
@@ -45,10 +43,9 @@ object ActionKeys {
     }
 
     /**
-     * What the old list had ([assigned]) put into the controller screen's values, all consoles'
-     * layer: each action on its button, as it was. A button given here did its action before
-     * anything the controller screen had on it, so it wins there too (ButtonMap.assign takes the
-     * button from what had it, and the action off any other button). True when anything was set.
+     * Copies legacy shortcut bindings from [assigned] into the global ("all consoles") layer of
+     * [ButtonMap]. Legacy bindings previously took precedence over controller screen mappings, so
+     * [ButtonMap.assign] overwrites any conflicting binding. Returns true if anything changed.
      */
     fun migrateInto(values: MutableMap<String, Any?>, assigned: Map<String, Int>): Boolean {
         var changed = false
@@ -59,7 +56,7 @@ object ActionKeys {
         return changed
     }
 
-    /** [migrateInto] on the reader's preferences, once: the old file is taken away after. */
+    /** Runs [migrateInto] against reader preferences once and deletes the legacy file. */
     fun migrate(context: Context) {
         val file = file(context)
         if (!file.isFile) return
@@ -85,18 +82,18 @@ object ActionKeys {
     )
 
     /**
-     * A key as the controller screen says it: "R2", "L3", "D-pad up", "Start"; a numbered button
-     * "Button 3"; any other key its Android name in plain words ("Volume mute", "F5").
+     * Formats an Android key code for display (e.g. "R2", "L3", "D-pad up", "Start",
+     * "Button 3", or a readable fallback like "Volume mute" or "F5").
      */
     fun name(key: Int): String = NAMES[key] ?: plainName(KeyEvent.keyCodeToString(key))
 
-    /** "KEYCODE_BUTTON_R2" as "R2", "KEYCODE_BUTTON_3" as "Button 3", "KEYCODE_MEDIA_PLAY" as "Media play". */
+    /** Converts Android key names to display labels (e.g. "KEYCODE_BUTTON_R2" -> "R2"). */
     fun plainName(android: String): String {
         val name = android.removePrefix("KEYCODE_")
         val button = name.removePrefix("BUTTON_")
         return when {
             button != name && button.all { it.isDigit() } -> "Button $button"
-            // A1, L1, R2, X, F5: said as they are printed.
+            // Keep short labels and function keys uppercase as printed (e.g. A1, L1, R2, X, F5).
             button.length <= 2 || button.matches(Regex("[A-Z][0-9]{1,2}")) -> button
             else -> button.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
         }

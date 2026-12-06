@@ -24,11 +24,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 
 /**
- * A card goes to the deck the user set, never to another (a user's report, 2026-11-22: cards
- * went to "Mining" while "Mining deck" was set). The stand-in for AnkiDroid below adds a note as
- * AnkiDroid's provider does: to its note type's own deck, whatever deck the address names. The
- * note type here was last used with "Mining", the maintainer's own deck name, so a test that
- * only ever used "Mining" would pass with the fault in place.
+ * Verifies that cards are placed in the configured destination deck rather than left in the note
+ * type's default deck. [FakeAnkiDroid] mirrors AnkiDroid's CardContentProvider behavior, which
+ * inserts new notes into the note type's last-used deck ("Mining") regardless of the requested
+ * deck, requiring explicit card moves to the target deck.
  */
 @RunWith(RobolectricTestRunner::class)
 class AnkiDroidDeckTest {
@@ -87,15 +86,15 @@ class AnkiDroidDeckTest {
         }
     }
 
-    /** AnkiDroid's provider, as far as adding a note goes (CardContentProvider, 2026). */
+    /** Minimal stub of AnkiDroid's CardContentProvider for note insertion and card deck updates. */
     class FakeAnkiDroid : ContentProvider() {
         companion object {
             val decks = linkedMapOf("Default" to 1L, "Mining" to 2L, "Mining deck" to 3L, "日本語::Mining deck" to 4L)
-            /** Each note's cards, by ordinal: the deck each is in. */
+            /** Card deck IDs per note, indexed by card ordinal. */
             val cards = LinkedHashMap<Long, MutableList<Long>>()
             var refuseMoves = false
             private const val MODEL_ID = 10L
-            /** The deck the note type was last used with, where AnkiDroid puts a new note. */
+            /** Last-used deck ID for the note type, where AnkiDroid initially places new notes. */
             private const val MODEL_DECK = 2L
             private var nextNote = 100L
 
@@ -136,8 +135,8 @@ class AnkiDroidDeckTest {
         override fun insert(uri: Uri, values: ContentValues?): Uri {
             require(uri.pathSegments == listOf("notes")) { "not in the stand-in: $uri" }
             require(values!!.getAsLong("mid") == MODEL_ID)
-            // As AnkiDroid: col.addNote(newNote, newNote.notetype.did). A deckId on the address
-            // is not read here.
+            // Mirror AnkiDroid's col.addNote(newNote, newNote.notetype.did), which ignores
+            // any deckId in the insert URI.
             val id = nextNote++
             cards[id] = mutableListOf(MODEL_DECK, MODEL_DECK)
             return Uri.withAppendedPath(uri, id.toString())

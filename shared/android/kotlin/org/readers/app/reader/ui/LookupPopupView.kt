@@ -87,7 +87,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     /** A word not in Anki gets a soft tint behind its headword. */
     var markUnknown = true
 
-    /** The kinds the user gave dictionaries, by title (ReaderSettings.dictionaryKinds): the page's tabs. */
+    /** Custom dictionary tab kinds keyed by dictionary title (ReaderSettings.dictionaryKinds). */
     var dictionaryKinds: Map<String, String> = emptyMap()
 
     /**
@@ -131,7 +131,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             refreshBlur()
         }
 
-    /** The user's own CSS, applied after the theme. */
+    /** Custom popup CSS applied after the active theme stylesheet. */
     var userCss = ""
         set(value) {
             if (field == value) return
@@ -142,7 +142,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     /** The question about a card's audio, answered in the page. */
     var onListen: (() -> Unit)? = null
 
-    /** The user's own CSS for a dictionary's meanings, by title (ReaderSettings.dictionaryCss). */
+    /** Custom per-dictionary CSS keyed by dictionary title (ReaderSettings.dictionaryCss). */
     var dictionaryCss: Map<String, String> = emptyMap()
 
     /** The speaker by a word was pressed: the word, and its place in the popup for [said]. */
@@ -402,7 +402,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         // are not what the page has (it keeps them, scoped, between lookups).
         (styles ?: runCatching { org.readers.app.reader.dict.DictionaryStore.get(context).database.styles() }.getOrNull())
             ?.let { own ->
-                // The user's CSS for a dictionary comes after that dictionary's own.
+                // Append custom per-dictionary CSS after the dictionary's bundled stylesheet.
                 if (dictionaryCss.isEmpty()) own else HashMap(own).also { all ->
                     for ((title, css) in dictionaryCss) all[title] = (all[title]?.let { it + "\n" } ?: "") + css
                 }
@@ -530,9 +530,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         }
 
     /**
-     * Words found: as wide as it may be ([maxWidth]), so that a short entry does not make a
-     * narrow popup and one lookup after another keeps its size (the maintainer's wish). A
-     * message is only as wide as what it says.
+     * When true (dictionary results), uses the full [maxWidth] so popup width stays consistent
+     * across consecutive lookups regardless of entry length. Status messages wrap to content width.
      */
     private var uniform = false
         set(value) {
@@ -917,9 +916,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * The page's model of [results] made where the lookup was (its worker thread), so that the main
-     * thread only hands it over (the maintainer, 2026-11-28: the popup slow on the Thor; it took 50
-     * to 140 ms there on the main thread, kanji and the dictionaries' stylesheets read from the database).
+     * Pre-built popup model for [results], constructed on the lookup worker thread (including
+     * kanji lookups and dictionary stylesheet reads) so the main thread only dispatches it.
      */
     class Prepared(val results: List<LookupResult>, val entries: String, val pictures: JSONObject, val styles: Map<String, String>?,
                    internal val epoch: Int = 0, internal val forget: Boolean = false)

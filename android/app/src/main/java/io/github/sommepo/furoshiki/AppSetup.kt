@@ -20,10 +20,10 @@ import java.io.File
 import org.json.JSONObject
 
 /**
- * An install set up by itself, in the process that holds the reader's settings. The maintainer's
- * own builds carry android/private/setup.json (not in Git, and so in no public build): the
- * settings a device starts with, save sync's address and code among them, taken once. And when
- * AnkiDroid lets this app in, cards are set up from its own decks and note types.
+ * Automatic first-run setup executed in the process that owns reader preferences. Private dev
+ * builds may bundle `android/private/setup.json` (excluded from Git and public builds) to seed
+ * initial settings once (such as save-sync endpoints). When AnkiDroid permission is granted,
+ * also auto-detects a mining deck and note type if unambiguous.
  */
 object AppSetup {
     private const val KEY_SEEDED = "furoshiki_setup_seeded"
@@ -94,10 +94,9 @@ object AppSetup {
             val decks = client.deckNames()
             val models = client.modelNames()
             Log.i("Furoshiki", "AnkiDroid has decks $decks and note types $models")
-            // The deck cards are mined into, and in it the note type most of its cards are. Only a
-            // deck that is plainly the one: with two that could be ("Mining" and "Mining deck"), or
-            // several decks of the user's own and none named so, nothing is chosen and Anki setup
-            // asks (a guess that is wrong sends every card to the wrong deck without a word).
+            // Auto-select the mining deck and its most-used note type only when unambiguous:
+            // if multiple decks match "mining" or multiple non-default decks exist without one,
+            // leave it unset so Anki setup prompts instead of silently sending cards to the wrong deck.
             val own = decks.filter { it != "Default" && it != "デフォルト" }
             val deck = decks.filter { "mining" in it.lowercase() }.singleOrNull()
                 ?: own.singleOrNull()?.takeIf { decks.none { d -> "mining" in d.lowercase() } } ?: return

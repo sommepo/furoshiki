@@ -82,13 +82,13 @@ class ReaderOverlay(
         /** The text panel's own settings (its menu's last row): the settings, where an app has no page for them. */
         fun openPanelSettings() = openSettings()
 
-        /** Lets the user say what the running game's cards do with their line's audio. */
+        /** Opens the per-game card audio mode selector for the active game. */
         fun chooseCardAudio()
 
         /** What the running game's profile offers to do in the game (reader.action). */
         fun gameActions(): List<String> = emptyList()
 
-        /** Lets the user choose one of [gameActions] and runs it. */
+        /** Prompts to pick one of [gameActions] and executes it. */
         fun chooseGameAction() {}
 
         /** Touch play: the player goes on, as with the advance button (○). */
@@ -267,11 +267,8 @@ class ReaderOverlay(
             touchPlaying = playing
             onTouchPlaying(playing)
         }
-        // Every button for a game played by touch, as for any other game, while the on-screen
-        // controls are on: hidden from the game's menu or a shortcut, they go for a game played by
-        // touch too (the maintainer, 2026-11-24: "Hide on-screen controls" over Memories Off left
-        // every button there, as touch play showed them whatever the setting said). The setting is
-        // on at first where touch play is. Never on a device with a second display.
+        // Show all touch buttons when on-screen controls are enabled, respecting "Hide on-screen
+        // controls" even for touch-play games. Never shown on dual-screen devices.
         touchButtons.show(if (!settings.twoScreens && touchButtonsAlways && (playing || ReaderSession.isActive)) TouchButtons.ALL else emptyList())
     }
 
@@ -568,8 +565,8 @@ class ReaderOverlay(
         }
         sessionView.paused = mark
         sessionView.style = settings.statsStyle
-        // In Furoshiki (its Michroma among the assets) the line takes Michroma and the popup's
-        // colours, as the desktop's does (the maintainer, 2026-11-27).
+        // When Michroma is bundled in assets, style the session HUD with Michroma and the active
+        // popup theme colors to match the desktop overlay.
         sessionFace?.let { face ->
             val theme = settings.popupTheme
             if (theme != SessionFace.theme) {
@@ -930,9 +927,9 @@ class ReaderOverlay(
             showPadHint(remind = false)
             invalidate()
         } else if (on && !placing && !pointed && (HoverCursor.x != restX || HoverCursor.y != restY)) {
-            // Moved by the player: from here on, what it rests on was pointed at. Only a move counts:
-            // the cursor told again where it stands (back from the backlog over another app's game)
-            // left a popup opening by itself on the next line's word (seen 2026-11-17).
+            // Mark the cursor as actively pointed only after its coordinates actually change;
+            // redundant position updates (such as returning from backlog) must not auto-open a
+            // popup on the next line.
             pointed = true
             hovered = null
         }

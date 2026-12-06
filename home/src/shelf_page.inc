@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Furoshiki 3's page (docs/furoshiki-3.md; the maintainer, 2026-11-10: "shelf: spines", "type:
-// machine", "default theme: mono, but all themes here are good", "go ahead with the complete
-// redesign now, it can be furoshiki 3"). Every title of the library stands as a spine with its
-// name set down it; the one in hand is open: its cover as a plate, its name large, what was read
-// of it, and the one filled thing on the screen, the key that plays it. Type and hairlines only:
-// no boxes with shadows, no icons where a word will do. A theme is seven values and three faces
-// (shelf/*.json). Part of home_window.cpp (it uses that file's own helpers), inside namespace Home.
+// Furoshiki 3 library shelf page (docs/furoshiki-3.md). Each library title renders as a vertical
+// spine; the selected title expands to show its cover art, title, reading progress, and play
+// button. Uses typography and hairlines without drop shadows or unnecessary icons. Themes define
+// seven colors and three fonts (shelf/*.json). Included by home_window.cpp inside namespace Home.
 
 struct HomeWindow::ShelfLook {
     QString key, name;
@@ -137,10 +134,9 @@ QString Capitals(const QString& text) {
     return words.join(QLatin1Char(' '));
 }
 
-/// A game's title in Latin letters, from its title's record (../titles/<key>.json, "english"; built
-/// in as :/titles): the display face has no Japanese, and the maintainer would rather read every
-/// spine in that one face ("if the japanese titles wont show in the same font, just show english
-/// titles", 2026-11-10). Empty for a game no record names.
+/// Metadata from a title's record (../titles/<key>.json, bundled as :/titles). The display font
+/// has no Japanese glyphs, so spines default to English titles to keep typography consistent.
+/// Fields are empty when no title record matches.
 struct TitleRecord {
     QString key, english, guide, tracker_title;
     qint64 jiten{};
@@ -236,10 +232,9 @@ QList<CastMember> CastOf(const QString& key, int most, int* more) {
     return cast.mid(0, most);
 }
 
-/// A title's box spine, where the build has one (:/spines/<key>.jpg, tools/titles.py spines).
-/// The console a game's ID is of, as tools/titles.py names it (spine_platform there, the same
-/// rules): its box art is that console's only (the maintainer, 2026-11-10: "important the console
-/// spine and cover is not wrong"; a record of several consoles has a picture for each).
+/// Maps a game ID to its console key for box art lookups (matching spine_platform in
+/// tools/titles.py). Box and spine art are matched strictly per console so multi-console titles
+/// never display another platform's artwork.
 QString ArtPlatform(const QString& game_id) {
     const QString i = game_id.toUpper();
     static const QRegularExpression psp(QStringLiteral("^(?:ULJ|NPJ|UCJ|ULA)"));
@@ -274,11 +269,10 @@ void SetJapaneseTitles(bool on) {
     japanese_titles = on;
 }
 
-/// What the shelf calls a game: its English title; else what its own title says in brackets in
-/// Latin letters; else its title without the brackets (Japanese, in the text face). With Game
-/// titles set to Japanese (a tester, 2026-12-04: "an option to make it so the native/japanese
-/// title of a game were prioritized in the library"): its title record's own title; else its own
-/// title where that is Japanese; else as above.
+/// Resolves the display title for a game on the shelf. By default prefers the English title from
+/// the title record, falling back to a parenthesized Latin title or the stripped game title. When
+/// Settings › Library › Game titles is set to Japanese, prefers the title record's Japanese title
+/// or the game's native Japanese title before falling back as above.
 QString ShelfTitleOf(const QString& id, const QString& title) {
     if (japanese_titles) {
         if (const QString japanese = RecordOf(id).japanese; !japanese.isEmpty()) {
@@ -443,10 +437,10 @@ QString ShortHours(qint64 ms) {
     return QStringLiteral("%1H").arg(h, 0, 'f', 1);
 }
 
-/// The mark of a game that no game script reads and OCR does not read either (the maintainer,
-/// 2026-12-04: "show all and show an icon with 'No game script found'"): a page with a line struck
-/// through it in `mark`, then the words in `muted` where `words` is set. `x` is its left edge, or
-/// its middle with `centred` (a closed spine's, which has no room for words). Returns where it ends.
+/// Draws the indicator for a game with neither a game script nor OCR support: a struck-through
+/// page icon in `mark`, followed by "NO GAME SCRIPT FOUND" in `muted` when `words` is true. `x`
+/// is the left edge, or the horizontal center when `centred` is true (used on narrow closed
+/// spines). Returns the right edge of the drawn element.
 double PutNoScript(QPainter& p, const QFont& font, double x, double baseline, const QColor& mark, const QColor& muted, bool words = true,
                    double room = 1e9, bool centred = false) {
     const double cap = QFontMetricsF(font).capHeight();
@@ -508,10 +502,9 @@ double PutJiten(QPainter& p, const QFont& font, double x, double baseline, const
                           Paint::Fit(Home::Jiten::WordsText(figures.words).toUpper(), font, x + room - words_at), muted);
 }
 
-/// How a console's Japanese boxes set their spines, for the spines made here where no picture of
-/// the real one is had (the maintainer, 2026-11-10: "generic spine art matching the look of that
-/// console's spine art"). Their colours, bands and type only: nothing of a console maker's (no
-/// logo, wordmark or mark of a rating board) is drawn, as everywhere in Furoshiki.
+/// Visual style for generated fallback spines matching each console's Japanese retail spine
+/// layout when no real spine image is available. Uses only colors, bands, and plain typography
+/// (no console maker logos, wordmarks, or rating board marks).
 struct SpineStyle {
     double shape;          ///< Width to height, as the real case's spine
     QColor body, ink;      ///< The spine, and the title on it
@@ -542,10 +535,8 @@ const SpineStyle* SpineStyleOf(const QString& platform) {
     return found == styles.constEnd() ? nullptr : &*found;
 }
 
-/// A spine in its console's look: the band, the title set down it as a Japanese book's is, the
-/// serial at its foot. 1000 high, as the fetched ones are kept. (On 2026-11-23 it took the cover's
-/// colours for an evening; the maintainer preferred these, "when they looked like the original
-/// consoles' real spines".)
+/// Generates a 1000px-tall fallback spine matching the console's retail look (top band, vertical
+/// title, and optional serial at the foot), rather than tinting from the cover art.
 QImage MadeSpine(const SpineStyle& style, const QString& title, const QString& serial) {
     const int height = 1000;
     const int width = std::max(40, static_cast<int>(std::lround(height * style.shape)));
@@ -883,8 +874,8 @@ void HomeWindow::ShelfLoad() {
         shelf_themes.append(theme.second);
     }
     QSettings settings;
-    // The shelf is the page since its own pages for statistics and the settings came (2026-11-10);
-    // F3, or "save" here, brings the save menu back while it still exists.
+    // Default to the shelf view; F3 or setting look/shape to "save" switches back to the legacy
+    // save menu in dev builds.
 #ifdef HOME_PUBLIC
     shelf_on = true; // a published build has the shelf alone
 #else
@@ -934,8 +925,8 @@ void HomeWindow::SetShelfTheme(const QString& key, bool keep) {
     shelf_look = look;
     // The popup takes the shelf's look unless one was chosen (its theme "auto", the default).
     ReaderApp::ReaderSettings::SetPopupThemeDefault(ReaderApp::ReaderSettings::PopupThemeOfShelf(chosen));
-    // Upper-right playing screen stats badge follows the active shelf theme (rounded, 80% opacity, blurred).
-    // Its figures in Michroma, as the shelf's and Android's figures (the maintainer, 2026-11-27).
+    // Upper-right in-game stats badge follows the active shelf theme (rounded, 80% opacity,
+    // blurred) and renders numbers in Michroma to match the shelf and Android UI.
     ReaderUi::ReaderOverlay::SetSessionTheme({true, look->raised, look->ink, look->muted, look->accent, look->rule,
                                               ShelfFaceOf(QStringLiteral("Michroma-Regular.ttf")).family});
     if (keep) {
@@ -1133,8 +1124,7 @@ QImage HomeWindow::ShelfSnapshot() {
 
 namespace {
 
-/// The shelf's sort keys (the maintainer, 2026-11-10: "sort the all page by title, by console, by
-/// date etc and can have multiple mixed sorts in priority order").
+/// Available shelf sort keys; multiple keys can be combined in priority order.
 struct SortKeyInfo {
     const char* name;
     bool down;           ///< Its way when it is added
@@ -1276,8 +1266,8 @@ void HomeWindow::PaintSortLine(QPainter& p, double baseline) {
         }
         x += 22;
     }
-    // Only the way out; the line says itself (the maintainer, 2026-11-10: "don't explain sort on the page").
-    // It is the mouse's way out too, so it stays with a keyboard, as a button.
+    // Show only the Done control without extra explanatory text; kept visible with a keyboard so
+    // mouse users can also close the sort bar.
     PutKeys(p, tiny, ShelfRight, baseline, {{QStringLiteral("ESC DONE"), Qt::Key_Escape}}, true);
 }
 
@@ -1399,8 +1389,7 @@ void HomeWindow::PutFoot(QPainter& p, const QFont& font, const QString& keys) {
     const ShelfLook& l = *shelf_look;
     const int style = PadStyle();
     if (style < 0) {
-        // With a keyboard the foot has no line of keys (the maintainer, 2026-12-04: "the bottom
-        // right keyboard shortcuts should go, from all screens"). A controller's buttons stay.
+        // Omit bottom-right shortcut hints when using a keyboard; show them for controllers only.
         return;
     }
     QList<PadHint> hints;
@@ -1710,12 +1699,10 @@ QPixmap HomeWindow::FlowSpine(const Game& game, QSizeF device_size) {
 }
 
 bool HomeWindow::ArtMissing(const Game& game) {
-    // Missing when there is no cover. A game without a spine of its own has one drawn in its
-    // console's look (MadeSpine), and most sources have none: counting it made a game with its
-    // cover say "MISSING" (the maintainer, 2026-11-30: "it says box art missing on these when
-    // it's not"). The Game scripts page shows the spines on their own. The cover is the one the
-    // shelf draws (TitleCover), its app's too, and the answer is kept: the case stage asks
-    // every frame.
+    // Box art is considered missing only when cover art is absent. Games without a real spine
+    // render a generated console spine (MadeSpine), so missing spines alone do not flag box art
+    // as missing (the Game scripts page tracks spine status separately). Cached per game ID
+    // because the case stage queries this every frame.
     const auto known = art_missing.constFind(game.id);
     if (known != art_missing.constEnd()) {
         return *known;
@@ -2393,10 +2380,9 @@ bool HomeWindow::ShelfKey(int key) {
         }
     }
     if (shelf_pages) {
-        // Two levels, as on Android (the maintainer, 2026-11-20): the sections at the left first,
-        // up and down going from one to the next; confirm (Enter, right, the controller's
-        // confirm) goes into its rows, back (Esc, the controller's back) comes out to the
-        // sections again, and back on the sections leaves the pages.
+        // Two-level navigation matching Android: left rail sections are focused first (Up/Down
+        // switches sections); Enter/Right/confirm enters the section's rows, Esc/back returns to
+        // the section rail, and back from the rail exits Settings.
         if (!pages_rows && !renaming) {
             switch (key) {
             case Qt::Key_Up:
@@ -2891,16 +2877,11 @@ void HomeWindow::SetStage(bool on) {
 void HomeWindow::PaintShelf() {
     const ShelfLook& l = *shelf_look;
     ShelfTitles();
-    // The open spine goes to the chosen one, and the stage comes and goes, by the clock: a step
-    // is the real time since the last frame, however long a frame takes to draw. A machine that
-    // draws slowly shows fewer frames of a move, never a longer move (the maintainer, 2026-12-04:
-    // "it should be instant with animation no matter the user's hardware"). Until that day a
-    // frame that came more than 50 ms after the last counted as a sixtieth of a second, taken
-    // for the page having stood still: where a frame took 100 ms to draw, a change of tab of a
-    // third of a second took two seconds, with the pages one over the other.
-    // The first frame of a move, after the page stood still, is one frame on, not the time since
-    // the last frame (else it ate a tenth of a second of every glide's start): as long as a frame
-    // takes to draw here (frame_cost), since it is seen only once it is drawn.
+    // Advance shelf animations using real elapsed wall-clock time so slow hardware drops frames
+    // rather than stretching animation duration. The previous 50 ms cap fell back to 1/60 s,
+    // causing slow frames (e.g., 100 ms) to stretch 330 ms tab transitions to 2 seconds.
+    // On the first frame after being idle, step by the smoothed frame cost (frame_cost) instead
+    // of total idle time so the start of a glide is not skipped.
     const double since = shelf_clock.isValid() ? shelf_clock.nsecsElapsed() / 1e9 : 0;
     const bool moved = shelf_gliding || shelf_busy || FlowMoving(); // as the last frame left it
     const double dt = ShelfTimeStep(since, moved, frame_cost);
@@ -3073,10 +3054,9 @@ void HomeWindow::PaintShelf() {
 }
 
 void HomeWindow::PaintDotMatrix(QPainter& p, bool clear_stats_band) {
-    // The field moves slowly: drawn into a picture at the screen's own pixels at most thirty times
-    // a second, each dot a copy of one drawn once for its size, and the picture copied onto every
-    // frame. Drawing its 1,900 dots as shapes took 16 of a frame's 27 ms at 2560x1440 (the
-    // maintainer, 2026-11-27: the shelf's frame rate a little slow on the Z13).
+    // Cache the slowly animated dot-matrix background into an offscreen image at native pixel
+    // resolution at up to 30 FPS, blitting pre-rendered dot sprites per size instead of drawing
+    // ~1,900 vector circles every frame (which cost ~16 ms per frame at 2560x1440).
     const ShelfLook& l = *shelf_look;
     const bool white_dots = l.key == QStringLiteral("mono") || l.key == QStringLiteral("nocturne");
     const QColor dot_rgb = white_dots ? l.ink : l.accent;
@@ -3180,10 +3160,9 @@ void HomeWindow::PaintTopTabs(QPainter& p, int active_tab, const QString& right_
         const double w = Put(p, small, x, 49, QStringLiteral("‹  BACK TO GAME"), Mix(l.muted, l.ink, Ease(7, 0, ShelfHovered(7, 0))));
         shelf_hits.append({QRectF(x - 4, 28, w + 12, 34), 7, 0});
     } else {
-        // The places along the top (the maintainer, 2026-11-27: "the rail should still be on top on
-        // PC"), the one shown turned over: a block of ink under it that slides and stretches to the
-        // next place as Furochibi's rail and Android's do (StepRail), each word in the ground's
-        // colour as far as the ink covers it.
+        // Top navigation rail (kept at the top on desktop): a solid ink indicator slides and
+        // stretches between active tabs (StepRail), inverting text inside the covered region to
+        // the ground color to match Furochibi and Android.
         struct TabDef {
             int id;
             QString label;
@@ -4401,7 +4380,7 @@ void HomeWindow::PaintPages(QPainter& p) {
             Put(p, name, left + 56, base, label_str, on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
         }
         if (row.yours) {
-            // Set by the user: a small square in the accent; Backspace puts the row back.
+            // Accent square marks an overridden value; Backspace resets the row to default.
             p.fillRect(QRectF(left + 42, base - 9, 5, 5), l.accent);
         }
         const QRectF area(left, base - 22, right - left, row_height);
@@ -4410,9 +4389,8 @@ void HomeWindow::PaintPages(QPainter& p) {
         // The value, with room at its right for the arrow of a row that left and right change.
         const double value_right = right - 22;
         if (row.steps && !renaming) {
-            // At the right edge as every other row's value (the maintainer, 2026-11-30: values
-            // "right justified or centre depending on if they are multiselect, it should be
-            // consistent"), with ‹ just before it and › after it.
+            // Right-align stepped/multi-choice values consistently with all other setting rows,
+            // placing ‹ before the value and › after it.
             const double slot_wide = 230;
             const QString fit_val = said.isEmpty() ? QString() : Paint::Fit(Capitals(said), value, slot_wide);
             const double text_wide = fit_val.isEmpty() ? 0 : Advance(value, fit_val);
@@ -4426,7 +4404,7 @@ void HomeWindow::PaintPages(QPainter& p) {
                         row.dim && !on ? l.muted : on ? l.ink : Mix(l.muted, l.ink, lit), 1);
                 }
             }
-            // Its two arrows, for the mouse: there while it is in hand or under the pointer.
+            // Show left/right arrows for mouse clicks while the row is selected or hovered.
             const double show = std::max(on ? 1.0 : 0.0, lit);
             const double before = Ease(15, i, ShelfHovered(15, i)), after = Ease(16, i, ShelfHovered(16, i));
             if (show > 0) {
@@ -4449,8 +4427,7 @@ void HomeWindow::PaintPages(QPainter& p) {
     }
     p.restore();
     if (count > shown) {
-        // Where the list stands in its rows: a hairline with the part shown in ink, which the
-        // pointer takes hold of.
+        // Scrollbar track and draggable thumb showing the visible portion of the list.
         const QRectF track(right + 12, list_top + 1, 2, list_tall - 1);
         const double lit = Ease(18, 0, ShelfHovered(18, 0) || pages_drag == 2);
         p.fillRect(track, Faded(l.rule, 0.7));
@@ -4458,7 +4435,7 @@ void HomeWindow::PaintPages(QPainter& p) {
                    Mix(l.muted, l.ink, lit));
         shelf_hits.append({track.adjusted(-10, 0, 10, 0), 18, 0});
     }
-    // The row in hand, a slider: a rule with a tick where it stands, which the pointer moves.
+    // Slider control for the currently selected numeric setting row.
     if (chosen < count) {
         const Row& row = rows[chosen];
         if (row.setting >= 0 && SettingRows[row.setting].step != 0) {
@@ -4471,8 +4448,7 @@ void HomeWindow::PaintPages(QPainter& p) {
             p.fillRect(QRectF(bar.left() + bar.width() * share - 1 - lit, bar.top() - 7 - 2 * lit, 3 + 2 * lit, 16 + 4 * lit), l.accent);
             shelf_hits.append({bar.adjusted(0, -14, 0, 14), 17, 0});
         }
-        // No words about the row: its name and its value say it (the maintainer, 2026-11-10: "the
-        // design should be explanation enough").
+        // Omit per-row descriptions; each setting's label and value are self-explanatory.
     }
 
     p.restore();
@@ -4734,9 +4710,8 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
     p.save();
     p.translate(tab_body_dx, 0);
 
-    // The shelves as floors (the maintainer chose "B · Lift", 2026-11-10): this one fills the page
-    // but for a column of every shelf at the right; going to another, this one leaves upward or
-    // downward and that one comes in from the other side (shelf_shift, shelf_fade, PaintShelf).
+    // Shelves use a vertical lift layout: the active shelf fills the viewport beside a right-hand
+    // floor rail, transitioning vertically when switching consoles (shelf_shift, shelf_fade).
     const double shelf_right = ShelfRight - FloorColumn;
     const auto tint = [&](const Game& game) {
         const QString key = game.id + QLatin1Char('\n') + game.cover;
@@ -4768,9 +4743,8 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
     // more than fit go off the side, the open one kept in sight.
     const double room = shelf_right - ShelfLeft;
     const double closed = spines > 1 ? std::clamp((room - SpineOpen - SpineGap * (spines - 1)) / (spines - 1), SpineMin, SpineMax) : 0;
-    // A title with a real spine stands as wide as its box's own spine is to its height.
-    // Open, a title is as wide as its cover at the shelf's height (the maintainer, 2026-11-10: "the
-    // front covers should be visible in the correct dimension"), and its column of words beside it.
+    // A closed title with a real spine uses its spine's natural aspect ratio. When expanded, the
+    // cover plate matches the front cover's aspect ratio at full shelf height beside the text column.
     QList<double> widths, lefts, plates;
     double total = 0;
     for (int i = 0; i < spines; ++i) {
@@ -5136,11 +5110,10 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             const double at = tx + Put(p, small, tx, box.top() + 36, QStringLiteral("＋"), l.accent);
             Put(p, small, at, box.top() + 36, count == 0 ? QStringLiteral(" · LIBRARY IS EMPTY") : QStringLiteral(" · NEW"), l.muted);
             Put(p, ShelfFont(l.display, 32, 0.02), tx, box.top() + 104, QStringLiteral("ADD GAME"), l.ink);
-            // Games found in the game folders that no script reads (on the shelf since 2026-12-04,
-            // marked): how they can be read, and where scripts come from.
+            // Hint text for unscripted games in the library, explaining OCR and where to find scripts.
             QString hint;
             if (!unread_games.isEmpty() && scripts != nullptr && scripts->Work().busy) {
-                // Their scripts are being looked for and installed (ScriptShelf::InstallFound).
+                // Scripts are currently being fetched and installed via ScriptShelf::InstallFound.
                 hint = unread_games.size() == 1 ? QStringLiteral("1 game found. Getting its game script…")
                                                 : QStringLiteral("%1 games found. Getting their game scripts…").arg(unread_games.size());
             } else if (!unread_games.isEmpty()) {
@@ -5215,9 +5188,8 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
     x += Put(p, small, x, 674, shelf_section == 0 ? QStringLiteral("ALL") : SystemLabel(library, sections.value(shelf_section - 1)).toUpper(), l.ink);
     Put(p, small, x, 674, QStringLiteral(" · %1 OF %2").arg(shelf_section + 1).arg(sections.size() + 1), l.muted);
     if (!unread_games.isEmpty() && scripts != nullptr && scripts->Work().busy) {
-        // Game scripts are being fetched for the games found: a mark that hums and a few words,
-        // in the middle of the foot (the maintainer, 2026-12-04: "nothing here indicates games are
-        // being fetched, maybe a lightly animating humming icon, with a brief message at the bottom").
+        // Show a subtle animated humming indicator and brief status message centered in the
+        // footer while background script fetching is active.
         const QFont say = ShelfFont(l.text, 14);
         const QString words = QStringLiteral("Getting game scripts");
         const double wide = Advance(say, words);

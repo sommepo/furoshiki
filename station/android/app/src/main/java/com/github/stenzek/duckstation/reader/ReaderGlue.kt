@@ -71,16 +71,16 @@ object ReaderGlue : ReaderNative.Frontend {
     }
 
     /**
-     * DuckStation's touchscreen controller at first ("digital", or "none"): on for a phone or
-     * tablet, off on a handheld with controls of its own (an AYN Thor), as the reader's Play by
-     * touch is (the other reader apps' on-screen pads are the same).
+     * Default DuckStation touchscreen controller mode ("digital" or "none"): enabled on phones
+     * and tablets, disabled on handhelds with built-in physical controls, matching the default
+     * for Play by touch.
      */
     @JvmStatic
     fun touchControllerAtFirst(): String = if (ReaderSettings.touchPlayAtFirst()) "digital" else "none"
 
     /**
-     * Keeps the first values of what this app sets by the device (the touchscreen controller,
-     * Play by touch) as the user's own, so that the settings pages show what is in force.
+     * Persists device-dependent initial defaults (touchscreen controller and Play by touch)
+     * into preferences on first run so the settings pages display the active values.
      */
     @JvmStatic
     fun keepFirstSettings(context: android.content.Context) {

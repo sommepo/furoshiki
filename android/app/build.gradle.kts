@@ -223,28 +223,28 @@ val readerFront = tasks.register<Sync>("readerFront") {
         from(readerNames) { into("reader/names") }
     }
     from(readerTitles)
-    // The controllers drawn and the actions a button can be given (the mapping screen, map.js), the desktop's alike.
+    // Controller layouts and assignable actions for the mapping screen (map.js), shared with desktop.
     from(File(repository, "shared/controllers")) {
         into("front")
         include("controllers.json")
     }
-    // The public box art collections' tables (shared/art/catalogues.json, tools/art-index.py): Covers.kt.
+    // Public box art collection tables (shared/art/catalogues.json, tools/art-index.py) for Covers.kt.
     from(File(repository, "shared/art")) {
         into("front")
         include("catalogues.json")
     }
-    // How a console's page groups its settings (cores/setting_groups.json), the desktop's alike.
+    // Setting group definitions for console pages (cores/setting_groups.json), shared with desktop.
     from(File(repository, "cores")) {
         into("front")
         include("setting_groups.json")
     }
-    // The looks of Furoshiki 3's shelf (Kon, Mono, Paper, Solarized): six colours each.
+    // Shelf colour themes (Kon, Mono, Paper, Solarized): six colour variables each.
     from(File(repository, "home/shelf")) { into("front/themes") }
     from(File(repository, "home/fonts")) {
         into("front/fonts")
         include("*.ttf")
     }
-    // The maintainer's own settings, when this machine has them: nothing of this is in Git.
+    // Local pre-seeded settings bundled when present (excluded from Git and public builds).
     from(File(repository, "android/private")) { include("setup.json") }
     from(File(repository, "vita3k/data")) { into("cores/vita3k/data") }
     from(File(repository, "vita3k/vita3k/shaders-builtin")) { into("cores/vita3k/shaders-builtin") }

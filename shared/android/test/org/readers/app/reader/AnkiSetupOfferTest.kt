@@ -32,9 +32,8 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 
 /**
- * A card that cannot be made because Anki is not set up (a new user who skipped the step): the
- * game said "tap Connect" where there is no such button. Now the message says where to go, and
- * a game's screen shows it with a button that opens Anki setup.
+ * Verifies error messages and setup prompts when card creation fails because Anki is not
+ * configured. In-game failures direct to Anki setup and offer a dialog action to open it.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -67,12 +66,12 @@ class AnkiSetupOfferTest {
 
     @Test
     fun aNewUsersCardSaysToOpenAnkiSetup() {
-        // Nothing set: cards go to AnkiDroid, which this device does not have.
+        // Default transport is AnkiDroid, which is not installed in the test environment.
         val missing = outcomeOfACard() as Miner.Outcome.Failed
         assertEquals("AnkiDroid is not installed. Install it, then open Anki setup and tap Connection.", missing.message)
         assertTrue(missing.setup)
 
-        // Anki on a computer with no address yet.
+        // AnkiConnect selected with no server URL configured.
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
             .putString(ReaderSettings.KEY_ANKICONNECT_URL, "").apply()
@@ -80,7 +79,7 @@ class AnkiSetupOfferTest {
         assertEquals("AnkiConnect address is missing. Open Anki setup, enter the address, and tap Connection.", noUrl.message)
         assertTrue(noUrl.setup)
 
-        // Anki on a computer with an address and nothing chosen yet.
+        // AnkiConnect configured with a URL, but no deck, note type, or field mapping set.
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
             .putString(ReaderSettings.KEY_ANKICONNECT_URL, "http://127.0.0.1:9").apply()
@@ -88,7 +87,7 @@ class AnkiSetupOfferTest {
         assertEquals("Anki is not set up yet. Open Anki setup and choose a deck, a note type and its fields.", unset.message)
         assertTrue(unset.setup)
 
-        // Cards switched off is the user's own choice: said, with nothing to set up.
+        // Anki explicitly disabled: report status without offering the setup prompt.
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_NONE).apply()
         val off = outcomeOfACard() as Miner.Outcome.Failed
@@ -104,7 +103,7 @@ class AnkiSetupOfferTest {
         assertEquals(failed.message, offered)
         assertNull("no toast beside the box", ShadowToast.getTextOfLatestToast())
 
-        // A screen that cannot show it, and a failure that is not about the setup: a toast as before.
+        // When the host cannot show the setup prompt, or the error is unrelated to setup, show a toast.
         LookupLayer.report(context, failed) { false }
         assertEquals("Couldn't add card: " + failed.message, ShadowToast.getTextOfLatestToast())
         ShadowToast.reset()

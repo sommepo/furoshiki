@@ -20,8 +20,8 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
-    <!-- As the device's home screen (HomeScreen.kt, Device.kt): the brightness from the System
-         page once the user has allowed it, and the system's notifications pulled down from there. -->
+    <!-- Home screen controls (HomeScreen.kt, Device.kt): adjust screen brightness from the
+         System page (once WRITE_SETTINGS is granted) and expand the notification shade. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />

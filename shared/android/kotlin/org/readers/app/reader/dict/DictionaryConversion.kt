@@ -24,10 +24,9 @@ object DictionaryConversion {
     private val running = AtomicBoolean(false)
 
     /**
-     * How far it is, for the home screen's prompt and strip (the maintainer, 2026-11-24: "it needs
-     * to be a prompt so they are aware it's happening, with a progress bar"): dictionaries done of
-     * all, the one being moved and its banks done of all; once [finished], what failed and how
-     * long it took; [resumed]: moved by an earlier start that was closed halfway.
+     * Conversion progress snapshot displayed by the home screen prompt and progress bar:
+     * completed and total dictionary counts, active dictionary title, bank step progress,
+     * failure list, elapsed seconds once [finished], and [resumed] count from prior partial runs.
      */
     data class State(
         val done: Int = 0,
@@ -61,10 +60,10 @@ object DictionaryConversion {
     private var worker: Thread? = null
 
     /**
-     * The move given up, for importing the dictionaries again from their own files (the maintainer,
-     * 2026-11-24: "can we at least give them the option to delete and reimport?"): the move is
-     * stopped, what it moved so far is deleted from the library, and the old file is deleted. Returns
-     * how many dictionaries the old file had. Blocks until the move has stopped: not on the main thread.
+     * Abandons legacy conversion so dictionaries can be reimported manually from archives:
+     * stops the running migration, removes partially migrated dictionaries from the engine
+     * library, and deletes the legacy SQLite database. Returns the number of dictionaries that
+     * were in the SQLite file. Blocks until stopped; call off the main thread.
      */
     fun abandon(database: DictionaryDatabase, context: Context, engine: Long): Int {
         stopping = true
@@ -78,7 +77,7 @@ object DictionaryConversion {
             channel.lock().use {
                 if (!legacy.exists()) return -1
                 val titles = dictionaries(database.writableDatabase).map { it.title }.toSet()
-                // Only those of the old file: one the user imported meanwhile went into the old file too.
+                // Remove only dictionaries originating from the legacy database (including any imported during conversion).
                 val moved = DictionaryNative.records(DictionaryNative.dictionaries(engine))
                     .filter { it.size >= 2 && it[1] in titles }.map { it[0].toLong() }
                 if (moved.isNotEmpty()) DictionaryNative.delete(engine, moved.toLongArray())
@@ -154,9 +153,8 @@ object DictionaryConversion {
                                     override fun keepGoing() = !stopping
                                     override fun beforeJoin() {}
                                 }
-                                // Read by the engine straight from the SQLite file (Dict::SqliteSource): what
-                                // the app's SQLite has pending is written into the file first. It was written
-                                // out as a zip here before, 38 s of the Y700's 8 dictionaries.
+                                // Flush pending WAL writes so the native engine (Dict::SqliteSource)
+                                // can read tables directly from the SQLite file without exporting a zip.
                                 runCatching { db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", emptyArray()).use { it.moveToFirst() } }
                                 val f = DictionaryNative.records(
                                     DictionaryNative.importSqlite(engine, legacy.path, dictionary.id, told, 3)

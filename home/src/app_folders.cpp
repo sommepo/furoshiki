@@ -40,8 +40,8 @@ QString RoamingFolder(const char* name, const char* variable, const char* fallba
 #endif
 }
 
-/// PCSX2 Reader's data folder: its own folder with a portable.ini or portable.txt beside the
-/// program, else PCSX2Reader in the user's documents (Windows) or ~/.config (Linux).
+/// Returns PCSX2 Reader's data directory: `beside` if portable.ini or portable.txt exists there,
+/// otherwise PCSX2Reader under Documents (Windows) or XDG_CONFIG_HOME / ~/.config (Linux).
 QString Pcsx2Folder(const QString& beside) {
     if (!beside.isEmpty() && (QFileInfo::exists(QDir(beside).filePath(QStringLiteral("portable.ini"))) ||
                               QFileInfo::exists(QDir(beside).filePath(QStringLiteral("portable.txt"))))) {

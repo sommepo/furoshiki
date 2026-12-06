@@ -40,14 +40,14 @@ struct CardContext {
     QStringList before;
     /// The line in the reader's own language, when one was made (translate.h).
     QString translation;
-    /// The kinds the user gave dictionaries, by title (ReaderSettings::DictionaryKinds), for
-    /// {name-glossary}: without them a dictionary's title decides (PopupModel::KindOf).
+    /// Configured dictionary kinds keyed by title (ReaderSettings::DictionaryKinds), used by
+    /// {name-glossary}. Dictionaries not listed fall back to title detection (PopupModel::KindOf).
     QHash<QString, QString> dictionary_kinds;
-    /// What the user said each dictionary is on cards, by title
-    /// (ReaderSettings::DictionaryCategories): "monolingual" and "bilingual" for
-    /// {monolingual-definition} and {bilingual-definition}, "exclude" for a dictionary whose
-    /// definitions go on no card (but for its own {single-glossary-...}), "none" for none.
-    /// A dictionary that is not in it is what its title says (CategoryOf).
+    /// Configured card categories keyed by dictionary title (ReaderSettings::DictionaryCategories):
+    /// "monolingual" and "bilingual" for {monolingual-definition} and {bilingual-definition},
+    /// "exclude" to omit a dictionary from general card glossaries (still allowed via
+    /// {single-glossary-...}), or "none" for uncategorized. Unlisted dictionaries fall back to
+    /// title detection (CategoryOf).
     QHash<QString, QString> dictionary_categories;
 };
 
@@ -61,14 +61,15 @@ namespace CardBuilder {
 /// Markers offered in the field mapping screen, with what they produce.
 [[nodiscard]] QList<std::pair<QString, QString>> Markers();
 /**
- * What a dictionary's title says it is on cards, where the user did not: "bilingual" (JMdict,
- * Jitendex, a title with JA-EN, 和英 or English), "monolingual" (a title with JA-JA, 国語, 大辞林,
- * 大辞泉, 広辞苑, 明鏡, 新明解, 辞苑, 実用日本語表現辞典), else nothing. Never "exclude", and nothing for a
- * grammar, names or kanji dictionary by its title (PopupModel::KindOfTitle). The same rule as
- * Android's DictionaryCategories.ofTitle.
+ * Infers a dictionary's default card category from its title when no override is configured:
+ * "bilingual" (JMdict, Jitendex, JA-EN, 和英, English), "monolingual" (JA-JA, 国語, 大辞林,
+ * 大辞泉, 広辞苑, 明鏡, 新明解, 辞苑, 実用日本語表現辞典), or empty otherwise. Never returns
+ * "exclude", and returns empty for grammar, names, or kanji dictionaries (PopupModel::KindOfTitle).
+ * Matches Android's DictionaryCategories.ofTitle.
  */
 [[nodiscard]] QString CategoryOfTitle(const QString& title);
-/// The category of the dictionary of that title: the user's (`chosen`, "none" is nothing), else its title's (none for a scoped names dictionary).
+/// Returns the card category for `title`: the explicit override in `chosen` ("none" maps to empty),
+/// otherwise the title-inferred category (empty for scoped names dictionaries).
 [[nodiscard]] QString CategoryOf(const QString& title, const QHash<QString, QString>& chosen, bool scoped = false);
 /**
  * The marker for one dictionary's definitions alone, named as Yomitan names it:
@@ -106,15 +107,14 @@ namespace CardBuilder {
 /// them: a mapping made before that marker existed left them empty.
 [[nodiscard]] QMap<QString, QString> OfferWordAudio(const QMap<QString, QString>& mapping);
 
-/// Field values for `templates` (field name to template).
 /**
- * A card's tags from the setup's (its words, as the user wrote them with spaces between): a word
- * may hold {source} (the game's title), {console} or {speaker}, which this card's own stand in
- * for, with "_" where they have a space (an Anki tag has none). A word whose marker has nothing
- * for this card is left out, and no tag is said twice.
+ * Expands configured card tags, substituting {source}, {console}, and {speaker} with values from
+ * `context` (replacing whitespace with "_" for Anki tag compatibility). Tags whose marker expands
+ * to empty are omitted, and duplicates are removed.
  */
 [[nodiscard]] QStringList Tags(const QStringList& tags, const CardContext& context);
 
+/// Renders field values from `templates` (field name to template string) using `context`.
 [[nodiscard]] QMap<QString, QString> Build(const QMap<QString, QString>& templates,
                                            const CardContext& context);
 
@@ -129,20 +129,21 @@ namespace CardBuilder {
 [[nodiscard]] QMap<QString, QString> ParseMapping(const QString& json);
 [[nodiscard]] QString MappingToJson(const QMap<QString, QString>& mapping);
 /**
- * A first guess at templates for a note type, from common field names used by popular
- * Japanese mining note types. Fields that match nothing stay empty for the user to fill in.
+ * Suggests initial field templates for a note type by matching common field names from popular
+ * Japanese mining note types. Unmatched fields are left empty for manual configuration.
  */
 [[nodiscard]] QMap<QString, QString> SuggestMapping(const QStringList& fields);
 
 /**
- * A first setup's deck, where the user has chosen none: one named for mining, else the first that
- * is not Anki's own Default, else the first there is. Empty with no decks.
+ * Picks a default deck during initial setup: prefers a deck whose name contains "mining",
+ * otherwise the first non-Default deck, otherwise the first available deck. Returns empty if
+ * `decks` is empty.
  */
 [[nodiscard]] QString ChooseDeck(const QStringList& decks);
 /**
- * And its note type: the one most notes of that deck are (`notes_in_deck` counts a note type's),
- * else, in a deck with no notes, the first whose field names say where the word goes (`fields_of`,
- * by SuggestMapping). Empty when none does: the user chooses.
+ * Picks a default note type for the selected deck: prefers the most frequently used note type
+ * (`notes_in_deck`), or in an empty deck the first note type with a recognized expression field
+ * (`fields_of` via SuggestMapping). Returns empty if none match so one can be chosen manually.
  */
 [[nodiscard]] QString ChooseNoteType(const QStringList& note_types, const std::function<qsizetype(const QString&)>& notes_in_deck,
                                      const std::function<QStringList(const QString&)>& fields_of);

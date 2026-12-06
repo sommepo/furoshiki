@@ -28,8 +28,8 @@ if(NOT MSVC)
     target_compile_options(reader_zstd PRIVATE -w)
 endif()
 
-# Optimised in every build: an Android debug build compiles without it, and the engine took
-# Jitendex in 4 s there on the Y700 against 1.2 s optimised (2026-11-23).
+# Always compile with -O2, even in Debug builds: unoptimised Android debug builds are several times
+# slower when importing large dictionaries (e.g. Jitendex).
 if(NOT MSVC)
     target_compile_options(reader_zstd PRIVATE $<$<CONFIG:Debug>:-O2>)
 endif()

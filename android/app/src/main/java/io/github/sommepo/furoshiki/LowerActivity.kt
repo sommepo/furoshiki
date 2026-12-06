@@ -16,15 +16,13 @@ import android.webkit.WebViewClient
 import org.json.JSONObject
 
 /**
- * The second display while Furoshiki is the home screen ([HomeScreen]): Android's home of that
- * display (`SECONDARY_HOME`), so it is there from the device's start and behind everything
- * else that display shows. With the shelf in front it is the title in hand and its keys, told
- * by [HomeActivity] as its Presentation was; with anything else in front (another app, a game
- * that leaves the display alone) it is the clock, the battery, the volume and the brightness,
- * and the key back to the shelf. A game's trackpad or lower screen lies over it.
+ * Secondary display home activity (`SECONDARY_HOME`) when Furoshiki is the device launcher
+ * ([HomeScreen]). Displays the selected title and controls while the shelf is active, or system
+ * status (clock, battery, volume, brightness) and a shelf shortcut when another app is in front.
+ * A game's trackpad or lower console screen overlays this activity during gameplay.
  *
- * A touch here gives this display the keys, as Android has it (a window that refuses the focus
- * leaves the device waiting for one): what the controller says then is handed to the page.
+ * Touching this display moves Android input focus here; controller events are forwarded back to
+ * [HomeActivity] so both displays behave as one unified menu.
  */
 class LowerActivity : Activity() {
     private lateinit var view: WebView
@@ -35,7 +33,7 @@ class LowerActivity : Activity() {
         super.onCreate(state)
         view = WebView(this)
         view.setBackgroundColor(android.graphics.Color.BLACK)
-        // No grey veil once a key is pressed (Android's default focus highlight): HomeActivity.
+        // Disable Android's default focus highlight overlay on key press (matches HomeActivity).
         view.defaultFocusHighlightEnabled = false
         view.settings.javaScriptEnabled = true
         view.settings.allowFileAccess = true
@@ -50,7 +48,7 @@ class LowerActivity : Activity() {
         setContentView(view)
         view.loadUrl("file:///android_asset/front/index.html#lower")
         live = this
-        // The page learns that the keys are here now, and lays itself out as all shelf.
+        // Notify HomeActivity that the lower display is ready so it switches to full-shelf layout.
         HomeActivity.front?.lowerCame()
     }
 
@@ -64,8 +62,8 @@ class LowerActivity : Activity() {
     }
 
     /**
-     * The Home key while this display has the keys (it was touched last): Android brings this
-     * display's home, which is here already. What was meant is the shelf.
+     * Handles the Home key when this secondary display holds input focus, routing focus back to
+     * the shelf on the primary display.
      */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -77,10 +75,8 @@ class LowerActivity : Activity() {
     }
 
     /**
-     * A touch here took the keys from the first display. With the shelf there they are given
-     * straight back (the page is asked to the front, where it is already), so the controller and
-     * the Home key go on working the shelf. With another app there nothing may be asked of it:
-     * SHELF is the way back.
+     * Returns input focus to [HomeActivity] on the primary display shortly after this display is
+     * tapped while the shelf is active, so controller and Home key input continue targeting the shelf.
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -102,20 +98,19 @@ class LowerActivity : Activity() {
         super.onDestroy()
     }
 
-    /** Shows what the page last said, and whether the page is in front. */
+    /** Updates the lower WebView with the latest title payload and whether the shelf is in front. */
     fun tell() {
         if (!loaded) return
         val shown = if (lastShown.isEmpty()) "null" else JSONObject.quote(lastShown)
         view.evaluateJavascript("if (window.Lower) Lower.tell($shown, ${HomeActivity.front == null})", null)
     }
 
-    // A key that comes here after all goes where it would have gone.
+    // Forward key events to the active shelf on the primary display.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         HomeActivity.front?.dispatchKeyEvent(event) ?: super.dispatchKeyEvent(event)
 
-    // The sticks, the triggers and a d-pad that is a hat come as motion, not keys: they go to the
-    // shelf too, so that a touch here never leaves the controller working only this display (the
-    // maintainer, 2026-11-17: "i need the menu experience to be one entire thing").
+    // Forward joystick motion events (sticks, triggers, hat d-pad) to the primary shelf so
+    // touching the secondary display never traps controller navigation on the lower screen.
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         val joystick = event.source and android.view.InputDevice.SOURCE_CLASS_JOYSTICK != 0
         return (if (joystick) HomeActivity.front?.dispatchGenericMotionEvent(event) else null)
@@ -126,7 +121,7 @@ class LowerActivity : Activity() {
     override fun onBackPressed() = Unit
 
     private inner class Bridge {
-        /** What a finger did on the keys of the title in hand: the page's to do. */
+        /** Forwards button taps from the lower WebView to the primary shelf. */
         @JavascriptInterface
         fun remote(what: String) = runOnUiThread { HomeActivity.front?.remote(what) }
 
@@ -139,7 +134,7 @@ class LowerActivity : Activity() {
         @JavascriptInterface
         fun brightness(direction: Int): Int = Device.stepBrightness(this@LowerActivity, direction)
 
-        /** The shelf, on the first display. */
+        /** Brings the shelf to the front on the primary display. */
         @JavascriptInterface
         fun home() = runOnUiThread {
             runCatching { startActivity(HomeScreen.home(), ActivityOptions.makeBasic().setLaunchDisplayId(0).toBundle()) }
@@ -147,11 +142,11 @@ class LowerActivity : Activity() {
     }
 
     companion object {
-        /** The one on the second display, while there is one. */
+        /** Active instance on the secondary display, if running. */
         @Volatile
         var live: LowerActivity? = null
 
-        /** What the page last said the second display shows. */
+        /** Last JSON payload sent from HomeActivity for the lower display. */
         @Volatile
         var lastShown = ""
     }

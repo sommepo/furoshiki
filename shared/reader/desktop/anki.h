@@ -16,11 +16,11 @@
 
 namespace ReaderApp {
 
-/// Something went wrong talking to Anki; the message is shown to the user.
+/// Error raised when communicating with Anki; Message() provides a UI-facing description.
 class AnkiError : public std::runtime_error {
 public:
-    /// `detail` is for the log only (what() has it, Message() does not): how long the request
-    /// took, what came back, so that a log says why without the user's words for it.
+    /// `detail` is included in what() for logging (request duration, raw response) and omitted
+    /// from the UI-facing Message().
     explicit AnkiError(const QString& message, const QString& detail = {}, bool timed_out_ = false)
         : std::runtime_error((detail.isEmpty() ? message : message + QStringLiteral(" [") + detail + u']')
                                  .toStdString()),
@@ -67,19 +67,15 @@ namespace AnkiSearch {
 } // namespace AnkiSearch
 
 /**
- * A card's source as a web address.
+ * Builds and injects a source URL for a game card.
  *
- * A card made with Yomitan in a browser carries the page's address ({url}); a game has no
- * page of that kind, but it has one at its maker's: Nintendo's address for a program by its
- * ID. That is what the marker {url} gives here, so a note format that maps a field to {url}
- * means the same in both.
+ * Browser-mined Yomitan cards populate {url} with the page URL; for games, {url} resolves to
+ * the publisher's store page derived from the title ID so shared note templates work identically.
  *
- * It matters for cards that go to Anki through VN Library's media add-on (the way from a
- * handheld into a desktop collection): the add-on refuses a note whose source field holds no
- * web address, because for VN Library's own cards that address is how it finds the picture
- * and the sound. This app brings its own. When the add-on refuses a card for that reason,
- * the field it names gets the game's address, as a link around what the field held, and the
- * card is sent again: the user sets nothing up for it.
+ * VN Library's media bridge add-on rejects notes whose source field lacks a URL because it uses
+ * that URL to locate media. Since this app supplies its own media, if the add-on rejects a note
+ * for a missing URL, the named field is wrapped in a link to the game's URL and resubmitted
+ * automatically without requiring manual configuration.
  */
 namespace SourceAddress {
 /// The game's page at Nintendo, or nothing without a game's ID (16 hexadecimal digits).

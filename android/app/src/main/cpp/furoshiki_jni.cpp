@@ -128,9 +128,8 @@ public:
         }
         if (stream != nullptr && !paused) {
             const aaudio_result_t wrote = AAudioStream_write(stream, samples, static_cast<int32_t>(frames), 0);
-            // The output went away (a Bluetooth headset connected or gone, another route): the
-            // stream stays dead, every write refused, so it is opened again on what is there now
-            // (the user, 2026-11-14: the Thor silent after its earbuds came and went).
+            // Reopen the AAudio stream if the output route disconnects (e.g. Bluetooth earbuds
+            // connecting or disconnecting), since writes to a disconnected stream keep failing.
             if (wrote == AAUDIO_ERROR_DISCONNECTED || AAudioStream_getState(stream) == AAUDIO_STREAM_STATE_DISCONNECTED) {
                 Open(rate);
             }
@@ -507,8 +506,7 @@ JNIEXPORT jstring JNICALL GAME(info)(JNIEnv* env, jobject) {
         std::snprintf(text, sizeof(text), "%.6g", value);
         return std::string(text);
     };
-    // Each choice's name where the core gives it (reader_core_info.setting_choice_labels, since
-    // 2026-11-30), read only where the core's info reaches that field.
+    // Read optional setting_choice_labels only when struct_size covers that field.
     const bool labelled = info.struct_size >= offsetof(reader_core_info, setting_choice_labels) +
                                                    sizeof(info.setting_choice_labels) &&
                           info.setting_choice_labels != nullptr;

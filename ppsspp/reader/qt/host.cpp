@@ -396,13 +396,13 @@ void Install(QMainWindow* main_window, QOpenGLWidget* render_widget) {
     QObject::connect(told, &QTimer::timeout, g_controller, [] { TellHomeGames(); });
     told->start();
     QTimer::singleShot(1500, g_controller, [] { TellHomeGames(); });
-    // The Reader entry of the emulator's own pause and main screens: the same menu.
-    // The game list's mark for a game that can be read: a bundled profile, or one of the user's.
+    // Mark a game as readable in the game list if a bundled or custom profile script exists.
     Reader::Emu::SetProfileCheck([](const std::string& game_id) {
         const QString name = QString::fromStdString(game_id) + QStringLiteral(".lua");
         return QFile::exists(QStringLiteral(":/reader/profiles/") + name) ||
                QFile::exists(ReaderSession::DataDirectory() + QStringLiteral("/profiles/") + name);
     });
+    // Handle Reader menu entries from the pause and main screens.
     Reader::Emu::SetMenuCallback([](const std::string& what) {
         // The main screen names a page; the emulator's other menus ask for the Reader menu.
         static const std::map<std::string, QString> pages{

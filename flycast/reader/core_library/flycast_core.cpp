@@ -93,10 +93,10 @@ const char* const ResolutionChoices[] = {nullptr};
 const char* const AspectChoices[] = {"auto", "4:3", "16:9", "stretch"};
 const char* const RegionChoices[] = {"default", "japan", "usa", "europe"};
 const char* const LanguageChoices[] = {"japanese", "english", "german", "french", "spanish", "italian"};
-// Widescreen, one row for Flycast's three ways: its cheats for the games that have them, its hack
-// (more of each scene drawn), the hack out to the window's shape (rend.SuperWideScreen; 32:9 for
-// Shenmue II with Karakuri's profile, which says "1" with dc.superwide). "0" and "1" are the
-// switch this row was until 2026-11-30.
+// Widescreen modes covering Flycast's three options: per-game widescreen cheats, the widescreen
+// hack (expanding the scene), and the hack stretched to fill the window (rend.SuperWideScreen,
+// e.g. 32:9 for Shenmue II). Values "0" and "1" are preserved for backwards compatibility with
+// the earlier boolean switch.
 const char* const WidescreenChoices[] = {"0", "cheats", "1", "window"};
 const char* const FilterChoices[] = {"default", "nearest", "linear"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
@@ -170,10 +170,9 @@ reader_core_info MakeInfo() {
     info.settings = Settings;
     info.setting_count = static_cast<uint32_t>(std::size(Settings));
     info.setting_choice_labels = SettingLabels;
-    // Since 2026-10-24: the four controller ports, a light gun on any (the pointer), the
-    // libretro build's disc changes and rumble (the host answers them). Its cheats are empty.
-    // Save sync's moments: a game's own memory unit (the first controller's first slot), in
-    // saves/<product number>/ as Flycast Reader keeps it.
+    // Expose four controller ports (each supporting a light gun pointer), disc swapping, rumble,
+    // achievements, and per-game VMU save sync (first controller, slot A1, stored under
+    // saves/<product number>/).
     info.features = READER_CORE_HAS_DISCS | READER_CORE_HAS_RUMBLE | READER_CORE_HAS_POINTER | READER_CORE_HAS_SAVE_SYNC |
                     READER_CORE_HAS_ACHIEVEMENTS;
     info.port_count = 4;
@@ -379,9 +378,9 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
 std::string g_ra_user;
 std::string g_ra_token;
 
-/// The user's name, token and hardcore switch into Flycast's settings; with a name and a token
-/// its client starts and logs in (Flycast loads the game's achievements when it starts or once
-/// the login is through). Hardcore takes effect at a game's start, as in Flycast.
+/// Applies RetroAchievements credentials and hardcore mode to Flycast's configuration. When both
+/// username and token are set, initializes and logs into the client; hardcore mode takes effect
+/// when a game starts.
 void ApplyAchievements(const std::string& key, const std::string& value) {
     if (key == READER_CORE_SETTING_ACHIEVEMENTS_USER) {
         g_ra_user = value;
@@ -401,7 +400,7 @@ void ApplyAchievements(const std::string& key, const std::string& value) {
 
 // ---- The program's settings, as Flycast's core options ----
 
-/// dc.superwide as last handed over (an add-on's, Karakuri's, from before dc.widescreen had "window").
+/// Legacy dc.superwide override from add-on settings (superseded by dc.widescreen = "window").
 bool g_superwide = false;
 
 void ApplySetting(const std::string& key, const std::string& value,
@@ -421,7 +420,7 @@ void ApplySetting(const std::string& key, const std::string& value,
         set("reicast_widescreen_cheats", value == "cheats" ? "enabled" : "disabled");
         config::SuperWidescreen.override(value == "window" || (hack && g_superwide));
     } else if (key == "dc.superwide") {
-        // No longer a row of its own (dc.widescreen "window"), still taken from an add-on's settings.
+        // Legacy setting superseded by dc.widescreen = "window"; still honored when set by add-ons.
         g_superwide = value == "1";
         config::SuperWidescreen.override(g_superwide);
     } else if (key == "dc.texture_filter") {
@@ -434,12 +433,10 @@ void ApplySetting(const std::string& key, const std::string& value,
     }
 }
 
-// ---- Flycast's own options, as settings of their own (2026-11-30, the maintainer: "add back in
-// all emulator settings"): graphics, emulation and sound, as Flycast's options list them. Left out:
-// controllers, light guns, the VMU's screens, arcade cabinets, the network, threaded rendering
-// (always off here: FixedOptions), the widescreen cheats (dc.widescreen above), and texture
-// upscaling (read only by a build with OpenMP, which this core is not: the option never reaches
-// Flycast).
+// ---- Flycast core options (graphics, emulation, and sound) ----
+// Omitted: controllers, light guns, VMU screens, arcade cabinets, networking, threaded rendering
+// (disabled in FixedOptions), widescreen cheats (covered by dc.widescreen), and texture
+// upscaling (requires OpenMP, which is not enabled in this core build).
 
 const char* const OnOff[] = {"1", "enabled", "0", "disabled", nullptr};
 const char* const CableValues[] = {"VGA", "VGA", "RGB", "TV (RGB)", "Composite", "TV (Composite)", nullptr};
@@ -490,9 +487,8 @@ const char* const FixedOptions[] = {
     nullptr, nullptr,
 };
 
-/// Until the program's settings say otherwise: the Japanese console that Settings lists (Flycast's
-/// own defaults are the USA and English, which Android, handing only what a layer sets, got until
-/// 2026-11-30).
+/// Default core options matching the Japanese console defaults in Settings, overriding Flycast's
+/// built-in USA/English defaults before the host applies settings.
 const char* const DefaultOptions[] = {
     "reicast_region", "Japan",
     "reicast_language", "Japanese",

@@ -239,9 +239,8 @@ object ReaderSession {
             publishedActivity = null
             lastFlush = System.currentTimeMillis()
         }
-        // The game's names dictionary (docs/titles.md), installed or brought up to date: from the
-        // user's profiles folder (it came with the game's script from the list) or the app's
-        // own. Only used while this game runs (DictionaryLookup.lookup).
+        // Install or update the game's names dictionary (docs/titles.md) from the profiles folder
+        // or bundled assets. Scoped names dictionaries are active only while their game runs.
         executor.execute {
             try {
                 val folders = NamesDictionaries.folders(app, app.getExternalFilesDir(null)?.let { File(it, ReaderNative.PROFILE_USER_DIR) })
@@ -299,8 +298,8 @@ object ReaderSession {
         main.removeCallbacks(heartbeat)
         val executor = worker
         worker = null
-        // Only this session's own: by the time this runs the next session may have set its tracker
-        // (seen on a device: every line of a game was then dropped, with nothing said).
+        // Clear only this session's tracker; a newly started session may already have installed
+        // its own tracker before this worker task executes.
         val own = ownTracker
         ownTracker = null
         executor?.execute {
@@ -344,12 +343,12 @@ object ReaderSession {
         }
     }
 
-    /** True while the game is running in front of the user. Main thread. */
+    /** Sets whether the game is actively running in the foreground. Main thread. */
     fun setReading(value: Boolean) {
         if (reading == value) return
         reading = value
         if (!value) {
-            // A paused game hears of no button being let go.
+            // A paused game does not receive button-release events.
             HoverCursor.cancel()
             worker?.execute { tracker?.flush() }
         }
@@ -385,9 +384,8 @@ object ReaderSession {
         ReaderInput.statsButton = button
         ReaderInput.nextChoiceButton =
             prefs.nextChoiceButton.takeIf { it != prefs.cursorButton && it != button } ?: -1
-        // The popup's buttons follow the game's: its card on the controller's button that is △ in
-        // this game, as the button map has it (the maintainer, 2026-11-17: "to add a card, i had
-        // to press square instead of triangle", on a Thor whose buttons are mapped).
+        // Map popup controller actions through the active console's button bindings so face-button
+        // prompts match the configured layout rather than raw physical key codes.
         val values = prefs.preferences.all
         val console = ReaderSettings.console
         PopupKeys.buttons = ButtonMap.PAD_BUTTONS.mapNotNull { button ->
@@ -395,7 +393,7 @@ object ReaderSession {
         }.toMap()
     }
 
-    /** The user did something that shows they are still reading. Any thread. */
+    /** Records player interaction to reset the reading idle timer. Any thread. */
     fun noteInteraction() {
         val now = System.currentTimeMillis()
         worker?.execute { tracker?.onInteraction(now) }

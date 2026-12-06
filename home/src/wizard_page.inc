@@ -1,46 +1,42 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Adding a title (docs/furoshiki-3.md, 8; the maintainer, 2026-11-10: "i havent seen anything
-// like a setup wizard yet for hooks/ocr"). From the shelf's last spine, or the pages' Settings:
-// three doors side by side, A a disc or file (a console's folder of games), B a game's window
-// on this computer (read by OCR), C a text hook (lines by WebSocket, or the clipboard), and on
-// the dev line D a PC game that has a Furoshiki module (../pc/; the maintainer, 2026-12-02: "a
-// D option for PC games ... choose a supported furoshiki hook"); then
-// what that door needs (B: which window, and where in its picture the text is, with a test
-// read), then its name, matched exactly to a title record; then it stands on the shelf. Drawn
-// as the shelf is: type and hairlines, one filled key a screen. Every key a controller has
-// works it (the d-pad, A, B, the bumpers); the pointer chooses and draws the area; only a
-// name no record has and the helper's address want a keyboard.
-// Part of home_window.cpp, after shelf_page.inc, inside namespace Home.
+// Add Game setup wizard (docs/furoshiki-3.md, section 8). Opened from the shelf or Settings,
+// presenting side-by-side entry doors: A for a console disc or file folder, B for a local game
+// window (hook or OCR), C for an external texthooker (WebSocket or clipboard), and on dev builds
+// D for PC games with a built-in Furoshiki game module (../pc/). Each door steps through its
+// configuration (such as window selection, OCR area selection with live test reads, or hooking)
+// and title naming matched against known title records before adding the game to the shelf.
+// Supports both gamepad and pointer navigation; a keyboard is only needed for custom names or
+// manual helper addresses.
+// Part of home_window.cpp, included after shelf_page.inc inside namespace Home.
 
 struct HomeWindow::Wizard {
     enum Step { Doors, Console, Hook, Helper, Window, Area, Name, Script, Program, Thread, Match, Way, Game, CoreHook, Module };
     Step step{Doors};
     int door{};
-    bool helper_only{}; ///< Opened from the Settings' row for the helper alone
-    /// The first steps stand in the wizard's place (welcome_page.inc): which of the three, and
-    /// whether Add game was asked for after them.
+    bool helper_only{}; ///< True when opened directly from Settings to configure the OCR helper
+    /// First-run welcome flow state (welcome_page.inc): active step and whether to open Add Game
+    /// after finishing.
     bool welcome{};
     int welcome_step{};
     bool welcome_add{};
     bool welcome_dict_started{};
-    bool service{};     ///< The helper's step is of the OCR service (else of this computer's helper)
-    /// The area step is of a core's game (AskCoreArea): `picture` is the game's own and stays,
-    /// and taking or leaving the area goes back to the game.
+    bool service{};     ///< True when configuring a remote OCR service rather than the local helper
+    /// True when selecting an OCR area for a running emulator core (AskCoreArea), keeping its
+    /// captured frame and returning to the game on accept or cancel.
     bool core{};
     std::function<void(bool, const QList<Lines::Box>&)> core_done;
     int row{};
-    // The helper (B): its three settings, and what it said when asked.
+    // OCR helper/service settings and last connection test result.
     Lines::Helper helper;
     int field{};
     QString helper_said;
     bool helper_ok{}, helper_asking{}, helper_then_on{};
-    bool helper_seen{}; ///< The helper's step was one of this title's steps (the head's count)
-    bool helper_failed{}; ///< A test of it failed: its other settings may be what is wrong
-    /// Whether the helper's step asks for its picture source and token too: an OCR service's
-    /// always, this computer's helper's once they are set or a test failed (the helper beside
-    /// the program needs neither typed).
+    bool helper_seen{}; ///< True if the OCR helper step was visited in this flow (affects step count)
+    bool helper_failed{}; ///< True after a connection test fails, exposing advanced fields
+    /// Returns true when the source and token fields should be shown: always for a remote OCR
+    /// service, and for the local helper only if already configured or after a failed test.
     [[nodiscard]] bool MoreFields() const {
         if (service) {
             return true;
@@ -48,44 +44,44 @@ struct HomeWindow::Wizard {
         const QString source = helper.source.trimmed();
         return !helper.token.trimmed().isEmpty() || (!source.isEmpty() && source != QStringLiteral("furoshiki")) || helper_failed;
     }
-    // A text hook (C): where a WebSocket's lines come from.
+    // External texthooker WebSocket address (Door C).
     QString address;
-    // The windows there are (B), each with a small picture.
+    // Discovered local windows and their thumbnails (Door B).
     QList<Windows::Entry> windows;
     QList<QImage> thumbs;
-    QList<Hooks::Program> window_programs; ///< The program each window is of (none: read by OCR only)
+    QList<Hooks::Program> window_programs; ///< Matching process per window (empty entry means OCR only)
     qint64 listed_at{-100000};
     Windows::Entry window;
-    Hooks::Program game; ///< The chosen window's program, which a hook goes into
-    bool by_ocr{};       ///< The chosen window is read by OCR (else by a hook)
-    // The chosen window's picture and the text's area in it.
+    Hooks::Program game; ///< Process owning the selected window, used for hooking
+    bool by_ocr{};       ///< True if the selected window uses OCR instead of a text hook
+    // Selected window frame and OCR capture regions.
     QImage picture;
     qint64 pictured_at{-100000};
-    /// The boxes of it that are read: the first the text's own, others read with it as one
-    /// line or only when asked for; `box` is the one in hand.
+    /// OCR capture boxes: index 0 is the main dialogue box; additional boxes are read automatically
+    /// or only on request. `box` is the currently selected box index.
     QList<Lines::Box> boxes{{QRectF(0.08, 0.66, 0.84, 0.28), false}};
     int box{};
     QRectF& Rect() {
         return boxes[std::clamp(box, 0, static_cast<int>(boxes.size()) - 1)].rect;
     }
     bool sizing{};
-    QRectF picture_box; ///< Where the picture was drawn on the sheet
+    QRectF picture_box; ///< Rendered bounds of the captured image on screen
     bool drawing{};
     QPointF draw_from;
     QString read;
     bool read_ok{}, read_waiting{}, read_stale{true};
     qint64 area_at{};
-    qint64 read_at{}; ///< When the helper was last asked to read the area
-    // Its name.
+    qint64 read_at{}; ///< Timestamp of the last OCR test request
+    // Title naming step state.
     QString name;
-    QString typed; ///< What was typed, which the records below are sifted by
+    QString typed; ///< Raw typed text used to filter known title records
     int suggestion{-1};
     OcrClient client;
-    // A text hook (C): its engine, script, program and threads (wizard_hooks.inc).
+    // Text-hook sub-flow state (wizard_hooks.inc).
     std::shared_ptr<HookSteps> hook;
-    // A game of a core without a script, read by hook (wizard_core_hooks.inc).
+    // Emulator core hook sub-flow state (wizard_core_hooks.inc).
     std::shared_ptr<CoreHookSteps> core_hook;
-    // A game module's program running now (D): looked for each second.
+    // Running processes polled once per second for Door D game modules.
     QList<Hooks::Program> running;
     qint64 running_at{-100000};
 };
@@ -96,7 +92,7 @@ struct NamedRecord {
     QString key, title, english;
 };
 
-/// Every title record, by its English name.
+/// Loads and caches all known title records sorted by display name.
 const QList<NamedRecord>& AllRecords() {
     static QList<NamedRecord> all;
     static bool read = false;
@@ -118,7 +114,7 @@ const QList<NamedRecord>& AllRecords() {
     return all;
 }
 
-/// The records whose name has `typed` in it (all of them for nothing typed).
+/// Returns title records matching `typed` by English or Japanese name (all if empty).
 QList<NamedRecord> RecordsLike(const QString& typed) {
     const QString want = typed.trimmed();
     QList<NamedRecord> found;
@@ -135,15 +131,15 @@ const char* const DoorNames[] = {"DISC OR FILE", "GAME WINDOW", "TEXTHOOKER", "F
 #ifdef HOME_PUBLIC
 constexpr int DoorCount = 3;
 #else
-constexpr int DoorCount = 4; // D: a PC game Furoshiki has a module for (the dev line's only)
+constexpr int DoorCount = 4; // Includes Door D for built-in PC game modules (dev builds only)
 
-/// A PC game Furoshiki has a module for, as door D lists it: the module, and what its title
-/// record says of the game (the module's folder is the record's key, ../pc/AGENTS.md).
+/// Entry for a PC game with a built-in Furoshiki module in Door D, combining the module
+/// metadata with its matching title record (../pc/AGENTS.md).
 struct ModuleGame {
     Hooks::Agent::Script script;
-    QString record;  ///< The title record's key, where there is one
-    QString name;    ///< The game's own name: the record's, else the module's @title, else its @name
-    QString english; ///< The record's English name
+    QString record;  ///< Title record key, if present
+    QString name;    ///< Display title: title record, then module @title, then @name
+    QString english; ///< English title from the title record
     QString vndb;
 };
 
@@ -172,12 +168,11 @@ QList<ModuleGame> ModuleGames() {
 }
 #endif
 
-constexpr double WizardTop = 196;     // under the step's question
-constexpr double WizardSide = 850;    // the right column: what is known, and the key
+constexpr double WizardTop = 196;     // Top offset below the step heading
+constexpr double WizardSide = 850;    // Left edge of the right-hand summary and action column
 constexpr int WindowColumns = 4, WindowRows = 2;
 
-/// A line to type on: the text (or what to type, muted), a caret after it while it is the one
-/// in hand, a rule under it.
+/// Draws a single-line text input field with placeholder text, an active caret, and an underline.
 template <class LookT> void Field(QPainter& p, const LookT& l, const QFont& face, double x, double baseline, double width, const QString& text,
            const QString& otherwise, bool on) {
     const QFontMetricsF metrics(face);
@@ -194,7 +189,7 @@ template <class LookT> void Field(QPainter& p, const LookT& l, const QFont& face
     p.fillRect(QRectF(x, baseline + metrics.descent() + 5, width, 1), on ? l.ink : l.rule);
 }
 
-/// Text that may take several lines; returns how tall it stood.
+/// Draws word-wrapped text inside `box` and returns the rendered height.
 double Wrapped(QPainter& p, const QFont& face, const QRectF& box, const QString& text, const QColor& colour) {
     p.setFont(face);
     p.setPen(colour);
@@ -210,11 +205,11 @@ void HomeWindow::OpenWizard(int only) {
     auto made = std::make_shared<Wizard>();
     const Lines::Sources sources = Lines::Load(SharedFolder());
     made->helper = sources.ocr;
-    // Which of the two the helper's step is of: the one asked for, else the one OCR runs on.
+    // Select remote OCR service or local helper based on the caller argument or active OCR setting.
     made->service = only == 2 || (only == 0 && OcrWhere(made->helper) == Lines::OcrOnService);
     if (made->helper.address.isEmpty() && !made->service) {
-        // A helper installed on this computer (ocr_helper.h) needs no typing: its own file says
-        // where it answers, its source and its token, and it is started when a window is read.
+        // Auto-configure a locally installed OCR helper (ocr_helper.h) from its metadata file
+        // so its address, source, and token do not need manual entry.
         if (const LocalHelper local = FindLocalHelper(QCoreApplication::applicationDirPath()); local.Valid()) {
             made->helper = SettingOf(local);
             Lines::Sources with = sources;
@@ -237,7 +232,7 @@ void HomeWindow::OpenWizard(int only) {
         }
         w->helper_asking = false;
         w->helper_ok = ok;
-        // A helper not set up yet has not failed: its step says where one comes from.
+        // Only mark the helper as failed if a configured endpoint failed to respond.
         w->helper_failed = w->helper_failed || (!ok && w->client.Configured());
         w->helper_said = ok ? QStringLiteral("CONNECTED · %1").arg(Capitals(what)) : w->client.Configured() ? Capitals(w->client.Said()) : QString();
         if (w->step == Wizard::Helper && ok && w->helper_then_on) {
@@ -290,7 +285,7 @@ void HomeWindow::AskCoreArea(const QString& title, const QImage& picture, const 
         w.boxes = boxes;
         w.boxes[0].ask = false;
     }
-    // Where OCR runs is asked first where nothing is set: its step, then the area.
+    // Prompt for OCR helper configuration first if no OCR endpoint is configured yet.
     WizardGo(w.client.Configured() ? Wizard::Area : Wizard::Helper);
     w.picture = picture;
 }
@@ -301,7 +296,7 @@ void HomeWindow::CloseWizard() {
     }
     wizard_on = false;
     if (wizard && wizard->core && wizard->core_done) {
-        // Left without an area taken: back to the game as it was.
+        // Canceled without confirming an OCR area; notify the core callback.
         const auto done = std::move(wizard->core_done);
         wizard->core_done = nullptr;
         done(false, {});
@@ -335,7 +330,7 @@ void HomeWindow::WizardGo(int to) {
         w.read_waiting = false;
         w.read_stale = true;
         w.area_at = now;
-        w.client.Choose(); // this device's pictures are the ones read there now
+        w.client.Choose(); // register this device as the active OCR image source
         break;
     case Wizard::Name:
         if (w.name.isEmpty() && w.door == 1) {
@@ -366,12 +361,12 @@ void HomeWindow::WizardStep() {
     Wizard& w = *wizard;
     const qint64 now = clock.elapsed();
     if (w.step == Wizard::Window && now - w.listed_at > 800) {
-        // The windows as they are now: one may have opened, and a game's picture moves.
+        // Periodically refresh the open window list and thumbnails.
         w.listed_at = now;
         const QString chosen = w.row < w.windows.size() ? w.windows[w.row].title : QString();
         w.windows = Windows::List();
-        // Each window with the program it is of, which a hook goes into; and the programs with a
-        // window of their own no picture of is had (another desktop's, a test's stand-ins).
+        // Map each window to its owning process for hooking, and append hookable processes
+        // whose windows could not be captured (e.g., on another desktop or in tests).
         const QList<Hooks::Program> programs = Hooks::Programs();
         w.window_programs.clear();
         for (const Windows::Entry& window : w.windows) {
@@ -396,14 +391,14 @@ void HomeWindow::WizardStep() {
         update();
     }
     if (w.step == Wizard::Module && now - w.running_at > 1000) {
-        // Whether each game's program runs now: it is hooked as soon as it is added.
+        // Poll running processes to show which module games are currently active.
         w.running_at = now;
         w.running = Hooks::Programs();
         update();
     }
     if (w.step == Wizard::Area && w.core) {
-        // The game stands still behind the page: its one picture, sent again now and then so
-        // that it is the one the helper has.
+        // The emulator is paused behind the wizard; resend its captured frame periodically
+        // so the OCR helper stays synced with it.
         if (now - w.pictured_at > (w.client.Taken() == 0 ? 250 : 1500)) {
             w.pictured_at = now;
             w.client.Push(w.picture);
@@ -411,7 +406,7 @@ void HomeWindow::WizardStep() {
         }
     } else if (w.step == Wizard::Area) {
         if (now - w.pictured_at > 250) {
-            // Four pictures a second, as a title read from this window sends them.
+            // Capture and upload window frames at 4 fps, matching live OCR playback.
             w.pictured_at = now;
             const Windows::Entry still = Windows::Find(w.window.title, w.window.handle);
             const QImage picture = still.title.isEmpty() ? QImage() : Windows::Grab(still);
@@ -421,8 +416,7 @@ void HomeWindow::WizardStep() {
                 update();
             }
         }
-        // The area stood still a moment and a picture is there: what the helper reads in it.
-        // And again every two seconds, so that what stands there is what the game shows now.
+        // Re-run OCR every two seconds so the preview reflects live text changes in the game.
         if (!w.read_waiting && now - w.read_at > 2000) {
             w.read_stale = true;
         }
@@ -459,14 +453,14 @@ bool HomeWindow::WizardText(int key, const QString& text) {
     }
     if (key == Qt::Key_Backspace) {
         if (w.step == Wizard::Name && w.suggestion >= 0) {
-            w.typed = w.name; // the record's name, now changed by hand
+            w.typed = w.name; // convert the selected suggestion into editable text
         }
         into->chop(1);
     } else if (!text.isEmpty() && text.at(0).isPrint() && key != Qt::Key_Return && key != Qt::Key_Enter && key != Qt::Key_Tab) {
         if (w.step == Wizard::Name && w.suggestion >= 0) {
             w.typed = w.name;
         }
-        // A pasted address or token comes in one piece, without its line break.
+        // Strip line breaks from pasted addresses or tokens.
         into->append(QString(text).remove(QLatin1Char('\n')).remove(QLatin1Char('\r')));
     } else {
         return false;
@@ -519,7 +513,7 @@ void HomeWindow::WizardAccept() {
         sounds.Play(Sound::Select);
         return;
     case Wizard::Console: {
-        // The Consoles page's own picker: a folder of that console's games.
+        // Reuse the Consoles page folder picker to add a game folder for the selected console.
         if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
             Say(QStringLiteral("Couldn't open the folder chooser: there is no display"));
             return;
@@ -542,8 +536,8 @@ void HomeWindow::WizardAccept() {
         WizardGo(w.row == 1 ? Wizard::Game : Wizard::Console);
         return;
     case Wizard::Game: {
-        // One game, read by OCR: a file chosen, or a game found that no script reads. The
-        // program puts it on the shelf and plays it; its text's area is drawn over the game.
+        // Add a single console game for OCR playback via file picker or from the list of
+        // discovered games without a script; its text area is configured after launch.
         QString console, path;
         if (w.row == 0) {
             if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
@@ -569,7 +563,7 @@ void HomeWindow::WizardAccept() {
     }
     case Wizard::Helper: {
         if (w.service) {
-            // The OCR service: its address (none typed: the one the device knows), source and token.
+            // Validate and save remote OCR service settings (blank address uses the built-in default).
             const QString typed = w.helper.service_address.trimmed();
             const QString address = Lines::CleanHelperAddress(typed);
             if (address.isEmpty() && (!typed.isEmpty() || KnownOcrService().isEmpty())) {
@@ -582,7 +576,7 @@ void HomeWindow::WizardAccept() {
             w.helper.service_address = address;
             w.helper.service_source = w.helper.service_source.trimmed().isEmpty() ? QStringLiteral("furoshiki") : w.helper.service_source.trimmed();
             w.helper.service_token = w.helper.service_token.trimmed();
-            w.helper.where = Lines::OcrOnService; // set and asked: it is the one in use
+            w.helper.where = Lines::OcrOnService; // activate the remote OCR service
             Lines::Sources sources = Lines::Load(SharedFolder());
             sources.ocr = w.helper;
             if (!Lines::Save(SharedFolder(), sources)) {
@@ -606,7 +600,7 @@ void HomeWindow::WizardAccept() {
             update();
             return;
         }
-        // Another address than the installed helper's own: it is someone else's to run.
+        // Clear the managed helper path if the address was changed away from the local installation.
         if (!w.helper.program.isEmpty() && Refreshed(w.helper).address != address) {
             w.helper.program.clear();
         }
@@ -614,7 +608,7 @@ void HomeWindow::WizardAccept() {
         w.helper.source = w.helper.source.trimmed().isEmpty() ? QStringLiteral("furoshiki") : w.helper.source.trimmed();
         w.helper.token = w.helper.token.trimmed();
         if (!w.helper.where.isEmpty() || OcrWhere(w.helper) != Lines::OcrOnComputer) {
-            w.helper.where = Lines::OcrOnComputer; // set and asked: it is the one in use
+            w.helper.where = Lines::OcrOnComputer; // activate the local OCR helper
         }
         Lines::Sources sources = Lines::Load(SharedFolder());
         sources.ocr = w.helper;
@@ -639,7 +633,7 @@ void HomeWindow::WizardAccept() {
         w.window = w.windows[w.row];
         w.game = w.window_programs.value(w.row);
         sounds.Play(Sound::Select);
-        // A hook for its program first, else OCR; a window no program is known of is read by OCR.
+        // Offer text hooking if the window's process is known; otherwise go straight to OCR.
         if (w.game.name.isEmpty()) {
             WizardOcr();
         } else {
@@ -655,7 +649,7 @@ void HomeWindow::WizardAccept() {
         }
         sounds.Play(Sound::Select);
         if (w.core) {
-            // A core's game has its name: the boxes go to the program, and the game goes on.
+            // Core games already have a title; pass the confirmed OCR boxes back and resume.
             const auto done = std::move(w.core_done);
             w.core_done = nullptr;
             const QList<Lines::Box> boxes = w.boxes;
@@ -692,14 +686,14 @@ void HomeWindow::WizardAccept() {
         return;
     }
     default:
-        return; // a text hook's steps: wizard_hooks.inc
+        return; // text-hook steps are handled in wizard_hooks.inc
     }
 }
 
 void HomeWindow::WizardBack() {
     Wizard& w = *wizard;
     if (w.welcome) {
-        CloseWizard(); // the way out at the head: the library, as it is
+        CloseWizard(); // exit the welcome flow and return to the library
         return;
     }
     if (CoreHookStepOn()) {
@@ -721,7 +715,7 @@ void HomeWindow::WizardBack() {
             return;
         }
         if (!w.window.title.isEmpty()) {
-            // Back to where OCR was chosen: the window's ways, or the windows.
+            // Return to the step where OCR was selected (Match or Window).
             if (w.game.name.isEmpty()) {
                 WizardGo(Wizard::Window);
             } else {
@@ -793,8 +787,8 @@ void HomeWindow::WizardModule() {
         return;
     }
     const ModuleGame& game = games[w.row];
-    // One title a program: a library title already hooked in it is either this module's (it is
-    // that one) or another's, which would leave neither read by itself (Lines::HookedIn).
+    // Only one hooked title per process is allowed (Lines::HookedIn): reuse the existing entry
+    // if it already uses this module, or refuse if the process is hooked differently.
     QString id;
     for (const Lines::Title& known : Lines::Load(SharedFolder()).titles) {
         if (known.by != QStringLiteral("hook") || known.process.compare(game.script.program, Qt::CaseInsensitive) != 0) {
@@ -811,7 +805,7 @@ void HomeWindow::WizardModule() {
     QString path;
     for (const Hooks::Program& one : w.running) {
         if (one.name.compare(game.script.program, Qt::CaseInsensitive) == 0) {
-            path = one.path; // where it is, for Steam's box art of it
+            path = one.path; // executable path used to locate local or Steam cover art
         }
     }
     if (id.isEmpty()) {
@@ -832,7 +826,7 @@ void HomeWindow::WizardModule() {
     shelf_stage = shelf_log = false;
     CloseWizard();
     SetPages(false);
-    // Its box art at once, where it has none yet (a test run fetches nothing).
+    // Fetch cover art immediately if missing (skipped in dry-run tests).
     if (!dry_run && !QFileInfo::exists(Art::CoverFile(SharedFolder(), id))) {
         FindArtOf(id, game.name, Lines::System, path);
     }
@@ -856,7 +850,7 @@ void HomeWindow::WizardArea(const QRectF& area) {
 bool HomeWindow::WizardKey(int key) {
     Wizard& w = *wizard;
     if (key == Qt::Key_F4) {
-        return false; // the theme, as everywhere on this page
+        return false; // let the parent handle F4 theme toggling
     }
     if (w.welcome) {
         return WelcomeKey(key);
@@ -868,7 +862,7 @@ bool HomeWindow::WizardKey(int key) {
         return CoreHookKey(key);
     }
     if (w.step == Wizard::Console && key == Qt::Key_H) {
-        CoreHookOpen(); // a game of it that no script reads, by hook (wizard_core_hooks.inc)
+        CoreHookOpen(); // open core hook setup for games without a script (wizard_core_hooks.inc)
         return true;
     }
     if (key == Qt::Key_Return || key == Qt::Key_Enter) {
@@ -936,7 +930,7 @@ bool HomeWindow::WizardKey(int key) {
         break;
     case Wizard::Area:
         if (across || along) {
-            // A hundredth of the picture a press: its place, or (L and R change which) its size.
+            // Adjust the active OCR box position or size (toggled by Q/E/PageUp/PageDown) in 1% steps.
             const double dx = across ? by * 0.01 : 0, dy = along ? by * 0.01 : 0;
             QRectF area = w.Rect();
             if (w.sizing) {
@@ -954,8 +948,8 @@ bool HomeWindow::WizardKey(int key) {
             sounds.Play(Sound::Tab);
             update();
         } else if (key == Qt::Key_N || key == Qt::Key_M || key == Qt::Key_Tab || key == Qt::Key_Delete || key == Qt::Key_X) {
-            // Another box (N: read with the text; M: read only when asked for), the next one in
-            // hand (Tab), the one in hand taken away (X; never the text's own).
+            // Manage OCR capture boxes: N adds an automatic extra box, M adds an on-request box,
+            // Tab cycles the active box, and X/Delete removes the active extra box (not box 0).
             const int count = static_cast<int>(w.boxes.size());
             if (key == Qt::Key_Tab) {
                 w.box = (w.box + 1) % count;
@@ -990,7 +984,7 @@ bool HomeWindow::WizardKey(int key) {
         break;
     case Wizard::Name:
         if (along) {
-            // Down into the records that have what was typed in their name; up and out again.
+            // Navigate down into matching title record suggestions or back up to free-text entry.
             const QList<NamedRecord> like = RecordsLike(w.typed);
             const int next = std::clamp(w.suggestion + by, -1, static_cast<int>(like.size()) - 1);
             if (next != w.suggestion) {
@@ -1004,7 +998,7 @@ bool HomeWindow::WizardKey(int key) {
     default:
         break;
     }
-    return true; // while it is open every key is its own
+    return true; // consume all keys while the wizard is open
 }
 
 bool HomeWindow::WizardPress(const QPointF& at) {
@@ -1023,7 +1017,7 @@ bool HomeWindow::WizardPress(const QPointF& at) {
         } else if (hit.kind == 22) {
             WizardAccept();
         } else if (hit.kind == 21) {
-            // A click chooses, a second one takes, as on the shelf.
+            // Single-click selects an item; clicking the already-selected item confirms it.
             int& chosen = w.welcome ? w.row : w.step == Wizard::Doors ? w.door : w.step == Wizard::Helper ? w.field : w.row;
             if (chosen == hit.index && w.step != Wizard::Helper) {
                 WizardAccept();
@@ -1056,7 +1050,7 @@ void HomeWindow::WizardDrag(const QPointF& at, bool done) {
     if (!w.drawing) {
         return;
     }
-    // The pointer draws the area: from where it was pressed to where it is, within the picture.
+    // Convert pointer drag endpoints into a normalized OCR box within the image bounds.
     const QRectF box = w.picture_box;
     const auto share = [&](const QPointF& point) {
         return QPointF(std::clamp((point.x() - box.left()) / box.width(), 0.0, 1.0), std::clamp((point.y() - box.top()) / box.height(), 0.0, 1.0));
@@ -1084,7 +1078,7 @@ QString HomeWindow::AddWindowTitle(const QString& title, const QString& window, 
         return {};
     }
     if (!picture.isNull()) {
-        // The window as it looks now is the title's cover, until it has a better one.
+        // Save the current window capture as the initial cover image.
         const QString cover = Lines::CoverOf(folder, id);
         QDir().mkpath(QFileInfo(cover).path());
         picture.scaled(1280, 1280, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(cover, "JPEG", 90);
@@ -1109,7 +1103,7 @@ void HomeWindow::SetOcrHelper(const QString& address, const QString& source, con
         sources.ocr.source = source;
     }
     sources.ocr.token = token;
-    sources.ocr.program.clear(); // set by hand: someone else's to run
+    sources.ocr.program.clear(); // manual endpoint; do not auto-launch a local helper
     Lines::Save(SharedFolder(), sources);
     Changed();
 }
@@ -1140,15 +1134,15 @@ void HomeWindow::PaintWizard(QPainter& p) {
     const ShelfLook& l = *shelf_look;
     Wizard& w = *wizard;
     if (w.welcome) {
-        PaintWelcome(p); // the first steps: welcome_page.inc
+        PaintWelcome(p); // first-run welcome steps in welcome_page.inc
         return;
     }
     if (HookStepOn()) {
-        PaintHook(p); // a text hook's steps: wizard_hooks.inc
+        PaintHook(p); // text-hook steps in wizard_hooks.inc
         return;
     }
     if (CoreHookStepOn()) {
-        PaintCoreHook(p); // a core's game read by hook: wizard_core_hooks.inc
+        PaintCoreHook(p); // core hook steps in wizard_core_hooks.inc
         return;
     }
     const QFont small = ShelfFont(l.mono, 11, 0.14);
@@ -1158,13 +1152,13 @@ void HomeWindow::PaintWizard(QPainter& p) {
     const QFont name_face = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 15.5);
     const QFont key_face = ShelfFont(l.display, 12, 0.16);
 
-    // The head: the way back, which door, which step of how many.
+    // Header bar: back link, title, door label, step counter, and clock.
     int steps = w.door == 0 ? 3 : w.door == 3 ? 2 : HookStepCount();
     int step = w.step == Wizard::Doors ? 1 : w.step == Wizard::Name ? steps : w.step == Wizard::Area || w.step == Wizard::Helper ? 4
                : w.step == Wizard::Console || w.step == Wizard::Game ? 3 : 2;
     if (w.door == 1 && (w.step == Wizard::Helper || w.step == Wizard::Area || (w.step == Wizard::Name && w.by_ocr))) {
-        // A window read by OCR: the doors, the window, (how it is read, where its program is
-        // known,) (the helper, where it had to be asked for,) the text's area, the name.
+        // Window OCR step count: doors, window, optional match step (if process known),
+        // optional helper setup step, OCR area, and title name.
         const int before = 2 + (w.game.name.isEmpty() ? 0 : 1), helper = w.helper_seen ? 1 : 0;
         steps = before + helper + 2;
         step = w.step == Wizard::Helper ? before + 1 : w.step == Wizard::Area ? before + helper + 1 : steps;
@@ -1185,7 +1179,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 
-    // What this step asks, large; under it, in a line, what answering it does.
+    // Step heading, footer key hints, and primary action button label.
     QString question, about, keys, key_label;
     switch (w.step) {
     case Wizard::Doors:
@@ -1235,7 +1229,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     default:
         break;
     }
-    // A step just come to: what it shows comes in, and its mark stands where it is.
+    // Reset transition animation and selection indicator when entering a new step.
     const int mark = w.step == Wizard::Doors ? w.door : w.step == Wizard::Helper ? w.field : w.step == Wizard::Name ? w.suggestion : w.row;
     if (wizard_seen_step != static_cast<int>(w.step)) {
         wizard_seen_step = static_cast<int>(w.step);
@@ -1250,22 +1244,22 @@ void HomeWindow::PaintWizard(QPainter& p) {
     Put(p, ShelfFont(l.display, 27, 0.02), ShelfLeft, ShelfTop + 44, question, l.ink);
 
     const double bottom = ShelfBottom;
-    // The one filled thing: the key that goes on (the doors have theirs in the chosen door).
+    // Primary action button (Doors renders its own button inside the selected door).
     const QRectF key(WizardSide, bottom - 44, ShelfRight - WizardSide, 44);
     if (!key_label.isEmpty()) {
-        // Under the pointer it takes a line of the accent along its foot.
+        // Draw an accent bottom bar on hover.
         const double lit = Ease(22, 0, ShelfHovered(22, 0));
         p.fillRect(key, l.ink);
         p.fillRect(QRectF(key.left(), key.bottom() - 4 * lit, key.width(), 4 * lit), l.accent);
         Put(p, key_face, key.center().x(), key.center().y() + 4.6 - 1.5 * lit, key_label, l.ground, 2);
         shelf_hits.append({key, 22, 0});
     }
-    // The right column's table: what is known so far.
+    // Right-column key/value summary table.
     const auto facts = [&](double y, const QList<QPair<QString, QString>>& rows) {
         for (const auto& row : rows) {
             p.fillRect(QRectF(WizardSide, y - 19, ShelfRight - WizardSide, 1), l.rule);
             Put(p, tiny, WizardSide, y, row.first, l.muted);
-            // A name in Japanese in the text face: the mono face has none.
+            // Use the Japanese UI font when the value contains Japanese glyphs.
             const QFont said = HasJapanese(row.second) ? ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 14) : value;
             Put(p, said, ShelfRight, y, Paint::Fit(row.second, said, ShelfRight - WizardSide - 96), l.ink, 1);
             y += 30;
@@ -1273,11 +1267,11 @@ void HomeWindow::PaintWizard(QPainter& p) {
         p.fillRect(QRectF(WizardSide, y - 19, ShelfRight - WizardSide, 1), l.rule);
         return y;
     };
-    // Numbered rows between hairlines, as the pages have them.
+    // Draws a numbered selection list with horizontal dividers and an animated indicator.
     const auto rows = [&](double left, double width, double y, const QList<QPair<QString, QString>>& list, int chosen, int kind) {
         p.fillRect(QRectF(left, y - 22, width, 1), l.rule);
         if (!list.isEmpty()) {
-            p.fillRect(QRectF(left, y - 21 + std::clamp(wizard_mark_at, 0.0, list.size() - 1.0) * 34, 3, 33), l.accent); // glides
+            p.fillRect(QRectF(left, y - 21 + std::clamp(wizard_mark_at, 0.0, list.size() - 1.0) * 34, 3, 33), l.accent); // animated active indicator
         }
         for (int i = 0; i < list.size(); ++i) {
             const bool on = i == chosen;
@@ -1297,7 +1291,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     const double table_width = WizardSide - 50 - ShelfLeft;
 
     if (w.step == Wizard::Doors) {
-        // Three doors side by side, a hairline between them; the one in hand in ink, with the key.
+        // Side-by-side entry doors separated by vertical rules; the active door shows the action button.
         const double width = (ShelfRight - ShelfLeft) / DoorCount;
         const Lines::Sources sources = Lines::Load(SharedFolder());
         const QList<QPair<QString, QString>> door_facts[] = {
@@ -1321,7 +1315,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
                 p.fillRect(QRectF(left, WizardTop, 1, bottom - WizardTop), l.rule);
             }
             const double lit = Ease(21, i, ShelfHovered(21, i));
-            // The door in hand under a line of the accent, which grows out from its left as it is taken.
+            // Draw an animated top accent bar across the selected door.
             const double taken = Ease(25, i, on);
             if (taken > 0) {
                 p.fillRect(QRectF(inner, WizardTop, room * taken, 3), l.accent);
@@ -1349,7 +1343,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
         }
 #ifndef HOME_PUBLIC
     } else if (w.step == Wizard::Module) {
-        // The PC games Furoshiki has a module for: the game's own name, its program and version.
+        // List PC games with built-in Furoshiki modules.
         const QList<ModuleGame> games = ModuleGames();
         const auto runs = [&](const QString& program) {
             return std::any_of(w.running.begin(), w.running.end(), [&](const Hooks::Program& one) { return one.name.compare(program, Qt::CaseInsensitive) == 0; });
@@ -1364,7 +1358,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             Wrapped(p, body, QRectF(ShelfLeft, WizardTop + 10, table_width, 80), QStringLiteral("THIS BUILD OF FUROSHIKI HAS NO GAME MODULES."), l.muted);
         } else {
             const ModuleGame& game = games[w.row];
-            QString engine = game.script.runs_on; // "PC, Rance10.exe (32-bit, AliceSoft System 4)": what follows the program
+            QString engine = game.script.runs_on; // Extract engine details after the program name (e.g., "PC, Rance10.exe (32-bit, AliceSoft System 4)")
             engine = engine.section(QStringLiteral(", "), 1).trimmed();
             if (engine.startsWith(game.script.program, Qt::CaseInsensitive)) {
                 engine = engine.mid(game.script.program.size()).trimmed();
@@ -1413,7 +1407,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
                 w.row == 0 ? QStringLiteral("ADDS EVERY SUPPORTED GAME IN THE FOLDER. GAME SCRIPTS INSTALL AUTOMATICALLY; VIEW OR UPDATE THEM IN SETTINGS › GAME SCRIPTS.")
                            : QStringLiteral("ANY GAME. WHEN TEXT APPEARS, PRESS ESC AND CHOOSE \"SET TEXT AREA\"."), l.muted);
     } else if (w.step == Wizard::Game) {
-        // A file of the user's choosing first, then the games found that no script reads.
+        // Show the manual file-picker row first, followed by discovered games without a script.
         const int count = static_cast<int>(unread_games.size()) + 1;
         w.row = std::clamp(w.row, 0, count - 1);
         const int shown = 11, first = std::clamp(w.row - shown / 2, 0, std::max(0, count - shown));
@@ -1446,12 +1440,12 @@ void HomeWindow::PaintWizard(QPainter& p) {
         const QString known = KnownOcrService();
         const QString hints[] = {w.service ? (known.isEmpty() ? QStringLiteral("https://host:8794") : known) : QStringLiteral("http://127.0.0.1:8794"), QStringLiteral("furoshiki"),
                                  w.service ? QStringLiteral("from service settings") : QStringLiteral("from helper settings")};
-        // The token is not shown whole: its length, and its last characters.
+        // Mask the token, displaying only its last four characters.
         const QString& whole = w.service ? w.helper.service_token : w.helper.token;
         const QString token = whole.isEmpty() ? QString() : QString(std::max<qsizetype>(0, whole.size() - 4), QChar(0x2022)) + whole.right(4);
         const QString values[] = {w.service ? w.helper.service_address : w.helper.address, w.service ? w.helper.service_source : w.helper.source, token};
         double y = WizardTop + 36;
-        // Its address alone, where that is all it needs (Wizard::MoreFields).
+        // Show only the address field unless source/token fields are required (Wizard::MoreFields).
         const int fields = w.MoreFields() ? 3 : 1;
         w.field = std::clamp(w.field, 0, fields - 1);
         for (int i = 0; i < fields; ++i) {
@@ -1469,7 +1463,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
         double after = facts(WizardTop + 27, {{w.service ? QStringLiteral("OCR SERVICE") : QStringLiteral("OCR HELPER"),
                                                w.helper_ok ? QStringLiteral("CONNECTED") : w.helper_asking ? QStringLiteral("TESTING…") : QStringLiteral("NOT TESTED")},
                                               {QStringLiteral("OCR RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")}});
-        // What it said, under the table and never on it; then where a helper comes from.
+        // Render connection status below the summary table, followed by local helper download instructions.
         if (!said.isEmpty()) {
             after += Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 110), said, w.helper_ok ? l.ink : l.muted) + 14;
         }
@@ -1479,9 +1473,9 @@ void HomeWindow::PaintWizard(QPainter& p) {
                     l.muted);
         }
     } else if (w.step == Wizard::Window) {
-        // The windows, each as it looks now, four across; the one in hand edged in ink.
+        // Grid of live window thumbnails (four columns), highlighting the selected window.
         const int count = static_cast<int>(w.windows.size());
-        // Two rows of them, each with its name under it, above the line that counts them and the key.
+        // Layout two rows of thumbnails with captions above the footer status line.
         const double gap = 20, cell = (ShelfRight - ShelfLeft - gap * (WindowColumns - 1)) / WindowColumns, under = 36;
         const double pitch = (bottom - 58 - (WizardTop + 4)) / WindowRows, tall = std::min(cell * 9 / 16, pitch - under);
         const int first_row = std::max(0, w.row / WindowColumns - (WindowRows - 1));
@@ -1521,8 +1515,8 @@ void HomeWindow::PaintWizard(QPainter& p) {
         Put(p, small, ShelfLeft, bottom - 14, QStringLiteral("%1 %2%3").arg(count).arg(count == 1 ? QStringLiteral("WINDOW") : QStringLiteral("WINDOWS"))
                 .arg(w.helper_asking ? (OcrHelper::Instance().Starting() ? QStringLiteral(" · STARTING THE OCR HELPER…") : QStringLiteral(" · CONNECTING TO THE OCR HELPER…")) : w.helper_ok ? QStringLiteral(" · OCR HELPER CONNECTED") : QString()), l.muted);
     } else if (w.step == Wizard::Area) {
-        // The window's picture, as large as the column lets it be; outside the area it is
-        // dimmed, the area itself edged in the accent with a grip at its corner.
+        // Fit the captured window image in the left column, dimming everything outside the
+        // OCR capture boxes and highlighting the active box with a corner handle.
         const QRectF room(ShelfLeft, WizardTop + 4, WizardSide - 40 - ShelfLeft, bottom - WizardTop - 4);
         QRectF box = room;
         if (!w.picture.isNull()) {
@@ -1549,8 +1543,8 @@ void HomeWindow::PaintWizard(QPainter& p) {
         p.setPen(QPen(l.rule, 1));
         p.setBrush(Qt::NoBrush);
         p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
-        // Every box, each with what it is; the one in hand in the accent with its grip, one read
-        // only on request with a broken edge.
+        // Draw each OCR box with its label; highlight the active box and use a dashed border
+        // for on-request boxes.
         const auto kind_of = [&](int i) {
             return i == 0 ? QStringLiteral("MAIN") : w.boxes[i].ask ? QStringLiteral("ON REQUEST") : QStringLiteral("EXTRA");
         };
@@ -1575,7 +1569,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
                                                     {QStringLiteral("PLACE"), QStringLiteral("X %1  Y %2  W %3  H %4").arg(percent(w.Rect().x()), percent(w.Rect().y()), percent(w.Rect().width()), percent(w.Rect().height()))},
                                                     {QStringLiteral("ARROWS"), w.sizing ? QStringLiteral("RESIZE") : QStringLiteral("MOVE")}});
         shelf_hits.append({QRectF(WizardSide, after - 49, ShelfRight - WizardSide, 30), 24, 0});
-        // The boxes' own keys, for the pointer too.
+        // Clickable shortcuts for adding, cycling, and removing OCR boxes.
         {
             double at = WizardSide;
             const QPair<QString, int> words[] = {{QStringLiteral("N ADD AREA"), Qt::Key_N}, {QStringLiteral("M ADD ON REQUEST"), Qt::Key_M},
@@ -1587,7 +1581,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
                 at += wide + 16;
             }
         }
-        // What the helper reads there.
+        // Live OCR test result for the active capture box.
         Put(p, tiny, WizardSide, after + 36, QStringLiteral("READ"), l.muted);
         const QRectF said(WizardSide, after + 50, ShelfRight - WizardSide, key.top() - after - 68);
         if (w.read_ok && !w.read.isEmpty()) {
@@ -1599,7 +1593,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             Wrapped(p, body, said, state, l.muted);
         }
     } else if (w.step == Wizard::Name) {
-        // The name on a line of its own, large; whether a record is exactly that; the records.
+        // Title name input field and filtered list of known title records.
         const bool japanese = HasJapanese(w.name);
         Field(p, l, japanese ? ShelfFont(l.text, 30) : ShelfFont(l.display, 24, 0.02), ShelfLeft, WizardTop + 52, table_width, japanese ? w.name : w.name.toUpper(),
               QStringLiteral("NAME"), w.suggestion < 0);
@@ -1636,7 +1630,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 23, i});
             y += 34;
         }
-        // At the right: what goes onto the shelf.
+        // Right-column summary of the title to be added.
         int more = 0;
         if (!key_of.isEmpty()) {
             CastOf(key_of, 0, &more);

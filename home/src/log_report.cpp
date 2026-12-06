@@ -31,7 +31,7 @@ const QRegularExpression& SecretName() {
     return name;
 }
 
-/// A setting that holds where a service of the user's is: its host is theirs to keep too.
+/// Matches setting keys that store service addresses or URLs whose hostnames should be redacted.
 const QRegularExpression& AddressName() {
     static const QRegularExpression name(QStringLiteral("address|server|url$|host"), QRegularExpression::CaseInsensitiveOption);
     return name;
@@ -63,7 +63,7 @@ QSet<QString> HostsIn(const QString& value) {
     return hosts;
 }
 
-/// What a kept name and value give to hide: the value under a secret's name, the hosts under an address's.
+/// Collects sensitive values (for secret-like keys) or hostnames (for address-like keys) to redact.
 void Take(QSet<QString>& found, const QString& name, const QString& value) {
     if (SecretName().match(name).hasMatch()) {
         if (LooksSecret(value)) {

@@ -11,13 +11,12 @@ import java.util.zip.ZipFile
 import org.json.JSONObject
 
 /**
- * Newer revisions of the installed dictionaries, from inside the app. A Yomitan dictionary that
- * can be updated says so in its index.json (isUpdatable, indexUrl, downloadUrl), which the
- * dictionary engine keeps with it. [check] asks each one's index address what its revision is
- * now; [apply] downloads the newer archive and puts it in the old one's place: the same place in
- * the lookup order, on or off as it was, with the name, CSS, tab and card category the user gave
- * it, also where the new revision has another title. The old one is taken out only once the
- * download is a whole dictionary of another revision. The same on the desktop (dictionary_shelf).
+ * Checks for and applies in-app updates to installed Yomitan dictionaries. Updatable dictionaries
+ * declare isUpdatable, indexUrl, and downloadUrl in index.json, which the dictionary engine
+ * stores. [check] queries each indexUrl for a newer revision; [apply] downloads and imports the
+ * new archive in place, preserving lookup order, enabled state, custom name, CSS, tab kind, and
+ * card category even if the title changes. The old dictionary is replaced only after the new
+ * archive validates and imports cleanly. Matches desktop dictionary_shelf behaviour.
  */
 object DictionaryUpdates {
     /** A dictionary with a newer revision than the one installed. */
@@ -131,10 +130,10 @@ object DictionaryUpdates {
     class Failed(message: String) : Exception(message)
 
     /**
-     * Downloads [update] into [folder] and puts it in the old dictionary's place. [progress]
-     * says the share done, 0 to 1 (the download is the first half). Returns the new title.
-     * Throws [Failed] with what to tell the user, or [RecommendedDictionaries.Cancelled] when
-     * cancelled; the old dictionary is only replaced once the new revision imports cleanly, and
+     * Downloads [update] into [folder] and replaces the existing dictionary in place. [progress]
+     * reports overall progress from 0 to 1 (download is the first half). Returns the new title.
+     * Throws [Failed] with a UI-ready error message, or [RecommendedDictionaries.Cancelled] on
+     * cancellation; the existing dictionary is kept until the new revision imports cleanly, and
      * the temporary download is always deleted afterwards.
      */
     fun apply(
@@ -198,7 +197,7 @@ object DictionaryUpdates {
         }
     }
 
-    /** What the user set for the dictionary titled [from], by its title, given to [to] too. */
+    /** Copies per-title dictionary preferences from [from] to [to] when a dictionary is renamed. */
     fun carry(preferences: SharedPreferences, from: String, to: String) {
         val editor = preferences.edit()
         for (key in KEYED_BY_TITLE) {

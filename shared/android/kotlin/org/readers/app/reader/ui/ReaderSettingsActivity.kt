@@ -337,9 +337,9 @@ class ReaderSettingsActivity : ReaderScreen() {
                 preferenceScreen.initialExpandedChildrenCount = Int.MAX_VALUE
                 scrollToPreference(focus)
             }
-            // Rows for what this device does not have: no on-screen controls where there is a second
-            // display (the maintainer, 2026-11-24), no second display's rows without one, no
-            // pointer's rows without a controller.
+            // Hide settings unsupported on this hardware: on-screen controls on dual-screen
+            // devices, second-display options on single-screen devices, and pointer options
+            // without a controller.
             for (key in hiddenHere(requireContext())) findPreference<Preference>(key)?.isVisible = false
             findPreference<EditTextPreference>(ReaderSettings.KEY_POPUP_CSS)?.setOnBindEditTextListener {
                 it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or

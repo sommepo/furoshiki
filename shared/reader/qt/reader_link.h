@@ -3,12 +3,11 @@
 
 #pragma once
 
-// What this app tells Reader Home, the one front for the reader apps: a file of its own in
-// the folder they share, <local data>/reader-home/apps/<app>.json, with where the program
-// is, how a game is started with it, the games it found whose text it can read, and its
-// reading statistics. Reader Home reads the file; nothing here depends on its being there.
+// Integration file written for Reader Home (<local data>/reader-home/apps/<app>.json),
+// describing the executable path, launch arguments, supported games, and reading statistics.
+// Reader Home reads this file if present; nothing here depends on Reader Home being installed.
 //
-// The same file is in every reader fork.
+// Shared across all reader forks.
 
 #include <QJsonObject>
 #include <QList>
@@ -18,15 +17,15 @@
 namespace ReaderUi::HomeLink {
 
 struct About {
-    QString app;           ///< "flycast-reader": the file's name, and how the statistics name it
-    QString name;          ///< "Flycast Reader"
-    QString system;        ///< "Dreamcast"
-    QStringList game_args; ///< The program's arguments for a game; "%ROM%" is the game's file
-    QStringList menu_args; ///< And for its own menu
-    /// Optional. The program's arguments for full screen, which Reader Home adds to a game's
-    /// unless games start in a window; "%ID%" in game_args is the game's ID, for an app that
-    /// starts a game by it; the console's label on Reader Home's line ("PS2") and its place
-    /// there (home/src/library.h). Left empty (and -1), Reader Home goes by its own list.
+    QString app;           ///< App identifier (e.g. "flycast-reader"), used as filename and stats key
+    QString name;          ///< Display name (e.g. "Flycast Reader")
+    QString system;        ///< Console name (e.g. "Dreamcast")
+    QStringList game_args; ///< Launch arguments for a game; "%ROM%" is replaced with the game path
+    QStringList menu_args; ///< Launch arguments for opening the app menu
+    /// Optional arguments added for fullscreen launch when not starting windowed. "%ID%" in
+    /// game_args is replaced with the game ID for apps that launch by ID. `short_name` and
+    /// `order` override the console badge label (e.g. "PS2") and sort order in Reader Home
+    /// (home/src/library.h); leave empty / -1 to use Reader Home's defaults.
     QStringList fullscreen_args{};
     QString short_name{};
     int order{-1};
@@ -36,23 +35,23 @@ struct Game {
     QString id;
     QString title;
     QString path;
-    QString cover; ///< A picture's file, or empty
-    /// False for a game no game script reads, which Furoshiki lists all the same (its own
-    /// lists only; the file then says "script": false).
+    QString cover; ///< Path to cover art image, or empty
+    /// False for games without a text-reading script that Furoshiki still lists (serialized as
+    /// "script": false).
     bool script{true};
 };
 
-/// The folder shared with Reader Home: READER_HOME_DIR when set (tests), else "reader-home"
-/// in the user's local data folder.
+/// Returns the shared Reader Home directory: READER_HOME_DIR if set (for tests), otherwise
+/// "reader-home" inside the local application data directory.
 [[nodiscard]] QString Folder();
 
-/// The settings every reader app takes from Reader Home: <folder>/settings.json, which
-/// Reader Home writes. Empty when there is none. `changed`, when given, is set to whether
-/// the file is another than at the last call with it (a caller asks now and then).
+/// Reads shared settings from <folder>/settings.json written by Reader Home, or returns an
+/// empty object if absent. If `changed` is non-null, sets it to whether the file changed
+/// since the previous call.
 [[nodiscard]] QJsonObject SharedSettings(bool* changed = nullptr);
 
-/// Writes the file anew. `games` and `stats` may be null: what the file had of them stays.
-/// True when the file was written (or needed no writing: nothing had changed but the time).
+/// Updates the app descriptor file. Passing null for `games` or `stats` preserves their
+/// existing values in the file. Returns true if written or if only the timestamp differed.
 bool Write(const About& about, const QList<Game>* games, const QJsonObject* stats);
 
 } // namespace ReaderUi::HomeLink

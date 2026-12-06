@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The host a 0xDC00 Agent script expects, inside the script itself (docs/hooks.md). Agent's own
-// runtime (libLoader.js of github.com/0xDC00/scripts, fetched at the user's request, never part
-// of this repository) asks its host for everything by send({cmd, ..., key}) and then waits in
-// recv(key).wait(): the script's file, the files it requires, its storage. frida-inject can send
-// nothing back to a script, so Furoshiki puts what would be asked for into the bundle (FILES,
-// MISSION, STORAGE: written in front of this file by Hooks::Agent::Bundle) and this file answers
-// in place. What is not a question goes out as it is: {cmd:"copy", text} is a line of the game.
+// In-script host shim for 0xDC00 Agent scripts (docs/hooks.md). Agent's runtime
+// (libLoader.js from github.com/0xDC00/scripts, downloaded on demand and not shipped in this
+// repository) requests files, imports, and storage from its host via send({cmd, ..., key}) and
+// blocks in recv(key).wait(). Because frida-inject cannot send replies back into a script,
+// Furoshiki prepends FILES, MISSION, and STORAGE (via Hooks::Agent::Bundle) and this shim
+// answers host requests locally. All other messages (such as {cmd:"copy", text}) are forwarded
+// unchanged to stdout.
 const __furoshiki = (function () {
     // frida-inject writes a message as a line of its output but lets it wait in a buffer; what is
     // sent as ['frida:stdout', text] it writes at once. So every message goes out as its own
@@ -150,13 +150,12 @@ const __furoshiki = (function () {
     return { send: vsend, recv: vrecv };
 })();
 
-// A click on another program's window is not the game's (the maintainer, 2026-12-02: a click in
-// Furoshiki's companion turned Rance X's page). Furoshiki's windows over a game never take the
-// focus, so that a full-screen game is not minimized; the game stays the active window, and a
-// game that reads its buttons with GetKeyState while it is active (Rance X does, 0x4fca4f)
-// counts a press anywhere. So the mouse buttons read as up, in every way a game asks, from a
-// press that begins over a window of another program until they are let go. A window the
-// pointer goes through (WS_EX_TRANSPARENT: Furoshiki's layer over the game) is not another's.
+// Suppress mouse clicks that begin over another application's window. Furoshiki's overlay and
+// companion windows avoid taking focus so full-screen games are not minimized, which leaves the
+// game active. Games that poll mouse buttons with GetKeyState while active (such as Rance X at
+// 0x4fca4f) would otherwise treat clicks in external windows as game input. Report mouse buttons
+// as released from press until release whenever a press starts over another process's window,
+// ignoring click-through windows (WS_EX_TRANSPARENT, such as Furoshiki's overlay).
 (function keepOtherWindowsClicks() {
     if (Process.platform !== 'windows') return;
     try {
@@ -222,14 +221,13 @@ const __furoshiki = (function () {
     }
 })();
 
-// The controller kept from the game while Furoshiki's popup over it has it (the maintainer,
-// 2026-12-04: the d-pad went through the popup's entries and turned the game's page as well).
-// Furoshiki keeps one byte in a file (FUROSHIKI_PAD_FILE, written in front of this file by
-// Hooks::Runner): '1' while the popup has the controller and until every button pressed
-// meanwhile is let go. Then the game's reads of a controller come back as a controller at
-// rest, in each way a game reads one: DirectInput 8's devices (Rance 01 and Subahibi: no button
-// down, the hats centred, the axes as they were before; buffered presses dropped), XInput, and
-// winmm's joystick calls. The keyboard and the mouse are left alone.
+// Block controller input from reaching the game while Furoshiki's dictionary popup owns the
+// gamepad, preventing popup navigation (such as D-pad input) from advancing the game. Furoshiki
+// maintains a 1-byte flag file (FUROSHIKI_PAD_FILE, prepended by Hooks::Runner) set to '1' while
+// the popup holds the controller and until all buttons pressed during that time are released.
+// While active, controller polls return an idle state across DirectInput 8 (buttons cleared,
+// POV hats centered, axes held at their last pre-popup values, buffered events dropped; used by
+// Rance 01 and Subahibi), XInput, and winmm joystick APIs. Keyboard and mouse input are untouched.
 (function keepPadFromGame() {
     if (Process.platform !== 'windows' || typeof FUROSHIKI_PAD_FILE === 'undefined') return;
     const abi = Process.pointerSize === 4 ? 'stdcall' : 'win64';

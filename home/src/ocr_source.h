@@ -48,7 +48,7 @@ public:
     }
     /// For the log and the tests: whether the window is there and what the helper says.
     [[nodiscard]] QString Status() const;
-    /// For the user, as a sentence.
+    /// Human-readable status sentence for the UI.
     [[nodiscard]] QString Said() const;
     /// The characters' places of the line handed over last, 0-1 of the window's picture.
     [[nodiscard]] const QList<QRectF>& Boxes() const {

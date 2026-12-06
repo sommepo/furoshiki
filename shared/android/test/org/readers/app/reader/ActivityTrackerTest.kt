@@ -87,7 +87,7 @@ class ActivityTrackerTest {
         // So are the same words under another source, as a game gives them after a menu.
         assertFalse(tracker.onLine(line("道を見張れ", "a2"), t0 + 11 * second).counted)
         assertFalse(tracker.onLine(line(" 道を見張れ\n", "a3"), t0 + 12 * second).counted)
-        // A line of signs alone is no reading.
+        // Punctuation-only lines are not counted as reading.
         assertFalse(tracker.onLine(line("……！？", "dots"), t0 + 13 * second).counted)
         tracker.flush()
         var total = store.total()
@@ -278,7 +278,7 @@ class ActivityTrackerTest {
         val tracker = tracker(store)
         tracker.onLine(line("あ", "a"), t0)
         tracker.flush()
-        // The user deleted the session in the statistics screen.
+        // Simulate deleting the active session from the statistics screen.
         store.sessions.clear()
         store.daily.clear()
         tracker.reset()

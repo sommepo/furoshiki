@@ -3,14 +3,12 @@
 
 #pragma once
 
-// A PC title started from the library, as a core's game is (the maintainer, 2026-12-03: "parity
-// with pc ver and other furoshiki games", and Gaming Mode on the Steam Deck, where only the app in
-// front shows and nothing else can start the game). Choosing a title read by a hook starts its
-// program when it is not running: on Windows the program itself, on Linux through Proton (the
-// newest found, else GE-Proton fetched into the shared folder, hook_fetch.h's "proton") in a
-// prefix of Furoshiki's own, in Japanese. The program's file is the title's `path` where that is a
-// file here; it is learnt from the running program, looked for by name in the game folders, or
-// chosen by the user.
+// Launches PC titles directly from the Furoshiki library, matching emulated console games and
+// supporting Steam Deck Gaming Mode where no external launcher can run alongside. Selecting a
+// hooked title starts its executable if not already running: directly on Windows, or via Proton
+// on Linux (preferring the newest installed Proton, otherwise downloading GE-Proton into the
+// shared folder) using a shared Japanese-locale prefix. The executable path comes from the saved
+// title record, a running process, a scan of configured game folders, or a file picker prompt.
 
 #include <optional>
 #include <QProcessEnvironment>
@@ -30,8 +28,8 @@ inline const QString ProtonRelease = QStringLiteral("GE-Proton11-16");
 /// process has mapped (Wine maps the program's own file); empty where none is.
 [[nodiscard]] QString RunningFile(qint64 pid, const QString& name, const QString& proc = QStringLiteral("/proc"));
 
-/// A path as this system has it: on Linux a Windows path of Wine's drive Z: ("Z:\home\…") is the
-/// Linux path it stands for; anything else as it is.
+/// Converts a Wine Z: drive path ("Z:\home\…") to a native Linux path on non-Windows systems;
+/// returns all other paths unchanged.
 [[nodiscard]] QString LocalPath(const QString& path);
 
 /// The program's file: `known` where it is a file here, else a file named `name` (any case) in
@@ -51,7 +49,7 @@ struct Plan {
     QStringList arguments;
     QString folder;   ///< Its working folder: the program's own
     QProcessEnvironment environment;
-    QString with;     ///< What runs it, for the user: "GE-Proton11-16"; empty: itself
+    QString with;     ///< Display name of the compatibility runner (e.g. "GE-Proton11-16"), or empty if launched directly
     QString log;      ///< Where its output goes
 };
 

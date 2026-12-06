@@ -1,8 +1,7 @@
 /* SPDX-FileCopyrightText: Readers contributors
    SPDX-License-Identifier: GPL-2.0-or-later
-   Dense: as much as fits, for a small popup and a quick glance (after Nazeka): the word, its
-   reading and its senses run on in lines, no boxes round anything, the first sense's glosses
-   brightest. */
+   Dense: compact layout for a small popup and quick scanning. The headword, reading, and
+   senses run inline without boxes, with the first sense's glosses highlighted. */
 :root {
   --font: "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
   --ground: rgba(17, 17, 20, 0.95); --text: #e8e8ea; --dim: #9a9aa6; --accent: #ffcf70; --edge: #3a3a44; --radius: 3px;

@@ -16,7 +16,7 @@ struct VoiceTrimOptions {
     int lead_padding_ms{200};  ///< Breathing room kept before detected speech start
     int tail_padding_ms{280};  ///< Breathing room kept after detected speech end
     qint64 anchor_frame{0};    ///< Where the line's timestamp sits in `input` (frames before it are lookback)
-    bool trim_start{true};     ///< False when the user asked for a fixed lead-in (keep from 0, still trim end)
+    bool trim_start{true};     ///< False when using a fixed lead-in (keep from frame 0, still trim end)
     bool trim_end{true};       ///< Cut after the line's voice ends
     bool bounded_end{false};   ///< True when `input` ends at the next line (drop short tail click/bleed)
     bool single_utterance{true}; ///< False for joined multi-line cards (keep pauses between lines)

@@ -9,10 +9,9 @@
 #   Furoshiki/README-steamdeck.txt  the steps (docs/steam-deck.md has the long form)
 #   tools/package-steamdeck.sh
 # Output: <build>/package-steamdeck/Furoshiki/, Furoshiki-steamdeck.tar.gz and its .sha256.
-# The build is the WebEngine build. Made on the dev line it is the dev line's, with every core,
-# Eden's too, for the maintainer's own Deck. READER_HOME_PUBLIC=1 makes the published one from a
-# public build (build-desktop-public-web, never Eden's core, the Linux package's licences and
-# notices), checked by release-check.py; furoshiki-release.sh makes it so from the public tree.
+# Uses the WebEngine build by default. On the dev line this bundles all cores including Eden.
+# READER_HOME_PUBLIC=1 packages the public build (build-desktop-public-web, excluding Eden,
+# with licences and notices) and verifies it with release-check.py, as run by furoshiki-release.sh.
 # Set READER_HOME_WEB=0 for the build without WebEngine, and the package-linux.sh variables as
 # there (READER_HOME_PACKAGE_CORES, READER_HOME_LINUX_BUILD...). FUROSHIKI_DECK_FROM_LINUX=1
 # takes the Linux package package-linux.sh has just made instead of making it again.
@@ -77,24 +76,23 @@ cat > "$out/furoshiki-deck" <<'SCRIPT'
 here="$(dirname "$(readlink -f "$0")")"
 # Full screen until chosen otherwise (the Settings page's Full screen row, or F11).
 export READER_HOME_FULL_SCREEN="${READER_HOME_FULL_SCREEN:-1}"
-# The Deck's 7-inch screen at 1280x800: Furoshiki's page fills it as it is. A scale makes the
-# popup, the menus over a game and the settings window larger too (FUROSHIKI_DECK_SCALE=1.25 in
-# Steam's launch options): at 1.25 the settings window no longer fits the screen (seen on the
-# stand-in screen, 2026-11-30), so none by default.
+# Default to 1x scaling on the Steam Deck's 1280x800 screen. Setting FUROSHIKI_DECK_SCALE=1.25
+# in Steam launch options enlarges the popup and menus, but makes the settings window taller
+# than 800 px, so scaling is disabled by default.
 export QT_SCALE_FACTOR="${QT_SCALE_FACTOR:-${FUROSHIKI_DECK_SCALE:-1}}"
 export QT_ENABLE_HIGHDPI_SCALING=0
-# gamescope offers X11 (Xwayland) to the program, the desktop (KDE) Wayland and X11: X11 in both.
+# gamescope exposes X11 (Xwayland); desktop mode (KDE) supports both Wayland and X11. Use X11 in both.
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"
-# The reader's layer, the popup and the audio prompt are windows of their own over the game.
-# gamescope shows one window of a program at a time: one of these, once it had the focus, took
-# the game's place and the screen went black but for the reader's line (the maintainer's Deck,
-# 2026-11-30). Kept out of the window manager they are drawn over the game, as on the Batocera box.
+# The reader overlay, dictionary popup, and audio prompt are separate windows over the game.
+# Because gamescope displays only one managed application window at a time, giving focus to a
+# managed overlay window would replace the game with a black screen. Marking them unmanaged
+# keeps them drawn on top of the game, as on Batocera.
 export READER_OVERLAY_UNMANAGED="${READER_OVERLAY_UNMANAGED:-1}"
-# The popup's page is drawn on the Deck's GPU (elsewhere on Linux without it: popup_web_engine.cpp,
-# for machines whose GL WebEngine cannot use). Without it, the popup's motion was clunkier than on
-# Windows and Android (the maintainer, 2026-11-30); with it, a tab's change at 60 frames a second
-# (radeonsi on the Deck, measured there). Chromium is also told not to slow a window it takes for
-# covered: under gamescope the popup, a window no window manager places, may be taken so.
+# Enable GPU rasterization for the WebEngine dictionary popup on Steam Deck (disabled by default
+# on generic Linux in popup_web_engine.cpp for compatibility with unsupported GL drivers). On the
+# Deck's radeonsi GPU this yields 60 fps tab transitions instead of sluggish software rendering.
+# Also disable Chromium occlusion throttling, since gamescope may report unmanaged overlay
+# windows as occluded.
 export QTWEBENGINE_CHROMIUM_FLAGS="${QTWEBENGINE_CHROMIUM_FLAGS:---ignore-gpu-blocklist --enable-gpu-rasterization --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling}"
 # Steam holds the Deck's controller and offers games its own gamepad (an Xbox one): SDL is to
 # take that one. The grips are read by the program itself from the controller (reader_pad).

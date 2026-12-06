@@ -3,8 +3,8 @@
 
 #pragma once
 
-// The menu's sounds. Move, Select and Back are recordings the maintainer gave (sounds/, built
-// in); the others are made here from sine waves when the app starts.
+// Menu sound effects. Move, Select, and Back use bundled recordings (sounds/); the remaining
+// sounds are synthesized from sine waves at startup.
 
 #include <memory>
 #include <QByteArray>

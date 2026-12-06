@@ -1,22 +1,21 @@
-// The shelf's time step (shelf_page.inc, PaintShelf): how much time one frame moves what glides.
+// Time step calculation for shelf animations (shelf_page.inc, PaintShelf).
 #pragma once
 
 #include <algorithm>
 
 namespace Home {
 
-/// `since`: seconds since the last frame was drawn. `moved`: something was still gliding when
-/// that frame was drawn. `frame_cost_ms`: what a frame takes to draw here, evened out.
+/// Computes the animation time step in seconds.
+/// `since`: seconds since the previous frame.
+/// `moved`: whether any animation was active on the previous frame.
+/// `frame_cost_ms`: smoothed frame draw time in milliseconds.
 ///
-/// In a move a step is the time that passed, so that a machine that draws slowly shows fewer
-/// frames of the move and never a longer one; at most a quarter of a second (a window that was
-/// out of sight, a stall), in which any glide is all but at its end. Until 2026-12-04 a frame
-/// that came more than 50 ms after the last counted as a sixtieth of a second: where a frame
-/// took 100 ms to draw, a change of tab of a third of a second took two seconds.
+/// While animating, steps by real elapsed time (clamped to 0.25 s to cap window-hidden stalls) so
+/// slower hardware drops frames instead of stretching transitions. Previously, frames slower than
+/// 50 ms were clamped to 1/60 s, turning a 330 ms transition into 2 seconds at 100 ms/frame.
 ///
-/// The first frame of a move, after the page stood still, is one frame on and not the time since
-/// the last frame (else it ate a tenth of a second of every glide's start): as long as a frame
-/// takes to draw here, since it is seen only once it is drawn, and no less than a sixtieth.
+/// On the first frame after being idle, steps by the smoothed frame cost (at least 1/60 s) rather
+/// than the idle interval so the start of an animation is not skipped.
 [[nodiscard]] inline double ShelfTimeStep(double since, bool moved, double frame_cost_ms) {
     if (moved) {
         return std::clamp(since, 0.0, 0.25);

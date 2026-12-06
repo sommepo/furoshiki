@@ -95,8 +95,8 @@ void DrawSoftShadow(QPainter& painter, const QRectF& box, qreal radius, qreal si
     }
 }
 
-/// The session line in the top right corner of `picture`, in one of its looks (proposals G,
-/// H, F and D of the maintainer's choice): "paper", "paper-dark", "card", "ink".
+/// Draws the session stats line in the top-right corner of `picture` using one of the supported
+/// styles: "paper", "paper-dark", "card", or "ink".
 void DrawSessionLine(QPainter& painter, const QString& style, const QString& line, bool paused,
                      const QRectF& picture, const ReaderOverlay::SessionTheme& theme) {
     const qreal size = std::clamp(picture.height() / 45.0, 11.0, 22.0);

@@ -23,8 +23,8 @@ object SharedDictionaries {
     data class File(val uri: Uri, val name: String, val size: Long)
 
     /**
-     * For an app that may read the device's files by their paths (Furoshiki, with all files
-     * access): the folder itself, which then stands in for the one a user gives each app.
+     * Optional provider returning a direct filesystem directory for builds with all-files access
+     * (e.g. Furoshiki), scanned in addition to any SAF folder selected via the system picker.
      */
     @Volatile
     var plainFolder: ((Context) -> java.io.File?)? = null
@@ -44,9 +44,9 @@ object SharedDictionaries {
         DocumentsContract.getTreeDocumentId(tree).substringAfterLast(':').ifEmpty { tree.lastPathSegment ?: "" }
 
     /**
-     * The archives in the folders this app has not imported yet: its own folder ([plainFolder])
-     * and the one given it, both (the maintainer, 2026-12-05, "Import folders not working": a
-     * folder chosen was set but never read where the app has its own). Off the main thread.
+     * Returns dictionary archives not yet imported from both the automatic plain folder
+     * ([plainFolder]) and any SAF folder selected via the picker, deduplicated by name and size.
+     * Off the main thread.
      */
     fun newFiles(context: Context): List<File> {
         val seen = seen(context)

@@ -137,8 +137,8 @@ class AnkiConnectClientTest {
 
     @Test
     fun aCardThroughTheMediaAddOnGetsTheGamesAddressByItself() {
-        // VN Library's media add-on, the way from a handheld into Anki on a computer, refuses
-        // a note without a web address in its source field. The game's own page is one.
+        // VN Library's media add-on rejects notes without a URL in the configured source field.
+        // The game's page URL satisfies this requirement.
         val url = SourceAddress.of(Console.Test.OTHER_GAME)
         assertTrue(url, url.startsWith("http")) // the console's own page: ConsoleTest
         assertEquals("", SourceAddress.of(""))
@@ -149,14 +149,14 @@ class AnkiConnectClientTest {
             anki, "Default", "Lapis", fields, listOf(Console.APP_KEY), Duplicates.ALLOW, url, title, known
         )
 
-        // Straight to AnkiConnect nothing is asked for and nothing is added to the note.
+        // Direct AnkiConnect calls do not require or inject a source URL.
         val plain = add(mapOf("Expression" to "館", "source" to "ファタモルガーナの館"))
         assertEquals(null, plain.field)
         assertEquals(1, stub.received("addNote").size)
         assertEquals("ファタモルガーナの館", fieldsOf(requests.last()).getString("source"))
 
-        // Through the add-on: refused once, answered with the address around the field's
-        // text, added. The user set nothing up for it.
+        // Through the media add-on: the first request is rejected, then retried with the game URL
+        // wrapping the field text without requiring manual configuration.
         stub.addressField = "source"
         val first = add(mapOf("Expression" to "館", "source" to "ファタモルガーナの館"))
         assertEquals(1496198395707L, first.id)
@@ -165,12 +165,12 @@ class AnkiConnectClientTest {
         assertEquals("<a href=\"$url\">ファタモルガーナの館</a>", fieldsOf(requests.last()).getString("source"))
         assertEquals("館", fieldsOf(requests.last()).getString("Expression"))
 
-        // Remembered, the next card is right the first time.
+        // Once the required field name is cached, subsequent notes succeed on the first request.
         val second = add(mapOf("Expression" to "扉", "source" to "ファタモルガーナの館"), known = "source")
         assertEquals("source", second.field)
         assertEquals(4, stub.received("addNote").size)
 
-        // A field nothing was mapped to gets the game's title, as text.
+        // An unmapped source field receives the HTML-escaped game title as its link text.
         stub.addressField = "Source"
         val unmapped = add(mapOf("Expression" to "鐘"))
         assertEquals("Source", unmapped.field)
@@ -179,14 +179,14 @@ class AnkiConnectClientTest {
             fieldsOf(requests.last()).getString("Source")
         )
 
-        // A format that maps the field to {url}, as in Yomitan, needs no help.
+        // A format that maps the field to {url}, as in Yomitan, needs no automatic wrapping.
         val before = stub.received("addNote").size
         val mapped = add(mapOf("Expression" to "鍵", "Source" to url))
         assertEquals(null, mapped.field)
         assertEquals(before + 1, stub.received("addNote").size)
         assertEquals(url, fieldsOf(requests.last()).getString("Source"))
 
-        // Anything else Anki says is passed on, and asked once.
+        // Other Anki errors are propagated immediately without retrying.
         val asked = stub.received("addNote").size
         val error = assertThrows(AnkiException::class.java) { add(mapOf("Expression" to "重複", "Source" to url)) }
         assertEquals("cannot create note because it is a duplicate", error.message)
@@ -195,8 +195,8 @@ class AnkiConnectClientTest {
 
     @Test
     fun theAddOnsRefusalsAreToldFromOtherErrors() {
-        // The add-on's own sentences (vnkit/anki_bridge.py in VN Library), with the field's
-        // name as its user configured it.
+        // Error messages from VN Library's media add-on (vnkit/anki_bridge.py), parameterized
+        // by the configured source field name.
         assertEquals("Source", SourceAddress.askedFor("Map Source to {url} in Yomitan so game media can be matched safely"))
         assertEquals("source", SourceAddress.askedFor("The source field must contain Yomitan’s {url}, not the page title"))
         assertEquals("Source URL", SourceAddress.askedFor("The Source URL field must contain Yomitan's {url}, not the page title"))

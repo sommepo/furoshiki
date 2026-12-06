@@ -98,9 +98,9 @@ int ControllerScreen::Rows() const {
 }
 
 const ControllerMap::Pad& ControllerScreen::ShownPad() const {
-    // Every tab draws the controller in the hand, with its own letters by place (the maintainer,
-    // 2026-11-20: the bottom button is the same button on every tab): the Steam Controller while
-    // the bridge has one, else a common gamepad.
+    // Every tab renders the currently connected physical controller with its native face-button
+    // labels in consistent physical positions (Steam Controller when connected via the bridge,
+    // otherwise the generic gamepad layout).
     const ControllerMap::Data& data = ControllerMap::Load();
     if (hand_steam) {
         return ControllerMap::PadOf({});
@@ -119,7 +119,7 @@ const ControllerMap::Pad& ControllerScreen::ConsolePad() const {
 }
 
 QString ControllerScreen::LabelIn(const ControllerMap::Pad& pad, const QString& id) const {
-    // The common gamepad has the letters of the pad in the hand (pad_names.h).
+    // Generic gamepad uses face-button labels matching the connected controller (pad_names.h).
     if (pad.id == QStringLiteral("generic")) {
         if (const QString own = PadNames::Label(hand_names, id); !own.isEmpty()) {
             return own;

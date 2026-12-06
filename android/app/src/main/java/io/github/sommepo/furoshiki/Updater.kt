@@ -17,14 +17,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * The in-app updater of a published build: the latest release on GitHub (`Releases`), checked at
- * most once a day as the page comes up and never while a game plays, downloaded into the app's
- * cache and installed through `PackageInstaller`, which asks the user to confirm. Android's
- * "install unknown apps" for Furoshiki is asked for the first time it is needed.
+ * In-app updater for release builds. Checks the latest GitHub release (`Releases`) at most once
+ * per day when the home screen opens (never during gameplay), downloads the APK into the app
+ * cache, and installs it via `PackageInstaller` with system confirmation. Requests Android's
+ * "install unknown apps" permission when needed.
  *
- * Only a build made for a release has it (`BuildConfig.FUROSHIKI_RELEASE` not empty): the dev
- * line's builds keep the home server's Files page (`Services.readUpdate`, dev only) instead.
- * What was found is kept in `files/release.json`: `{checked, tried, release, told}`.
+ * Active only in release builds where `BuildConfig.FUROSHIKI_RELEASE` is non-empty; dev builds
+ * use the home server's Files page (`Services.readUpdate`) instead. State is persisted in
+ * `files/release.json` as `{checked, tried, release, told}`.
  */
 object Updater {
     private const val TAG = "Updater"
@@ -79,9 +79,9 @@ object Updater {
     }
 
     /**
-     * Asks GitHub for the latest release. Never on the main thread. Returns the newer release, or
-     * null when none is newer; a failure when offline or GitHub did not answer (the page says
-     * nothing of it unless the user asked). A failed check is tried again an hour later at most.
+     * Fetches the latest release from GitHub. Must be called off the main thread. Returns the
+     * newer release or null if up to date, or a failure if offline or unreachable (silent during
+     * automatic checks). Failed checks are retried after at least one hour.
      */
     fun check(context: Context): Result<Releases.Release?> {
         if (!enabled) return Result.success(null)
@@ -198,7 +198,7 @@ object Updater {
     }
 }
 
-/** `PackageInstaller`'s answers: the confirmation it asks for is shown, a failure said. */
+/** Handles `PackageInstaller` callbacks, launching confirmation intents and showing error toasts. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
@@ -208,8 +208,8 @@ class UpdateReceiver : BroadcastReceiver() {
                 runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { Log.w("Updater", "could not ask to install: ${it.message}") }
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit // The app is replaced; nothing is left to say.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit // The user said no.
+            PackageInstaller.STATUS_SUCCESS -> Unit // App is replaced; no further action needed.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit // Installation cancelled at confirmation prompt.
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 Log.w("Updater", "install failed ($status): $message")

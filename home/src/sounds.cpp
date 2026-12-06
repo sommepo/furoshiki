@@ -134,12 +134,11 @@ QByteArray MakeSound(Sound sound) {
     return file;
 }
 
-// The sounds are mixed here and played through one audio output, opened once on a thread of
-// its own. QSoundEffect opened the device again for every sound: on Windows that held its
-// caller some 30 to 90 ms, and a wheel's quick turn (a move sound a row) stood the window still
-// for seconds (2026-11-05, the Z13); on a thread of their own the effects then fell silent for
-// long stretches after much scrolling. Now a sound is only added to the mix. The output is
-// paused after a few quiet seconds, so that an open stream does not keep the machine awake.
+// Menu sound effects are mixed internally and played through a single persistent audio output on a
+// dedicated thread. QSoundEffect reopened the audio device on every play, blocking the caller for
+// 30-90 ms on Windows (stalling the window during rapid scrolling) and later dropping out after
+// heavy scrolling even on a background thread. Mixing into one stream avoids reopening the device;
+// the sink suspends after a few seconds of silence so it does not prevent system sleep.
 namespace {
 
 constexpr int MixRate = 48000; // the recordings' rate; stereo, 16 bit
@@ -284,11 +283,9 @@ struct Sounds::Impl {
         sink = new QAudioSink(device, format, host);
         sink->setBufferSize(MixRate / 1000 * 4 * 60); // some 60 ms ahead
         broken = false;
-        // Windows takes a device away from a stream that is open on it (its format changed, it
-        // was unplugged, the machine slept: AUDCLNT_E_DEVICE_INVALIDATED), and the list of
-        // outputs need not change with that. Such an output never plays again, and the menus
-        // stayed silent until the program was started again (the maintainer's log, 2026-12-05):
-        // the next sound opens a new one.
+        // On Windows, an open audio stream can be invalidated (format change, device unplug, or
+        // system sleep: AUDCLNT_E_DEVICE_INVALIDATED) without firing audioOutputsChanged. Mark
+        // the sink broken so the next sound reopens a fresh stream instead of staying silent.
         QObject::connect(sink, &QAudioSink::stateChanged, host, [this, made = sink](QAudio::State state) {
             if (made == sink && state == QAudio::StoppedState && sink->error() != QAudio::NoError) {
                 qWarning("menu sounds: the output stopped (%d), opened again at the next sound", static_cast<int>(sink->error()));
@@ -308,7 +305,7 @@ struct Sounds::Impl {
 
 Sounds::Sounds() : d{std::make_unique<Impl>()} {
     for (int i = 0; i < static_cast<int>(Sound::Count); ++i) {
-        // The maintainer's own recordings (sounds/, built in as :/sounds/) where there is one.
+        // Load bundled recordings (sounds/, embedded as :/sounds/) when available, else synthesize.
         const QString recording = RecordingOf(static_cast<Sound>(i));
         QFile file(recording);
         if (!recording.isEmpty() && file.open(QIODevice::ReadOnly)) {
@@ -370,8 +367,8 @@ void Sounds::Play(Sound sound) {
     if (!d->enabled || d->mixer == nullptr || d->waves[i].empty()) {
         return;
     }
-    // One sound for one action (the maintainer, 2026-11-23: a click played both the move and the
-    // select sound): a second asked for within a moment of the first is the same action's.
+    // Debounce sounds within 70 ms so a single action (such as clicking an item) plays only one
+    // sound instead of overlapping move and select effects.
     static std::atomic<qint64> last_ms{-1000};
     const qint64 now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (now - last_ms.load() < 70) {

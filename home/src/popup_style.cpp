@@ -79,7 +79,7 @@ QJsonObject LookOf(const std::function<QString(const QString&)>& value) {
     const int fold = text("reader_popup_fold").toInt(&has_fold);
     const QString recall = text("reader_popup_recall");
     const QString audio = text("reader_popup_audio");
-    // Nothing chosen: 90 % solid, the published default since 2026-11-15 (ReaderSettings::PopupOpacity).
+    // Default to 90% opacity when unset (matching ReaderSettings::PopupOpacity).
     return QJsonObject{{QStringLiteral("opacity"), has_opacity ? std::clamp(opacity, 0, 100) : 90},
                        {QStringLiteral("radius"), has_radius ? std::clamp(radius, -1, 28) : -1},
                        {QStringLiteral("compact"), has_compact ? std::clamp(compact, 0, 9) : 0},
@@ -136,7 +136,7 @@ QList<PlaySetting> Settings(const QString& folder) {
     theme.key = QStringLiteral("popup.theme");
     theme.label = QStringLiteral("Popup theme");
     theme.kind = PlaySetting::Choice;
-    // "auto" (since 2026-11-17): the look of the shelf's theme (ReaderSettings::PopupThemeOfShelf).
+    // "auto" matches the current shelf theme (ReaderSettings::PopupThemeOfShelf).
     theme.default_value = QStringLiteral("auto");
     theme.choices = {QStringLiteral("auto"), QStringLiteral("console")};
     theme.choices += ReaderApp::ReaderSettings::PopupThemes();
@@ -264,9 +264,9 @@ std::optional<QString> Layered(const PlaySettings& play, const QString& folder, 
     }
     const PlaySettings::Resolved resolved = play.Value(SettingOf(folder, key), console, game);
     if (key == QStringLiteral("popup.design")) {
-        // What the page draws over the look: the design's own stylesheet where it is made over the
-        // look in use there, else nothing (the user's CSS of before is no longer drawn: designs
-        // took its place, 2026-11-10). Never the reader's own setting: a design is the program's.
+        // Compile the active design's CSS when its base matches the resolved theme; otherwise return
+        // an empty string. Legacy custom CSS files are ignored in favor of structured designs, and
+        // reader-level CSS settings are never used here.
         const QString theme = ReaderApp::ReaderSettings::ResolvePopupTheme(
             play.Value(SettingOf(folder, QStringLiteral("popup.theme")), console, game).value);
         const auto chosen = PopupDesign::Load(folder, resolved.value);

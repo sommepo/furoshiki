@@ -348,7 +348,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
                 conversion_step = done;
                 conversion_steps = total;
             };
-            // Quietly, beside whatever the user does meanwhile: two threads, not every core.
+            // Limit background conversion to two threads to avoid saturating the CPU during active use.
             options.threads = 2;
             const Dict::ImportResult result = engine->ImportFrom(source, options);
             if (stopping) {
@@ -363,7 +363,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
         if (stopping) {
             return;
         }
-        // As they were: which are on, and their order.
+        // Preserve enabled states and display order from the SQLite database.
         std::vector<std::int64_t> order;
         for (const Old& one : list) {
             for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
@@ -375,8 +375,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
         }
         engine->SetOrder(order);
         engine->Compact();
-        // Every dictionary there, with all its entries? Then the old file goes; else it stays,
-        // and the log says which did not come.
+        // Verify every dictionary and its entry counts before removing the old SQLite file.
         QStringList missing;
         {
             SqliteDb::Statement counts(old, "SELECT title, terms, metas FROM dictionaries");
@@ -396,8 +395,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
         if (!missing.isEmpty()) {
             qWarning("[Reader] Not converted whole, the old dictionaries file is kept: %s",
                      qPrintable(missing.join(QStringLiteral(", "))));
-            // What came short goes, so that the next start moves it again (else it would be
-            // passed over as moved, and fail the same way at every start).
+            // Remove partially converted dictionaries so the next startup retries them instead of skipping.
             std::vector<std::int64_t> short_ones;
             for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
                 if (missing.contains(QString::fromStdString(info.title))) {
@@ -405,7 +403,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
                 }
             }
             engine->Delete(short_ones);
-            sqlite_only = true; // this run goes on with the old file
+            sqlite_only = true; // keep using the SQLite database for this session
             {
                 QMutexLocker lock(&conversion_mutex);
                 conversion_failed = missing;
@@ -432,7 +430,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
             QMutexLocker lock(&conversion_mutex);
             conversion_failed = QStringList{QString::fromUtf8(error.what())};
         }
-        // The old file goes on; the next start tries again.
+        // Keep using the SQLite database; the next startup will retry conversion.
         sqlite_only = true;
         conversion_finished = true;
         converting = false;
@@ -440,7 +438,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
     }
     old.Close();
     {
-        // The engine answers from now on; the old file is let go, its data with it.
+        // Switch active lookups to the dictionary engine and release the old SQLite file.
         QMutexLocker lock(&mutex);
         styles_known = false;
         ++change_count;
@@ -450,7 +448,7 @@ void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
         Open(QStringLiteral(":memory:"));
     }
     for (const QString& gone : {sqlite_path, sqlite_path + QStringLiteral("-wal"), sqlite_path + QStringLiteral("-shm")}) {
-        QFile::remove(gone); // what cannot go now (Windows: still open) goes at the next start
+        QFile::remove(gone); // files still locked on Windows are cleaned up on the next startup
     }
 #else
     Q_UNUSED(sqlite_path);

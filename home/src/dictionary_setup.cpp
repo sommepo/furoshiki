@@ -178,7 +178,7 @@ std::optional<ParsedRevision> ParseRevision(const QString& text) {
     static const QRegularExpression sep(QStringLiteral(R"([.\-_T:])"));
     QStringList parts = numeric.split(sep, Qt::SkipEmptyParts);
     // Treat compact YYYYMMDD dates (19000101..29991231) as [YYYY, MM, DD] so they compare
-    // cleanly with dashed/dotted dates like 2026-12-05.
+    // cleanly with dashed/dotted dates like YYYY-MM-DD.
     if (parts.size() == 1 && parts[0].size() == 8) {
         const int year = parts[0].mid(0, 4).toInt();
         const int month = parts[0].mid(4, 2).toInt();

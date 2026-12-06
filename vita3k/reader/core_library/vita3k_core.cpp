@@ -161,12 +161,11 @@ const char *const VsyncKey = READER_CORE_SETTING_VSYNC;
 const char *const VolumeKey = READER_CORE_SETTING_VOLUME;
 const char *const LanguageKey = "psvita.language";
 
-// Vita3K's own settings (2026-11-30, the maintainer: "add back in all emulator settings"): the
-// rows of its Core, CPU, GPU, Audio and System pages, taken when a game starts (ApplyToConfig).
-// Left out: the renderer and the audio backend (Vulkan and the program's sound, SetUp), the GPU
-// and driver lists, the modules list of the manual modes, the debug and logging options, the
-// network, cameras, controllers and the interface's own, and what only Vita3K's OpenGL renderer
-// reads (its texture cache switch, SPIR-V shaders: this core draws with Vulkan).
+// Emulator-specific Vita3K settings from its Core, CPU, GPU, Audio, and System pages, applied
+// when a game starts (see ApplyToConfig). Excluded: renderer and audio backend (fixed to Vulkan
+// and the host audio adapter in SetUp), GPU/driver lists, manual module lists, debug/logging
+// options, network/camera/controller/UI settings, and OpenGL-only renderer options (texture
+// cache toggle and SPIR-V shaders).
 const char *const FilterChoices[] = { "Nearest", "Bilinear", "Bicubic", "FXAA", "FSR" };
 const char *const AnisotropicChoices[] = { "1x", "2x", "4x", "8x", "16x" };
 const char *const AccuracyChoices[] = { "0", "1" };
@@ -183,7 +182,7 @@ const reader_core_setting Settings[] = {
     { LanguageKey, "Language", READER_CORE_SETTING_CHOICE, "japanese", 0, 0, 0, LanguageChoices, 2 },
     { "psvita.modules_mode", "Module loading", READER_CORE_SETTING_CHOICE, "Automatic", 0, 0, 0, ModulesChoices, 3 },
     { "psvita.cpu_opt", "CPU optimisations", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0 },
-    // A choice kept as the switch it was until 2026-11-30 ("1" high).
+    // Stored as "0" (Standard) or "1" (High) for backwards compatibility with the earlier boolean toggle.
     { "psvita.high_accuracy", "GPU accuracy", READER_CORE_SETTING_CHOICE, "0", 0, 0, 0, AccuracyChoices, 2 },
     { "psvita.surface_sync", "Surface sync", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
     { "psvita.screen_filter", "Screen filter", READER_CORE_SETTING_CHOICE, "Bilinear", 0, 0, 0, FilterChoices, 5 },
@@ -199,11 +198,11 @@ const reader_core_setting Settings[] = {
     { "psvita.loading_delay", "Loading delay", READER_CORE_SETTING_NUMBER, "0", 0, 30, 1, nullptr, 0 },
     { READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0 },
 };
-// Every setting from the next game, but vertical sync, the frame limit, the volume and the speed.
+// All settings take effect on next game start except VSync, frame limit, volume, and speed.
 constexpr uint32_t AtStart = READER_CORE_SETTING_AT_START;
 const uint32_t SettingFlags[] = { AtStart, AtStart, 0, 0, 0, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart,
     AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, 0 };
-// The choices' names as the pages show them, one list per row of Settings (null: none).
+// Display labels for each choice setting, indexed parallel to Settings (null if none).
 const char *const AspectLabels[] = { "Automatic", "Stretch" };
 const char *const LanguageLabels[] = { "Japanese", "English" };
 const char *const ModulesLabels[] = { "Automatic", "Automatic + Manual", "Manual" };
@@ -779,8 +778,9 @@ stdfs::path ModuleFolder() {
 #endif
 }
 
-/// The user's firmware files, put in the system folder, installed into the core's Vita file
-/// system once each. Games need them; homebrew mostly does not, so none is no error.
+/// Installs any `.pup` firmware files placed in the system directory into the core's Vita
+/// filesystem (once per file). Commercial games require firmware, while homebrew typically does
+/// not, so missing firmware is not treated as a fatal error here.
 void InstallFirmware(const stdfs::path &vita_fs) {
     std::error_code error;
     bool any = false;

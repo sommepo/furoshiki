@@ -158,9 +158,9 @@ if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
 		OUTPUT_STRIP_TRAILING_WHITESPACE
 	)
 else()
-	# Reader fork: in the readers' repository there is no .git here; say the release the fork is
-	# (AGENTS.md: upstream tag v2.7), which RetroAchievements reads from the user agent: 0.0.0 is
-	# an emulator too old for it.
+	# Fallback version when building without a .git directory in this subdirectory: set the
+	# upstream Flycast release tag so RetroAchievements receives a valid version in its HTTP
+	# User-Agent header (0.0.0 is rejected as too old).
 	set(READER_FLYCAST_VERSION "v2.7" CACHE STRING "The Flycast release this fork is based on")
 	set(GIT_VERSION "${READER_FLYCAST_VERSION}")
 	set(GIT_HASH "000000000")

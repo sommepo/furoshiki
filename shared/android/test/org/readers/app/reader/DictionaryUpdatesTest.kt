@@ -24,7 +24,7 @@ import org.readers.app.reader.dict.DictionaryUpdates
 import org.readers.app.reader.dict.RecommendedDictionaries
 import org.robolectric.RobolectricTestRunner
 
-/** Which installed dictionaries have a newer revision, and what the user set for one carried to its new title. */
+/** Verifies dictionary update detection and migration of per-dictionary settings across title changes. */
 @RunWith(RobolectricTestRunner::class)
 class DictionaryUpdatesTest {
     private fun info(id: Long, title: String, revision: String, index: String = "", download: String = "") =
@@ -36,13 +36,13 @@ class DictionaryUpdatesTest {
         val update = DictionaryUpdates.newer(3, "Jitendex.org [2026-11-01]", "2026.11.01.0", index, "https://example.org/old.zip")!!
         assertEquals("2026.12.01.0", update.newRevision)
         assertEquals("https://example.org/new.zip", update.downloadUrl)
-        // The same revision, no index, an index that names no archive, or a file of the device: nothing.
+        // Skip updates with the same revision, missing/invalid index, missing download URL, or local file:// URL.
         assertNull(DictionaryUpdates.newer(3, "J", "2026.12.01.0", index, ""))
         assertNull(DictionaryUpdates.newer(3, "J", "1", null, "https://example.org/old.zip"))
         assertNull(DictionaryUpdates.newer(3, "J", "1", "<html>", "https://example.org/old.zip"))
         assertNull(DictionaryUpdates.newer(3, "J", "1", """{"revision":"2"}""", ""))
         assertNull(DictionaryUpdates.newer(3, "J", "1", """{"revision":"2","downloadUrl":"file:///sdcard/x.zip"}""", ""))
-        // The address the installed one named, where the index names none.
+        // Fall back to the installed dictionary's downloadUrl when the remote index omits one.
         assertEquals("https://example.org/old.zip", DictionaryUpdates.newer(3, "J", "1", """{"revision":"2"}""", "https://example.org/old.zip")!!.downloadUrl)
     }
 

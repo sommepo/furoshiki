@@ -83,9 +83,9 @@ std::vector<qint16> PcmTools::TrimToVoice(const std::vector<qint16>& input, int 
     const qint64 frames = static_cast<qint64>(input.size()) / channels;
     const qint64 anchor = std::clamp<qint64>(options.anchor_frame, 0, frames);
     const auto fallback = [&]() -> std::vector<qint16> {
-        // Without a clear voice/background separation (steady BGM or very short clip), do not
-        // dump the entire pre-line lookback buffer; keep a small cushion before `anchor`, or keep
-        // from 0 when the user asked for a fixed lead-in.
+        // Without a clear voice/background separation (steady BGM or very short clip), avoid
+        // keeping the entire pre-line lookback buffer; keep a small cushion before `anchor`, or
+        // keep from frame 0 when a fixed lead-in is configured.
         const qint64 cushion = static_cast<qint64>(rate) * 100 / 1000;
         const qint64 from = options.trim_start && anchor > 0 ? std::max<qint64>(anchor - cushion, 0) : 0;
         std::vector<qint16> slice(input.begin() + from * channels, input.begin() + frames * channels);
@@ -270,7 +270,7 @@ std::vector<qint16> PcmTools::TrimToVoice(const std::vector<qint16>& input, int 
             }
         }
     } else {
-        // User requested a fixed lead-in: keep from 0, anchor end-trimming on the line's speech.
+        // Fixed lead-in configured: keep from frame 0 and anchor end-trimming on the line's speech.
         for (std::size_t i = 0; i < islands.size(); ++i) {
             if (islands[i].end >= anchor_w) {
                 first_idx = i;

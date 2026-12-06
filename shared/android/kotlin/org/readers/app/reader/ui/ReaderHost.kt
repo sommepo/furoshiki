@@ -147,8 +147,8 @@ class ReaderHost(
         val settings = ReaderSettings(activity)
         fun toggle(label: Int, on: Boolean): String =
             (if (on) "\u2713  " else "     ") + activity.getString(label)
-        // No sentence card or backlog here (the maintainer, 2026-11-17): the controller's shortcuts
-        // and the LOG key under the trackpad have them.
+        // Sentence card and backlog are omitted here; they are accessed via controller shortcuts
+        // and the LOG button under the trackpad.
         val entries = listOf<Pair<String, () -> Unit>>(
             activity.getString(R.string.reader_statistics) to { openStatistics() },
             activity.getString(R.string.reader_dictionaries) to { openDictionaries() },

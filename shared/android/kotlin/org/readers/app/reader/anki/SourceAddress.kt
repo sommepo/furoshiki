@@ -14,12 +14,10 @@ import org.readers.app.reader.dict.JapaneseText
  * ID. That is what the marker {url} gives here, so a note format that maps a field to {url}
  * means the same in both.
  *
- * It matters for cards that go to Anki on a computer through VN Library's media add-on (the
- * way from a handheld into a desktop collection): the add-on refuses a note whose source
- * field holds no web address, because for VN Library's own cards that address is how it finds
- * the picture and the sound. This app brings its own. When the add-on refuses a card for
- * that reason, the field it names gets the game's address, as a link around what the field
- * held, and the card is sent again: the user sets nothing up for it.
+ * This matters when sending cards to desktop Anki through VN Library's media add-on, which
+ * rejects notes whose source field lacks a web URL (since VN Library locates media via that URL).
+ * When the add-on refuses a card for this reason, the requested field is automatically wrapped in
+ * a link using the game's URL and the note is resent with no manual setup required.
  */
 object SourceAddress {
     /** An address for the game ([Console.gamePage]), or nothing without a game's ID. */

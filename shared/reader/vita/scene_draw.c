@@ -8,8 +8,8 @@
 #include <string.h>
 #include <vita2d.h>
 
-/* The maintainer's look: indigo glass, a lavender double border, white text with a soft glow,
- * the word marked in magenta. */
+/* Default Vita popup palette: indigo glass, lavender double border, white text with a soft glow,
+ * and magenta word highlight. */
 #define POPUP_FILL RGBA8(0x24, 0x1c, 0x5c, 0xd8)
 #define PLAIN_FILL RGBA8(0x24, 0x1c, 0x5c, 0xff)
 #define SESSION_TEXT RGBA8(0xe8, 0xe4, 0xf8, 0x90)

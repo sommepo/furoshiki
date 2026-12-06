@@ -33,15 +33,15 @@ data class CardContext(
     /** The lines read just before this one, oldest first, for {context} and {previous-sentence}. */
     val before: List<String> = emptyList(),
     /**
-     * The kinds the user gave dictionaries, by title (ReaderSettings.dictionaryKinds), for
-     * {name-glossary}: without them a dictionary's title decides ([DictionaryKinds.of]).
+     * Configured dictionary kinds keyed by title (ReaderSettings.dictionaryKinds), used for
+     * {name-glossary}; falls back to title heuristics ([DictionaryKinds.of]).
      */
     val dictionaryKinds: Map<String, String> = emptyMap(),
     /**
-     * What the user said each dictionary is on cards, by title (ReaderSettings.dictionaryCategories):
+     * Configured Anki card dictionary categories keyed by title (ReaderSettings.dictionaryCategories):
      * "monolingual" and "bilingual" for {monolingual-definition} and {bilingual-definition},
-     * "exclude" for a dictionary whose definitions go on no card (but for its own {single-glossary-...}),
-     * "none" for none; a dictionary that is not in it is what its title says ([DictionaryCategories.of]).
+     * "exclude" to omit from general glossary markers (except explicit {single-glossary-...}),
+     * "none" for uncategorized; omitted titles fall back to [DictionaryCategories.of].
      */
     val dictionaryCategories: Map<String, String> = emptyMap()
 )
@@ -413,7 +413,7 @@ object CardBuilder {
         }
     }
 
-    /** The word's entries that may go on a card: not those of a dictionary the user keeps off cards. */
+    /** Returns lookup entries eligible for cards, excluding dictionaries marked as excluded. */
     private fun cardEntries(word: LookupResult, c: CardContext): List<TermEntry> =
         word.entries.filter { DictionaryCategories.of(it.dictionary, c.dictionaryCategories) != DictionaryCategories.EXCLUDE }
 
@@ -439,7 +439,7 @@ object CardBuilder {
         return firstOfCategory(word, c, other, label)
     }
 
-    /** The definitions of the first dictionary of [category] that has any for the word, in the user's order. */
+    /** Returns formatted definitions from the first dictionary matching [category], in configured priority order. */
     private fun firstOfCategory(word: LookupResult, c: CardContext, category: String, label: Label): String {
         val seen = HashSet<String>()
         for (first in word.entries) {
@@ -550,8 +550,8 @@ object CardBuilder {
     fun hasFilledField(mapping: Map<String, String>): Boolean = mapping.values.any { it.isNotBlank() }
 
     /**
-     * A first guess at templates for a note type, from common field names used by popular
-     * Japanese mining note types. Fields that match nothing stay empty for the user to fill in.
+     * Generates initial field templates for a note type by matching common field names from
+     * popular Japanese mining note types. Unmatched fields are left blank for manual mapping.
      */
     fun suggestMapping(fields: List<String>): Map<String, String> {
         val out = LinkedHashMap<String, String>()

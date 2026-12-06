@@ -168,13 +168,12 @@ object ReaderGlue : ReaderNative.Frontend {
     var refocus: (() -> Unit)? = null
 
     /**
-     * One of the reader's own screens is over the game (the backlog, the settings): the game is not
-     * in front, but the second display keeps its trackpad and keys (the maintainer, 2026-11-17: the
-     * backlog and the settings "should not disappear the bottom screen").
+     * True while a reader screen (such as backlog or settings) covers the game activity. Keeps
+     * the second display's trackpad and keys active even though the game itself is not in front.
      */
     private var covered = false
 
-    /** The game held still for reading (GameActivity's PAUSE) or behind its menu: the reader stays in front. */
+    /** True while the game is paused for reading or behind the game menu, keeping the reader active. */
     var held = false
         set(value) {
             field = value
@@ -182,9 +181,8 @@ object ReaderGlue : ReaderNative.Frontend {
         }
 
     private fun update() {
-        // A game held still for reading (the second display's PAUSE) is still in front: the
-        // core no longer says it is in its game then, and the second display went with it
-        // (the maintainer, 2026-11-17: PAUSE "bumped me out to the menu").
+        // Keep the reader and second display active while paused for reading, since the emulator
+        // core reports not-in-game when paused.
         val front = resumed && ReaderSession.isActive && (ReaderNative.inGame() || held)
         val keepSecond = front || (covered && ReaderSession.isActive && activity?.isFinishing == false)
         if (front == inFront) {

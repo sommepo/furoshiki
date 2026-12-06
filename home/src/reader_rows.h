@@ -11,29 +11,27 @@ class ReaderSettings;
 }
 
 /**
- * The reader's own settings as rows of Furoshiki's settings pages (home_window.cpp's
- * SettingRows name them and say which page each stands on): one list of what each is kept as,
- * what it may be and how it is said, so that the pages are the one place they are set. A row
- * is a switch, a number or a choice; what it is now is asked of the settings' own accessors,
- * so a default is written down once, there.
+ * Exposes reader settings as rows for Furoshiki's settings pages (matching the names and pages
+ * defined in home_window.cpp's SettingRows). Each row is a switch, number, or choice whose current
+ * value and default come directly from ReaderSettings accessors so defaults stay defined in one place.
  */
 namespace ReaderRows {
 
-/// What the row named `name` is set to, as the pages say it; empty when it is none of these.
+/// Formatted display value for `name`, or empty if `name` is not a reader row.
 [[nodiscard]] QString Value(const ReaderApp::ReaderSettings& settings, const QString& name);
-/// Goes `step` on (a switch flips, a choice takes its next, a number its step); false when the
-/// row is none of these. The caller tells the reader its settings changed.
+/// Steps `name` by `step` (toggles a switch, advances a choice, or increments a number); returns
+/// false for unknown rows. The caller is responsible for notifying the reader of the change.
 bool Step(ReaderApp::ReaderSettings& settings, const QString& name, int step);
-/// A choice row's choices as the pages say them, and which is in use (-1 when none is); empty
-/// for a switch or a number. Step(settings, name, index - in_use) takes one.
+/// Display choices for a choice row and the currently selected index (`in_use`, or -1 if none);
+/// empty for switches and numbers. Pass `index - in_use` to Step() to select a specific choice.
 [[nodiscard]] QStringList Choices(const ReaderApp::ReaderSettings& settings, const QString& name, int* in_use);
-/// Whether the row was set by the user (it then carries a mark), and the row put back to what
-/// it is by itself; false when the row is none of these.
+/// Reports whether a row has a non-default override (marked in the UI), and resets it back to its
+/// default value. Both return false for unknown row names.
 [[nodiscard]] bool IsSet(const ReaderApp::ReaderSettings& settings, const QString& name);
 bool Reset(ReaderApp::ReaderSettings& settings, const QString& name);
-/// Whether the row is a number (the arrows change it, Enter does not).
+/// True if the row is numeric (adjusted with arrow keys rather than Enter).
 [[nodiscard]] bool IsNumber(const QString& name);
-/// Every row's name, for the tests.
+/// All supported row names, for tests.
 [[nodiscard]] QStringList Names();
 
 } // namespace ReaderRows

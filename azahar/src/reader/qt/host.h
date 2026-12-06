@@ -25,16 +25,15 @@ enum class HostLog { Info, Warning, Error };
 /// A line for the emulator's log.
 void WriteLog(HostLog level, const std::string& message);
 
-/// The folder the reader keeps its own files in (statistics, backlog, profiles of the user's
-/// own): "reader" in the emulator's own folder.
+/// Directory for reader data (statistics, backlog, and custom profiles): "reader" inside the
+/// emulator's data directory.
 [[nodiscard]] QString ReaderDirectory();
 
 /**
- * Runs something on the main thread soon (within a few milliseconds), in the order asked.
- * **This is how the emulator's own threads reach the reader's Qt side**: the loader, the
- * CPU and the audio threads are not Qt's, and on Windows a thread that has used Qt objects
- * and then ends takes the program down with it (the first Windows package froze at every
- * game start that way). Nothing of Qt is touched by the call itself.
+ * Queues a callback to run on the main Qt thread in FIFO order without touching any Qt APIs
+ * from the calling thread. Required for non-Qt emulator threads (loader, CPU, audio)
+ * because destroying a thread that has created Qt objects on Windows hangs or crashes the
+ * process.
  */
 void PostToGui(std::function<void()> task);
 /// Where short-lived files go (a card's picture and sound on their way to Anki).

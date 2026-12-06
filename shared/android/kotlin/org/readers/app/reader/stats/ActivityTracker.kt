@@ -105,7 +105,7 @@ class ActivityTracker(
         return known
     }
 
-    /** The user did something that shows they are still reading (lookup, advance, scroll). */
+    /** Records an active reading interaction (lookup, line advance, scroll) to extend the idle timer. */
     fun onInteraction(now: Long) {
         if (paused || sessionId == null) return
         if (now - lastActivity <= idleTimeoutMs) lastActivity = now
@@ -135,7 +135,7 @@ class ActivityTracker(
         pending.clear()
     }
 
-    /** Forgets the open session, for example after the user deleted or cleared it. */
+    /** Clears in-memory state for the active session, such as after session deletion or reset. */
     fun reset() {
         pending.clear()
         countedSources.clear()

@@ -113,9 +113,9 @@ const char* const FilterChoices[] = {"nearest", "bilinear", "jinc2", "xbr"};
 const char* const RegionChoices[] = {"auto", "ntsc-j", "ntsc-u", "pal"};
 const char* const CdSpeedChoices[] = {"1", "2", "4", "8"};
 #define READER_CHOICES(list) list, static_cast<uint32_t>(std::size(list))
-// Vertical sync and the fast boot are on, as on every other console (2026-11-30): DuckStation's
-// desktop defaults had both off, its Android ones on. The vertical sync is let go of at any speed
-// but the console's own (Apply), as DuckStation's frontends do.
+// Enable VSync and fast boot by default for consistency with other cores (DuckStation's desktop
+// defaults have both disabled, while Android enables them). VSync is disabled automatically
+// whenever emulation speed is not 100% (see Apply), matching DuckStation's frontends.
 const reader_core_setting CoreSettings[] = {
     {READER_CORE_SETTING_RESOLUTION, nullptr, READER_CORE_SETTING_NUMBER, "1", 1, 8, 1, nullptr, 0},
     {READER_CORE_SETTING_RENDERER, nullptr, READER_CORE_SETTING_CHOICE, "opengl", 0, 0, 0, READER_CHOICES(RendererChoices)},
@@ -145,20 +145,19 @@ const char* const* const CoreLabels[] = {nullptr, RendererLabels, AspectLabels, 
 static_assert(std::size(CoreLabels) == std::size(CoreSettings));
 #undef READER_CHOICES
 
-// DuckStation's own settings, as settings of their own (2026-11-30, the maintainer: "add back in
-// all emulator settings"): those of its Console, Emulation, Enhancements, Display, Audio and
-// Advanced pages that this core's DuckStation runs with. Left out: controllers, memory cards,
-// the frontend's own (messages, pausing, fullscreen, rewind and run-ahead, which want its frame
-// loop), the post-processing chain (the CRT picture is the program's), the audio backend (the
-// core's own) and the Hacks section DuckStation hides. Each row is a key of settings.ini; a
-// switch has no values, the others pairs of the value as the page has it and DuckStation's.
+// Emulator-specific DuckStation settings from its Console, Emulation, Enhancements, Display,
+// Audio, and Advanced sections supported by this core. Excluded: controllers, memory cards,
+// frontend-only options (OSD messages, pausing, fullscreen, rewind, run-ahead), post-processing
+// shaders (handled by the host CRT shader), audio backend selection (fixed by the core), and
+// DuckStation's hidden Hacks section. Each entry maps a setting key to a settings.ini key;
+// boolean switches have null values, while choice entries pair UI labels with DuckStation values.
 struct IniSetting {
     const char* key;
     const char* label;
     const char* section;
     const char* name;
-    char type;                 ///< 'b' a bool, 's' a string, 'i' a number
-    const char* default_value; ///< DuckStation's own default, in its own words
+    char type;                 ///< 'b' for bool, 's' for string, 'i' for integer
+    const char* default_value; ///< DuckStation's default value in its native format
     const char* const* values;
 };
 const char* const CpuModeValues[] = {"Interpreter", "Interpreter", "Cached interpreter", "CachedInterpreter",
@@ -331,9 +330,8 @@ reader_core_info MakeInfo() {
     info.settings = g_settings_table.data();
     info.setting_count = static_cast<uint32_t>(g_settings_table.size());
     info.setting_choice_labels = g_settings_labels.data();
-    // Since 2026-10-24: a game's own card for save sync (asked for before it is opened, every
-    // write told), the discs of a set (an .m3u), two ports with a DualShock's sticks and rumble
-    // if chosen, savestates answered.
+    // Supported core features: per-game memory card save sync (notified before open and on write),
+    // multi-disc sets (.m3u), two controller ports with DualShock sticks and rumble, and savestates.
     info.features = READER_CORE_HAS_SAVE_SYNC | READER_CORE_HAS_DISCS | READER_CORE_HAS_RUMBLE | READER_CORE_HAS_STATES;
     info.port_count = 2;
     info.devices = Devices;
@@ -450,10 +448,9 @@ public:
         m_user_directory = g_paths.data;
         m_settings.SetStringValue("BIOS", "SearchDirectory", g_paths.system.c_str());
         SetDefaultSettings(m_settings);
-        // The defaults that are this core's: the system folder Reader Home gives (where the
-        // user puts their console's BIOS), OpenGL (the CRT picture is drawn there), each
-        // game's own memory card, and the defaults CoreSettings lists where DuckStation's differ
-        // on a computer (vertical sync, the fast boot): what runs when the program hands nothing.
+        // Core defaults applied when the host has not supplied overrides: BIOS search directory,
+        // OpenGL renderer (required for the CRT shader), per-game memory cards, and CoreSettings
+        // defaults where DuckStation's desktop defaults differ (VSync and fast boot).
         m_settings.SetStringValue("BIOS", "SearchDirectory", g_paths.system.c_str());
         m_settings.SetStringValue("GPU", "Renderer", Settings::GetRendererName(GPURenderer::HardwareOpenGL));
         m_settings.SetStringValue("MemoryCards", "Directory", g_paths.saves.c_str());

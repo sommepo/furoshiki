@@ -7,10 +7,9 @@
 #include <QStringList>
 
 /**
- * A game on several discs is one title (the user, 2026-11-13: "make multi disc games show as one
- * thing"): its files are named alike but for "(Disc N)" (Redump's naming), in one folder. The
- * lists keep its first disc; the game is given the others as it starts (the menu's "Change disc"),
- * and starts on the disc it was left on. The same rule as Furoshiki for Android's (Discs.kt).
+ * Groups multi-disc games into a single library entry using Redump "(Disc N)" naming within the
+ * same folder. Library lists keep the first disc; all sibling discs are supplied at launch for
+ * disc switching and resuming on the last played disc. Matches Furoshiki for Android (Discs.kt).
  */
 namespace Home::Discs {
 

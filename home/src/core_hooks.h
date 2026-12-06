@@ -3,14 +3,12 @@
 
 #pragma once
 
-// Games of our cores read by hook (docs/core-hooks.md): what LunaHook (LunaTranslator's) and
-// 0xDC00's Agent scripts know of a game on an emulator (an address of the game's code, the
-// register its text is in, the encoding, its filters), turned into a hook description our
-// engine runs itself (reader.hooks, shared/reader/core/hook_description.inc), with no Frida and
-// no other program. Neither project's files are in this repository: they are fetched when the
-// user asks (hook_fetch.h: "scripts" for Agent's, "luna-tables" for LunaHook's tables) into
-// <shared folder>/program/hooks, and turned here into <shared folder>/program/hooks/core-hooks.json.
-// A game read this way gets <ID>.lua in the user's profiles folder: a profile like any other.
+// Core hook conversion (docs/core-hooks.md): converts LunaHook emulator tables and 0xDC00 Agent
+// scripts (hook address, text register, encoding, filters) into declarative hook descriptions
+// executed natively by the reader engine (reader.hooks in shared/reader/core/hook_description.inc)
+// without Frida or external tools. Upstream tables and scripts are fetched on demand via
+// hook_fetch.h into <shared>/program/hooks and indexed into <shared>/program/hooks/core-hooks.json.
+// Installed hook descriptions are written as standard <ID>.lua profiles in the profiles directory.
 //
 // Qt Core only: tested by reader-home-tests with made-up tables and scripts; the tool
 // core-hooks (tools/core_hooks_main.cpp) converts a folder and counts.
@@ -71,21 +69,21 @@ struct Count {
 [[nodiscard]] QString IndexFile(const QString& shared);
 [[nodiscard]] QJsonObject ToJson(const QList<Game>& games);
 [[nodiscard]] QList<Game> FromJson(const QJsonObject& json);
-/// Converts what was fetched (LunaHook's tables, Agent's scripts) into the index. Returns how
-/// many games it knows; `said` is what to tell the user.
+/// Converts fetched LunaHook tables and Agent scripts into the hook index. Returns the number
+/// of indexed games and writes a status summary to `said`.
 int Rebuild(const QString& shared, QString& said);
 [[nodiscard]] QList<Game> Load(const QString& shared);
-/// The descriptions known for a game of a console, Agent's first (the maintainer: "agent scripts
-/// take priority").
+/// Returns hook descriptions matching `console` and `id`, ordered with Agent scripts before
+/// LunaHook entries.
 [[nodiscard]] QList<Game> Find(const QList<Game>& games, const QString& console, const QString& id);
 
 /// The profile that reads the game by its description: "-- reader: by hook" and reader.hooks{…}.
 /// `only`: the hooks in use (all for none).
 [[nodiscard]] QString Profile(const Game& game, const QString& id, const QString& title, const QStringList& only = {});
-/// Writes it as <ID>.lua in the user's profiles folder. False with `error` when it cannot be, or
-/// when a profile that is not a description is there already (a script of ours or the user's).
+/// Writes the hook description as <ID>.lua in `profiles`. Returns false (setting `error`) on I/O
+/// failure or if a non-generated profile already exists at that path.
 bool Install(const Game& game, const QString& id, const QString& title, const QString& profiles, QString& error);
-/// Whether the user's profile of a game is a description (by hook), which may be replaced.
+/// Returns true if `source` is a generated hook-description profile that may be safely replaced.
 [[nodiscard]] bool IsDescription(const QString& source);
 /// Changes which hooks of an installed description are in use (empty: all).
 bool Choose(const QString& profiles, const QString& id, const QStringList& only, QString& error);

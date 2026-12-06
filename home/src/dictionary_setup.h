@@ -13,20 +13,17 @@
 namespace Home::DictionarySetup {
 
 /**
- * The dictionaries' setup as a file (the maintainer, 2026-12-05: "Do we have an option to
- * export/import dict settings, and will that work between devices?", then "yes exports"): each
- * dictionary by its title, in the lookup order, with on or off, its popup category, whether it is
- * collapsible, its own name and CSS, and its language category. Furoshiki for Android writes and
- * reads the same file (`DictionarySetup.kt`), so a setup goes between Windows, Linux and Android
- * where the same dictionaries are installed. Games' names dictionaries are left out: the program
- * keeps those itself.
+ * Portable JSON export/import format for dictionary settings, shared with Furoshiki for Android
+ * (`DictionarySetup.kt`) so setups transfer across Windows, Linux, and Android. Records each
+ * dictionary by title in lookup order along with enabled state, popup type, fold mode, custom
+ * display name, custom CSS, and Anki card category. Managed game-names dictionaries are omitted.
  *
- *     { "format": 1, "furoshiki": "dictionary-setup", "written": "2026-12-05T11:30:00Z",
+ *     { "format": 1, "furoshiki": "dictionary-setup", "written": "2025-11-30T11:30:00Z",
  *       "dictionaries": [ { "title": "Jitendex.org [2025-11-30]", "revision": "...", "enabled": true,
  *                           "type": "word", "fold": "open", "name": "JMdict", "css": "...",
  *                           "category": "bilingual" }, ... ] }
  *
- * A value left out is automatic (or none, for the name and the CSS).
+ * Omitted fields default to automatic (or empty for custom name and CSS).
  */
 [[nodiscard]] QByteArray Write(const QList<DictionaryEntry>& list, const QString& written);
 

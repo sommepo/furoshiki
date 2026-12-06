@@ -8,8 +8,8 @@ import org.json.JSONObject
 import org.readers.app.reader.ReaderSettings
 
 /**
- * A popup style as one file, the same as Furoshiki's (home/src/popup_style.h): the popup's look,
- * whether words not in Anki are marked, how often a word was looked up, and the user's own CSS.
+ * Serializes and imports portable popup style JSON files (matching desktop `home/src/popup_style.h`),
+ * covering theme, unknown-word marking, lookup count display, custom CSS, and layout options:
  *   { "format": 1, "kind": "reader-popup-style", "theme": "yomitan-dark",
  *     "markUnknown": true, "lookups": "where", "css": "...",
  *     "look": { "opacity": 85, "radius": -1, "compact": 2, "hideTags": false, "portrait": "small" } }

@@ -23,15 +23,13 @@ import io.github.sommepo.furoshiki.reader.ui.DictionaryManagerActivity
 import kotlin.concurrent.thread
 
 /**
- * The dictionaries of an earlier version's file moved into the dictionary engine, said on the home
- * screen (the maintainer, 2026-11-24: "existing users that update, how will the dict conversion work
- * for them? it needs to be a prompt so they are aware it's happening, with a progress bar").
+ * Displays progress on the home screen while migrating legacy SQLite dictionaries into the
+ * native dictionary engine after an app update.
  *
- * The move starts here, in the app's own process, the first time the home screen shows after the
- * update: never from a game's process, which goes on with the old file until the move is done. A
- * dialog says what is happening and why, the dictionary being moved, n of N and a bar for the whole
- * move; Hide puts it away to a strip at the foot of the home screen, which a tap brings back. At the
- * end it says how it went until OK: all moved, or which did not come and what to do.
+ * Conversion starts in the main app process on first home-screen launch (never from a game
+ * process, which continues reading the legacy database until migration completes). Shows a
+ * progress dialog with current dictionary title, count, and progress bar; hiding it collapses
+ * to a tappable bottom bar. On completion, displays a summary dialog with any failures.
  */
 class ConversionPrompt(private val activity: Activity) {
     private val handler = Handler(Looper.getMainLooper())
@@ -142,7 +140,7 @@ class ConversionPrompt(private val activity: Activity) {
         }
     }
 
-    /** Hide: the dialog goes, a strip at the foot says it on, and brings it back when tapped. */
+    /** Collapses the progress dialog into a tappable bottom status strip. */
     private fun putAway() {
         dialog = null
         val s = strip ?: LinearLayout(activity).apply {
@@ -164,7 +162,7 @@ class ConversionPrompt(private val activity: Activity) {
         update(DictionaryConversion.state)
     }
 
-    /** Start over: asked first, as it deletes what the user has; then the move is given up. */
+    /** Prompts for confirmation before abandoning conversion and deleting existing dictionaries. */
     private fun confirmStartOver() {
         dialog = null
         val total = DictionaryConversion.state.total

@@ -308,7 +308,7 @@ void AnkiBox::Connect(bool quiet) {
         }
         return [this, all_decks, all_models, names, problem, first_deck, first_model, version, choose, quiet, wanted]() mutable {
             if (!problem.isEmpty()) {
-                // What a first connection needs, said where it failed.
+                // Explain connection prerequisites when the initial connect attempt fails.
                 trouble = !quiet;
                 status = quiet ? QStringLiteral("Anki did not answer. Open Anki with the AnkiConnect add-on (code 2055492159), then press Connect.")
                                : problem + QStringLiteral(" Anki must be open, with the AnkiConnect add-on (code 2055492159).");
@@ -329,7 +329,7 @@ void AnkiBox::Connect(bool quiet) {
                 deck = first_deck;
                 model = first_model;
                 if (!deck.isEmpty() && !model.isEmpty()) {
-                    // A first setup that found its deck and note type is one the user came to turn on.
+                    // Enable Anki integration automatically on first setup when a deck and note type are found.
                     enabled = true;
                     changed = true;
                     status = QStringLiteral("Connected. Chosen for you: deck \"%1\", note type \"%2\". Check them and the fields, then Save.").arg(deck, model);
@@ -987,9 +987,8 @@ void AnkiBox::paintEvent(QPaintEvent*) {
             update_existing = !update_existing;
             changed = true;
         });
-        // What a tag can take from the line being read, each a button that puts it into the tags
-        // or takes it out again (the maintainer, 2026-12-05: "need to easier be able to add the
-        // variable into tags here"); typing it in the field does the same.
+        // Toggle buttons for inserting or removing dynamic tag placeholders from the tags field;
+        // typing the placeholder directly has the same effect.
         {
             double x = ValueLeft;
             const QFontMetricsF small(style.mono_small);

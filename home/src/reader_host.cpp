@@ -92,8 +92,8 @@ void PostToGui(std::function<void()> task) {
 }
 
 QString ReaderDirectory() {
-    // The program's own, in Furoshiki's folder: statistics, the backlog, profiles of the
-    // user's own. (The reader settings and dictionaries are the shared ones beside it.)
+    // Program-local reader data directory for statistics, backlog, and custom game profiles
+    // (reader settings and dictionaries live in the shared folder alongside it).
     const QString directory = Home::SharedFolder() + QStringLiteral("/program/reader");
     QDir().mkpath(directory);
     return QDir::cleanPath(directory);
@@ -337,7 +337,7 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
         }
         ok(out + u'}');
     } else if (name == QStringLiteral("scripts-folder")) {
-        // scripts-folder: the user's game scripts folder, where <ID>.lua is taken first.
+        // scripts-folder: local game scripts directory, where <ID>.lua overrides take precedence.
         ok(QDir::toNativeSeparators(ReaderUi::ReaderBridge::UserProfileDirectory()));
     } else if (name == QStringLiteral("script-reload")) {
         // script-reload: the running game's script read again from its file (status says
@@ -422,8 +422,8 @@ void Install(QMainWindow* window, QWidget* screen) {
     EmulatorHost host;
     host.is_powered_on = [] { return GameLoaded(); };
     host.is_running = [] { return Playing(); };
-    // Around the reader's own windows, and when the user asks it to read what is on screen,
-    // the game stands still with its picture up.
+    // Pause emulation (keeping the current frame visible) while reader modal windows are open
+    // or during on-screen reading mode.
     host.pause = [] {
         if (Playing()) {
             g_session->Pause(true);

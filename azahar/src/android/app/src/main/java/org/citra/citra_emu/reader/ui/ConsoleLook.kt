@@ -119,8 +119,8 @@ object ConsoleLook {
     }
 
     /**
-     * The theme of the reader's own pages ([ReaderScreen]), set before they are made: the app's
-     * own, as the user chose it (with the 3DS's colours in this build).
+     * Applies the active app theme (with 3DS styling in this build) to a [ReaderScreen] activity
+     * before its views are created.
      */
     fun theme(activity: android.app.Activity) {
         try {

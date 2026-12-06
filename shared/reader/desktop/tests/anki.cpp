@@ -200,8 +200,8 @@ TEST_CASE("SourceAddress: a card through VN Library's media add-on gets the game
     REQUIRE(sent.size() == 1);
     REQUIRE(sent.last().value(QStringLiteral("source")) == Q(u"館の話"));
 
-    // Through the add-on: refused once, answered with the address around the field's text,
-    // added. The user set nothing up for it.
+    // Through the add-on: rejected once, then retried with the URL wrapping the field text,
+    // requiring no manual configuration.
     address_field = QStringLiteral("source");
     const auto first = note({{expression, Q(u"館")}, {QStringLiteral("source"), Q(u"館の話")}});
     REQUIRE(first.id == 1496198395707);

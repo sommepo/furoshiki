@@ -19,15 +19,14 @@ class QLineEdit;
 namespace Home {
 
 /**
- * Settings › Anki › Anki setup, drawn as the program's pages are (the maintainer, 2026-12-04:
- * "we need to make the anki setup screens for handlebars etc in our native look"): a box over the
- * window in the page's colours and type, where a stock window stood (ReaderUi::RunAnkiSetupDialog,
- * which is still what opens before the pages have a look). It asks Anki by itself as it opens, so
- * a first setup is: open it, look at the deck, the note type and the fields it chose, Save. What
- * few users change (the address, the API key, tags, duplicates) is under More. A field's content
- * is typed in place, or taken from a list that says what each marker gives.
+ * Settings › Anki › Anki setup overlay rendered in Furoshiki's native UI style (replaces the
+ * fallback ReaderUi::RunAnkiSetupDialog once the page theme is initialized). Queries AnkiConnect
+ * automatically on open to pre-select a deck, note type, and field mappings; less common options
+ * (URL, API key, tags, duplicate handling) live under More. Field values can be edited inline or
+ * chosen from a list of template markers with descriptions.
  *
- * Nothing is written before Save. Anki is asked on a thread of its own: the page never waits.
+ * Changes are persisted only on Save. AnkiConnect requests run on a background thread so the UI
+ * stays responsive.
  */
 class AnkiBox : public QWidget {
 public:
@@ -77,8 +76,8 @@ private:
     void Save();
     /// `work` on a thread of its own; what it returns is run here when it is done.
     void Run(std::function<std::function<void()>()> work);
-    /// Anki asked for its decks, note types and the note type's fields. `quiet`: as the box
-    /// opens, where an Anki that does not answer is no fault of the user's.
+    /// Queries AnkiConnect for decks, note types, and field names. When `quiet` is true (initial
+    /// auto-connect on open), a missing Anki connection is shown as a soft hint rather than an error.
     void Connect(bool quiet);
     void ChooseModel(const QString& name);
     void TakeFields(const QStringList& names);

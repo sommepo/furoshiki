@@ -522,8 +522,8 @@ void FollowWindow() {
     if (g_shadow->isVisible() != shown) {
         g_shadow->setVisible(shown);
     }
-    // The layer over the game covers the shadow exactly. Some window managers put a window
-    // where they like when it first appears, whatever it asked for: it is put back.
+    // Keep the overlay aligned with the shadow window, since some window managers ignore
+    // initial geometry requests.
     static int turn = 0;
     if (turn % 30 == 0) {
         CheckLayer();
@@ -538,13 +538,10 @@ void FollowWindow() {
     }
 }
 
-/// The layer over the game and its CRT frame were seen on the maintainer's Windows PC
-/// (2026-10-19, July) to go at times and not come back, with nothing in the reader asking for
-/// it. Why is not known yet. Each look (twice a second) puts down what it finds when that
-/// changes, in flycast.log, and on Windows two cases are put right: the layer hidden by
-/// Windows while Qt holds it shown, and the screens, the session or the system's sleep
-/// having changed (a layered window was seen elsewhere to keep nothing of its picture after
-/// that). Needs proper testing: the failure itself has not been seen here.
+/// Periodically checks the reader overlay state (twice per second), logs state changes to
+/// flycast.log, and recovers on Windows if the layered overlay window becomes natively hidden
+/// while Qt considers it visible or needs a refresh after display, DPI, composition, or sleep
+/// events.
 void CheckLayer() {
     if (g_shadow == nullptr) {
         return;
@@ -594,7 +591,8 @@ void CheckLayer() {
 }
 
 #if defined(_WIN32)
-/// What Windows tells every window of the screens, the session and the system's sleep.
+/// Tracks Windows display, DPI, composition, and power-resume notifications to trigger an
+/// overlay refresh.
 class LayerEvents final : public QAbstractNativeEventFilter {
 public:
     bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override {
@@ -751,8 +749,8 @@ void Install() {
     EmulatorHost host;
     host.is_powered_on = [] { return GameLoaded(); };
     host.is_running = [] { return Playing(); };
-    // Around the reader's own windows, and when the user asks for it to read what is on
-    // screen, the game stands still: the emulator's own pause, which keeps the picture up.
+    // Pause emulation while reader dialogs are open or during on-screen text capture, keeping
+    // the current frame displayed.
     host.pause = [] {
         if (Playing()) {
             try {

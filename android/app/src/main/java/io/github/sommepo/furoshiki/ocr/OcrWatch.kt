@@ -156,19 +156,18 @@ class OcrWatch(
 }
 
 /**
- * An engine that cannot be reached (the service on another machine) is not asked at every
- * line: after a failure it is left alone for a while, longer each time, and the user is told
- * once, and once again when it answers.
+ * Exponential backoff for unreachable OCR engines (such as a remote service). Delays retries
+ * progressively after failures, notifying once on the first failure and once again on recovery.
  */
 class OcrBackoff(private val firstMs: Long = 2000, private val longestMs: Long = 60_000) {
     private var failures = 0
     private var until = 0L
     private var told = false
 
-    /** Whether the engine may be asked at [now]. */
+    /** Returns true if the backoff window has elapsed at [now]. */
     fun mayAsk(now: Long): Boolean = now >= until
 
-    /** A read failed at [now]. True when this is to be said to the user: the first of a row of failures. */
+    /** Records a failure at [now]. Returns true on the first failure in a streak to trigger a notification. */
     fun failed(now: Long): Boolean {
         val wait = (firstMs shl failures.coerceAtMost(16)).coerceAtMost(longestMs)
         failures++
@@ -178,7 +177,7 @@ class OcrBackoff(private val firstMs: Long = 2000, private val longestMs: Long =
         return true
     }
 
-    /** A read was answered. True when the user was told it failed before: say that it is back. */
+    /** Resets backoff on a successful read. Returns true if a failure was previously reported so recovery can be shown. */
     fun answered(): Boolean {
         failures = 0
         until = 0

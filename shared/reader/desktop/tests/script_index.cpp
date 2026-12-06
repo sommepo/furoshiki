@@ -117,7 +117,7 @@ TEST_CASE("Scripts: how the list's script compares with what the app has", "[rea
     // The app comes with an older one; one installed from the list earlier, unchanged.
     REQUIRE(StateOf(entry, std::nullopt, MadeUp, {}) == State::Update);
     REQUIRE(StateOf(entry, MadeUp, std::nullopt, old_sha) == State::Update);
-    // The user's own, or one of the list's that the user changed.
+    // Local custom script, or an index-installed script that was modified locally.
     REQUIRE(StateOf(entry, MadeUp, std::nullopt, {}) == State::Own);
     REQUIRE(StateOf(entry, MadeUp + "-- mine\n", std::nullopt, old_sha) == State::Own);
     REQUIRE(StateOf(entry, MadeUp + "-- mine\n", MadeUpNewer, {}) == State::Own);
@@ -219,7 +219,7 @@ TEST_CASE("Scripts: installing files the user chose", "[reader][scripts]") {
     WriteTo(stray, MadeUp);
     WriteTo(binary, QByteArray("\xff\xfe\x00\x01", 4));
 
-    // One that came from the list first: choosing a file makes it the user's own.
+    // Importing a local file over an index-installed script marks it as a custom script.
     const Entry entry = EntryOf(IndexJson(MadeUpNewer));
     QString error;
     REQUIRE(folder.Install(entry, {{(TestScriptGame + QStringLiteral(".lua")), MadeUpNewer}}, &error));

@@ -98,8 +98,8 @@ QString ColourOf(const QJsonValue& value) {
     return colour.alpha() == 255 ? colour.name() : QStringLiteral("rgba(%1, %2, %3, %4)").arg(colour.red()).arg(colour.green()).arg(colour.blue()).arg(colour.alphaF(), 0, 'f', 3);
 }
 
-/// The rules of one value: selector { declarations }, each declaration !important, as the user's
-/// stylesheet comes after the look and must win over its own rules.
+/// Generates CSS rules for one design property, marking each declaration !important so the
+/// generated design stylesheet overrides the base theme rules.
 QString Rules(const QString& key, const QJsonValue& value) {
     const double n = value.toDouble();
     const bool on = value.toBool();
@@ -159,8 +159,8 @@ QString Rules(const QString& key, const QJsonValue& value) {
     if (key == QStringLiteral("reading.show")) return shown(QStringLiteral(".head > .reading"), QStringLiteral("inline"));
     if (key == QStringLiteral("reading.size")) return rule(QStringLiteral(".head > .reading"), QStringLiteral("font-size: ") + Scaled(n));
     if (key == QStringLiteral("reading.colour") && !c.isEmpty()) return rule(QStringLiteral(".head > .reading"), QStringLiteral("color: ") + c);
-    // Pitch: the number, the graph and the text beside the word, and (look.pitch "over", the
-    // default since 2026-11-23) the line over the reading, which has the reading's size.
+    // Pitch: covers the number, graph, and text beside the word, plus the overline drawn above
+    // the reading in the default "over" pitch mode (which inherits the reading's font size).
     if (key == QStringLiteral("pitch.show")) {
         return shown(QStringLiteral(".head > .pitch, .head > .reasons"), QStringLiteral("inline")) +
                shown(QStringLiteral(".head > .pitch-accent"), QStringLiteral("inline-flex")) +
@@ -320,7 +320,7 @@ const Property* PropertyOf(const QString& key) {
 
 const QList<QPair<QString, QString>>& Blocks() {
     static const QList<QPair<QString, QString>> blocks{
-        // The definition before how often the word was looked up (2026-11-20: never out of sight).
+        // Place definitions ahead of lookup counts so meanings stay immediately visible.
         {QStringLiteral("head"), QStringLiteral("Header")},
         {QStringLiteral("card"), QStringLiteral("Name card")}, {QStringLiteral("senses"), QStringLiteral("Meanings")},
         {QStringLiteral("forms"), QStringLiteral("Other forms")}, {QStringLiteral("lookups"), QStringLiteral("Times looked up")},
@@ -350,7 +350,7 @@ QString BlockSelector(const QString& id) {
 QString PartSelector(const QString& id) {
     static const QHash<QString, QString> of{{QStringLiteral("headword"), QStringLiteral(".head > .headword")},
                                             {QStringLiteral("reading"), QStringLiteral(".head > .reading")},
-                                            // The 名前 badge, gone since 2026-11-23: kept for a design's saved order.
+                                            // Legacy 名前 badge selector retained for compatibility with saved head_order lists.
                                             {QStringLiteral("name"), QStringLiteral(".head > .tag.name")},
                                             {QStringLiteral("reasons"), QStringLiteral(".head > .reasons")},
                                             {QStringLiteral("pitch"), QStringLiteral(".head > .pitch, .head > .pitch-accent")},

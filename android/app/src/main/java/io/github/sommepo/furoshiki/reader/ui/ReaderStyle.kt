@@ -25,9 +25,8 @@ object ReaderStyle {
         else -> psp
     }.toInt()
 
-    // The line's panel in Furoshiki's own look, Kon (home/shelf/kon.json): cream on indigo with
-    // the vermilion accent (the maintainer, 2026-11-17: the line "could do with looking more in
-    // keeping with the rest of the app"; it was grey with yellow, salmon for lines read before).
+    // Text line panel styled with Furoshiki's Kon palette (home/shelf/kon.json): cream text on
+    // indigo with a vermilion accent.
     const val PANEL_BACKGROUND = 0xFF101A3A.toInt() // alpha comes from the opacity setting
     const val POPUP_BACKGROUND = 0xF21A1F27.toInt()
     const val OUTLINE = 0x3DECE5D3
@@ -35,8 +34,7 @@ object ReaderStyle {
     const val TEXT_DIM = 0xFF8A93B5.toInt()
     const val TEXT_REREAD = 0xFF8A93B5.toInt()
     const val ACCENT = 0xFFD9472B.toInt()
-    // The word's mark (its outline over the game, its tint in the line) stays yellow whatever the
-    // look (the maintainer, 2026-11-17: "outline colour should be yellow always").
+    // Word selection highlight and outline stay yellow regardless of the active console look.
     const val HIGHLIGHT = 0x66FFD54F
 
     /** The button boxes of the popup: a shade lighter than the popup, and opaque. */

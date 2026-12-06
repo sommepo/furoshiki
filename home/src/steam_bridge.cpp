@@ -27,11 +27,11 @@ struct ButtonBit {
     std::uint32_t bit;
     Button button;
 };
-// The menu button (☰, right of centre) is 0x40 and View (⧉, left) is 0x4000: SDL's header calls
-// them the other way round, but its own driver sends 0x40 as Start and 0x4000 as Back, and so
-// does a controller in the hand (2026-10-23: with them crossed here ☰ was Back to the games).
-// The grips' and the sticks' touch sensors (0x10000000, 0x20000000, 0x00100000, 0x01000000)
-// are no buttons: a hand on the controller sets them.
+// Menu (☰, right of center) is bit 0x40 (Start) and View (⧉, left) is bit 0x4000 (Back). SDL's
+// header names them in reverse, but SDL's driver and physical hardware map 0x40 to Start and
+// 0x4000 to Back.
+// The grip and stick touch sensors (0x10000000, 0x20000000, 0x00100000, 0x01000000) are excluded
+// because simply holding the controller sets them.
 constexpr ButtonBit ButtonBits[] = {
     {0x00000001, A},          {0x00000002, B},           {0x00000004, X},
     {0x00000008, Y},          {0x00080000, LeftShoulder}, {0x00000200, RightShoulder},

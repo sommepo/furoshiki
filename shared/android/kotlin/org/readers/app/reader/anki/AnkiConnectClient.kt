@@ -20,10 +20,10 @@ import org.json.JSONObject
  * Android on this device. Media is sent inline, so the other side does not need access to this
  * device. Only actions that AnkiConnect Android has as well are used.
  *
- * AnkiConnect speaks plain HTTP, and Android refuses plain HTTP through its own HTTP client
- * unless the whole app is allowed it. Rather than lift that for everything in the app, the
- * request to the one address the user entered is written to a socket here. An https address
- * (AnkiConnect behind a proxy) goes through the platform's client as usual.
+ * AnkiConnect uses plain HTTP, which Android blocks in its default HTTP client unless cleartext
+ * traffic is enabled app-wide. Rather than enabling cleartext globally, plain HTTP requests to
+ * the configured address are written directly over a socket; HTTPS addresses (e.g. behind a
+ * reverse proxy) use the platform HTTP client as usual.
  */
 class AnkiConnectClient(
     private val url: String,

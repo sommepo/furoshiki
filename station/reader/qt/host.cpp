@@ -718,8 +718,8 @@ void Install() {
     EmulatorHost host;
     host.is_powered_on = [] { return GameLoaded(); };
     host.is_running = [] { return Playing(); };
-    // Around the reader's own windows, and when the user asks for it to read what is on
-    // screen, the game stands still: the emulator's own pause, which keeps the picture up.
+    // Pause emulation while reader windows are open or during on-screen lookup, keeping the
+    // last video frame visible.
     host.pause = [] {
         if (Playing()) {
             g_host_interface->PauseSystem(true);
@@ -785,13 +785,13 @@ void Install() {
         }
     });
     stats_timer->start();
-    // A game that can be read: a bundled profile, or one of the user's.
+    // Report a game as supported if a bundled or local custom profile exists for its ID.
     Reader::Emu::SetProfileCheck([](const std::string& game_id) {
         const QString name = QString::fromStdString(game_id) + QStringLiteral(".lua");
         return QFile::exists(QStringLiteral(":/reader/profiles/") + name) ||
                QFile::exists(ReaderSession::DataDirectory() + QStringLiteral("/profiles/") + name);
     });
-    // The Reader entries of the emulator's own screens: a page by its name, or the menu.
+    // Handle Reader menu actions from the emulator UI by opening the named page or popup menu.
     Reader::Emu::SetMenuCallback([](const std::string& what) {
         static const std::map<std::string, QString> pages{
             {"stats", QStringLiteral("reader_statistics")},

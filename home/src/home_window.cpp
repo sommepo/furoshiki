@@ -152,7 +152,7 @@ Fill SystemArt(const QString& system) {
     return ParseFill(QString::fromUtf8(known != nullptr ? known->art : "linear-gradient(135deg,#6b6f7a,#1c1e24)"));
 }
 
-/// Reading time as every page says it: "6m", "1h 05m".
+/// Formats reading time as "6m" or "1h 05m".
 QString PlayClock(qint64 active_ms) {
     const qint64 minutes = active_ms / 60000;
     return minutes < 60 ? QStringLiteral("%1m").arg(minutes)
@@ -161,7 +161,7 @@ QString PlayClock(qint64 active_ms) {
 
 
 
-/// "2026-10-22" as "2026/10/22", or "10/22" short.
+/// Formats an ISO date ("YYYY-MM-DD") as "YYYY/MM/DD", or "MM/DD" when `year` is false.
 QString DayText(const QString& day, bool year) {
     if (day.size() < 10) {
         return QStringLiteral("- -");
@@ -289,20 +289,20 @@ constexpr SettingRow SettingRows[] = {
     {"Frame the character pointed at", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
     {"Pointer jumps to each new line", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
-    // The pads through the bridge (steam_pad.h): the Steam Controller's on Windows, the Steam
-    // Deck's on Linux when Steam started the program (since 2026-11-30). Elsewhere the pads are
-    // Steam's or the system's, and the first row says so.
+    // Trackpad settings via the Steam pad bridge (steam_pad.h): Steam Controller on Windows and
+    // Steam Deck on Linux when launched under Steam. Elsewhere trackpads are handled by Steam or
+    // the OS, as indicated on the first row.
     {"Trackpad speed", "", "sensitivity", 0.2, 3.0, 0.1, 1.0, "Controls", 0, false},
     {"Trackpad acceleration", "", "acceleration", 0.0, 2.0, 0.25, 1.0, "Controls", 0, true},
     {"Scroll speed", "", "scroll", 0.2, 3.0, 0.1, 1.0, "Controls", 0, true},
     {"Pointer rolls on", "", "trackball", 0, 0, 0, 1, "Controls", 0, true},
     {"Glide length", "", "glide", 0.25, 2.0, 0.25, 1.0, "Controls", 0, true},
-    // The pads' motors: the Steam Controller's, and the Steam Deck's since 2026-11-30.
+    // Trackpad haptic feedback settings (Steam Controller and Steam Deck).
     {"Pad ticks", "", "haptics", 0, 0, 0, 1, "Controls", 0, true},
     {"Tick strength", "", "tick_strength", 0.0, 3.0, 0.25, 1.0, "Controls", 0, true},
     {"Click strength", "", "click_strength", 0.0, 3.0, 0.25, 1.0, "Controls", 0, true},
 #endif
-    // Keys: what each does, said once (the controller's own are the Controller page's rows).
+    // Keyboard shortcuts reference (controller bindings are on the Controls page).
     {"A card of the sentence", "Ctrl+D", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"A card of the word looked up", "Ctrl+W", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Play word audio", "Ctrl+P · Controller: L3", nullptr, 0, 0, 0, 0, "Keys", 0, false},
@@ -366,9 +366,8 @@ constexpr SettingRow SettingRows[] = {
     {"Exit", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
     {"Fuzz", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
     {"Moving cursor", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
-    // The Developer page (renaming labels) is gone from every build, by the maintainer's word
-    // (2026-11-23: "remove it from dev builds"); labels already given in program/labels.json
-    // are still read.
+    // The Developer label-renaming page has been removed from all builds, though existing custom
+    // labels in program/labels.json are still loaded.
 };
 constexpr int SettingCount = static_cast<int>(sizeof(SettingRows) / sizeof(SettingRows[0]));
 
@@ -382,11 +381,10 @@ bool IsSetting(int row, const char* name) {
 /// The shelf's settings pages, in their order.
 constexpr const char* SettingSections[] = {"Library", "Text & OCR", "Popup", "Anki", "Controls", "Keys", "Display", AboutSection};
 
-/// What a row is called on the shelf's pages, where that is not its name in the table (the
-/// maintainer, 2026-11-11: labels that say what the row does, and no "reader" in them). The
-/// table's names stay what the code, the kept settings and the tests know a row by. A name two
-/// pages have is told apart as "Page/Name". The user's own labels (the Developer page,
-/// program/labels.json) come before these; one that stays is written in here for the next build.
+/// Display labels for settings rows where the UI text differs from the internal table key.
+/// Internal keys remain stable for code, persisted settings, and tests. Ambiguous keys shared
+/// across pages are qualified as "Page/Name". Custom overrides in program/labels.json take
+/// precedence over this table.
 struct RowLabel {
     const char* name;
     const char* label;
@@ -489,15 +487,14 @@ std::function<bool(const QString& name)>& RowIdle() {
     return idle;
 }
 
-/// Whether a row of the table stands on `section`'s page, with its More opened or not; the old
-/// page (no section) has them all as one list, and no More rows.
+/// Returns whether `SettingRows[index]` is visible on `section` (or in the flat list when
+/// `section` is empty).
 bool SettingShown(int index, const QString& section, bool more) {
     const SettingRow& row = SettingRows[index];
     if (RowIdle() && RowIdle()(QString::fromLatin1(row.name))) {
         return false;
     }
-    // Every row of a page is shown (the maintainer, 2026-11-20: nothing hidden behind More on a
-    // computer): the More rows themselves are left out, and what stood behind them follows on.
+    // On desktop all rows on a page are shown directly, so "More" toggle rows are omitted.
     Q_UNUSED(more);
     if (qstrcmp(row.name, "More") == 0) {
         return false;
@@ -1054,11 +1051,11 @@ QList<HomeWindow::Item> HomeWindow::Items() const {
         const QString name = QString::fromLatin1(section);
         items.append({Item::Settings, name.toUpper(), name});
         if (name == QStringLiteral("Text & OCR") && dictionaries != nullptr) {
-            // Its own page since 2026-11-23 (home_dictionaries.inc), where the Reading page had a row.
+            // Dedicated Dictionaries settings page (home_dictionaries.inc).
             items.append({Item::Dictionaries, QStringLiteral("DICTIONARIES"), QStringLiteral("Dictionaries")});
         }
         if (name == QStringLiteral("Text & OCR") && scripts != nullptr) {
-            // Every console's game scripts, names and box art (home_dictionaries.inc, 2026-11-23).
+            // Dedicated Game scripts settings page covering scripts, names, and box art (home_dictionaries.inc).
             items.append({Item::Scripts, QStringLiteral("GAME SCRIPTS"), QStringLiteral("Game scripts")});
         }
         if (name == QStringLiteral("Anki") && !consoles.isEmpty() && play != nullptr) {
@@ -1331,13 +1328,13 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             } else if (setting_value) {
                 value = setting_value(name);
             }
-            // What the row is, never how to use it: the Steam Controller's state by its pads' first row.
+            // Show Steam Controller connection status as metadata on the first trackpad row.
             QString meta;
             if (setting.key != nullptr && qstrcmp(setting.key, "sensitivity") == 0) {
                 meta = pad.Describe().toUpper();
             }
-            // Set by the user: a switch or slider of the pads that is not as it comes, a row of
-            // the program's that has a value kept.
+            // Mark rows that differ from their default value (either a modified trackpad setting
+            // or a host setting with an explicit override stored).
             const bool yours = setting.key != nullptr ? std::abs(Slide(i, 0) - setting.normal) > 1e-6
                                                       : (setting.host == 1 || setting.host == 3) && setting_is_set && setting_is_set(name);
             rows.append({name, meta, value, {}, i, false, yours});
@@ -1646,7 +1643,7 @@ void HomeWindow::AskSystemFiles(const QString& console, const QString& title, co
     if (!console_setup) {
         return;
     }
-    // System files: the BIOS, firmware or keys the user has, copied where the core looks.
+    // Prompt for BIOS, firmware, or key files and copy them into the core's system directory.
     QString name = console.toUpper();
     for (const PlayConsole& one : std::as_const(consoles)) {
         name = one.key == console ? one.name : name;
@@ -1849,14 +1846,14 @@ bool HomeWindow::PadIsOurs() const {
     if (!running.isEmpty()) {
         return false;
     }
-    // Any window of Furoshiki's in front keeps it. Only this one did: a click on the popup's
-    // speaker made the popup the window in front, the controller was let go, and with it the
-    // pointer that could have clicked back into the game (the maintainer, 2026-12-05).
+    // Retain controller ownership whenever any Furoshiki window is active. Clicking inside the
+    // popup (e.g. its audio button) focuses the popup window, so releasing the controller on
+    // HomeWindow blur alone would drop pointer control before focus returns to the game.
     bool ours = isActiveWindow() || QApplication::activeWindow() != nullptr;
 #ifdef _WIN32
     if (!ours) {
-        // The popup's page is a window of WebView2's own processes inside ours: what is in front
-        // is the popup itself then, or a window it belongs to.
+        // WebView2 hosts the popup content in a separate process, so check the foreground window's
+        // root owner to see if it belongs to this process.
         if (HWND front = GetForegroundWindow(); front != nullptr) {
             HWND root = GetAncestor(front, GA_ROOTOWNER);
             DWORD process = 0;
@@ -2229,7 +2226,7 @@ void HomeWindow::Key(int key) {
         return;
     case Qt::Key_Backspace:
     case Qt::Key_Delete:
-        // A setting the user set, back to what it is by itself.
+        // Reset a customized setting back to its default value.
         if (srow >= 0 && SettingRows[srow].key != nullptr) {
             SetSlide(srow, SettingRows[srow].normal);
             sounds.Play(Sound::Back);
@@ -2242,7 +2239,7 @@ void HomeWindow::Key(int key) {
             Changed();
             return;
         }
-        // CONSOLES: a setting back to the next layer's (all consoles', or the core's own).
+        // On CONSOLES, reset a setting back to the inherited layer (all consoles or core default).
         if (item.kind == Item::Consoles && row >= ConsoleHeadRows()) {
             ChangeConsoleSetting(row, 0, true);
         } else if (item.kind == Item::Consoles && row > 0) {

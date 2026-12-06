@@ -97,7 +97,7 @@ TEST_CASE("Deinflector: godan verbs of every ending", "[reader][deinflector]") {
 }
 
 TEST_CASE("Deinflector: the casual volitional", "[reader][deinflector]") {
-    // A tester's line, 2026-12-04: 練習でもしよっかな was read as 知る.
+    // Regression: 練習でもしよっかな was previously misparsed as 知る.
     const Deinflector deinflector;
     REQUIRE(Reaches(deinflector, Q(u"しよっか"), Q(u"する"), WordClass::VS));
     REQUIRE(Reaches(deinflector, Q(u"しよ"), Q(u"する"), WordClass::VS));
@@ -172,7 +172,7 @@ TEST_CASE("Deinflector: dictionary rules are parsed", "[reader][deinflector]") {
     REQUIRE(WordClass::Parse(QStringLiteral("n")) == 0);
 }
 
-// Speech as games write it, 2026-12-05: casual, rough, Kansai and old forms.
+// Spoken and literary forms found in game dialogue: casual, rough, Kansai, and archaic.
 TEST_CASE("Deinflector: spoken and old forms", "[deinflector]") {
     const Deinflector deinflector;
     const std::initializer_list<std::tuple<const char16_t*, const char16_t*, int>> cases = {

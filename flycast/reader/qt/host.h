@@ -25,8 +25,8 @@ enum class HostLog { Info, Warning, Error };
 /// A line for the emulator's log.
 void WriteLog(HostLog level, const std::string& message);
 
-/// The folder the reader keeps its own files in (dictionaries, history, settings, profiles
-/// of the user's own): "reader" in the emulator's folder for the PSP's memory stick.
+/// Directory storing reader data (dictionaries, history, settings, and custom profiles):
+/// the "reader" subdirectory inside Flycast's writable data folder.
 [[nodiscard]] QString ReaderDirectory();
 
 /**

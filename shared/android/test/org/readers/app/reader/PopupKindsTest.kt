@@ -20,8 +20,8 @@ import org.readers.app.reader.ui.PopupModel
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The popup's tabs by kind (words, grammar, kanji, names): what kind each sense is, what a grammar
- * dictionary's sense carries for the page to lay out, and the controller's L1 and R1.
+ * Tests popup category classification (words, grammar, kanji, names), structured grammar
+ * glossary serialization, and L1/R1 controller tab navigation.
  */
 @RunWith(RobolectricTestRunner::class)
 class PopupKindsTest {
@@ -42,16 +42,16 @@ class PopupKindsTest {
         assertEquals(DictionaryKinds.NAME, DictionaryKinds.of(term("JMnedict", "[]")))
         assertEquals(DictionaryKinds.WORD, DictionaryKinds.of(term("JMdict", "[]")))
         assertEquals(DictionaryKinds.WORD, DictionaryKinds.of(term("大辞林", "[]")))
-        // Titles the rule missed (2026-11-26).
+        // Regression cases for title-based category classification.
         assertEquals(null, DictionaryKinds.ofTitle("Kanjium Pitch Accents"))
         assertEquals(DictionaryKinds.KANJI, DictionaryKinds.ofTitle("角川新字源 改訂新版"))
         assertEquals(DictionaryKinds.KANJI, DictionaryKinds.ofTitle("旺文社漢字典 第四版"))
         assertEquals(DictionaryKinds.GRAMMAR, DictionaryKinds.ofTitle("[画像付き] 絵でわかる日本語"))
         assertEquals(DictionaryKinds.GRAMMAR, DictionaryKinds.ofTitle("毎日のんびり日本語教師"))
-        // A character dictionary's characters are kanji; a compound in it is a word.
+        // Single characters in kanji dictionaries classify as kanji; multi-character compounds classify as words.
         assertEquals(DictionaryKinds.KANJI, DictionaryKinds.of(term("漢字辞典", "[]", expression = "位")))
         assertEquals(DictionaryKinds.WORD, DictionaryKinds.of(term("漢字辞典", "[]", expression = "位置")))
-        // The running game's names dictionary is names, whatever its title.
+        // Scoped per-game names dictionaries always classify as names regardless of title.
         assertEquals(DictionaryKinds.NAME, DictionaryKinds.of(term("名前 · Danganronpa V3", "[]", scoped = true)))
     }
 
@@ -74,12 +74,12 @@ class PopupKindsTest {
         assertEquals(2, senses.length())
         val word = senses.getJSONObject(0)
         assertEquals("word", word.getString("kind"))
-        // A word's glossary too, for the full layout (the compact one is the page's).
+        // Word glossaries also include content for full-layout rendering.
         assertEquals("approximately", word.getJSONArray("content").getString(0))
         val grammar = senses.getJSONObject(1)
         assertEquals("grammar", grammar.getString("kind"))
         assertEquals("Bunpro", grammar.getString("heading"))
-        // The glossary whole, as the dictionary laid it out: the page builds it element by element.
+        // Structured grammar glossaries are passed through verbatim for client-side DOM rendering.
         val content = grammar.getJSONArray("content")
         assertEquals(JSONArray(structured).toString(), content.toString())
     }
@@ -92,7 +92,7 @@ class PopupKindsTest {
         val senses = entry.getJSONArray("senses")
         assertEquals("name", senses.getJSONObject(0).getString("kind"))
         assertEquals("word", senses.getJSONObject(1).getString("kind"))
-        // The user's kinds reach the entry.
+        // Explicit dictionary category overrides apply to popup entries.
         val chosen = mapOf("JMdict" to DictionaryKinds.GRAMMAR)
         val again = PopupModel.entry(result(listOf(term("JMdict", """["Chris"]"""))), null, chosen)
         assertEquals("grammar", again.getJSONArray("senses").getJSONObject(0).getString("kind"))

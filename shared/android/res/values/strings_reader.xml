@@ -107,7 +107,7 @@
     <string name="reader_anki_disabled">Anki is off</string>
     <string name="reader_ankidroid_missing">AnkiDroid is not installed. Install it, then tap Connection.</string>
     <string name="reader_ankidroid_permission">Tap Connection to allow access to AnkiDroid</string>
-    <!-- Said in a game, where there is no Connection button: with a button that opens Anki setup (Miner.Outcome.Failed.setup). -->
+    <!-- Shown in-game where there is no Connection button, paired with a button that opens Anki setup (Miner.Outcome.Failed.setup). -->
     <string name="reader_card_ankidroid_missing">AnkiDroid is not installed. Install it, then open Anki setup and tap Connection.</string>
     <string name="reader_card_ankidroid_permission">AnkiDroid is not connected yet. Open Anki setup and tap Connection.</string>
     <string name="reader_card_ankiconnect_url_missing">AnkiConnect address is missing. Open Anki setup, enter the address, and tap Connection.</string>
@@ -175,11 +175,11 @@
     <string name="reader_dict_setup_not_file">This isn\'t a dictionary setup file</string>
     <string name="reader_dict_setup_none_installed">None of the dictionaries in this file are installed</string>
     <string name="reader_dict_setup_failed">Couldn\'t read or write the file: %1$s</string>
-    <!-- The import's choice, as the desktop's (the maintainer, 2026-11-24: "the import choice should just be \"files\" or \"folders\""). -->
+    <!-- Import source choices, matching desktop ("Files" or "Folders"). -->
     <string name="reader_dict_import_files">Files</string>
     <string name="reader_dict_import_folders">Folders</string>
     <string name="reader_dict_none">No dictionaries yet. Download the recommended dictionaries, or import Yomitan dictionaries (.zip).</string>
-    <!-- The recommended dictionaries (RecommendedDictionaries.kt): downloaded and imported for a user who has none. -->
+    <!-- Recommended starter dictionaries (RecommendedDictionaries.kt), downloaded and imported when none are installed. -->
     <string name="reader_dict_recommended">Download recommended dictionaries (about %1$d MB)</string>
     <string name="reader_dict_recommended_one">Download %1$s (about %2$d MB)</string>
     <string name="reader_dict_recommended_note">%1$s. Free dictionaries, downloaded from their projects on GitHub.</string>
@@ -195,8 +195,7 @@
     <string name="reader_dict_download_refused">The download site did not send the file (%1$s). Try again later, or import a dictionary from a file.</string>
     <string name="reader_dict_download_other">Couldn\'t download the dictionary. Try again, or import a Yomitan .zip file from your device.</string>
     <string name="reader_dict_download_retry">Try again</string>
-    <!-- The import's card (2026-11-24, the maintainer on the Fold: no progress bar or confirmation
-         that the import had happened): how far, the dictionary coming in, then what came of it. -->
+    <!-- Dictionary import progress and completion summary banner strings. -->
     <string name="reader_dict_import_count">Importing %1$d of %2$d</string>
     <string name="reader_dict_import_reading">Reading file…</string>
     <string name="reader_dict_import_finished">Import finished</string>

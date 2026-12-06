@@ -45,7 +45,7 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
         REQUIRE_FALSE(info.title.trimmed().isEmpty());
         REQUIRE_FALSE(info.reads.trimmed().isEmpty());
         REQUIRE_FALSE(info.version.trimmed().isEmpty());
-        // A profile that speaks of the audio says one of the three choices.
+        // Profiles specifying an audio setting must use one of the three valid values.
         if (!info.audio.isEmpty()) {
             REQUIRE(ReaderSettings::CardAudioOfValue(info.audio).has_value());
             if (info.audio == QStringLiteral("never")) {
@@ -53,9 +53,9 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
             }
         }
     }
-    // The games whose lines have no voices get no audio on their cards unless the user says
-    // otherwise: both sound novels, and every disc of Final Fantasy VII and IX (IX's under both
-    // its serials: the database's for the app, the boot file's for Furoshiki's core).
+    // Unvoiced games default to no card audio unless overridden in settings: both sound novels
+    // and every disc of Final Fantasy VII and IX (IX is listed under both serials: the database
+    // serial for the standalone app and the boot-file serial for the Furoshiki core).
     const QStringList voiceless{
         QStringLiteral("SCPS-45500"), QStringLiteral("SCPS-45501"), QStringLiteral("SCPS-45502"),
         QStringLiteral("SCPS-45503"), QStringLiteral("SLPS-00700"), QStringLiteral("SLPS-00701"),
@@ -64,7 +64,7 @@ TEST_CASE("Catalog: every bundled profile says its game, what is read and for wh
         QStringLiteral("SLPS-02003")};
     std::sort(without_voices.begin(), without_voices.end());
     REQUIRE(without_voices == voiceless);
-    // The rest leave a card's audio to the reader's setting (Memories Off has voices).
+    // Remaining profiles inherit the global card audio setting (e.g., Memories Off is voiced).
     QStringList expected = voiceless;
     expected << QStringLiteral("SCPS-10053") << QStringLiteral("SCPS-10054")
              << QStringLiteral("SCPS-10131") << QStringLiteral("SCPS-10132")

@@ -441,9 +441,9 @@ std::string Train(Source& zip, const std::vector<std::string>& term_banks, int f
     }
     keep_going();
     std::string dictionary(DictionarySize, '\0');
-    // The fast trainer with its settings given, not searched for as ZDICT_trainFromBuffer does:
-    // half the time (1.9 s to 1.0 s of a 13 s import of 45 dictionaries, 2026-12-03) and files
-    // some 5% smaller, as segments of 2000 bytes suit definitions better than the search's choice.
+    // Use fastCover with explicit parameters instead of ZDICT_trainFromBuffer's parameter search:
+    // roughly twice as fast and produces ~5% smaller output, since 2000-byte segments fit
+    // dictionary definitions better than the default search results.
     ZDICT_fastCover_params_t params{};
     params.k = 2000;
     params.d = 8;

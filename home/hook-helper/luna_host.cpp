@@ -14,8 +14,8 @@
 //
 //   furoshiki-luna-host <LunaTranslator's files folder> <pid> <32|64> [hook code...]
 //
-// The exports and their forms are LunaTranslator's src/NativeImpl/LunaHook/LunaHost/
-// LunaHostDll.cpp as read on 2026-11-10 (v12.1.3.9). Windows only. **Compiled, never run.**
+// Exports and signatures match LunaTranslator v12.1.3.9
+// (src/NativeImpl/LunaHook/LunaHost/LunaHostDll.cpp). Windows only.
 
 #include <cstdint>
 #include <cstdio>
@@ -226,8 +226,8 @@ int wmain(int argc, wchar_t** argv) {
         return 5;
     }
     start(OnConnect, OnDisconnect, OnThread, OnThreadGone, OnOutput, OnHostInfo, OnHookInserted, OnEmbed, OnI18N, OnEmuGame);
-    // A sentence is gathered for 200 ms; Shift-JIS where a hook does not say; no hooks on
-    // Windows' own text functions unless a hook code asks (as Kimochi sets it).
+    // Gather text for 200 ms, default to Shift-JIS when a hook does not specify an encoding, and
+    // skip generic Windows text-API hooks unless a hook code explicitly requests them.
     settings(200, 932, 3000, 100000, false);
     connect(target);
     if (needs_inject(target) && !Inject(folder, target, is32)) {

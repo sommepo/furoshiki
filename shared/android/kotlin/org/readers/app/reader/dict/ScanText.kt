@@ -4,22 +4,21 @@
 package org.readers.app.reader.dict
 
 /**
- * Text replacements made before a lookup (the setting "Text replacements", 2026-12-05): a line a
- * rule, `pattern => replacement`, the pattern a regular expression and the replacement what its
- * matches become ($1...$9 its groups, $0 the match, $$ a dollar sign; nothing after the arrow
- * takes the match out). For text a game hands over with something in the way of its words: a
- * space or a line break inside them, furigana written into the line, a letter said twice.
+ * Regex text replacements applied before dictionary lookup (the "Text replacements" setting):
+ * one rule per line in the form `pattern => replacement` ($1..$9 capture groups, $0 full match,
+ * $$ literal dollar sign; an empty replacement deletes matches). Handles game text quirks that
+ * break word boundaries, such as embedded spaces, line breaks, inline furigana, or doubled letters.
  *
- * The line itself is not changed: what is looked up is, and [Replaced.sourceLength] says how much
- * of the line a match of the changed text stands for, so the word marked in the line and the
- * word put on a card are the line's own. The same on the desktop (scan_text.cpp).
+ * The original line is preserved: replacements apply only to lookup text, and
+ * [Replaced.sourceLength] maps matched lengths back to the original text so on-screen highlights
+ * and mined cards reference the original line. Matches desktop scan_text.cpp.
  */
 object ScanText {
     class Rule(val pattern: Regex, val replacement: String)
 
-    /** [text] after the rules, and for each character of it where what it stands for ends in the text before them. */
+    /** Transformed [text] along with end-offset mapping back into the original string. */
     class Replaced(val text: String, private val ends: IntArray) {
-        /** How many characters of the text before the rules the first [length] of [text] stand for. */
+        /** Returns how many characters of the original text correspond to the first [length] characters of [text]. */
         fun sourceLength(length: Int): Int = if (length <= 0 || ends.isEmpty()) 0 else ends[minOf(length, ends.size) - 1]
     }
 
@@ -46,7 +45,7 @@ object ScanText {
                     out.append(current[i])
                     next.add(ends[i])
                 }
-                // What takes a match's place stands for all of the match.
+                // Map every character of the replacement back to the end of the matched span.
                 val put = expand(rule.replacement, match)
                 out.append(put)
                 repeat(put.length) { next.add(ends[match.range.last]) }

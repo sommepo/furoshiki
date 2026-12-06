@@ -71,8 +71,8 @@ QString GlossaryHtml(const QList<TermEntry>& entries, Label label = Label::Full)
     return QStringLiteral("<div style=\"text-align: left;\" class=\"yomitan-glossary\"><ol>") + items + QStringLiteral("</ol></div>");
 }
 
-/// The word's entries that may go on a card: not those of a dictionary the user keeps off cards
-/// (CardContext::dictionary_categories, "exclude").
+/// Returns entries eligible for cards, filtering out dictionaries marked "exclude" in
+/// CardContext::dictionary_categories.
 QList<TermEntry> CardEntries(const LookupResult& word, const CardContext& c) {
     QList<TermEntry> entries = word.entries;
     entries.removeIf([&c](const TermEntry& entry) {
@@ -127,8 +127,8 @@ QString SingleGlossary(const LookupResult& word, const QString& wanted) {
     return {};
 }
 
-/// The definitions of the first dictionary of `category` ("monolingual", "bilingual") that has
-/// any for the word, in the user's order of dictionaries.
+/// Returns definitions from the first dictionary matching `category` ("monolingual" or "bilingual")
+/// that has an entry for the word, following dictionary priority order.
 QString FirstOfCategory(const LookupResult& word, const CardContext& c, const QString& category, Label label) {
     for (const TermEntry& first : word.entries) {
         if (CategoryOf(first.dictionary, c.dictionary_categories, first.scoped) != category) {

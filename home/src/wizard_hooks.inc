@@ -1,37 +1,35 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The wizard's door C, "A TEXT HOOK" (docs/furoshiki-3.md, 9; docs/hooks.md; the maintainer,
-// 2026-11-10: "native texthook/lunatranslator/agent support baked in now. agent scripts take
-// priority"). How is it hooked: an Agent script (0xDC00's, run with Frida), LunaHook, Textractor,
-// each started by Furoshiki against a program running here, or a texthooker the user runs himself
-// (its WebSocket, or the clipboard). Then, for an engine of Furoshiki's: which script (Agent),
-// which program, and what the hook says there now, thread by thread, of which the dialogue's is
-// chosen; then its name, as every door ends. Drawn by the wizard's rules: type and hairlines,
-// one filled key a screen. Part of home_window.cpp, after wizard_page.inc, inside namespace Home.
+// Text-hook steps for the Add Game wizard (docs/furoshiki-3.md, docs/hooks.md).
+// Supports built-in engines started against a local process (0xDC00 Agent scripts via Frida,
+// LunaHook, and Textractor, with Agent scripts prioritized) as well as external sources
+// (WebSocket texthooker or clipboard). Built-in engines step through script selection (for
+// Agent), target process selection, live thread selection for dialogue, and title naming.
+// Part of home_window.cpp, included after wizard_page.inc inside namespace Home.
 
 struct HomeWindow::HookSteps {
     enum Way { AgentScript, LunaHook, Textractor, WebSocket, Clipboard, Ways };
     int way{};
-    // An Agent script: the fetched scripts, sifted by what was typed.
+    // Agent script catalog and current search filter state.
     QList<Hooks::Agent::Script> scripts, found;
-    QList<Hooks::Agent::Script> matches; ///< Those that look written for the window's program
+    QList<Hooks::Agent::Script> matches; ///< Scripts matching the selected window's process
     bool listed{};
-    bool searched{}; ///< The script was chosen from a search, not from the matches
+    bool searched{}; ///< True if the script was chosen from manual search rather than suggested matches
     QString typed;
     int script_row{};
     Hooks::Agent::Script script;
-    // The program it is put in.
+    // Target process selection.
     QList<Hooks::Program> programs;
     qint64 listed_at{-100000};
     Hooks::Program program;
-    // The engine running against it, and its threads chosen as the dialogue.
+    // Active hook runner and selected dialogue thread keys.
     Hooks::Runner runner;
     QStringList chosen;
-    // Files fetched: 0xDC00's scripts, an engine.
+    // Background downloader for Agent scripts and hook engines.
     Hooks::Fetch fetch;
     QString fetch_said;
-    bool then_hook{}; ///< Once the engine is fetched, hook the program chosen
+    bool then_hook{}; ///< Start hooking the selected process once the engine download completes
 
     [[nodiscard]] bool Engine() const {
         return way <= Textractor;
@@ -45,7 +43,7 @@ namespace {
 
 const char* const HookWayNames[] = {"A hook script", "LunaHook", "Textractor", "A texthooker", "The clipboard"};
 
-/// What an engine's files are called where they are fetched, and whether they are here.
+/// Returns the download kit identifier for the given hook method.
 QString HookKitOf(int way) {
     return way == HomeWindow::HookSteps::LunaHook ? QStringLiteral("luna") : way == HomeWindow::HookSteps::Textractor ? QStringLiteral("textractor") : QStringLiteral("frida");
 }
@@ -57,9 +55,9 @@ bool HookKitHere(int way, const QString& shared) {
     return way == HomeWindow::HookSteps::LunaHook ? !Hooks::LunaCommand(shared).isEmpty() : !Hooks::TextractorCommand(shared, false).isEmpty();
 }
 
-/// The ways a game window's program can be read, as the Match step lists them: each matching
-/// script (its index), then -1 a search of the scripts, -2 LunaHook, -3 Textractor, -4 OCR; with
-/// no script like it, OCR first (the maintainer: "if there isnt one OCR is the option").
+/// Returns the ordered option codes for the Match step: matching Agent script indices (0+),
+/// -1 (search scripts), -2 (LunaHook), -3 (Textractor), and -4 (OCR). When no Agent script
+/// matches the process, OCR is placed first as the primary fallback.
 QList<int> MatchRows(const HomeWindow::HookSteps& h) {
     QList<int> rows;
     for (int i = 0; i < h.matches.size(); ++i) {
@@ -75,7 +73,7 @@ QList<int> MatchRows(const HomeWindow::HookSteps& h) {
     return rows;
 }
 
-/// A program as a row says it: its window's title, else its file's name.
+/// Returns the display label for a process: its window title if present, otherwise its filename.
 QString ProgramShown(const Hooks::Program& program) {
     return program.window.isEmpty() ? program.name : program.window;
 }
@@ -110,7 +108,7 @@ void HomeWindow::HookOpen() {
         if (key == QStringLiteral("scripts")) {
             h->listed = false;
         } else if (ok && h->then_hook) {
-            HookStart(); // the engine is here now: the program chosen is hooked
+            HookStart(); // engine download completed; attach to the selected process
         }
         h->then_hook = false;
         update();
@@ -131,11 +129,11 @@ void HomeWindow::HookGo(int to) {
         h.runner.Stop();
     }
     if (!h.fetch.Busy()) {
-        h.fetch_said.clear(); // what the step before fetched is said there
+        h.fetch_said.clear(); // clear status messages from the previous step
     }
     switch (w.step) {
     case Wizard::Hook:
-        w.row = h.way >= HookSteps::WebSocket ? h.way - HookSteps::WebSocket : 0; // a text hook's own: the WebSocket, the clipboard
+        w.row = h.way >= HookSteps::WebSocket ? h.way - HookSteps::WebSocket : 0; // external source options: WebSocket or clipboard
         break;
     case Wizard::Match:
         h.listed = false;
@@ -169,14 +167,14 @@ void HomeWindow::HookMatch() {
     h.typed.clear();
     HookGo(Wizard::Match);
 #ifndef HOME_PUBLIC
-    // A game module of Furoshiki's own written for this program needs no scripts fetched.
+    // Built-in Furoshiki game modules do not require downloading external Agent scripts.
     for (const Hooks::Agent::Script& module : Hooks::Agent::Modules()) {
         if (module.program.compare(QFileInfo(h.program.name).fileName(), Qt::CaseInsensitive) == 0) {
             return;
         }
     }
 #endif
-    // The scripts are looked through at once: fetched first where they are not here yet.
+    // Download Agent scripts immediately if the local script runtime is missing.
     if (!Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(SharedFolder()))) {
         HookFetch(QStringLiteral("scripts"));
     }
@@ -201,7 +199,7 @@ void HomeWindow::HookStep() {
         update();
     }
     if (w.step == Wizard::Program && now - h.listed_at > 1000) {
-        // The programs as they run now: the game may be started while this stands open.
+        // Refresh running processes periodically in case the game is launched while this step is open.
         h.listed_at = now;
         const qint64 chosen = w.row < h.programs.size() ? h.programs[w.row].pid : 0;
         h.programs = Hooks::Programs();
@@ -214,7 +212,7 @@ void HomeWindow::HookStep() {
         update();
     }
     if (h.fetch.Busy()) {
-        update(); // its words change as it goes
+        update(); // repaint download progress text
     }
 }
 
@@ -227,7 +225,7 @@ bool HomeWindow::HookText(int key, const QString& text) {
     }
     if (key == Qt::Key_Backspace) {
         if (into->isEmpty()) {
-            return false; // nothing to take: Backspace is a step back
+            return false; // empty field: let Backspace navigate to the previous step
         }
         into->chop(1);
     } else if (!text.isEmpty() && text.at(0).isPrint() && key != Qt::Key_Return && key != Qt::Key_Enter && key != Qt::Key_Tab) {
@@ -256,7 +254,7 @@ void HomeWindow::HookFetch(const QString& kit) {
         return;
     }
     if (dry_run && qEnvironmentVariableIsEmpty("READER_HOME_SCRIPTS_URL") && qEnvironmentVariableIsEmpty("READER_HOME_FRIDA_URL")) {
-        // A test run fetches nothing from the network unless it names where from.
+        // Skip network downloads in dry-run tests unless an override URL is set.
         h.fetch_said = QStringLiteral("DOWNLOADS ARE OFF IN A TEST RUN");
         update();
         return;
@@ -300,7 +298,7 @@ void HomeWindow::HookAccept() {
             HookStart();
         } else if (pick == -1) {
             h.way = HookSteps::AgentScript;
-            // The search begins with the game's name, as its window or its file says it.
+            // Pre-fill the script search with the window title or executable base name.
             h.typed = h.program.window.isEmpty() ? QFileInfo(h.program.name).completeBaseName() : h.program.window.section(QLatin1Char(' '), 0, 1);
             HookGo(Wizard::Script);
         } else if (pick == -2 || pick == -3) {
@@ -328,7 +326,7 @@ void HomeWindow::HookAccept() {
         h.searched = true;
         sounds.Play(Sound::Select);
         if (w.door == 1) {
-            HookStart(); // the window's program is known
+            HookStart(); // process is already known from the selected window
         } else {
             HookGo(Wizard::Program);
         }
@@ -347,7 +345,7 @@ void HomeWindow::HookAccept() {
     case Wizard::Thread: {
         const QList<Hooks::Thread>& threads = h.runner.Threads();
         if (h.way == HookSteps::AgentScript) {
-            // The script is the choice; it must have loaded.
+            // Agent scripts select dialogue automatically, so only verify attachment.
             if (!h.runner.Attached()) {
                 sounds.Play(Sound::Refuse);
                 Say(!h.runner.Fault().isEmpty() ? QStringLiteral("Couldn't load the hook script: %1").arg(h.runner.Fault()) : QStringLiteral("The hook script is still loading. Try again in a moment"));
@@ -367,7 +365,7 @@ void HomeWindow::HookAccept() {
             w.name = h.way == HookSteps::AgentScript ? h.script.name : !h.program.window.isEmpty() ? h.program.window : QFileInfo(h.program.name).completeBaseName();
         }
         sounds.Play(Sound::Select);
-        h.runner.Stop(); // the title's own hook takes over
+        h.runner.Stop(); // stop the wizard preview runner before saving the title
         WizardGo(Wizard::Name);
         return;
     }
@@ -383,7 +381,7 @@ void HomeWindow::HookStart() {
         return;
     }
     if (!HookKitHere(h.way, shared)) {
-        // The engine's files, at first use; then this program is hooked.
+        // Download the hook engine on first use, then attach automatically.
         h.then_hook = true;
         HookFetch(HookKitOf(h.way));
         return;
@@ -396,7 +394,7 @@ void HomeWindow::HookStart() {
     plan.title = QStringLiteral("wizard");
     plan.shared = shared;
     if (hook_stop) {
-        hook_stop(h.program.name, {}); // the library's own hook of this program, if it is read now
+        hook_stop(h.program.name, {}); // detach any existing library hook on this process first
     }
     QString error;
     if (!h.runner.Start(plan, error)) {
@@ -434,7 +432,7 @@ void HomeWindow::HookBack() {
         HookGo(w.door == 1 ? (h.searched ? Wizard::Script : Wizard::Match) : Wizard::Program);
         return;
     case Wizard::Name:
-        // From the name, back to what came before it on this way.
+        // Return from the Name step to the preceding step for the active hook flow.
         if (w.door == 1) {
             HookGo(Wizard::Match);
         } else if (h.Engine()) {
@@ -462,7 +460,7 @@ bool HomeWindow::HookKey(int key) {
     const int by = key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : key == Qt::Key_PageUp || key == Qt::Key_Q ? -8 : key == Qt::Key_PageDown || key == Qt::Key_E ? 8 : 0;
     const int count = w.step == Wizard::Hook ? 2 : w.step == Wizard::Match ? static_cast<int>(MatchRows(h).size()) : w.step == Wizard::Script ? static_cast<int>(h.found.size())
                       : w.step == Wizard::Program ? static_cast<int>(h.programs.size()) : static_cast<int>(h.runner.Threads().size());
-    // In the script's search Q and E are letters (HookText took them); PageUp and PageDown go eight.
+    // During script search, Q and E are consumed by HookText; PageUp/PageDown still page by 8 rows.
     if (by != 0) {
         const int next = std::clamp(w.row + by, 0, std::max(0, count - 1));
         if (next != w.row) {
@@ -473,9 +471,9 @@ bool HomeWindow::HookKey(int key) {
         return true;
     }
     if (key == Qt::Key_F5 && w.step == Wizard::Script) {
-        HookFetch(QStringLiteral("scripts")); // the authors' newest
+        HookFetch(QStringLiteral("scripts")); // refresh Agent scripts
     } else if (key == Qt::Key_Space && w.step == Wizard::Thread && h.way != HookSteps::AgentScript && w.row < h.runner.Threads().size()) {
-        // Another thread that is the dialogue too (a game that writes names and speech apart).
+        // Toggle additional dialogue threads (for games that separate speaker names and dialogue).
         const QString thread = h.runner.Threads()[w.row].key;
         if (!h.chosen.removeOne(thread)) {
             h.chosen.append(thread);
@@ -535,8 +533,8 @@ QString HomeWindow::HookProgram() const {
 }
 
 int HomeWindow::HookStepCount() const {
-    // A game window: the doors, the window, how it is read, (the search,) what it says, its name.
-    // Lines I send: the doors, where they come from, the name.
+    // Game window flow: doors, window, match, (optional script search,) thread preview, name.
+    // External texthooker flow: doors, source selection, name.
     const HookSteps* h = wizard->hook.get();
     if (wizard->door == 1) {
         return h != nullptr && h->searched ? 6 : 5;
@@ -560,7 +558,7 @@ void HomeWindow::PaintHook(QPainter& p) {
     const bool agent = way == HookSteps::AgentScript;
     const QString engine_name = QString::fromLatin1(HookWayNames[way]).toUpper();
 
-    // The head, as every step of the wizard has it.
+    // Header bar with breadcrumb, step counter, and clock.
     const int steps = HookStepCount();
     const int step = w.door == 1 ? (w.step == Wizard::Match ? 3 : w.step == Wizard::Script ? 4 : h.searched ? 5 : 4)
                                  : w.step == Wizard::Hook ? 2 : w.step == Wizard::Script ? 3 : w.step == Wizard::Program ? (agent ? 4 : 3) : (agent ? 5 : 4);
@@ -613,7 +611,7 @@ void HomeWindow::PaintHook(QPainter& p) {
     }
     Put(p, ShelfFont(l.display, 27, 0.02), ShelfLeft, ShelfTop + 44, question, l.ink);
 
-    // The one filled thing: the key that goes on.
+    // Primary action button at the bottom right.
     const QRectF key(WizardSide, bottom - 44, ShelfRight - WizardSide, 44);
     p.fillRect(key, l.ink);
     Put(p, key_face, key.center().x(), key.center().y() + 4.6, Paint::Fit(key_label, key_face, key.width() - 24), l.ground, 2);
@@ -630,7 +628,7 @@ void HomeWindow::PaintHook(QPainter& p) {
         p.fillRect(QRectF(WizardSide, y - 19, ShelfRight - WizardSide, 1), l.rule);
         return y;
     };
-    // Numbered rows between hairlines; `first` is the first one shown of a long list.
+    // Draws numbered table rows between horizontal rules; `first` is the scroll offset.
     struct Row {
         QString left, right;
         bool marked;
@@ -654,7 +652,7 @@ void HomeWindow::PaintHook(QPainter& p) {
             }
             double end = ShelfLeft + table_width;
             if (list[i].marked) {
-                // Chosen as the dialogue: a small square in the accent at the row's end.
+                // Mark selected dialogue threads with an accent indicator square.
                 p.fillRect(QRectF(end - 7, y - 9, 7, 7), l.accent);
                 end -= 18;
             }
@@ -676,7 +674,7 @@ void HomeWindow::PaintHook(QPainter& p) {
         }
         facts(WizardTop + 27, {{QStringLiteral("TEXT FROM"), way == HookSteps::WebSocket ? QStringLiteral("TEXTHOOKER") : QStringLiteral("CLIPBOARD")}});
     } else if (w.step == Wizard::Match) {
-        // The window's program, and every way it can be read: the scripts like it first.
+        // List hooking and OCR options for the selected window's process, matching scripts first.
         const QList<int> list = MatchRows(h);
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(list.size()) - 1));
         const int scripts = static_cast<int>(h.scripts.size());
@@ -768,7 +766,7 @@ void HomeWindow::PaintHook(QPainter& p) {
             Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, key.top() - after - 10), fetching, l.ink);
         }
     } else {
-        // What the hook says now, thread by thread.
+        // Live output from the active hook, grouped by thread.
         const QList<Hooks::Thread>& threads = h.runner.Threads();
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(threads.size()) - 1));
         const int shown = 11;
@@ -782,7 +780,7 @@ void HomeWindow::PaintHook(QPainter& p) {
                          QStringLiteral("%1 · %2 %3").arg(thread.name.toUpper()).arg(thread.count).arg(thread.count == 1 ? QStringLiteral("LINE") : QStringLiteral("LINES")),
                          h.chosen.contains(thread.key)});
         }
-        // A script that is not for this program says so and stops: its words, not a wait.
+        // Surface immediate script errors rather than showing a generic connecting state.
         const bool failed = h.runner.Running() && !h.runner.Attached() && !h.runner.Fault().isEmpty();
         if (list.isEmpty()) {
             Put(p, ShelfFont(l.display, 19, 0.04), ShelfLeft, WizardTop + 60,
@@ -802,7 +800,7 @@ void HomeWindow::PaintHook(QPainter& p) {
             known.append({QStringLiteral("TEXTS FOUND"), QString::number(threads.size())});
         }
         const double after = facts(WizardTop + 27, known);
-        // What the engine and the script themselves say, the newest last.
+        // Recent diagnostic output from the hook engine or script, newest last.
         Put(p, tiny, WizardSide, after + 12, agent ? QStringLiteral("WHAT THE HOOK SCRIPT SAYS") : QStringLiteral("WHAT THE TEXT HOOK SAYS"), l.muted);
         const QStringList said = h.runner.Said().mid(std::max<qsizetype>(0, h.runner.Said().size() - 5));
         Wrapped(p, tiny, QRectF(WizardSide, after + 26, ShelfRight - WizardSide, key.top() - after - 40),

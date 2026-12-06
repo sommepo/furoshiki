@@ -82,16 +82,11 @@ class PlacedText(
 
     companion object {
         /**
-         * Hover lookups while a popup is open, for a cursor at ([x], [y]) that is not on the
-         * popup itself ([popup]; [wordRow] is the row of the word it is about, [drawn] the cell
-         * of the character under the cursor or null, [popupsWord] whether that is the popup's
-         * own word). True when the cursor is still the popup's: on its own word, on a character
-         * the popup covers (its middle is under the popup: one that only peeks under its edge is
-         * not), or in the narrow gap between that word's row and the popup. Nothing
-         * there is looked up. Any other word is looked up at once, without waiting for the
-         * cursor to rest (the maintainer, 2026-10-22: "hovering on any word should be instant
-         * unless it is behind the popup directly"). The same rule as KeptByPopup in the
-         * desktop reader (screen_text.h).
+         * Returns true when a cursor at ([x], [y]) outside [popup] should keep the current popup
+         * open instead of triggering a new lookup. This applies when the cursor is over the
+         * popup's own word ([popupsWord]), over a character whose center is covered by [popup]
+         * ([drawn]), or in the narrow gap between [wordRow] and [popup]. Any other word triggers
+         * an immediate lookup. Matches `KeptByPopup` in the desktop reader (`screen_text.h`).
          */
         fun keptByPopup(x: Float, y: Float, drawn: Area?, popupsWord: Boolean, popup: Area, wordRow: Area): Boolean {
             if (popup.isEmpty) return false

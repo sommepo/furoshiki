@@ -78,7 +78,7 @@ TEST_CASE("Explain: answers are kept by line", "[reader][explain]") {
     REQUIRE(cache.TranslationOf(Q(u"来る")).isEmpty());
 }
 
-// Asks the real Claude Code, on the user's login: only when READER_EXPLAIN_LIVE is set.
+// Invokes the local Claude Code CLI using the active login; runs only when READER_EXPLAIN_LIVE is set.
 TEST_CASE("Explain: a real answer", "[.][explain-live]") {
     if (qEnvironmentVariableIsEmpty("READER_EXPLAIN_LIVE")) {
         SKIP("READER_EXPLAIN_LIVE is not set");

@@ -3,14 +3,12 @@
 
 #pragma once
 
-// The Steam Controller beside a PC game Furoshiki reads (Windows, without Steam). Left alone it
-// is a keyboard and a mouse of its own, and its presses reached the game with Furoshiki's popup
-// open over it (the maintainer, 2026-12-04, Rance 01 on the Z13: "cannot control popup with
-// controller. down on dpad progresses text"). So while that game's window is in front, Furoshiki
-// plays the controller as it does in its own window: the right pad is the pointer and the pads
-// pressed are the mouse's buttons (SteamPad), and its buttons are the game's keys, sent from
-// here. While the popup has the controller, no key goes to the game. Windows only; elsewhere
-// this does nothing.
+// Steam Controller input translation for hooked PC games on Windows (when running without Steam).
+// In lizard mode, the controller emits raw keyboard/mouse events that reach the game even while
+// the dictionary popup is open. While a hooked game window is focused, Furoshiki takes ownership
+// of the controller via SteamPad (right trackpad as pointer, trackpad clicks as mouse buttons) and
+// translates its buttons into keyboard events for the game here, suppressing them whenever the
+// popup owns controller input. No-op on non-Windows platforms.
 
 #include <cstdint>
 #include <QtGlobal>

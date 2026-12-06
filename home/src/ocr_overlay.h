@@ -58,15 +58,14 @@ public:
     }
     /// Whether the popup is up over the game.
     [[nodiscard]] bool PopupShown();
-    /// The popup and the word's mark out of sight for a moment (true) and back as they were
-    /// (false), the popup kept open: gamescope's screenshot, a card's picture, shows what is laid
-    /// over the game (2026-12-03, a card made on the Deck had the popup in its picture). The layer
-    /// stays.
+    /// Temporarily hides (true) or restores (false) the popup and word highlight without closing
+    /// the popup. Used when capturing a card screenshot under gamescope, which otherwise includes
+    /// overlay windows in the capture. The overlay window itself stays active.
     void OutOfSight(bool away);
-    /// Under gamescope: the game's window pictured while nothing of the layer was over it, of the
-    /// line shown now; null when there is none yet. A card takes it, so that the popup need not go
-    /// out of sight for its picture (the maintainer, 2026-12-03: "the popup disappearing is a bit
-    /// jarring"). Taken once the line has been up a second and the popup is closed (TakeClean).
+    /// Under gamescope, returns a clean screenshot of the game window captured for the current
+    /// line while the popup was closed (null if not yet captured). Used for card images so the
+    /// popup does not need to blink out of sight during capture. Captured by TakeClean once the
+    /// line has been visible for a second with the popup closed.
     [[nodiscard]] QImage CleanPicture() const {
         return clean_line == line.backlog_id ? clean : QImage();
     }

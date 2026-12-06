@@ -12,14 +12,11 @@
 namespace Home {
 
 /**
- * The old dictionary file's dictionaries moved into the dictionary engine, said where it cannot
- * be missed (the maintainer, 2026-11-24: "it needs to be a prompt so they are aware it's
- * happening, with a progress bar"): a box over the whole window on the first start that has
- * dictionaries to move. It says what is happening and why, the dictionary being moved and how
- * many of all, with a bar for the whole move; "Hide" puts it away to the strip at the window's
- * foot (DictionaryConversionStrip, which brings it back), and the reading goes on meanwhile
- * (lookups use the old file until the move is done). At the end it says how it went, until OK:
- * all moved, or which did not come and what to do.
+ * Modal progress overlay displayed on startup while legacy dictionaries are migrated into the
+ * dictionary engine. Shows an explanation, current dictionary name, overall count, and progress
+ * bar. "Hide" minimizes it to DictionaryConversionStrip at the bottom of the window while
+ * lookups continue using the legacy database until migration finishes. On completion, stays open
+ * until dismissed with OK, summarizing success or listing any failed dictionaries.
  */
 class DictionaryConversionBox : public QWidget {
 public:
@@ -36,7 +33,7 @@ public:
     std::function<void(bool shown)> shown_changed;
     /// Whether it may come up now (not over a game playing); it waits till then.
     std::function<bool()> may_show;
-    /// Asked to import dictionaries (after the user gave the move up for that: Files or Folders).
+    /// Invoked to open the dictionary import picker after abandoning legacy migration.
     std::function<void()> import_ask;
 
 protected:
@@ -66,7 +63,7 @@ private:
     DictionaryPanel::Style style;
     DictionaryConversion now;
     QTimer ticks;
-    bool put_away{};  ///< Hidden by the user while the move goes on
+    bool put_away{};  ///< Minimized to the bottom status strip while migration continues
     bool finished{};  ///< The move is over: the result is shown until OK
 };
 

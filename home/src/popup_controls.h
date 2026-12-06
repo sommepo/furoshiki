@@ -3,15 +3,14 @@
 
 #pragma once
 
-// The popup's look set with controls instead of typed CSS (the maintainer: "options to change
-// text size, colours, border widths with settings instead of typing CSS"). What the controls
-// say is one block of the user's CSS file, made here and read back from it:
+// Structured popup appearance controls (text sizes, colors, border widths, fonts) stored as a
+// managed block inside a custom CSS file so settings can be edited without hand-writing CSS:
 //
 //   /* furoshiki-controls {"headword":"30","background":"#ff2b2119"} */
-//   ... the rules, !important so that they win over the theme's ...
+//   ... generated rules with !important to override theme defaults ...
 //   /* furoshiki-controls end */
 //
-// The rest of the file is left as it is; a control left at "the look's own" writes nothing.
+// Any CSS outside the managed block is preserved; controls left at theme defaults emit no rules.
 
 #include <QList>
 #include <QMap>

@@ -10,16 +10,14 @@ import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 /**
- * The controller while a popup is open (the maintainer, 2026-11-17): the popup is modal, so the
- * game gets no buttons meanwhile; the left stick scrolls it; west (□) makes a card of the word
- * with the line's audio and north (△) one without, as the popup's left and right pluses stand
- * (the maintainer, 2026-11-27: "the left one corresponds to the button to the left"); east (○)
- * opens or closes the chosen entry's "more"; L1 and R1 go to the tab before and the next (words,
- * grammar, kanji, names); south (✕) and Back close it. The cursor's own button
- * stays the cursor's ([ReaderInput] asks before it gets here).
+ * Handles controller input while a lookup popup is open. The popup is modal and consumes game
+ * button events: left stick scrolls; west (□) mines a card with line audio and north (△) mines
+ * without audio (matching the left/right order of the popup's add buttons); east (○) toggles
+ * expanded entry details; L1/R1 switch tabs (words, grammar, kanji, names); south (✕) and Back
+ * close the popup. Cursor toggle buttons are handled earlier by [ReaderInput].
  *
- * Whether a controller is the input ([padInUse]: a controller's button or stick was the last
- * thing used, not a finger) decides whether the popup marks those buttons on itself.
+ * Tracks [padInUse] (whether the most recent input came from a controller rather than touch) to
+ * toggle controller button hints inside the popup.
  */
 object PopupKeys {
     private val layers = ArrayList<WeakReference<LookupLayer>>()

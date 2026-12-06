@@ -724,9 +724,9 @@ void Library::Delete(const std::vector<std::int64_t>& ids) {
 }
 
 bool Library::AddUpdateAddressesLocked(const std::string& title, const std::string& index_url, const std::string& download_url) {
-    // The maintainer, 2026-12-05: Check for updates with no dictionary that knows where its
-    // updates are "should prompt user to reimport, since it's a new feature". A dictionary
-    // imported again is refused as installed, so this is where it learns its addresses.
+    // Backfill update URLs on an already-installed dictionary that was imported before update
+    // tracking existed; re-importing such a dictionary rejects it as already installed, so its
+    // index and download URLs are recorded here.
     bool added = false;
     for (auto& loaded : dictionaries) {
         if (loaded->info.title != title || !loaded->info.index_url.empty() || !loaded->info.scope.empty()) {

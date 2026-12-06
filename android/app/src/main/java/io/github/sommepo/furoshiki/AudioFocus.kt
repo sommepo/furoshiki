@@ -9,16 +9,14 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 
 /**
- * Android's audio focus, held by the activity in front on the main display while a game plays
- * (and by the page while nothing else plays).
+ * Manages Android audio focus on the primary display while a game runs (or on the home screen
+ * when no other media is playing).
  *
- * Why (the user, 2026-11-15: no sound at all on the AYN Thor, the menu's included, while YouTube
- * played): the Thor's game assistant lists in `sys.audio.uids` every app with a window on the
- * second display, which Furoshiki always has (its page down there), and its audio mixer plays the
- * apps so listed at the second display's volume, which came out at nothing. The one way off that
- * list is to hold audio focus asked for from the main display: the assistant then takes that app's
- * uid out of it (`MultiDisplayVolumeControl` in com.odin.gameassistant, read on the device). Holding
- * focus while a game plays is what a game should do anyway.
+ * On dual-screen devices such as the AYN Thor, the system game assistant tracks every app with
+ * a secondary-display window in `sys.audio.uids` and routes them through secondary-display
+ * volume, which can silence audio entirely. Requesting audio focus from a focused primary
+ * display window causes `MultiDisplayVolumeControl` (in `com.odin.gameassistant`) to remove
+ * the app's UID from that list and restore normal primary audio routing.
  */
 object AudioFocus {
     private var request: AudioFocusRequest? = null
@@ -26,15 +24,14 @@ object AudioFocus {
     private fun audio(context: Context) = context.getSystemService(AudioManager::class.java)
 
     /**
-     * Asks for focus. A game ([game]) takes it whole; the page only when no other app is playing,
-     * so that the home screen never stops the user's music.
+     * Requests audio focus. Active games ([game] = true) request full `AUDIOFOCUS_GAIN`;
+     * the launcher only requests focus if no other app is playing music.
      *
-     * Android on the Thor files a request under the display whose window has the window manager's
-     * focus at that moment (MediaFocusControl's mCurrWMFocusActivityInfo), and the assistant keeps
-     * an app asked for from the second display on its list. In onResume that focus may still be the
-     * second display's page, so the activity asks [again] once its own window has the focus: the
-     * request is then filed under the first display, and the volume buttons are the game's
-     * (the user, 2026-11-15: "bottom screen is the audio focus. So volume button does not work").
+     * On the AYN Thor, `MediaFocusControl` associates a focus request with whichever display
+     * currently holds window manager focus (`mCurrWMFocusActivityInfo`). During `onResume`,
+     * window focus may still belong to the secondary display, so callers pass [again] = true
+     * once the primary window gains focus to re-file the request under the primary display and
+     * ensure hardware volume keys control game audio.
      */
     fun take(context: Context, game: Boolean, again: Boolean = false) {
         val audio = audio(context) ?: return

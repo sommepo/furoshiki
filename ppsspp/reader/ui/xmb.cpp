@@ -44,18 +44,18 @@ namespace ReaderXmb {
 
 namespace {
 
-// The user's choice of main screen is a file's presence, beside the emulator's settings:
-// the emulator's own settings file is left as it is.
+// Marker file selecting PPSSPP's classic main screen instead of the reader XMB, stored alongside
+// emulator settings so PPSSPP's own config file stays untouched.
 Path ChoiceFile() {
 	return GetSysDirectory(DIRECTORY_SYSTEM) / "reader-menu-classic";
 }
 
-// Every game in the Games list, not only those whose text can be read: a file's presence too.
+// Marker file enabling display of all games in the Games list rather than only supported titles.
 Path AllGamesFile() {
 	return GetSysDirectory(DIRECTORY_SYSTEM) / "reader-all-games";
 }
 
-// The folders the games are looked for in, one to a line, chosen from this screen.
+// Newline-delimited list of configured game scan directories.
 Path FoldersFile() {
 	return GetSysDirectory(DIRECTORY_SYSTEM) / "reader-game-folders";
 }
@@ -752,8 +752,8 @@ UI::ViewGroup *Build(const Host &host) {
 	auto mm = GetI18NCategory(I18NCat::MAINMENU);
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 
-	// The emulator's other screens in the same manner, until that has held from one start to
-	// the next: after that the choice of theme and background in the settings is the user's.
+	// Apply the PSP theme and wave background once across restarts; after the marker file is
+	// written, subsequent theme and background choices in settings are preserved.
 	const Path dressed = GetSysDirectory(DIRECTORY_SYSTEM) / "reader-menu-dressed";
 	if (!File::Exists(dressed)) {
 		if (g_Config.sThemeName == "PSP" && g_Config.iBackgroundAnimation == (int)BackgroundAnimation::WAVE) {
@@ -765,8 +765,8 @@ UI::ViewGroup *Build(const Host &host) {
 		}
 	}
 
-	// Once, on a handheld with controls of its own: no controls drawn over the game. An
-	// install made before the emulator was told of such a device has them switched on.
+	// Disable on-screen touch controls once on handheld devices with built-in physical controls,
+	// migrating older installs where touch controls defaulted to enabled.
 	const Path controls = GetSysDirectory(DIRECTORY_SYSTEM) / "reader-touch-controls-off";
 	if (!File::Exists(controls) && KeyMap::HasBuiltinController(System_GetProperty(SYSPROP_NAME))) {
 		g_Config.bShowTouchControls = false;

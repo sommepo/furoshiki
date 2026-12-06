@@ -41,12 +41,12 @@ struct WineStart {
     QStringList environment; ///< "NAME=value" each: the game's, without what is its own only
 };
 [[nodiscard]] WineStart InjectUnderWine(const WineProcess& wine, qint64 pid, const QString& inject, const QString& script, const QString& wrapper, const QString& terminal = {});
-/// Ends every process that carries FUROSHIKI_GAME_PID=`game_pid` in its environment (`proc` is
-/// /proc but in a test): the hook's own under Wine, script(1), start.exe and frida-inject.exe,
-/// which are not all Furoshiki's children, so ending its child leaves the others. One left from
-/// a Furoshiki that was ended at once (SIGTERM: on the Deck, 2026-12-03) kept its module in the
-/// game, and the next Furoshiki would have put a second one in. SIGTERM, then SIGKILL after a
-/// second for any left. How many were found; 0 where there is no /proc.
+/// Terminates every process carrying FUROSHIKI_GAME_PID=`game_pid` in its environment (`proc`
+/// defaults to /proc and is overridable in tests). Under Wine, script(1), start.exe, and
+/// frida-inject.exe are not all direct children of Furoshiki, so killing only the child process
+/// can leave orphaned injectors attached to the game and cause duplicate injection on restart.
+/// Sends SIGTERM, then SIGKILL after one second to any survivors. Returns the number of matching
+/// processes found, or 0 if /proc is unavailable.
 int EndMarkedHooks(qint64 game_pid, const QString& proc = QStringLiteral("/proc"));
 
 class Runner : public QObject {
@@ -80,9 +80,9 @@ public:
     [[nodiscard]] const QString& Fault() const {
         return fault;
     }
-    /// For the log and the tests: "hooked · 3 threads", "hooking", "ended: …".
+    /// Concise status string for logs and tests (e.g. "hooked · 3 threads", "hooking", "ended: …").
     [[nodiscard]] QString Status() const;
-    /// For the user: "Connected · 3 texts", "Connecting to the game…", "Stopped: …".
+    /// Display status sentence for the UI (e.g. "Connected · 3 texts", "Connecting to the game…", "Stopped: …").
     [[nodiscard]] QString Sentence() const;
     /// Whether Furoshiki has the controller now (its popup over the game does): the game is
     /// then told its controller is at rest (hooks/agent_host.js, keepPadFromGame). Said through
@@ -95,7 +95,7 @@ signals:
     void Placed(const Home::Hooks::Event& event);
     void Cleared();
     void Changed();
-    /// The engine's process ended (the game closed, the engine failed): `why` for the user.
+    /// Emitted when the hook engine process exits (game closed or engine error), with a UI-ready reason.
     void Ended(const QString& why);
 
 private:
