@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: Furoshiki contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <functional>
+#include <QList>
+#include <QPointF>
+#include <QWidget>
+#include "core_shelf.h"
+#include "dictionary_panel.h"
+#include "script_shelf.h"
+
+class QLineEdit;
+
+namespace Home {
+
+/**
+ * Settings › Cores (home/docs/cores.md, "The screens"), drawn as the Dictionaries and Game
+ * scripts pages are: every core installed or offered, one row a core, filtered by kind and
+ * state; a core's own page with its install, update, roll back and removal, and its games.
+ */
+class CoresPanel : public QWidget {
+public:
+    CoresPanel(QWidget* parent, CoreShelf* shelf);
+
+    void SetStyle(const DictionaryPanel::Style& style);
+    void SetActive(bool active);
+    void Reload();
+    bool Key(int key);
+    [[nodiscard]] QList<QPair<QString, int>> KeyHints() const;
+    void Search(const QString& text);
+    /// A core's page, by its id; the list with none. A core that the program has loaded opens on
+    /// its options (`options`), the rest on this page.
+    void Open(const QString& id);
+    /// This page of a core even when it has options: its install, update, licences and games.
+    /// Back from it goes to the core's options again.
+    void OpenDetails(const QString& id);
+    /// Cached row and library game count for a console key (updated on Reload, safe to read during paint).
+    [[nodiscard]] const CoreRow* RowForConsole(const QString& console) const;
+    [[nodiscard]] int LibraryCount(const QString& console) const;
+    void ClickAt(const QPointF& sheet);
+    /// A zip the user chose to install: asked about first, as it did not come from the index.
+    void AskFile(const QString& zip);
+
+    std::function<void(const QString& title, const QStringList& said, int now, std::function<void(int)> take, const QString& note)> ask;
+    std::function<void(int sound)> sound;
+    std::function<void()> entered;
+    std::function<void()> files_ask;
+    /// Every game the Game scripts page knows (its console, in the library, with a script).
+    std::function<QList<ScriptGame>()> games;
+    /// The program's own licences (Settings › About › Open-source licences).
+    std::function<void()> program_licences;
+    /// A loaded core's options page, by its console's key: false when it has none here.
+    std::function<bool(const QString& console)> options;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    enum Kind { AnyKind, Consoles, PcEngines };
+    enum State { AnyState, Installed, NotInstalled, Updates };
+    struct Hit {
+        QRectF area;
+        std::function<void()> act;
+    };
+    /// A game's row on a core's page: a game of several discs once.
+    struct GameLine {
+        QString title, id;
+        bool in_library{}, supported{};
+    };
+    struct Counts {
+        int in_library{}, supported{};
+    };
+
+    void Filter();
+    void CountGames();
+    [[nodiscard]] const CoreRow* RowOf(const QString& id) const;
+    [[nodiscard]] QString StateSaid(const CoreRow& row) const;
+    void Primary(const CoreRow& row);
+    void AskRemove(const CoreRow& row);
+    void AskRollBack(const CoreRow& row);
+    void OpenLicences(const CoreRow& row);
+    void OpenSource(const CoreRow& row);
+    void Play(int which) const;
+    void PaintList(QPainter& p);
+    void PaintCore(QPainter& p, const CoreRow& row);
+    [[nodiscard]] int Rows() const;
+    [[nodiscard]] double ListTop() const;
+    [[nodiscard]] int RowAt(double y) const;
+    [[nodiscard]] QPointF Sheet(const QPointF& at) const;
+    [[nodiscard]] double Width() const;
+    [[nodiscard]] double Height() const;
+    void PlaceSearch();
+
+    CoreShelf* shelf;
+    DictionaryPanel::Style style;
+    QLineEdit* search;
+    bool active{};
+    bool asked{};
+    QList<CoreRow> all;
+    QList<int> shown;          ///< Indexes into `all`, filtered
+    QHash<QString, Counts> counts; ///< By console
+    QHash<QString, QList<GameLine>> game_lines; ///< By console, library games first
+    bool any_supported{};      ///< The scripts' lists are there to say what is supported
+    Kind kind{AnyKind};
+    State state{AnyState};
+    QString current; ///< The list's chosen core
+    QString open;    ///< The core whose page is shown; empty for the list
+    bool from_options{}; ///< `open` was opened from the core's options: back goes there
+    void Back();
+    int first{};
+    int game_first{};
+    QList<Hit> hits;
+    int hover_hit{-1};
+    int hover_row{-1};
+};
+
+} // namespace Home

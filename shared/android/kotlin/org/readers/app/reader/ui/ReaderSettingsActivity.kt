@@ -275,9 +275,146 @@ class ReaderSettingsActivity : ReaderScreen() {
             ReaderSettings.KEY_SCREENSHOT_WIDTH to " px",
         )
 
+        /** The settings behind "More" (their page's initialExpandedChildrenCount), and whether they show. */
+        private val nested = ArrayList<Preference>()
+        private var moreRow: Preference? = null
+        private var moreOpen = false
+
+        /**
+         * The page's first settings stay in sight and the rest stand behind a row of their own,
+         * as a group: an arrow that turns as it opens, how many it holds, and its settings set in
+         * under it on a line while open (NestLines). AndroidX's own "More" only opens once.
+         */
+        private fun groupMore(open: Boolean) {
+            val screen = preferenceScreen
+            val first = screen.initialExpandedChildrenCount
+            screen.initialExpandedChildrenCount = Int.MAX_VALUE
+            nested.clear()
+            moreRow = null
+            if (first <= 0 || first == Int.MAX_VALUE) return
+            val shown = (0 until screen.preferenceCount).map { screen.getPreference(it) }.filter { it.isVisible }
+            if (shown.size <= first) return
+            nested += shown.drop(first)
+            // In their order, with room for the group's row after the first ones.
+            screen.isOrderingAsAdded = false
+            (0 until screen.preferenceCount).forEach { screen.getPreference(it).order = it * 2 + 2 }
+            val row = Preference(requireContext()).apply {
+                key = MORE_KEY
+                order = shown[first - 1].order + 1
+                isPersistent = false
+                isIconSpaceReserved = false
+                setOnPreferenceClickListener { showMore(!moreOpen); true }
+            }
+            screen.addPreference(row)
+            moreRow = row
+            showMore(open)
+        }
+
+        private fun showMore(open: Boolean) {
+            val row = moreRow ?: return
+            moreOpen = open
+            nested.forEach { it.isVisible = open }
+            val count = resources.getQuantityString(R.plurals.reader_settings_count, nested.size, nested.size)
+            row.title = getString(R.string.reader_settings_more)
+            // Closed: how many it holds and what they are; open, the settings under it say that.
+            row.summary = if (open) count else count + " · " + nested.joinToString(", ") { it.title ?: "" }
+            listView?.invalidateItemDecorations()
+        }
+
+        /** The group's arrow (NestLines draws it): pointing at its settings while they are hidden, down while they show. */
+        private class MoreArrow(context: android.content.Context, open: Boolean) : android.graphics.drawable.Drawable() {
+            private val density = context.resources.displayMetrics.density
+            private val turn = if (open) 90f else 0f
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = 2 * density
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
+                color = com.google.android.material.color.MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0)
+            }
+            override fun draw(canvas: android.graphics.Canvas) {
+                val b = bounds
+                val half = 4 * density
+                canvas.save()
+                canvas.rotate(turn, b.exactCenterX(), b.exactCenterY())
+                val path = android.graphics.Path().apply {
+                    moveTo(b.exactCenterX() - half / 2, b.exactCenterY() - half)
+                    lineTo(b.exactCenterX() + half / 2, b.exactCenterY())
+                    lineTo(b.exactCenterX() - half / 2, b.exactCenterY() + half)
+                }
+                canvas.drawPath(path, paint)
+                canvas.restore()
+            }
+            override fun getIntrinsicWidth() = (24 * density).toInt()
+            override fun getIntrinsicHeight() = (24 * density).toInt()
+            override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+            override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter = filter }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+        }
+
+        /**
+         * The group's settings while open: set in, a light tint behind them, and a line down from
+         * the group's arrow that turns in at the last one, as the Cores page draws them.
+         */
+        private inner class NestLines : androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
+            private val density = resources.displayMetrics.density
+            private val line = android.graphics.Paint().apply {
+                strokeWidth = 2 * density
+                color = androidx.core.graphics.ColorUtils.setAlphaComponent(
+                    com.google.android.material.color.MaterialColors.getColor(requireContext(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0), 110)
+            }
+            private val tint = android.graphics.Paint().apply {
+                color = androidx.core.graphics.ColorUtils.setAlphaComponent(
+                    com.google.android.material.color.MaterialColors.getColor(requireContext(), com.google.android.material.R.attr.colorOnSurface, 0), 8)
+            }
+
+            /** 3: the group's own row; 1: one of its settings, 2: its last; 0: neither. */
+            private fun inside(parent: androidx.recyclerview.widget.RecyclerView, child: android.view.View): Int {
+                val item = (parent.adapter as? androidx.preference.PreferenceGroupAdapter)
+                    ?.getItem(parent.getChildAdapterPosition(child).takeIf { it >= 0 } ?: return 0) ?: return 0
+                if (item === moreRow) return 3
+                if (!moreOpen) return 0
+                val at = nested.indexOf(item)
+                return when { at < 0 -> 0; at == nested.lastIndex -> 2; else -> 1 }
+            }
+
+            override fun getItemOffsets(out: android.graphics.Rect, child: android.view.View,
+                                        parent: androidx.recyclerview.widget.RecyclerView, state: androidx.recyclerview.widget.RecyclerView.State) {
+                out.left = if (inside(parent, child) > 0) (34 * density).toInt() else 0
+            }
+
+            override fun onDraw(canvas: android.graphics.Canvas, parent: androidx.recyclerview.widget.RecyclerView,
+                                state: androidx.recyclerview.widget.RecyclerView.State) {
+                // Where the group's arrow stands, in the room its row is set in by.
+                val x = parent.paddingLeft + 22 * density
+                for (i in 0 until parent.childCount) {
+                    val child = parent.getChildAt(i)
+                    val kind = inside(parent, child)
+                    if (kind == 0) continue
+                    val top = child.top.toFloat()
+                    val bottom = child.bottom.toFloat()
+                    if (kind == 3) {
+                        val arrow = MoreArrow(requireContext(), moreOpen)
+                        val half = (12 * density).toInt()
+                        val middle = ((top + bottom) / 2).toInt()
+                        arrow.setBounds(x.toInt() - half, middle - half, x.toInt() + half, middle + half)
+                        arrow.draw(canvas)
+                        if (moreOpen) canvas.drawLine(x, middle + 10 * density, x, bottom, line)
+                        continue
+                    }
+                    canvas.drawRect(parent.paddingLeft.toFloat(), top, parent.width.toFloat() - parent.paddingRight, bottom, tint)
+                    val end = if (kind == 2) (top + bottom) / 2 else bottom
+                    canvas.drawLine(x, top, x, end, line)
+                    if (kind == 2) canvas.drawLine(x, end, x + 14 * density, end, line)
+                }
+            }
+        }
+
         override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
             val list = listView
+            list.addItemDecoration(NestLines())
             list.addOnChildAttachStateChangeListener(object : androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener {
                 override fun onChildViewAttachedToWindow(row: android.view.View) {
                     val label = row.findViewById<android.widget.TextView>(androidx.preference.R.id.seekbar_value) ?: return
@@ -332,15 +469,15 @@ class ReaderSettingsActivity : ReaderScreen() {
             // Play by touch's first value depends on the device: kept before its switch shows it.
             ReaderSettings(requireContext()).keepTouchPlayDefault()
             setPreferencesFromResource(section.preferences, rootKey)
-            // Come to from "Find a setting": the whole page, at that setting.
-            requireArguments().getString(FOCUS)?.let { focus ->
-                preferenceScreen.initialExpandedChildrenCount = Int.MAX_VALUE
-                scrollToPreference(focus)
-            }
             // Hide settings unsupported on this hardware: on-screen controls on dual-screen
             // devices, second-display options on single-screen devices, and pointer options
             // without a controller.
             for (key in hiddenHere(requireContext())) findPreference<Preference>(key)?.isVisible = false
+            // The settings behind "More" as a group that opens and closes in place; come to from
+            // "Find a setting", the whole page, at that setting.
+            val focus = requireArguments().getString(FOCUS)
+            groupMore(open = focus != null)
+            focus?.let { scrollToPreference(it) }
             findPreference<EditTextPreference>(ReaderSettings.KEY_POPUP_CSS)?.setOnBindEditTextListener {
                 it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -404,6 +541,9 @@ class ReaderSettingsActivity : ReaderScreen() {
         }
 
         companion object {
+            /** The row that opens and closes a page's group of further settings. */
+            const val MORE_KEY = "reader_settings_more"
+
             fun of(section: Section, focus: String? = null) = SectionPage().apply {
                 arguments = Bundle().apply {
                     putString(SECTION, section.name)

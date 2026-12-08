@@ -151,6 +151,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         thread(name = "GameStart") {
             val error = prepare(key)
             runOnUiThread {
+                if (isFinishing || isDestroyed || leaving) return@runOnUiThread
                 if (error != null) {
                     fail(error)
                 } else {
@@ -182,11 +183,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 if (used.isNotEmpty()) Log.i("Furoshiki", "add-ons: " + used.joinToString())
             }
         }.onFailure { Log.w("Furoshiki", "add-ons: ${it.message}") }
+        // An installed core (Settings › Cores) is marked while it starts: a crash leaves the mark,
+        // and its page then offers to roll it back.
+        val corePath = Places.corePath(this, file)
+        val cores = CoreStore.folder(this)
+        val installed = corePath.startsWith(cores.path + "/")
+        val id = file.removePrefix("libreader_core_").removeSuffix(".so")
+        if (installed) CoreStore.markLoading(cores, id, true)
         // Format core initialization errors for display.
-        return GameNative.open(
-            Places.corePath(this, file), Places.console(this, key, "data"), Places.console(this, key, "saves"),
+        val failed = GameNative.open(
+            corePath, Places.console(this, key, "data"), Places.console(this, key, "saves"),
             Places.console(this, key, "states"), system
-        )?.let { getString(R.string.game_start_failed, it.removePrefix("core: ")) }
+        )
+        if (installed) CoreStore.markLoading(cores, id, false)
+        return failed?.let { getString(R.string.game_start_failed, it.removePrefix("core: ")) }
     }
 
     private fun startWhenReady() {
@@ -393,12 +403,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (started) ReaderSession.onSettingsChanged()
         ocr?.reload()
         // The menu's button with the on-screen buttons, as they are set now.
-        menuButton?.visibility = if (ReaderGlue.wantsTouchButtons()) android.view.View.VISIBLE else android.view.View.GONE
+        showMenuButton(ReaderGlue.wantsTouchButtons())
+        // Back from a screen a Game menu row opened: the menu again, the game held still under it.
+        reopenMenu()
         applyPause()
     }
 
     override fun onPause() {
         resumedNow = false
+        noteMenuLeft()
         AudioFocus.give(this)
         ReaderGlue.onPause()
         applyPause()
@@ -657,7 +670,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (ReaderSettings(this).twoScreens) return
         val on = !ReaderGlue.wantsTouchButtons()
         ReaderGlue.setTouchButtons(on)
-        menuButton?.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
+        showMenuButton(on)
         Toast.makeText(this, if (on) R.string.game_touch_on else R.string.game_touch_off, Toast.LENGTH_SHORT).show()
     }
 
@@ -707,6 +720,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     // ---- The menu over the game: back, or the controller's Select and Start held together ----
 
     private var menuButton: android.view.View? = null
+
+    /**
+     * The menu's button over the game, with the on-screen buttons. The session line in the same
+     * corner moves to its left, level with it, while it is shown.
+     */
+    private fun showMenuButton(on: Boolean) {
+        menuButton?.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
+        val density = resources.displayMetrics.density
+        if (on) ReaderGlue.clearCorner(((10 + 38 + 6) * density).toInt(), (21 * density).toInt())
+        else ReaderGlue.clearCorner(0, 0)
+    }
     private var guide: GuideCard? = null
 
     /** A menu over the game in the page's look ([ShelfMenu]): the game stands still while it is open. */
@@ -794,55 +818,142 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         list.overGame()
     }
 
-    private fun showMenu() {
+    /**
+     * The Game menu, with the row [returnTo] in hand (one of the keys below; the first row when
+     * null or not shown). Patches and cheat codes have no row here: codes and patches already kept
+     * for the game are still applied as it starts.
+     */
+    private fun showMenu(returnTo: String? = null) {
         if (inMenu || leaving) return
         // Eden has no savestates.
-        val states = Console.KEY != "switch"
+        val states = started && Console.KEY != "switch" && GameNative.stateSlots() > 0
         val features = if (started) GameNative.features() else 0
         val discs = if (started && features and 2 != 0) GameNative.discCount() else 0
-        val codes = Places.playSettings(this).raw("cheats.codes", Console.KEY, gameId)
-        // Single unified Game menu containing a Quick menu submenu; controller shortcuts are configured in Settings › Controls.
+        val host = ReaderGlue.readerHost
+        val settings = ReaderSettings(this)
         val list = menu(R.string.game_menu_title)
-        fun row(label: Int, shown: Boolean = true, act: () -> Unit) { if (shown) list.row(getString(label), act = act) }
-        row(R.string.game_menu_resume) {}
-        row(R.string.reader_backlog, ReaderGlue.readerHost != null) { ReaderGlue.readerHost?.openBacklog() }
-        // Show popup and dictionary settings directly in the Game menu before the Quick menu.
-        ReaderGlue.readerHost?.let { host ->
-            val settings = ReaderSettings(this)
-            list.row(getString(R.string.reader_section_popup)) { host.openPopupSettings() }
-            list.keep(getString(R.string.reader_pref_screen_text), { onOff(settings.screenText) }) {
-                settings.preferences.edit().putBoolean(ReaderSettings.KEY_SCREEN_TEXT, !settings.screenText).apply()
+        // The key of each row shown, in order, so that a row can be put in hand when the menu opens.
+        val keys = ArrayList<String>()
+        fun row(key: String, label: Int, shown: Boolean = true, act: () -> Unit) {
+            if (!shown) return
+            keys += key
+            list.row(getString(label), act = act)
+        }
+        // A row that opens a screen in front of the game: coming back from it opens this menu again.
+        fun away(key: String, label: Int, shown: Boolean = true, open: () -> Unit) =
+            row(key, label, shown) { leaveMenuFor(key, open) }
+        row(MENU_RESUME, R.string.game_menu_resume) {}
+        row(MENU_BACKLOG, R.string.reader_backlog, host != null) { host?.openBacklog() }
+        lastLine()?.let { (id, counted) ->
+            row(MENU_COUNT, if (counted) R.string.game_menu_uncount_line else R.string.game_menu_count_line) {
+                setLastLineCounted(id, !counted)
             }
-            list.row(getString(R.string.reader_dictionaries)) { host.openDictionaries() }
-            // Expose volume-button text advance directly in the top-level Game menu (also in Settings › Controls).
+        }
+        row(MENU_FAST, if (fast) R.string.game_menu_fast_off else R.string.game_menu_fast_on) { setFast(!fast) }
+        if (host != null) {
+            keys += MENU_VOLUME
             list.keep(getString(R.string.reader_volume_advance), { onOff(settings.volumeAdvance) }) {
                 settings.volumeAdvance = !settings.volumeAdvance
             }
-            row(R.string.game_menu_reader) { showReaderMenu() }
         }
-        row(R.string.game_menu_save, states) { pickState(save = true) }
-        row(R.string.game_menu_load, states) { pickState(save = false) }
-        row(if (fast) R.string.game_menu_fast_off else R.string.game_menu_fast_on) { setFast(!fast) }
-        // Core-supported runtime options (disc switching, patches, cheat codes); codes remain visible when set so they can be cleared.
-        row(R.string.game_menu_disc, discs > 1) { pickDisc(discs) }
-        row(R.string.game_menu_patches, features and 32 != 0) { pickPatches() }
-        if (features and 64 != 0 || codes.isNotEmpty()) {
-            list.row(getString(R.string.game_menu_codes), codesSaid(codes)) { typeCodes() }
+        // Dual-display devices never show on-screen controls.
+        row(MENU_TOUCH, if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !settings.twoScreens) {
+            toggleTouchButtons()
         }
-        // Omit on-screen controls toggle on dual-display devices, which never show touch overlays.
-        row(if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !ReaderSettings(this).twoScreens) { toggleTouchButtons() }
-        // Open per-game emulator settings or full Settings over the paused game; Back returns here.
-        row(R.string.game_menu_game_settings, gameId.isNotEmpty()) { HomeScreen.openFromGame(this, HomeScreen.OPEN_GAME, Console.KEY, gameId) }
-        row(R.string.reader_settings) { HomeScreen.openFromGame(this, HomeScreen.OPEN_SETTINGS) }
-        row(R.string.game_menu_start_over, states && resumes()) {
+        // The session's figures in the corner over the game, the same switch as the setting.
+        row(MENU_STATS, if (settings.sessionHud) R.string.game_menu_stats_off else R.string.game_menu_stats_on, host != null) {
+            settings.sessionHud = !settings.sessionHud
+            ReaderSession.onSettingsChanged()
+        }
+        if (host != null) {
+            away(MENU_POPUP, R.string.reader_section_popup) { host.openPopupSettings() }
+            away(MENU_ANKI, R.string.game_menu_anki) { host.openAnkiSetup() }
+            away(MENU_DICTIONARIES, R.string.reader_dictionaries) { host.openDictionaries() }
+        }
+        // The home screen's pages over the paused game; Back from them brings the game back.
+        away(MENU_GAME_SETTINGS, R.string.game_menu_game_settings, gameId.isNotEmpty()) {
+            HomeScreen.openFromGame(this, HomeScreen.OPEN_GAME, Console.KEY, gameId)
+        }
+        away(MENU_SETTINGS, R.string.game_menu_more_settings) { HomeScreen.openFromGame(this, HomeScreen.OPEN_SETTINGS) }
+        row(MENU_SAVE, R.string.game_menu_save, states) { pickState(save = true) }
+        row(MENU_LOAD, R.string.game_menu_load, states) { pickState(save = false) }
+        row(MENU_DISC, R.string.game_menu_disc, discs > 1) { pickDisc(discs) }
+        row(MENU_START_OVER, R.string.game_menu_start_over, states && resumes()) {
             menu(R.string.game_start_over_ask)
                 .message(getString(R.string.game_start_over_lost))
                 .row(getString(R.string.game_start_over_yes)) { startOver() }
                 .row(getString(android.R.string.cancel)) {}
                 .overGame(at = 1)
         }
-        row(R.string.game_menu_home) { askQuit() }
-        list.overGame()
+        row(MENU_QUIT, R.string.game_menu_home) { askQuit() }
+        list.overGame(at = keys.indexOf(returnTo).coerceAtLeast(0))
+    }
+
+    /**
+     * The row of the Game menu whose screen the game was left for. The menu opens again with it
+     * in hand when the game comes back to the front ([onResume]), but only if the game was paused
+     * soon after the row was taken (the screen did open): a later pause, from the screen going
+     * off or another app, forgets it.
+     */
+    private var menuReturn: String? = null
+    private var menuReturnAt = 0L
+    private var menuReturnLeft = false
+
+    private fun leaveMenuFor(key: String, open: () -> Unit) {
+        menuReturn = key
+        menuReturnAt = android.os.SystemClock.uptimeMillis()
+        menuReturnLeft = false
+        open()
+    }
+
+    /** Called as the game pauses: the screen a Game menu row opened has come in front, or not. */
+    private fun noteMenuLeft() {
+        if (menuReturn == null || menuReturnLeft) return
+        if (android.os.SystemClock.uptimeMillis() - menuReturnAt <= MENU_RETURN_WINDOW_MS) menuReturnLeft = true
+        else menuReturn = null
+    }
+
+    /** Called as the game resumes: opens the Game menu again when it comes back from a row's screen. */
+    private fun reopenMenu() {
+        val key = menuReturn ?: return
+        if (!menuReturnLeft) return
+        menuReturn = null
+        menuReturnLeft = false
+        showMenu(returnTo = key)
+    }
+
+    /**
+     * The newest line the reader has (the one on screen): its backlog id and whether it is counted
+     * now. Null when there is none, it was not stored, or it has nothing to count.
+     */
+    private fun lastLine(): Pair<Long, Boolean>? {
+        val line = ReaderSession.current ?: return null
+        if (line.backlogId < 0) return null
+        // The stored state: the backlog may have changed it since the line came.
+        val counted = runCatching { ReaderSession.database(this).lineById(line.backlogId)?.counted }.getOrNull()
+            ?: line.accounting.counted
+        if (!counted && io.github.sommepo.furoshiki.reader.stats.ReadingRules.countCharacters(line.line.text) <= 0) return null
+        return line.backlogId to counted
+    }
+
+    /**
+     * Counts the line [id], or takes it out of what was counted, as the backlog's Counted badge
+     * does ([ReaderSession.setLineCounted]: statistics, `seen` and the running tracker together),
+     * off the main thread, with the backlog's short message once done.
+     */
+    private fun setLastLineCounted(id: Long, counted: Boolean) {
+        val app = applicationContext
+        thread(name = "count-line") {
+            val changed = runCatching { ReaderSession.setLineCounted(app, id, counted) }.getOrDefault(false)
+            if (changed) runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                Toast.makeText(
+                    this,
+                    if (counted) R.string.reader_backlog_marked_counted else R.string.reader_backlog_marked_uncounted,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     /** How many cheat codes this game has, as the menu says it. */
@@ -906,7 +1017,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
         }.getOrNull() ?: android.graphics.Rect(0, 0, surface.width, surface.height)
         io.github.sommepo.furoshiki.reader.ui.ReaderHost.copyFrame(surface, surface.width) { bitmap ->
-            if (bitmap == null || leaving) {
+            if (bitmap == null || leaving || isFinishing || isDestroyed) {
                 inMenu = false
                 applyPause()
                 return@copyFrame
@@ -1352,6 +1463,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         private const val RESUME_SLOT = 99
         private const val RESUME_SAVE_AT_MOST_MS = 2500L
         private const val RESUME_LOAD_AFTER_MS = 600L
+
+        /** The Game menu's rows, by key ([showMenu]'s `returnTo`). */
+        private const val MENU_RESUME = "resume"
+        private const val MENU_BACKLOG = "backlog"
+        private const val MENU_COUNT = "count"
+        private const val MENU_FAST = "fast"
+        private const val MENU_VOLUME = "volume"
+        private const val MENU_TOUCH = "touch"
+        private const val MENU_STATS = "stats"
+        private const val MENU_POPUP = "popup"
+        private const val MENU_ANKI = "anki"
+        private const val MENU_DICTIONARIES = "dictionaries"
+        private const val MENU_GAME_SETTINGS = "game_settings"
+        private const val MENU_SETTINGS = "settings"
+        private const val MENU_SAVE = "save"
+        private const val MENU_LOAD = "load"
+        private const val MENU_DISC = "disc"
+        private const val MENU_START_OVER = "start_over"
+        private const val MENU_QUIT = "quit"
+        /** How soon after a row is taken the game must pause for its screen to count as opened by it. */
+        private const val MENU_RETURN_WINDOW_MS = 3000L
 
         const val EXTRA_PATH = "path"
         const val EXTRA_CONSOLE = "console"

@@ -1170,8 +1170,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
     if (!w.helper_only && !w.core) {
-        right -= Put(p, small, right, 49, QStringLiteral(" / %1 · ").arg(steps, 2, 10, QLatin1Char('0')), l.muted, 1);
-        right -= Put(p, small, right, 49, QStringLiteral("%1").arg(step, 2, 10, QLatin1Char('0')), l.accent, 1);
+        right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF %2 · ").arg(step).arg(steps), l.muted, 1);
         if (w.step != Wizard::Doors) {
             Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.door]), QLatin1String(DoorNames[w.door])), l.muted, 1);
         }
@@ -1267,7 +1266,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
         p.fillRect(QRectF(WizardSide, y - 19, ShelfRight - WizardSide, 1), l.rule);
         return y;
     };
-    // Draws a numbered selection list with horizontal dividers and an animated indicator.
+    // Draws a selection list with horizontal dividers and an animated indicator.
     const auto rows = [&](double left, double width, double y, const QList<QPair<QString, QString>>& list, int chosen, int kind) {
         p.fillRect(QRectF(left, y - 22, width, 1), l.rule);
         if (!list.isEmpty()) {
@@ -1279,8 +1278,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             if (!on && lit > 0) {
                 p.fillRect(QRectF(left, y - 21, 3, 33), Faded(l.accent, 0.4 * lit));
             }
-            Put(p, tiny, left + 16, y - 1, QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')), on ? l.ink : l.muted);
-            Put(p, name_face, left + 56, y, Paint::Fit(list[i].first, name_face, width - 56 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
+            Put(p, name_face, left + 16, y, Paint::Fit(list[i].first, name_face, width - 16 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
             Put(p, value, left + width, y - 1, Paint::Fit(list[i].second, value, 300), on ? l.ink : Mix(l.muted, l.ink, lit), 1);
             p.fillRect(QRectF(left, y + 12, width, 1), l.rule);
             shelf_hits.append({QRectF(left, y - 22, width, 34), kind, i});
@@ -1421,8 +1419,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             }
             const QString name = i == 0 ? QStringLiteral("Choose a game file…") : ShelfName(unread_games[i - 1].title);
             const QString side = i == 0 ? QStringLiteral("ANY SUPPORTED CONSOLE") : unread_games[i - 1].console_name.toUpper() + QStringLiteral(" · ") + unread_games[i - 1].id;
-            Put(p, tiny, ShelfLeft + 16, y - 1, QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')), on ? l.ink : l.muted);
-            Put(p, name_face, ShelfLeft + 56, y, Paint::Fit(name, name_face, table_width - 56 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
+            Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(name, name_face, table_width - 16 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
             Put(p, value, ShelfLeft + table_width, y - 1, Paint::Fit(side, value, 300), on ? l.ink : Mix(l.muted, l.ink, lit), 1);
             p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
             shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 21, i});
@@ -1503,10 +1500,9 @@ void HomeWindow::PaintWizard(QPainter& p) {
             if (taken > 0) {
                 p.fillRect(QRectF(box.left(), box.top(), box.width() * taken, 3), l.accent);
             }
-            const double number = Put(p, tiny, box.left(), box.bottom() + 22, QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')), on ? l.accent : l.muted);
             const QString title = w.windows[i].title;
-            Put(p, HasJapanese(title) ? caption : ShelfFont(l.mono, 11.5, 0.03), box.left() + number + 12, box.bottom() + 22,
-                Paint::Fit(HasJapanese(title) ? title : title.toUpper(), HasJapanese(title) ? caption : ShelfFont(l.mono, 11.5, 0.03), cell - number - 14), on ? l.ink : Mix(l.muted, l.ink, lit));
+            Put(p, HasJapanese(title) ? caption : ShelfFont(l.mono, 11.5, 0.03), box.left(), box.bottom() + 22,
+                Paint::Fit(HasJapanese(title) ? title : title.toUpper(), HasJapanese(title) ? caption : ShelfFont(l.mono, 11.5, 0.03), cell - 2), on ? l.ink : Mix(l.muted, l.ink, lit));
             shelf_hits.append({box.adjusted(0, 0, 0, 30), 21, i});
         }
         if (count == 0) {
@@ -1614,14 +1610,13 @@ void HomeWindow::PaintWizard(QPainter& p) {
             if (on || lit > 0) {
                 p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), on ? l.accent : Faded(l.accent, 0.4 * lit));
             }
-            Put(p, tiny, ShelfLeft + 16, y - 1, QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')), on || exact ? l.ink : l.muted);
             const QString english = like[i].english.isEmpty() ? like[i].title : like[i].english;
-            const double room = table_width - 56 - 300;
+            const double room = table_width - 16 - 300;
             if (HasJapanese(english)) {
-                Put(p, name_face, ShelfLeft + 56, y, Paint::Fit(english, name_face, room), on || exact ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
+                Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(english, name_face, room), on || exact ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
             } else {
                 const QFont face = ShelfFont(l.display, 11.5, 0.05);
-                Put(p, face, ShelfLeft + 56, y - 1, Paint::Fit(english.toUpper(), face, room), on || exact ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
+                Put(p, face, ShelfLeft + 16, y - 1, Paint::Fit(english.toUpper(), face, room), on || exact ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
             }
             if (!like[i].english.isEmpty()) {
                 Put(p, own, ShelfLeft + table_width, y, Paint::Fit(like[i].title, own, 280), l.muted, 1);

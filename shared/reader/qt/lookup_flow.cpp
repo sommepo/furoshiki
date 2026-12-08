@@ -291,7 +291,7 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
     ReaderApp::ReaderDatabase* database = &session.Database();
     const bool histories = session.Settings().PopupLookups() != QStringLiteral("off");
     // The running game's names dictionaries are used, and first (DictionaryLookup::Lookup).
-    const QString game = session.GameKey();
+    const QString game = session.NamesKey();
     worker.start([this, request, presented, offset, quiet, rest, dictionaries, lookup, database,
                   histories, game, replaced] {
         if (request != asked) {
@@ -415,7 +415,7 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
     ReaderApp::ReaderDatabase* database = &session.Database();
     const bool histories = session.Settings().PopupLookups() != QStringLiteral("off");
-    const QString game = session.GameKey();
+    const QString game = session.NamesKey();
     worker.start([this, request, text, step, whole, back_to, replaced, rest, lookup, database, histories, game] {
         if (request != asked) {
             return;
@@ -868,12 +868,12 @@ void LookupFlow::Mine(int index, std::optional<bool> audio) {
                [this](const MediaCapture::Clip& clip, Miner::AudioAnswer answer) {
                    Ask(clip, std::move(answer));
                },
-               [this, request, index, before, presented = pinned->presented,
-                result](const Miner::Outcome& outcome) {
+               [this, request, index, before, presented = pinned->presented, result, first = pinned->offset,
+                length = last - pinned->offset + 1](const Miner::Outcome& outcome) {
                    Report(outcome);
                    if (outcome.kind == Miner::Outcome::Kind::Added) {
                        ReaderSession::Instance().PublishCard(presented, result,
-                                                             outcome.notes.value(0), outcome.picture);
+                                                             outcome.notes.value(0), outcome.picture, first, length);
                    }
                    if (request != token || !pinned) {
                        return;

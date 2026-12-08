@@ -8,7 +8,7 @@
 // Furoshiki's editors that need more than a row, each opened at one tab by its row of the
 // settings pages (the tab bar is hidden): the Popup editor (the popup's look with a live preview
 // and its customiser), the CRT filter in its layers, save sync (with a pairing link and its
-// conflicts), the RetroAchievements login (Accounts) and recalculating reading time. Everything
+// conflicts), the RetroAchievements login and recalculating reading time. Everything
 // it changes is what the pages change (program/settings.json, QSettings), so the two agree.
 
 #include <functional>

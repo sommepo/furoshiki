@@ -6,7 +6,7 @@
 
 Hover or click a word on the desktop (or tap it on Android) to open a dictionary popup with automatic deinflection. Import your own Yomitan `.zip` dictionaries for definitions, frequency rankings, pitch accents (such as Kanjium), grammar, and per-character kanji entries (such as KANJIDIC); none of those dictionaries are bundled.
 
-Supported games also have character names dictionaries built from [VNDB](https://vndb.org), prioritized ahead of general dictionaries. Hovering a character's name opens a card with their portrait, full name, reading, role, and description.
+Supported games also have character names dictionaries built from [VNDB](https://vndb.org), prioritised ahead of general dictionaries. Hovering a character's name opens a card with their portrait, full name, reading, role, and description.
 
 Each Anki card includes the word, full sentence, screenshot, and line audio (optionally trimmed to voice). On Android, card buttons are inside the popup; on the desktop, you can use the popup buttons or these keyboard shortcuts:
 

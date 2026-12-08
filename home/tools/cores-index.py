@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Furoshiki contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The index of cores Settings › Cores lists (docs/cores.md, "Index format"):
+
+    tools/cores-index.py add INDEX --zip ZIP --platform PLATFORM --url URL [--notes TEXT]
+                         [--kind console|"pc engine"] [--runs-on TEXT] [--saves-note TEXT]
+                         [--unique-types a,b]
+    tools/cores-index.py check INDEX
+
+add: the release in ZIP (tools/core-zip.py) put into INDEX (made when there is none): the core's
+entry from its core.json, the release by its revision, the platform's download with its size,
+unpacked size and sha256. Of the older releases, each kept that is the newest of its interface
+version for a platform, so an older Furoshiki still finds one it runs.
+check: INDEX read as the program reads it; exit status 1 on what it would skip or refuse.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import pathlib
+import sys
+import zipfile
+
+PLATFORMS = ("windows-x64", "linux-x64", "android-arm64", "android-x64")
+
+
+def load(path: pathlib.Path) -> dict:
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {"format": 1, "generated": "", "cores": []}
+
+
+def prune(releases: list) -> list:
+    """Releases newest first, each kept that is the newest of an (interface, platform)."""
+    releases = sorted(releases, key=lambda r: r["revision"], reverse=True)
+    seen, kept = set(), []
+    for release in releases:
+        wanted = False
+        for platform in release.get("platforms", {}):
+            key = (release.get("api_version"), platform)
+            if key not in seen:
+                seen.add(key)
+                wanted = True
+        if wanted:
+            kept.append(release)
+    return kept
+
+
+def add(args) -> int:
+    with zipfile.ZipFile(args.zip) as archive:
+        core = json.loads(archive.read("core.json"))
+        unpacked = sum(info.file_size for info in archive.infolist())
+    data = args.zip.read_bytes()
+    index = load(args.index)
+    if index.get("format") != 1:
+        print(f"cores-index: {args.index} is of format {index.get('format')}", file=sys.stderr)
+        return 1
+    entry = next((c for c in index["cores"] if c["id"] == core["id"]), None)
+    if entry is None:
+        entry = {"id": core["id"], "releases": []}
+        index["cores"].append(entry)
+    entry.update({
+        "console": core["key"],
+        "kind": args.kind or entry.get("kind") or ("pc engine" if core["key"] == "system4" else "console"),
+        "name": core.get("name", ""),
+        "system": core.get("system", ""),
+        "short_name": core.get("short", ""),
+        "file_types": core.get("types", []),
+        "script_index_url": core.get("script_index_url", ""),
+        "licence": core.get("licence", ""),
+        "source_url": core.get("source_url", ""),
+    })
+    if args.unique_types is not None:
+        entry["unique_file_types"] = [t for t in args.unique_types.split(",") if t]
+    entry.setdefault("unique_file_types", [])
+    for field, value in (("runs_on", args.runs_on), ("saves_note", args.saves_note)):
+        if value is not None:
+            entry[field] = value
+        entry.setdefault(field, "")
+    release = next((r for r in entry["releases"] if r["revision"] == core["revision"]), None)
+    if release is None:
+        release = {"revision": core["revision"], "platforms": {}}
+        entry["releases"].append(release)
+    if release.get("source_commit") not in (None, core["source_commit"]):
+        print(f"cores-index: r{core['revision']} of {core['id']} is listed from commit {release['source_commit']}, "
+              f"this zip from {core['source_commit']}: a new revision for a new build", file=sys.stderr)
+        return 1
+    release.update({
+        "upstream_version": core.get("upstream_version", ""),
+        "api_version": core["api_version"],
+        "min_program": core.get("min_program", ""),
+        "source_commit": core["source_commit"],
+        "source_tag": core.get("source_tag", f"cores-{core['id']}-r{core['revision']}"),
+    })
+    if args.notes is not None:
+        release["notes"] = args.notes
+    release.setdefault("notes", "")
+    asset = {"url": args.url, "size": len(data), "unpacked_size": unpacked, "sha256": hashlib.sha256(data).hexdigest()}
+    if args.max_glibc:
+        asset["max_glibc"] = args.max_glibc
+    release["platforms"][args.platform] = asset
+    entry["releases"] = prune(entry["releases"])
+    index["cores"].sort(key=lambda c: (c.get("kind") == "pc engine", c["id"]))
+    index["generated"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    args.index.parent.mkdir(parents=True, exist_ok=True)
+    args.index.write_text(json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"cores-index: {core['id']} r{core['revision']} {args.platform} in {args.index}")
+    return 0
+
+
+def check(args) -> int:
+    index = load(args.index)
+    problems = []
+    if index.get("format") != 1:
+        problems.append(f"format {index.get('format')}")
+    ids = set()
+    for core in index.get("cores", []):
+        if not core.get("id") or not core.get("console"):
+            problems.append(f"a core without its id or console: {core}")
+            continue
+        if core["id"] in ids:
+            problems.append(f"{core['id']} twice")
+        ids.add(core["id"])
+        if core["id"] == "eden":
+            problems.append("eden: never in the public index")
+        revisions = [r.get("revision", 0) for r in core.get("releases", [])]
+        if revisions != sorted(revisions, reverse=True):
+            problems.append(f"{core['id']}: releases not newest first")
+        for release in core.get("releases", []):
+            for platform, asset in release.get("platforms", {}).items():
+                if platform not in PLATFORMS:
+                    problems.append(f"{core['id']} r{release.get('revision')}: platform {platform}?")
+                if len(asset.get("sha256", "")) != 64 or not asset.get("url"):
+                    problems.append(f"{core['id']} r{release.get('revision')} {platform}: no url or sha256")
+                if not asset.get("url", "").startswith("https://"):
+                    problems.append(f"{core['id']} r{release.get('revision')} {platform}: not an https address")
+    for problem in problems:
+        print(problem)
+    print(f"cores-index: {len(ids)} cores, {len(problems)} problem(s)", file=sys.stderr)
+    return 1 if problems else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    one = sub.add_parser("add")
+    one.add_argument("index", type=pathlib.Path)
+    one.add_argument("--zip", type=pathlib.Path, required=True)
+    one.add_argument("--platform", choices=PLATFORMS, required=True)
+    one.add_argument("--url", required=True)
+    one.add_argument("--notes")
+    one.add_argument("--kind", choices=("console", "pc engine"))
+    one.add_argument("--runs-on")
+    one.add_argument("--saves-note")
+    one.add_argument("--unique-types")
+    one.add_argument("--max-glibc", default="")
+    two = sub.add_parser("check")
+    two.add_argument("index", type=pathlib.Path)
+    args = parser.parse_args()
+    return add(args) if args.command == "add" else check(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

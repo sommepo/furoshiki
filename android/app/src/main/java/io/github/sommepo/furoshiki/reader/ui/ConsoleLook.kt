@@ -136,7 +136,8 @@ object ConsoleLook {
      * reader's, in the colours of the theme the home page has (Kon, Mono, Paper, Solarized).
      */
     fun theme(activity: android.app.Activity) {
-        activity.setTheme(R.style.Theme_Reader)
+        // The backlog is a panel over the game: its window stays see-through round it.
+        activity.setTheme(if (activity is ReaderBacklogActivity) R.style.Theme_Reader_OverGame else R.style.Theme_Reader)
         OVERLAYS[io.github.sommepo.furoshiki.ShelfLook.key(activity)]?.let { activity.theme.applyStyle(it, true) }
     }
 }

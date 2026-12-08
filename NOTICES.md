@@ -26,9 +26,11 @@ Furoshiki (the program, `Furoshiki.exe`) and its cores are distributed together 
 | QuaZip | built in | LGPL-2.1 with a static linking exception | `licenses/QuaZip-COPYING.txt` |
 | Opus | built in | BSD-3-Clause | `licenses/Opus-COPYING.txt` |
 | zlib | built in | zlib | |
+| libchdr, which reads CHD discs to find a game's console and ID, with the zstd and LZMA SDK code it bundles | built in | BSD-3-Clause (libchdr, zstd), public domain (LZMA SDK) | `licenses/libchdr-LICENSE.txt`, `licenses/zstd-LICENSE.txt`, `licenses/LZMA-SDK-LICENSE.txt` |
 | DotGothic16, Zen Kaku Gothic New, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
 | PPSSPP's typefaces beside its core: Roboto Condensed, Inconsolata | `cores/ppsspp/*.ttf` | SIL Open Font License 1.1 | `licenses/PPSSPP-font-*.txt` |
 | The titles' names data, made from VNDB's (`https://vndb.org`) | `titles/`, built in | Open Database License 1.0, contents under the Database Contents License 1.0 | `titles/LICENSE`, `licenses/Names-data-ODbL-DbCL.txt` |
+| Japanese game summaries, shortened from the opening of each game's Japanese Wikipedia article by Wikipedia's contributors | `titles/summaries-ja/`, built in | Creative Commons Attribution-ShareAlike 4.0 International (`https://creativecommons.org/licenses/by-sa/4.0/`) | `licenses/Japanese-summaries-CC-BY-SA-4.0.txt` (Android: `credits/japanese-summaries.txt`) |
 
 Each emulator brings third-party libraries of its own, built into its core. Their licence files
 are in the emulator's folder of the source (`station/dep`, `pcsx2/3rdparty`, `ppsspp/ext`,
@@ -62,7 +64,7 @@ Android, GPL-3.0-or-later, `armsx2/COPYING.GPLv3`) for the PS2; **Vita3K** (`vit
 with its own free replacement BIOS and firmware, so no file of Nintendo's) for the Nintendo DS. Their third-party libraries' licences are in their folders
 and submodules as above, and in the app's `licenses/third-party/`. The app's own libraries from
 AndroidX, Google's Material Components, Kotlin and kotlinx.coroutines are Apache-2.0
-(`licenses/Apache-2.0.txt`); Lua, SQLite and zlib are built in as in the program. Its typefaces are
+(`licenses/Apache-2.0.txt`); Lua, SQLite, zlib and libchdr are built in as in the program. Its typefaces are
 the program's (OFL, as above), with PCSX2's Roboto and Roboto Mono (Apache-2.0) and Font Awesome
 (`licenses/FontAwesome-LICENSE.txt`). Settings › About › Open-source licences shows these notices
 and every licence text the app carries.

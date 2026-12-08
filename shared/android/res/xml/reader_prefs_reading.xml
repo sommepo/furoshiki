@@ -21,7 +21,7 @@
         app:iconSpaceReserved="false" />
     <ListPreference
         app:key="reader_word_mark_colour"
-        app:defaultValue="default"
+        app:defaultValue="white"
         app:entries="@array/reader_word_mark_colour_entries"
         app:entryValues="@array/reader_word_mark_colour_values"
         app:title="@string/reader_pref_word_mark_colour"
@@ -108,7 +108,7 @@
         app:iconSpaceReserved="false" />
     <ListPreference
         app:key="reader_stats_style"
-        app:defaultValue="paper"
+        app:defaultValue="popup"
         app:dependency="reader_session_hud"
         app:entries="@array/reader_stats_style_entries"
         app:entryValues="@array/reader_stats_style_values"

@@ -46,7 +46,7 @@ class ConversionPrompt(private val activity: Activity) {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!watching || givingUp) return
+            if (!watching || givingUp || activity.isFinishing || activity.isDestroyed) return
             val state = DictionaryConversion.state
             when {
                 state.finished && !resultSeen -> showResult(state)
@@ -96,6 +96,7 @@ class ConversionPrompt(private val activity: Activity) {
     private fun dp(value: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, activity.resources.displayMetrics).toInt()
 
     private fun showProgress() {
+        if (activity.isFinishing || activity.isDestroyed) return
         val pad = dp(20f)
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -212,6 +213,10 @@ class ConversionPrompt(private val activity: Activity) {
     }
 
     private fun showRemoved(removed: Int) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            pendingRemoved = removed
+            return
+        }
         if (removed < 0) {
             dialog = AlertDialog.Builder(activity)
                 .setTitle(R.string.conversion_done_title)
@@ -232,16 +237,16 @@ class ConversionPrompt(private val activity: Activity) {
     }
 
     private fun showResult(state: DictionaryConversion.State) {
+        if (activity.isFinishing || activity.isDestroyed) return
         resultSeen = true
         strip?.visibility = View.GONE
         dialog?.setOnCancelListener(null)
         dialog?.dismiss()
         val ok = state.failed.isEmpty()
-        val seconds = Math.round(state.seconds).toInt()
         dialog = AlertDialog.Builder(activity)
             .setTitle(if (ok) R.string.conversion_done_title else R.string.conversion_failed_title)
             .setMessage(
-                if (ok) activity.resources.getQuantityString(R.plurals.conversion_done_body, state.total, state.total, seconds)
+                if (ok) activity.resources.getQuantityString(R.plurals.conversion_done_body, state.total, state.total)
                 else activity.getString(R.string.conversion_failed_body, state.failed.joinToString("\n"))
             )
             .setPositiveButton(R.string.conversion_ok) { _, _ -> dialog = null }

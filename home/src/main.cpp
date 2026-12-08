@@ -134,6 +134,18 @@ int Run(int argc, char** argv) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("reader-home"));
     QCoreApplication::setApplicationName(QStringLiteral("reader-home"));
+    const QString portable = Home::PortableFolder();
+    if (!portable.isEmpty()) {
+        // A portable copy: its choices in an ini file in its own folder, not the user's registry
+        // or config folder, which any other Furoshiki on the computer uses.
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, portable + QStringLiteral("/settings"));
+        // Its data folder for every part that looks for the shared folder by itself (the reader's
+        // settings and dictionaries) and for the programs it starts.
+        if (qEnvironmentVariableIsEmpty("READER_HOME_DIR")) {
+            qputenv("READER_HOME_DIR", QDir::toNativeSeparators(portable + QStringLiteral("/data")).toUtf8());
+        }
+    }
     const bool moved = Home::MoveOldFolder();
     Home::ApplyChosenIcon();
     OpenLog();

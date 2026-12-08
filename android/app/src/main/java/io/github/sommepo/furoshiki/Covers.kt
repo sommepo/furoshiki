@@ -43,7 +43,7 @@ object Covers {
         return if (clean.isEmpty() || clean == "." || clean == ".." || clean.contains("..")) "_" else clean
     }
 
-    /** The picture this game has now, or null. */
+    /** The picture this game has now, or null: one chosen in the box art window (BoxArt.kt) first. */
     fun of(context: Context, key: String, id: String, game: File): File? {
         val safe = safeId(id)
         val own = Places.console(context, key, "covers")
@@ -52,7 +52,7 @@ object Covers {
         val places = TYPES.flatMap { type ->
             listOf(File(own, "$safe.$type"), File(folder, "$base.$type"), File(folder, "covers/$base.$type"), File(folder, "covers/$safe.$type"))
         }
-        return places.firstOrNull { it.isFile && isPicture(it) }
+        return listOf(File(own, "$safe.chosen.jpg")).plus(places).firstOrNull { it.isFile && isPicture(it) }
     }
 
     /** A spine found for this game (ScreenScraper's or VNDB's, ArtFinder), or null. */

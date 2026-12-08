@@ -42,6 +42,7 @@ add_library(furoshiki SHARED
 	${READER}/core/next_choice.cpp
 	${READER}/core/text_codec.cpp
 	${HOME}/src/core_session.cpp
+	${HOME}/src/core_json.cpp
 	${HOME}/src/reader_emu.cpp
 	${LUA_SOURCES})
 
@@ -53,7 +54,8 @@ if(READER_SAVE_SYNC)
 			naming_psp naming_switch naming_vita remote store)
 		target_sources(furoshiki PRIVATE ${READER}/save_sync/${name}.cpp)
 	endforeach()
-	target_sources(furoshiki PRIVATE ${HOME}/src/save_sync_host.cpp ${FLYCAST_READER}/ext/sha256/sha256.cpp)
+	target_sources(furoshiki PRIVATE ${HOME}/src/save_sync_host.cpp ${HOME}/src/save_sync_pc.cpp
+		${FLYCAST_READER}/ext/sha256/sha256.cpp)
 	target_include_directories(furoshiki SYSTEM PRIVATE ${FLYCAST_READER}/ext/reader-httplib ${FLYCAST_READER}/ext/reader-json)
 	target_link_libraries(furoshiki PRIVATE z)
 else()
@@ -85,4 +87,7 @@ target_compile_options(furoshiki_sqlite PRIVATE -w -fvisibility=hidden $<$<CONFI
 target_sources(furoshiki PRIVATE ${READER_SHARED}/dict/sqlite_source.cpp)
 set_source_files_properties(${READER_SHARED}/dict/sqlite_source.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 target_link_libraries(furoshiki PRIVATE furoshiki_sqlite z)
+# A game file's console and ID without a core (shared/identify), for ScanService.
+include("${READER_SHARED}/identify/identify.cmake")
+target_link_libraries(furoshiki PRIVATE reader_identify)
 target_link_options(furoshiki PRIVATE "-Wl,--no-undefined" "-Wl,-z,max-page-size=16384")

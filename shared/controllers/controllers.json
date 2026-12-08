@@ -110,7 +110,7 @@
   },
   {
    "id": "reader_pause_stats",
-   "label": "Pause reading timer",
+   "label": "Pause stats",
    "setting": "reader_stats_button"
   },
   {

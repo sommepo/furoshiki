@@ -48,6 +48,9 @@ class ReaderController : public QObject, public ReaderPointerFilter {
     Q_OBJECT
 
 public:
+    /// The session line's look for a popup look's key (ReaderSettings::StatsStyle; "popup": the
+    /// popup's own, ReaderSettings::PopupTheme): its colours and corner, inactive where none.
+    [[nodiscard]] static ReaderOverlay::SessionTheme PopupLook(const QString& theme);
     /// What the emulator's window does for the reader (see host.h).
     using Host = EmulatorHost;
 
@@ -115,6 +118,9 @@ public:
     void RunAction(const QString& name);
     /// While set, the back buttons go here first (a screen learning them); true: taken.
     static std::function<bool(int)>& BackButtonCapture();
+    /// While set, the reader's actions go here first, before the checks that want an emulator
+    /// running (a game of the computer read beside the program has none); true: done.
+    static std::function<bool(const QString&)>& ActionTaker();
     /// The game goes on again though the reader did not say so (the emulator's own pause
     /// key, say): the reader's "paused" is over too.
     void GamePauseEnded();

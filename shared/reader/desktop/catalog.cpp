@@ -40,7 +40,8 @@ ProfileInfo Describe(const QString& title_id, const QString& source, bool own) {
                            return how == QStringLiteral("game") || how == QStringLiteral("press")
                                       ? how
                                       : QString();
-                       }()};
+                       }(),
+                       said.value(QStringLiteral("console")).toLower()};
 }
 
 std::optional<QString> TitleIdOf(const QString& file_name) {
@@ -57,7 +58,13 @@ std::optional<QString> TitleIdOf(const QString& file_name) {
     if (!match.hasMatch()) {
         return std::nullopt;
     }
-    return match.captured(1);
+    const QString id = match.captured(1);
+    const QString upper = id.toUpper();
+    if (upper == QLatin1String("README") || upper == QLatin1String("LICENSE") || upper == QLatin1String("LICENCE") ||
+        upper == QLatin1String("COPYING") || upper == QLatin1String("NOTICE") || upper == QLatin1String("CHANGELOG")) {
+        return std::nullopt;
+    }
+    return id;
 }
 
 } // namespace ReaderApp::Catalog

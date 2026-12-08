@@ -260,6 +260,7 @@ object Console {
     )
 
 
+
     private val TABLE = listOf(
         PSP, DREAMCAST, THREE_DS, PLAYSTATION, PS2, VITA, DS,
     ).associateBy { it.key }

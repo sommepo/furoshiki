@@ -79,7 +79,7 @@ object Bios {
     fun problem(context: Context, key: String): String? {
         val folder = Places.BIOS_FOLDERS[key] ?: return null
         val state = Places.biosState(context, key) ?: return null
-        val usual = "Games/BIOS/$folder"
+        val usual = Places.chosenBios(context, key)?.let { shown(it) } ?: "Games/BIOS/$folder"
         return when (state) {
             State.PRESENT -> null
             State.MISSING -> when (key) {

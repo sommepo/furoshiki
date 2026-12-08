@@ -184,7 +184,7 @@ void SettingsWindow::ShowTab(const QString& name) {
             // Titled as the row that opened it is called.
             setWindowTitle(name == QStringLiteral("CRT")            ? QStringLiteral("CRT filter")
                            : name == QStringLiteral("Popup")        ? QStringLiteral("Popup editor")
-                           : name == QStringLiteral("Achievements") ? QStringLiteral("Accounts")
+                           : name == QStringLiteral("Achievements") ? QStringLiteral("RetroAchievements")
                            : name == QStringLiteral("Reading")      ? QStringLiteral("Recalculate reading time")
                                                                     : name);
         }

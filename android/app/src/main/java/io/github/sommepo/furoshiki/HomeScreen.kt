@@ -68,6 +68,7 @@ object HomeScreen {
     const val EXTRA_OPEN_GAME = "open_game"
     const val OPEN_SETTINGS = "settings"
     const val OPEN_GAME = "game"
+    const val OPEN_CORE = "core"
 
     /**
      * Opens the home Settings or a game's console settings from the in-game menu so in-game

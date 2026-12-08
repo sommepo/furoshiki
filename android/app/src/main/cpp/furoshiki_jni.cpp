@@ -27,7 +27,9 @@
 #include <thread>
 #include <vector>
 
+#include "core_json.h"
 #include "core_session.h"
+#include "game_id.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
@@ -35,7 +37,9 @@
 #include "reader/core/input_filter.h"
 
 #ifndef READER_NO_SAVE_SYNC
+#include <filesystem>
 #include "reader/save_sync/host.h"
+#include "save_sync_pc.h"
 #endif
 
 #define READER_CRT_NO_FRAME // the host in a core draws the picture, and no tube's frame round it
@@ -74,6 +78,7 @@ JavaVM* g_jvm = nullptr;
 // ---- The core ----
 
 std::unique_ptr<Home::CoreSession> g_session;
+std::string g_core_path; ///< The file of the core g_session runs
 ANativeWindow* g_window = nullptr;
 ANativeWindow* g_second_window = nullptr;
 int g_width = 0, g_height = 0;
@@ -383,15 +388,84 @@ void InstallEngineCallbacks() {
 }
 
 #ifndef READER_NO_SAVE_SYNC
+/// The System 4 games that are also PC games of a game module (../pc/): their saves are the PC
+/// game's, synced as console "pc" under the module's key, so a save goes between this device and
+/// the computers that play the game itself. The files kept here are the module's @saveskept.
+struct System4Game {
+    const char* id;   ///< The core's game ID
+    const char* ain;  ///< The core's save folder: the .ain file's name
+    const char* key;  ///< The game module's key, which names the game on the service
+    const char* name; ///< The module's @title
+    std::vector<std::string> kept;
+};
+
+const std::vector<System4Game>& System4Games() {
+    static const std::vector<System4Game> games{
+        {"RANCE10", "Rance10", "rance-x", "ランス１０ -決戦-",
+         {"WindowSetting.sav", "MouseCursorSetting.sav", "Volume.sav", "3DConfig.vsf"}},
+        {"RANCE01", "Rance01", "rance-01", "ランス01 光をもとめて",
+         {"WindowSetting.sav", "MouseCursorSetting.sav", "Volume.sav"}},
+    };
+    return games;
+}
+
+const System4Game* System4GameOf(const std::string& id) {
+    for (const System4Game& game : System4Games()) {
+        if (id == game.id) {
+            return &game;
+        }
+    }
+    return nullptr;
+}
+
+/// Tells the "pc" naming where each System 4 game keeps its saves under `saves` (the core's save
+/// folder, one folder a game), and where a running game's are when the core says so.
+void SetSystem4Games(const std::string& saves, const std::string& running_id = {},
+                     const std::string& running_folder = {}) {
+    std::vector<SaveSync::Pc::GameSaves> list;
+    for (const System4Game& game : System4Games()) {
+        SaveSync::Pc::GameSaves saves_of;
+        saves_of.key = game.key;
+        saves_of.name = game.name;
+        saves_of.folder = running_id == game.id && !running_folder.empty()
+                              ? std::filesystem::path(running_folder)
+                              : std::filesystem::path(saves) / game.ain;
+        saves_of.kept_here = game.kept;
+        // The core writes GSAVE version 7 with the AIN's member names, the Windows games version 8
+        // with their serialization names: until the PC games are known to read the core's saves,
+        // this device takes the PC's saves and sends none of its own.
+        saves_of.receive_only = true;
+        std::error_code error;
+        saves_of.wanted = std::filesystem::is_directory(saves_of.folder, error);
+        list.push_back(std::move(saves_of));
+    }
+    SaveSync::Pc::SetGames(std::move(list));
+}
+
+std::string g_system4_saves;
+
 /// The core's moments for save sync, as the desktop program's (MainWindow::StartSaveSync).
 void TieSaveSync(Home::CoreSession& session) {
-    const std::string key = session.Info().key;
+    const std::string console = session.Info().key;
+    // A System 4 game's saves are its PC game's: the "pc" console's, named by its module.
+    const bool system4 = console == "system4";
+    const std::string key = system4 ? "pc" : console;
     if ((session.Features() & READER_CORE_HAS_SAVE_SYNC) == 0 || !SaveSync::Host::HasNaming(key)) {
         return;
     }
-    session.SetSavesOpeningCallback([key](const Home::CoreSession::SavesOpening& opening) {
+    session.SetSavesOpeningCallback([key, system4](const Home::CoreSession::SavesOpening& opening) {
+        std::string game = opening.game_id;
+        if (system4) {
+            const System4Game* known = System4GameOf(opening.game_id);
+            if (known == nullptr) {
+                return 0; // a System 4 game with no PC module: its saves stay here
+            }
+            const std::string folder = opening.locations.empty() ? std::string{} : opening.locations.front().path;
+            SetSystem4Games(g_system4_saves, opening.game_id, folder);
+            game = known->key;
+        }
         if (SaveSync::ConsoleHost* host = SaveSync::Host::Of(key)) {
-            host->GameStarting(opening.game_id, opening.title);
+            host->GameStarting(game, opening.title);
         }
         return 0;
     });
@@ -475,7 +549,9 @@ JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject, jstring core_path, js
     if (!LoadCore(FromJava(env, core_path), core, error)) {
         return env->NewStringUTF(error.c_str());
     }
+    Reader::Emu::SetSession(nullptr);
     g_session = std::make_unique<Home::CoreSession>(core);
+    g_core_path = core.path;
     // A core keeps the strings of its folders, which it copies at init.
     const std::string data_text = FromJava(env, data), saves_text = FromJava(env, saves),
                       states_text = FromJava(env, states), system_text = FromJava(env, system);
@@ -483,6 +559,7 @@ JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject, jstring core_path, js
                                   system_text.c_str()};
     TieSession();
     if (!g_session->Start(paths, error)) {
+        Reader::Emu::SetSession(nullptr);
         g_session.reset();
         return env->NewStringUTF(error.c_str());
     }
@@ -494,46 +571,10 @@ JNIEXPORT jstring JNICALL GAME(info)(JNIEnv* env, jobject) {
     if (!g_session) {
         return nullptr;
     }
-    const reader_core_info& info = g_session->Info();
-    std::string json = "{\"key\":" + JsonText(info.key) + ",\"name\":" + JsonText(info.name) +
-                       ",\"system\":" + JsonText(info.system) + ",\"short\":" + JsonText(info.short_name) + ",\"types\":[";
-    for (uint32_t i = 0; i < info.file_type_count; ++i) {
-        json += (i != 0 ? "," : "") + JsonText(info.file_types[i]);
-    }
-    json += "],\"settings\":[";
-    const auto number = [](double value) {
-        char text[32];
-        std::snprintf(text, sizeof(text), "%.6g", value);
-        return std::string(text);
-    };
-    // Read optional setting_choice_labels only when struct_size covers that field.
-    const bool labelled = info.struct_size >= offsetof(reader_core_info, setting_choice_labels) +
-                                                   sizeof(info.setting_choice_labels) &&
-                          info.setting_choice_labels != nullptr;
-    for (uint32_t i = 0; i < info.setting_count; ++i) {
-        const reader_core_setting& setting = info.settings[i];
-        json += (i != 0 ? ",{" : "{");
-        json += "\"key\":" + JsonText(setting.key) + ",\"label\":" + JsonText(setting.label) +
-                ",\"kind\":" + std::to_string(setting.kind) + ",\"default\":" + JsonText(setting.default_value) +
-                ",\"low\":" + number(setting.low) + ",\"high\":" + number(setting.high) +
-                ",\"step\":" + number(setting.step) + ",\"choices\":[";
-        for (uint32_t choice = 0; choice < setting.choice_count; ++choice) {
-            json += (choice != 0 ? "," : "") + JsonText(setting.choices[choice]);
-        }
-        json += "]";
-        const char* const* names = labelled ? info.setting_choice_labels[i] : nullptr;
-        if (names != nullptr) {
-            // A null name: the page shows the choice itself (an empty name, PlaySetting.shown).
-            json += ",\"choice_labels\":[";
-            for (uint32_t choice = 0; choice < setting.choice_count; ++choice) {
-                json += (choice != 0 ? "," : "") + JsonText(names[choice] != nullptr ? names[choice] : "");
-            }
-            json += "]";
-        }
-        json += "}";
-    }
-    json += "]}";
-    return env->NewStringUTF(json.c_str());
+    // core.json's text (home/src/core_json.h), as the desktop program writes it.
+    const Home::Core core{g_core_path, &g_session->Api(), &g_session->Info()};
+    const std::string file = g_core_path.substr(g_core_path.find_last_of('/') + 1);
+    return env->NewStringUTF(Home::CoreJson(core, Home::CoreIdOfFile(file)).c_str());
 }
 
 /// {id, title} of the game in `path`, or null when it is no game of this core's.
@@ -549,6 +590,23 @@ JNIEXPORT jobjectArray JNICALL GAME(identify)(JNIEnv* env, jobject, jstring path
     const jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
     env->SetObjectArrayElement(out, 0, env->NewStringUTF(id));
     env->SetObjectArrayElement(out, 1, env->NewStringUTF(title));
+    return out;
+}
+
+/// What the shared reader (shared/identify/game_id.h) says of `path`, with no core loaded:
+/// {"found", console, id, title}, {"none"} for a file it reads that is no game, or {"unknown"}
+/// for a kind of file only a core can say.
+JNIEXPORT jobjectArray JNICALL GAME(readId)(JNIEnv* env, jobject, jstring path) {
+    Identify::Game game;
+    const Identify::Result result = Identify::IdentifyFile(FromJava(env, path), game);
+    const bool found = result == Identify::Result::Found;
+    const jobjectArray out = env->NewObjectArray(found ? 4 : 1, env->FindClass("java/lang/String"), nullptr);
+    env->SetObjectArrayElement(out, 0, env->NewStringUTF(found ? "found" : result == Identify::Result::NotAGame ? "none" : "unknown"));
+    if (found) {
+        env->SetObjectArrayElement(out, 1, env->NewStringUTF(game.console.c_str()));
+        env->SetObjectArrayElement(out, 2, env->NewStringUTF(game.id.c_str()));
+        env->SetObjectArrayElement(out, 3, env->NewStringUTF(game.title.c_str()));
+    }
     return out;
 }
 
@@ -613,6 +671,14 @@ JNIEXPORT void JNICALL GAME(pointer)(JNIEnv*, jobject, jint screen, jfloat x, jf
     }
 }
 
+JNIEXPORT void JNICALL GAME(mouse)(JNIEnv*, jobject, jfloat x, jfloat y, jboolean left, jboolean right) {
+    if (g_session) {
+        const uint32_t flags = (left != JNI_FALSE ? READER_CORE_POINTER_PRESSED : 0u) |
+                               (right != JNI_FALSE ? READER_CORE_POINTER_SECONDARY : 0u);
+        g_session->Pointer(0, 0, flags, x, y);
+    }
+}
+
 JNIEXPORT jstring JNICALL GAME(load)(JNIEnv* env, jobject, jstring path) {
     std::string error = "no core";
     if (g_session && g_session->LoadGame(FromJava(env, path), error)) {
@@ -671,7 +737,14 @@ JNIEXPORT void JNICALL GAME(startSaveSync)(JNIEnv* env, jobject self, jstring ke
     static jclass game_class = static_cast<jclass>(env->NewGlobalRef(env->GetObjectClass(self)));
     static jmethodID on_say = env->GetStaticMethodID(game_class, "onSay", "([B)V");
     g_courier.Start();
-    SaveSync::Host::StartConsole(FromJava(env, key), FromJava(env, savedata), FromJava(env, data), {},
+    std::string console = FromJava(env, key);
+    if (console == "system4") {
+        // System 4 games are synced as the PC games they are (TieSaveSync).
+        g_system4_saves = FromJava(env, savedata);
+        SetSystem4Games(g_system4_saves);
+        console = "pc";
+    }
+    SaveSync::Host::StartConsole(console, FromJava(env, savedata), FromJava(env, data), {},
                                  [](const std::string& text) {
                                      g_courier.Post([text](JNIEnv* attached) {
                                          const jbyteArray bytes = ToBytes(attached, text);

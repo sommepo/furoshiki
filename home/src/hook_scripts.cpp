@@ -71,6 +71,10 @@ Script ReadHeader(const QString& file, const QString& source) {
             script.title = value;
         } else if (key == QStringLiteral("release") && script.release.isEmpty()) {
             script.release = value;
+        } else if (key == QStringLiteral("saves") && script.saves.isEmpty()) {
+            script.saves = value;
+        } else if (key == QStringLiteral("saveskept") && script.saves_kept.isEmpty()) {
+            script.saves_kept = value.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         }
     }
     return script;

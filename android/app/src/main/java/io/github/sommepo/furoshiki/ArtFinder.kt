@@ -76,6 +76,72 @@ object ArtFinder {
         return Found(want.cover != null && cover, want.spine != null && spine, from, problem)
     }
 
+    /** A picture a source has for a game's box front, for the box art window (BoxArt.kt). */
+    data class Candidate(val source: String, val label: String, val meta: String, val url: String, val rank: Int)
+
+    /** Every box front ScreenScraper has for the game, its regions' best first; and what went wrong, said. */
+    fun screenScraperCovers(sources: ArtSources, want: Want): Pair<List<Candidate>, String> {
+        if (!sources.screenScraperReady || !SS_SYSTEM.containsKey(want.console)) return emptyList<Candidate>() to ""
+        val (game, said) = screenScraperGame(sources, want)
+        val medias = game?.optJSONArray("medias") ?: return emptyList<Candidate>() to said
+        val out = ArrayList<Candidate>()
+        for (i in 0 until medias.length()) {
+            val media = medias.optJSONObject(i) ?: continue
+            if (media.optString("type") != "box-2D" || media.optString("url").isEmpty()) continue
+            val region = media.optString("region")
+            val at = REGIONS.indexOf(region).let { if (it < 0) 50 else it }
+            out.add(Candidate("ScreenScraper", region.uppercase().ifEmpty { "Box" }, "", media.optString("url"), at))
+        }
+        return out.sortedBy { it.rank } to said
+    }
+
+    /**
+     * Every box front of the entry's releases on that console (VNDB), Japanese and that console's
+     * alone first; the entry by its record, else by the name exactly, else the first the search finds.
+     */
+    fun vndbCovers(want: Want, anyMatch: Boolean): List<Candidate> {
+        if (!VNDB_PLATFORM.containsKey(want.console)) return emptyList()
+        val platform = VNDB_PLATFORM.getValue(want.console)
+        val vn = want.vndb.ifEmpty { vndbEntry(want) }.ifEmpty { if (anyMatch) vndbFirst(want.title) else "" }
+        if (vn.isEmpty()) return emptyList()
+        val query = JSONObject()
+            .put("filters", JSONArray().put("and").put(JSONArray().put("vn").put("=").put(JSONArray().put("id").put("=").put(vn)))
+                .put(JSONArray().put("platform").put("=").put(platform)))
+            .put("fields", "title,released,languages.lang,platforms,images{type,url,dims,sexual}").put("results", 100)
+        val results = JSONObject(post(VNDB + "release", query.toString())).optJSONArray("results") ?: return emptyList()
+        val out = ArrayList<Candidate>()
+        val seen = HashSet<String>()
+        for (i in 0 until results.length()) {
+            val release = results.optJSONObject(i) ?: continue
+            val platforms = release.optJSONArray("platforms") ?: continue
+            if ((0 until platforms.length()).none { platforms.optString(it) == platform }) continue
+            val languages = release.optJSONArray("languages")?.let { l -> (0 until l.length()).mapNotNull { l.optJSONObject(it)?.optString("lang") } }.orEmpty()
+            val rank = (if ("ja" in languages) 0 else 2) + (if (platforms.length() == 1) 0 else 1)
+            val images = release.optJSONArray("images") ?: continue
+            for (j in 0 until images.length()) {
+                val image = images.optJSONObject(j) ?: continue
+                if (image.optString("type") != "pkgfront" || image.optDouble("sexual", 0.0) >= 1) continue
+                val url = image.optString("url")
+                if (url.isEmpty() || !seen.add(url)) continue
+                val dims = image.optJSONArray("dims")
+                val meta = listOfNotNull(
+                    languages.take(2).joinToString("/") { it.uppercase() }.ifEmpty { null },
+                    release.optString("released").take(4).takeIf { it.length == 4 && it[0].isDigit() },
+                    dims?.takeIf { it.length() == 2 }?.let { "${it.optInt(0)}×${it.optInt(1)}" },
+                ).joinToString(" · ")
+                out.add(Candidate("VNDB", release.optString("title"), meta, url, rank))
+            }
+        }
+        return out.sortedBy { it.rank }
+    }
+
+    /** The first VNDB entry a search by the name finds (a name typed in the box art window). */
+    private fun vndbFirst(name: String): String {
+        if (name.isBlank()) return ""
+        val query = JSONObject().put("filters", JSONArray().put("search").put("=").put(name)).put("fields", "id").put("results", 1)
+        return JSONObject(post(VNDB + "vn", query.toString())).optJSONArray("results")?.optJSONObject(0)?.optString("id").orEmpty()
+    }
+
     /** Letters and figures only, folded: names compared as tools/titles.py compares them. */
     fun plainName(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase().filter { it.isLetterOrDigit() }
@@ -225,7 +291,7 @@ object ArtFinder {
         return out.toByteArray()
     }
 
-    private fun get(address: String): Pair<Int, ByteArray> {
+    internal fun get(address: String): Pair<Int, ByteArray> {
         val parsed = URL(address)
         if (parsed.protocol != "https" && parsed.protocol != "http") throw java.io.IOException("Unsupported URL scheme")
         val c = connection(address)

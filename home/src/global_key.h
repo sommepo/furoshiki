@@ -19,9 +19,9 @@ public:
     explicit GlobalKey(QObject* parent = nullptr);
     ~GlobalKey() override;
 
-    /// Ctrl+Shift+`letter` from now on (a capital letter or a digit); false where the system
-    /// gives none, or another program has it. Clear lets it go.
-    bool Set(char letter);
+    /// Ctrl+Shift+`letter` from now on (a capital letter or a digit), or Ctrl+`letter` without
+    /// `shift`; false where the system gives none, or another program has it. Clear lets it go.
+    bool Set(char letter, bool shift = true);
     void Clear();
     [[nodiscard]] bool Held() const {
         return held;

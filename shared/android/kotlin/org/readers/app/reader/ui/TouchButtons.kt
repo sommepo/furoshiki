@@ -95,7 +95,9 @@ class TouchButtons(
         }
 
         fun showTucked(away: Boolean) {
-            body.visibility = if (away) GONE else VISIBLE
+            // Hidden but still taking its room: the side stays centred as it was, so the tab does not
+            // move between the two states.
+            body.visibility = if (away) INVISIBLE else VISIBLE
             // The arrow points the way the buttons go: out from the edge, or back to it.
             tabFace.label = if (away == atLeft) "›" else "‹"
             tab.invalidate()

@@ -549,6 +549,19 @@ class ReaderOverlay(
         showSession()
     }
 
+    /**
+     * Keeps the session line clear of an app's button in the top right corner: `end` pixels are
+     * left free at the right, and the line is set `top` pixels down to stand level with it. Zero
+     * for both puts it back in the corner.
+     */
+    fun clearCorner(end: Int, top: Int) {
+        val params = sessionView.layoutParams as? LayoutParams ?: return
+        val right = dp(2f) + end
+        if (params.rightMargin == right && params.topMargin == top) return
+        params.setMargins(0, top, right, 0)
+        sessionView.layoutParams = params
+    }
+
     /** The session so far in the top right corner of the main screen, for those who want it. */
     private fun showSession() {
         val counters = session
@@ -564,18 +577,15 @@ class ReaderOverlay(
                 if (mark) context.getString(R.string.reader_stats_paused_icon) else null
         }
         sessionView.paused = mark
-        sessionView.style = settings.statsStyle
-        // When Michroma is bundled in assets, style the session HUD with Michroma and the active
-        // popup theme colors to match the desktop overlay.
-        sessionFace?.let { face ->
-            val theme = settings.popupTheme
-            if (theme != SessionFace.theme) {
-                SessionFace.theme = theme
-                SessionFace.colours = PopupPage.themeColours(context, theme)
-            }
-            sessionView.colours = SessionFace.colours
-            sessionView.face = face
+        // The line in the popup look chosen for it ("popup": the popup's own), as the desktop draws it;
+        // set in Michroma where the app bundles it.
+        val look = settings.statsStyle.let { if (it == "popup") settings.popupTheme else it }
+        if (look != SessionFace.theme) {
+            SessionFace.theme = look
+            SessionFace.colours = PopupPage.themeColours(context, look)
         }
+        sessionView.colours = SessionFace.colours
+        sessionView.face = sessionFace
         if (wanted) {
             val text = if (line) SessionSummary.format(counters!!) else ""
             if (sessionView.text.toString() != text) sessionView.text = text
@@ -766,6 +776,8 @@ class ReaderOverlay(
     private var padPointer = -1
     private var padArea: Area? = null
     private var padLifted = false
+    /** A second finger came down on the trackpad during this touch: a right click when it is a tap. */
+    private var padTwoFingers = false
     private var padMoved = false
     private var padX = 0f
     private var padY = 0f
@@ -938,12 +950,19 @@ class ReaderOverlay(
             if (!placing) cursorMoved = SystemClock.uptimeMillis()
             invalidate()
             hover()
+            HoverCursor.gameMouse?.moveTo(HoverCursor.x, HoverCursor.y)
         }
     }
 
     override fun onCursorClick() {
         if (secondary || !cursorOn) return
         cursorMoved = SystemClock.uptimeMillis()
+        HoverCursor.gameMouse?.let { mouse ->
+            if (!ownsPoint(HoverCursor.x, HoverCursor.y)) {
+                clickGame(mouse, right = false)
+                return
+            }
+        }
         // A tap at the cursor, for whichever of the reader's views is there: a word, the
         // popup's box, or nothing, which closes the popup as a tap beside it would.
         val now = SystemClock.uptimeMillis()
@@ -960,6 +979,32 @@ class ReaderOverlay(
         }
     }
 
+    override fun onCursorRightClick() {
+        if (secondary || !cursorOn) return
+        val mouse = HoverCursor.gameMouse ?: return
+        cursorMoved = SystemClock.uptimeMillis()
+        clickGame(mouse, right = true)
+    }
+
+    /** True where a tap is this layer's own: on the open popup, or on the text panel's lines. */
+    private fun ownsPoint(x: Float, y: Float): Boolean {
+        if (lookups.isOpen && lookups.popupContains(x - lookups.left, y - lookups.top)) return true
+        return panel.visibility == VISIBLE && LookupLayer.areaOf(panel, this).contains(x, y)
+    }
+
+    /**
+     * A click of the game's mouse where the cursor is: the button is held for a few frames, as a
+     * game reads its buttons once a frame and misses a press shorter than that. An open popup
+     * closes, as the game goes on under it.
+     */
+    private fun clickGame(mouse: HoverCursor.GameMouse, right: Boolean) {
+        if (lookups.isOpen) lookups.close()
+        val x = HoverCursor.x
+        val y = HoverCursor.y
+        mouse.button(right, true, x, y)
+        postDelayed({ mouse.button(right, false, x, y) }, MOUSE_PRESS_MS)
+    }
+
     /**
      * A new text has the cursor at its start, just before the first character, so that the way
      * to a word is always the same. Within one text the cursor stays where it was left. As a
@@ -967,7 +1012,8 @@ class ReaderOverlay(
      * game's picture.
      */
     private fun homeCursor() {
-        val text = if (cursorHome) screenText.texts.firstOrNull() else null
+        // A game's mouse stays where it was put, as a mouse does.
+        val text = if (cursorHome && HoverCursor.gameMouse == null) screenText.texts.firstOrNull() else null
         placing = true
         try {
             if (text != null) {
@@ -1058,6 +1104,7 @@ class ReaderOverlay(
                 // The whole gesture is the trackpad's, to its end: nothing of it is the game's.
                 padPointer = event.getPointerId(0)
                 padLifted = false
+                padTwoFingers = false
                 padMoved = false
                 padX = event.x
                 padY = event.y
@@ -1096,11 +1143,18 @@ class ReaderOverlay(
                 padY = y
             }
 
+            MotionEvent.ACTION_POINTER_DOWN -> padTwoFingers = true
+
             MotionEvent.ACTION_POINTER_UP ->
                 if (event.getPointerId(event.actionIndex) == padPointer) padLifted = true
 
             MotionEvent.ACTION_UP -> {
-                if (!padMoved && !padLifted && event.eventTime - padDownTime < TAP_MS && HoverCursor.active) {
+                if (padTwoFingers) {
+                    if (!padMoved && event.eventTime - padDownTime < TAP_MS && HoverCursor.active) {
+                        HoverCursor.moveBy(padCursorX - HoverCursor.x, padCursorY - HoverCursor.y)
+                        HoverCursor.rightClick()
+                    }
+                } else if (!padMoved && !padLifted && event.eventTime - padDownTime < TAP_MS && HoverCursor.active) {
                     // A tap: what the finger wobbled meanwhile is taken back, so that the click
                     // lands where the cursor was put.
                     HoverCursor.moveBy(padCursorX - HoverCursor.x, padCursorY - HoverCursor.y)
@@ -1242,7 +1296,7 @@ class ReaderOverlay(
 
     /**
      * The panel's own menu (its ⋮): what is about the panel alone. The rest (statistics, the
-     * reading timer, dictionaries, Anki, this game's card audio) is in the menus over the game.
+     * stats, dictionaries, Anki, this game's card audio) is in the menus over the game.
      */
     private fun showMenu(anchor: View) {
         val menu = PopupMenu(context, anchor)
@@ -1276,6 +1330,8 @@ class ReaderOverlay(
 
         /** A touch on the trackpad that ends sooner than this without moving is a click. */
         const val TAP_MS = 300L
+        /** How long a click holds the game mouse's button: several frames at 60 a second. */
+        const val MOUSE_PRESS_MS = 100L
 
         /** "No line": the cursor was put in the middle of the screen, there being no text. */
         const val NO_LINE = -1L

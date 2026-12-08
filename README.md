@@ -33,7 +33,7 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 Furoshiki reads exact Japanese text and character positions straight from emulator RAM using lightweight Lua **game scripts** ([sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts)). Seven emulator cores on Android (PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, DS) and six on Windows and Linux are built into one app alongside local Yomitan dictionaries, VNDB character name cards, and one-press Anki sentence mining (word, sentence, screenshot, and line audio).
 
 - **Exact text, no OCR errors:** Scripts read dialogue, speakers, furigana, and choices directly from game memory, placing interactive hitboxes over every character on screen.
-- **Character name cards:** Supported titles include [VNDB](https://vndb.org)-backed character dictionaries prioritized ahead of general dictionaries.
+- **Character name cards:** Supported titles include [VNDB](https://vndb.org)-backed character dictionaries prioritised ahead of general dictionaries.
 - **Install inside the app:** Download and update scripts directly from **Settings › Game scripts** without updating Furoshiki.
 - **Contribute new games:** Furoshiki is community-extensible. Game scripts live in [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts) and are designed to be written and verified against a running game with a coding agent (Claude Code, Codex, Gemini CLI, etc.) via pull request. See [Adding a game](docs/adding-a-game.md) to get started, or open a pull request or issue here for app improvements.
 
@@ -107,7 +107,7 @@ Furoshiki reads exact Japanese text and character positions straight from emulat
 | Nintendo DS | [Wish Room](https://vndb.org/v697) (Android) | ウィッシュルーム 天使の記憶 | AWIJ |
 | Nintendo DS | [999: Nine Hours, Nine Persons, Nine Doors](https://vndb.org/v3112) (Android) | 極限脱出 9時間9人9の扉 | BSKJ |
 | PS Vita | [Trails in the Sky FC Evolution](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡 FC Evolution | PCSG00488 |
-| PS Vita | WHITE ALBUM 2: Shiawase no Mukougawa | WHITE ALBUM 2 幸せの向こう側 | PCSG00249 |
+| PS Vita | [WHITE ALBUM 2: Shiawase no Mukougawa](https://vndb.org/v7771) | WHITE ALBUM 2 幸せの向こう側 | PCSG00249 |
 | PS Vita | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない | PCSG00299 |
 | PS Vita | [Zero Escape: Virtue's Last Reward](https://vndb.org/v7809) | 極限脱出ADV 善人シボウデス | PCSG00020 |
 
@@ -133,7 +133,7 @@ On the desktop, tap `Select` in-game to drop a cursor onto the first word in the
 
 <p align="center"><sub>Stepping through 常, 習, and 犯 on the <i>Kanji</i> tab with the D-pad (using imported kanji dictionaries including KANJIDIC).</sub></p>
 
-See [Reading, popups, and controller controls](docs/reading.md) for the full button map, keyboard shortcuts, and customization options.
+See [Reading, popups, and controller controls](docs/reading.md) for the full button map, keyboard shortcuts, and customisation options.
 
 ## Backlog
 
@@ -151,7 +151,7 @@ Furoshiki keeps a searchable session **Backlog** of every line read (from game s
 
 Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.2-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
 
-- **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause timer, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
+- **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause stats, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
 - **60 fps GPU popup & background Anki:** Popups are GPU-accelerated on the Deck, and Anki (with AnkiConnect) can auto-launch in the background during Game Mode and sync on exit.
 
 <p align="center"><img src="home/publish/media/deck-shelf-stats-settings.gif" width="760" alt="Browsing the Furoshiki library shelf, Statistics dashboard, and Settings on the Steam Deck"></p>

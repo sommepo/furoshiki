@@ -24,10 +24,16 @@ class AndroidRegexTest {
             val c = pattern[i]
             when {
                 c == '\\' -> {
-                    // \Q...\E quotes everything in between.
+                    // \Q...\E quotes everything in between; \p{...} and \P{...} are ICU Unicode property escapes.
                     if (pattern.startsWith("\\Q", i)) {
                         val end = pattern.indexOf("\\E", i + 2)
                         i = if (end < 0) pattern.length else end + 1
+                    } else if (i + 1 < pattern.length && (pattern[i + 1] == 'p' || pattern[i + 1] == 'P') &&
+                        i + 2 < pattern.length && pattern[i + 2] == '{'
+                    ) {
+                        val prop = Regex("^\\\\[pP]\\{[A-Za-z0-9_=-]+\\}").find(pattern.substring(i))
+                            ?: return "malformed property escape at $i"
+                        i += prop.value.length - 1
                     } else {
                         i++
                     }
@@ -59,6 +65,11 @@ class AndroidRegexTest {
         assertNull(problem("\n{2,}"))
         assertNull(problem("a{3}b{1,4}"))
         assertNull(problem("\\Q{x}\\E_(\\d+)\\.json"))
+        assertNull(problem("[\\p{Z}\\s_]"))
+        assertNull(problem("[^\\p{L}\\p{N}\\-]"))
+        assertNull(problem("\\P{ASCII}+"))
+        assertEquals("malformed property escape at 0", problem("\\p{}"))
+        assertEquals("bare { in a class", problem("[a{]"))
     }
 
     @Test

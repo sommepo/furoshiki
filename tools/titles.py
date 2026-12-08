@@ -18,6 +18,10 @@ The format is docs/titles.md. Commands:
                                       on and only that console's, into titles/build/spines/
                                       <key>.<console>.jpg (not in Git), for Furoshiki 3's shelf
   titles.py covers [KEY...]           the same for the box fronts, into titles/build/covers/
+  titles.py summaries [KEY...] [--again]
+                                      each title's short description for the game page, into
+                                      titles/summaries/<key>.json (dev line only): VNDB's, else
+                                      ScreenScraper's English synopsis
   titles.py portraits [KEY...]        fetch the notes' pictures, made small, into titles/build/
                                       portraits/ (not in Git): a dev build's dictionaries carry them
   titles.py build [KEY...] [--out DIR] [--public] [--quiet]
@@ -40,6 +44,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import html
 import io
 import json
 import re
@@ -48,6 +53,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -87,6 +93,7 @@ PROFILE_FOLDERS = {
     "vita3k/reader/profiles": "vita",
     "melonds/reader/profiles": "nds",
     "eden/src/android/app/src/main/assets/reader/profiles": "switch",
+    "xsystem4/reader/profiles": "system4",
 }
 KINDS = ("person", "place", "thing")
 ROLES = ("main", "primary", "side", "appears")
@@ -1029,6 +1036,245 @@ def cmd_portraits(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- summaries
+
+SUMMARIES = TITLES / "summaries"
+SUMMARY_LENGTH = 700  # characters: a short paragraph or two under the game page's stats
+
+
+def summary_text(text: str | None) -> str:
+    """A description made plain and short: spoilers, markup and source lines out, quotations
+    passed over, whole paragraphs kept while they fit in SUMMARY_LENGTH (the first one always)."""
+    if not text:
+        return ""
+    text = re.sub(r"\[spoiler\].*?\[/spoiler\]", "", text, flags=re.S | re.I)
+    text = re.sub(r"\[url=[^\]]*\](.*?)\[/url\]", r"\1", text, flags=re.S | re.I)
+    text = re.sub(r"\[/?[a-z]+\]", "", text, flags=re.I)
+    text = html.unescape(text)  # ScreenScraper's synopses carry entities (&quot;)
+    kept: list[str] = []
+    for paragraph in re.split(r"\n\s*\n|\n(?=\[)", text.strip()):
+        paragraph = re.sub(r"\s+", " ", paragraph).strip()
+        latin = [c for c in paragraph if c.isascii() and c.isalpha()]
+        if len(latin) >= 10 and sum(c.isupper() for c in latin) > 0.6 * len(latin):
+            continue  # a tagline in capitals ("CAN YOU CHANGE THE COURSE OF FATE?")
+        # "[From Wikipedia]", "(Translated from the official website)" and the like: a short
+        # paragraph wholly in brackets.
+        if not paragraph or is_quotation(paragraph) or re.fullmatch(r"\[[^\]]{0,80}\]|\([^)]{0,80}\)", paragraph):
+            continue
+        if kept and len(" ".join(kept)) + len(paragraph) + 1 > SUMMARY_LENGTH:
+            break
+        if len(paragraph) > SUMMARY_LENGTH:
+            # One long paragraph: its sentences while they fit (the first one always).
+            sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+            paragraph = sentences[0]
+            for sentence in sentences[1:]:
+                if len(paragraph) + 1 + len(sentence) > SUMMARY_LENGTH:
+                    break
+                paragraph += " " + sentence
+        kept.append(paragraph)
+    return "\n\n".join(kept)
+
+
+def vndb_summary(rec: dict) -> tuple[str, str] | None:
+    """The description of the title's first VNDB entry, made plain."""
+    ids = vndb_ids(rec)
+    if not ids:
+        return None
+    found = vndb("vn", {"filters": ["id", "=", ids[0]], "fields": "description"}).get("results", [])
+    text = summary_text(found[0].get("description") if found else None)
+    return (text, f"vndb {ids[0]}") if text else None
+
+
+def screenscraper_summary(key: str, rec: dict) -> tuple[str, str] | None:
+    """ScreenScraper's English synopsis of the title's game, on the first console that has one."""
+    for platform in art_platforms(rec):
+        chosen = screenscraper_game(key, rec, platform)
+        if not chosen:
+            continue
+        game = chosen[0]
+        texts = {s.get("langue"): s.get("text", "") for s in game.get("synopsis") or []}
+        text = summary_text(texts.get("en"))
+        if text:
+            return text, f"screenscraper {game.get('id')} en"
+    return None
+
+
+def cmd_summaries(args) -> int:
+    """Each title's summary for the game page, into titles/summaries/<key>.json (dev line only):
+    VNDB's description where the record has a VNDB entry, else ScreenScraper's synopsis. A summary
+    written by hand (`"from": "hand"`) is left alone, and so is one already fetched unless --again."""
+    missing = []
+    for key, rec in records().items():
+        if args.keys and key not in args.keys:
+            continue
+        path = SUMMARIES / f"{key}.json"
+        old = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        if old.get("from") == "hand" or (old.get("text") and not args.again):
+            continue
+        found = None
+        try:
+            found = vndb_summary(rec) or screenscraper_summary(key, rec)
+        except Exception as error:  # one title's failure leaves the others to be fetched
+            print(f"{key}: {error}", file=sys.stderr)
+        if not found:
+            missing.append(key)
+            continue
+        write_json(path, {"text": found[0], "from": found[1], "fetched": dt.date.today().isoformat()})
+        print(f"{key}: {found[1]}, {len(found[0])} characters")
+    if missing:
+        print("no summary: " + ", ".join(missing))
+    return 0
+
+
+SUMMARIES_JA = TITLES / "summaries-ja"
+SUMMARY_LENGTH_JA = 320  # characters: Japanese says in 320 about what English says in 700
+WIKIDATA = "https://www.wikidata.org/w/api.php"
+JAWIKI = "https://ja.wikipedia.org/w/api.php"
+# What a Wikidata item found by its Japanese label must be: a video game or a visual novel.
+GAME_CLASSES = {"Q7889", "Q689445"}
+
+
+def wiki_json(base: str, params: dict) -> dict:
+    """One call to a MediaWiki API, at most one every two seconds. Told to slow down (429), it
+    waits as long as it is asked (or longer each time) and tries again, four times at most."""
+    global _last_call
+    url = base + "?" + urllib.parse.urlencode({**params, "format": "json", "formatversion": "2"})
+    for attempt in range(5):
+        wait = 2.0 - (time.monotonic() - _last_call)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=30) as r:
+                _last_call = time.monotonic()
+                return json.loads(r.read())
+        except urllib.error.HTTPError as error:
+            _last_call = time.monotonic()
+            if error.code != 429 or attempt == 4:
+                raise
+            after = error.headers.get("Retry-After", "")
+            time.sleep(int(after) if after.isdigit() else 10 * (attempt + 1))
+    return {}
+
+
+def wikidata_of(rec: dict) -> str:
+    """The title's Wikidata item: the record's own, else VNDB's link to one, else the item whose
+    Japanese label is exactly the record's title and which is a game. Empty when none is sure."""
+    if rec.get("wikidata"):
+        return rec["wikidata"]
+    for vid in vndb_ids(rec)[:1]:
+        found = vndb("vn", {"filters": ["id", "=", vid], "fields": "extlinks.name, extlinks.id"}).get("results", [])
+        for link in (found[0].get("extlinks") or []) if found else []:
+            if link.get("name") == "wikidata" and link.get("id"):
+                return str(link["id"]) if str(link["id"]).startswith("Q") else f"Q{link['id']}"
+    title = rec.get("title", "")
+    if not title:
+        return ""
+    hits = wiki_json(WIKIDATA, {"action": "wbsearchentities", "search": title, "language": "ja",
+                                "uselang": "ja", "type": "item", "limit": "10"}).get("search", [])
+    exact = [hit["id"] for hit in hits if hit.get("label") == title]
+    if not exact:
+        return ""
+    entities = wiki_json(WIKIDATA, {"action": "wbgetentities", "ids": "|".join(exact), "props": "claims"}).get("entities", {})
+    games = []
+    for qid, entity in entities.items():
+        kinds = {c.get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id")
+                 for c in entity.get("claims", {}).get("P31", [])}
+        if kinds & GAME_CLASSES:
+            games.append(qid)
+    # Two games of the same name: neither is sure.
+    return games[0] if len(games) == 1 else ""
+
+
+def vndb_jawiki(rec: dict) -> str:
+    """The Japanese Wikipedia article VNDB links the title's first entry to, if any."""
+    for vid in vndb_ids(rec)[:1]:
+        found = vndb("vn", {"filters": ["id", "=", vid], "fields": "extlinks.name, extlinks.id"}).get("results", [])
+        for link in (found[0].get("extlinks") or []) if found else []:
+            if link.get("name") == "jawiki" and link.get("id"):
+                return str(link["id"])
+    return ""
+
+
+def jawiki_article(qid: str) -> str:
+    entity = wiki_json(WIKIDATA, {"action": "wbgetentities", "ids": qid, "props": "sitelinks",
+                                  "sitefilter": "jawiki"}).get("entities", {}).get(qid, {})
+    return entity.get("sitelinks", {}).get("jawiki", {}).get("title", "")
+
+
+ABOUT_ARTICLE = ("本項", "本稿", "本記事", "この項目", "ここでは", "以下")
+
+
+def about_article(sentence: str) -> bool:
+    """A sentence about the Wikipedia article rather than the game."""
+    return sentence.startswith(ABOUT_ARTICLE) or any(w in sentence for w in ("本項", "本稿", "本記事", "この項目"))
+
+
+def summary_text_ja(text: str | None) -> str:
+    """A Japanese lead section made short: whole paragraphs while they fit, a long first one to
+    its sentences that fit (the first always)."""
+    kept = []
+    for paragraph in (p.strip() for p in (text or "").split("\n")):
+        # Prose only: a list's lines and the article's notes about itself ("本項では…") are not
+        # about the game.
+        if not paragraph.endswith("。") or "→" in paragraph or \
+                paragraph.startswith(ABOUT_ARTICLE):
+            continue
+        # A sentence of the same kind inside a paragraph goes too.
+        sentences = [s for s in re.split(r"(?<=。)", paragraph) if s and not about_article(s)]
+        paragraph = "".join(sentences)
+        if not paragraph:
+            continue
+        if kept and len("".join(kept)) + len(paragraph) > SUMMARY_LENGTH_JA:
+            break
+        if len(paragraph) > SUMMARY_LENGTH_JA:
+            paragraph = sentences[0]
+            for sentence in sentences[1:]:
+                if len(paragraph) + len(sentence) > SUMMARY_LENGTH_JA:
+                    break
+                paragraph += sentence
+        kept.append(paragraph)
+    return "\n\n".join(kept)
+
+
+def cmd_summaries_ja(args) -> int:
+    """Each title's Japanese summary, the lead of its Japanese Wikipedia article, into
+    titles/summaries-ja/<key>.json. The article is found through Wikidata only (an exact item,
+    never a search by a looser name), and the item is written into the record as `wikidata`.
+    Wikipedia's text is CC BY-SA 4.0: the file keeps the article's address for the credit line."""
+    missing = []
+    for key, rec in records().items():
+        if args.keys and key not in args.keys:
+            continue
+        path = SUMMARIES_JA / f"{key}.json"
+        old = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        if old.get("from") == "hand" or (old.get("text") and not args.again):
+            continue
+        try:
+            article = vndb_jawiki(rec)
+            qid = "" if article else wikidata_of(rec)
+            article = article or (jawiki_article(qid) if qid else "")
+            pages = wiki_json(JAWIKI, {"action": "query", "prop": "extracts", "exintro": "1", "explaintext": "1",
+                                       "redirects": "1", "titles": article}).get("query", {}).get("pages", []) if article else []
+            text = summary_text_ja(pages[0].get("extract") if pages else "")
+        except Exception as error:  # one title's failure leaves the others to be fetched
+            print(f"{key}: {error}", file=sys.stderr)
+            missing.append(key)
+            continue
+        if qid and not rec.get("wikidata"):
+            rec["wikidata"] = qid
+            write_json(TITLES / f"{key}.json", rec)
+        if not text:
+            missing.append(key)
+            continue
+        url = "https://ja.wikipedia.org/wiki/" + urllib.parse.quote(article.replace(" ", "_"))
+        write_json(path, {"text": text, "from": f"jawiki {article}", "url": url, "licence": "CC BY-SA 4.0",
+                          "fetched": dt.date.today().isoformat()})
+        print(f"{key}: {article}, {len(text)} characters")
+    if missing:
+        print("no Japanese summary: " + ", ".join(missing))
+    return 0
+
+
 ROLE_WORDS = {"main": "Protagonist", "primary": "Main character", "side": "Side character", "appears": "Appears"}
 KIND_WORDS = {"place": "Place", "thing": "Thing"}
 
@@ -1421,6 +1667,10 @@ def main(argv: list[str]) -> int:
     pt = sub.add_parser("portraits"); pt.add_argument("keys", nargs="*"); pt.set_defaults(fn=cmd_portraits)
     sp = sub.add_parser("spines"); sp.add_argument("keys", nargs="*"); sp.set_defaults(fn=cmd_spines)
     cv = sub.add_parser("covers"); cv.add_argument("keys", nargs="*"); cv.set_defaults(fn=cmd_covers)
+    sm = sub.add_parser("summaries"); sm.add_argument("keys", nargs="*"); sm.add_argument("--again", action="store_true")
+    sm.set_defaults(fn=cmd_summaries)
+    sj = sub.add_parser("summaries-ja"); sj.add_argument("keys", nargs="*"); sj.add_argument("--again", action="store_true")
+    sj.set_defaults(fn=cmd_summaries_ja)
     j = sub.add_parser("jiten"); j.add_argument("action", choices=["find", "fetch"]); j.add_argument("keys", nargs="*")
     j.set_defaults(fn=cmd_jiten)
     c = sub.add_parser("check"); c.add_argument("--service", metavar="URL",

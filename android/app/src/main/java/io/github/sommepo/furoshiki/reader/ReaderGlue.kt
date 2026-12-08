@@ -93,9 +93,11 @@ object ReaderGlue : ReaderNative.Frontend {
             secondScreen.corner = { context -> lowerCorner?.invoke(context) }
             ScreenTextLayer.geometryOf = { secondary, width, height -> twoScreens(secondary, width, height) }
             surface.setOnTouchListener { _, event -> second?.active != true && fingerOnLower(event) }
-        } else if (Console.KEY == "psvita" || Console.KEY == "switch") {
+        } else if (Console.KEY == "psvita" || Console.KEY == "switch" || Console.KEY == "system4") {
             surface.setOnTouchListener { view, event -> fingerOnPicture(view, event) }
         }
+        // A PC game is played with a mouse: the reader's cursor is that mouse too.
+        if (Console.KEY == "system4") HoverCursor.gameMouse = GameMouse(surface)
         val layer = ReaderOverlay(activity, readerHost, secondary = false)
         layer.gameSurface = surface
         layer.visibility = View.GONE
@@ -106,12 +108,26 @@ object ReaderGlue : ReaderNative.Frontend {
         host = readerHost
         second = secondScreen
         overlay = layer
+        layer.clearCorner(cornerEnd, cornerTop)
         main.post(watch)
     }
 
     /** Where the app's own button over the game is (the menu's): the reader's layer leaves taps there to it. */
     fun setAppControls(at: (Float, Float) -> Boolean) {
         overlay?.appControlsAt = at
+    }
+
+    private var cornerEnd = 0
+    private var cornerTop = 0
+
+    /**
+     * The app's button in the top right corner takes `end` pixels from the right and stands
+     * `top` pixels down (0, 0 when it is not shown): the session line keeps out of its way.
+     */
+    fun clearCorner(end: Int, top: Int) {
+        cornerEnd = end
+        cornerTop = top
+        overlay?.clearCorner(end, top)
     }
 
     /** Whether the on-screen buttons are wanted, as the reader's settings have it now. */
@@ -246,6 +262,36 @@ object ReaderGlue : ReaderNative.Frontend {
         return finger(event, 1, rects[4], rects[5], rects[6], rects[7])
     }
 
+    /**
+     * The game's mouse, moved by the reader's cursor (the trackpad, a controller's pad or stick).
+     * The cursor's place on the overlay is the same on the game's surface, which fills the same
+     * window; it is handed to the core as a place on the game's picture.
+     */
+    private class GameMouse(private val view: View) : HoverCursor.GameMouse {
+        private var left = false
+        private var right = false
+
+        override fun moveTo(x: Float, y: Float) = send(x, y)
+
+        override fun button(right: Boolean, down: Boolean, x: Float, y: Float) {
+            if (right) this.right = down else left = down
+            send(x, y)
+        }
+
+        private fun send(x: Float, y: Float) {
+            val rect = ReaderNative.pictureRect(view.width, view.height) ?: return
+            val width = rect[4] - rect[2]
+            val height = rect[5] - rect[3]
+            if (width <= 0 || height <= 0) return
+            GameNative.mouse(
+                ((x - rect[2]) / width).coerceIn(0f, 1f),
+                ((y - rect[3]) / height).coerceIn(0f, 1f),
+                left,
+                right,
+            )
+        }
+    }
+
     /** A console with one screen that is its touch screen. */
     private fun fingerOnPicture(view: View, event: MotionEvent): Boolean {
         val rect = ReaderNative.pictureRect(view.width, view.height) ?: return false
@@ -281,6 +327,7 @@ object ReaderGlue : ReaderNative.Frontend {
     }
 
     override fun onGameStopped() {
+        HoverCursor.gameMouse = null
         ReaderSession.stop()
         update()
         stoppedByItself?.invoke()

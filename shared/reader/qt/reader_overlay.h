@@ -58,6 +58,8 @@ void PaintPopupEntry(QPainter& painter, const QRectF& entry, const QRectF& head,
 /// pointer; and how large it is over a window.
 void DrawPointer(QPainter& painter, const QPointF& centre, qreal size);
 [[nodiscard]] QCursor PointerCursor(qreal size, qreal device_pixel_ratio);
+/// The pointer's size over `over`: its window's "readerPointerSize" property where set, else from
+/// its height.
 [[nodiscard]] qreal PointerSize(const QWidget* over);
 /// Dresses one of the reader's windows in the console's look, where it has one for them
 /// (reader_look.cpp); nothing otherwise.
@@ -90,15 +92,23 @@ public:
     /// `paused`: a mark for paused statistics before the line, or alone when there is none.
     /// `style`: its look (ReaderSettings::StatsStyle).
     void SetSessionLine(const QString& text, const QRectF& picture, bool paused = false,
-                        const QString& style = QStringLiteral("paper"));
+                        const QString& style = QStringLiteral("popup"));
     /// Theme colours for the upper-right playing screen stats badge (rounded, 80% opacity, blurred).
     struct SessionTheme {
         bool active{};
         QColor bg, ink, muted, accent, rule;
         /// Font family for the session figures (empty uses the theme default).
         QString family;
+        /// The corner's radius in pixels; -1 for the line's own.
+        int radius{-1};
     };
     static void SetSessionTheme(const SessionTheme& theme);
+    /// The popup look the session line is drawn in (ReaderSettings::StatsStyle, made by
+    /// ReaderController::PopupLook); inactive: the theme's colours.
+    static void SetSessionPopup(const SessionTheme& popup);
+    /// A sample session line in the popup look `look`, fitted into `area` and right-aligned: for
+    /// a settings picker's preview.
+    static void PaintSessionSample(QPainter& painter, const SessionTheme& look, const QRectF& area);
     [[nodiscard]] bool PauseMark() const {
         return session_paused;
     }

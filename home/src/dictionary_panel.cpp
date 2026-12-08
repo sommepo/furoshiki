@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <QVariant>
 #include <QWheelEvent>
 #include "dictionary_panel.h"
 
@@ -87,6 +88,14 @@ DictionaryPanel::DictionaryPanel(QWidget* parent, DictionaryShelf* shelf_) : QWi
     drag_tick.setInterval(15);
     connect(&drag_tick, &QTimer::timeout, this, [this] { DragStep(); });
     Reload();
+}
+
+void DictionaryPanel::SortBy(SortColumn column) {
+    sort_down = column == sort_by && column != ByPlace ? !sort_down : column == ByEntries || column == ByPictures;
+    sort_by = column;
+    Filter();
+    Play(0);
+    update();
 }
 
 void DictionaryPanel::BeginDrag() {
@@ -263,7 +272,6 @@ void DictionaryPanel::PlaceSearch() {
         const QFontMetricsF fm(style.mono);
         const QFontMetricsF small(style.mono_small);
         double buttons = fm.horizontalAdvance(QStringLiteral("IMPORT…")) + 20 + 14
-                         + small.horizontalAdvance(QStringLiteral("FASTER IMPORTS")) + 36 + 14 + 26
                          + small.horizontalAdvance(QStringLiteral("ADVANCED")) + 36
                          + 14 + fm.horizontalAdvance(QStringLiteral("SETUP…")) + 20;
         const bool recommended = !shelf->RecommendedMissing().isEmpty();
@@ -421,6 +429,25 @@ void DictionaryPanel::Filter() {
             }
         }
         shown.append(i);
+    }
+    if (sort_by != ByPlace) {
+        const auto key = [this](const DictionaryEntry& entry) -> QVariant {
+            switch (sort_by) {
+            case ByTitle: return entry.title.toLower();
+            case ByKind: return static_cast<int>(kinds.value(entry.id));
+            case ByCards: return entry.category;
+            case ByFold: return entry.fold;
+            case ByEntries: return entry.terms + entry.metas + entry.kanji;
+            case ByPictures: return entry.media;
+            case ByOn: return entry.enabled ? 0 : 1;
+            default: return {};
+            }
+        };
+        std::stable_sort(shown.begin(), shown.end(), [this, &key](int a, int b) {
+            const QVariant x = key(all[a]), y = key(all[b]);
+            const int order = QVariant::compare(x, y) == QPartialOrdering::Less ? -1 : QVariant::compare(x, y) == QPartialOrdering::Greater ? 1 : 0;
+            return sort_down ? order > 0 : order < 0;
+        });
     }
     bool still = false;
     for (int i : shown) {
@@ -629,6 +656,11 @@ void DictionaryPanel::BeginMove() {
     if (shelf->Work().busy || shelf->Converting()) {
         Play(3);
         return;
+    }
+    if (sort_by != ByPlace) {
+        // Rows move in the order a lookup goes in.
+        sort_by = ByPlace;
+        Filter();
     }
     // Move marked rows (or the focused row), excluding managed names dictionaries.
     moving_ids.clear();
@@ -1339,32 +1371,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             });
         }) - 14;
     {
-        // Compact toolbar toggles: parallel imports (enabled by default; see
-        // docs/dictionary-engine.md) and advanced columns/filters. Sorting by type is triggered
-        // by clicking the TYPE column header.
-        const bool faster = shelf->FasterImports();
-        {
-            // Clickable "?" button explaining that Faster Imports batches imports using more RAM.
-            const QRectF mark(x - 18, 6, 18, 18);
-            const bool over = hover_hit == hits.size();
-            p.setPen(QPen(over ? style.ink : style.muted, 1));
-            p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
-            p.drawEllipse(mark.adjusted(0.5, 0.5, -0.5, -0.5));
-            Put(p, style.mono_small, mark.center().x(), mark.top() + 13, QStringLiteral("?"), over ? style.ink : style.muted, 2);
-            hits.append({mark.adjusted(-4, -4, 4, 4), [this] {
-                Play(1);
-                if (say) {
-                    say(QStringLiteral("Faster imports: up to three dictionaries at a time when enough memory is free. "
-                                       "Uses more RAM. Off: one at a time"));
-                }
-            }});
-            x -= 18 + 8;
-        }
-        x = toggle(x, 3, QStringLiteral("FASTER IMPORTS"), faster, editable, [this, faster] {
-                Play(1);
-                shelf->SetFasterImports(!faster);
-                update();
-            }) - 14;
+        // Compact toolbar toggle: advanced columns and filters. Sorting by type is triggered by
+        // clicking the TYPE column header. Parallel imports are a settings row (Text & OCR).
         const bool categories = shelf->ShowCategories();
         x = toggle(x, 3, QStringLiteral("ADVANCED"), categories, !moving, [this, categories] {
                 Play(1);
@@ -1572,21 +1580,26 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         p.setBrush(every ? QBrush(style.accent) : QBrush(Qt::NoBrush));
         p.drawRect(box);
         hits.append({box.adjusted(-6, -6, 6, 6), [this, every] { MarkAll(!every); Play(1); }});
-        Put(p, style.head, PlaceRight, HeadTop() + 13, QStringLiteral("#"), style.muted, 1);
-        Put(p, style.head, TitleLeft, HeadTop() + 13, QStringLiteral("TITLE"), style.muted);
-        {
-            // The head sorts by type (it asks which order first).
-            const bool over = hover_hit == hits.size();
-            const double wide = Put(p, style.head, kind_left, HeadTop() + 13, QStringLiteral("POPUP"), over ? style.ink : style.muted);
-            hits.append({QRectF(kind_left - 4, HeadTop(), wide + 8, 18), [this] { Play(1); SortByKind(); }});
-        }
+        // Each head sorts the list by its column (# is the order a lookup goes in); the one it is
+        // sorted by is in ink, an arrow beside it saying which way.
+        const auto head_cell = [&](double x, const QString& text, SortColumn column, int align) {
+            const bool over = hover_hit == hits.size(), on = sort_by == column;
+            const QString said = on && column != ByPlace ? text + (sort_down ? QStringLiteral(" ↓") : QStringLiteral(" ↑")) : text;
+            const double wide = QFontMetricsF(style.head).horizontalAdvance(said);
+            const double from = align == 1 ? x - wide : x;
+            Put(p, style.head, x, HeadTop() + 13, said, on || over ? style.ink : style.muted, align);
+            hits.append({QRectF(from - 4, HeadTop(), wide + 8, 18), [this, column] { SortBy(column); }});
+        };
+        head_cell(PlaceRight, QStringLiteral("#"), ByPlace, 1);
+        head_cell(TitleLeft, QStringLiteral("TITLE"), ByTitle, 0);
+        head_cell(kind_left, QStringLiteral("POPUP"), ByKind, 0);
         if (cards_column) {
-            Put(p, style.head, language_left, HeadTop() + 13, QStringLiteral("LANGUAGE"), style.muted);
-            Put(p, style.head, fold_left, HeadTop() + 13, QStringLiteral("COLLAPSIBLE"), style.muted);
+            head_cell(language_left, QStringLiteral("LANGUAGE"), ByCards, 0);
+            head_cell(fold_left, QStringLiteral("COLLAPSIBLE"), ByFold, 0);
         }
-        Put(p, style.head, entries_right, HeadTop() + 13, QStringLiteral("ENTRIES"), style.muted, 1);
-        Put(p, style.head, pictures_right, HeadTop() + 13, QStringLiteral("PICTURES"), style.muted, 1);
-        Put(p, style.head, right, HeadTop() + 13, QStringLiteral("ON"), style.muted, 1);
+        head_cell(entries_right, QStringLiteral("ENTRIES"), ByEntries, 1);
+        head_cell(pictures_right, QStringLiteral("PICTURES"), ByPictures, 1);
+        head_cell(right, QStringLiteral("ON"), ByOn, 1);
     }
     p.fillRect(QRectF(0, ListTop() - 1, right, 1), style.rule);
 
@@ -1611,7 +1624,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         } else if (hovered) {
             p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
         }
-        if ((hovered || lifted) && !entry.names && !moving) {
+        if ((hovered || lifted) && !entry.names && !moving && sort_by == ByPlace) {
             // The grip: two columns of three dots, where a drag takes the row.
             p.setPen(Qt::NoPen);
             p.setBrush(lifted ? style.accent : Faded(style.muted, 0.9));
@@ -2031,6 +2044,11 @@ void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
             if (EntryOf(press_id) == nullptr || EntryOf(press_id)->names) {
                 if (!drag_said && say) {
                     say(QStringLiteral("Names dictionaries are managed automatically and can't be reordered"));
+                    drag_said = true;
+                }
+            } else if (sort_by != ByPlace) {
+                if (!drag_said && say) {
+                    say(QStringLiteral("Sort by # to change the order"));
                     drag_said = true;
                 }
             } else {

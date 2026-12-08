@@ -6,7 +6,7 @@
   titles-index.py OUT
 
 writes OUT/front/titles.json, `{"<game ID>": {key, title, english, jiten, jiten_difficulty,
-jiten_words, jiten_none, tracker_title, guide, people, more, spine, cover}}`, one entry for every ID a record names: what the desktop's shelf
+jiten_words, jiten_none, tracker_title, guide, summary, summary_ja, people, more, spine, cover}}`, one entry for every ID a record names: what the desktop's shelf
 and stage know of a title (home/src/shelf_page.inc: RecordOf, CastOf, SpineOf). The people are a
 title's first names (titles/names/<key>.json), the leads first, none that is a spoiler. The box
 pictures are copied beside it (OUT/front/spines, OUT/front/covers) where a checkout has them
@@ -42,12 +42,42 @@ def people_of(key: str):
     return shown, max(0, len(cast) - PEOPLE)
 
 
+def summary_of(key: str, folder: str = "summaries") -> str:
+    file = ROOT / "titles" / folder / f"{key}.json"
+    if not file.is_file():
+        return ""
+    return json.loads(file.read_text(encoding="utf-8")).get("text", "")
+
+
 def jiten_of(record: dict) -> dict:
     return {}
 
 
+def credit_summaries(assets: Path) -> None:
+    """The Japanese summaries' credit (Wikipedia's licence asks for it): each game's article, its
+    authors and the licence, for the licences page (LicencesActivity)."""
+    lines = []
+    for file in sorted((ROOT / "titles" / "summaries-ja").glob("*.json")):
+        found = json.loads(file.read_text(encoding="utf-8"))
+        record = ROOT / "titles" / file.name
+        title = json.loads(record.read_text(encoding="utf-8")).get("title", file.stem) if record.is_file() else file.stem
+        if found.get("url"):
+            lines.append(f"{title}\n{found['url']}")
+    target = assets / "credits" / "japanese-summaries.txt"
+    if not lines:
+        target.unlink(missing_ok=True)
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("Japanese game summaries\n\n"
+                      "The Japanese summaries on the game pages are the opening of each game's article on the\n"
+                      "Japanese Wikipedia, shortened, by Wikipedia's contributors. Licence: Creative Commons\n"
+                      "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).\n"
+                      "https://creativecommons.org/licenses/by-sa/4.0/\n\n" + "\n\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     out = Path(sys.argv[1]) / "front"
+    credit_summaries(Path(sys.argv[1]))
     # A published checkout has no tools/titles.py and no box pictures (titles/build): the records alone.
     platform_of = titles_tool().spine_platform if (ROOT / "tools" / "titles.py").is_file() else (lambda _: "")
     index = {}
@@ -68,6 +98,7 @@ def main() -> int:
                 **jiten_of(record),
                 "tracker_title": record.get("tracker_title", ""),
                 "guide": record.get("guide") or "",
+                "summary_ja": summary_of(key, "summaries-ja"),
                 "people": people,
                 "more": more,
                 # Its VNDB entry, where a box's art is looked for by it (ArtFinder.kt).

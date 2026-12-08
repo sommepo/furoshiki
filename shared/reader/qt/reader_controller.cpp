@@ -33,6 +33,7 @@
 #include <QUrl>
 #include "reader/qt/host.h"
 #include "reader/qt/reader_controller.h"
+#include "reader/qt/lookup_popup.h"
 #include "reader/desktop/backdrop_blur.h"
 #include "reader/desktop/popup_model.h"
 #include "reader/qt/reader_pad.h"
@@ -366,7 +367,7 @@ void ReaderController::BuildMenu() {
         OnSettingsChanged();
     });
     menu->addSeparator();
-    action_pause_stats = menu->addAction(tr("&Pause reading timer"));
+    action_pause_stats = menu->addAction(tr("&Pause stats"));
     action_pause_stats->setObjectName(QStringLiteral("reader_pause_stats"));
     action_pause_stats->setCheckable(true);
     connect(action_pause_stats, &QAction::toggled, this, [this](bool paused) {
@@ -375,7 +376,7 @@ void ReaderController::BuildMenu() {
             session.Settings().SetStatsPaused(paused);
             session.OnSettingsChanged();
             UpdateSessionLine();
-            Notify(paused ? tr("Reading timer paused") : tr("Reading timer resumed"));
+            Notify(paused ? tr("Stats paused") : tr("Stats resumed"));
         }
     });
     // The game stands still and what it shows stays up, with every word still to be looked
@@ -560,6 +561,11 @@ std::function<bool(int)>& ReaderController::BackButtonCapture() {
     return capture;
 }
 
+std::function<bool(const QString&)>& ReaderController::ActionTaker() {
+    static std::function<bool(const QString&)> taker;
+    return taker;
+}
+
 void ReaderController::OnBackButton(int button) {
     // A screen that learns which button does what has it first (Furoshiki's controller map).
     if (const auto& capture = BackButtonCapture(); capture && capture(button)) {
@@ -571,6 +577,9 @@ void ReaderController::OnBackButton(int button) {
 void ReaderController::RunAction(const QString& name) {
     auto& session = ReaderSession::Instance();
     if (name.isEmpty()) {
+        return;
+    }
+    if (const auto& taker = ActionTaker(); taker && dialogs_open == 0 && taker(name)) {
         return;
     }
     // The program's own keys (Furoshiki's QActions named furoshiki_*: its menu over the game,
@@ -1134,8 +1143,23 @@ void ReaderController::UpdateMarks() {
     overlay->SetMarks(marks);
 }
 
+ReaderOverlay::SessionTheme ReaderController::PopupLook(const QString& theme) {
+    const QString look = theme == QStringLiteral("popup") ? ReaderSession::Instance().Settings().PopupTheme() : theme;
+    const LookupPopup::Palette palette = LookupPopup::ThemePalette(look);
+    ReaderOverlay::SessionTheme popup;
+    popup.active = palette.valid;
+    popup.bg = palette.ground;
+    popup.ink = palette.text;
+    popup.muted = palette.dim;
+    popup.accent = palette.accent;
+    popup.rule = palette.rule;
+    popup.radius = palette.radius;
+    return popup;
+}
+
 void ReaderController::UpdateSessionLine() {
     auto& session = ReaderSession::Instance();
+    ReaderOverlay::SetSessionPopup(PopupLook(session.Settings().StatsStyle()));
     QString text;
     if (session.IsActive() && session.Settings().SessionHud() && session.SessionActivity()) {
         text = ReaderApp::SessionSummary::Format(*session.SessionActivity(), false);
@@ -1287,7 +1311,7 @@ void ReaderController::ReadWalk(qint64 id, int from) {
     auto& session = ReaderSession::Instance();
     ReaderApp::DictionaryDatabase* dictionaries = &session.Dictionaries();
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
-    const QString game = session.GameKey();
+    const QString game = session.NamesKey();
     const QHash<QString, QString> kinds = session.Settings().DictionaryKinds();
     read_worker.start([this, id, from, request, text, dictionaries, lookup, game, kinds] {
         QList<ReaderApp::WordWalk::Span> spans;

@@ -195,14 +195,13 @@ void HomeWindow::PaintCoreHook(QPainter& p) {
             left = c.games[i].title.isEmpty() ? c.games[i].id : c.games[i].title;
             right_text = KnownOf(CoreHooks::Find(c.known, c.console, c.games[i].id));
         } else {
-            left = c.known.isEmpty() ? QStringLiteral("Download the text hook list (LunaHook, Agent)") : QStringLiteral("Download the text hook list again");
+            left = c.known.isEmpty() ? QStringLiteral("Download the text hook list") : QStringLiteral("Download the text hook list again");
             right_text = c.known.isEmpty() ? QStringLiteral("NOT DOWNLOADED YET") : QStringLiteral("%1 GAMES KNOWN").arg(c.known.size());
         }
         if (on) {
             p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), l.accent);
         }
-        Put(p, tiny, ShelfLeft + 16, y - 1, QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')), on ? l.ink : l.muted);
-        Put(p, name_face, ShelfLeft + 56, y, Paint::Fit(left, name_face, table_width - 56 - 300), on ? l.ink : Faded(l.ink, 0.62));
+        Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(left, name_face, table_width - 16 - 300), on ? l.ink : Faded(l.ink, 0.62));
         Put(p, value, ShelfLeft + table_width, y - 1, Paint::Fit(right_text, value, 290), on ? l.ink : l.muted, 1);
         p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
         shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 21, i});

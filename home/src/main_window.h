@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <QLockFile>
 #include <QPointer>
 #include "controller_map.h"
 #include "pc_keys.h"
 #include "anki_box.h"
 #include "dictionary_shelf.h"
+#include "companion_window.h"
 #include "game_overlays.h"
 #include "script_shelf.h"
 
@@ -30,6 +32,8 @@
 #include "updater.h"
 #endif
 #include "core_library.h"
+#include "core_manifest.h"
+#include "core_shelf.h"
 #include "core_session.h"
 #include "addons.h"
 #include "line_titles.h"
@@ -117,10 +121,6 @@ public:
     [[nodiscard]] HomeWindow& Home() const {
         return *home;
     }
-    /// The cores found beside the program (or in READER_HOME_CORES), by their file's name.
-    [[nodiscard]] const QStringList& CoreFiles() const {
-        return core_files;
-    }
     /// Plays a game here: `app` is the reader app whose game it is ("station-reader"), or
     /// empty to choose the core by the file's type. False, with `error`, when no core plays it.
     bool Play(const QString& chosen, const QString& app, QString& error);
@@ -151,10 +151,32 @@ private:
     };
     /// The core for this app (or, with none, for this file's type), loaded once.
     Loaded* CoreFor(const QString& app, const QString& path, QString& error);
-    /// Every core here loaded (once), for what it says of its console and its settings, and
-    /// started (StartSession).
-    void LoadAllCores();
+    /// The cores installed here, found without loading them (core_manifest.h): their consoles
+    /// and settings from each core's core.json. A core with none is loaded once to write it.
+    void FindCores();
+    /// The core loaded (once), and with `start` started too (StartSession). Null, with `error`,
+    /// when it does not load or start.
+    Loaded* LoadedCore(const InstalledCore& core, bool start, QString& error);
+    /// The cores found again after one was installed, updated or removed on the Cores page:
+    /// the consoles, their settings and the games' search, loaded cores left as they are.
+    void CoresChanged();
+    /// Whether the core of this id is loaded in the program now (its file cannot be replaced).
+    [[nodiscard]] bool CoreLoaded(const QString& id) const;
+    /// Ends the program and starts it again (Settings › Cores, for an update of a loaded core).
+    void RestartProgram();
+    /// The installed core of a console, or null.
+    [[nodiscard]] const InstalledCore* InstalledOf(const QString& key) const;
+    /// The description of the installed core of a console, or null.
+    [[nodiscard]] const CoreManifest* ManifestOf(const QString& key) const;
     bool StartSession(Loaded* entry, QString& error);
+    /// A console's folders, as its core is given them: the program's consoles/<key>/..., or
+    /// the saves and system files of the console's own app where it has them (app_folders.h).
+    struct ConsoleFolders {
+        QString data, saves, states, system;
+        QString sync;    ///< Save sync's notes folder of the console's app, or empty
+        QString program; ///< The console's app's program, or empty
+    };
+    [[nodiscard]] ConsoleFolders FoldersOf(const QString& key, const QString& app) const;
     /// The settings that apply to the running core's console (and game), handed to it.
     void ApplyPlaySettings(const QString& game);
     /// The add-ons of the game starting (addons.h): their scripts into the reader's profiles,
@@ -193,6 +215,8 @@ private:
     QPointer<SettingsWindow> settings_window;
 #ifndef READER_NO_SAVE_SYNC
     QStringList sync_folders; ///< Save sync's notes folder of each console started
+    class PcSaveSync* pc_saves{}; ///< Save sync of the module games' saves (save_sync_watch.h)
+    void StartPcSaveSync();
 #endif
     QString popup_folder;
 
@@ -205,6 +229,8 @@ private:
     /// apps' files name, the folders the settings name, and where games were played; each file
     /// of the core's types that it says is a game with a text profile. Then WriteOwnFile.
     void FindGames();
+    /// The games found (FindGames), on the page and in the program's files.
+    void ShowFoundGames(const std::map<QString, QList<OwnGame>>& found);
     /// The game scripts window for one console (the CONSOLES page's row): that console's list,
     /// with no game of another console running; the games are looked for again after it.
     void OpenGameScripts(const QString& key);
@@ -237,7 +263,21 @@ private:
     QString read_hud_shown;
     /// The dictionary popup that is open (over the game, the OCR overlay or the line strip), or none.
     [[nodiscard]] ReaderUi::LookupFlow* OpenPopup() const;
-    void OpenMenu();
+    /// The Game menu over the game (closed again where it is open), at the row labelled `at`
+    /// where it has one, else at its first row.
+    void OpenMenu(const QString& at = {});
+    /// The Game menu row whose page now stands over the paused game (Popup, Anki, Dictionaries,
+    /// Game settings, More settings): leaving the pages for the game opens the menu again at it.
+    /// Empty when the pages were opened some other way; cleared when the game ends.
+    QString menu_return_row;
+    /// The next picker over the game reuses the picture the Game menu took (the game stood
+    /// paused under the pages and is not let go before the menu opens again).
+    bool menu_reopening{};
+    /// The Anki setup was opened by the Game menu's Anki row: putting it away goes back to the game.
+    bool anki_from_menu{};
+    /// The Anki setup over the pages for the Game menu's Anki row, tried again while the pages
+    /// have not been dressed in their look yet (`tries` left), else the stock window.
+    void OpenAnkiFromMenu(int tries);
     void OpenReadingMenu();
     void OpenStatePicker(bool load);
     [[nodiscard]] Home::ChoicePicker::Colours OverlayColours() const;
@@ -250,6 +290,7 @@ private:
     void CloseGamePicker();
     QPointer<Home::ChoicePicker> game_picker;
     QPointer<Home::GameBacklogOverlay> backlog_overlay;
+    QPointer<Home::GameBacklogOverlay> companion_backlog; ///< The companion's Backlog tab, while it has one
 #ifndef READER_NO_EXPLAIN
     QPointer<Home::GameExplainOverlay> explain_overlay;
 #endif
@@ -293,9 +334,12 @@ private:
     void EditCodes();
     void ToggleFullScreen();
 #ifndef READER_NO_SAVE_SYNC
-    /// Save sync for the console of a core just started (save_sync/host.h), where the core
-    /// tells its save moments and save sync knows the console's saves.
-    void StartSaveSync(Loaded* entry, const QString& saves, const QString& app_sync, const QString& program);
+    /// Save sync for an installed core's console (save_sync/host.h), where the core can tell
+    /// its save moments and save sync knows the console's saves: started with the program,
+    /// whether a game of the console is played or not.
+    void StartSaveSync(const CoreManifest& manifest);
+    /// The save moments of a core just started, told to its console's save sync.
+    void AttachSaveSync(Loaded* entry);
     /// The Save sync window (the reader apps' own), over the game or the page.
     void OpenSaveSync();
 #endif
@@ -378,6 +422,26 @@ private:
     QTimer* companion_watch{}; ///< A hooked program that closes ends the reading
     bool companion_attached{}; ///< The hook has been in its program since the reading began
     bool companion_on{}; ///< A title of this computer is read with the companion (shown, or out of sight under gamescope)
+    // The reader's keys while a title of this computer is read and its window is in front (on
+    // Windows): taken from the system only while the game is in front, let go when it is not.
+    struct ReadingKey {
+        class GlobalKey* key{};
+        char letter{};
+        bool shift{};
+    };
+    QList<ReadingKey> reading_keys;
+    QTimer* reading_keys_watch{};
+    bool reading_keys_held{};
+    void WatchReadingKeys(bool on);
+    /// Whether the window of the title read (its hook's program, the window read by OCR) is in front.
+    [[nodiscard]] bool ReadGameInFront() const;
+    /// The reading clock paused or going again (Ctrl+T, the companion's pause button).
+    void ToggleReadingClock();
+    /// The settings pages from the companion's Menu tab: the program's window comes up at the
+    /// page `open` chooses, and leaving the pages puts it away again, back to the companion's menu.
+    void PagesFromCompanion(const std::function<void()>& open);
+    /// The companion's Menu rows (CompanionWindow::Actions::menu).
+    [[nodiscard]] QList<CompanionWindow::Actions::Row> CompanionMenu();
     bool quitting{};           ///< The window is closing: nothing shows it again
     void StartCompanion(const Lines::Title& title);
     void EndCompanion();
@@ -406,10 +470,19 @@ private:
     QTimer* popup_preview_soon{};
     GameScreen* screen{};
     QStackedWidget* pages{};
-    QStringList core_files;
+    QList<InstalledCore> installed_cores;           ///< The first core of each console found
+    std::map<QString, CoreManifest> manifests;      ///< By core id
     std::map<QString, std::unique_ptr<Loaded>> loaded; ///< By file
     std::unique_ptr<Home::DictionaryShelf> dictionary_shelf; ///< Settings › Dictionaries' work
     std::unique_ptr<Home::ScriptShelf> script_shelf;         ///< Settings › Game scripts' work
+    std::unique_ptr<Home::CoreShelf> core_shelf;             ///< Settings › Cores' work
+    /// Held while this program runs, so that a second one leaves the cores folder's pending
+    /// changes to it (core_store.h, ApplyPending).
+    std::unique_ptr<QLockFile> instance_lock;
+    /// Cores that were being started when the program stopped last: not loaded again unless a
+    /// game of theirs is started.
+    QSet<QString> crashed_cores;
+    bool starting_game{}; ///< A game is being started by the user (CoreFor from StartGame)
     Loaded* current{};
     QTimer pads_timer;
     QTimer stats_timer; ///< SendStats every few minutes while a game is read

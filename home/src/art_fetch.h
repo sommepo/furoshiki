@@ -17,18 +17,27 @@
 #pragma once
 
 #include <functional>
+#include <QHash>
+#include <QImage>
 #include <QJsonObject>
+#include <QSet>
 #include <QObject>
 #include <QString>
 #include <QUrlQuery>
 
-class QImage;
 class QNetworkAccessManager;
 
 namespace Home::Art {
 
 [[nodiscard]] QString CoverFile(const QString& shared, const QString& game_id);
 [[nodiscard]] QString SpineFile(const QString& shared, const QString& game_id);
+/// An empty file beside them whose time says when a game's cover was last looked for by itself
+/// (HomeWindow::FetchMissingArt).
+[[nodiscard]] QString TriedFile(const QString& shared, const QString& game_id);
+/// A cover the user chose in the box art window (box_art_box.h): it comes before every other.
+[[nodiscard]] QString ChosenFile(const QString& shared, const QString& game_id);
+/// Keeps `picture` as the game's chosen cover, at most 1400 high. False when it cannot be written.
+bool SaveChosen(const QString& shared, const QString& game_id, QImage picture);
 /// VNDB's name of a console, as the library names it ("PC" -> "win"); empty for one it has none of.
 [[nodiscard]] QString VndbPlatform(const QString& system);
 /// Steam's app ID of a game Steam installed: from its path (steamapps/common/<folder>, the
@@ -73,6 +82,59 @@ struct Want {
     QString release;        ///< The VNDB release whose box is wanted ("r73212"; a PC game module's), else the best one
     QString path;           ///< The game's file, where the library has it (a 3DS game's product code)
     QString gametdb;        ///< Its record's GameTDB ID of this console, where it has one
+};
+
+/// One picture a source offers for a game's box front.
+struct Candidate {
+    QString source; ///< Where it is from, as the window names it ("VNDB", "GameTDB")
+    QString label;  ///< Which box: a release's name, "By disc ID", a region
+    QString meta;   ///< Its languages, year and size, said briefly
+    QString url;
+    int rank{};     ///< Higher first within its source (the edition a module names, a Japanese release)
+    QImage picture; ///< As downloaded, at most 1400 high
+};
+
+/// Every box front each enabled source has for a game, each downloaded as it is found: what the
+/// box art window offers to choose from. Finder takes the first one by itself instead.
+class Lister : public QObject {
+    Q_OBJECT
+
+public:
+    explicit Lister(QObject* parent = nullptr);
+    /// Begins listing; a listing still going is dropped.
+    void Start(const Want& want);
+    void Stop();
+    [[nodiscard]] bool Busy() const {
+        return pending > 0;
+    }
+    /// What each source said: "3 found", "searching", "nothing found", "needs an account" (by its name).
+    [[nodiscard]] QList<QPair<QString, QString>> SourceStates() const;
+
+signals:
+    void Found(const Home::Art::Candidate& candidate);
+    /// A source's state changed, or the listing ended (Busy false).
+    void Changed();
+
+private:
+    void Steam();
+    void ScreenScraper();
+    void ScreenScraperGame(const QJsonObject& game, int generation_);
+    void Vndb();
+    void Releases(const QString& vn, int generation_);
+    void Collections();
+    /// Downloads one picture; on success it is a candidate. `instead`: the picture to try when it fails.
+    void Fetch(Candidate candidate, const QString& instead = {});
+    void Began(const QString& source);
+    void Ended(const QString& source);
+
+    QNetworkAccessManager* net{};
+    Want want;
+    Sources sources;
+    int generation{};
+    int pending{};
+    QSet<QString> seen; ///< Addresses asked for already
+    QList<QPair<QString, QString>> states;
+    QHash<QString, int> found_of, open_of;
 };
 
 class Finder : public QObject {

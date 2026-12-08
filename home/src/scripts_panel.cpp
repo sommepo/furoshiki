@@ -66,7 +66,8 @@ QString ScriptSaid(Script script) {
 /// A console as the list's narrow column and its strip of consoles say it.
 QString ShortConsole(const QString& key, const QString& name) {
     static const QHash<QString, QString> short_names{
-        {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")}};
+        {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")},
+        {QStringLiteral("system4"), QStringLiteral("PC")}};
     return short_names.value(key, name.isEmpty() ? (key.isEmpty() ? QStringLiteral("OTHER") : key.toUpper()) : name.toUpper());
 }
 
@@ -151,9 +152,7 @@ void ScriptsPanel::Reload() {
         shelf->FetchLists();
     }
     // Group multi-disc games into a single row by stripping trailing disc suffixes
-    // (such as "(Disc 2)" or "ディスク2") on the same console; the row tracks all disc IDs.
-    static const QRegularExpression disc_end(QStringLiteral("\\s*[(（\\[]?\\s*(?:disc|disk|ディスク)\\s*\\d+\\s*[)）\\]]?\\s*$"),
-                                             QRegularExpression::CaseInsensitiveOption);
+    // (DiscRowTitle) on the same console; the row tracks all disc IDs.
     const auto rank = [](Script script) {
         // Priority order for the merged row's displayed script status (most actionable first).
         switch (script) {
@@ -177,7 +176,7 @@ void ScriptsPanel::Reload() {
     QHash<QString, int> row_of;
     for (ScriptGame game : shelf->Games()) {
         by_id.insert(game.id, game);
-        const QString title = QString(game.title).remove(disc_end).trimmed();
+        const QString title = DiscRowTitle(game.title);
         const QString key = game.console + QLatin1Char('|') + title.toCaseFolded();
         const auto found = row_of.constFind(key);
         if (title.isEmpty() || found == row_of.constEnd()) {

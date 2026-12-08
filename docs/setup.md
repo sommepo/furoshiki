@@ -23,7 +23,7 @@ No games, BIOS, or firmware files are included. Supply your own dumps along with
 
 1. Launch `Furoshiki.exe` (or `Furoshiki/reader-home` on Linux). Because the Windows binary isn't code-signed, Windows SmartScreen may warn you (*More info* › *Run anyway*). First launch opens a 3-step Setup wizard (all steps can be skipped and revisited later under Settings › About › Setup).
 2. Download [Jitendex](https://jitendex.org) (39 MB) automatically or import your own Yomitan `.zip` dictionaries (individual files or a whole folder). At least one dictionary is required for lookups; manage them anytime under Settings › Dictionaries.
-3. Point Furoshiki to your game folders, or add them later via **Add game** at the end of the shelf › *Disc or file*. Place required BIOS or firmware files in the folders below.
+3. Point Furoshiki to your game folders, or add them later via **Add game** at the end of the shelf › *Disc or file*. Place required BIOS or firmware files in the folders below, or choose a folder of your own for a console under Settings › Cores › the console › *System files* › *Choose folder…*.
 4. For optional Anki mining, open Anki with [AnkiConnect](https://ankiweb.net/shared/info/2055492159) installed. Furoshiki selects your mining deck (or first non-Default deck) and its primary note type, mapping recognized field names automatically. Adjust anytime under Settings › Anki › Anki setup.
 5. Install game scripts under Settings › Game scripts (or from the in-game Quick menu with `F1` or right-click › *Game scripts…*), then restart the game.
 
@@ -52,7 +52,7 @@ Controls: the right trackpad moves the pointer and a firm press clicks; the left
 
 1. Install the APK, open Furoshiki, and grant *Allow file access* so it can scan your games.
 2. Choose *Add games folder* during Setup (a top-level `Games` folder on internal storage or SD card is detected automatically).
-3. Place BIOS/firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita` (other consoles don't need them).
+3. Place BIOS/firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita` (other consoles don't need them). A `BIOS` folder a few levels inside a games folder is found too, such as `Furoshiki/Games/BIOS/PS1`. To use another folder, open Settings › Cores › the core › *BIOS folder* and choose it.
 4. Place Yomitan `.zip` dictionaries in `Games/Dictionaries`; they're imported on the next launch.
 5. Install [AnkiDroid](https://github.com/ankidroid/Anki-Android) for Anki mining. Furoshiki requests permission once and auto-configures your mining deck and note type just like Windows.
 

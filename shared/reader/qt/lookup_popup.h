@@ -88,6 +88,15 @@ public:
     /// colours as the page's CSS variables: for a preview of the page elsewhere.
     [[nodiscard]] static QString ThemeStyle(const QString& theme);
     [[nodiscard]] static QString ConsoleStyle();
+    /// A popup look's colours and corner, for the session line drawn "Same as popup": its
+    /// ground (`--raised`, else `--ground`), text, dim, accent and rule, read from the page's
+    /// defaults and then the theme's own variables. `valid` false where they cannot be read.
+    struct Palette {
+        bool valid{};
+        QColor ground, text, dim, accent, rule;
+        int radius{4};
+    };
+    [[nodiscard]] static Palette ThemePalette(const QString& theme);
     /// The user's own CSS, applied after the theme (the page's "user" stylesheet).
     void SetUserCss(const QString& css);
     /// The console the popup is for, as the page's `data-console` says it (a theme or the

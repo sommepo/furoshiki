@@ -504,7 +504,7 @@ void ReaderSession::Start(const QString& game_id_, const QString& title_, Readin
     ReaderApp::DictionaryDatabase* dictionaries = &Dictionaries();
     const QStringList name_folders{ReaderBridge::UserProfileDirectory(),
                                    QString::fromLatin1(ReaderApp::Names::BundledFolder)};
-    OnWorker([dictionaries, name_folders, key] {
+    OnWorker([dictionaries, name_folders, key = NamesKey()] {
         try {
             const auto pack = ReaderApp::Names::For(key, ReaderApp::Names::Find(name_folders));
             QString error;
@@ -703,8 +703,9 @@ void ReaderSession::PublishScreenTexts([[maybe_unused]] const QList<ReaderApp::P
 void ReaderSession::PublishCard(const ReaderApp::PresentedLine& presented,
                                 const std::optional<ReaderApp::LookupResult>& word,
                                 [[maybe_unused]] qint64 note,
-                                [[maybe_unused]] const QByteArray& picture) {
-    emit CardAdded(presented.line.text, word ? word->expression : QString(), word ? word->DisplayReading() : QString());
+                                const QByteArray& picture, int first, int length) {
+    emit CardAdded(presented.line.text, word ? word->expression : QString(), word ? word->DisplayReading() : QString(),
+                   word ? first : -1, word ? length : 0, picture);
 #ifndef READER_NO_TEXT_SERVER
     if (!hook_server) {
         return;

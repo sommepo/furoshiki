@@ -157,6 +157,16 @@ if [ -f "$vita3k_core" ]; then
     "$(dirname "$vita3k_core")"/libcrypto-4-x64.dll "$out/cores/"
   cp -r "$(dirname "$vita3k_core")/vita3k" "$out/cores/vita3k"
 fi
+# xsystem4's core (AliceSoft's System 4 games; the dev line's, never in a published package),
+# one DLL that carries its libraries, with the engine's shaders and fonts in cores/xsystem4.
+xsystem4_core="$forks/xsystem4/build-core-windows/out/reader_core_xsystem4.dll"
+if [ -f "$xsystem4_core" ] && [ "$public" != 1 ]; then
+  mkdir -p "$out/cores"
+  install -m 644 "$xsystem4_core" "$out/cores/reader_core_xsystem4.dll"
+  "$strip" --strip-unneeded "$out/cores/reader_core_xsystem4.dll"
+  rm -rf "$out/cores/xsystem4"
+  cp -r "$(dirname "$xsystem4_core")/xsystem4" "$out/cores/xsystem4"
+fi
 # PPSSPP's assets beside its core (its fonts, the PSP's flash0, compat.ini; not the profiles,
 # which the program carries).
 if [ -f "$out/cores/reader_core_ppsspp.dll" ]; then

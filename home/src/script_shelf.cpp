@@ -108,7 +108,7 @@ std::optional<QByteArray> ReadFile(const QString& path) {
 class AnyGameId {
 public:
     AnyGameId() : was(Reader::ConsoleTraits::GameIdPattern) {
-        Reader::ConsoleTraits::GameIdPattern = "[A-Za-z0-9-]{4,32}";
+        Reader::ConsoleTraits::GameIdPattern = "[A-Za-z0-9_-]{4,32}";
     }
     ~AnyGameId() {
         Reader::ConsoleTraits::GameIdPattern = was;
@@ -712,7 +712,7 @@ private:
                 ScriptGame game;
                 game.id = *id;
                 game.title = info.title;
-                game.console = ConsoleOfId(*id);
+                game.console = info.console.isEmpty() ? ConsoleOfId(*id) : info.console;
                 game.reads = info.reads;
                 game.script = own ? ScriptGame::Script::Own : ScriptGame::Script::BuiltIn;
                 game.names = names_of(*id, false);

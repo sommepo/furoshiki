@@ -133,6 +133,14 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
             """.trimIndent()
         )
 
+        /**
+         * A height the page reports in CSS pixels, in screen pixels, rounded up. Rounded down, the
+         * WebView ends up a fraction of a pixel shorter than the content: the page's scroll bar then
+         * takes its width, lines wrap, the page reports a taller height, the bar goes, and the popup
+         * jumps between the two heights on every frame.
+         */
+        fun pixels(css: Double, density: Float): Int = kotlin.math.ceil(css * density - 0.01).toInt().coerceAtLeast(0)
+
         /** Whether a WebView can be had here (not in the JVM tests, which have none that runs). */
         val available: Boolean get() = Build.FINGERPRINT != "robolectric"
 
@@ -174,8 +182,9 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
             }
             val ground = colour("raised") ?: colour("ground") ?: return@runCatching null
             val text = colour("text") ?: return@runCatching null
+            val radius = vars["radius"]?.let { Regex("(\\d+)px").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 4
             StatsLineView.Colours(ground, text, colour("dim") ?: text, colour("accent") ?: text,
-                colour("rule") ?: colour("edge") ?: colour("dim") ?: text)
+                colour("rule") ?: colour("edge") ?: colour("dim") ?: text, radius)
         }.getOrNull()
 
         /** The console's colours as the page's CSS variables; its ground is a painting, its middle stands for it. */

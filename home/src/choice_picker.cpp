@@ -195,7 +195,8 @@ QRectF ChoicePicker::Card() const {
     const QFontMetricsF head(colours.title);
     double widest = head.horizontalAdvance(title.toUpper()) + 2 * Side();
     for (const QString& choice : choices) {
-        widest = std::max(widest, row.horizontalAdvance(choice) + 2 * Side() + 44 * Scale);
+        widest = std::max(widest, row.horizontalAdvance(choice) + 2 * Side() + 44 * Scale +
+                                      (sample.paint ? (sample.width + 24) * Scale : 0.0));
     }
     if (!note.isEmpty()) {
         widest = std::max(widest, 480 * Scale);
@@ -427,9 +428,20 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
             p.setBrush(colours.accent);
             p.drawEllipse(QPointF(row.left() + 18 * Scale, row.center().y()), 4 * Scale, 4 * Scale);
         }
+        double label_width = row.width() - 50 * Scale;
+        if (sample.paint) {
+            const QRectF area(row.right() - 14 * Scale - sample.width * Scale, row.top() + 3 * Scale, sample.width * Scale,
+                              row.height() - 6 * Scale);
+            p.save();
+            p.setClipRect(area.adjusted(-2 * Scale, -2 * Scale, 2 * Scale, 2 * Scale), Qt::IntersectClip);
+            sample.paint(p, area, i, colours);
+            p.restore();
+            p.setFont(colours.row);
+            label_width -= (sample.width + 16) * Scale;
+        }
         p.setPen(i == now || i == chosen ? colours.sel : colours.txt);
-        p.drawText(row.adjusted(36 * Scale, 0, -14 * Scale, 0), Qt::AlignLeft | Qt::AlignVCenter,
-                   QFontMetricsF(colours.row).elidedText(choices[i], Qt::ElideRight, row.width() - 50 * Scale));
+        p.drawText(QRectF(row.left() + 36 * Scale, row.top(), label_width, row.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                   QFontMetricsF(colours.row).elidedText(choices[i], Qt::ElideRight, label_width));
     }
     p.restore();
 

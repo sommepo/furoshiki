@@ -1,0 +1,21 @@
+{
+ "title": "WHITE ALBUM 2 幸せの向こう側",
+ "english": "White Album 2",
+ "ids": [
+  "PCSG00249"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v7771",
+ "jiten": 113248,
+ "anilist": null,
+ "guide": "white-album-2",
+ "jiten_figures": {
+  "difficulty": 3.1,
+  "words": 670146,
+  "decks": [
+   113248
+  ],
+  "fetched": "2026-12-06"
+ }
+}

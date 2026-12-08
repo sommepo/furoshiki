@@ -233,7 +233,7 @@ class AnkiSetupActivity : ReaderScreen() {
             val chosen = settings.dictionaryCategories
             ofCategory = terms.filter { it.enabled }
                 .groupBy({ DictionaryCategories.of(it.title, chosen, it.scope.isNotEmpty()) }, { it.title })
-            runOnUiThread { if (!isDestroyed) sayCategories() }
+            runOnUiThread { if (!isFinishing && !isDestroyed) sayCategories() }
         }
         // Connect automatically when no permission prompt is needed; requesting AnkiDroid access
         // waits for an explicit tap on Connection.
@@ -476,7 +476,7 @@ class AnkiSetupActivity : ReaderScreen() {
         worker.execute {
             val result = runCatching { candidate.deckNames() to candidate.modelNames() }
             runOnUiThread {
-                if (isDestroyed || asked != target) return@runOnUiThread
+                if (isFinishing || isDestroyed || asked != target) return@runOnUiThread
                 result.onSuccess { (deckNames, modelNames) ->
                     client = candidate
                     connected = true
@@ -521,7 +521,7 @@ class AnkiSetupActivity : ReaderScreen() {
         worker.execute {
             val result = runCatching { anki.fieldNames(model) }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { showFields(model, it) }
                     .onFailure { say(getString(R.string.reader_anki_connect_failed, it.message ?: "")) }
             }

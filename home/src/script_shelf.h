@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <QList>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 
@@ -36,6 +37,14 @@ struct ScriptGame {
     bool in_library{}; ///< Present in the local game library
     QString reads;     ///< Description of the text this script captures, from the index
 };
+
+/// A game's title without a disc's suffix ("(Disc 2)", "ディスク2"): the discs of one game share
+/// a row on the Game scripts and Cores pages.
+[[nodiscard]] inline QString DiscRowTitle(const QString& title) {
+    static const QRegularExpression disc_end(QStringLiteral("\\s*[(（\\[]?\\s*(?:disc|disk|ディスク)\\s*\\d+\\s*[)）\\]]?\\s*$"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    return QString(title).remove(disc_end).trimmed();
+}
 
 /// A game from the local library passed into the scripts shelf.
 struct ScriptLibraryGame {

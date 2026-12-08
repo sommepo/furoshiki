@@ -60,7 +60,38 @@ class GameScriptsActivity : ReaderScreen() {
         NONE("No script"), NOT_INSTALLED("Not installed"), INSTALLED("Installed"), BUILT_IN("Built-in"),
         UPDATE("Update"), OWN("Custom"), TOO_NEW("Update app")
     }
-    private enum class Names(val said: String) { NONE("None"), AVAILABLE("Available"), READY("Ready"), INSTALLED("Installed") }
+    /**
+     * A game's names dictionary: none published, published but not on this device yet (AVAILABLE),
+     * on this device but not imported into the dictionaries (READY), or imported.
+     */
+    private enum class Names(val said: String) {
+        NONE("No names"), AVAILABLE("Names not downloaded"), READY("Names not installed"), INSTALLED("Names installed")
+    }
+
+    /**
+     * What a row says about a game: only what wants doing. A script update or a script too new for
+     * this app on any game; for a game in the library also a missing script, names or box art.
+     * Normal states (installed, built-in, custom, names installed, art present) say nothing.
+     */
+    private fun needsOf(game: Game): List<String> {
+        val needs = ArrayList<String>()
+        when (game.script) {
+            Script.UPDATE -> needs += "Update available"
+            Script.TOO_NEW -> needs += "Needs a newer Furoshiki"
+            Script.NONE -> if (game.inLibrary) needs += "No script"
+            Script.NOT_INSTALLED -> if (game.inLibrary) needs += "Script not installed"
+            else -> {}
+        }
+        if (game.inLibrary) {
+            if (game.names == Names.AVAILABLE || game.names == Names.READY) needs += game.names.said
+            when {
+                !game.cover && !game.spine -> needs += "No box art"
+                !game.cover -> needs += "No cover"
+                !game.spine -> needs += "No spine art"
+            }
+        }
+        return needs
+    }
     private enum class Filter(val said: String) {
         ANY("All"), LIBRARY("In library"), NOT_LIBRARY("Not in library"), NO_SCRIPT("Script missing"),
         NO_NAMES("Names missing"), NO_ART("Box art missing"), UPDATES("Updates")
@@ -279,7 +310,7 @@ class GameScriptsActivity : ReaderScreen() {
             for (game in ReaderCatalog.games(applicationContext)) {
                 val upper = game.titleId.uppercase()
                 if (upper in byId) continue
-                val key = library[upper]?.second ?: consoleOfId(game.titleId)
+                val key = library[upper]?.second ?: game.console.ifEmpty { consoleOfId(game.titleId) }
                 val (cover, spine) = art(game.titleId, key)
                 byId[upper] = Game(game.titleId, game.title, key, if (game.own) Script.OWN else Script.BUILT_IN,
                     names(game.titleId, false), cover, spine, upper in library, null, library[upper]?.third.orEmpty(), game.reads)
@@ -399,14 +430,13 @@ class GameScriptsActivity : ReaderScreen() {
             reads.text = game.reads
             reads.setTextColor(muted)
             reads.visibility = if (game.reads.isNotEmpty()) View.VISIBLE else View.GONE
-            val art = listOf(if (game.cover) "COVER" else "NO COVER", if (game.spine) "SPINE" else "NO SPINE").joinToString(" ")
+            val needs = needsOf(game)
             line.text = listOf(
-                if (first) Places.shortName(game.console).uppercase() else "",
+                if (first) Places.shortName(game.console) else "",
                 if (game.ids.size > 1) "${game.id} +${game.ids.size - 1}" else game.id,
-                if (game.inLibrary) "IN LIBRARY" else "",
-                "SCRIPT " + game.script.said.uppercase(), "NAMES " + game.names.said.uppercase(), art,
-            ).filter { it.isNotEmpty() }.joinToString(" · ")
-            line.setTextColor(if (game.script == Script.UPDATE || game.names == Names.AVAILABLE || (game.inLibrary && (!game.cover || !game.spine))) accent else muted)
+                *needs.toTypedArray(),
+            ).filter { it.isNotEmpty() }.joinToString(" · ").uppercase()
+            line.setTextColor(if (needs.isNotEmpty()) accent else muted)
             row.setBackgroundColor(if (game.id in marked) (accent and 0x00FFFFFF) or 0x28000000 else 0)
             return row
         }

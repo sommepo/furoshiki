@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Furoshiki</string>
+    <string name="use_as_box_art">Use as box art</string>
     <string name="game_menu_resume">Resume</string>
     <string name="game_menu_title">Game menu</string>
     <string name="game_menu_reader">Quick menu</string>
     <string name="game_menu_back">‹ Game menu</string>
     <string name="game_menu_game_settings">Game settings</string>
+    <string name="game_menu_more_settings">More settings</string>
+    <string name="game_menu_anki">Anki</string>
+    <string name="game_menu_count_line">Count last line</string>
+    <string name="game_menu_uncount_line">Uncount last line</string>
     <string name="game_menu_explain">Explain this line</string>
     <string name="explain_again">Ask again</string>
     <string name="explain_asking">Asking…</string>
@@ -22,6 +27,8 @@
     <string name="game_menu_fast_off">Normal speed</string>
     <string name="game_menu_touch_on">Show on-screen controls</string>
     <string name="game_menu_touch_off">Hide on-screen controls</string>
+    <string name="game_menu_stats_on">Show stats</string>
+    <string name="game_menu_stats_off">Hide stats</string>
     <string name="game_touch_on">On-screen controls on</string>
     <string name="game_touch_off">On-screen controls off</string>
     <string name="game_menu_next_choice">Skip to next choice</string>
@@ -59,8 +66,8 @@
     <string name="menu_off">Off</string>
     <string name="menu_chosen">Selected</string>
     <string name="lower_key_pause">Pause</string>
-    <string name="lower_key_stats">Pause timer</string>
-    <string name="lower_key_stats_on">Resume timer</string>
+    <string name="lower_key_stats">Pause stats</string>
+    <string name="lower_key_stats_on">Resume stats</string>
     <string name="lower_key_resume">Resume</string>
     <string name="lower_key_log">Backlog</string>
     <string name="lower_key_line">Pin text panel</string>
@@ -140,39 +147,41 @@
     <!-- Moving dictionaries into the dictionary engine (ConversionPrompt) on first start after an update. -->
     <string name="conversion_title">Updating your dictionaries</string>
     <plurals name="conversion_body">
-        <item quantity="one">Furoshiki now stores dictionaries in a faster format. Your dictionary is being converted once. Lookups continue using the old format until it finishes, so you can keep reading. If you close Furoshiki, it will pick up where it left off next time.</item>
-        <item quantity="other">Furoshiki now stores dictionaries in a faster format. Your %1$d dictionaries are being converted once. Lookups continue using the old format until it finishes, so you can keep reading. If you close Furoshiki, it will pick up where it left off next time.</item>
+        <item quantity="one">Updating your dictionary. You can keep reading. If you close Furoshiki, it continues next time.</item>
+        <item quantity="other">Updating your %1$d dictionaries. You can keep reading. If you close Furoshiki, it continues next time.</item>
     </plurals>
     <string name="conversion_which">Dictionary %1$d of %2$d</string>
     <string name="conversion_percent">%1$d%%</string>
     <plurals name="conversion_resumed">
-        <item quantity="one">%1$d%% · 1 already converted</item>
-        <item quantity="other">%1$d%% · %2$d already converted</item>
+        <item quantity="one">%1$d%% · 1 already updated</item>
+        <item quantity="other">%1$d%% · %2$d already updated</item>
     </plurals>
     <string name="conversion_hide">Hide</string>
     <string name="conversion_ok">OK</string>
     <string name="conversion_done_title">Dictionaries updated</string>
     <plurals name="conversion_done_body">
-        <item quantity="one">Your dictionary is now in the new format (%2$d s). The old database has been deleted.</item>
-        <item quantity="other">All %1$d dictionaries are now in the new format (%2$d s). The old database has been deleted.</item>
+        <item quantity="one">Your dictionary is updated.</item>
+        <item quantity="other">Your %1$d dictionaries are updated.</item>
     </plurals>
-    <string name="conversion_already_done_body">Your dictionaries finished updating before they could be removed. Everything is now in the new format.</string>
-    <string name="conversion_failed_title">Some dictionaries couldn\'t be converted</string>
-    <string name="conversion_failed_body">Your dictionaries are still working from the old database, and Furoshiki will try again next time you open it. If this keeps happening, remove these in Settings › Dictionaries and re-import them:\n\n%1$s</string>
+    <string name="conversion_already_done_body">Your dictionaries finished updating, so nothing was removed.</string>
+    <string name="conversion_failed_title">Some dictionaries couldn\'t be updated</string>
+    <string name="conversion_failed_body">Your dictionaries still work, and Furoshiki will try again next time you open it. If this keeps happening, remove these in Settings › Dictionaries and import them again:\n\n%1$s</string>
     <string name="conversion_error_body">Couldn\'t remove the old dictionaries: %1$s</string>
     <string name="conversion_start_over">Remove &amp; re-import…</string>
     <string name="conversion_confirm_title">Remove dictionaries and re-import?</string>
     <plurals name="conversion_confirm_body">
-        <item quantity="one">This will remove your dictionary from Furoshiki and delete the old database. You will need to re-import it from its .zip file. Only continue if you still have that file.</item>
-        <item quantity="other">This will remove all %1$d dictionaries from Furoshiki and delete the old database. You will need to re-import them from their .zip files (choose their folder to import them all at once). Only continue if you still have those files.</item>
+        <item quantity="one">This removes your dictionary from Furoshiki. You will need to import it again from its .zip file. Only continue if you still have that file.</item>
+        <item quantity="other">This removes all %1$d dictionaries from Furoshiki. You will need to import them again from their .zip files (choose their folder to import them all at once). Only continue if you still have those files.</item>
     </plurals>
     <string name="conversion_cancel">Cancel</string>
     <string name="conversion_remove">Remove</string>
     <string name="conversion_removed_title">Dictionaries removed</string>
     <plurals name="conversion_removed_body">
-        <item quantity="one">1 dictionary was removed and the old database was deleted. You can re-import your dictionary now, or later in Settings › Dictionaries.</item>
-        <item quantity="other">%1$d dictionaries were removed and the old database was deleted. You can re-import your dictionaries now, or later in Settings › Dictionaries.</item>
+        <item quantity="one">1 dictionary was removed. You can import it again now, or later in Settings › Dictionaries.</item>
+        <item quantity="other">%1$d dictionaries were removed. You can import them again now, or later in Settings › Dictionaries.</item>
     </plurals>
     <string name="conversion_import">Import</string>
     <string name="conversion_strip">Updating dictionaries · %1$d of %2$d · %3$s</string>
+    <!-- Settings › Cores (CoresActivity). -->
+    <string name="furoshiki_cores">Cores</string>
 </resources>

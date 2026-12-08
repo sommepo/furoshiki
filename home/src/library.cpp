@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <QDate>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -58,10 +59,22 @@ QStringList Strings(const QJsonValue& value) {
 
 } // namespace
 
+QString PortableFolder() {
+    if (QCoreApplication::instance() == nullptr) {
+        return {};
+    }
+    const QString folder = QCoreApplication::applicationDirPath();
+    return QFileInfo::exists(folder + QStringLiteral("/portable.txt")) ? folder : QString();
+}
+
 QString SharedFolder() {
     const QString set = qEnvironmentVariable("READER_HOME_DIR");
     if (!set.isEmpty()) {
         return set;
+    }
+    const QString portable = PortableFolder();
+    if (!portable.isEmpty()) {
+        return portable + QStringLiteral("/data");
     }
     const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     // The program's former name's folder, where nothing has moved it (MoveOldFolder) yet.
@@ -71,7 +84,7 @@ QString SharedFolder() {
 }
 
 bool MoveOldFolder() {
-    if (!qEnvironmentVariable("READER_HOME_DIR").isEmpty()) {
+    if (!qEnvironmentVariable("READER_HOME_DIR").isEmpty() || !PortableFolder().isEmpty()) {
         return false;
     }
     const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);

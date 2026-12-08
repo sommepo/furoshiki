@@ -28,6 +28,7 @@ Exit status 1 when a file that must be there is missing.
 import argparse
 import hashlib
 import html
+import json
 import pathlib
 import re
 import struct
@@ -56,6 +57,8 @@ FORKS = {
                              ("melonds/freebios/drastic_bios_readme.txt", "melonDS-FreeBIOS.txt")],
                 "libraries": ["melonds/src/teakra", "melonds/src/fatfs", "melonds/src/tiny-AES-c",
                               "melonds/src/sha1", "melonds/src/xxhash", "melonds/src/dolphin", "melonds/freebios"]},
+    "xsystem4": {"licences": [("xsystem4/COPYING", "xsystem4-COPYING.txt")],
+                 "parents": ["xsystem4/subprojects"]},
 }
 PLATFORM_CORES = {
     "windows": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k"],
@@ -70,6 +73,10 @@ TEXTS = [
     ("home/publish/licenses/GCC-Runtime-Library-Exception-3.1.txt", "GCC-Runtime-Library-Exception-3.1.txt", ("windows",)),
     ("home/publish/licenses/winpthreads-COPYING.txt", "winpthreads-COPYING.txt", ("windows",)),
     ("home/publish/licenses/ONNXRuntime-LICENSE.txt", "ONNXRuntime-LICENSE.txt", ("android",)),
+    # The game ID reader's libchdr (shared/identify) and the zstd and LZMA code it bundles.
+    ("shared/identify/libchdr/LICENSE.txt", "libchdr-LICENSE.txt", ("windows", "android", "linux")),
+    ("shared/identify/libchdr/deps/zstd-1.5.6/LICENSE", "zstd-LICENSE.txt", ("windows", "android", "linux")),
+    ("shared/identify/libchdr/deps/lzma-24.05/LICENSE", "LZMA-SDK-LICENSE.txt", ("windows", "android", "linux")),
 ]
 LICENCE_NAME = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)([._-].*)?$", re.I)
 NOT_A_LICENCE = {".py", ".c", ".h", ".hpp", ".cpp", ".cc", ".cmake", ".in", ".html", ".htm", ".sh",
@@ -258,6 +265,25 @@ def main() -> int:
             put(root / source, name)
     for ofl in sorted((root / "home/fonts").glob("OFL-*.txt")):
         put(ofl, ofl.name)
+    if args.platform in ("windows", "linux"):
+        summary_dir = root / "titles" / "summaries-ja"
+        if summary_dir.is_dir():
+            summary_lines = []
+            for file in sorted(summary_dir.glob("*.json")):
+                found = json.loads(file.read_text(encoding="utf-8"))
+                record = root / "titles" / file.name
+                title = json.loads(record.read_text(encoding="utf-8")).get("title", file.stem) if record.is_file() else file.stem
+                if found.get("url"):
+                    summary_lines.append(f"{title}\n{found['url']}")
+            if summary_lines:
+                (out / "Japanese-summaries-CC-BY-SA-4.0.txt").write_text(
+                    "Japanese game summaries\n\n"
+                    "The Japanese summaries on the game pages are the opening of each game's article on the\n"
+                    "Japanese Wikipedia, shortened, by Wikipedia's contributors. Licence: Creative Commons\n"
+                    "Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).\n"
+                    "https://creativecommons.org/licenses/by-sa/4.0/\n\n" + "\n\n".join(summary_lines) + "\n",
+                    encoding="utf-8",
+                )
     for core in cores:
         if core not in FORKS:
             missing.append(f"no such core: {core}")

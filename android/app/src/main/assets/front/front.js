@@ -18,6 +18,7 @@ const LOOKS = {
   'PlayStation Vita': ['PS Vita', '#3f6fb0'],
   'PlayStation 2': ['PS2', '#2f4f7a'],
   'Dreamcast': ['Dreamcast', '#d9752b'],
+  'PC': ['PC', '#3a4466'],
   // External app titles (launched via companion OCR): system key remains "Another app"
   // (AppTitles.SYSTEM); the third element is the display label shown in the UI.
   'Another app': ['Other apps', '#5d6b5a', 'Other apps'],
@@ -33,7 +34,13 @@ const LOOKS = {
 const CONSOLE_NAMES = {
   psp: ['PSP', 'PSP'], dc: ['Dreamcast', 'Dreamcast'], '3ds': ['3DS', 'Nintendo 3DS'], nds: ['DS', 'Nintendo DS'],
   ps1: ['PS1', 'PlayStation'], ps2: ['PS2', 'PlayStation 2'], psvita: ['PS Vita', 'PS Vita'], switch: ['Switch', 'Nintendo Switch'],
+  system4: ['PC', 'PC'],
 };
+/**
+ * The cores that play a PC game engine's games (Places.ENGINES in Kotlin): their games are PC
+ * games, on the PC shelf; the engine is a detail of each game ("PC · System 4").
+ */
+const ENGINES = {system4: 'System 4'};
 /** A console's name on a tab: by its key, else by its system's name, else what its emulator calls it. */
 const tabName = (key, system, short) => CONSOLE_NAMES[key]?.[0] || LOOKS[system]?.[0] || short || system || '';
 /** A console's name in a sentence or a header. */
@@ -153,6 +160,31 @@ const made_up = {
   setSetting() {},
   openScripts(console) { say('Scripts of ' + console); },
   addFolder() { say('Choose a folder'); }, removeFolder() {}, play(path) { say('Play ' + path); }, open(what) { say('Open ' + what); },
+  // The box art window's sources (BoxArt.kt), made up: pictures drawn here, a sleeve from "a file".
+  artSources: () => JSON.stringify({vndb: true, collections: true, screenscraper: false, account: ''}),
+  setArtSource() {}, askScreenScraper() { say('ScreenScraper account'); },
+  boxArtList(key, id, path, title, name) {
+    const search = (made_up.search = (made_up.search || 0) + 1);
+    const art = (colour, w, h, label) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${colour}"/><rect y="0" width="100%" height="${h / 10}" fill="#111"/><text x="50%" y="55%" font-size="${w / 8}" text-anchor="middle" fill="#fff" font-family="sans-serif">${label}</text></svg>`);
+    setTimeout(() => ['ScreenScraper', 'VNDB', 'Collections'].forEach(source => BoxArt.state(search, source, source === 'ScreenScraper' ? 'Off' : 'Searching')));
+    setTimeout(() => {
+      [['#2b5ca8', 'Limited edition', 'JA · 2009 · 500×710'], ['#a83a2b', 'Standard edition', 'JA · 2009 · 500×712'], ['#2ba86a', 'Best price', 'JA · 2011 · 351×500']]
+        .forEach(([colour, label, meta], rank) => BoxArt.found(search, {source: 'VNDB', label, meta, url: art(colour, 500, 710, label.split(' ')[0]), rank}));
+      BoxArt.state(search, 'VNDB', '3 found');
+    }, 200);
+    setTimeout(() => {
+      BoxArt.found(search, {source: 'PS2 cover collection', label: "By the game's ID", meta: '', url: art('#6c4ab0', 600, 846, 'Disc ID'), rank: 0});
+      BoxArt.state(search, 'Collections', '1 found');
+    }, 350);
+    return search;
+  },
+  boxArtKeep(key, id, source) { setTimeout(() => BoxArt.kept(source.startsWith('data:') ? source : 'covers/' + id + '.chosen.jpg'), 200); },
+  boxArtWeb(query) { say('Browser: ' + query); },
+  boxArtPaste: () => '',
+  boxArtFile() {
+    const sleeve = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1000"><rect width="700" height="1000" fill="#333"/><rect x="700" width="40" height="1000" fill="#888"/><rect x="740" width="660" height="1000" fill="#2b5ca8"/><text x="1070" y="520" font-size="90" text-anchor="middle" fill="#fff" font-family="sans-serif">FRONT</text></svg>');
+    setTimeout(() => BoxArt.picture(sleeve, 'file'), 100);
+  },
   // A scan as the app tells it: two consoles looked through, then over.
   scan() { Front.scanning('PSP · 1 of 2'); setTimeout(() => Front.scanning('PS Vita · 2 of 2'), 300); setTimeout(() => Front.scanning(''), 600); },
 };
@@ -215,6 +247,7 @@ function applyTheme() {
   for (const key of ['ground', 'raised', 'ink', 'muted', 'accent', 'rule']) {
     if (theme[key]) root.setProperty('--' + key, theme[key]);
   }
+  window.Neo?.onTheme?.();
   fit();
 }
 
@@ -254,6 +287,8 @@ function fit() {
   let scale;
   if (LOWER) scale = Math.min(width / 600, height / 520);
   else if (shape >= 1.7) scale = Math.min(height / 720, width / 1180);
+  // A phone on its side: text as large as when it is held upright, the page scrolling instead.
+  if (!LOWER && shape >= 1.7 && height < 440) scale = Math.max(scale, Math.min(height / 560, width / 1180 * 1.3));
   else if (shape >= .8) scale = Math.min(width / 860, height / 760);
   else scale = width / 560;
   // Apply the Display text size setting, plus a 12% boost on dual-screen primary displays.
@@ -385,7 +420,21 @@ const otherName = game => {
 const shownId = game => /^APP-/i.test(String(game?.id || '')) ? '' : String(game?.id || '');
 
 /** How a game's text is read, in words: its mark on the spine says the same. */
-const READ_BY = {script: 'Game script', ocr: 'OCR', unset: 'OCR, default text area'};
+const READ_BY = {script: 'Game script', ocr: 'OCR', unset: 'No game script found'};
+const READ_ICONS = {
+  script: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg>',
+  ocr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="6.5" cy="14" r="3.6"/><circle cx="17.5" cy="14" r="3.6"/><path d="M10.1 14h3.8M2.9 14 4.4 8M21.1 14 19.6 8"/></svg>',
+  unset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="miter"><path d="M7 4h7l4 4v12H7z M14 4v4h4"/><path d="M4 22 21 2" stroke-width="2.4"/></svg>',
+};
+/** How a game is read, as an icon (a check, spectacles, a struck page), with its words for a reader of the screen. */
+function readMark(read, cls) {
+  const mark = document.createElement('i');
+  mark.className = (cls || 'mark') + ' ' + read;
+  mark.title = 'Read by: ' + READ_BY[read];
+  mark.setAttribute('aria-label', mark.title);
+  mark.innerHTML = READ_ICONS[read] || READ_ICONS.unset;
+  return mark;
+}
 
 // ---- Jiten: the shelf's difficulty badge and word count (home/src/jiten.cpp is the desktop's) ----
 
@@ -494,6 +543,37 @@ function pickOrder() {
   }, '', {cancel: false});
 }
 
+/** A cover chosen in the box art window (BoxArt.kt), which comes before a built-in one. */
+const chosenCover = game => /\.chosen\.jpg$/.test(game.cover || '') ? game.cover : '';
+
+/** A game as the box art window takes it (boxart.js). */
+const boxArtGame = game => ({id: game.id, console: game.console, path: game.path || '', title: shelfName(game),
+  cover: chosenCover(game) || recordOf(game)?.cover || game.cover || ''});
+
+/** The library's games of the consoles that show no cover, and with `every` every other one after them. */
+function boxArtRun(every) {
+  const games = (state.games || []).filter(game => CONSOLE_NAMES[game.console]);
+  const missing = games.filter(game => !boxArtGame(game).cover);
+  return every ? missing.concat(games.filter(game => boxArtGame(game).cover)) : missing;
+}
+
+/** The box art window for a row's game, for a console's game. */
+function openArtOf(row) {
+  if (row?.game && CONSOLE_NAMES[row.game.console] && window.BoxArt) BoxArt.open(boxArtGame(row.game));
+}
+
+/** Settings › Library › Set box art: the games without a cover, or every game, one by one. */
+function setBoxArt() {
+  const start = every => {
+    const run = boxArtRun(every).map(boxArtGame);
+    if (!run.length) { say('The library has no games'); return; }
+    BoxArt.open(run[0], run, 0);
+  };
+  const missing = boxArtRun(false).length;
+  if (!missing) { start(true); return; }
+  pick('Set box art', [missing === 1 ? 'The game without box art' : `The ${missing} games without box art`, 'Every game'], 0, at => start(at === 1));
+}
+
 function gameRows(games) {
   const chosen = orderKeys();
   const by = (a, b) => {
@@ -520,7 +600,7 @@ function gameRows(games) {
     side: [lastDay(game) ? dayText(lastDay(game)) : '', timeOf(game) ? playTime(timeOf(game)) : ''].filter(Boolean).join('\n'),
     file: shownId(game),
     // Its box's front where the build has it (its console's own), else what the device found.
-    cover: recordOf(game)?.cover || game.cover,
+    cover: chosenCover(game) || recordOf(game)?.cover || game.cover,
     // Its box's spine: built in, else found (VNDB, ScreenScraper), else drawn in its console's look
     // (Spines.kt, as the desktop draws one).
     spine: recordOf(game)?.spine || game.spine || game.drawn || '',
@@ -540,8 +620,12 @@ function gameRows(games) {
     pin() { host.pin?.(game.path, game.console, game.id, shelfName(game)); say('Adding to the Home screen'); },
     also: 'Game settings',
     alsoAct() {
-      setScope({console: game.console, game: game.id, name: shelfName(game), tag: 'Game'});
+      // Where B comes back to: this title, on its page if that was open.
+      const from = {page: state.page, id: game.path, hero: !!window.Neo?.heroOpen?.(), stage: state.stage};
+      setScope({console: game.console, game: game.id, name: shelfName(game), tag: 'Game', ...coreOf(game.console)});
       goTo(state.pages.findIndex(one => one.key === 'consoles'));
+      state.backTo = from;
+      setInList(true);
     },
     // A title another app plays: which app, and a way off the shelf instead of a console's settings.
     ...(game.console === 'app' ? (state.playing?.path === game.path && host.quitPlaying ? {
@@ -1062,6 +1146,42 @@ function setScope(scope) {
   rebuild();
 }
 
+/**
+ * A core's options (Settings › Cores › a core, CoresActivity): the console's settings with the
+ * core above them, where a change goes chosen between every core, this core and its last game.
+ */
+function openCoreOptions(console) {
+  if (!console) {
+    // Default settings: the layer under every core's own.
+    state.fromCores = true;
+    setScope({console: '', game: '', name: 'Default settings', tag: 'All', defaults: true});
+    goTo(state.pages.findIndex(page => page.key === 'consoles'));
+    setInList(true);
+    return true;
+  }
+  let one = null;
+  try { one = JSON.parse(host.consoles()).find(core => core.key === console); } catch (e) { /* none */ }
+  if (!one) return false;
+  state.fromCores = true;
+  const core = coreOf(console);
+  setScope({console, game: '', name: core.system, tag: core.short, ...core});
+  goTo(state.pages.findIndex(page => page.key === 'consoles'));
+  setInList(true);
+  return true;
+}
+
+/** A scope's core and its system, for a console whose core is here; nothing for one that is not. */
+function coreOf(console) {
+  let one = null;
+  try { one = JSON.parse(host.consoles()).find(core => core.key === console); } catch (e) { /* none */ }
+  return one ? {core: console, system: coreSystem(one), short: tabName(one.key, one.system, one.short)} : {};
+}
+
+/** What a core plays, as the Cores screen says it: "PlayStation 2", "PC". */
+function coreSystem(one) {
+  return ENGINES[one.key] ? 'PC' : (CONSOLE_NAMES[one.key]?.[1] || one.system || one.short || one.key);
+}
+
 function pickScope() {
   const consoles = JSON.parse(host.consoles());
   const choices = [{label: 'All consoles', scope: {console: '', game: '', name: 'All consoles', tag: 'All'}}];
@@ -1123,9 +1243,11 @@ function settingRow(setting) {
 
 function consolesPage() {
   const scope = state.scope;
-  const rows = [{
-    title: 'Settings for', side: scope.name, about: '', value: scope.tag,
-    go: 'Choose', act: pickScope, id: 'scope',
+  // A core's options (Settings › Cores) are the core's layer, or every core's (Default settings),
+  // with no row to choose it; elsewhere the first row chooses the layer.
+  const coreMode = Boolean(scope.core || scope.defaults);
+  const rows = coreMode ? [] : [{
+    title: 'Settings for', side: scope.name, about: '', value: scope.tag, go: 'Choose', act: pickScope, id: 'scope',
   }];
   let settings = [];
   try {
@@ -1134,31 +1256,41 @@ function consolesPage() {
     console.error(error);
   }
   // A console's settings by kind (cores/setting_groups.json, the desktop's alike): those in no group,
-  // then a row for each group, which opens its settings as a page of their own.
+  // then a row for each group, which opens in place with its settings set in under it.
   const groups = consoleGroups(settings);
-  const open = groups.find(group => group.name === state.consoleGroup);
-  if (open) {
-    const back = {title: '‹ ' + scope.name, id: 'console-group-back', about: '', go: 'Back', act() { closeConsoleGroup(); }};
-    const head = (scope.game ? 'Game settings · ' : 'Consoles · ') + scope.name + ' · ' + open.name;
-    return {key: 'consoles', tab: 'Consoles', head, name: 'Consoles', sub: '', hidden: true,
-      rows: [back, ...open.inside.map(settingRow)].map(row => ({file: '本体', ...row}))};
-  }
   const grouped = new Set(groups.flatMap(group => group.inside));
+  if (scope.console && !scope.game) {
+    const bios = biosRow(scope.console);
+    if (bios) rows.push(bios);
+  }
   rows.push(...settings.filter(setting => !grouped.has(setting)).map(settingRow));
-  rows.push(...groups.map(group => {
+  for (const group of groups) {
+    const open = group.name === state.consoleGroup;
     const changed = group.inside.filter(setting => setting.set).length;
-    return {
-      title: group.name, side: String(group.inside.length), value: String(group.inside.length),
-      // What is in it, as the Settings page's groups say, but three names at most (a group can
-      // have 28); how many are changed here first.
-      about: (changed ? `${changed} changed · ` : '') + group.inside.slice(0, 3).map(setting => setting.label).join(', ') +
+    const count = group.inside.length === 1 ? '1 setting' : `${group.inside.length} settings`;
+    rows.push({
+      title: group.name, side: changed ? `${count}\n${changed} changed` : count, value: count, nest: open ? 'open' : 'shut',
+      // What is in it, three names at most (a group can have 28).
+      about: group.inside.slice(0, 3).map(setting => setting.label).join(', ') +
         (group.inside.length > 3 ? ` and ${group.inside.length - 3} more` : ''),
-      go: 'Open', id: 'console-group:' + group.name,
-      act() { openConsoleGroup(group.name, group.inside[0].key); },
-    };
-  }));
-  // Whose settings these are, in the header: a game's ("Game settings" on its card comes here), a console's, or all.
-  const head = scope.game ? 'Game settings · ' + scope.name : scope.console ? 'Consoles · ' + scope.name : 'Consoles';
+      go: open ? 'Close' : 'Open', id: 'console-group:' + group.name,
+      act() { open ? closeConsoleGroup() : openConsoleGroup(group.name); },
+      step(direction) { if ((direction > 0) !== open) this.act(); },
+    });
+    if (open) {
+      rows.push(...group.inside.map((setting, at) => ({...settingRow(setting), nest: at === group.inside.length - 1 ? 'last' : 'child'})));
+    }
+  }
+  // The core's own screen: its install, update, licences and games (CoresActivity).
+  if (scope.core) {
+    rows.push({title: 'Core details', about: 'Update, licences and games', go: 'Open', id: 'core-details',
+      act() { host.open('core:' + scope.core); }});
+  }
+  // Whose settings these are, in the header: a core's (with its game's), every core's, a game's
+  // ("Game settings" on its card comes here), a console's, or all.
+  const head = scope.defaults ? 'Cores · Default settings'
+    : scope.core ? 'Cores · ' + scope.system + (scope.game ? ' · ' + scope.name : '')
+    : scope.game ? 'Game settings · ' + scope.name : scope.console ? 'Consoles · ' + scope.name : 'Consoles';
   return {key: 'consoles', tab: 'Consoles', head, name: 'Consoles', sub: '', hidden: true, rows: rows.map(row => ({file: '本体', ...row}))};
 }
 
@@ -1175,11 +1307,10 @@ function consoleGroups(settings) {
     .filter(group => group.inside.length > 0);
 }
 
-function openConsoleGroup(name, first) {
+function openConsoleGroup(name) {
   state.consoleGroup = name;
-  state.chosen.consoles = first;
+  state.chosen.consoles = 'console-group:' + name;
   setInList(true);
-  state.arriving = true;
   rebuild();
 }
 
@@ -1187,8 +1318,27 @@ function closeConsoleGroup() {
   const was = state.consoleGroup;
   state.consoleGroup = null;
   state.chosen.consoles = 'console-group:' + was;
-  state.arriving = true;
   rebuild();
+}
+
+/**
+ * Where a console's BIOS (firmware, keys) is taken from: a folder chosen for it, or the first
+ * BIOS/<console> folder found in the game folders. Nothing for a console that needs none.
+ */
+function biosRow(key) {
+  let bios = null;
+  try { bios = JSON.parse(host.biosFolder?.(key) || 'null'); } catch (error) { console.error(error); }
+  if (!bios) return null;
+  const value = bios.state === 'present' ? 'Found' : bios.state === 'zipped' ? 'Zipped' : 'Not found';
+  const options = [{label: 'Choose folder…', act() { host.chooseBiosFolder(key); }}];
+  if (bios.chosen) {
+    options.push({label: 'Look in game folders', act() { host.forgetBiosFolder(key); Front.reload(); }});
+  }
+  return {
+    title: bios.name, side: bios.folder || 'None found', value, id: 'bios-folder', go: 'Choose',
+    about: bios.problem || bios.folder,
+    act() { pick(bios.name, options.map(option => option.label), 0, chosen => options[chosen].act()); },
+  };
 }
 
 
@@ -1619,7 +1769,12 @@ function artRows() {
   let art = null;
   try { art = JSON.parse(host.artSources?.() || 'null'); } catch (e) { /* none */ }
   if (!art) return [];
+  const missing = boxArtRun(false).length;
   return [
+    {
+      title: 'Set box art', id: 'art-set', go: 'Open', side: missing ? `${missing} missing` : '',
+      value: missing ? `${missing} missing` : '', about: '', act() { setBoxArt(); },
+    },
     switchRow('Box art from VNDB', 'art-vndb', art.vndb, on => host.setArtSource('vndb', on)),
     switchRow('Box art from public collections', 'art-collections', art.collections !== false, on => host.setArtSource('collections', on)),
     switchRow('Box art from ScreenScraper', 'art-ss', art.screenscraper, on => host.setArtSource('screenscraper', on)),
@@ -1683,6 +1838,16 @@ function settingsPage() {
       act() { pick('Text size', TEXT_SIZES.map(one => one[0]), textSizeIndex(), at => setTextSize(at)); },
       step(direction) { setTextSize(textSizeIndex() + direction); },
     },
+    ...(window.Neo ? [{
+      title: 'Library layout', id: 'library-layout', go: 'Change',
+      side: window.Neo.label(), value: window.Neo.label(), about: '',
+      act() {
+        const list = window.Neo.layouts;
+        const cur = list.findIndex(one => one.key === window.Neo.layout());
+        pick('Library layout', list.map(one => one.label), cur, at => window.Neo.setLayout(list[at].key));
+      },
+      step(direction) { window.Neo.stepLayout(direction); },
+    }] : []),
     // The reading layer's settings, by the pages Furoshiki has on a computer; each shows its few most
     // changed and keeps the rest behind More.
     open('Reading settings', 'Text panel, furigana, statistics in game, clipboard', 'settings:READING'),
@@ -1704,11 +1869,6 @@ function settingsPage() {
     open('CRT filter', '', 'crt'),
     // The search itself, not the page it is on: the row does what it says.
     {title: 'Search settings', about: '', go: 'Search', act() { findSetting(); }, id: 'settings'},
-    // The Consoles page's own row among the groups: every console's settings, or one's.
-    {
-      title: 'Consoles', id: 'consoles-page', about: 'Resolution, aspect ratio, volume', go: 'Open',
-      act() { setScope({console: '', game: '', name: 'All consoles', tag: 'All'}); goTo(state.pages.findIndex(one => one.key === 'consoles')); },
-    },
     ...(host.saveSync?.() ? [open('Save sync', '', 'settings:SAVE_SYNC')] : []),
     // The folder each device writes its reading to and reads every other device's from (SharedStats.kt).
     ...(host.statsFolder ? [(() => {
@@ -1770,6 +1930,8 @@ function settingsPage() {
       // desktop's page.
       act() { host.openScripts(''); },
     },
+    // Every core built in, installed or offered for download (CoresActivity), as the desktop's page.
+    {title: 'Cores', about: '', go: 'Open', id: 'cores', act() { host.open('cores'); }},
     ...artRows(),
     // GameNative's Frontend Sync (and Winlator's shortcuts) leave a file a game in a folder: that
     // folder added, each game is in the library and Start plays it at once (companion/FrontendExports).
@@ -1828,16 +1990,33 @@ function findSetting() {
   }
   state.settingsGroup = before;
   const scope = state.scope;
-  state.scope = {console: '', game: '', name: 'All consoles', tag: 'All'};
+  const prevConsoleGroup = state.consoleGroup;
+  state.scope = {console: '', game: '', name: 'Default settings', tag: 'All', defaults: true};
+  state.consoleGroup = null;
+  const openDefaultRow = (groupName, rowId) => {
+    setScope({console: '', game: '', name: 'Default settings', tag: 'All', defaults: true});
+    state.consoleGroup = groupName || null;
+    state.chosen.consoles = rowId;
+    rebuild();
+    goTo(state.pages.findIndex(one => one.key === 'consoles'));
+    setInList(true);
+    draw();
+  };
   for (const row of consolesPage().rows.slice(1)) {
-    own.push({id: 'consoles:' + row.id, title: row.title, where: 'Consoles', act() {
-      setScope({console: '', game: '', name: 'All consoles', tag: 'All'});
-      state.chosen.consoles = row.id;
-      goTo(state.pages.findIndex(one => one.key === 'consoles'));
-      setInList(true);
-      draw();
-    }});
+    if (String(row.id).startsWith('console-group:')) {
+      const groupName = String(row.id).slice('console-group:'.length);
+      state.consoleGroup = groupName;
+      for (const child of consolesPage().rows) {
+        if (child.nest === 'child' || child.nest === 'last') {
+          own.push({id: 'consoles:' + child.id, title: child.title, where: 'Cores · ' + groupName, act() { openDefaultRow(groupName, child.id); }});
+        }
+      }
+      state.consoleGroup = null;
+    } else {
+      own.push({id: 'consoles:' + row.id, title: row.title, where: 'Cores', act() { openDefaultRow(null, row.id); }});
+    }
   }
+  state.consoleGroup = prevConsoleGroup;
   state.scope = scope;
   let theirs = [];
   try { theirs = JSON.parse(host.settingsIndex?.() || '[]'); } catch (e) { /* the page's own alone */ }
@@ -1894,12 +2073,12 @@ const SETTING_GROUPS = [
   {key: 'text-ocr', title: 'Text & OCR', ids: ['settings:READING', 'ocr-engine', 'ocr-service', 'settings:SOURCES']},
   {key: 'dictionaries', title: 'Dictionaries', ids: ['dictionaries']},
   {key: 'scripts', title: 'Game scripts', ids: ['scripts']},
+  {key: 'cores', title: 'Cores', ids: ['cores']},
   {key: 'popup', title: 'Popup', ids: ['settings:POPUP']},
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
-  {key: 'consoles', title: 'Consoles', ids: ['consoles-page']},
   {key: 'controls', title: 'Controls', ids: ['controller', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
-  {key: 'display', title: 'Display', ids: ['look', 'icon', 'text-size', 'wide', 'crt', 'home']},
+  {key: 'display', title: 'Display', ids: ['look', 'library-layout', 'icon', 'text-size', 'wide', 'crt', 'home']},
   {key: 'about', title: ABOUT_TITLE, ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'share-log', 'licences', 'setup']},
 ];
 
@@ -1928,7 +2107,8 @@ function groupedSettings(rows) {
       act() { openSettingsGroup(group.key, inside[0]?.id); },
     };
   }).filter(Boolean);
-  return {key: 'settings', tab: 'Settings', head: 'Settings', sub: '', rows: [...top, ...groups]};
+  // The sections as the desktop lists them: their names alone, large (front.css, .row.section).
+  return {key: 'settings', tab: 'Settings', head: 'Settings', sub: '', rows: [...top, ...groups].map(row => ({...row, section: true}))};
 }
 
 function openSettingsGroup(key, first) {
@@ -2102,8 +2282,12 @@ function drawRail() {
   if (railMark.at >= 0 && shown >= 0 && shown !== railMark.at && !reduceMotion()) {
     const sheet = $('sheet');
     if (sheet) {
-      sheet.classList.remove('placein');
-      void sheet.offsetWidth;
+      // Restarting a fade that still runs needs a layout in between; the usual case (it has
+      // ended and its class is off) adds it without laying the page out at the start of the change.
+      if (sheet.classList.contains('placein')) {
+        sheet.classList.remove('placein');
+        void sheet.offsetWidth;
+      }
       sheet.classList.add('placein');
       sheet.addEventListener('animationend', () => sheet.classList.remove('placein'), {once: true});
     }
@@ -2117,6 +2301,14 @@ function drawRail() {
  * matching the R ▲ and L ▼ indicators at the ends of the rail.
  */
 const railStep = name => name === 'PageDown' ? -1 : 1;
+
+/** Moves to the next (+1) or previous (-1) console's shelf, round from the last to the first. */
+function stepShelf(by) {
+  const shelves = state.pages.map((one, index) => index).filter(index => inLibrary(state.pages[index]));
+  if (shelves.length < 2) return;
+  const at = Math.max(0, shelves.indexOf(state.page));
+  goTo(shelves[(at + by + shelves.length) % shelves.length]);
+}
 
 /** Moves to the next (+1) or previous (-1) rail destination with wrap-around. */
 function goPlace(by) {
@@ -2137,7 +2329,9 @@ function drawConsoleHead() {
   if (!shown) return;
   const shelves = state.pages.map((one, index) => ({one, index})).filter(({one}) => inLibrary(one));
   const at = shelves.findIndex(({index}) => index === state.page);
-  const before = shelves[at - 1], after = shelves[at + 1];
+  // Round from the last console to the first, as the keys go (stepShelf).
+  const before = shelves.length > 1 ? shelves[(at - 1 + shelves.length) % shelves.length] : null;
+  const after = shelves.length > 1 ? shelves[(at + 1) % shelves.length] : null;
   const current = page();
   const count = current.rows?.filter(row => row.game).length || 0;
   box.innerHTML = `<button type="button" class="cn before"${before ? '' : ' disabled'}><span class="key">←</span><span>${before ? before.one.tab : ''}</span></button>
@@ -2164,10 +2358,16 @@ function drawFoot() {
     button.onclick = () => goTo(index);
     tabs.append(button);
   });
-  // The chosen tab in sight, and again once the type is loaded, which makes the tabs wider.
+  // The chosen tab in sight once the page is drawn, and again once the type is loaded, which makes
+  // the tabs wider. Not at once: here, before the rest of the page is made again, both laid the
+  // whole page out a first time (asking whether the type is loaded works out the page's style),
+  // which a change of page then paid twice. A page without the foot has nothing to bring into sight.
+  if (!inLibrary(page())) return;
   const inSight = () => tabs.querySelector('.on')?.scrollIntoView({inline: 'center', block: 'nearest'});
-  inSight();
-  document.fonts?.ready.then(inSight);
+  requestAnimationFrame(() => {
+    inSight();
+    document.fonts?.ready.then(inSight);
+  });
 }
 
 function drawRows() {
@@ -2211,18 +2411,23 @@ function openSpine(item, row) {
 
 /** Plays an element's arriving again (the card's and the page's fades). */
 function fresh(element, name) {
-  element.classList.remove(name);
-  void element.offsetWidth;
+  // Restarting a running animation needs a layout in between; the class is taken off once it has
+  // played, so that the usual case (it is not on) adds it without laying out the page first.
+  if (element.classList.contains(name)) {
+    element.classList.remove(name);
+    void element.offsetWidth;
+  }
   element.classList.add(name);
+  clearTimeout(element._fresh?.[name]);
+  (element._fresh ||= {})[name] = setTimeout(() => element.classList.remove(name), 700);
 }
 
 function rowElement(row, index, on) {
   const item = document.createElement('li');
-  item.className = 'row' + (on ? ' on' : '');
+  // A group of settings: an arrow that turns as it opens, its settings set in under it on a line.
+  item.className = 'row' + (on ? ' on' : '') + (row.nest ? ' nest-' + row.nest : '') + (row.section ? ' section' : '');
   item.setAttribute('role', 'button');
-  const no = document.createElement('span');
-  no.className = 'no';
-  no.textContent = String(index + 1).padStart(2, '0');
+  if (row.nest === 'open' || row.nest === 'shut') item.setAttribute('aria-expanded', String(row.nest === 'open'));
   const name = document.createElement('span');
   name.className = 'name';
   putText(name, row.title);
@@ -2237,18 +2442,9 @@ function rowElement(row, index, on) {
   const band = document.createElement('i');
   band.className = 'band';
   if (row.band) band.style.setProperty('--band', row.band);
-  item.append(no, name, side, band);
-  if (row.read) {
-    const mark = document.createElement('i');
-    mark.className = 'mark ' + row.read;
-    // In words on the game's card too (its "Read by" line): a finger never sees a title.
-    mark.title = 'Read by: ' + READ_BY[row.read];
-    mark.setAttribute('aria-label', mark.title);
-    mark.innerHTML = row.read === 'ocr'
-      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="6.5" cy="14" r="3.6"/><circle cx="17.5" cy="14" r="3.6"/><path d="M10.1 14h3.8M2.9 14 4.4 8M21.1 14 19.6 8"/></svg>'
-      : row.read === 'script' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg>' : '?';
-    item.append(mark);
-  }
+  item.append(name, side, band);
+  // In words on the game's card too (its "Read by" line): a finger never sees a title.
+  if (row.read) item.append(readMark(row.read));
   if (row.game) {
     // Uniform per-console generated horizontal game cases (Iteration A: Authentic Studio Cases).
     const key = (row.game.console || 'other').toLowerCase();
@@ -2297,11 +2493,10 @@ function drawCard() {
   const where = document.createElement('i');
   where.textContent = current.shelf ? 'Library · ' : 'Furoshiki · ';
   head.append(where, current.shelf ? current.sub : current.head);
-  // Header meta line: "01 / 73", optional disc/title ID, stats source, and active playback status.
+  // The line over the title: the disc's or title's ID, where its figures come from, and whether it is in play.
   $('file').textContent = current.shelf
-    ? [counter(chosenIndex() + 1, current.rows.length), row?.file, row?.from,
-      row?.game && state.playing?.path === row.game.path ? 'Now playing' : ''].filter(Boolean).join(' · ')
-    : counter(chosenIndex() + 1, current.rows.length);
+    ? [row?.file, row?.from, row?.game && state.playing?.path === row.game.path ? 'Now playing' : ''].filter(Boolean).join(' · ')
+    : '';
   putText($('title'), row?.title || '');
   putText($('sub'), row?.about || '');
   $('sub').classList.toggle('long', !!row?.long);
@@ -2394,7 +2589,7 @@ function drawStage() {
   const game = row?.game;
   if (!game) { state.stage = false; document.body.classList.remove('staged'); return; }
   const record = recordOf(game), tracked = trackedOf(game);
-  $('stage-where').textContent = [counter(chosenIndex() + 1, current.rows.length), shownId(game)].filter(Boolean).join(' · ');
+  $('stage-where').textContent = shownId(game) || '';
   const name = $('stage-name');
   putText(name, row.title);
   name.classList.toggle('latin', !hasJapanese(row.title));
@@ -2413,6 +2608,7 @@ function drawStage() {
   facts.textContent = '';
   // A console's game says its console; another app's game its app.
   if (game.console === 'app') facts.append(fact('App', game.via || 'Another app'));
+  else if (game.engine) facts.append(fact('System', 'PC'), fact('Engine', game.engine));
   else facts.append(fact('Console', fullName(game.console, game.system)));
   facts.append(fact('Read by', READ_BY[row.read] || READ_BY.unset));
   // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
@@ -2471,6 +2667,9 @@ function drawStage() {
 
   const art = $('stage-art'), cover = $('stage-cover');
   art.classList.remove('boxed');
+  // No cover: a button in its place opens the box art window; a tap on a cover does too.
+  $('stage-findart').hidden = !!row.cover || !CONSOLE_NAMES[game.console];
+  art.classList.toggle('missing', !row.cover && !!CONSOLE_NAMES[game.console]);
   if (row.cover) {
     cover.onload = () => art.classList.add('boxed');
     cover.onerror = () => art.classList.remove('boxed');
@@ -2488,8 +2687,18 @@ function draw() {
   drawCard();
   drawStage();
   drawStats();
+  window.Neo?.sync?.();
   mirror();
-  document.querySelector('.row.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  if (listShown()) document.querySelector('.row.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+
+/**
+ * False where the list is out of sight: under a Neo shelf, and on Statistics, which hides the
+ * page's main part (drawStats). Bringing its row into view would only lay out the page.
+ */
+function listShown() {
+  const body = document.body.classList;
+  return !(page().shelf && body.contains('neo-on')) && !body.contains('stats');
 }
 
 /**
@@ -2504,7 +2713,11 @@ function lowerPlace(current, row) {
     let reading = {};
     if (row?.game) { try { reading = JSON.parse(host.reading?.(row.game.id) || '{}'); } catch (e) { /* none */ } }
     const record = row?.game ? recordOf(row.game) : null;
-    return {kind: 'library', before: shelves[at - 1] || null, after: shelves[at + 1] || null, shelf: current.tab,
+    const round = shelves.length > 1;
+    return {kind: 'library', before: round ? shelves[(at - 1 + shelves.length) % shelves.length] : null,
+      after: round ? shelves[(at + 1) % shelves.length] : null, shelf: current.tab,
+      // The game page's button in the controller's hand, marked here too.
+      focus: window.Neo?.heroFocus?.() || '',
       title: row?.title || '', own: record?.title && record.title !== row?.title ? record.title : '',
       file: $('file').textContent, figures: row?.figures || [], far: row?.far ?? -1, cover: row?.cover || '',
       last: reading.last || '', days: (reading.days || []).slice(0, 14).reverse().map(one => one.chars),
@@ -2516,12 +2729,14 @@ function lowerPlace(current, row) {
       digits: at.open === 'goal' ? at.digits : [], wheel: at.wheel, step: at.open === 'goal' ? GOALS[at.kind][0] : 0,
       goals: Object.fromEntries(Object.keys(GOALS).map(kind => [kind, goalOf(kind)]))};
   }
-  if (current.key === 'settings') {
+  // The Consoles page is one of the settings' groups: the same sections, Cores marked.
+  if (current.key === 'settings' || current.key === 'consoles') {
+    const open = current.key === 'consoles' ? 'cores' : state.settingsGroup || '';
     const groups = SETTING_GROUPS.map(group => {
-      const row = state.settingsGroup ? null : current.rows.find(one => one.id === 'group:' + group.key);
-      return {key: group.key, title: group.title, side: row ? (row.value || row.side || '') : '', on: state.settingsGroup === group.key};
+      const row = open ? null : current.rows.find(one => one.id === 'group:' + group.key);
+      return {key: group.key, title: group.title, side: row ? (row.value || row.side || '') : '', on: open === group.key};
     });
-    return {kind: 'settings', groups, open: state.settingsGroup || ''};
+    return {kind: 'settings', groups, open};
   }
   return null;
 }
@@ -2554,6 +2769,19 @@ function rebuild() {
 
 // ---- Going about ----
 
+/** Back from a title's settings to the title, on its page if it was open there (alsoAct). */
+function backToTitle() {
+  const to = state.backTo;
+  state.backTo = null;
+  if (!to) return false;
+  goTo(to.page);
+  const at = page().rows.findIndex(row => row.id === to.id);
+  if (at >= 0) choose(at, false);
+  if (to.hero) window.Neo?.openTitle?.(to.id);
+  else if (to.stage) setStage(true);
+  return true;
+}
+
 function goTo(index) {
   const before = state.page;
   state.stage = false;
@@ -2561,17 +2789,22 @@ function goTo(index) {
   // continue stepping through pages; A or Right enters the page's content, and B returns to the rail.
   setInList(false);
   state.page = (index + state.pages.length) % state.pages.length;
+  if (page()?.key !== 'consoles') {
+    state.backTo = null;
+    state.fromCores = false;
+  }
   // Another page: the settings' group it had open is shut.
   if (state.page !== before && state.settingsGroup) {
     state.settingsGroup = null;
     makePages();
   }
   if (page().shelf) state.lastShelf = page().key;
+  if (state.page !== before) window.Neo?.onPageChange?.();
   state.arriving = state.page !== before;
   document.documentElement.style.setProperty('--dir', index >= before ? '1' : '-1');
   draw();
-  $('rows').scrollTop = 0;
-  document.querySelector('.row.on')?.scrollIntoView({block: 'nearest'});
+  if (listShown()) $('rows').scrollTop = 0;
+  if (listShown()) document.querySelector('.row.on')?.scrollIntoView({block: 'nearest'});
   if (state.page !== before) fresh($('main'), 'fresh-page');
 }
 
@@ -2627,6 +2860,8 @@ const Front = {
       state.gamesText = host.games();
       state.games = JSON.parse(state.gamesText);
       for (const game of state.games) if (game.console === 'app' && /gamenative/i.test(game.path + ' ' + (game.via || ''))) game.system = 'GameNative';
+      // A PC engine's games (a scan before they were PC games named the engine as the system).
+      for (const game of state.games) if (ENGINES[game.console]) { game.system = 'PC'; game.engine = ENGINES[game.console]; }
       state.stats = JSON.parse(host.stats());
       if (!Object.keys(state.titles).length) state.titles = JSON.parse(host.titles?.() || '{}');
       state.tracker = JSON.parse(host.tracker?.() || 'null');
@@ -2676,9 +2911,13 @@ const Front = {
     state.stage = false;
     state.fromGame = true;
     state.settingsGroup = null;
+    if (asked.what === 'core') {
+      state.fromGame = false;
+      if (openCoreOptions(asked.console)) return;
+    }
     if (asked.what === 'game' && asked.game) {
       const game = state.games.find(one => one.console === asked.console && one.id === asked.game);
-      setScope({console: asked.console, game: asked.game, name: game ? shelfName(game) : asked.game, tag: 'Game'});
+      setScope({console: asked.console, game: asked.game, name: game ? shelfName(game) : asked.game, tag: 'Game', ...coreOf(asked.console)});
       goTo(state.pages.findIndex(one => one.key === 'consoles'));
       say('Changes apply the next time the game starts');
     } else {
@@ -2688,6 +2927,7 @@ const Front = {
   /** The Home key with the page in front: the shelf, at the game in play or at its first. */
   home() {
     state.fromGame = false;
+    state.fromCores = false;
     closePick();
     state.stage = false;
     const game = state.playing && state.games.find(one => one.path === state.playing.path);
@@ -2707,10 +2947,19 @@ const Front = {
    */
   back() {
     if (window.MapScreen?.open) { MapScreen.key('Backspace'); return true; }
+    if (window.BoxArt?.isOpen) { BoxArt.key('Escape'); return true; }
     if (state.picking) { closePick(); return true; }
     if (state.stage) { setStage(false); return true; }
+    if (window.Neo?.back?.()) return true;
     if (page().key === 'settings' && state.settingsGroup) { closeSettingsGroup(); return true; }
     if (page().key === 'consoles' && state.consoleGroup) { closeConsoleGroup(); return true; }
+    if (page().key === 'consoles' && backToTitle()) return true;
+    if (page().key === 'consoles' && state.fromCores) {
+      state.fromCores = false;
+      goTo(state.pages.findIndex(one => one.key === 'settings'));
+      host.open('cores');
+      return true;
+    }
     // Opened from a game's menu: Back goes back to the game, where it is still in play.
     if (state.fromGame) {
       state.fromGame = false;
@@ -2750,6 +2999,7 @@ const Front = {
     const [kind, value] = String(what).split(':');
     const index = chosenIndex();
     if (kind === 'home') { Front.home(); return; }
+    if (window.Neo?.remote?.(kind, value)) return;
     if (kind === 'go') page().rows[index]?.act?.();
     else if (kind === 'also') page().rows[index]?.alsoAct?.();
     else if (kind === 'add') addGame();
@@ -2777,7 +3027,12 @@ const Front = {
     else if (kind === 'section') {
       const at = state.pages.findIndex(one => one.key === 'settings');
       if (state.page !== at) goTo(at);
-      if (state.settingsGroup) { state.settingsGroup = null; makePages(); }
+      // The groups again, this one in hand, before a screen of its own opens on the second display:
+      // the first display keeps no group that was open before.
+      state.settingsGroup = null;
+      state.chosen.settings = 'group:' + value;
+      setInList(true);
+      rebuild();
       const first = page().rows.find(one => one.id === 'group:' + value);
       if (first?.act) first.act();
       else { const group = SETTING_GROUPS.find(one => one.key === value); if (group) openSettingsGroup(value, null); }
@@ -2792,6 +3047,8 @@ const Front = {
       MapScreen.key(name);
       return;
     }
+    if (window.BoxArt?.key(name)) return;
+    if (window.Neo?.key?.(name)) return;
     if (state.picking) {
       const picking = state.picking;
       if (name === 'Escape' || picking.slider) {
@@ -2813,6 +3070,15 @@ const Front = {
     }
     const current = page();
     const index = chosenIndex();
+    if (name === 'TabLeft' || name === 'TabRight') {
+      // L2 and R2: another console, in every layout; on a title's page, another title.
+      const by = name === 'TabLeft' ? -1 : 1;
+      if (state.stage) {
+        const next = index + by;
+        if (next >= 0 && next < current.rows.length) choose(next, false);
+      } else if (inLibrary(current)) stepShelf(by);
+      return;
+    }
     if (name === 'Play') {
       // Start on a controller: the title in hand at once, from its shelf or its stage.
       current.rows[index]?.act?.();
@@ -2823,6 +3089,7 @@ const Front = {
       const row = current.rows[index];
       if (name === 'Enter') row?.act?.();
       else if (name === 'Other') row?.alsoAct?.();
+      else if (name === 'Art') openArtOf(row);
       else if (name === 'ArrowLeft' || name === 'ArrowRight') {
         const next = index + (name === 'ArrowLeft' ? -1 : 1);
         if (next >= 0 && next < current.rows.length) choose(next, false);
@@ -2851,6 +3118,13 @@ const Front = {
       closeConsoleGroup();
       return;
     }
+    if (current.key === 'consoles' && name === 'Escape' && backToTitle()) return;
+    if (current.key === 'consoles' && name === 'Escape' && state.fromCores) {
+      state.fromCores = false;
+      goTo(state.pages.findIndex(one => one.key === 'settings'));
+      host.open('cores');
+      return;
+    }
     if (current.key === 'settings' && state.settingsGroup && name === 'Escape') {
       // B in a group of settings: back to the groups.
       closeSettingsGroup();
@@ -2871,8 +3145,7 @@ const Front = {
       if (next >= 0 && next < current.rows.length) choose(next, false);
     } else if (current.shelf && (name === 'ArrowLeft' || name === 'ArrowRight')) {
       // Along the shelves only: the other places are the rail's (L and R).
-      const next = state.page + (name === 'ArrowLeft' ? -1 : 1);
-      if (inLibrary(state.pages[next])) goTo(next);
+      stepShelf(name === 'ArrowLeft' ? -1 : 1);
     } else if (name === 'ArrowUp' || name === 'ArrowDown') {
       const next = index + (name === 'ArrowUp' ? -1 : 1);
       if (next >= 0 && next < current.rows.length) choose(next, false);
@@ -2906,6 +3179,7 @@ if (!LOWER) {
   $('stage-go').onclick = () => inHand()?.act?.();
   $('stage-settings').onclick = () => inHand()?.alsoAct?.();
   $('stage-pin').onclick = () => inHand()?.pin?.();
+  $('stage-art').onclick = () => openArtOf(inHand());
   $('stage-log').onclick = () => host.openLog?.(inHand()?.game?.id || '');
   $('stage-before').onclick = () => Front.key('ArrowLeft', true);
   $('stage-after').onclick = () => Front.key('ArrowRight', true);
@@ -3053,9 +3327,9 @@ const Lower = {
           </div>
         </div>
         <div class="lkeys">
-          ${place.go ? `<button type="button" class="lgo" data-r="go">${esc(place.go)}</button>` : ''}
-          ${place.backlog ? '<button type="button" data-r="backlog">Backlog</button>' : ''}
-          ${place.also ? `<button type="button" data-r="also">${esc(place.also)}</button>` : ''}
+          ${place.go ? `<button type="button" class="lgo${place.focus === 'go' ? ' focus' : ''}" data-r="go">${esc(place.go)}</button>` : ''}
+          ${place.backlog ? `<button type="button"${place.focus === 'backlog' ? ' class="focus"' : ''} data-r="backlog">Backlog</button>` : ''}
+          ${place.also ? `<button type="button"${place.focus === 'also' ? ' class="focus"' : ''} data-r="also">${esc(place.also)}</button>` : ''}
         </div>
         <nav class="lshelves">
           <button type="button" data-r="${place.before ? 'tab:' + place.before.index : ''}"${place.before ? '' : ' disabled'}>‹ ${esc(place.before?.tab || '')}</button>
@@ -3120,17 +3394,17 @@ if (LOWER) {
   for (const id of ['before', 'after']) $(id).onclick = () => host.remote($(id).dataset.what);
   // In a plain browser: something to look at.
   if (!window.FuroshikiHost) {
-    Lower.show(JSON.stringify({theme: {}, head: 'PSP', shelf: true, file: '01 / 03 · ULJM05887', title: 'STEINS;GATE', sub: '', value: '',
+    Lower.show(JSON.stringify({theme: {}, head: 'PSP', shelf: true, file: 'ULJM05887', title: 'STEINS;GATE', sub: '', value: '',
       figures: [['Characters', '184,220'], ['Play time', '7h 03m'], ['Last read', '2026/11/01'], ['Read by', 'Game script']], go: 'Continue', also: 'Game settings', cover: 'covers/steins-gate.psp.jpg', far: .2,
       tabs: ['PSP', 'PS2', 'Statistics', 'Consoles', 'Settings'], page: 0, steps: false, at: 0, count: 3,
       // "#lower,library", "#lower,stats", "#lower,settings": that page of the second display.
       place: location.hash.includes('library') ? {kind: 'library', before: {tab: 'All games', index: 0}, after: {tab: 'PS2', index: 2}, shelf: 'PSP',
-        title: 'STEINS;GATE', own: '', file: '01 / 03 · ULJM05887', figures: [['Characters', '184,220'], ['Play time', '15h 21m'], ['Last read', '2026/11/10'], ['Read by', 'Game script']],
+        title: 'STEINS;GATE', own: '', file: 'ULJM05887', figures: [['Characters', '184,220'], ['Play time', '15h 21m'], ['Last read', '2026/11/10'], ['Read by', 'Game script']],
         far: .31, cover: 'covers/steins-gate.psp.jpg', last: '今日の天気は晴れ、ところにより一時雨。', days: [0, 0, 1200, 3000, 0, 900, 0, 0, 4000, 2500, 3100, 0, 5200, 6100],
         go: 'Continue', also: 'Game settings', backlog: true}
         : location.hash.includes('stats') ? {kind: 'stats', range: 2, periods: ['Week', 'Month', 'Year', 'All time'], goal: 'daily', digits: [0, 9, 0], wheel: 1, step: 100,
           goals: {daily: 9000, weekly: 0, monthly: 0, yearly: 3000000}}
-        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Text & OCR', 'Dictionaries', 'Game scripts', 'Popup', 'Anki', 'Consoles', 'Controls', 'Display', ABOUT_TITLE]
+        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Text & OCR', 'Dictionaries', 'Game scripts', 'Popup', 'Anki', 'Cores', 'Consoles', 'Controls', 'Display', ABOUT_TITLE]
           .map((title, i) => ({key: title === 'Popup' ? 'popup' : 'g' + i, title, side: ['68 games', 'Game script', '46 · 40 on', '85', 'Kon · 80%', 'AnkiDroid', '8', 'Thor', 'Two screens', '0.7.39'][i], on: title === 'Popup'}))}
         : null}));
   }

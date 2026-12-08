@@ -25,6 +25,9 @@ struct ProfileInfo {
     /// Touch-play mode declared by "-- reader: touch <mode>": "game" (game handles touch input
     /// directly), "press" (reader translates taps to button presses), or empty (disabled).
     QString touch;
+    /// The console key of a game whose ID does not tell it ("-- reader: console system4"), such
+    /// as a PC engine's game, whose ID is the game's own name; empty if unspecified.
+    QString console;
 };
 
 /// Which games the reader can read, from the profiles themselves.

@@ -1,0 +1,955 @@
+/* SPDX-FileCopyrightText: Furoshiki contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Neo library layouts (Shelf Neo, Stage Neo, Flow Neo) and 360-degree 3D stage hero
+ * overlay for Furoshiki Android (single-screen phone/fold and dual-screen AYN Thor). */
+
+body.neo-on #main.shelf {
+  display: block;
+  padding: calc(10 * var(--s)) 0 calc(8 * var(--s));
+  position: relative;
+}
+body.neo-on #main.shelf > #card,
+body.neo-on #main.shelf > #list {
+  display: none !important;
+}
+
+/* Away from a Neo page the root stays laid out but is neither drawn nor touched: shown again, its
+   cases are not all styled anew, which display: none made a long frame with many games. */
+#neo-root {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -1;
+  content-visibility: hidden;
+  pointer-events: none;
+  min-height: 0;
+  overflow: hidden;
+  --neo-refl: 0.30;
+  --neo-shadow: rgba(0, 0, 0, 0.48);
+  --neo-glass: color-mix(in srgb, var(--raised) 88%, transparent);
+  --neo-glass-border: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+body.neo-light #neo-root {
+  --neo-refl: 0.20;
+  --neo-shadow: rgba(18, 28, 24, 0.22);
+  --neo-glass: color-mix(in srgb, var(--raised) 92%, transparent);
+  --neo-glass-border: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+body.neo-on #main.shelf #neo-root {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  height: 100%;
+  z-index: auto;
+  content-visibility: visible;
+  pointer-events: auto;
+}
+
+/* Dual-screen console header inside Neo root */
+.neo-conhead {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 8px;
+  border-bottom: 1px solid var(--rule);
+  font: 500 max(11px, calc(10.5 * var(--s))) var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+}
+body.two .neo-conhead { display: flex; }
+.neo-conhead-side {
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+/* L2 and R2 beside the consoles' names, with a controller in hand. */
+.neo-key {
+  display: none;
+  margin: 0 6px;
+  padding: 1px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  font-size: 0.85em;
+}
+body.pad .neo-key { display: inline; }
+.neo-conhead-cur {
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: max(12px, calc(12 * var(--s)));
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+.neo-conhead-cur small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: max(10px, calc(9.5 * var(--s)));
+  margin-left: 8px;
+}
+
+.neo-stage-host {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* ---- Shelf Neo: vertical 3D spines with non-clipping 20-degree peek & 3D reflections ---- */
+.neo-shelf-vp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  padding: 14px 18px 28px;
+  touch-action: pan-y;
+}
+.neo-shelf-root { position: absolute; inset: 0; }
+/* Few games: the shelf in the left half, the chosen game in the right. */
+.neo-shelf-root.side .neo-shelf-vp { right: 50%; }
+.neo-shelf-panel {
+  position: absolute;
+  left: 50%;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  padding: 18px 18px 28px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+/* A tall screen: the chosen game above, the shelf in the lower part. */
+.neo-shelf-root.side.tall .neo-shelf-vp { right: 0; top: 42%; }
+.neo-shelf-root.side.tall .neo-shelf-panel { left: 0; bottom: 58%; padding: 12px 18px 4px; justify-content: flex-end; gap: 8px; overflow: hidden; }
+.neo-shelf-root.side.tall .neo-shelf-panel-top { gap: 12px; }
+.neo-shelf-root.side.tall .neo-shelf-panel-cover img { height: clamp(84px, 15vh, 140px); }
+.neo-shelf-root.side.tall .neo-shelf-panel-head { gap: 4px; }
+.neo-shelf-root.side.tall .neo-shelf-panel-title { font-size: 17px; }
+.neo-shelf-root.side.tall .neo-hero-actions { flex-wrap: nowrap; margin-top: 2px; }
+.neo-shelf-root.side.tall .neo-hero-actions button { padding: 9px 12px; white-space: nowrap; }
+/* The summary is the game page's here: the half above the shelf has room for the rest only. */
+.neo-shelf-root.side.tall .neo-shelf-panel-summary,
+.neo-shelf-root.side.tall .neo-shelf-panel-credit { display: none; }
+.neo-shelf-panel-top { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+.neo-shelf-panel-cover {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.neo-shelf-panel-cover img {
+  height: clamp(130px, 30vh, 220px);
+  width: auto;
+  max-width: 40vw;
+  border-radius: 3px;
+  box-shadow: 0 10px 22px var(--neo-shadow);
+}
+.neo-shelf-panel-cover .neo-cover-fallback { width: 120px; height: 170px; }
+.neo-shelf-panel-head { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.neo-shelf-panel-head .neo-hero-head { justify-content: flex-start; }
+.neo-shelf-panel-head .neo-read { margin-left: 0.6em; }
+.neo-shelf-panel-title {
+  font: 700 clamp(18px, 2.4vw, 26px)/1.18 var(--text);
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+.neo-shelf-panel-jiten {
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.neo-shelf-panel-stats { font: 500 11px var(--mono); color: var(--ink); letter-spacing: 0.06em; }
+.neo-shelf-panel-summary {
+  font: 500 13px/1.5 var(--text);
+  color: var(--ink);
+  opacity: 0.86;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+.neo-shelf-panel-credit {
+  font: 500 10px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.neo-shelf-panel [hidden] { display: none; }
+.neo-shelf-track {
+  position: relative;
+  width: 100%;
+  flex: 0 0 auto;
+}
+.neo-floor-line {
+  position: absolute;
+  left: -40px;
+  right: -40px;
+  bottom: 40px;
+  height: 1px;
+  background: color-mix(in srgb, var(--rule) 72%, transparent);
+  pointer-events: none;
+}
+.neo-slot {
+  position: absolute;
+  bottom: 42px;
+  left: 0;
+  perspective: 1050px;
+  perspective-origin: 50% 45%;
+  isolation: isolate;
+  cursor: pointer;
+  will-change: transform, opacity;
+}
+.neo-num-tag {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 5px);
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+.neo-box3d {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  will-change: transform;
+}
+.neo-spine-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 3.5px;
+  overflow: hidden;
+  backface-visibility: hidden;
+  background: var(--raised);
+  box-shadow: inset 1px 0 1.5px rgba(255, 255, 255, 0.22), inset -1.5px 0 2px rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.neo-spine-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  pointer-events: none;
+}
+.neo-spine-fallback {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font: 600 10px/1 var(--text);
+  color: var(--ink);
+  padding: 10px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-height: 86%;
+}
+.neo-cover-face {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  left: 100%;
+  transform-origin: left center;
+  transform: rotateY(90deg);
+  border-radius: 1px 6px 6px 1px;
+  overflow: hidden;
+  backface-visibility: hidden;
+  visibility: hidden;
+  background: var(--raised);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22), 0 10px 22px var(--neo-shadow);
+}
+.neo-cover-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  pointer-events: none;
+}
+.neo-cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  font: 700 12px/1.25 var(--text);
+  color: var(--ink);
+  background: linear-gradient(155deg, var(--raised), var(--ground));
+}
+.neo-refl-clip {
+  position: absolute;
+  left: -8px;
+  right: -220px;
+  top: calc(100% + 2px);
+  height: 36px;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.88), transparent);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.88), transparent);
+  opacity: var(--neo-refl);
+  /* No blur: a blurred reflection under every spine was redrawn whenever the shelf moved. */
+}
+.neo-refl-inner {
+  position: absolute;
+  left: 8px;
+  transform-origin: bottom center;
+  transform: scaleY(-1);
+  perspective: 1050px;
+  perspective-origin: 50% -50%;
+}
+
+/* Breathing Popup in open space above the spines on Single Screen (auto-sized, never truncates game title) */
+.neo-popup {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  z-index: 45;
+  pointer-events: none;
+  cursor: pointer;
+  min-width: min(260px, 84%);
+  max-width: min(460px, 90%);
+  width: max-content;
+  padding: 10px 14px;
+  border-radius: 7px;
+  /* Solid rather than frosted: a backdrop blur under a moving popup is redrawn every frame. */
+  background: color-mix(in srgb, var(--raised) 97%, var(--ink));
+  border: 1px solid var(--neo-glass-border);
+  box-shadow: 0 14px 32px var(--neo-shadow);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.neo-popup.vis { pointer-events: auto; }
+.neo-popup-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  font: 500 9.5px var(--mono);
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.neo-popup-title {
+  margin-top: 5px;
+  font: 700 17px/1.25 var(--text);
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.neo-popup-sub {
+  margin-top: 2px;
+  font: 500 11.5px/1.35 var(--text);
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.neo-popup-bar {
+  margin-top: 9px;
+  height: 2.5px;
+  background: var(--rule);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.neo-popup-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.neo-popup-foot {
+  margin-top: 7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font: 500 10px var(--mono);
+  color: var(--muted);
+}
+
+/* ---- Stage Neo: breathing 3D hero + stacked horizontal spines with quiet auto-hiding scrollbar ---- */
+.neo-stage-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 34%);
+  gap: 14px;
+  padding: 6px 4px;
+  overflow: hidden;
+}
+body.tall .neo-stage-grid {
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(185px, 38%) minmax(0, 1fr);
+  gap: 8px;
+}
+body.tall .neo-stage-hero-col { order: -1; }
+.neo-stage-list-wrap {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.neo-stage-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 12px 10px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.neo-stage-scroll::-webkit-scrollbar { display: none; }
+
+/* Quiet theme-matched scrollbar thumb: invisible at rest, softly appears only while actively scrolling */
+.neo-quiet-track {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 2px;
+  width: 3px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+.neo-quiet-track.scrolling {
+  opacity: 1;
+  transition: opacity 140ms ease;
+}
+.neo-quiet-thumb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 36px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+
+.neo-stage-row {
+  height: 42px;
+  flex: 0 0 42px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
+  cursor: pointer;
+  border-radius: 4px;
+  overflow: hidden;
+  transition: background-color 260ms ease;
+}
+.neo-stage-row.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.neo-stage-num {
+  font: 500 9.5px var(--mono);
+  color: var(--muted);
+  width: 22px;
+  flex: 0 0 22px;
+}
+.neo-stage-row.on .neo-stage-num { color: var(--accent); }
+.neo-laid-spine {
+  width: 146px;
+  height: 24px;
+  flex: 0 0 146px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--raised);
+  box-shadow: 0 3px 8px var(--neo-shadow);
+  will-change: transform;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+body.tall .neo-laid-spine {
+  width: 92px;
+  height: 20px;
+  flex: 0 0 92px;
+}
+body.tall .neo-stage-row {
+  height: 46px;
+  flex: 0 0 46px;
+  gap: 8px;
+  padding: 0 6px;
+}
+.neo-stage-meta-sub {
+  font: 500 9.5px/1.25 var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.neo-laid-spine canvas { width: 100%; height: 100%; display: block; }
+.neo-laid-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 6px;
+  font: 600 10px var(--text);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.neo-laid-fallback b {
+  font: 600 8.5px var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+.neo-stage-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+  will-change: transform;
+}
+.neo-stage-meta-title {
+  font: 700 13px/1.2 var(--text);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.neo-stage-meta-sub {
+  font: 500 9.5px/1.25 var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  margin-top: 2px;
+}
+.neo-stage-hero-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  position: relative;
+  min-height: 0;
+}
+.neo-stage-hero-anchor {
+  position: relative;
+  perspective: 1000px;
+  cursor: pointer;
+}
+.neo-stage-hero-3d {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.neo-stage-hero-caption {
+  font: 500 9.5px var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+/* ---- Flow Neo: wide elevated 3D oval loop (no drawn floor oval ring!) ---- */
+.neo-flow-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  perspective: 1150px;
+  perspective-origin: 50% 44%;
+  touch-action: pan-y;
+}
+.neo-flow-slot {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+body.tall .neo-flow-slot { bottom: 138px; }
+body.two .neo-flow-slot { bottom: 44px; }
+.neo-flow-box {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.neo-flow-front {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px 7px 7px 3px;
+  overflow: hidden;
+  background: var(--raised);
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.24), 0 12px 26px var(--neo-shadow);
+  backface-visibility: hidden;
+}
+.neo-flow-front img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  border-radius: inherit;
+}
+.neo-flow-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  transform-origin: left center;
+  transform: rotateY(-90deg) translateX(-14px);
+  border-radius: 3px 0 0 3px;
+  overflow: hidden;
+  background: var(--raised);
+  backface-visibility: hidden;
+}
+.neo-flow-spine img { width: 100%; height: 100%; object-fit: fill; display: block; }
+.neo-flow-refl {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 2px);
+  height: 36px;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.86), transparent);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.86), transparent);
+}
+.neo-flow-refl img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: bottom;
+  transform: scaleY(-1);
+  display: block;
+}
+.neo-flow-meta {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 40;
+}
+body.two .neo-flow-meta { display: none; }
+.neo-flow-meta-title {
+  font: 700 15px/1.2 var(--text);
+  color: var(--ink);
+  max-width: 92%;
+}
+.neo-flow-meta-sub {
+  font: 500 9.5px var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* ---- Corner Registration Brackets (inward-locking) ---- */
+.neo-ticks {
+  position: absolute;
+  inset: -8px;
+  pointer-events: none;
+}
+.neo-ticks i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-color: var(--accent);
+  border-style: solid;
+  border-width: 0;
+  will-change: transform, opacity;
+}
+.neo-ticks i:nth-child(1) { top: 0; left: 0; border-top-width: 1.8px; border-left-width: 1.8px; }
+.neo-ticks i:nth-child(2) { top: 0; right: 0; border-top-width: 1.8px; border-right-width: 1.8px; }
+.neo-ticks i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 1.8px; border-left-width: 1.8px; }
+.neo-ticks i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 1.8px; border-right-width: 1.8px; }
+
+/* ---- Full-Screen 360-degree Jump-From-Position 3D Hero Stage Overlay ---- */
+#neo-hero-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: max(22px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(26px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+#neo-hero-overlay.open { pointer-events: auto; }
+#neo-hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* Opaque: the page behind is no longer blurred, and the shelf showing through made the
+     game's details hard to read. */
+  background: radial-gradient(circle at 38% 50%, var(--ground), color-mix(in srgb, var(--ground) 88%, #000));
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+body.tall #neo-hero-overlay {
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  justify-content: flex-start;
+  padding-top: max(32px, env(safe-area-inset-top));
+}
+body.two #neo-hero-overlay #neo-hero-side { display: none; }
+
+#neo-hero-stage {
+  position: relative;
+  perspective: 1150px;
+  flex: 0 0 auto;
+  cursor: grab;
+  will-change: transform;
+}
+#neo-hero-box {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.neo-hero-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+.neo-hero-front {
+  border-radius: 3px 8px 8px 3px;
+  overflow: hidden;
+  background: var(--lip, var(--raised));
+  padding: 2px 2.5px 2px 1.5px;
+  transform: translateZ(10px);
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.28), 0 18px 42px var(--neo-shadow);
+}
+.neo-hero-front img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  border-radius: 2px 6px 6px 2px;
+}
+.neo-hero-back {
+  border-radius: 8px 3px 3px 8px;
+  transform: rotateY(180deg) translateZ(10px);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--lip, var(--raised)) 85%, #fff), color-mix(in srgb, var(--lip, var(--raised)) 70%, #000));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 11px var(--display);
+  letter-spacing: 0.24em;
+  color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 0 0 10px rgba(0, 0, 0, 0.16);
+}
+.neo-hero-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 20px;
+  transform-origin: left center;
+  transform: translateZ(10px) rotateY(-90deg) translateX(-20px);
+  border-radius: 3px 0 0 3px;
+  overflow: hidden;
+  background: var(--lip, var(--raised));
+  backface-visibility: hidden;
+}
+.neo-hero-spine img { width: 100%; height: 100%; object-fit: fill; display: block; }
+.neo-hero-edge-r {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 20px;
+  transform-origin: right center;
+  transform: translateZ(10px) rotateY(90deg) translateX(20px);
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.4), var(--lip, var(--raised)), rgba(0, 0, 0, 0.52));
+  backface-visibility: hidden;
+}
+.neo-hero-refl-clip {
+  position: absolute;
+  left: -30px;
+  right: -30px;
+  top: calc(100% + 4px);
+  height: 82px;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
+}
+.neo-hero-refl-inner {
+  position: absolute;
+  left: 30px;
+  right: 30px;
+  transform-origin: bottom center;
+  transform: scaleY(-1);
+  perspective: 1150px;
+  perspective-origin: 50% -50%;
+}
+
+/* Single-screen full hero metadata column */
+#neo-hero-side {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.neo-hero-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+/* Back to the shelf: a full-width button under the actions, easy to reach with a thumb. */
+.neo-hero-back-btn {
+  margin-top: 18px;
+  min-height: 52px;
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  color: var(--ink);
+  font: 500 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.neo-hero-back-btn:hover { border-color: var(--muted); }
+.neo-hero-back-btn:active { transform: scale(.98); }
+#neo-hero-title {
+  font: 700 clamp(20px, 3vw, 30px)/1.18 var(--text);
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+#neo-hero-jp {
+  font: 500 12.5px/1.35 var(--text);
+  color: var(--muted);
+}
+#neo-hero-jiten {
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.neo-hero-bar {
+  height: 2.5px;
+  background: var(--rule);
+  overflow: hidden;
+}
+.neo-hero-bar > i { display: block; height: 100%; background: var(--accent); }
+#neo-hero-stats {
+  font: 500 11px var(--mono);
+  color: var(--ink);
+  letter-spacing: 0.06em;
+}
+#neo-hero-summary {
+  font: 500 13px / 1.5 var(--text);
+  color: var(--ink);
+  opacity: 0.86;
+  margin-top: 6px;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  overflow: hidden;
+}
+#neo-hero-summary[hidden] { display: none; }
+#neo-hero-credit {
+  font: 500 10px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-top: 4px;
+}
+#neo-hero-credit[hidden] { display: none; }
+/* The summary whole (More): every line, scrolled in its own box where it is longer still. */
+#neo-hero-summary.whole {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 44vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.neo-hero-more {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.neo-hero-more[hidden] { display: none; }
+.neo-hero-more.pad-focus { outline: 2px solid var(--ink); outline-offset: 3px; }
+.neo-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.neo-btn-primary {
+  background: var(--accent);
+  color: #fff;
+  font: 600 11px var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 11px 22px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+/* The game page's button in the controller's hand. */
+.neo-hero-actions .pad-focus { outline: 2px solid var(--ink); outline-offset: 3px; }
+.neo-btn-sec {
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 10px 14px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+/* How a game is read: a check (game script), spectacles (OCR) or a struck page (no game script), as on the default rows. */
+.neo-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  margin-left: 0.7em;
+  vertical-align: -0.15em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.neo-mark { display: inline-block; width: 1.15em; height: 1.15em; color: var(--muted); }
+.neo-mark svg { display: block; width: 100%; height: 100%; }
+.neo-read.unset .neo-mark { color: var(--accent); }
+.neo-stage-meta-sub .neo-read { margin: 0 0.6em 0 0; }
+.neo-num-tag .neo-read { margin: 0 0 4px 0; font-size: 13px; }

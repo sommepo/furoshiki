@@ -12,6 +12,8 @@
 #include <QTimer>
 #include <QWidget>
 
+class QPainter;
+
 namespace Home {
 
 /**
@@ -27,6 +29,12 @@ public:
         QFont title, row; ///< At the window's size already
         double scale{1}; ///< The window's pixels for one of the page's
         bool blur{true}; ///< Blur the window behind the card
+    };
+    /// What a choice looks like, drawn at the right of its row (a font's letters, a colour on a
+    /// word, an icon): `width` on the page's scale; `paint` draws choice `index` into `area`.
+    struct Sample {
+        double width{};
+        std::function<void(QPainter& p, const QRectF& area, int index, const Colours& colours)> paint;
     };
 
     /// Opens over `over` (its whole area); `picked` hears the index taken, never a cancel.
@@ -44,6 +52,11 @@ public:
                               std::function<void(int)> focused = {}, const QRect& keep_clear = {},
                               const QString& note = {});
 
+    /// Each row's sample from now on.
+    void SetSample(Sample sample_) {
+        sample = std::move(sample_);
+        update();
+    }
     /// A key handed in by the window (a controller's, through its own key handling): true when
     /// the picker took it.
     bool Key(int key);
@@ -93,6 +106,7 @@ private:
     std::function<void(int)> picked;
     std::function<void(int)> focused;
     QRect keep_clear;
+    Sample sample;
     QPixmap behind;
     QElapsedTimer clock;
     QTimer frames;

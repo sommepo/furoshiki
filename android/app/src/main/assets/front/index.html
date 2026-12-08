@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Furoshiki</title>
 <link rel="stylesheet" href="front.css">
+<link rel="stylesheet" href="neo.css">
 </head>
 <body>
 <!-- The places down the left edge (front.js, drawRail): Library, Statistics, Settings. -->
@@ -44,7 +45,7 @@
   <!-- The title in hand as a page of its own (front.js, drawStage): over its shelf. -->
   <section id="stage">
     <div id="stage-text">
-      <div id="stage-head"><button id="stage-back" type="button">‹ Library</button><span id="stage-where"></span></div>
+      <div id="stage-head"><span id="stage-where"></span></div>
       <h1 id="stage-name"></h1>
       <div id="stage-own"></div>
       <div class="keys">
@@ -60,8 +61,9 @@
         <button id="stage-settings" type="button">Game settings</button>
         <button id="stage-pin" type="button">Add to Home screen</button>
       </div>
+      <button id="stage-back" type="button">‹ Library</button>
     </div>
-    <div id="stage-art"><img id="stage-cover" alt=""></div>
+    <div id="stage-art"><img id="stage-cover" alt=""><button type="button" class="boxart-on-box" id="stage-findart" hidden>Find box art</button></div>
   </section>
   <!-- The Statistics page (front.js, drawStats): the desktop's, drawn by itself, not as rows. -->
   <section id="stats"></section>
@@ -69,7 +71,6 @@
     <nav id="tabs"></nav>
     <button id="add-game" type="button" hidden>+ Add game</button>
   </footer>
-  <div id="pick" hidden><div id="pick-box" class="panel" role="dialog" aria-labelledby="pick-title"><h2 id="pick-title"></h2><p id="pick-note"></p><ol id="pick-rows"></ol></div></div>
   <!-- The second display with something else in front (front.js, Lower.tell): the device itself. -->
   <section id="away">
     <div id="away-head"><span>Furoshiki</span><span id="away-status"></span></div>
@@ -115,10 +116,14 @@
   <!-- The second display's own pages (front.js, Lower.page): the game in hand, the Statistics page's
        controls, the sections of Settings. -->
   <section id="lowpage" hidden></section>
-  <div id="say"></div>
   <div id="scan"></div>
 </div>
+<!-- Over everything, the game page of the Neo layouts and Box Art too: outside #sheet, which Neo scales. -->
+<div id="say"></div>
+<div id="pick" hidden><div id="pick-box" class="panel" role="dialog" aria-labelledby="pick-title"><h2 id="pick-title"></h2><p id="pick-note"></p><ol id="pick-rows"></ol></div></div>
+<script src="neo.js"></script>
 <script src="front.js"></script>
+<script src="boxart.js"></script>
 <script src="map.js"></script>
 </body>
 </html>

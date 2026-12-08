@@ -44,7 +44,7 @@ class PopupPreviewActivity : Activity(), SharedPreferences.OnSharedPreferenceCha
         })
         page = PopupPage(this) { message ->
             if (message.optString("type") == "size") {
-                val height = (message.optDouble("height", 0.0) * density).toInt()
+                val height = PopupPage.pixels(message.optDouble("height", 0.0), density)
                 if (height > 0) page.layoutParams = page.layoutParams.also { it.height = height }
             }
         }
@@ -53,6 +53,15 @@ class PopupPreviewActivity : Activity(), SharedPreferences.OnSharedPreferenceCha
         setContentView(root)
         show()
         watch()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Over the shelf, as the shelf is: without Android's bars.
+        window.insetsController?.let {
+            it.hide(android.view.WindowInsets.Type.systemBars())
+            it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     override fun onStart() {

@@ -92,8 +92,13 @@ struct Library {
 /// out with a problem rather than misread.
 inline constexpr int AppFileFormat = 1;
 
+/// The program's own folder where a file `portable.txt` stands beside it, else empty: such a copy
+/// keeps its data (`data`) and its settings (`settings`) in that folder, apart from any other
+/// Furoshiki on the computer.
+[[nodiscard]] QString PortableFolder();
 /// Returns the shared data directory for Furoshiki and reader apps: READER_HOME_DIR when set
-/// (for tests), otherwise "reader-home" under the local application data directory.
+/// (for tests), the portable folder's `data`, otherwise "Furoshiki" under the local application
+/// data directory.
 [[nodiscard]] QString SharedFolder();
 /// Once: the folder of the program's former name (reader-home) becomes Furoshiki's, all of it
 /// (settings, dictionaries, statistics, the consoles' folders). Not while the old one is in use

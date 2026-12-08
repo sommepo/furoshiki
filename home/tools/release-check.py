@@ -5,6 +5,13 @@
 
     tools/release-check.py [--eden] ZIP-OR-APK-OR-TARBALL
     tools/release-check.py [--eden] --folder FOLDER
+    tools/release-check.py --core CORE-ZIP
+
+--core: one core's zip for Settings › Cores (tools/core-zip.py; docs/cores.md, "GPL compliance").
+Refused besides what is refused in a package: Eden's core or files, a core whose RUNPATH or RPATH
+names a folder of the build machine (/home/..., /srv/...), no valid core.json (its id, console,
+interface version, revision and source commit), no core file named by its id, and no
+COPYING.txt, SOURCE.txt or licenses/third-party/<id>.txt.
 
 --eden: a build with Eden's core (READER_HOME_EDEN=1), which is never published and carries Eden's
 core, its driver hooks and every game script and character table; the rest is refused as for
@@ -13,11 +20,12 @@ a published package.
 Refuses (exit 1, each finding on a line) a package that has
 - Eden's core (reader_core_eden*) or the driver hooks it loads Turnip with (adrenotools'):
   the maintainer's alone, never published;
+- xsystem4's core (reader_core_xsystem4*), the dev line's until every Rance title it plays is
+  supported;
 - the text server (its WebSocket handshake), the dev line's;
 - a game script (.lua) or a character table (.charset), as files or built into the program
   (a Qt resource's name in reader-home.exe): a published build installs them from the
   published lists;
-- the maintainer's recorded menu sounds built in (sounds/, private);
 - in any program or library: a save sync service's address (a private network's address with
   the service's port, a Tailscale name), the maintainer's address or devices' serials; and, in
   a core, save sync of its own (the words "save sync" and the like, as the reader forks' public
@@ -50,7 +58,6 @@ SAVE_SYNC = re.compile(rb"save[ _-]?sync", re.I)
 # What only the private line's program has: the pairing link.
 PAIRING = re.compile(rb"readersync:", re.I)
 BUILD_PATH = re.compile(rb"(?:/srv/[a-z][a-z0-9_-]*/|/home/[a-z][a-z0-9_-]*/)")
-PRIVATE_SOUNDS = {b"move.wav", b"select.wav", b"back.wav"}
 NEEDED = ("COPYING.txt", "NOTICES.txt", "SOURCE.txt", "licenses/LGPL-3.0.txt", "licenses/Apache-2.0.txt",
           "licenses/Names-data-ODbL-DbCL.txt", "licenses/OFL-DotGothic16.txt", "licenses/OFL-ZenKakuGothicNew.txt")
 # The text server answers a WebSocket handshake with this (RFC 6455). Its key's GUID is no mark:
@@ -71,7 +78,7 @@ def markers():
         # The machine's paths are build paths in a binary (counted below), not findings.
         if marker["what"] == "a path of the maintainer's machine":
             continue
-        found.append((re.compile(marker["pattern"].encode()), marker["what"], allowed))
+        found.append((re.compile(marker["pattern"].encode()), marker["what"], [] if marker.get("always") else allowed))
     return found
 
 
@@ -90,7 +97,7 @@ EDEN = False
 
 def check_binary(name: str, data: bytes, personal) -> tuple[list, int]:
     problems, paths = [], 0
-    core = "reader_core_" in name and (re.search(r"(^|/)cores/[^/]+\.dll$", name) is not None or name.endswith(".so"))
+    core = re.search(r"(?:^|/)(?:lib)?reader_core_[^/]+\.(?:dll|so)$", name) is not None
     # The program: Windows' executable, and on Android the app's native library and its code.
     program = name.endswith(("Furoshiki.exe", "reader-home.exe", "reader-home.bin", "libfuroshiki.so")) or re.search(r"(^|/)classes\d*\.dex$", name) is not None
     sync_words = 0
@@ -112,8 +119,6 @@ def check_binary(name: str, data: bytes, personal) -> tuple[list, int]:
         if program:
             if not EDEN and not name.endswith(".dex") and re.fullmatch(rb"[A-Za-z0-9_.-]{4,}\.(lua|charset)", text):
                 problems.append(f"{name}: a game script or character table built in: {text.decode()}")
-            if text in PRIVATE_SOUNDS:
-                problems.append(f"{name}: the maintainer's recorded sound built in: {text.decode()}")
             if PAIRING.search(text):
                 problems.append(f"{name}: save sync's pairing built in: {text[:100].decode(errors='replace')}")
     if core and sync_words:
@@ -132,6 +137,8 @@ def check(members) -> int:
         base = name.rsplit("/", 1)[-1]
         if "reader_core_eden" in base.lower() and not EDEN:
             problems.append(f"{name}: Eden's core")
+        if "reader_core_xsystem4" in base.lower():
+            problems.append(f"{name}: xsystem4's core (the dev line's until every Rance title it plays is supported)")
         if base in EDEN_HOOKS and not EDEN:
             problems.append(f"{name}: the driver hooks of Eden's core")
         if base.lower().endswith((".lua", ".charset")) and not EDEN:
@@ -157,8 +164,98 @@ def check(members) -> int:
     return 1 if problems else 0
 
 
+def elf_run_paths(data: bytes) -> list[str]:
+    """An ELF file's DT_RPATH and DT_RUNPATH entries (64-bit little-endian only)."""
+    import struct
+    if not data.startswith(b"\x7fELF") or data[4] != 2 or data[5] != 1:
+        return []
+    shoff, = struct.unpack_from("<Q", data, 0x28)
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x3A)
+    sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
+    paths = []
+    for name, kind, flags, addr, offset, size, link, info, align, entsize in sections:
+        if kind != 6:  # SHT_DYNAMIC
+            continue
+        strtab = sections[link]
+        for at in range(offset, offset + size, 16):
+            tag, value = struct.unpack_from("<qQ", data, at)
+            if tag in (15, 29):  # DT_RPATH, DT_RUNPATH
+                start = strtab[4] + value
+                paths.append(data[start:data.index(b"\0", start)].decode(errors="replace"))
+    return paths
+
+
+def check_core(path: str) -> int:
+    """One core's zip (--core)."""
+    problems = []
+    with zipfile.ZipFile(path) as archive:
+        infos = [info for info in archive.infolist() if not info.is_dir()]
+        names = [info.filename for info in infos]
+        for info in infos:
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                problems.append(f"{info.filename}: a link")
+            if info.filename.startswith("/") or ".." in info.filename.split("/"):
+                problems.append(f"{info.filename}: a path outside the core's folder")
+        try:
+            core = json.loads(archive.read("core.json"))
+        except (KeyError, ValueError) as error:
+            core = {}
+            problems.append(f"no valid core.json: {error}")
+        core_id = core.get("id", "")
+        for field in ("id", "key", "app", "system", "api_version", "revision", "source_commit"):
+            if not core.get(field):
+                problems.append(f"core.json has no {field}")
+        if core.get("format") != 1:
+            problems.append("core.json is not of format 1")
+        if core.get("source") == "local":
+            problems.append("core.json says it was installed from a file")
+        if core_id == "eden" or any("eden" in n.lower() for n in names):
+            problems.append("Eden's core or files: never published")
+        binaries = [n for n in names if re.fullmatch(rf"(?:lib)?reader_core_{re.escape(core_id)}\.(?:dll|so)", n)]
+        if core_id and not binaries:
+            problems.append(f"no reader_core_{core_id} file at the top of the zip")
+        for needed in ("COPYING.txt", "SOURCE.txt", f"licenses/third-party/{core_id}.txt"):
+            if needed not in names:
+                problems.append(f"no {needed}")
+        for name in names:
+            data = archive.read(name)
+            if data.startswith(b"\x7fELF"):
+                for run_path in elf_run_paths(data):
+                    if BUILD_PATH.search(run_path.encode()):
+                        problems.append(f"{name}: RUNPATH names the build machine's folder: {run_path}")
+    # The checks of a package: Eden's hooks, scripts, character tables, save sync, addresses.
+    with zipfile.ZipFile(path) as archive:
+        infos = [info for info in archive.infolist() if not info.is_dir()]
+        problems_of_package = []
+        personal = markers()
+        for info in infos:
+            base = info.filename.rsplit("/", 1)[-1]
+            if base in EDEN_HOOKS:
+                problems_of_package.append(f"{info.filename}: the driver hooks of Eden's core")
+            if base.lower().endswith((".lua", ".charset")):
+                problems_of_package.append(f"{info.filename}: a game script or character table")
+            if base.lower().endswith((".dll", ".so")) or re.search(r"\.so(\.\d+)+$", base):
+                found, _ = check_binary(info.filename, archive.read(info), personal)
+                problems_of_package += found
+            elif base.lower().endswith((".json", ".txt", ".md", ".xml", ".ini", ".cfg", ".yaml", ".yml")):
+                raw = archive.read(info)
+                for line in raw.splitlines():
+                    if ADDRESS.search(line) and not EXAMPLES.search(line):
+                        problems_of_package.append(f"{info.filename}: a save sync address: {line[:100].decode(errors='replace')}")
+                    for pattern, what, allowed in personal:
+                        if pattern.search(line) and not any(word.search(line) for word in allowed):
+                            problems_of_package.append(f"{info.filename}: {what}: {line[:100].decode(errors='replace')}")
+        problems += problems_of_package
+    for problem in dict.fromkeys(problems):
+        print(problem)
+    print(f"release-check: core {path}: {len(dict.fromkeys(problems))} problem(s)", file=sys.stderr)
+    return 1 if problems else 0
+
+
 def main(argv) -> int:
     global EDEN
+    if len(argv) == 2 and argv[0] == "--core":
+        return check_core(argv[1])
     if argv[:1] == ["--eden"]:
         EDEN, argv = True, argv[1:]
     if len(argv) == 2 and argv[0] == "--folder":

@@ -12,6 +12,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QHash>
 #include <QString>
 #include <QThread>
 #include <QTimer>
@@ -182,6 +183,20 @@ public:
     void SetConsoleName(const QString& name) {
         console_name = name;
     }
+    /// The game ID whose names dictionary a game uses (docs/titles.md), where it is not the
+    /// game's own: a title read from lines that was added under a name of its own gets the ID
+    /// its title record gives. Both IDs are upper-cased; an empty `names_id` takes it back.
+    void SetNamesOf(const QString& game_id, const QString& names_id) {
+        if (names_id.trimmed().isEmpty()) {
+            names_of.remove(game_id.trimmed().toUpper());
+        } else {
+            names_of.insert(game_id.trimmed().toUpper(), names_id.trimmed().toUpper());
+        }
+    }
+    /// The ID the game in hand's names dictionary is scoped to: what to give a lookup as its game.
+    [[nodiscard]] QString NamesKey() const {
+        return names_of.value(title_id, title_id);
+    }
     [[nodiscard]] const ProfileStatus& Profile() const {
         return profile_status;
     }
@@ -231,7 +246,7 @@ public:
     /// sentence card), the line, Anki's note and the card's picture (made small here).
     void PublishCard(const ReaderApp::PresentedLine& presented,
                      const std::optional<ReaderApp::LookupResult>& word, qint64 note,
-                     const QByteArray& picture);
+                     const QByteArray& picture, int first = -1, int length = 0);
 
     // ---- From the source (the core's reports come from whatever thread it has) ----
 
@@ -242,9 +257,11 @@ public:
 
 signals:
     void LinePresented(const ReaderApp::PresentedLine& presented);
-    /// A card went into Anki: its line, and its word for a word card (else empty). Furoshiki's
-    /// companion window lists them.
-    void CardAdded(const QString& sentence, const QString& expression, const QString& reading);
+    /// A card went into Anki: its line, its word for a word card (else empty) and where that
+    /// word stands in the line (`first` -1: not known), and its picture (a JPEG; may be empty).
+    /// Furoshiki's companion window lists them.
+    void CardAdded(const QString& sentence, const QString& expression, const QString& reading, int first, int length,
+                   const QByteArray& picture);
     /// The last card made was taken out of Anki again.
     void CardUndone();
     void ProfileStatusChanged();
@@ -296,6 +313,7 @@ private:
     QPointer<ReadingSource> active_source;
     QString title_id;
     QString console_name;
+    QHash<QString, QString> names_of;
     QString title;
     bool reading{};
     ProfileStatus profile_status;

@@ -568,8 +568,7 @@ void HomeWindow::PaintHook(QPainter& p) {
     Put(p, small, x, 49, QStringLiteral("ADD GAME"), l.ink);
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral(" / %1 · ").arg(steps, 2, 10, QLatin1Char('0')), l.muted, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("%1").arg(step, 2, 10, QLatin1Char('0')), l.accent, 1);
+    right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF %2 · ").arg(step).arg(steps), l.muted, 1);
     Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.door]), QLatin1String(DoorNames[w.door])), l.muted, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
@@ -601,7 +600,7 @@ void HomeWindow::PaintHook(QPainter& p) {
     case Wizard::Program:
         question = QStringLiteral("WHICH PROGRAM IS THE GAME?");
         keys = QStringLiteral("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK");
-        key_label = h.fetch.Busy() ? QStringLiteral("DOWNLOADING…") : kit_here ? QStringLiteral("USE THIS PROGRAM") : QStringLiteral("DOWNLOAD %1 · %2").arg(agent ? QStringLiteral("FRIDA") : engine_name, kit.size.toUpper());
+        key_label = h.fetch.Busy() ? QStringLiteral("DOWNLOADING…") : kit_here ? QStringLiteral("USE THIS PROGRAM") : (agent ? QStringLiteral("DOWNLOAD HOOK TOOLS · %1").arg(kit.size.toUpper()) : QStringLiteral("DOWNLOAD %1 · %2").arg(engine_name, kit.size.toUpper()));
         break;
     default:
         question = agent ? QStringLiteral("IS THIS THE GAME'S TEXT?") : QStringLiteral("WHICH TEXT IS THE DIALOGUE?");
@@ -628,7 +627,7 @@ void HomeWindow::PaintHook(QPainter& p) {
         p.fillRect(QRectF(WizardSide, y - 19, ShelfRight - WizardSide, 1), l.rule);
         return y;
     };
-    // Draws numbered table rows between horizontal rules; `first` is the scroll offset.
+    // Draws table rows between horizontal rules; `first` is the scroll offset.
     struct Row {
         QString left, right;
         bool marked;
@@ -641,14 +640,13 @@ void HomeWindow::PaintHook(QPainter& p) {
             if (on) {
                 p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), l.accent);
             }
-            Put(p, tiny, ShelfLeft + 16, y - 1, QStringLiteral("%1").arg(index + 1, 2, 10, QLatin1Char('0')), on ? l.ink : l.muted);
             const QColor ink = on || list[i].marked ? l.ink : Faded(l.ink, 0.62);
-            const double room = table_width - 56 - 330;
+            const double room = table_width - 16 - 330;
             if (japanese_left || HasJapanese(list[i].left)) {
-                Put(p, name_face, ShelfLeft + 56, y, Paint::Fit(list[i].left, name_face, room), ink);
+                Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(list[i].left, name_face, room), ink);
             } else {
                 const QFont face = ShelfFont(l.display, 11.5, 0.05);
-                Put(p, face, ShelfLeft + 56, y - 1, Paint::Fit(list[i].left.toUpper(), face, room), ink);
+                Put(p, face, ShelfLeft + 16, y - 1, Paint::Fit(list[i].left.toUpper(), face, room), ink);
             }
             double end = ShelfLeft + table_width;
             if (list[i].marked) {

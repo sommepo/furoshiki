@@ -146,14 +146,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #rows { list-style: none; margin: 0; padding: 0; }
 .row {
   position: relative;
-  display: grid; grid-template-columns: calc(40 * var(--s)) minmax(0, 1fr) auto; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   gap: calc(10 * var(--s));
   min-height: calc(40 * var(--s));
   padding: 0 0 0 calc(14 * var(--s));
   border-bottom: 1px solid var(--rule);
   color: color-mix(in srgb, var(--ink) 62%, transparent);
 }
-.row .no { font: max(12px, calc(9.5 * var(--s))) var(--mono); letter-spacing: .14em; color: var(--muted); }
 .row .name { min-width: 0; font: 500 max(12px, calc(15.5 * var(--s))) var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .side {
   max-width: calc(300 * var(--s));
@@ -162,9 +161,26 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .row .side.same { opacity: .6; }
 .row.on { color: var(--ink); }
-.row.on .no, .row.on .side { color: var(--ink); }
+.row.on .side { color: var(--ink); }
 .row.on::before { content: ""; position: absolute; left: 0; top: 1px; bottom: 1px; width: 3px; background: var(--accent); }
 .row:active { color: var(--ink); }
+/* A group of settings and the settings in it: the arrow points down while it is open, and its
+   settings are set in under it, joined to it by a line that ends at the last one. */
+.row.nest-shut .name::before, .row.nest-open .name::before {
+  content: ""; display: inline-block; vertical-align: middle;
+  width: calc(6 * var(--s)); height: calc(6 * var(--s)); margin: 0 calc(12 * var(--s)) calc(3 * var(--s)) calc(2 * var(--s));
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform .15s ease-out;
+}
+.row.nest-open .name::before { transform: rotate(45deg); }
+.row.nest-open { color: var(--ink); }
+.row.nest-child, .row.nest-last { padding-left: calc(46 * var(--s)); background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.row.nest-child::after, .row.nest-last::after {
+  content: ""; position: absolute; left: calc(19 * var(--s)); top: -1px; bottom: -1px;
+  border-left: 2px solid var(--rule);
+}
+.row.nest-last::after { bottom: 50%; width: calc(14 * var(--s)); border-bottom: 2px solid var(--rule); }
+@media (prefers-reduced-motion: reduce) { .row.nest-shut .name::before, .row.nest-open .name::before { transition: none; } }
 
 /* ---- A console's page: the shelf ---- */
 #main.shelf { grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); }
@@ -194,7 +210,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: transform .12s ease-out;
 }
 #main.shelf .row:last-child { border-right: 1px solid var(--rule); }
-#main.shelf .row .no { writing-mode: horizontal-tb; }
 #main.shelf .row .name {
   flex: 1; min-height: 0;
   writing-mode: vertical-rl; text-orientation: mixed;
@@ -209,8 +224,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #main.shelf .row.on::before { left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 3px; }
 .row .band { display: none; }
 #main.shelf .row .band { display: block; }
-/* The game in play behind the page: its number in the accent. */
-.row.playing .no { color: var(--accent); }
+/* The game in play behind the page: its name in the accent, or its case outlined in it. */
+.row.playing .name { color: var(--accent); }
+#main.shelf .row.cased.playing .gen-spine { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---- The foot: the shelves and the pages, as words ---- */
 #foot {
@@ -230,7 +246,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
 
 /* ---- A choice among values, over the page ---- */
-#pick { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ground) 82%, transparent); z-index: 5; }
+#pick { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ground) 82%, transparent); z-index: 1000; }
 #pick[hidden] { display: none; }
 #pick-box { min-width: min(80vw, calc(420 * var(--s))); max-width: 90vw; max-height: 82vh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--raised); border: 1px solid var(--rule); animation: come .14s ease-out; }
 #pick-title { margin: 0; padding: calc(14 * var(--s)) calc(18 * var(--s)); font: max(12px, calc(11 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--rule); }
@@ -391,7 +407,6 @@ body.square #main.shelf .row .name.latin { font-size: max(12px, calc(13 * var(--
 #main.shelf .row.pictured { flex: 0 0 auto; padding: 0; gap: 0; border-left: 0; margin-left: calc(3 * var(--s)); }
 #main.shelf .row.pictured img.spine { display: block; height: 100%; width: auto; min-height: 0; flex: 1 1 0; object-fit: contain; }
 #main.shelf .row.pictured .name, #main.shelf .row.pictured .band { display: none; }
-#main.shelf .row.pictured .no { position: absolute; top: calc(4 * var(--s)); left: 50%; transform: translateX(-50%); padding: 1px calc(3 * var(--s)); background: var(--ground); z-index: 1; }
 
 /* How far through a title: a hairline, filled to what was read. */
 .far { height: 2px; background: var(--rule); }
@@ -411,7 +426,13 @@ body.staged #stage {
 #stage.fresh-page { animation: come .2s ease-out; }
 #stage-text { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: calc(10 * var(--s)); overflow: hidden; }
 #stage-head { display: flex; justify-content: space-between; align-items: center; font: max(12px, calc(10 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-#stage-back { min-height: calc(30 * var(--s)); padding-right: calc(14 * var(--s)); color: var(--ink); letter-spacing: inherit; text-transform: inherit; }
+#stage-head { min-height: calc(30 * var(--s)); }
+/* Back to the shelf: a full-width button under the game's actions, easy to reach with a thumb. */
+#stage-back {
+  flex: none; width: 100%; min-height: max(48px, calc(46 * var(--s))); border: 1px solid var(--rule); color: var(--ink);
+  font: max(12px, calc(12 * var(--s))) var(--mono); letter-spacing: .16em; text-transform: uppercase;
+}
+#stage-back:active { border-color: var(--ink); transform: scale(.98); }
 #stage-name { margin: 0; font: 700 calc(34 * var(--s)) / 1.2 var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #stage-name.latin { font: calc(30 * var(--s)) / 1.25 var(--display); letter-spacing: .01em; text-transform: uppercase; }
 #stage-own { font: 500 max(12px, calc(14 * var(--s))) var(--text); color: var(--muted); }
@@ -521,7 +542,8 @@ body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520
 /* ---- The controller mapping screen (map.js): the consoles along the top, the controller drawn at
  * the left, what each button does at the right; hairlines, the selected action's button the one
  * filled thing. ---- */
-#say { z-index: 6; }
+/* Above the Neo layout's shelf (its slots go up to 650) and its game page (90). */
+#say { z-index: 1200; }
 #map {
   position: fixed; inset: 0; z-index: 4;
   display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -770,7 +792,7 @@ body.lower #add-game:active { transform: scale(.97); }
 /* Dim the active row highlight while controller focus is on the left navigation rail
  * (front.js, setInList); pressing A or Right enters the row list. */
 body.rail #main:not(.shelf) .row.on::before { opacity: .25; animation: none; }
-body.rail #main:not(.shelf) .row.on, body.rail #main:not(.shelf) .row.on .no, body.rail #main:not(.shelf) .row.on .side { color: inherit; }
+body.rail #main:not(.shelf) .row.on, body.rail #main:not(.shelf) .row.on .side { color: inherit; }
 body.lower:not(.away) #status { display: none; }
 
 /* Explanatory note displayed below the picker dialog title (e.g. setup steps). */
@@ -794,8 +816,6 @@ body:not(.two):not(.lower) #add-game {
 }
 body:not(.two):not(.lower) #add-game[hidden] { display: none; }
 body:not(.two):not(.lower) #add-game:active { transform: scale(.97); }
-/* A shelf's spines are narrow: their numbers keep the spine's own scale, beside the mark of how a game is read. */
-#main.shelf .row .no { font-size: calc(9.5 * var(--s)); }
 /* A game's page on a phone: a long name breaks rather than runs off, and a fact's value takes a second line. */
 #stage-name { overflow-wrap: anywhere; }
 body.tall .fact { min-height: calc(29 * var(--s)); padding: calc(4 * var(--s)) 0; }
@@ -817,10 +837,9 @@ body.tall #right { flex: none; white-space: nowrap; gap: calc(12 * var(--s)); }
 }
 .row { border-bottom-color: color-mix(in srgb, var(--rule) 65%, transparent); }
 .row.on { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.row.on .no { color: var(--accent); }
 
 /* Option A (single screen: Editorial Split; dual screen Thor: Editorial Ledger):
-   replace vertical spines with numbered hairline rows + colored game accent strip so
+   replace vertical spines with hairline rows + colored game accent strip so
    single-screen phones and Thor look sharp without spine art. */
 #main.shelf #list { overflow-y: auto; overflow-x: hidden; border-top: 1px solid var(--rule); }
 #main.shelf #rows { display: block; height: auto; }
@@ -830,7 +849,7 @@ body.square #main.shelf .row,
 body.two #main.shelf .row {
   flex: none;
   display: grid;
-  grid-template-columns: calc(34 * var(--s)) calc(4 * var(--s)) minmax(0, 1fr) auto auto;
+  grid-template-columns: calc(4 * var(--s)) minmax(0, 1fr) auto auto;
   align-items: center;
   gap: calc(10 * var(--s));
   height: auto;
@@ -851,17 +870,17 @@ body.two #main.shelf .row .plate { display: none !important; }
 #main.shelf .row.cased,
 body.square #main.shelf .row.cased,
 body.two #main.shelf .row.cased {
-  grid-template-columns: calc(28 * var(--s)) minmax(0, 1fr) calc(152 * var(--s)) calc(22 * var(--s));
+  grid-template-columns: minmax(0, 1fr) calc(152 * var(--s)) calc(22 * var(--s));
   min-height: calc(40 * var(--s));
   padding: calc(3 * var(--s)) calc(6 * var(--s)) calc(3 * var(--s)) calc(12 * var(--s));
   border-bottom: 0;
 }
 #main.shelf .row.cased .band,
 #main.shelf .row.cased .name { display: none !important; }
-#main.shelf .row.cased .side { grid-column: 3; grid-row: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#main.shelf .row.cased .mark { grid-column: 4; grid-row: 1; justify-self: end; margin-left: 0; }
+#main.shelf .row.cased .side { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#main.shelf .row.cased .mark { grid-column: 3; grid-row: 1; justify-self: end; margin-left: 0; }
 #main.shelf .row.cased .gen-spine {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   width: 100%;
   height: calc(32 * var(--s));
@@ -976,22 +995,15 @@ body.two #main.shelf .row.cased {
   #main.shelf .row.cased,
   body.square #main.shelf .row.cased,
   body.two #main.shelf .row.cased {
-    grid-template-columns: calc(26 * var(--s)) minmax(0, 1fr) calc(22 * var(--s));
+    grid-template-columns: minmax(0, 1fr) calc(22 * var(--s));
   }
   #main.shelf .row.cased .side { display: none !important; }
-  #main.shelf .row.cased .mark { grid-column: 3; }
+  #main.shelf .row.cased .mark { grid-column: 2; }
 }
 body.two #main.shelf .row.on.plated { margin-right: 0; }
-#main.shelf .row .no,
-#main.shelf .row.pictured .no {
-  position: static; transform: none; padding: 0; background: none;
-  grid-column: 1;
-  grid-row: 1;
-  font-size: max(11px, calc(10 * var(--s)));
-}
 #main.shelf .row .band {
   display: block;
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   justify-self: center;
   width: calc(4 * var(--s));
@@ -1007,7 +1019,7 @@ body.two #main.shelf .row .name.latin,
 body.square #main.shelf .row .name,
 body.square #main.shelf .row .name.latin {
   display: block;
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
   writing-mode: horizontal-tb;
   text-orientation: initial;
@@ -1019,13 +1031,13 @@ body.square #main.shelf .row .name.latin {
 #main.shelf .row.on .name { font-weight: 700; color: var(--ink); }
 #main.shelf .row .side {
   display: block;
-  grid-column: 4;
+  grid-column: 3;
   grid-row: 1;
   font-size: max(11px, calc(11 * var(--s)));
 }
 #main.shelf .row .mark {
   position: static;
-  grid-column: 5;
+  grid-column: 4;
   grid-row: 1;
   margin-left: calc(4 * var(--s));
 }
@@ -1230,6 +1242,8 @@ body.lowpage.away #lowpage { display: none; }
 .lkeys { display: flex; gap: calc(8 * var(--s)); }
 .lkeys button { flex: 1 1 0; min-height: calc(44 * var(--s)); border: 1px solid var(--rule); font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .lkeys .lgo { flex: 2 1 0; background: var(--accent); border-color: var(--accent); color: var(--ground); font-size: max(13px, calc(12 * var(--s))); }
+/* The game page's button in the controller's hand (the first display's Neo game page). */
+.lkeys button.focus { outline: 2px solid var(--ink); outline-offset: calc(3 * var(--s)); }
 .lshelves { display: flex; align-items: center; gap: calc(10 * var(--s)); border-top: 1px solid var(--rule); padding-top: calc(8 * var(--s)); font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .lshelves button { min-height: calc(40 * var(--s)); color: var(--muted); }
 .lshelves button:disabled { visibility: hidden; }
@@ -1273,7 +1287,7 @@ body.lowpage.away #lowpage { display: none; }
    game spines keep enough horizontal width for titles (landscape tablets use the square layout
    configured in fit() in front.js). ---- */
 body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased {
-  grid-template-columns: calc(28 * var(--s)) minmax(0, 1fr) max(80px, calc(74 * var(--s))) calc(22 * var(--s));
+  grid-template-columns: minmax(0, 1fr) max(80px, calc(74 * var(--s))) calc(22 * var(--s));
   min-height: max(38px, calc(46 * var(--s)));
 }
 body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side {
@@ -1286,3 +1300,93 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 }
 body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side span + .sep + span { opacity: .75; }
 body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side .sep { display: none; }
+
+/* The box on a game's page opens its box art window (boxart.js): a button on it where it has no cover. */
+#stage-art { position: relative; cursor: pointer; }
+#stage-art.missing { display: flex; justify-content: center; width: min(30vw, calc(300 * var(--s))); aspect-ratio: 135 / 190; align-self: center; max-height: 100%;
+  border: 1px solid var(--rule); background: color-mix(in srgb, var(--raised) 70%, transparent); }
+@media (orientation: portrait) { #stage-art.missing { display: none; } }
+.boxart-on-box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; min-height: calc(42 * var(--s)); padding: 0 calc(20 * var(--s));
+  white-space: nowrap; border: 1px solid var(--ink); background: color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink);
+  font: max(12px, calc(11 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.boxart-on-box:active { background: var(--ink); color: var(--ground); }
+.boxart-on-box[hidden] { display: none; }
+
+/* The box art window: over the page, what is behind it softened (boxart.js). */
+#boxart { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--ground) 82%, transparent); }
+#boxart[hidden] { display: none; }
+#boxart-panel { width: min(94vw, calc(1120 * var(--s))); height: min(92vh, calc(660 * var(--s))); display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--ground); border: 1px solid var(--rule); border-top: 3px solid var(--accent); animation: come .16s ease-out; }
+#boxart button { min-height: calc(40 * var(--s)); padding: 0 calc(16 * var(--s)); border: 1px solid var(--rule); color: var(--ink);
+  font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+#boxart button[hidden] { display: none; }
+#boxart button:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+#boxart button.primary { background: var(--accent); border-color: var(--accent); color: var(--ground); }
+#boxart button:disabled { opacity: .4; }
+#boxart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: calc(16 * var(--s)); padding: calc(16 * var(--s)) calc(24 * var(--s)); border-bottom: 1px solid var(--rule); }
+#boxart-head > div:first-child { min-width: 0; display: grid; gap: calc(4 * var(--s)); }
+#boxart-step, .boxart-caption { font: max(12px, calc(9.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+#boxart-title { margin: 0; font: 600 max(15px, calc(21 * var(--s))) / 1.2 var(--text); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#boxart-where { font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
+.boxart-keys { display: flex; gap: calc(10 * var(--s)); flex: 0 0 auto; }
+#boxart-sources, #boxart-web { display: grid; grid-template-columns: calc(250 * var(--s)) minmax(0, 1fr); min-height: 0; }
+#boxart-sources[hidden], #boxart-web[hidden] { display: none; }
+#boxart aside { display: flex; flex-direction: column; gap: calc(10 * var(--s)); padding: calc(16 * var(--s)) calc(24 * var(--s)); border-right: 1px solid var(--rule);
+  background: var(--raised); overflow-y: auto; min-height: 0; }
+#boxart-now { position: relative; width: calc(120 * var(--s)); aspect-ratio: 135 / 190; display: grid; place-items: center; border: 1px dashed var(--rule); }
+#boxart-now img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+#boxart-now.has { border-style: solid; }
+#boxart-now.has img { display: block; }
+#boxart-now.has span { display: none; }
+#boxart-now span { font: max(12px, calc(10 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+#boxart input[type=search] { width: 100%; min-height: calc(38 * var(--s)); padding: 0 calc(10 * var(--s)); box-sizing: border-box; background: var(--ground); color: var(--ink);
+  border: 1px solid var(--rule); font: 500 max(13px, calc(14 * var(--s))) var(--text); outline: none; }
+#boxart input[type=search]:focus { border-color: var(--accent); }
+#boxart-states { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(6 * var(--s)); }
+#boxart-states li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 calc(8 * var(--s));
+  font: max(12px, calc(9.5 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink); }
+#boxart-states b { font-weight: normal; color: var(--muted); margin-left: auto; }
+#boxart-found { overflow-y: auto; min-height: 0; padding: calc(12 * var(--s)) calc(24 * var(--s)); }
+#boxart-found h3 { margin: calc(8 * var(--s)) 0 calc(10 * var(--s)); font: max(12px, calc(9.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: normal; }
+.boxart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(112 * var(--s)), 1fr)); gap: calc(16 * var(--s)); }
+#boxart .boxart-cell { display: grid; gap: calc(4 * var(--s)); min-height: 0; padding: calc(4 * var(--s)); border: 2px solid transparent; text-align: left; text-transform: none; letter-spacing: 0; }
+#boxart .boxart-cell.on { border-color: var(--ink); }
+.boxart-thumb { aspect-ratio: 112 / 158; display: grid; place-items: center; overflow: hidden; }
+.boxart-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.boxart-label { font: 500 max(12px, calc(11.5 * var(--s))) var(--text); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boxart-meta { font: max(11px, calc(9 * var(--s))) var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boxart-none { color: var(--muted); font: 500 max(12px, calc(13 * var(--s))) var(--text); }
+#boxart-how { margin: calc(4 * var(--s)) 0; color: var(--muted); font: 500 max(12px, calc(12.5 * var(--s))) / 1.4 var(--text); }
+#boxart-picture { position: relative; min-height: 0; margin: calc(16 * var(--s)) calc(24 * var(--s)); touch-action: none; overflow: hidden; }
+#boxart-empty { position: absolute; inset: 0; display: grid; place-items: center; border: 1px dashed var(--rule); color: var(--muted);
+  font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+#boxart-empty[hidden] { display: none; }
+#boxart-picture img { position: absolute; }
+#boxart-picture img[hidden], #boxart-frame[hidden] { display: none; }
+#boxart-frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ground) 62%, transparent); cursor: move; }
+#boxart-foot { display: flex; align-items: center; gap: calc(12 * var(--s)); padding: calc(12 * var(--s)) calc(24 * var(--s)); border-top: 1px solid var(--rule); }
+#boxart-chosen { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 max(12px, calc(13 * var(--s))) var(--text); color: var(--ink); }
+@media (orientation: portrait) {
+  #boxart-sources, #boxart-web { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  #boxart aside { border-right: 0; border-bottom: 1px solid var(--rule); max-height: 34vh; }
+  #boxart-now { display: none; }
+}
+
+/* Settings' sections, as the desktop lists them: each name alone in Michroma capitals, muted,
+   the chosen one in ink with a glow of the accent. No rules between them and no counts. */
+.row.section { border-bottom: 0; min-height: calc(52 * var(--s)); padding-left: 0; background: none; }
+.row.section .name {
+  font: 400 max(18px, calc(26 * var(--s))) "Machine", var(--text);
+  text-transform: uppercase; letter-spacing: .02em;
+  color: color-mix(in srgb, var(--muted) 72%, transparent);
+  transition: color .16s, text-shadow .16s, transform .16s;
+}
+.row.section .side { display: none; }
+.row.section.on { background: none; }
+.row.section.on::before { display: none; }
+.row.section.on .name {
+  color: var(--ink);
+  transform: translateX(calc(4 * var(--s)));
+  text-shadow: 0 0 1px var(--accent), 0 0 calc(8 * var(--s)) color-mix(in srgb, var(--accent) 75%, transparent);
+}

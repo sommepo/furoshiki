@@ -128,7 +128,8 @@ endif()
 # Use standard main() directly rather than Qt's Windows entry point (which previously hung on
 # startup); -mwindows suppresses the console window on Windows.
 add_executable(reader-home src/main.cpp src/home_window.cpp src/home_window.h
-	src/dictionary_panel.cpp src/dictionary_panel.h src/conversion_box.cpp src/conversion_box.h src/scripts_panel.cpp src/scripts_panel.h
+	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/conversion_box.cpp src/conversion_box.h src/scripts_panel.cpp src/scripts_panel.h
+	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h
 	src/look_paint.cpp src/look_paint.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
@@ -137,9 +138,9 @@ target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
 file(GLOB HOME_FONTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" fonts/*.ttf fonts/*.otf)
 file(GLOB HOME_THEMES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" themes/*.json)
 qt_add_resources(reader-home "fonts" PREFIX "/fonts" BASE "${CMAKE_CURRENT_SOURCE_DIR}/fonts" FILES ${HOME_FONTS})
-# Embed private recorded menu sounds (see src/sounds.cpp) in dev builds when present;
-# published builds omit sounds/ and fall back to synthesized tones.
-if(NOT HOME_PUBLIC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sounds/move.wav")
+# Embed the recorded menu sounds (sounds/, see src/sounds.cpp) when present, in every build;
+# without them the sounds are synthesized tones.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sounds/move.wav")
 	qt_add_resources(reader-home "sounds" PREFIX "/sounds" BASE "${CMAKE_CURRENT_SOURCE_DIR}/sounds"
 		FILES sounds/move.wav sounds/select.wav sounds/back.wav)
 endif()
@@ -151,7 +152,12 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 endif()
 # Title metadata records (../titles/*.json, docs/titles.md) used to display English titles on the shelf.
 file(GLOB HOME_TITLE_RECORDS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/*.json"
-	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/names/*.json")
+	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/names/*.json"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/summaries-ja/*.json")
+if(NOT HOME_PUBLIC)
+	file(GLOB HOME_DEV_SUMMARIES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/summaries/*.json")
+	list(APPEND HOME_TITLE_RECORDS ${HOME_DEV_SUMMARIES})
+endif()
 if(HOME_TITLE_RECORDS)
 	qt_add_resources(reader-home "title_records" PREFIX "/titles" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../titles" FILES ${HOME_TITLE_RECORDS})
 endif()
@@ -181,8 +187,8 @@ qt_add_resources(reader-home "controllers" PREFIX "/controllers" BASE "${CMAKE_C
 # Bundle SDL_GameControllerDB (zlib licence, copied from PPSSPP) beside the executable for MainWindow to load at startup.
 configure_file(../ppsspp/assets/gamecontrollerdb.txt "${CMAKE_CURRENT_BINARY_DIR}/gamecontrollerdb.txt" COPYONLY)
 if(HOME_PUBLIC)
-	# Line explanation (via Claude Code or the Furochibi service) is dev-only: disable with READER_NO_EXPLAIN.
-	target_compile_definitions(home_core PUBLIC HOME_PUBLIC READER_NO_SAVE_SYNC READER_NO_EXPLAIN)
+	# Line explanation, save sync, and the text server are dev-only.
+	target_compile_definitions(home_core PUBLIC HOME_PUBLIC READER_NO_SAVE_SYNC READER_NO_TEXT_SERVER READER_NO_EXPLAIN)
 endif()
 if(WIN32)
 	enable_language(RC)
@@ -268,9 +274,13 @@ if(HOME_CORES)
 	target_link_libraries(home_engine PUBLIC home_lua)
 	set_target_properties(home_engine home_lua PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-	add_library(home_cores STATIC src/core_library.cpp src/core_library.h src/core_session.cpp src/core_session.h)
+	add_library(home_cores STATIC src/core_library.cpp src/core_library.h src/core_session.cpp src/core_session.h
+		# core.json: a core's description, and the cores found without loading them (docs/cores.md).
+		src/core_json.cpp src/core_json.h src/core_manifest.cpp src/core_manifest.h
+		# Cores installed, updated, rolled back and removed (docs/cores.md, "Safe installs").
+		src/core_store.cpp src/core_store.h)
 	target_include_directories(home_cores PUBLIC src)
-	target_link_libraries(home_cores PUBLIC home_engine Qt6::Core)
+	target_link_libraries(home_cores PUBLIC home_engine home_core Qt6::Core)
 
 	# Synthetic test core module exporting only reader_core_get, matching production core visibility.
 	add_library(reader_core_test MODULE ../cores/test/test_core.cpp)
@@ -292,15 +302,38 @@ if(HOME_CORES)
 		FetchContent_MakeAvailable(home_zlib)
 	endif()
 	add_subdirectory(${HOME_FLYCAST_READER}/desktop ${CMAKE_CURRENT_BINARY_DIR}/reader_desktop)
+	# A game file's console and ID without a core (shared/identify), after reader_desktop, which
+	# brings Windows' zlibstatic.
+	include("${READER_SHARED}/identify/identify.cmake")
+	# A Qt whose Core needs the shared zstd (the official Qt that has WebEngine): the program takes
+	# zstd from that library too. The static zstd above is left out of what the program exports,
+	# so Qt's own calls into zstd could not be linked to it.
+	if(UNIX AND NOT APPLE AND TARGET Qt6::Core)
+		get_target_property(HOME_QT_CORE_FILE Qt6::Core LOCATION)
+		if(HOME_QT_CORE_FILE AND EXISTS "${HOME_QT_CORE_FILE}")
+			file(STRINGS "${HOME_QT_CORE_FILE}" HOME_QT_CORE_ZSTD REGEX "^libzstd\\.so\\.1$" LIMIT_COUNT 1)
+			if(HOME_QT_CORE_ZSTD)
+				find_library(HOME_ZSTD_SHARED NAMES libzstd.so.1 HINTS "$ENV{HOME}/.local/share/station-reader/deps/lib")
+				if(HOME_ZSTD_SHARED)
+					target_link_libraries(home_cores PUBLIC "${HOME_ZSTD_SHARED}")
+					message(STATUS "Furoshiki: zstd from ${HOME_ZSTD_SHARED}, as Qt's own")
+				endif()
+			endif()
+		endif()
+	endif()
+	target_link_libraries(home_cores PUBLIC reader_identify)
 	# Unpack zipped hook script bundles (src/hook_fetch.cpp) using QuaZip, since Windows tar
 	# fails on non-ASCII filenames.
 	target_link_libraries(home_core PRIVATE QuaZip::QuaZip)
 	target_compile_definitions(home_core PRIVATE HOME_QUAZIP=1)
+	# A core's zip is unpacked with QuaZip too (src/core_store.cpp).
+	target_link_libraries(home_cores PRIVATE QuaZip::QuaZip)
 	if(TARGET zlibstatic)
 		# QuaZip headers include zlib headers, including the generated zconf.h from zlibstatic.
 		get_target_property(HOME_CORE_ZLIB_SOURCE zlibstatic SOURCE_DIR)
 		get_target_property(HOME_CORE_ZLIB_BINARY zlibstatic BINARY_DIR)
 		target_include_directories(home_core PRIVATE "${HOME_CORE_ZLIB_SOURCE}" "${HOME_CORE_ZLIB_BINARY}")
+		target_include_directories(home_cores PRIVATE "${HOME_CORE_ZLIB_SOURCE}" "${HOME_CORE_ZLIB_BINARY}")
 	endif()
 	target_include_directories(reader_desktop BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine
 		${HOME_READER}/.. ${HOME_FLYCAST_READER}/..)
@@ -323,7 +356,7 @@ if(HOME_CORES)
 		list(APPEND HOME_SAVE_SYNC ${HOME_READER}/save_sync/${name}.cpp ${HOME_READER}/save_sync/${name}.h)
 	endforeach()
 	add_library(home_save_sync STATIC ${HOME_SAVE_SYNC} ${HOME_FLYCAST_READER}/ext/sha256/sha256.cpp
-		engine/reader/save_sync/host.h src/save_sync_host.cpp)
+		engine/reader/save_sync/host.h src/save_sync_host.cpp src/save_sync_pc.cpp src/save_sync_pc.h)
 	target_include_directories(home_save_sync BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 	target_include_directories(home_save_sync PUBLIC ${HOME_READER}/.. ${HOME_FLYCAST_READER}/..)
 	target_include_directories(home_save_sync SYSTEM PRIVATE ${HOME_FLYCAST_READER}/ext/reader-httplib
@@ -400,7 +433,8 @@ if(HOME_CORES)
 	if(HOME_BUNDLE_SCRIPTS)
 		set(HOME_BUNDLED_PROFILES station/reader/profiles flycast/reader/profiles ppsspp/assets/reader/profiles
 			azahar/src/android/app/src/main/assets/reader/profiles pcsx2/reader/profiles
-			eden/src/android/app/src/main/assets/reader/profiles vita3k/reader/profiles)
+			eden/src/android/app/src/main/assets/reader/profiles vita3k/reader/profiles
+			xsystem4/reader/profiles)
 	endif()
 	foreach(fork_profiles IN LISTS HOME_BUNDLED_PROFILES)
 		string(REGEX REPLACE "/.*" "" fork "${fork_profiles}")
@@ -440,7 +474,7 @@ if(HOME_CORES)
 		endif()
 	endif()
 
-	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/anki_box.cpp src/anki_box.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/crt_layers.cpp src/crt_layers.h
+	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/anki_box.cpp src/anki_box.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/core_shelf.cpp src/crt_layers.cpp src/crt_layers.h
 		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp src/settings_crt.cpp
 		src/reader_rows.cpp src/reader_rows.h
 		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h src/companion_window.cpp src/companion_window.h
@@ -456,7 +490,8 @@ if(HOME_CORES)
 	# Feedback submission dialog and paired playthrough guide viewer; dev-only and omitted
 	# from published builds.
 	if(NOT HOME_PUBLIC)
-		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
+		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h
+			src/save_sync_watch.cpp src/save_sync_watch.h)
 		set_source_files_properties(src/feedback_dialog.cpp PROPERTIES COMPILE_DEFINITIONS HOME_BUILD="${PROJECT_VERSION}")
 	endif()
 
@@ -465,9 +500,19 @@ if(HOME_CORES)
 		src/controller_map.cpp src/controller_map.h src/pad_shortcuts.cpp src/pad_shortcuts.h)
 	qt_add_resources(reader-home-cores-tests "controllers" PREFIX "/controllers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/controllers" FILES ../shared/controllers/controllers.json)
 	# reader_desktop provides controller word-stepping logic (screen_text.h).
-	target_link_libraries(reader-home-cores-tests PRIVATE home_cores reader_desktop)
+	target_link_libraries(reader-home-cores-tests PRIVATE home_cores reader_desktop QuaZip::QuaZip)
+	if(TARGET zlibstatic)
+		# The test makes zips with QuaZip, whose headers include zlibstatic's zconf.h.
+		target_include_directories(reader-home-cores-tests PRIVATE "${HOME_CORE_ZLIB_SOURCE}" "${HOME_CORE_ZLIB_BINARY}")
+	endif()
 	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_TEST_CORE="$<TARGET_FILE:reader_core_test>")
 	# Verify that every core setting belongs to a defined UI setting group.
 	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_SETTING_GROUPS="${CMAKE_CURRENT_SOURCE_DIR}/../cores/setting_groups.json")
 	add_dependencies(reader-home-cores-tests reader_core_test)
+	# The shared ID reader against each core's identify on real games (not run by the tests).
+	add_executable(identify-compare tests/identify_compare.cpp)
+	target_link_libraries(identify-compare PRIVATE home_cores)
+	# A core's core.json, for its zip (tools/core-zip.py).
+	add_executable(core-json tests/core_json_tool.cpp)
+	target_link_libraries(core-json PRIVATE home_cores)
 endif()

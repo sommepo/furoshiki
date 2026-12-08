@@ -55,7 +55,7 @@ void ApplyConsole(const reader_core_info& info) {
     Traits::AppName = Or(info.app_name, Or(info.system, "Furoshiki"));
     Traits::AppKey = Or(info.app_key, "reader-home");
     Traits::MediaPrefix = Or(info.media_prefix, "reader_home_");
-    Traits::GameIdPattern = Or(info.game_id_pattern, "[A-Za-z0-9-]{4,32}");
+    Traits::GameIdPattern = Or(info.game_id_pattern, "[A-Za-z0-9_-]{4,32}");
     Traits::GameIdUpper = info.game_id_upper != 0;
     Traits::GamePage = Or(info.game_page, "");
     Traits::GamePageUpper = info.game_page_upper != 0;

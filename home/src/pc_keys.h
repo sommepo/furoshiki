@@ -17,6 +17,8 @@ namespace Home::PcKeys {
 
 /// Whether the window in front belongs to process `pid`. False on other systems.
 [[nodiscard]] bool InFront(qint64 pid);
+/// Whether the window in front is `window` (a HWND), or a window of its own. False on other systems.
+[[nodiscard]] bool WindowInFront(quintptr window);
 
 /// The game's keys, as the controller's buttons say:
 ///   the d-pad and the left stick: the arrow keys

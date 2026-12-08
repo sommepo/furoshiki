@@ -1210,14 +1210,14 @@ class ScreenTextOverlayTest {
         assertNull(sessionLine())
         assertTrue(overlay.pauseShown)
         val mark = TestSupport.find(root, TextView::class.java) {
-            it.isShown && it.contentDescription == "Reading timer paused"
+            it.isShown && it.contentDescription == "Stats paused"
         }
         assertNotNull(mark)
         prefs.edit().putBoolean(ReaderSettings.KEY_STATS_PAUSED, false).commit()
         TestSupport.idle()
         assertFalse(overlay.pauseShown)
         assertNull(TestSupport.find(root, TextView::class.java) {
-            it.isShown && it.contentDescription == "Reading timer paused"
+            it.isShown && it.contentDescription == "Stats paused"
         })
         // Both settings back to what they are at first (removed, not cleared: clear() tells the
         // listeners nothing in an app that targets Android 10 or older, as Station Reader does).

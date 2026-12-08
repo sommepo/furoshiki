@@ -31,11 +31,24 @@ namespace Home {
  * backdrop and shelf theme palette, displays speaker names and timestamps in large readable
  * Japanese type, and is fully navigable with a controller (no pointer required), keyboard, or mouse.
  */
+/// The families the backlog's Japanese lines are drawn in for a Backlog font choice
+/// (ReaderSettings::BacklogFont), the system's Japanese fonts behind them; and that font.
+[[nodiscard]] QStringList BacklogFamilies(const QString& choice);
+[[nodiscard]] QFont BacklogFont(const QString& choice, int pixels);
+
 class GameBacklogOverlay : public QWidget {
 public:
     static GameBacklogOverlay* Open(QWidget* over, const ChoicePicker::Colours& colours,
                                     std::function<void(const ReaderApp::PresentedLine&)> on_card,
                                     std::function<void(const ReaderApp::PresentedLine&)> on_explain);
+    /// The same list as a part of another window (the companion's Backlog tab): no card, header,
+    /// foot or backdrop, the newest line followed as lines come, never closed by a click or a key.
+    /// Its words (a card made from its popup) go to `notify`.
+    /// A row of tools over it: count or uncount the chosen line, count every line shown that is
+    /// not, clear repeated lines. New lines are followed unless the pointer is on the list or its
+    /// popup is open; then once it leaves. Lines that are not counted are marked in `uncounted`.
+    static GameBacklogOverlay* Embed(QWidget* parent, const ChoicePicker::Colours& colours,
+                                     std::function<void(const QString&)> notify, const QColor& uncounted = QColor());
 
     bool Key(int key);
     void Notify(const QString& text);
@@ -44,6 +57,13 @@ public:
     void SetGamePicture(const QImage& frame, const QRectF& where);
     /// Whether a dictionary popup is open over the backlog.
     [[nodiscard]] bool PopupOpen() const;
+    /// A lookup of `text` in the newest line that has it, as a click on its first character
+    /// (page scripts); false when no line has it.
+    bool LookUpText(const QString& text);
+    /// Its lookups: the popup over its lines.
+    [[nodiscard]] ReaderUi::LookupFlow* Lookups() const {
+        return lookups.get();
+    }
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -52,12 +72,15 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void leaveEvent(QEvent* event) override;
 
 private:
     GameBacklogOverlay(QWidget* over, const ChoicePicker::Colours& colours,
                        std::function<void(const ReaderApp::PresentedLine&)> on_card,
                        std::function<void(const ReaderApp::PresentedLine&)> on_explain);
-    void LoadLines(qint64 keep_id = -1);
+    /// Reads the lines again: the newest at the foot (keep_id -1), else that line in view.
+    /// `glide`: the list moves there rather than jumping.
+    void LoadLines(qint64 keep_id = -1, bool glide = false);
     /// Each row's place and height for the overlay's width.
     void LayoutRows();
     /// The frames run again (the open fade, a scroll, a notice); they stop once nothing moves.
@@ -71,6 +94,9 @@ private:
     void LayoutText(QTextLayout& layout, int index, double text_width) const;
     [[nodiscard]] double RowHeight(int index, double text_width) const;
     [[nodiscard]] int CharOffsetAt(int index, const QPointF& pt, double row_y, double text_x, double text_w) const;
+    /// Where the characters `first` to `last` (both included) of an entry are drawn: one
+    /// rectangle per line they are on. SpanRect is the first of them.
+    [[nodiscard]] QList<QRectF> SpanRects(int index, int first, int last, double row_y, double text_x, double text_w) const;
     [[nodiscard]] QRectF SpanRect(int index, int first, int last, double row_y, double text_x, double text_w) const;
     void BuildWordsForChosen();
     /// Looks up the word at `offset` of row `index`; `scroll`: the row is scrolled into view
@@ -82,6 +108,12 @@ private:
     /// The first press asks, with how many lines would go; a second within a few seconds deletes.
     /// Both counted and deleted off the GUI thread.
     void ClearDuplicates();
+    /// Counts every line shown that is not counted; the first press asks, as ClearDuplicates.
+    void CountAll();
+    /// Embedded: the newest line chosen and scrolled to, or, while the list is being read, kept
+    /// for when the pointer leaves (`line_came`: the lines are read again meanwhile).
+    void Follow(bool line_came);
+    [[nodiscard]] double ToolsHeight() const;
     void EnsureVisible(int index);
     void Leave();
     [[nodiscard]] ReaderApp::PresentedLine PresentedFor(int index) const;
@@ -89,6 +121,9 @@ private:
 
     ChoicePicker::Colours colours;
     QFont jp_font, speaker_font, meta_font;
+    QString font_choice; ///< The setting jp_font was made for (ReaderSettings::BacklogFont)
+    /// jp_font as the backlog font setting has it; true when it changed.
+    bool UseFontChoice();
     QList<ReaderApp::BacklogEntry> entries; // oldest first, newest at bottom
     QString game_title;
     int chosen{};
@@ -129,6 +164,14 @@ private:
     QTimer frames;
     bool leaving{};
     qint64 left_at{};
+    bool embedded{};
+    QColor uncounted_ink; ///< Embedded: the mark of a line not counted (none: not marked)
+    std::function<void(const QString&)> notify_out; ///< Embedded: where its words go
+    QTimer reload; ///< Embedded: the lines read again shortly after a new one
+    bool follow_pending{}; ///< Embedded: a new line came while the list was being read
+    QTimer follow_check;   ///< Embedded: whether the list is still being read, asked again
+    qint64 count_all_until{}; ///< Until when a second press of Count all counts; 0: not asked
+    qint64 wheel_at{-100000};  ///< When the list was last scrolled (clock), for the pause after it
 };
 
 #ifndef READER_NO_EXPLAIN

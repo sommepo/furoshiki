@@ -1,0 +1,1062 @@
+// SPDX-FileCopyrightText: Furoshiki contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <algorithm>
+#include <cmath>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QUrl>
+#include <QWheelEvent>
+#include "cores_panel.h"
+
+namespace Home {
+namespace {
+
+// In the sheet's units, as the Game scripts page's (scripts_panel.cpp).
+constexpr double ToolbarTall = 30;
+constexpr double ChipsTop = 40;
+constexpr double FiltersTop = 70;
+constexpr double WorkTall = 34;
+constexpr double RowTall = 25;
+constexpr double FootTall = 34;
+constexpr double Bar = 10;
+
+QColor Faded(QColor colour, double alpha) {
+    colour.setAlphaF(colour.alphaF() * alpha);
+    return colour;
+}
+
+double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
+    p.setFont(font);
+    p.setPen(colour);
+    const double wide = QFontMetricsF(font).horizontalAdvance(text);
+    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
+    return wide;
+}
+
+QString Fit(const QString& text, const QFont& font, double room) {
+    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
+}
+
+QString Size(qint64 bytes) {
+    if (bytes <= 0) {
+        return {};
+    }
+    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    return mb < 10 ? QStringLiteral("%1 MB").arg(mb, 0, 'f', 1) : QStringLiteral("%1 MB").arg(qRound(mb));
+}
+
+/// The installed revision as the rows say it: "2.3 · r21", or what the index offers.
+QString VersionOf(const CoreRow& row) {
+    const QString version = PlainVersion(row.installed ? row.version : row.latest_version, row.name.isEmpty() ? row.id : row.name);
+    const int revision = row.installed ? row.revision : row.latest;
+    if (revision <= 0) {
+        return version;
+    }
+    return version.isEmpty() ? QStringLiteral("r%1").arg(revision) : QStringLiteral("%1 · r%2").arg(version).arg(revision);
+}
+
+bool Accented(const CoreRow& row) {
+    return row.Update() || !row.pending.isEmpty() || row.crashed;
+}
+
+} // namespace
+
+CoresPanel::CoresPanel(QWidget* parent, CoreShelf* shelf_) : QWidget(parent), shelf(shelf_) {
+    setMouseTracking(true);
+    setFocusPolicy(Qt::NoFocus);
+    search = new QLineEdit(this);
+    search->setPlaceholderText(QStringLiteral("Search cores"));
+    search->setClearButtonEnabled(true);
+    search->setFrame(false);
+    search->installEventFilter(this);
+    connect(search, &QLineEdit::textChanged, this, [this] {
+        first = 0;
+        Filter();
+        update();
+    });
+}
+
+void CoresPanel::SetStyle(const DictionaryPanel::Style& style_) {
+    style = style_;
+    QFont font = style.row;
+    font.setPixelSize(std::max(1, static_cast<int>(std::lround(style.row.pixelSize() * style.scale))));
+    search->setFont(font);
+    search->setStyleSheet(QStringLiteral("QLineEdit { background: %1; color: %2; border: 1px solid %3; padding: 0 %4px; "
+                                         "selection-background-color: %5; selection-color: %6; }")
+                              .arg(style.raised.alpha() > 0 ? style.raised.name(QColor::HexArgb) : style.ground.name(QColor::HexArgb),
+                                   style.ink.name(), style.rule.name(), QString::number(std::lround(8 * style.scale)),
+                                   style.accent.name(), style.ground.name()));
+    QPalette palette = search->palette();
+    palette.setColor(QPalette::PlaceholderText, style.muted);
+    search->setPalette(palette);
+    PlaceSearch();
+    update();
+}
+
+void CoresPanel::SetActive(bool on) {
+    if (active != on) {
+        active = on;
+        update();
+    }
+}
+
+double CoresPanel::Width() const {
+    return width() / std::max(0.01, style.scale);
+}
+
+double CoresPanel::Height() const {
+    return height() / std::max(0.01, style.scale);
+}
+
+void CoresPanel::resizeEvent(QResizeEvent*) {
+    PlaceSearch();
+}
+
+void CoresPanel::PlaceSearch() {
+    search->setGeometry(QRectF(0, 0, 300 * style.scale, ToolbarTall * style.scale).toRect());
+    search->setVisible(open.isEmpty());
+}
+
+QPointF CoresPanel::Sheet(const QPointF& at) const {
+    return at / std::max(0.01, style.scale);
+}
+
+void CoresPanel::Play(int which) const {
+    if (sound) {
+        sound(which);
+    }
+}
+
+void CoresPanel::Reload() {
+    if (!asked) {
+        asked = true; // the index fetched once when the page is first shown
+        shelf->Refresh();
+    }
+    all = shelf->Cores();
+    CountGames();
+    Filter();
+    update();
+}
+
+void CoresPanel::CountGames() {
+    counts.clear();
+    game_lines.clear();
+    any_supported = false;
+    if (!games) {
+        return;
+    }
+    // A game of several discs is one line, as on the Game scripts page (DiscRowTitle).
+    QHash<QString, int> line_of;
+    for (const ScriptGame& game : games()) {
+        if (game.console.isEmpty()) {
+            continue;
+        }
+        const bool supported = game.in_list || game.script != ScriptGame::Script::None;
+        any_supported = any_supported || supported;
+        const QString title = DiscRowTitle(game.title);
+        const QString key = game.console + QLatin1Char('|') + title.toCaseFolded();
+        QList<GameLine>& lines = game_lines[game.console];
+        const auto found = line_of.constFind(key);
+        if (title.isEmpty() || found == line_of.constEnd()) {
+            line_of.insert(key, static_cast<int>(lines.size()));
+            lines.append({title.isEmpty() ? game.title : title, game.id, game.in_library, supported});
+            continue;
+        }
+        GameLine& line = lines[found.value()];
+        line.supported = line.supported || supported;
+        if (game.in_library && !line.in_library) {
+            line.in_library = true;
+            line.id = game.id;
+        }
+    }
+    for (auto at = game_lines.begin(); at != game_lines.end(); ++at) {
+        std::stable_sort(at->begin(), at->end(), [](const GameLine& a, const GameLine& b) {
+            if (a.in_library != b.in_library) {
+                return a.in_library;
+            }
+            return a.title.localeAwareCompare(b.title) < 0;
+        });
+        Counts& c = counts[at.key()];
+        for (const GameLine& line : *at) {
+            c.in_library += line.in_library ? 1 : 0;
+            c.supported += line.supported ? 1 : 0;
+        }
+    }
+}
+
+void CoresPanel::Filter() {
+    shown.clear();
+    const QString text = search->text().trimmed();
+    for (int i = 0; i < all.size(); ++i) {
+        const CoreRow& row = all[i];
+        if ((kind == Consoles && row.pc_engine) || (kind == PcEngines && !row.pc_engine)) {
+            continue;
+        }
+        if ((state == Installed && !row.installed) || (state == NotInstalled && row.installed) || (state == Updates && !row.Update())) {
+            continue;
+        }
+        if (!text.isEmpty() && !row.system.contains(text, Qt::CaseInsensitive) && !row.name.contains(text, Qt::CaseInsensitive) &&
+            !row.id.contains(text, Qt::CaseInsensitive) && !row.engine.contains(text, Qt::CaseInsensitive)) {
+            continue;
+        }
+        shown.append(i);
+    }
+    const bool still = std::any_of(shown.begin(), shown.end(), [this](int i) { return all[i].id == current; });
+    if (!still) {
+        current = shown.isEmpty() ? QString() : all[shown.first()].id;
+    }
+    first = std::clamp(first, 0, std::max(0, static_cast<int>(shown.size()) - Rows()));
+}
+
+const CoreRow* CoresPanel::RowOf(const QString& id) const {
+    for (const CoreRow& row : all) {
+        if (row.id == id) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+const CoreRow* CoresPanel::RowForConsole(const QString& console) const {
+    for (const CoreRow& row : all) {
+        if (row.console == console) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+int CoresPanel::LibraryCount(const QString& console) const {
+    return counts.value(console).in_library;
+}
+
+QString CoresPanel::StateSaid(const CoreRow& row) const {
+    const CoreWork work = shelf->Work();
+    if (work.busy && work.id == row.id) {
+        return QStringLiteral("INSTALLING");
+    }
+    if (!row.pending.isEmpty()) {
+        return QStringLiteral("RESTART TO APPLY");
+    }
+    if (row.crashed) {
+        return QStringLiteral("FAILED TO START");
+    }
+    if (!row.installed) {
+        return row.latest > 0 ? QStringLiteral("NOT INSTALLED") : QStringLiteral("UPDATE FUROSHIKI");
+    }
+    if (row.Update()) {
+        return QStringLiteral("UPDATE · R%1").arg(row.latest);
+    }
+    if (row.local) {
+        return QStringLiteral("FROM FILE");
+    }
+    return row.built_in ? QStringLiteral("BUILT-IN") : QStringLiteral("INSTALLED");
+}
+
+int CoresPanel::Rows() const {
+    return std::max(1, static_cast<int>((Height() - FootTall - ListTop()) / RowTall));
+}
+
+double CoresPanel::ListTop() const {
+    return FiltersTop + 28 + (shelf->Work().busy ? WorkTall : 0) + 18;
+}
+
+int CoresPanel::RowAt(double y) const {
+    if (!open.isEmpty() || y < ListTop()) {
+        return -1;
+    }
+    const int row = first + static_cast<int>((y - ListTop()) / RowTall);
+    return row < shown.size() && row < first + Rows() ? row : -1;
+}
+
+void CoresPanel::Search(const QString& text) {
+    search->setText(text);
+}
+
+void CoresPanel::OpenDetails(const QString& id) {
+    from_options = true;
+    open = id;
+    current = id;
+    game_first = 0;
+    hover_hit = -1;
+    hover_row = -1;
+    PlaceSearch();
+    update();
+}
+
+void CoresPanel::Back() {
+    const CoreRow* row = RowOf(open);
+    const QString console = row != nullptr ? row->console : QString();
+    const bool to_options = from_options;
+    from_options = false;
+    Open({});
+    if (to_options && options) {
+        options(console);
+    }
+}
+
+void CoresPanel::Open(const QString& id) {
+    from_options = false;
+    if (!id.isEmpty() && options) {
+        if (const CoreRow* row = RowOf(id); row != nullptr && options(row->console)) {
+            current = id;
+            open.clear();
+            PlaceSearch();
+            update();
+            return;
+        }
+    }
+    open = id;
+    if (!id.isEmpty()) {
+        current = id;
+    }
+    game_first = 0;
+    hover_hit = -1;
+    hover_row = -1;
+    if (search->hasFocus() && parentWidget() != nullptr) {
+        parentWidget()->setFocus();
+    }
+    PlaceSearch();
+    update();
+}
+
+void CoresPanel::Primary(const CoreRow& row) {
+    if (!row.pending.isEmpty()) {
+        Play(1);
+        shelf->Restart();
+    } else if (row.crashed && row.has_previous) {
+        AskRollBack(row);
+    } else if (row.Update() || (!row.installed && row.latest > 0)) {
+        Play(1);
+        shelf->Install({row.id});
+    } else {
+        Play(3);
+    }
+}
+
+void CoresPanel::AskRemove(const CoreRow& row) {
+    if (!row.installed || row.built_in || !ask) {
+        Play(3);
+        return;
+    }
+    Play(1);
+    const QString id = row.id;
+    ask(QStringLiteral("Remove the %1 core?").arg(row.system), {QStringLiteral("REMOVE"), QStringLiteral("CANCEL")}, 1,
+        [this, id](int chosen) {
+            if (chosen == 0) {
+                shelf->Remove(id);
+            }
+        },
+        QStringLiteral("Its games stay in the library and its saves stay in Furoshiki's folder."));
+}
+
+void CoresPanel::AskRollBack(const CoreRow& row) {
+    if (!row.has_previous || !ask) {
+        Play(3);
+        return;
+    }
+    Play(1);
+    const QString id = row.id;
+    const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the revision before");
+    ask(QStringLiteral("Roll the %1 core back to %2?").arg(row.system, to), {QStringLiteral("ROLL BACK"), QStringLiteral("CANCEL")}, 0,
+        [this, id](int chosen) {
+            if (chosen == 0) {
+                shelf->RollBack(id);
+            }
+        },
+        {});
+}
+
+void CoresPanel::AskFile(const QString& zip) {
+    QString system, name, error;
+    int revision = 0;
+    if (!shelf->LookAtFile(zip, system, name, revision, error)) {
+        Play(3);
+        if (ask) {
+            ask(QStringLiteral("Couldn't install from %1").arg(QFileInfo(zip).fileName()), {QStringLiteral("OK")}, 0, [](int) {},
+                error.left(1).toUpper() + error.mid(1) + QLatin1Char('.'));
+        }
+        return;
+    }
+    const QString what = revision > 0 ? QStringLiteral("%1 r%2").arg(name.isEmpty() ? system : name).arg(revision)
+                                      : (name.isEmpty() ? system : name);
+    ask(QStringLiteral("Install the %1 core (%2) from %3?").arg(system, what, QFileInfo(zip).fileName()),
+        {QStringLiteral("INSTALL"), QStringLiteral("CANCEL")}, 1,
+        [this, zip](int chosen) {
+            if (chosen == 0) {
+                shelf->InstallFile(zip);
+            }
+        },
+        QStringLiteral("This file didn't come from Furoshiki. Only install cores from people you trust."));
+}
+
+void CoresPanel::OpenLicences(const CoreRow& row) {
+    Play(1);
+    if (!row.folder.isEmpty()) {
+        const QString licences = row.folder + QStringLiteral("/licenses");
+        const QString path = QFileInfo(licences).isDir() ? licences : row.folder + QStringLiteral("/COPYING.txt");
+        if (QFileInfo::exists(path)) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+            return;
+        }
+    }
+    if (program_licences) {
+        program_licences(); // a core packaged with the program: the program's licences cover it
+    }
+}
+
+void CoresPanel::OpenSource(const CoreRow& row) {
+    Play(1);
+    QString url = row.source_url;
+    if (url.startsWith(QStringLiteral("https://github.com/")) && !row.source_commit.isEmpty()) {
+        url += QStringLiteral("/tree/") + row.source_commit;
+    }
+    if (!url.isEmpty()) {
+        QDesktopServices::openUrl(QUrl(url));
+    }
+}
+
+bool CoresPanel::Key(int key) {
+    if (!open.isEmpty()) {
+        const CoreRow* row = RowOf(open);
+        switch (key) {
+        case Qt::Key_Escape:
+        case Qt::Key_Backspace:
+        case Qt::Key_Left:
+            Play(2);
+            Back();
+            return true;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            if (row != nullptr) {
+                Primary(*row);
+            }
+            return true;
+        case Qt::Key_Delete:
+            if (row != nullptr) {
+                AskRemove(*row);
+            }
+            return true;
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+            game_first = std::max(0, game_first + (key == Qt::Key_Up ? -1 : 1));
+            update();
+            return true;
+        case Qt::Key_F5:
+            shelf->Refresh();
+            return true;
+        default:
+            return false;
+        }
+    }
+    int at = -1;
+    for (int i = 0; i < shown.size(); ++i) {
+        at = all[shown[i]].id == current ? i : at;
+    }
+    switch (key) {
+    case Qt::Key_Up:
+    case Qt::Key_Down: {
+        if (shown.isEmpty() || (key == Qt::Key_Up && at <= 0) || (key == Qt::Key_Down && at >= shown.size() - 1)) {
+            return true;
+        }
+        const int to = at + (key == Qt::Key_Up ? -1 : 1);
+        current = all[shown[to]].id;
+        first = std::clamp(first, to - Rows() + 1, to);
+        Play(0);
+        update();
+        return true;
+    }
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Right:
+        if (!current.isEmpty()) {
+            Play(1);
+            Open(current);
+        }
+        return true;
+    case Qt::Key_Q:
+    case Qt::Key_E:
+        kind = static_cast<Kind>((kind + (key == Qt::Key_Q ? 2 : 1)) % 3);
+        first = 0;
+        Filter();
+        Play(0);
+        update();
+        return true;
+    case Qt::Key_F5:
+        Play(1);
+        shelf->Refresh();
+        return true;
+    case Qt::Key_Slash:
+    case Qt::Key_F:
+        search->setFocus();
+        search->selectAll();
+        Play(1);
+        return true;
+    case Qt::Key_Escape:
+        if (shelf->Work().busy) {
+            shelf->Cancel();
+            Play(2);
+            return true;
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
+QList<QPair<QString, int>> CoresPanel::KeyHints() const {
+    if (!open.isEmpty()) {
+        QList<QPair<QString, int>> hints;
+        const CoreRow* row = RowOf(open);
+        const CoreWork work = shelf->Work();
+        const bool busy_here = work.busy && work.id == open;
+        if (row != nullptr && !busy_here) {
+            if (!row->pending.isEmpty()) {
+                hints.append({QStringLiteral("ENTER RESTART"), Qt::Key_Return});
+            } else if (row->Update()) {
+                hints.append({QStringLiteral("ENTER UPDATE"), Qt::Key_Return});
+            } else if (!row->installed && row->latest > 0) {
+                hints.append({QStringLiteral("ENTER INSTALL"), Qt::Key_Return});
+            }
+            if (row->installed && !row->built_in && row->pending != QStringLiteral("remove")) {
+                hints.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
+            }
+        }
+        hints.append({busy_here ? QStringLiteral("ESC CANCEL") : QStringLiteral("ESC CORES"), Qt::Key_Escape});
+        return hints;
+    }
+    return {{QStringLiteral("↑"), Qt::Key_Up},
+            {QStringLiteral("↓ ROW"), Qt::Key_Down},
+            {QStringLiteral("ENTER OPEN"), Qt::Key_Return},
+            {QStringLiteral("Q E KIND"), Qt::Key_E},
+            {QStringLiteral("F5 CHECK"), Qt::Key_F5},
+            {QStringLiteral("/ SEARCH"), Qt::Key_Slash},
+            {shelf->Work().busy ? QStringLiteral("ESC CANCEL") : QStringLiteral("ESC SECTIONS"), Qt::Key_Escape}};
+}
+
+bool CoresPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == search && event->type() == QEvent::KeyPress) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Escape) {
+            if (!search->text().isEmpty()) {
+                search->clear();
+            } else {
+                parentWidget()->setFocus();
+            }
+            return true;
+        }
+        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter || key->key() == Qt::Key_Down || key->key() == Qt::Key_Tab) {
+            parentWidget()->setFocus();
+            if (entered) {
+                entered();
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void CoresPanel::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    p.scale(style.scale, style.scale);
+    hits.clear();
+    if (const CoreRow* row = open.isEmpty() ? nullptr : RowOf(open); row != nullptr) {
+        PaintCore(p, *row);
+    } else {
+        if (!open.isEmpty()) {
+            open.clear(); // the core is gone (removed): back to the list
+            PlaceSearch();
+        }
+        PaintList(p);
+    }
+}
+
+void CoresPanel::PaintList(QPainter& p) {
+    const double W = Width(), H = Height();
+    const double right = W - Bar;
+    const auto button = [&](double x_right, double y, const QString& text, bool strong, bool enabled, std::function<void()> act) {
+        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + 20;
+        const QRectF box(x_right - wide, y, wide, 24);
+        const bool over = enabled && hover_hit == hits.size();
+        if (strong && enabled) {
+            p.fillRect(box, over ? style.ink : style.accent);
+        } else {
+            p.setPen(QPen(enabled ? (over ? style.ink : style.rule) : Faded(style.rule, 0.5), 1));
+            p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
+            p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? style.ground : enabled ? style.ink : Faded(style.muted, 0.6), 2);
+        hits.append({box, enabled ? std::move(act) : std::function<void()>()});
+        return box.left();
+    };
+    const CoreWork work = shelf->Work();
+    int updates = 0, installed = 0, consoles = 0, engines = 0;
+    for (const CoreRow& row : all) {
+        updates += row.Update() ? 1 : 0;
+        installed += row.installed ? 1 : 0;
+        consoles += row.pc_engine ? 0 : 1;
+        engines += row.pc_engine ? 1 : 0;
+    }
+    double x = right;
+    // The options under every core's own (the home page's Default settings).
+    if (options) {
+        x = button(x, 3, QStringLiteral("DEFAULT SETTINGS"), false, true, [this] {
+                Play(1);
+                options(QString());
+            }) - 18;
+    }
+    if (updates > 0) {
+        x = button(x, 3, QStringLiteral("UPDATE ALL %1").arg(updates), true, !work.busy, [this] {
+                QStringList ids;
+                for (const CoreRow& row : all) {
+                    if (row.Update()) {
+                        ids.append(row.id);
+                    }
+                }
+                Play(1);
+                shelf->Install(ids);
+            }) - 6;
+    }
+    x = button(x, 3, QStringLiteral("FROM FILE…"), false, !work.busy, [this] {
+            Play(1);
+            if (files_ask) {
+                files_ask();
+            }
+        }) - 6;
+    button(x, 3, QStringLiteral("CHECK FOR UPDATES"), false, !work.busy, [this] {
+        Play(1);
+        shelf->Refresh();
+    });
+
+    // The kinds, a segmented bar; the states, chips under it.
+    {
+        double cx = 0;
+        const auto segment = [&](const QString& text, int n, bool on, Kind to) {
+            const QString said = QStringLiteral("%1 %2").arg(text).arg(n);
+            const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said) + 16;
+            const QRectF box(cx, ChipsTop, wide, 22);
+            const bool over = hover_hit == hits.size();
+            if (on) {
+                p.fillRect(box, style.ink);
+            } else if (over) {
+                p.fillRect(box, Faded(style.ink, 0.08));
+            }
+            p.setPen(QPen(style.rule, 1));
+            p.setBrush(QBrush(Qt::NoBrush));
+            p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+            Put(p, style.mono_small, box.center().x(), ChipsTop + 15, said, on ? style.ground : over ? style.ink : style.muted, 2);
+            hits.append({box, [this, to] {
+                             kind = to;
+                             first = 0;
+                             Filter();
+                             Play(0);
+                         }});
+            cx += wide - 1;
+        };
+        segment(QStringLiteral("ALL"), static_cast<int>(all.size()), kind == AnyKind, AnyKind);
+        segment(QStringLiteral("CONSOLES"), consoles, kind == Consoles, Consoles);
+        if (engines > 0 || kind == PcEngines) {
+            segment(QStringLiteral("PC"), engines, kind == PcEngines, PcEngines);
+        }
+        double sx = 0;
+        const std::pair<State, const char*> filters[] = {
+            {AnyState, "ALL"}, {Installed, "INSTALLED"}, {NotInstalled, "NOT INSTALLED"}, {Updates, "UPDATES"}};
+        for (const auto& [which, name] : filters) {
+            const QString said = QString::fromLatin1(name);
+            const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said);
+            const bool on = state == which, over = hover_hit == hits.size();
+            Put(p, style.mono_small, sx, FiltersTop + 12, said, on || over ? style.ink : style.muted);
+            if (on) {
+                p.fillRect(QRectF(sx, FiltersTop + 17, wide, 2), style.accent);
+            }
+            hits.append({QRectF(sx - 6, FiltersTop - 2, wide + 12, 24), [this, to = which] {
+                             state = to;
+                             first = 0;
+                             Filter();
+                             Play(0);
+                         }});
+            sx += wide + 22;
+        }
+    }
+
+    // A download running: what, how far, and Cancel.
+    double head = FiltersTop + 28;
+    if (work.busy) {
+        const QRectF band(0, head, right, WorkTall - 6);
+        p.fillRect(band, style.raised.alpha() > 0 ? style.raised : Faded(style.ink, 0.06));
+        QString said = work.doing.toUpper();
+        if (work.total > 0 && work.done > 0 && work.done < work.total) {
+            said += QStringLiteral(" · %1 OF %2").arg(Size(work.done).chopped(3), Size(work.total));
+        }
+        if (work.queued > 0) {
+            said += QStringLiteral(" · %1 MORE").arg(work.queued);
+        }
+        Put(p, style.mono_small, 10, head + 12, said, style.ink);
+        const double bar_right = right - 90;
+        p.fillRect(QRectF(10, head + 19, bar_right - 10, 3), Faded(style.ink, 0.16));
+        if (work.total > 0) {
+            const double part = std::clamp(static_cast<double>(work.done) / static_cast<double>(work.total), 0.0, 1.0);
+            p.fillRect(QRectF(10, head + 19, (bar_right - 10) * part, 3), style.accent);
+        }
+        button(right - 8, head + 2, QStringLiteral("CANCEL"), false, true, [this] {
+            Play(2);
+            shelf->Cancel();
+        });
+        head += WorkTall;
+    }
+
+    const double system_left = 12, core_left = right * 0.25, version_left = right * 0.39, size_right = right * 0.60,
+                 library_right = right * 0.70, supported_right = right * 0.80, state_left = right * 0.83;
+    Put(p, style.head, system_left, head + 13, QStringLiteral("SYSTEM"), style.muted);
+    Put(p, style.head, core_left, head + 13, QStringLiteral("CORE"), style.muted);
+    Put(p, style.head, version_left, head + 13, QStringLiteral("VERSION"), style.muted);
+    Put(p, style.head, size_right, head + 13, QStringLiteral("SIZE"), style.muted, 1);
+    Put(p, style.head, library_right, head + 13, QStringLiteral("IN LIBRARY"), style.muted, 1);
+    Put(p, style.head, supported_right, head + 13, QStringLiteral("SUPPORTED"), style.muted, 1);
+    Put(p, style.head, state_left, head + 13, QStringLiteral("STATE"), style.muted);
+    const double list_top = ListTop();
+    p.fillRect(QRectF(0, list_top - 1, right, 1), style.rule);
+
+    const int rows = Rows();
+    p.save();
+    p.setClipRect(QRectF(0, list_top, W, rows * RowTall));
+    for (int i = first; i < std::min<int>(shown.size(), first + rows); ++i) {
+        const CoreRow& row = all[shown[i]];
+        const double top = list_top + (i - first) * RowTall, base = top + 17;
+        const bool here = row.id == current;
+        if (i == hover_row) {
+            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
+        }
+        if (here) {
+            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+        }
+        Put(p, style.row, system_left, base, Fit(row.system, style.row, core_left - system_left - 10), row.installed ? style.ink : Faded(style.ink, 0.62));
+        Put(p, style.mono_small, core_left, base, Fit(row.name.toUpper(), style.mono_small, version_left - core_left - 8), style.muted);
+        Put(p, style.mono_small, version_left, base, Fit(VersionOf(row).toUpper(), style.mono_small, size_right - version_left - 60), style.muted);
+        Put(p, style.mono_small, size_right, base, Size(row.installed ? row.installed_size : row.download_size), style.muted, 1);
+        const Counts c = counts.value(row.console);
+        Put(p, style.mono_small, library_right, base, QString::number(c.in_library), c.in_library > 0 ? style.ink : style.muted, 1);
+        Put(p, style.mono_small, supported_right, base, any_supported ? QString::number(c.supported) : QStringLiteral("-"), style.muted, 1);
+        Put(p, style.mono_small, state_left, base, Fit(StateSaid(row), style.mono_small, right - state_left - 20),
+            Accented(row) ? style.accent : style.muted);
+        // An arrow: the row opens the core's page.
+        p.setPen(QPen(style.muted, 1.3));
+        p.drawLine(QPointF(right - 12, top + 8), QPointF(right - 8, top + 12.5));
+        p.drawLine(QPointF(right - 8, top + 12.5), QPointF(right - 12, top + 17));
+        p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.5));
+    }
+    if (shown.isEmpty()) {
+        const QString said = all.isEmpty() ? (shelf->Fetched() ? QStringLiteral("No cores for this computer yet")
+                                                                : QStringLiteral("Loading the list of cores…"))
+                                            : QStringLiteral("No cores match");
+        Put(p, style.row, right / 2, list_top + 40, said, style.muted, 2);
+    }
+    p.restore();
+
+    // The foot: how many, and whether the list is the one kept from before.
+    const double foot = H - FootTall + 20;
+    p.fillRect(QRectF(0, H - FootTall, right, 1), style.rule);
+    QString summary = QStringLiteral("%1 CORES · %2 INSTALLED").arg(all.size()).arg(installed);
+    if (updates > 0) {
+        summary += QStringLiteral(" · %1 %2").arg(updates).arg(updates == 1 ? QStringLiteral("UPDATE") : QStringLiteral("UPDATES"));
+    }
+    Put(p, style.mono_small, 0, foot, summary, style.muted);
+    QString note;
+    if (!shelf->IndexProblem().isEmpty()) {
+        note = shelf->IndexProblem();
+    } else if (shelf->Offline()) {
+        note = QStringLiteral("Offline · showing installed cores");
+    }
+    if (!note.isEmpty()) {
+        Put(p, style.mono_small, right, foot, note.toUpper(), style.accent, 1);
+    }
+}
+
+void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
+    const double W = Width(), H = Height();
+    const double right = W - Bar;
+    const CoreWork work = shelf->Work();
+    const auto button = [&](double x_right, double y, const QString& text, bool strong, std::function<void()> act) {
+        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + 24;
+        const QRectF box(x_right - wide, y, wide, 26);
+        const bool over = hover_hit == hits.size();
+        if (strong) {
+            p.fillRect(box, over ? style.ink : style.accent);
+        } else {
+            p.setPen(QPen(over ? style.ink : style.rule, 1));
+            p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
+            p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+        Put(p, style.mono, box.center().x(), y + 17, text, strong ? style.ground : style.ink, 2);
+        hits.append({box, std::move(act)});
+        return box.left();
+    };
+    const auto link = [&](double x, double y, const QString& text, std::function<void()> act) {
+        const bool over = hover_hit == hits.size();
+        const double wide = Put(p, style.row, x, y, text, style.ink);
+        p.fillRect(QRectF(x, y + 3, wide, 1), over ? style.accent : Faded(style.ink, 0.5));
+        hits.append({QRectF(x - 2, y - 14, wide + 4, 20), std::move(act)});
+        return wide;
+    };
+
+    // Back to the list.
+    {
+        const bool over = hover_hit == hits.size();
+        p.setPen(QPen(over ? style.ink : style.muted, 1.3));
+        p.drawLine(QPointF(6, 6), QPointF(2, 10.5));
+        p.drawLine(QPointF(2, 10.5), QPointF(6, 15));
+        const double wide = Put(p, style.mono_small, 12, 15, from_options ? QStringLiteral("OPTIONS") : QStringLiteral("CORES"), over ? style.ink : style.muted);
+        hits.append({QRectF(-4, 0, wide + 22, 22), [this] {
+                         Play(2);
+                         Back();
+                     }});
+    }
+
+    // The system's name, and what is installed or offered.
+    QFont big = style.row;
+    big.setPixelSize(30);
+    big.setBold(true);
+    double x = right;
+    if (work.busy && work.id == row.id) {
+        x = button(x, 34, QStringLiteral("CANCEL"), false, [this] {
+                Play(2);
+                shelf->Cancel();
+            }) - 8;
+    } else if (!row.pending.isEmpty()) {
+        x = button(x, 34, QStringLiteral("RESTART TO APPLY"), true, [this, id = row.id] {
+                if (const CoreRow* now = RowOf(id)) {
+                    Primary(*now);
+                }
+            }) - 8;
+    } else if (row.Update()) {
+        const QString size = Size(row.download_size);
+        const QString label = size.isEmpty() ? QStringLiteral("UPDATE TO R%1").arg(row.latest)
+                                             : QStringLiteral("UPDATE TO R%1 · %2").arg(row.latest).arg(size);
+        x = button(x, 34, label, true,
+                   [this, id = row.id] {
+                       if (const CoreRow* now = RowOf(id)) {
+                           Primary(*now);
+                       }
+                   }) - 8;
+    } else if (!row.installed && row.latest > 0) {
+        const QString size = Size(row.download_size);
+        const QString label = size.isEmpty() ? QStringLiteral("INSTALL") : QStringLiteral("INSTALL · %1").arg(size);
+        x = button(x, 34, label, true, [this, id = row.id] {
+                if (const CoreRow* now = RowOf(id)) {
+                    Primary(*now);
+                }
+            }) - 8;
+    }
+    if (row.has_previous && row.pending.isEmpty() && !(work.busy && work.id == row.id)) {
+        const QString to = row.previous > 0 ? QStringLiteral("ROLL BACK TO R%1").arg(row.previous) : QStringLiteral("ROLL BACK");
+        x = button(x, 34, to, false, [this, id = row.id] {
+                if (const CoreRow* now = RowOf(id)) {
+                    AskRollBack(*now);
+                }
+            }) - 8;
+    }
+    if (row.installed && !row.built_in && row.pending != QStringLiteral("remove") && !(work.busy && work.id == row.id)) {
+        x = button(x, 34, QStringLiteral("REMOVE…"), false, [this, id = row.id] {
+                if (const CoreRow* now = RowOf(id)) {
+                    AskRemove(*now);
+                }
+            }) - 8;
+    }
+    Put(p, big, 0, 62, Fit(row.system, big, x - 16), style.ink);
+    {
+        QStringList parts;
+        const QString version = VersionOf(row);
+        parts.append(row.name.isEmpty() ? row.id : row.name + (version.isEmpty() ? QString() : QLatin1Char(' ') + version));
+        if (!row.engine.isEmpty()) {
+            parts.append(row.engine); // what a PC engine core plays: "AliceSoft System 4"
+        }
+        if (const QString size = Size(row.installed ? row.installed_size : row.download_size); !size.isEmpty()) {
+            parts.append(size);
+        }
+        if (!row.licence.isEmpty()) {
+            parts.append(row.licence);
+        }
+        double lx = Put(p, style.row, 0, 88, parts.join(QStringLiteral(" · ")), style.muted);
+        if (row.installed) {
+            lx += Put(p, style.row, lx, 88, QStringLiteral(" · "), style.muted);
+            lx += link(lx, 88, QStringLiteral("licences"), [this, id = row.id] {
+                if (const CoreRow* now = RowOf(id)) {
+                    OpenLicences(*now);
+                }
+            });
+        }
+        if (!row.source_url.isEmpty()) {
+            lx += Put(p, style.row, lx, 88, QStringLiteral(" · "), style.muted);
+            link(lx, 88, QStringLiteral("source code"), [this, id = row.id] {
+                if (const CoreRow* now = RowOf(id)) {
+                    OpenSource(*now);
+                }
+            });
+        }
+    }
+
+    // What the user needs to know before anything else: a start that failed, a newer program
+    // needed, a core from a file, a restart waiting.
+    double y = 104;
+    QString notice;
+    if (row.crashed) {
+        notice = row.has_previous ? QStringLiteral("Couldn't start this core last time. Roll it back, or start one of its games to try again.")
+                                  : QStringLiteral("Couldn't start this core last time. Start one of its games to try again.");
+    } else if (!row.pending.isEmpty()) {
+        notice = row.pending == QStringLiteral("remove")     ? QStringLiteral("Removed when Furoshiki starts again.")
+                 : row.pending == QStringLiteral("rollback") ? QStringLiteral("Rolled back when Furoshiki starts again.")
+                                                              : QStringLiteral("Updated when Furoshiki starts again.");
+    } else if (!row.needs_program.isEmpty() && (row.latest == 0 || !row.installed)) {
+        notice = QStringLiteral("Needs Furoshiki %1 or newer.").arg(row.needs_program);
+    } else if (row.local) {
+        notice = QStringLiteral("Installed from a file.");
+    } else if (row.built_in) {
+        notice = QStringLiteral("Built into this copy of Furoshiki.");
+    }
+    if (!notice.isEmpty()) {
+        Put(p, style.row, 0, y + 14, notice, row.crashed || !row.needs_program.isEmpty() ? style.accent : style.muted);
+        y += 26;
+    }
+
+    // Plain facts: where it runs, what becomes of its saves.
+    y += 8;
+    double mx = 0;
+    const auto fact = [&](const QString& label, const QString& value) {
+        if (value.isEmpty()) {
+            return;
+        }
+        Put(p, style.head, mx, y + 10, label, style.muted);
+        const double wide = Put(p, style.row, mx, y + 30, value, style.ink);
+        mx += std::max(wide, 120.0) + 40;
+    };
+    fact(QStringLiteral("RUNS ON"), row.runs_on);
+    fact(QStringLiteral("SAVES"), row.saves_note);
+    if (mx > 0) {
+        y += 44;
+    }
+
+    // What the update brings.
+    if (row.Update() && !row.notes.isEmpty()) {
+        y += 6;
+        const QRectF callout(0, y, right, 52);
+        p.fillRect(callout, style.raised.alpha() > 0 ? style.raised : Faded(style.ink, 0.06));
+        Put(p, style.mono_small, 14, y + 18, QStringLiteral("NEW IN R%1").arg(row.latest), style.ink);
+        Put(p, style.row, 14, y + 40, Fit(row.notes, style.row, right - 28), style.muted);
+        y += 60;
+    }
+
+    // Its games: those in the library first, then those a script reads.
+    y += 10;
+    const QList<GameLine> lines = game_lines.value(row.console);
+    const double library_left = right * 0.62, supported_left = right * 0.76;
+    Put(p, style.head, 0, y + 13, QStringLiteral("GAME"), style.muted);
+    Put(p, style.head, library_left, y + 13, QStringLiteral("IN LIBRARY"), style.muted);
+    Put(p, style.head, supported_left, y + 13, QStringLiteral("SUPPORTED"), style.muted);
+    y += 18;
+    p.fillRect(QRectF(0, y - 1, right, 1), style.rule);
+    const double table_tall = std::max(0.0, H - FootTall - y);
+    const int room = std::max(1, static_cast<int>(table_tall / RowTall));
+    game_first = std::clamp(game_first, 0, std::max(0, static_cast<int>(lines.size()) - room));
+    p.save();
+    p.setClipRect(QRectF(0, y, right, table_tall));
+    for (int i = game_first; i < std::min<int>(lines.size(), game_first + room); ++i) {
+        const GameLine& line = lines[i];
+        const double top = y + (i - game_first) * RowTall, base = top + 17;
+        Put(p, style.row, 0, base, Fit(line.title, style.row, library_left - 16), style.ink);
+        Put(p, style.mono_small, library_left, base, line.in_library ? QStringLiteral("YES") : QStringLiteral("NO"),
+            line.in_library ? style.ink : style.muted);
+        const QString supported = !any_supported ? QStringLiteral("-")
+                                                 : QStringLiteral("%1 · %2").arg(line.supported ? QStringLiteral("YES") : QStringLiteral("NO"), line.id);
+        Put(p, style.mono_small, supported_left, base, Fit(supported, style.mono_small, right - supported_left), line.supported ? style.ink : style.muted);
+        p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.5));
+    }
+    if (lines.isEmpty()) {
+        Put(p, style.row, 0, y + 22, QStringLiteral("No games of this system in the library or the scripts' lists yet."), style.muted);
+    }
+    p.restore();
+
+    const double foot = H - FootTall + 20;
+    p.fillRect(QRectF(0, H - FootTall, right, 1), style.rule);
+    const Counts c = counts.value(row.console);
+    QString summary = QStringLiteral("%1 GAMES · %2 IN YOUR LIBRARY").arg(lines.size()).arg(c.in_library);
+    if (any_supported) {
+        summary += QStringLiteral(" · %1 SUPPORTED").arg(c.supported);
+    }
+    Put(p, style.mono_small, 0, foot, summary, style.muted);
+}
+
+void CoresPanel::mousePressEvent(QMouseEvent* event) {
+    if (search->hasFocus() && parentWidget() != nullptr) {
+        parentWidget()->setFocus();
+    }
+    if (entered) {
+        entered();
+    }
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    const QPointF at = Sheet(event->position());
+    for (const Hit& hit : hits) {
+        if (hit.area.contains(at) && hit.act) {
+            hit.act();
+            update();
+            return;
+        }
+    }
+    const int row = RowAt(at.y());
+    if (row >= 0) {
+        current = all[shown[row]].id;
+        Play(1);
+        Open(current);
+    }
+}
+
+void CoresPanel::mouseMoveEvent(QMouseEvent* event) {
+    const QPointF at = Sheet(event->position());
+    int over = -1;
+    for (int i = 0; i < hits.size(); ++i) {
+        over = hits[i].act && hits[i].area.contains(at) ? i : over;
+    }
+    const int row = RowAt(at.y());
+    if (over != hover_hit || row != hover_row) {
+        hover_hit = over;
+        hover_row = row;
+        setCursor(over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        update();
+    }
+}
+
+void CoresPanel::leaveEvent(QEvent*) {
+    hover_hit = -1;
+    hover_row = -1;
+    update();
+}
+
+void CoresPanel::wheelEvent(QWheelEvent* event) {
+    const int steps = -event->angleDelta().y() / 40;
+    const int by = steps == 0 ? (event->angleDelta().y() < 0 ? 1 : -1) : steps;
+    if (!open.isEmpty()) {
+        game_first = std::max(0, game_first + by);
+    } else {
+        first = std::clamp(first + by, 0, std::max(0, static_cast<int>(shown.size()) - Rows()));
+        hover_row = RowAt(Sheet(event->position()).y());
+    }
+    update();
+}
+
+void CoresPanel::ClickAt(const QPointF& sheet) {
+    const QPointF at = sheet * style.scale;
+    QMouseEvent press(QEvent::MouseButtonPress, at, mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    mousePressEvent(&press);
+}
+
+} // namespace Home

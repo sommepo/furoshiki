@@ -65,7 +65,14 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
-            android:resizeableActivity="true" />
+            android:resizeableActivity="true">
+            <!-- A picture shared from the browser, taken by the box art window (BoxArt.kt). -->
+            <intent-filter android:label="@string/use_as_box_art">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
 
         <!-- Furoshiki as the device's home screen (HomeScreen.kt): off until switched on in
              Settings, so a phone is never asked whether this is its launcher. The first display's
@@ -601,7 +608,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_settings" />
         <activity
@@ -610,7 +617,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_statistics" />
         <!-- Settings › About › Open-source licences (assets/licenses, home/tools/licences.py). -->
@@ -618,7 +625,7 @@
             android:name=".LicencesActivity"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="Open-source licences" />
         <activity
@@ -627,13 +634,24 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" />
+        <!-- Settings › Cores: cores built in, installed or offered for download (CoreStore). -->
+        <activity
+            android:name=".CoresActivity"
+            android:process=":game"
+            android:taskAffinity="${applicationId}.play"
+            android:exported="false"
+            android:screenOrientation="behind"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Reader"
+            android:label="@string/furoshiki_cores" />
         <activity
             android:name=".GameScriptsActivity"
             android:process=":game"
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_games" />
@@ -643,7 +661,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_games" />
         <activity
@@ -652,7 +670,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_crt" />
         <activity
@@ -680,7 +698,7 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/Theme.Reader"
             android:label="@string/reader_start_title" />
         <activity
@@ -689,9 +707,9 @@
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
+            android:theme="@style/Theme.Reader.OverGame"
             android:label="@string/reader_backlog" />
 
         <!-- PackageInstaller's answers to the in-app updater (Updater.kt). -->

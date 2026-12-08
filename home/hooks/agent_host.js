@@ -155,7 +155,10 @@ const __furoshiki = (function () {
 // game active. Games that poll mouse buttons with GetKeyState while active (such as Rance X at
 // 0x4fca4f) would otherwise treat clicks in external windows as game input. Report mouse buttons
 // as released from press until release whenever a press starts over another process's window,
-// ignoring click-through windows (WS_EX_TRANSPARENT, such as Furoshiki's overlay).
+// ignoring click-through windows (WS_EX_TRANSPARENT, such as Furoshiki's overlay). The same is
+// done for raw input (WM_INPUT, which the window in front gets wherever the pointer is) and, in
+// keepPadFromGame, for a DirectInput mouse; GetAsyncKeyState's "pressed since the last call" bit
+// is cleared too, for a click pressed and let go between two of the game's calls.
 (function keepOtherWindowsClicks() {
     if (Process.platform !== 'windows') return;
     try {
@@ -196,16 +199,67 @@ const __furoshiki = (function () {
             if (pressed[vk] === undefined) pressed[vk] = overAnother();
             return pressed[vk];
         }
-        const oneKey = {
+        // Presses that come as events (raw input, DirectInput's buffer): a press over another
+        // program's window is dropped, and so is the release that ends it.
+        const eventPressed = {};
+        function eventHidden(vk, down) {
+            if (down) {
+                if (eventPressed[vk] === undefined) eventPressed[vk] = overAnother();
+                return eventPressed[vk];
+            }
+            const was = eventPressed[vk] === true;
+            delete eventPressed[vk];
+            return was;
+        }
+        globalThis.furoshikiClicks = { hidden, eventHidden };
+        let saidHidden = false;
+        function told() {
+            if (!saidHidden) {
+                saidHidden = true;
+                console.log('[furoshiki] a click on another window was kept from the game');
+            }
+        }
+        const oneKey = (async) => ({
             onEnter(args) { this.vk = args[0].toInt32() & 0xff; },
             onLeave(result) {
                 if (buttons.indexOf(this.vk) < 0) return;
                 const state = result.toInt32() & 0xffff;
-                if (hidden(this.vk, (state & 0x8000) !== 0)) result.replace(ptr(state & 0x7fff));
+                const down = (state & 0x8000) !== 0;
+                // GetKeyState's low bit is a toggle; GetAsyncKeyState's says "pressed since the last call".
+                if (hidden(this.vk, down)) {
+                    told();
+                    result.replace(ptr(state & (async ? 0x7ffe : 0x7fff)));
+                } else if (async && !down && (state & 1) !== 0 && overAnother()) {
+                    told();
+                    result.replace(ptr(state & 0x7ffe));
+                }
             },
-        };
-        Interceptor.attach(user32.getExportByName('GetKeyState'), oneKey);
-        Interceptor.attach(user32.getExportByName('GetAsyncKeyState'), oneKey);
+        });
+        Interceptor.attach(user32.getExportByName('GetKeyState'), oneKey(false));
+        Interceptor.attach(user32.getExportByName('GetAsyncKeyState'), oneKey(true));
+        // RAWINPUT: the header (16 bytes in a 32-bit program, 24 in a 64-bit one), then RAWMOUSE:
+        // its flags (2), padding (2), then usButtonFlags: each button's down and up bits.
+        const rawButtons = [[0x01, 0x1, 0x2], [0x02, 0x4, 0x8], [0x04, 0x10, 0x20], [0x05, 0x40, 0x80], [0x06, 0x100, 0x200]];
+        const rawHeader = Process.pointerSize === 8 ? 24 : 16;
+        Interceptor.attach(user32.getExportByName('GetRawInputData'), {
+            onEnter(args) { this.command = args[1].toUInt32(); this.data = args[2]; },
+            onLeave(result) {
+                // RID_INPUT, a buffer filled, of the mouse (RIM_TYPEMOUSE 0).
+                if (this.command !== 0x10000003 || this.data.isNull() || result.toInt32() <= 0) return;
+                if (this.data.readU32() !== 0) return;
+                const at = this.data.add(rawHeader + 4);
+                let flags = at.readU16();
+                const before = flags;
+                for (const [vk, down, up] of rawButtons) {
+                    if ((flags & down) !== 0 && eventHidden(vk, true)) flags &= ~down;
+                    if ((flags & up) !== 0 && eventHidden(vk, false)) flags &= ~up;
+                }
+                if (flags !== before) {
+                    told();
+                    at.writeU16(flags);
+                }
+            },
+        });
         Interceptor.attach(user32.getExportByName('GetKeyboardState'), {
             onEnter(args) { this.keys = args[0]; },
             onLeave(result) {
@@ -227,7 +281,8 @@ const __furoshiki = (function () {
 // the popup holds the controller and until all buttons pressed during that time are released.
 // While active, controller polls return an idle state across DirectInput 8 (buttons cleared,
 // POV hats centered, axes held at their last pre-popup values, buffered events dropped; used by
-// Rance 01 and Subahibi), XInput, and winmm joystick APIs. Keyboard and mouse input are untouched.
+// Rance 01 and Subahibi), XInput, and winmm joystick APIs. The keyboard is untouched; a
+// DirectInput mouse has its presses over other windows kept from the game (keepOtherWindowsClicks).
 (function keepPadFromGame() {
     if (Process.platform !== 'windows' || typeof FUROSHIKI_PAD_FILE === 'undefined') return;
     const abi = Process.pointerSize === 4 ? 'stdcall' : 'win64';
@@ -318,26 +373,40 @@ const __furoshiki = (function () {
             const getDeviceInfo = new NativeFunction(table.add(15 * ps).readPointer(), 'int', ['pointer', 'pointer'], abi);
             call(table, 2, 'uint', ['pointer'])(device);
             release(di);
-            const isJoystick = {}; // by device
+            const types = {}; // by device
             const info = Memory.alloc(kind.info);
             keepAlive.push(info);
-            function joystick(self) {
+            function typeOf(self) {
                 const key = self.toString();
-                if (isJoystick[key] === undefined) {
+                if (types[key] === undefined) {
                     info.writeU32(kind.info);
                     // dwDevType's low byte: 0x12 a mouse, 0x13 a keyboard, any other a game's controller.
-                    const type = getDeviceInfo(self, info) >= 0 ? info.add(36).readU32() & 0xff : 0x13;
-                    isJoystick[key] = type !== 0x12 && type !== 0x13;
+                    types[key] = getDeviceInfo(self, info) >= 0 ? info.add(36).readU32() & 0xff : 0x13;
                 }
-                return isJoystick[key];
+                return types[key];
             }
+            function joystick(self) {
+                const type = typeOf(self);
+                return type !== 0x12 && type !== 0x13;
+            }
+            const mouseButtons = [0x01, 0x02, 0x04, 0x05, 0x06]; // DirectInput's buttons 0-4 as virtual keys
             const rest = {}; // by device: the axes and sliders as they were while the controller was the game's
             if (attach(getDeviceState, {
                 onEnter(args) { this.self = args[0]; this.size = args[1].toUInt32(); this.data = args[2]; },
                 onLeave(result) {
+                    if (result.toInt32() < 0 || this.data.isNull()) return;
+                    // DIMOUSESTATE (16 bytes) and DIMOUSESTATE2 (20): three axes, then 4 or 8 buttons.
+                    if ((this.size === 16 || this.size === 20) && typeOf(this.self) === 0x12 && globalThis.furoshikiClicks) {
+                        for (let b = 0; b < mouseButtons.length && 12 + b < this.size; b++) {
+                            const at = this.data.add(12 + b);
+                            const state = at.readU8();
+                            if (globalThis.furoshikiClicks.hidden(mouseButtons[b], (state & 0x80) !== 0)) at.writeU8(state & 0x7f);
+                        }
+                        return;
+                    }
                     // DIJOYSTATE (80 bytes) and DIJOYSTATE2 (272): six axes and two sliders,
                     // four hats, then 32 or 128 buttons.
-                    if (result.toInt32() < 0 || this.data.isNull() || (this.size !== 80 && this.size !== 272)) return;
+                    if (this.size !== 80 && this.size !== 272) return;
                     const key = this.self.toString();
                     if (!kept()) {
                         rest[key] = this.data.readByteArray(32);
@@ -350,9 +419,36 @@ const __furoshiki = (function () {
                 },
             })) count++;
             if (attach(getDeviceData, {
-                onEnter(args) { this.self = args[0]; this.events = args[2]; this.count = args[3]; },
+                onEnter(args) {
+                    this.self = args[0];
+                    this.stride = args[1].toUInt32();
+                    this.events = args[2];
+                    this.count = args[3];
+                    this.peek = (args[4].toUInt32() & 1) !== 0; // DIGDD_PEEK
+                },
                 onLeave(result) {
-                    if (result.toInt32() < 0 || this.events.isNull() || this.count.isNull() || !kept()) return;
+                    if (result.toInt32() < 0 || this.events.isNull() || this.count.isNull()) return;
+                    if (typeOf(this.self) === 0x12) {
+                        // DIDEVICEOBJECTDATA: the offset (DIMOFS_BUTTON0 is 12), then the data (0x80 down).
+                        if (this.peek || !globalThis.furoshikiClicks || this.stride < 8) return;
+                        const n = this.count.readU32();
+                        let kept_ = 0;
+                        for (let i = 0; i < n; i++) {
+                            const event = this.events.add(i * this.stride);
+                            const offset = event.readU32();
+                            let keep = true;
+                            if (offset >= 12 && offset < 12 + mouseButtons.length) {
+                                const down = (event.add(4).readU32() & 0x80) !== 0;
+                                keep = !globalThis.furoshikiClicks.eventHidden(mouseButtons[offset - 12], down);
+                            }
+                            if (!keep) continue;
+                            if (kept_ !== i) this.events.add(kept_ * this.stride).writeByteArray(event.readByteArray(this.stride));
+                            kept_++;
+                        }
+                        if (kept_ !== n) this.count.writeU32(kept_);
+                        return;
+                    }
+                    if (!kept()) return;
                     if (joystick(this.self)) this.count.writeU32(0); // read and dropped
                 },
             })) count++;

@@ -61,6 +61,12 @@ struct PlaySetting {
 };
 
 /// A console the program has a core for, and what that core understands.
+/// A core that plays a PC game engine's games (xsystem4's System 4), not a console's: its
+/// games are PC games, shown under PC; the engine is a detail of the core and of each game.
+[[nodiscard]] inline bool IsPcEngine(const QString& key) {
+    return key == QLatin1String("system4");
+}
+
 struct PlayConsole {
     QString key;   ///< "ps1"
     QString name;  ///< Its label on the line: "PS1"

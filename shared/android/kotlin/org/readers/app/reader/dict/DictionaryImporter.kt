@@ -136,7 +136,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         // Native worker threads inherit the calling thread's priority. Raise background worker
         // priority to THREAD_PRIORITY_DEFAULT during import so work is not pinned to efficiency cores.
         val handle = database.engineHandle
-        if (handle == 0L) throw ImportException("Dictionary engine is not available")
+        if (handle == 0L) throw ImportException("Couldn't open your dictionaries. Close Furoshiki and try again.")
         val before = android.os.Process.getThreadPriority(android.os.Process.myTid())
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
         val f = try {
@@ -673,7 +673,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
     companion object {
         /** Parses an unsuccessful JNI importZip/importSqlite record into an [ImportException]. */
         internal fun engineImportError(fields: List<String>): ImportException {
-            val error = fields.getOrNull(3).orEmpty().ifEmpty { "The dictionary engine returned no response" }
+            val error = fields.getOrNull(3).orEmpty().ifEmpty { "Couldn't read this dictionary. Try importing it again." }
             return ImportException(
                 error,
                 alreadyThere = fields.getOrNull(1) == "1",

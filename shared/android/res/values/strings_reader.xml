@@ -28,6 +28,11 @@
     <string name="reader_statistics_nothing_today">Nothing read today</string>
     <string name="reader_games">Game scripts</string>
     <string name="reader_games_summary">Supported games and game scripts</string>
+    <string name="reader_settings_more">More</string>
+    <plurals name="reader_settings_count">
+        <item quantity="one">%d setting</item>
+        <item quantity="other">%d settings</item>
+    </plurals>
     <plurals name="reader_games_count">
         <item quantity="one">%d game with a game script</item>
         <item quantity="other">%d games with a game script</item>
@@ -97,7 +102,7 @@
     <string name="reader_routes_no_game">the game isn\'t running</string>
     <string name="reader_card_audio_as_general">Default (%1$s)</string>
     <string name="reader_card_audio_as_game">This game (%1$s)</string>
-    <string name="reader_stats_paused_icon">Reading timer paused</string>
+    <string name="reader_stats_paused_icon">Stats paused</string>
     <string name="reader_audio_question">Add audio to card?</string>
     <string name="reader_audio_listen">Play</string>
     <string name="reader_audio_stop">Stop</string>
@@ -160,8 +165,6 @@
 
     <!-- Dictionaries -->
     <string name="reader_dict_import">Import…</string>
-    <string name="reader_dict_faster_imports">Faster imports</string>
-    <string name="reader_dict_faster_imports_tip">Imports up to two dictionaries at a time when enough memory is free. Faster, but uses more RAM. Off: one at a time.</string>
     <!-- The dictionaries' setup as a file (DictionarySetup.kt), the same file as the desktop's. -->
     <string name="reader_dict_setup">Setup…</string>
     <string name="reader_dict_setup_export">Export setup…</string>
@@ -371,23 +374,55 @@
     <string name="reader_pref_furigana">Furigana</string>
     <string name="reader_pref_show_choices">Show choices</string>
     <string name="reader_pref_reread_colour">Highlight lines read before</string>
-    <string name="reader_pref_stats_paused">Pause reading timer</string>
+    <string name="reader_pref_stats_paused">Pause stats</string>
     <string name="reader_pref_stats_paused_summary"></string>
     <string name="reader_pref_idle_minutes">Idle timeout</string>
     <string name="reader_pref_session_hud">Statistics in game</string>
     <string name="reader_pref_session_hud_summary"></string>
-    <string name="reader_pref_stats_style">Statistics style</string>
+    <string name="reader_pref_stats_style">Reading stats style</string>
     <string-array name="reader_stats_style_entries">
+        <item>Same as popup</item>
+        <item>Console colours</item>
+        <item>Furoshiki glass</item>
+        <item>Serif noir</item>
         <item>Paper</item>
         <item>Paper dark</item>
-        <item>Card</item>
-        <item>Ink</item>
+        <item>Solarized dark</item>
+        <item>Solarized light</item>
+        <item>Glass</item>
+        <item>Dense</item>
+        <item>Kuro</item>
+        <item>Shoin</item>
+        <item>Kumihan</item>
+        <item>Kon</item>
+        <item>Kon Neo</item>
+        <item>Inaba</item>
+        <item>Obsidian</item>
+        <item>Bunko</item>
+        <item>Notebook</item>
+        <item>Ki</item>
     </string-array>
     <string-array name="reader_stats_style_values" translatable="false">
+        <item>popup</item>
+        <item>console</item>
+        <item>furoshiki</item>
+        <item>yomitan-dark</item>
         <item>paper</item>
         <item>paper-dark</item>
-        <item>card</item>
-        <item>ink</item>
+        <item>solarized-dark</item>
+        <item>solarized-light</item>
+        <item>glass</item>
+        <item>dense</item>
+        <item>kuro</item>
+        <item>shoin</item>
+        <item>kumihan</item>
+        <item>kon</item>
+        <item>kon-neo</item>
+        <item>inaba</item>
+        <item>obsidian</item>
+        <item>bunko</item>
+        <item>notebook</item>
+        <item>ki</item>
     </string-array>
     <string name="reader_pref_hook_enabled">Text server</string>
     <string name="reader_pref_hook_port">Port</string>
@@ -720,7 +755,7 @@
     </string-array>
     <string name="reader_pref_word_mark_colour">Mark colour</string>
     <string-array name="reader_word_mark_colour_entries">
-        <item>Default</item>
+        <item>Theme colour</item>
         <item>Yellow</item>
         <item>Orange</item>
         <item>Red</item>

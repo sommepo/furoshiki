@@ -212,6 +212,54 @@ in Git, and never in a public dictionary. A new checkout or worktree has none un
 is run there (898 pictures, 9 MB, some minutes); a dictionary built without them only lacks
 them.
 
+## `titles/summaries/<key>.json`: what the game is about (dev line only)
+
+```json
+{"text": "…", "from": "vndb v2002", "fetched": "2026-12-07"}
+```
+
+A short description of the game, shown on its page in Furoshiki (desktop and Android) under the
+figures. `tools/titles.py summaries [KEY…] [--again]` fetches it: **VNDB's description** where the
+record has a `vndb` entry, else **ScreenScraper's English synopsis** of the title's game on one of
+its consoles (found as the box art is: the record's `screenscraper` game, else by serial, else by
+exact name, and written into the record). It keeps whole paragraphs up to 700 characters (a longer
+first paragraph to its sentences that fit), and leaves out VNDB's spoilers and markup, quotations,
+taglines in capitals, source lines such as "[From Wikipedia]", and HTML entities. A summary already
+there is kept unless `--again`; one written by hand (`"from": "hand"`) is never replaced.
+
+Both texts carry their sites' own terms (VNDB's descriptions are not under its database licence;
+ScreenScraper's synopses are its members' work), so the folder is in `publish.json`'s private
+paths, as the notes are: a public build shows no summary. On 2026-12-07, 76 of 80 titles had one
+(52 from VNDB, 24 from ScreenScraper); FINAL FANTASY X, What's Shenmue, and the two records without
+IDs had none. For those, a summary is written by hand, or taken from Wikipedia (its lead section,
+CC BY-SA, by the record's English title as an exact article name) if that source is added later.
+
+## `titles/summaries-ja/<key>.json`: the same in Japanese (public)
+
+```json
+{"text": "…", "from": "jawiki STEINS;GATE", "url": "https://ja.wikipedia.org/wiki/…", "licence": "CC BY-SA 4.0", "fetched": "2026-12-08"}
+```
+
+Shown on the game page instead of the English summary when Settings › Library › Game titles is
+Japanese first, with the credit line "Wikipedia · CC BY-SA 4.0" under it. Android's licences page
+also lists every game's article (`android/tools/titles-index.py` writes
+`credits/japanese-summaries.txt`). `tools/titles.py summaries-ja [KEY…] [--again]` fetches the
+lead section of the game's article on the Japanese Wikipedia. The article is found by exact links
+only, in this order:
+
+1. VNDB's own link to the Japanese Wikipedia, where the record has a `vndb` entry.
+2. The record's `wikidata` item.
+3. VNDB's link to Wikidata.
+4. The one Wikidata item whose Japanese label is exactly the record's `title` and which is a video
+   game or a visual novel.
+
+The item found is written into the record as `wikidata`. Only prose paragraphs are kept (no lists,
+no notes about the article itself), up to 320 characters. A long first paragraph is cut after its
+last sentence that fits. A summary written by hand (`"from": "hand"`) is never replaced.
+
+Wikipedia's text is under CC BY-SA 4.0, which allows passing it on with credit. This folder is
+therefore not in `publish.json`'s private paths, and public builds show these summaries too.
+
 ## Games VNDB does not have
 
 RPGs and action games (Final Fantasy, Dragon Quest, Trails, Shenmue, Persona, Xenoblade...) are

@@ -208,6 +208,13 @@ private:
     bool MoveKey(int key);
     void SortByKind();
     void Undo();
+    /// The list as a column's head sorts it, for looking only: the order a lookup goes in (the
+    /// # column) is not changed. A second click on the same head turns it round; while it is
+    /// sorted, rows are not moved.
+    enum SortColumn { ByPlace, ByTitle, ByKind, ByCards, ByFold, ByEntries, ByPictures, ByOn };
+    SortColumn sort_by{ByPlace};
+    bool sort_down{};
+    void SortBy(SortColumn column);
     bool moving{};
     QList<qint64> moving_ids;  ///< The rows being moved
     QList<qint64> moving_from; ///< The order when the move began, put back by Esc

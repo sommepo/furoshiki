@@ -55,10 +55,11 @@ if [ "$public" = 1 ] && ! grep -qx "HOME_PUBLIC:BOOL=ON" "$build/CMakeCache.txt"
   exit 1
 fi
 forks="${READER_HOME_FORKS:-$root/..}"
-# Eden's core is dev-only and must never be included in a published package.
+# Eden's core is dev-only and must never be included in a published package. Nor, for now, is
+# xsystem4's (System 4 PC games): it is published once every Rance title it plays is supported.
 eden=""
 { [ "$public" != 1 ] || [ "$edenbuild" = 1 ]; } && [ -d "$forks/eden" ] && eden=" eden"
-cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)}"
+cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)}"
 if [ "$public" = 1 ] && [ "$edenbuild" != 1 ] && [[ " $cores_wanted " == *" eden "* ]]; then
   echo "package-linux: Eden's core is never in a published package" >&2
   exit 1
@@ -72,11 +73,8 @@ weston="${READER_WESTON_PREFIX:-$HOME/.local/share/ppsspp-reader/weston}"
 [ -x "$build/reader-home" ] || { echo "no $build/reader-home: run tools/build-desktop.sh first" >&2; exit 1; }
 # Where the libraries are looked for while they are gathered: as tools/desktop.sh runs the build.
 export LD_LIBRARY_PATH="$sdl2/lib:$READER_QT_LINUX/lib:$READER_QT_SYSLIBS:$weston/lib"
-# The computer's own (see above), by the names their files start with.
-system_lib='^(ld-linux|libc|libm|libmvec|libpthread|libdl|librt|libutil|libresolv|libanl|libnsl|libBrokenLocale|libGL|libGLX|libEGL|libOpenGL|libGLES[a-zA-Z0-9_]*|libGLdispatch|libvulkan|libgbm|libdrm|libdrm_[a-z]+|libva|libva-[a-z0-9]+|libwayland-[a-z]+|libX11|libX11-xcb|libxcb|libxcb-[a-z0-9-]+|libXext|libXrandr|libXrender|libXi|libXau|libXdmcp|libXfixes|libXcursor|libXinerama|libxshmfence|libXxf86vm|libXRes|libXss|libXtst|libXcomposite|libXdamage|libSM|libICE|libasound|libpulse|libpulse-simple|libpulsecommon-[0-9.]+|libpipewire-[0-9.]+|libjack|libdbus-1|libsystemd|libfontconfig|libfreetype|libexpat)\.so'
-# But xcb's utility libraries, which Qt's X11 plugin needs and many computers lack ("xcb-cursor0
-# is needed"): they need no more than libxcb itself.
-taken_lib='^libxcb-(cursor|icccm|image|keysyms|render-util|util|ewmh)\.so'
+# The computer's own libraries, which are never taken, and the exceptions (linux-libs.sh).
+. "$here/linux-libs.sh"
 
 core_file() {
   case "$1" in
@@ -87,6 +85,7 @@ core_file() {
     pcsx2) echo "${READER_PCSX2_CORE:-$forks/pcsx2/build-core-portable/bin/reader_core_pcsx2.so}" ;;
     eden) echo "$forks/eden/build-core/bin/reader_core_eden.so" ;;
     vita3k) echo "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ;;
+    xsystem4) echo "$forks/xsystem4/build-core/out/reader_core_xsystem4.so" ;;
     *) echo "package-linux: no core called $1" >&2; return 1 ;;
   esac
 }
@@ -124,6 +123,14 @@ if [ -f "$build/hooks/frida-inject" ]; then
 fi
 "$strip" --strip-unneeded "$out/reader-home.bin"
 copy_deps "$build/reader-home"
+# SDL 2 here is sdl2-compat, which opens SDL 3 by name at start: taken whatever cores are packed
+# (it used to come in only as a need of PCSX2's core, and a package without that core stopped).
+if [ -f "$out/lib/libSDL2-2.0.so.0" ] && grep -q --binary-files=text 'libSDL3.so.0' "$out/lib/libSDL2-2.0.so.0" &&
+   [ ! -e "$out/lib/libSDL3.so.0" ]; then
+  install -m 644 "$(realpath "$sdl2/lib/libSDL3.so.0")" "$out/lib/libSDL3.so.0"
+  printf '%s\t%s\n' libSDL3.so.0 "$(realpath "$sdl2/lib/libSDL3.so.0")" >> "$sources"
+  copy_deps "$sdl2/lib/libSDL3.so.0"
+fi
 # Qt's plugins: X11 (with its GL and EGL ways of drawing), the offscreen platform for tests,
 # the picture formats of covers, and TLS for the network.
 for plugin in platforms/libqxcb.so platforms/libqoffscreen.so \
@@ -181,6 +188,10 @@ install -m 644 "$root/../ppsspp/assets/gamecontrollerdb.txt" "$out/gamecontrolle
 # Vita3K's data and built-in shaders beside its core.
 if [ -f "$out/cores/reader_core_vita3k.so" ]; then
   cp -r "$forks/vita3k/build-core/bin/vita3k" "$out/cores/vita3k"
+fi
+# xsystem4's shaders and fonts beside its core, where the core looks for them.
+if [ -f "$out/cores/reader_core_xsystem4.so" ]; then
+  cp -r "$forks/xsystem4/build-core/out/xsystem4" "$out/cores/xsystem4"
 fi
 # This machine's folders out of the files' search paths: each finds its libraries in lib.
 "$python" "$here/elf_rpath.py" '$ORIGIN/lib' "$out/reader-home.bin"
@@ -278,6 +289,7 @@ if [ "$public" = 1 ]; then
   lic Flycast-LICENSE.txt "$src/flycast/LICENSE"
   lic Azahar-license.txt "$src/azahar/license.txt"
   [ -f "$out/cores/reader_core_vita3k.so" ] && lic Vita3K-COPYING.txt "$src/vita3k/COPYING.txt"
+  [ -f "$out/cores/reader_core_xsystem4.so" ] && lic xsystem4-COPYING.txt "$src/xsystem4/COPYING"
   [ -f "$out/hooks/frida-COPYING.txt" ] && lic Frida-COPYING.txt "$out/hooks/frida-COPYING.txt"
   # Every library in lib: its package's licence and texts (licenses/LIBRARIES.txt and
   # licenses/libraries/), from where it came from; a library with none found stops the package.

@@ -199,40 +199,6 @@ class DictionaryManagerActivity : ReaderScreen() {
         buttons.addView(setupButton)
         buttons.addView(updatesButton)
         buttons.addView(cancelButton)
-        // A few files imported at a time, or one (DictionaryImporter.sideBySide): at the row's end.
-        val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
-        buttons.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        buttons.addView(MaterialSwitch(this).apply {
-            setText(R.string.reader_dict_faster_imports)
-            isChecked = preferences.getBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, true)
-            setOnCheckedChangeListener { _, on -> preferences.edit().putBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, on).apply() }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = android.view.Gravity.CENTER_VERTICAL })
-        // Clickable "?" help button opening a dialog explaining that faster imports batch files
-        // at the cost of higher RAM usage.
-        buttons.addView(TextView(this).apply {
-            text = "?"
-            gravity = Gravity.CENTER
-            textSize = 15f
-            contentDescription = getString(R.string.reader_dict_faster_imports)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setStroke(dp(1f), MaterialColors.getColor(column, com.google.android.material.R.attr.colorOutline))
-            }
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                showDialog(
-                    MaterialAlertDialogBuilder(this@DictionaryManagerActivity)
-                        .setTitle(R.string.reader_dict_faster_imports)
-                        .setMessage(R.string.reader_dict_faster_imports_tip)
-                        .setPositiveButton(android.R.string.ok, null)
-                )
-            }
-        }, LinearLayout.LayoutParams(dp(32f), dp(32f)).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            marginStart = dp(8f)
-        })
         column.addView(
             HorizontalScrollView(this).apply {
                 isFillViewport = true

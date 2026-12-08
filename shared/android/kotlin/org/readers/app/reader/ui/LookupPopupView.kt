@@ -438,13 +438,13 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
                 val prevRadius = blurRadius
                 val prevBox = blurBox
                 val wasHidden = alpha < 1f
-                pageHeight = (message.optDouble("height", 0.0) * density).toInt()
-                val fit = (message.optDouble("fit", message.optDouble("height", 0.0)) * density).toInt()
+                pageHeight = PopupPage.pixels(message.optDouble("height", 0.0), density)
+                val fit = PopupPage.pixels(message.optDouble("fit", message.optDouble("height", 0.0)), density)
                 val easing = message.optBoolean("ease") && fitEntry && pageFit > 0 && isShown && !wasHidden
                 // A step to another entry (the d-pad, or the height following the scroll) eases the
                 // height to it; anything else takes it at once.
                 if (easing) easeFit(fit) else takeFit(fit)
-                pageNeed = (message.optDouble("need", 0.0) * density).toInt()
+                pageNeed = PopupPage.pixels(message.optDouble("need", 0.0), density)
                 pageBoxes.clear()
                 message.optJSONArray("boxes")?.let { boxes ->
                     for (i in 0 until boxes.length()) {

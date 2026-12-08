@@ -16,21 +16,30 @@
 #include <thread>
 #include <vector>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <quazip.h>
+#include <quazipfile.h>
+#include <quazipnewinfo.h>
 #include <QHash>
 #include <QSet>
 #include "controller_map.h"
+#include "core_json.h"
 #include "core_library.h"
+#include "core_manifest.h"
+#include "core_store.h"
 #include "pad_shortcuts.h"
 #include "core_session.h"
+#include "game_id.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/registers.h"
+#include "reader/desktop/catalog.h"
 #include "reader/desktop/screen_text.h"
 #include "reader/qt/reader_pad.h"
 
@@ -375,6 +384,420 @@ void TestLayoutCloseAudioBackdate() {
     tap.SetEnabled(false);
 }
 
+namespace {
+
+// A zip of `files` (name, bytes); a name ending in "@link" is stored as a link.
+bool MakeZip(const QString& path, const QList<QPair<QString, QByteArray>>& files) {
+    QuaZip zip(path);
+    if (!zip.open(QuaZip::mdCreate)) {
+        return false;
+    }
+    for (const auto& [given, bytes] : files) {
+        QString name = given;
+        const bool link = name.endsWith(QStringLiteral("@link"));
+        if (link) {
+            name.chop(5);
+        }
+        QuaZipNewInfo info(name);
+        info.externalAttr = (link ? 0120777u : 0100644u) << 16;
+        QuaZipFile out(&zip);
+        if (!out.open(QIODevice::WriteOnly, info)) {
+            return false;
+        }
+        out.write(bytes);
+        out.close();
+    }
+    zip.close();
+    return zip.getZipError() == 0;
+}
+
+} // namespace
+
+/// Cores installed from a zip, updated, rolled back and removed, as the Cores page does it
+/// (core_store.h): the index read, the checksum, the safe unpack, the swap and the markers.
+void TestCoreStore(const Home::Core& core, const QString& built) {
+    namespace C = Home::Cores;
+    // The index: a newer format refused, releases picked by interface, platform and program.
+    {
+        QList<C::IndexCore> cores;
+        QString error;
+        CHECK(!C::ParseIndex("{\"format\":2,\"cores\":[]}", cores, error));
+        CHECK(error == QStringLiteral("Update Furoshiki to see newer cores."));
+        CHECK(!C::ParseIndex("nothing", cores, error));
+        const QByteArray sha(64, 'a');
+        const QByteArray index = R"({"format":1,"cores":[{"id":"test","console":"test","system":"Test Console","releases":[
+            {"revision":3,"api_version":1,"min_program":"0.9.0","platforms":{"linux-x64":{"url":"u3","size":10,"sha256":")" + sha + R"("}}},
+            {"revision":2,"api_version":1,"min_program":"0.7.0","platforms":{"linux-x64":{"url":"u2","size":10,"sha256":")" + sha + R"("},"windows-x64":{"url":"w2","size":10,"sha256":")" + sha + R"("}}},
+            {"revision":1,"api_version":0,"platforms":{"linux-x64":{"url":"u1","size":10,"sha256":")" + sha + R"("}}}]},
+            {"id":"other","console":"x","releases":[]}],"later":"ignored"})";
+        CHECK(C::ParseIndex(index, cores, error));
+        CHECK(cores.size() == 2 && cores[0].releases.size() == 3);
+        C::Pick pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("0.7.5"));
+        CHECK(pick.release != nullptr && pick.release->revision == 2 && pick.asset->url == QStringLiteral("u2"));
+        pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("0.9.1"));
+        CHECK(pick.release != nullptr && pick.release->revision == 3);
+        pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("0.6.2"));
+        CHECK(pick.release == nullptr && pick.needs_program == QStringLiteral("0.9.0"));
+        pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("dev"));
+        CHECK(pick.release != nullptr && pick.release->revision == 3);
+        pick = C::PickRelease(cores[0], QStringLiteral("android-arm64"), 1, QStringLiteral("dev"));
+        CHECK(pick.release == nullptr && pick.needs_program.isEmpty());
+        CHECK(C::ProgramAtLeast(QStringLiteral("0.7.12"), QStringLiteral("0.7.2")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.1-beta1"), QStringLiteral("0.7.2")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-beta1"), QStringLiteral("0.7.0")));
+        CHECK(C::ProgramAtLeast(QStringLiteral("0.7.0"), QStringLiteral("0.7.0-beta1")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-rc1"), QStringLiteral("0.7.0-rc2")));
+        CHECK(C::ProgramAtLeast(QStringLiteral("0.7.0-rc2"), QStringLiteral("0.7.0-rc1")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-beta2"), QStringLiteral("0.7.0-beta10")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("v0.7.0"), QStringLiteral("0.8.0")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0"), QStringLiteral("v0.8.0")));
+        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0"), QStringLiteral("not-a-version")));
+        QList<C::IndexCore> extra{cores[1]};
+        extra[0].system = QStringLiteral("Extra");
+        const QList<C::IndexCore> merged = C::MergeIndexes(cores, extra);
+        CHECK(merged.size() == 2 && merged[1].id == QStringLiteral("other") && merged[1].system == QStringLiteral("Extra"));
+    }
+    QTemporaryDir place;
+    const QString cores = place.filePath(QStringLiteral("program/cores"));
+    QDir().mkpath(cores);
+    QFile binary_file(built);
+    CHECK(binary_file.open(QIODevice::ReadOnly));
+    const QByteArray binary = binary_file.readAll();
+    const auto json_of = [&core](int revision) {
+        QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(Home::CoreJson(core, "test"))).object();
+        root.insert(QStringLiteral("revision"), revision);
+        root.insert(QStringLiteral("licence"), QStringLiteral("GPL-2.0"));
+        return QJsonDocument(root).toJson();
+    };
+    const QString file_name = C::CoreFileName(QStringLiteral("test"));
+    const auto zip_of = [&](int revision) {
+        const QString path = place.filePath(QStringLiteral("test-r%1.zip").arg(revision));
+        CHECK(MakeZip(path, {{QStringLiteral("core.json"), json_of(revision)}, {file_name, binary},
+                             {QStringLiteral("COPYING.txt"), "licence"}, {QStringLiteral("licenses/third-party/test.txt"), "notices"}}));
+        return path;
+    };
+    const auto install = [&](int revision, bool loaded, bool& staged) {
+        const QString zip = zip_of(revision);
+        CHECK(C::Sha256Of(zip).size() == 64);
+        QString error;
+        const QString fresh = cores + QStringLiteral("/test.new");
+        if (!C::SafeUnpack(zip, fresh, 4 * binary.size() + 4096, error)) {
+            std::printf("FAILED: unpack: %s\n", qPrintable(error));
+            ++failures;
+            return;
+        }
+        C::Installed installed;
+        CHECK(C::CheckCoreFolder(fresh, QStringLiteral("test"), READER_CORE_API_VERSION, installed, error));
+        CHECK(installed.revision == revision && installed.licence == QStringLiteral("GPL-2.0"));
+        CHECK(C::Place(cores, QStringLiteral("test"), loaded, staged, error));
+    };
+    const auto revision_in = [&](const QString& folder) {
+        C::Installed installed;
+        QString error;
+        return C::CheckCoreFolder(folder, QStringLiteral("test"), READER_CORE_API_VERSION, installed, error) ? installed.revision : -1;
+    };
+    bool staged = false;
+    install(1, false, staged);
+    CHECK(!staged && revision_in(cores + QStringLiteral("/test")) == 1 && !C::HasPrevious(cores, QStringLiteral("test")));
+    // Found as the program finds cores, from its own folder.
+    const QList<Home::InstalledCore> found = Home::FindInstalledCores({cores}, cores);
+    CHECK(found.size() == 1 && found.value(0).user_data && found.value(0).id == QStringLiteral("test"));
+    install(2, false, staged);
+    int before = 0;
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 2 && C::HasPrevious(cores, QStringLiteral("test"), &before) && before == 1);
+    // A loaded core is updated at the next start.
+    install(3, true, staged);
+    CHECK(staged && C::PendingOf(cores, QStringLiteral("test")) == QStringLiteral("update"));
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 2);
+    QStringList done = C::ApplyPending(cores);
+    CHECK(done.size() == 1 && revision_in(cores + QStringLiteral("/test")) == 3);
+    CHECK(C::HasPrevious(cores, QStringLiteral("test"), &before) && before == 2);
+    CHECK(C::PendingOf(cores, QStringLiteral("test")).isEmpty());
+    // Roll back: now, and for a loaded core at the next start.
+    QString error;
+    bool later = false;
+    CHECK(C::RollBack(cores, QStringLiteral("test"), false, later, error) && !later);
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 2 && !C::HasPrevious(cores, QStringLiteral("test")));
+    CHECK(!C::RollBack(cores, QStringLiteral("test"), false, later, error));
+    install(3, false, staged);
+    CHECK(C::RollBack(cores, QStringLiteral("test"), true, later, error) && later);
+    CHECK(C::PendingOf(cores, QStringLiteral("test")) == QStringLiteral("rollback"));
+    done = C::ApplyPending(cores);
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 2);
+    // The crash mark, and licences listed.
+    C::MarkLoading(cores, QStringLiteral("test"), true);
+    CHECK(C::CrashedLoading(cores, QStringLiteral("test")));
+    C::MarkLoading(cores, QStringLiteral("test"), false);
+    CHECK(!C::CrashedLoading(cores, QStringLiteral("test")));
+    const QList<C::LicenceFile> licences = C::LicenceFiles(cores);
+    CHECK(licences.size() == 2 && licences.value(1).title.endsWith(QStringLiteral("licenses/third-party/test.txt")));
+    // Remove: a loaded core at the next start; leftovers of a stopped install cleared.
+    CHECK(C::Remove(cores, QStringLiteral("test"), true, later, error) && later);
+    CHECK(C::PendingOf(cores, QStringLiteral("test")) == QStringLiteral("remove"));
+    QDir().mkpath(cores + QStringLiteral("/other.new"));
+    QDir().mkpath(cores + QStringLiteral("/.tmp"));
+    done = C::ApplyPending(cores);
+    CHECK(!QFileInfo::exists(cores + QStringLiteral("/test")) && !QFileInfo::exists(cores + QStringLiteral("/other.new")) &&
+          !QFileInfo::exists(cores + QStringLiteral("/.tmp")));
+    // A zip in a folder of its own is unpacked without it.
+    const QString wrapped = place.filePath(QStringLiteral("wrapped.zip"));
+    CHECK(MakeZip(wrapped, {{QStringLiteral("test/core.json"), json_of(4)}, {QStringLiteral("test/") + file_name, binary}}));
+    CHECK(C::SafeUnpack(wrapped, cores + QStringLiteral("/test.new"), 4 * binary.size() + 4096, error));
+    CHECK(revision_in(cores + QStringLiteral("/test.new")) == 4);
+    // What is refused: paths out of the folder, links, too much, no core.json, a newer interface.
+    const auto refused = [&](const QList<QPair<QString, QByteArray>>& files, qint64 cap) {
+        const QString zip = place.filePath(QStringLiteral("bad.zip"));
+        QFile::remove(zip);
+        CHECK(MakeZip(zip, files));
+        QString why;
+        const bool ok = C::SafeUnpack(zip, cores + QStringLiteral("/bad.new"), cap, why);
+        CHECK(ok || !QFileInfo::exists(cores + QStringLiteral("/bad.new")));
+        return !ok && !why.isEmpty();
+    };
+    CHECK(refused({{QStringLiteral("../escape.txt"), "x"}}, 1000));
+    CHECK(refused({{QStringLiteral("a/../../escape.txt"), "x"}}, 1000));
+    CHECK(refused({{QStringLiteral("/abs.txt"), "x"}}, 1000));
+    CHECK(refused({{QStringLiteral("C:/abs.txt"), "x"}}, 1000));
+    CHECK(refused({{QStringLiteral("core.json"), "{}"}, {QStringLiteral("lib@link"), "/etc"}}, 1000));
+    CHECK(refused({{QStringLiteral("big.bin"), QByteArray(5000, 'x')}}, 1000));
+    CHECK(!QFileInfo::exists(place.filePath(QStringLiteral("program/escape.txt"))));
+    CHECK(!QFileInfo::exists(place.filePath(QStringLiteral("escape.txt"))));
+    QDir().mkpath(cores + QStringLiteral("/plain"));
+    C::Installed installed;
+    CHECK(!C::CheckCoreFolder(cores + QStringLiteral("/plain"), {}, READER_CORE_API_VERSION, installed, error));
+    QDir().mkpath(cores + QStringLiteral("/newer"));
+    {
+        QJsonObject root = QJsonDocument::fromJson(json_of(1)).object();
+        root.insert(QStringLiteral("api_version"), static_cast<int>(READER_CORE_API_VERSION) + 1);
+        QFile out(cores + QStringLiteral("/newer/core.json"));
+        CHECK(out.open(QIODevice::WriteOnly));
+        out.write(QJsonDocument(root).toJson());
+    }
+    QFile::copy(built, cores + QStringLiteral("/newer/") + file_name);
+    CHECK(!C::CheckCoreFolder(cores + QStringLiteral("/newer"), {}, READER_CORE_API_VERSION, installed, error));
+    CHECK(error == QStringLiteral("This core needs a newer version of Furoshiki."));
+    // Installed from a file: marked so.
+    C::MarkLocal(cores + QStringLiteral("/test.new"));
+    CHECK(C::CheckCoreFolder(cores + QStringLiteral("/test.new"), {}, READER_CORE_API_VERSION, installed, error) && installed.local);
+    // Unsafe core IDs are rejected in the index, in zip peeks, and in folder operations.
+    {
+        QList<C::IndexCore> bad_cores;
+        QString why;
+        const QByteArray traversal_index =
+            R"({"format":1,"cores":[{"id":"../escape","console":"test","releases":[]},{"id":"ok_1","console":"test","releases":[]}]})";
+        CHECK(C::ParseIndex(traversal_index, bad_cores, why));
+        CHECK(bad_cores.size() == 1 && bad_cores[0].id == QStringLiteral("ok_1"));
+
+        QJsonObject root = QJsonDocument::fromJson(json_of(1)).object();
+        root.insert(QStringLiteral("id"), QStringLiteral("../escape"));
+        const QString evil_zip = place.filePath(QStringLiteral("evil-id.zip"));
+        CHECK(MakeZip(evil_zip, {{QStringLiteral("core.json"), QJsonDocument(root).toJson()}}));
+        C::Installed peeked;
+        CHECK(!C::PeekZip(evil_zip, peeked, why));
+
+        bool staged_out = false, later_out = false;
+        CHECK(!C::Place(cores, QStringLiteral("../escape"), false, staged_out, why));
+        CHECK(!C::Remove(cores, QStringLiteral("../escape"), false, later_out, why));
+        CHECK(!C::RollBack(cores, QStringLiteral("../escape"), false, later_out, why));
+        CHECK(C::PendingOf(cores, QStringLiteral("../escape")).isEmpty());
+        CHECK(!C::HasPrevious(cores, QStringLiteral("../escape")));
+        CHECK(!C::UsableId(QStringLiteral("../escape")) && !C::UsableId(QStringLiteral("-dash")) &&
+              C::UsableId(QStringLiteral("xsystem4")));
+    }
+#if !defined(_WIN32)
+    // ApplyPending keeps pending markers and staged folders when a swap or removal fails.
+    {
+        QTemporaryDir stuck_dir;
+        const QString sc = stuck_dir.filePath(QStringLiteral("cores"));
+        QDir().mkpath(sc + QStringLiteral("/locked/sub"));
+        QFile child(sc + QStringLiteral("/locked/sub/file"));
+        CHECK(child.open(QIODevice::WriteOnly) && child.write("x", 1) == 1);
+        child.close();
+        QFile(sc + QStringLiteral("/locked/sub")).setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        if (!QFileInfo(sc + QStringLiteral("/locked/sub")).isWritable()) {
+            bool later_out = false;
+            QString why;
+            CHECK(C::Remove(sc, QStringLiteral("locked"), true, later_out, why) && later_out);
+            CHECK(C::PendingOf(sc, QStringLiteral("locked")) == QStringLiteral("remove"));
+            const QStringList log = C::ApplyPending(sc);
+            CHECK(!log.isEmpty() && C::PendingOf(sc, QStringLiteral("locked")) == QStringLiteral("remove"));
+        }
+        QFile(sc + QStringLiteral("/locked/sub"))
+            .setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+
+        // Staged update preserved when moving the current core to .prev fails because .prev cannot be cleared.
+        QDir().mkpath(sc + QStringLiteral("/upd"));
+        QDir().mkpath(sc + QStringLiteral("/upd.staged"));
+        QDir().mkpath(sc + QStringLiteral("/upd.prev/sub"));
+        QFile prev_child(sc + QStringLiteral("/upd.prev/sub/file"));
+        CHECK(prev_child.open(QIODevice::WriteOnly) && prev_child.write("x", 1) == 1);
+        prev_child.close();
+        QFile(sc + QStringLiteral("/upd.prev/sub")).setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        if (!QFileInfo(sc + QStringLiteral("/upd.prev/sub")).isWritable()) {
+            const QStringList log = C::ApplyPending(sc);
+            CHECK(!log.isEmpty() && C::PendingOf(sc, QStringLiteral("upd")) == QStringLiteral("update"));
+        }
+        QFile(sc + QStringLiteral("/upd.prev/sub"))
+            .setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+#endif
+    std::printf("core installs checked\n");
+}
+
+/// Game identification without a core (shared/identify/game_id.cpp): GD-ROM CHD track offsets
+/// (both CHGD and CHGT metadata with nonzero PAD) and malformed/commented VPK zips.
+void TestIdentify() {
+    QTemporaryDir dir;
+    auto put_be32 = [](QByteArray& buf, qsizetype at, uint32_t v) {
+        buf[at] = static_cast<char>((v >> 24) & 0xFF);
+        buf[at + 1] = static_cast<char>((v >> 16) & 0xFF);
+        buf[at + 2] = static_cast<char>((v >> 8) & 0xFF);
+        buf[at + 3] = static_cast<char>(v & 0xFF);
+    };
+    auto put_be64 = [&](QByteArray& buf, qsizetype at, uint64_t v) {
+        put_be32(buf, at, static_cast<uint32_t>(v >> 32));
+        put_be32(buf, at + 4, static_cast<uint32_t>(v & 0xFFFFFFFFu));
+    };
+    auto put_le16 = [](QByteArray& buf, qsizetype at, uint16_t v) {
+        buf[at] = static_cast<char>(v & 0xFF);
+        buf[at + 1] = static_cast<char>((v >> 8) & 0xFF);
+    };
+    auto put_le32 = [](QByteArray& buf, qsizetype at, uint32_t v) {
+        buf[at] = static_cast<char>(v & 0xFF);
+        buf[at + 1] = static_cast<char>((v >> 8) & 0xFF);
+        buf[at + 2] = static_cast<char>((v >> 16) & 0xFF);
+        buf[at + 3] = static_cast<char>((v >> 24) & 0xFF);
+    };
+    // Minimal uncompressed CHDv5 with 3 GD-ROM tracks (Track 2 has FRAMES:5 PAD:150; CHD stores
+    // it padded to 8 frames, so Track 3 starts at frame 12, not 4 + 5 + 150).
+    auto make_gdrom_chd = [&](const QString& path, const char tag[4]) {
+        constexpr uint32_t unit = 2448;
+        constexpr uint32_t hunk = 8 * unit;
+        QByteArray out(static_cast<qsizetype>(3 * hunk), '\0');
+        out.replace(0, 8, "MComprHD");
+        put_be32(out, 8, 124); // v5 header length
+        put_be32(out, 12, 5);  // version 5
+        put_be64(out, 32, 16ULL * unit); // logicalbytes (2 hunks)
+        put_be64(out, 40, 124);          // mapoffset
+        put_be64(out, 48, 132);          // metaoffset
+        put_be32(out, 56, hunk);
+        put_be32(out, 60, unit);
+        // Uncompressed map: hunk 0 at 1*hunk, hunk 1 at 2*hunk.
+        put_be32(out, 124, 1);
+        put_be32(out, 128, 2);
+        const QList<QByteArray> metas{
+            "TRACK:1 TYPE:MODE1 SUBTYPE:NONE FRAMES:4 PAD:0 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0",
+            "TRACK:2 TYPE:AUDIO SUBTYPE:NONE FRAMES:5 PAD:150 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0",
+            "TRACK:3 TYPE:MODE1 SUBTYPE:NONE FRAMES:4 PAD:0 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0",
+        };
+        qsizetype pos = 132;
+        for (qsizetype i = 0; i < metas.size(); ++i) {
+            const QByteArray& m = metas[i];
+            const qsizetype next = i + 1 < metas.size() ? pos + 16 + m.size() : 0;
+            out.replace(pos, 4, tag, 4);
+            put_be32(out, pos + 4, static_cast<uint32_t>(m.size()) & 0x00FFFFFFu);
+            put_be64(out, pos + 8, static_cast<uint64_t>(next));
+            out.replace(pos + 16, m.size(), m);
+            pos += 16 + m.size();
+        }
+        // Frame 12 is frame 4 inside hunk 1 (offset 2*hunk + 4*unit).
+        const qsizetype ip_at = static_cast<qsizetype>(2 * hunk + 4 * unit);
+        out.replace(ip_at, 15, "SEGA SEGAKATANA");
+        out.replace(ip_at + 0x40, 8, "HDR-0164");
+        out.replace(ip_at + 0x80, 10, "TEST GDROM");
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly) && file.write(out) == out.size());
+    };
+    {
+        const QString chgd = dir.filePath(QStringLiteral("gdrom-new.chd"));
+        make_gdrom_chd(chgd, "CHGD");
+        Identify::Game game;
+        CHECK(Identify::IdentifyFile(chgd.toStdString(), game) == Identify::Result::Found);
+        CHECK(game.console == "dc" && game.id == "HDR-0164");
+
+        const QString chgt = dir.filePath(QStringLiteral("gdrom-old.chd"));
+        make_gdrom_chd(chgt, "CHGT");
+        CHECK(Identify::IdentifyFile(chgt.toStdString(), game) == Identify::Result::Found);
+        CHECK(game.console == "dc" && game.id == "HDR-0164");
+    }
+    // Minimal Vita PARAM.SFO holding TITLE_ID = PCSG00488.
+    auto make_sfo = [&]() {
+        const QByteArray key("TITLE_ID\0", 9);
+        const QByteArray val("PCSG00488\0", 10);
+        const uint32_t key_off = 20 + 16;
+        const uint32_t data_off = (key_off + static_cast<uint32_t>(key.size()) + 3u) & ~3u;
+        QByteArray sfo(static_cast<qsizetype>(data_off + val.size()), '\0');
+        std::memcpy(sfo.data(), "\0PSF", 4);
+        put_le32(sfo, 4, 0x00000101u);
+        put_le32(sfo, 8, key_off);
+        put_le32(sfo, 12, data_off);
+        put_le32(sfo, 16, 1);
+        put_le16(sfo, 20, 0);
+        put_le16(sfo, 22, 0x0204);
+        put_le32(sfo, 24, static_cast<uint32_t>(val.size()));
+        put_le32(sfo, 28, static_cast<uint32_t>(val.size()));
+        put_le32(sfo, 32, 0);
+        sfo.replace(static_cast<qsizetype>(key_off), key.size(), key);
+        sfo.replace(static_cast<qsizetype>(data_off), val.size(), val);
+        return sfo;
+    };
+    // Build a raw stored zip containing one entry, with optional archive comment, CD extra field,
+    // and overridden packed/unpacked central-directory sizes.
+    auto make_raw_zip = [&](const QString& path, const QByteArray& name, const QByteArray& body,
+                            const QByteArray& extra, const QByteArray& comment,
+                            uint32_t cd_packed, uint32_t cd_unpacked) {
+        QByteArray lh(30, '\0');
+        put_le32(lh, 0, 0x04034b50u);
+        put_le32(lh, 18, static_cast<uint32_t>(body.size()));
+        put_le32(lh, 22, static_cast<uint32_t>(body.size()));
+        put_le16(lh, 26, static_cast<uint16_t>(name.size()));
+        const uint32_t cd_off = static_cast<uint32_t>(lh.size() + name.size() + body.size());
+        QByteArray cd(46, '\0');
+        put_le32(cd, 0, 0x02014b50u);
+        put_le32(cd, 20, cd_packed);
+        put_le32(cd, 24, cd_unpacked);
+        put_le16(cd, 28, static_cast<uint16_t>(name.size()));
+        put_le16(cd, 30, static_cast<uint16_t>(extra.size()));
+        const uint32_t cd_size = static_cast<uint32_t>(cd.size() + name.size() + extra.size());
+        QByteArray eocd(22, '\0');
+        put_le32(eocd, 0, 0x06054b50u);
+        put_le16(eocd, 8, 1);
+        put_le16(eocd, 10, 1);
+        put_le32(eocd, 12, cd_size);
+        put_le32(eocd, 16, cd_off);
+        put_le16(eocd, 20, static_cast<uint16_t>(comment.size()));
+        const QByteArray full = lh + name + body + cd + name + extra + eocd + comment;
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly) && file.write(full) == full.size());
+    };
+    {
+        const QByteArray sfo = make_sfo();
+        const QByteArray name = "sce_sys/param.sfo";
+        // EOCD signature bytes inside the archive comment must not fool EOCD discovery.
+        QByteArray comment(24, 'x');
+        put_le32(comment, 0, 0x06054b50u);
+        const QString commented = dir.filePath(QStringLiteral("comment-eocd.vpk"));
+        make_raw_zip(commented, name, sfo, {}, comment, static_cast<uint32_t>(sfo.size()), static_cast<uint32_t>(sfo.size()));
+        Identify::Game game;
+        CHECK(Identify::IdentifyFile(commented.toStdString(), game) == Identify::Result::Found);
+        CHECK(game.console == "psvita" && game.id == "PCSG00488");
+
+        // Truncated ZIP64 extra field claiming 24 bytes when only 4 bytes exist must not over-read.
+        QByteArray bad_extra(4, '\0');
+        put_le16(bad_extra, 0, 0x0001);
+        put_le16(bad_extra, 2, 24);
+        const QString trunc_zip64 = dir.filePath(QStringLiteral("trunc-zip64.vpk"));
+        make_raw_zip(trunc_zip64, name, sfo, bad_extra, {}, 0xFFFFFFFFu, 0xFFFFFFFFu);
+        CHECK(Identify::IdentifyFile(trunc_zip64.toStdString(), game) == Identify::Result::NotAGame);
+
+        // Stored entry whose packed size exceeds the 64 KiB cap despite small declared unpacked size.
+        const QByteArray oversized = sfo + QByteArray(70000, '\0');
+        const QString big_stored = dir.filePath(QStringLiteral("big-stored.vpk"));
+        make_raw_zip(big_stored, name, oversized, {}, {}, static_cast<uint32_t>(oversized.size()), static_cast<uint32_t>(sfo.size()));
+        CHECK(Identify::IdentifyFile(big_stored.toStdString(), game) == Identify::Result::NotAGame);
+    }
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
@@ -382,6 +805,7 @@ int main(int argc, char** argv) {
     TestShortcuts();
     TestDeckGrips();
     TestLayoutCloseAudioBackdate();
+    TestIdentify();
 
     // Found by its name, loaded, checked.
     const QString built = QStringLiteral(HOME_TEST_CORE);
@@ -430,6 +854,77 @@ int main(int argc, char** argv) {
         wrong.struct_size = offsetof(reader_core_info, features);
         CHECK(Home::CheckCore(*core.api, wrong).isEmpty());
         CHECK(Home::Features(wrong) == 0 && Home::PortCount(wrong) == 1);
+    }
+    // Word-like game ID patterns still ignore documentation filenames and accept underscores.
+    {
+        const char* saved = Reader::ConsoleTraits::GameIdPattern;
+        Reader::ConsoleTraits::GameIdPattern = "[A-Z0-9_]{2,32}";
+        CHECK(ReaderApp::Catalog::TitleIdOf(QStringLiteral("RANCE10.lua")) == QStringLiteral("RANCE10"));
+        CHECK(ReaderApp::Catalog::TitleIdOf(QStringLiteral("RANCE_01.lua")) == QStringLiteral("RANCE_01"));
+        CHECK(!ReaderApp::Catalog::TitleIdOf(QStringLiteral("README.lua")).has_value());
+        CHECK(!ReaderApp::Catalog::TitleIdOf(QStringLiteral("LICENSE.lua")).has_value());
+        Reader::ConsoleTraits::GameIdPattern = saved;
+    }
+    // core.json: what the core says of itself, read back without the core.
+    {
+        CHECK(Home::CoreIdOfFile("reader_core_pcsx2.dll") == "pcsx2");
+        CHECK(Home::CoreIdOfFile("libreader_core_eden.so") == "eden");
+        CHECK(Home::CoreIdOfFile("reader_core_test.so") == "test");
+        CHECK(Home::CoreIdOfFile("other_library.so").empty());
+        const std::string json = Home::CoreJson(core, "test");
+        Home::CoreManifest manifest;
+        QString why;
+        CHECK(Home::ParseCoreJson(QByteArray::fromStdString(json), manifest, why));
+        CHECK(manifest.id == QStringLiteral("test"));
+        CHECK(manifest.key == QString::fromUtf8(core.info->key));
+        CHECK(manifest.system == QStringLiteral("Test Console"));
+        CHECK(manifest.app == QString::fromUtf8(core.info->app_key));
+        CHECK(manifest.api_version == READER_CORE_API_VERSION);
+        CHECK(manifest.features == Home::Features(*core.info));
+        CHECK(manifest.ports == Home::PortCount(*core.info));
+        CHECK(manifest.identifies == (core.api->identify != nullptr));
+        CHECK(manifest.types.size() == static_cast<qsizetype>(core.info->file_type_count));
+        CHECK(manifest.settings.size() == static_cast<qsizetype>(core.info->setting_count));
+        for (qsizetype i = 0; i < manifest.settings.size(); ++i) {
+            CHECK(manifest.settings[i].key == QString::fromUtf8(core.info->settings[i].key));
+            CHECK(manifest.settings[i].choices.size() == static_cast<qsizetype>(core.info->settings[i].choice_count));
+        }
+        CHECK(!Home::ParseCoreJson("{\"format\":99,\"key\":\"x\",\"app\":\"y\"}", manifest, why));
+        CHECK(!Home::ParseCoreJson("not json", manifest, why));
+        TestCoreStore(core, built);
+        // Found without loading: a core's own folder in the user-data folder wins over the same
+        // core straight in the program's folder; the description is kept while the file is the same.
+        QTemporaryDir place;
+        const QString user = place.filePath(QStringLiteral("program/cores"));
+        const QString app = place.filePath(QStringLiteral("app"));
+        QDir().mkpath(user + QStringLiteral("/test"));
+        QDir().mkpath(app + QStringLiteral("/cores"));
+        QDir().mkpath(user + QStringLiteral("/.test.new"));
+        CHECK(QFile::copy(built, app + QStringLiteral("/cores/reader_core_test.") + suffix));
+        const QList<Home::InstalledCore> bundled =
+            Home::FindInstalledCores(Home::CoreFolders({}, place.filePath(QStringLiteral("program")), app), user);
+        CHECK(bundled.size() == 1 && !bundled.value(0).user_data);
+        CHECK(QFile::copy(built, user + QStringLiteral("/test/reader_core_test.") + suffix));
+        const QList<Home::InstalledCore> both =
+            Home::FindInstalledCores(Home::CoreFolders({}, place.filePath(QStringLiteral("program")), app), user);
+        CHECK(both.size() == 1 && both.value(0).user_data && both.value(0).id == QStringLiteral("test"));
+        const QString cache = place.filePath(QStringLiteral("program/core-info"));
+        CHECK(Home::StoredCoreJson(bundled.value(0), cache).isEmpty());
+        Home::KeepCoreJson(bundled.value(0), cache, json);
+        CHECK(Home::ParseCoreJson(Home::StoredCoreJson(bundled.value(0), cache), manifest, why));
+        CHECK(manifest.key == QString::fromUtf8(core.info->key));
+        // A core in a folder of its own says itself in core.json beside it.
+        QFile beside(user + QStringLiteral("/test/core.json"));
+        CHECK(beside.open(QIODevice::WriteOnly));
+        beside.write(QByteArray::fromStdString(json));
+        beside.close();
+        CHECK(Home::StoredCoreJson(both.value(0), cache) == QByteArray::fromStdString(json));
+        // A changed file is asked again.
+        QFile changed(app + QStringLiteral("/cores/reader_core_test.") + suffix);
+        CHECK(changed.open(QIODevice::Append));
+        changed.write("x");
+        changed.close();
+        CHECK(Home::StoredCoreJson(bundled.value(0), cache).isEmpty());
     }
     // What it can do beyond the first version.
     CHECK(Home::Features(*core.info) == 127u);

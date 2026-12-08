@@ -19,16 +19,17 @@ GlobalKey::~GlobalKey() {
     Clear();
 }
 
-bool GlobalKey::Set(char letter) {
+bool GlobalKey::Set(char letter, bool shift) {
     Clear();
 #ifdef _WIN32
     // No window: the message comes to this thread's queue, where the filter sees it.
-    if (RegisterHotKey(nullptr, id, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, static_cast<UINT>(letter)) != 0) {
+    if (RegisterHotKey(nullptr, id, MOD_CONTROL | (shift ? MOD_SHIFT : 0) | MOD_NOREPEAT, static_cast<UINT>(letter)) != 0) {
         QCoreApplication::instance()->installNativeEventFilter(this);
         held = true;
     }
 #else
     (void)letter;
+    (void)shift;
 #endif
     return held;
 }

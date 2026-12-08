@@ -25,6 +25,8 @@ bool Step(ReaderApp::ReaderSettings& settings, const QString& name, int step);
 /// Display choices for a choice row and the currently selected index (`in_use`, or -1 if none);
 /// empty for switches and numbers. Pass `index - in_use` to Step() to select a specific choice.
 [[nodiscard]] QStringList Choices(const ReaderApp::ReaderSettings& settings, const QString& name, int* in_use);
+/// The values a choice row keeps, in the order Choices says them; empty for another row.
+[[nodiscard]] QStringList Values(const QString& name);
 /// Reports whether a row has a non-default override (marked in the UI), and resets it back to its
 /// default value. Both return false for unknown row names.
 [[nodiscard]] bool IsSet(const ReaderApp::ReaderSettings& settings, const QString& name);

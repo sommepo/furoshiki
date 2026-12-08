@@ -5,10 +5,12 @@
 
 // Compact companion window shown alongside an external PC game (hook, window OCR, or incoming
 // line feed) instead of the full library window. The top bar displays the title, active text
-// source, current line, and line actions; it expands downward into tabs (Backlog, Cards, Source,
-// Guide) and collapses back to the bar at its saved position. Callbacks (Actions) and status
-// polling (Info) are injected by the caller; omitted actions (such as Explain and Guide in
-// public builds) are hidden automatically.
+// source, current line, and line actions; it expands downward into the reading's figures (time
+// read, characters, characters per hour, cards) and tabs (Backlog, Cards, Source, Guide) and
+// collapses back to the bar at its saved position. The Backlog tab is the program's own backlog
+// list (made by the caller), where words are looked up as in the game. Callbacks (Actions) and
+// status polling (Info) are injected by the caller; omitted actions (such as Explain and Guide in
+// public builds) are hidden automatically. Movement is timed by the clock, not by frames.
 
 #include <climits>
 #include <functional>
@@ -40,6 +42,11 @@ public:
         QString words;                          ///< "Connected · Rance10.exe"
         QList<QPair<QString, QString>> rows;    ///< Its tab's rows: label, value
         QStringList said;                       ///< What the source said last, oldest first
+        // The reading's figures as the statistics count them (paused time and idle time left out).
+        qint64 active_ms{-1};                   ///< -1: none kept
+        qint64 characters{};
+        double per_hour{-1};                    ///< -1: not yet known (the first minute)
+        bool paused{};                          ///< The reading clock is paused
     };
     struct Actions {
         std::function<Info()> info;
@@ -48,14 +55,29 @@ public:
         QString restart_label, stop_label;             ///< "RELOAD SCRIPT", "STOP HOOK"
         std::function<void()> explain;                 ///< None in a published build
         QString guide_service, game_id;                ///< No service: no guide tab
+        QString game_title;                            ///< The title as its record has it, which the guide service also knows
         QString title_id;                              ///< The title read, to know the same reading taken up again
         QString layer_label;                           ///< "LAYER" (over the game), "TEXT PANEL"
         std::function<bool()> layer_on;
         std::function<void(bool)> set_layer;           ///< None: nothing lies over the game
-        std::function<bool()> click_on;
-        std::function<void(bool)> set_click;
+        std::function<void()> pause;                   ///< Pauses or resumes the reading clock
+        /// The Backlog tab's list, made for each reading with this window as its parent, its text
+        /// at `text` times its usual size (made again when that changes).
+        std::function<QWidget*(QWidget* parent, double text)> backlog;
+        /// Whether the library is in front (the Library button then goes back to the game), and
+        /// how to go back.
+        std::function<bool()> library_shown;
+        std::function<void()> back_to_game;
+        /// The Menu tab's rows, asked each time it is drawn: the Game menu's rows that a game of
+        /// this computer has (a row that opens the settings pages ends with `page` true).
+        struct Row {
+            QString label;
+            std::function<void()> act;
+            bool page{};
+        };
+        std::function<QList<Row>()> menu;
     };
-    enum Tab { Backlog, Cards, Source, Guide };
+    enum Tab { Backlog, Cards, Source, Guide, Menu };
 
     explicit CompanionWindow(QWidget* parent = nullptr);
 
@@ -64,7 +86,10 @@ public:
     /// ("HOOK", "OCR", "LINES"); what was read before goes.
     void Begin(const QString& name, const QPixmap& cover, const QString& source, const Actions& actions);
     void AddLine(const ReaderApp::PresentedLine& presented);
-    void AddCard(const QString& sentence, const QString& expression, const QString& reading);
+    /// A card made: its line, its word (empty: a sentence card) and where the word stands in the
+    /// line (`first` -1: not known), and its picture as a JPEG (empty: none).
+    void AddCard(const QString& sentence, const QString& expression, const QString& reading, int first = -1, int length = 0,
+                 const QByteArray& picture = {});
     /// The newest card was taken back.
     void TakeCard();
     /// A few words in the bar for a moment (how a card ended).
@@ -75,20 +100,33 @@ public:
         return open;
     }
     void SetTab(Tab tab);
+    [[nodiscard]] Tab CurrentTab() const {
+        return tab;
+    }
     /// The guide's next step ticked (Ctrl+Shift+N), where there is a guide.
     void GuideTick();
     /// Its place as kept, or at the top right of the screen.
     void Place();
     /// For a test: what it shows, in one line.
     [[nodiscard]] QString Describe() const;
-    /// For a test: the control named (a tab's label, "card", "undo", "layer", "click", "library",
+    /// For a test: the control named (a tab's label, "card", "undo", "layer", "pause", "library",
     /// "stop", "restart", "explain", "pin", "close", "toggle"), as a click on it, with the
     /// window unfolded where it must be. False when it has none of that name.
     bool Press(const QString& name);
 
+    // Sizes at the usual text size: the window is resized by its edges, and the bar grows
+    // with the text.
+    /// The colour of a paused reading: the pause button, the figures, lines left uncounted.
+    static QColor PauseInk();
     static constexpr int Width = 680;
     static constexpr int BarHeight = 116;
+    static constexpr int FiguresHeight = 70;
     static constexpr int OpenHeight = 680;
+    static constexpr int MinWidth = 520;
+    /// The text sizes offered, as times the usual.
+    static constexpr double TextSizes[] = {0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0};
+    /// The text one size larger (`step` 1) or smaller (-1).
+    void StepText(int step);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -98,6 +136,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     struct Line {
@@ -106,6 +145,8 @@ private:
     };
     struct Card {
         QString expression, reading, sentence;
+        int first{-1}, length{}; ///< The word's place in `sentence`
+        QPixmap picture;          ///< Made small, for the list
         qint64 at{}; ///< ms since the reading began
     };
     struct Hit {
@@ -116,19 +157,37 @@ private:
     [[nodiscard]] QList<Tab> Tabs() const;
     [[nodiscard]] QString TabLabel(Tab tab) const;
     void PaintBar(QPainter& p);
+    void PaintFigures(QPainter& p, const QRectF& area);
     void PaintBody(QPainter& p, double shown);
     void PaintBacklog(QPainter& p, const QRectF& area);
     void PaintCards(QPainter& p, const QRectF& area);
     void PaintSource(QPainter& p, const QRectF& area);
     void PaintGuide(QPainter& p, const QRectF& area);
+    void PaintMenu(QPainter& p, const QRectF& area);
     /// A framed button with a label; `filled` in the accent. Clickable as `name`.
     void Button(QPainter& p, const QRectF& area, const QString& label, const QString& name, std::function<void()> act,
                 bool filled = false, const QColor& ink = QColor());
-    void IconButton(QPainter& p, const QRectF& area, int icon, const QString& name, std::function<void()> act, bool filled);
+    void IconButton(QPainter& p, const QRectF& area, int icon, const QString& name, std::function<void()> act, bool filled,
+                    const QColor& ink = QColor());
     void Tick();
     void AskGuide();
     void TickStep(int index);
     void Resize(double openness_);
+    /// The bar's height for the text size.
+    [[nodiscard]] int Bar() const;
+    /// The least height unfolded.
+    [[nodiscard]] int MinOpenHeight() const;
+    /// Which edges the pointer at `at` would resize: 1 left, 2 right, 4 bottom; 0 none.
+    [[nodiscard]] int EdgesAt(const QPointF& at) const;
+    /// The Backlog tab's list made again (a new text size).
+    void MakeBacklog();
+    /// The Backlog tab's list placed over the tab's area, shown while the window is unfolded on it.
+    void PlaceBacklog();
+    [[nodiscard]] QRectF ContentArea() const;
+    /// The frames run for `ms` more (a movement under way).
+    void Animate(qint64 ms);
+    /// How far a movement begun at `at` (the clock's ms) has gone over `ms`, eased: 0 to 1.
+    [[nodiscard]] double Progress(qint64 at, double ms) const;
     void Keep();
     void SetOnTop(bool on);
     [[nodiscard]] QString Elapsed(qint64 ms) const;
@@ -140,6 +199,7 @@ private:
     QElapsedTimer said_at;
     QPixmap cover;
     QList<Line> lines;  ///< Newest first
+    QWidget* backlog_view{}; ///< The Backlog tab's list (Actions::backlog)
     QList<Card> cards;  ///< Newest first
     qint64 characters{};
     QElapsedTimer since;
@@ -156,15 +216,34 @@ private:
     QString hovered;
     bool dragging{};
     QPoint drag_from, drag_origin;
+    int resizing{};          ///< The edges being dragged (EdgesAt), 0: none
+    qint64 wheel_at{-100000}; ///< When a tab's list was last scrolled (clock): a click just after it ticks no step
+    QRect resize_origin;
+    int open_width{Width};   ///< Its width, as resized
+    int open_height{OpenHeight}; ///< Its height unfolded, as resized
+    double text{1.0};        ///< The text's size, as times the usual
     // The guide (the dev line's): the section the checklist stands at.
     struct Step {
-        QString id, text;
+        QString id, text, note; ///< What to do, and the note under it
+        QString group;          ///< The part of the section it is in, shown over its first step
+        QString where;          ///< The place in the game it is done, shown over its first step there
         bool done{};
     };
     QString guide_slug, guide_head, guide_said;
     QList<Step> guide_steps;
     bool guide_asking{};
     QElapsedTimer guide_asked;
+    // Movement, by the clock: a new line comes in, the tab's mark slides, the characters count up,
+    // the cards figure lights when a card is made.
+    QElapsedTimer clock;
+    QTimer frames;
+    qint64 frames_until{};
+    qint64 line_at{-100000};
+    QString line_before;
+    double mark_x{-1}, mark_w{}, mark_from_x{}, mark_from_w{};
+    qint64 mark_at{-100000};
+    qint64 count_from{}, count_to{}, count_at{-100000};
+    qint64 card_at{-100000};
 };
 
 } // namespace Home

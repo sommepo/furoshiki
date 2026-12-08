@@ -11,6 +11,7 @@
 #include <QShowEvent>
 #include <QLinearGradient>
 #include <QRadialGradient>
+#include <QImage>
 #include <QPixmap>
 #include <QPainterPath>
 #include <QPen>
@@ -60,14 +61,6 @@ QFont SerifFont(qreal pixels, int weight) {
     return font;
 }
 
-QFont GothicFont(qreal pixels, int weight) {
-    QFont font;
-    font.setFamilies(Style::JapaneseFamilies());
-    font.setPixelSize(std::max(1, static_cast<int>(std::lround(pixels))));
-    font.setWeight(static_cast<QFont::Weight>(weight));
-    return font;
-}
-
 /// Two bars, the statistics paused, standing on `baseline` from `left`; returns their width.
 qreal DrawPauseBars(QPainter& painter, qreal left, qreal baseline, qreal height, const QColor& colour,
                     bool shadow) {
@@ -95,74 +88,20 @@ void DrawSoftShadow(QPainter& painter, const QRectF& box, qreal radius, qreal si
     }
 }
 
-/// Draws the session stats line in the top-right corner of `picture` using one of the supported
-/// styles: "paper", "paper-dark", "card", or "ink".
-void DrawSessionLine(QPainter& painter, const QString& style, const QString& line, bool paused,
-                     const QRectF& picture, const ReaderOverlay::SessionTheme& theme) {
+/// Draws the session stats line in the top-right corner of `picture`: a pill in the colours and
+/// corner of `look` (a popup look's, ReaderController::PopupLook), else in the host's `theme`,
+/// else a cream slip. Its figures are set in the theme's family where it has one (Furoshiki's
+/// Michroma). Returns the box it drew in.
+QRectF DrawSessionLine(QPainter& painter, const QString& line, bool paused, const QRectF& picture,
+                       const ReaderOverlay::SessionTheme& theme, const ReaderOverlay::SessionTheme& look) {
     const qreal size = std::clamp(picture.height() / 45.0, 11.0, 22.0);
     const QList<Figure> figures = Figures(line);
     const qreal margin = size * 0.6;
+    const ReaderOverlay::SessionTheme& palette = look.active ? look : theme;
 
-    if (style == QStringLiteral("card")) {
-        // The SAVE MENU's detail card, small: a letter-spaced heading with the pause sign,
-        // then a row for each figure, an italic label left and the figure right.
-        QFont head = GothicFont(size * 0.55, QFont::Bold);
-        head.setLetterSpacing(QFont::AbsoluteSpacing, size * 0.28);
-        const QFont label = [&] {
-            QFont font = SerifFont(size * 0.85, QFont::Bold);
-            font.setItalic(true);
-            return font;
-        }();
-        const QFont value = GothicFont(size * 0.9, QFont::ExtraBold);
-        const QFontMetricsF head_metrics(head), label_metrics(label), value_metrics(value);
-        const QString heading = QStringLiteral("READING");
-        qreal label_width = 0;
-        qreal value_width = 0;
-        for (const Figure& figure : figures) {
-            label_width = std::max(label_width, label_metrics.horizontalAdvance(figure.label));
-            value_width = std::max(value_width, value_metrics.horizontalAdvance(figure.number + figure.unit));
-        }
-        const qreal gap = size * 0.7;
-        const qreal bars_width = paused ? size * 0.75 : 0;
-        const qreal pad_x = size * 0.75;
-        const qreal pad_y = size * 0.42;
-        const qreal row = std::max(label_metrics.height(), value_metrics.height()) * 0.92;
-        const qreal inner = std::max(label_width + gap + value_width,
-                                     head_metrics.horizontalAdvance(heading) + size * 0.5 + bars_width);
-        const qreal height = pad_y * 2 + head_metrics.height() + row * figures.size();
-        const QRectF box(picture.right() - margin - inner - 2 * pad_x, picture.top() + margin, inner + 2 * pad_x, height);
-        const qreal radius = size * 0.6;
-        DrawSoftShadow(painter, box, radius, size, 70);
-        painter.setPen(QPen(QColor(0xF3, 0x9A, 0xCB), std::max(1.0, size * 0.09)));
-        painter.setBrush(QColor(0xF4, 0xF0, 0xFF, 0xDC));
-        painter.drawRoundedRect(box, radius, radius);
-        qreal y = box.top() + pad_y + head_metrics.ascent();
-        painter.setFont(head);
-        painter.setPen(QColor(0x8A, 0x8C, 0xC0));
-        painter.drawText(QPointF(box.left() + pad_x, y), heading);
-        if (paused) {
-            DrawPauseBars(painter, box.right() - pad_x - size * 0.5, y, head_metrics.ascent(),
-                          QColor(0xE0, 0x4F, 0xA8), false);
-        }
-        y += head_metrics.descent();
-        for (const Figure& figure : figures) {
-            y += row;
-            painter.setFont(label);
-            painter.setPen(QColor(0x4B, 0x4F, 0x9A));
-            painter.drawText(QPointF(box.left() + pad_x, y - row * 0.18), figure.label);
-            painter.setFont(value);
-            painter.setPen(QColor(0x1D, 0x2A, 0x6B));
-            const QString text = figure.number + figure.unit;
-            painter.drawText(QPointF(box.right() - pad_x - value_metrics.horizontalAdvance(text), y - row * 0.18), text);
-        }
-        return;
-    }
-
-    // A row: the pause sign, then each figure with its unit smaller, a separator between.
-    const bool ink = style == QStringLiteral("ink");
-    const bool dark = style == QStringLiteral("paper-dark");
-    // With a family of the host's (Furoshiki's Michroma) the figures are set in it, a Japanese
-    // unit such as 字 falling back to the gothic faces; Michroma is wide, so a little smaller.
+    // A row: the pause sign, then each figure with its unit smaller, a separator between. With a
+    // family of the host's the figures are set in it, a Japanese unit such as 字 falling back to
+    // the gothic faces; Michroma is wide, so a little smaller.
     const auto themed = [&](qreal pixels) {
         QFont font;
         font.setFamilies(QStringList{theme.family} + Style::JapaneseFamilies());
@@ -170,14 +109,10 @@ void DrawSessionLine(QPainter& painter, const QString& style, const QString& lin
         return font;
     };
     const bool own_face = theme.active && !theme.family.isEmpty();
-    const QFont number = own_face ? themed(size * 0.86)
-                         : ink    ? GothicFont(size * 1.05, QFont::ExtraBold)
-                                  : SerifFont(size, QFont::DemiBold);
-    const QFont unit = own_face ? themed(size * 0.62)
-                       : ink    ? GothicFont(size * 0.72, QFont::Medium)
-                                : SerifFont(size * 0.72, QFont::DemiBold);
+    const QFont number = own_face ? themed(size * 0.86) : SerifFont(size, QFont::DemiBold);
+    const QFont unit = own_face ? themed(size * 0.62) : SerifFont(size * 0.72, QFont::DemiBold);
     const QFontMetricsF number_metrics(number), unit_metrics(unit);
-    const qreal sep = ink ? size * 1.1 : size * 1.0;
+    const qreal sep = size * 1.0;
     const qreal bars_height = number_metrics.ascent() * 0.72;
     const qreal bars_width = paused ? std::max(2.0, bars_height * 0.28) * 2.6 + (figures.isEmpty() ? 0 : size * 0.55) : 0;
     qreal width = bars_width;
@@ -185,45 +120,32 @@ void DrawSessionLine(QPainter& painter, const QString& style, const QString& lin
         width += number_metrics.horizontalAdvance(figures[i].number) + unit_metrics.horizontalAdvance(figures[i].unit) +
                  (figures[i].unit.isEmpty() ? 0 : size * 0.1) + (i > 0 ? sep : 0);
     }
-    const qreal pad_x = ink ? 0 : size * 0.7;
-    const qreal pad_y = ink ? 0 : size * 0.28;
+    const qreal pad_x = size * 0.7;
+    const qreal pad_y = size * 0.28;
     const QRectF box(picture.right() - margin - width - 2 * pad_x, picture.top() + margin, width + 2 * pad_x,
                      number_metrics.height() + 2 * pad_y);
     const qreal baseline = box.top() + pad_y + number_metrics.ascent();
     QColor text_colour, unit_colour, sep_colour, bars_colour;
-    if (theme.active) {
-        const qreal radius = size * 0.45;
+    if (palette.active) {
+        const qreal radius = palette.radius >= 0 ? std::min<qreal>(palette.radius, box.height() / 2) : size * 0.45;
         DrawSoftShadow(painter, box, radius, size, 95);
-        QColor bg = theme.bg;
-        bg.setAlpha(204); // 80% opacity
-        painter.setPen(QPen(theme.rule, 1));
+        QColor bg = palette.bg;
+        bg.setAlpha(std::min(bg.alpha(), 204)); // 80% opacity at most
+        painter.setPen(QPen(palette.rule, 1));
         painter.setBrush(bg);
         painter.drawRoundedRect(box, radius, radius);
-        // Subtle frosted glass sheen across top half of the pill
+        // A faint sheen across the top half of the pill.
         QLinearGradient sheen(box.topLeft(), QPointF(box.left(), box.center().y()));
         sheen.setColorAt(0.0, QColor(255, 255, 255, 22));
         sheen.setColorAt(1.0, QColor(255, 255, 255, 0));
         painter.setPen(Qt::NoPen);
         painter.setBrush(sheen);
-        painter.drawRoundedRect(box.adjusted(1, 1, -1, -box.height() * 0.45), radius - 1, radius - 1);
-        text_colour = theme.ink;
-        unit_colour = theme.muted;
-        sep_colour = theme.muted;
-        bars_colour = theme.accent;
-    } else if (ink) {
-        text_colour = QColor(0xFF, 0xFF, 0xFF);
-        unit_colour = QColor(0xFF, 0xFF, 0xFF, 0xCC);
-        sep_colour = QColor(0xB9, 0xB0, 0xF2);
-        bars_colour = QColor(0x7F, 0xF0, 0xC8);
-    } else if (dark) {
-        DrawSoftShadow(painter, box, size * 0.27, size, 110);
-        painter.setPen(QPen(QColor(0x5A, 0x46, 0x32), 1));
-        painter.setBrush(QColor(0x2B, 0x21, 0x19));
-        painter.drawRoundedRect(box, size * 0.27, size * 0.27);
-        text_colour = QColor(0xEF, 0xE4, 0xCF);
-        unit_colour = QColor(0xB8, 0xA8, 0x8A);
-        sep_colour = QColor(0x6E, 0x58, 0x40);
-        bars_colour = QColor(0xD9, 0xA5, 0x5A);
+        painter.drawRoundedRect(box.adjusted(1, 1, -1, -box.height() * 0.45), std::max<qreal>(0, radius - 1),
+                                std::max<qreal>(0, radius - 1));
+        text_colour = palette.ink;
+        unit_colour = palette.muted;
+        sep_colour = palette.muted;
+        bars_colour = palette.accent;
     } else {
         DrawSoftShadow(painter, box, size * 0.27, size, 80);
         painter.setPen(QPen(QColor(0xD9, 0xD0, 0xBD), 1));
@@ -234,50 +156,33 @@ void DrawSessionLine(QPainter& painter, const QString& style, const QString& lin
         sep_colour = QColor(0xC9, 0xBD, 0xA4);
         bars_colour = QColor(0xB0, 0x78, 0x2A);
     }
-    // Ink holds on any picture by a soft dark halo round its letters, not a box.
-    const auto text = [&](const QPointF& at, const QString& what, const QColor& colour) {
-        if (ink) {
-            painter.setPen(QColor(0, 0, 0, 0x50));
-            for (const QPointF offset : {QPointF(-1, 0), QPointF(1, 0), QPointF(0, -1), QPointF(0, 1),
-                                         QPointF(1, 1), QPointF(-1, 1), QPointF(0, 2), QPointF(1.5, 1.5)}) {
-                painter.drawText(at + offset, what);
-            }
-        }
-        painter.setPen(colour);
-        painter.drawText(at, what);
-    };
     qreal x = box.left() + pad_x;
     if (paused) {
-        DrawPauseBars(painter, x, baseline - number_metrics.ascent() * 0.05, bars_height, bars_colour, ink);
+        DrawPauseBars(painter, x, baseline - number_metrics.ascent() * 0.05, bars_height, bars_colour, false);
         x += bars_width;
     }
     for (int i = 0; i < figures.size(); ++i) {
         if (i > 0) {
             const qreal middle = x + sep / 2;
-            if (ink) {
-                const qreal dot = std::max(1.5, size * 0.12);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor(0, 0, 0, 0x90));
-                painter.drawEllipse(QPointF(middle + 0.5, baseline - number_metrics.xHeight() * 0.5 + 0.8), dot + 0.8, dot + 0.8);
-                painter.setBrush(sep_colour);
-                painter.drawEllipse(QPointF(middle, baseline - number_metrics.xHeight() * 0.5), dot, dot);
-            } else {
-                painter.setFont(number);
-                text(QPointF(middle - number_metrics.horizontalAdvance(QStringLiteral("·")) / 2, baseline),
-                     QStringLiteral("·"), sep_colour);
-            }
+            painter.setFont(number);
+            painter.setPen(sep_colour);
+            painter.drawText(QPointF(middle - number_metrics.horizontalAdvance(QStringLiteral("·")) / 2, baseline),
+                             QStringLiteral("·"));
             x += sep;
         }
         painter.setFont(number);
-        text(QPointF(x, baseline), figures[i].number, text_colour);
+        painter.setPen(text_colour);
+        painter.drawText(QPointF(x, baseline), figures[i].number);
         x += number_metrics.horizontalAdvance(figures[i].number);
         if (!figures[i].unit.isEmpty()) {
             x += size * 0.1;
             painter.setFont(unit);
-            text(QPointF(x, baseline), figures[i].unit, unit_colour);
+            painter.setPen(unit_colour);
+            painter.drawText(QPointF(x, baseline), figures[i].unit);
             x += unit_metrics.horizontalAdvance(figures[i].unit);
         }
     }
+    return box;
 }
 } // namespace
 
@@ -442,6 +347,14 @@ ReaderOverlay::SessionTheme& HeldSessionTheme() {
     static ReaderOverlay::SessionTheme theme;
     return theme;
 }
+ReaderOverlay::SessionTheme& HeldSessionPopup() {
+    static ReaderOverlay::SessionTheme popup;
+    return popup;
+}
+bool SameTheme(const ReaderOverlay::SessionTheme& a, const ReaderOverlay::SessionTheme& b) {
+    return a.active == b.active && a.bg == b.bg && a.ink == b.ink && a.muted == b.muted && a.accent == b.accent &&
+           a.rule == b.rule && a.family == b.family && a.radius == b.radius;
+}
 } // namespace
 
 void ReaderOverlay::SetSessionTheme(const SessionTheme& theme) {
@@ -453,6 +366,48 @@ void ReaderOverlay::SetSessionTheme(const SessionTheme& theme) {
             overlay->update();
         }
     }
+}
+
+void ReaderOverlay::SetSessionPopup(const SessionTheme& popup) {
+    if (SameTheme(HeldSessionPopup(), popup)) {
+        return;
+    }
+    HeldSessionPopup() = popup;
+    for (QWidget* widget : QApplication::allWidgets()) {
+        auto* overlay = qobject_cast<ReaderOverlay*>(widget);
+        if (overlay != nullptr && (!overlay->session_line.isEmpty() || overlay->session_paused)) {
+            overlay->update();
+        }
+    }
+}
+
+void ReaderOverlay::PaintSessionSample(QPainter& painter, const SessionTheme& look, const QRectF& area) {
+    if (area.width() <= 0 || area.height() <= 0) {
+        return;
+    }
+    // Drawn as over a game 990 pixels high (the figures' largest size), on a picture of its own,
+    // then that box with its shadow scaled into `area`, kept to its shape and right-aligned.
+    const QString line = QStringLiteral("1,234字 · 5,430/h · 12m");
+    QImage image(1400, 420, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QRectF box;
+    {
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setRenderHint(QPainter::TextAntialiasing);
+        box = DrawSessionLine(p, line, false, QRectF(0, 0, image.width(), 990), HeldSessionTheme(), look);
+    }
+    const QRectF source = box.adjusted(-14, -10, 14, 20).intersected(QRectF(image.rect()));
+    if (source.isEmpty()) {
+        return;
+    }
+    const qreal scale = std::min(area.width() / source.width(), area.height() / source.height());
+    const QSizeF size = source.size() * scale;
+    const QRectF target(area.right() - size.width(), area.center().y() - size.height() / 2, size.width(), size.height());
+    painter.save();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(target, image, source);
+    painter.restore();
 }
 
 void ReaderOverlay::SetSessionLine(const QString& text, const QRectF& picture, bool paused,
@@ -538,12 +493,44 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
     if ((!session_line.isEmpty() || session_paused) && session_picture.isValid()) {
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing);
-        DrawSessionLine(painter, session_style, session_line, session_paused, session_picture,
-                        HeldSessionTheme());
+        DrawSessionLine(painter, session_line, session_paused, session_picture, HeldSessionTheme(),
+                        HeldSessionPopup());
         painter.restore();
     }
 
-    if (!message.isEmpty() && message_picture.isValid()) {
+    if (!message.isEmpty() && message_picture.isValid() && HeldSessionTheme().active) {
+        // In the program's own look: a slip of small spaced capitals near the top edge, as quiet
+        // as the session line beside it, wrapping long messages instead of clipping them.
+        const ReaderOverlay::SessionTheme& theme = HeldSessionTheme();
+        const qreal size = std::clamp(message_picture.height() / 64.0, 9.0, 14.0);
+        QFont quiet = font;
+        if (!theme.family.isEmpty()) {
+            QStringList families = Style::JapaneseFamilies();
+            families.prepend(theme.family);
+            quiet.setFamilies(families);
+        }
+        quiet.setPixelSize(static_cast<int>(std::lround(size)));
+        quiet.setLetterSpacing(QFont::AbsoluteSpacing, size * 0.14);
+        quiet.setHintingPreference(QFont::PreferNoHinting);
+        painter.setFont(quiet);
+        const QFontMetricsF metrics(quiet);
+        const QString text = message.toUpper();
+        const qreal pad_x = size * 0.9;
+        const qreal pad_y = size * 0.5;
+        const qreal widest = std::max(1.0, message_picture.width() * 0.78 - 2 * pad_x);
+        const QRectF text_bounds = metrics.boundingRect(QRectF(0, 0, widest, 10000),
+                                                        Qt::AlignCenter | Qt::TextWordWrap, text);
+        QRectF box(0, 0, text_bounds.width() + 2 * pad_x, text_bounds.height() + 2 * pad_y);
+        box.moveCenter(QPointF(message_picture.center().x(), 0));
+        box.moveTop(message_picture.top() + size * 0.9);
+        QColor ground = theme.bg;
+        ground.setAlpha(204);
+        painter.setPen(QPen(theme.rule, 1));
+        painter.setBrush(ground);
+        painter.drawRoundedRect(box, size * 0.3, size * 0.3);
+        painter.setPen(theme.ink);
+        painter.drawText(box.adjusted(pad_x, pad_y, -pad_x, -pad_y), Qt::AlignCenter | Qt::TextWordWrap, text);
+    } else if (!message.isEmpty() && message_picture.isValid()) {
         font.setPixelSize(std::clamp(static_cast<int>(message_picture.height() / 36.0), 13, 26));
         painter.setFont(font);
         const QFontMetricsF metrics(font);
@@ -601,6 +588,13 @@ QCursor Style::PointerCursor(qreal size, qreal ratio) {
 }
 
 qreal Style::PointerSize(const QWidget* over) {
+    // A window may set its own size (a small window beside a game, which changes its height):
+    // the pointer then stays one size however the window is resized.
+    if (over != nullptr && over->window() != nullptr) {
+        if (const QVariant own = over->window()->property("readerPointerSize"); own.isValid()) {
+            return own.toReal();
+        }
+    }
     // seen from a sofa as well as from a desk
     return std::max(30.0, (over != nullptr ? over->height() : 720) / 20.0);
 }

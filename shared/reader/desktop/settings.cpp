@@ -19,6 +19,7 @@ const QString ReaderSettings::KeyScreenTextOutline = QStringLiteral("reader_scre
 const QString ReaderSettings::KeyTouchPlay = QStringLiteral("reader_touch_play");
 const QString ReaderSettings::KeyWordMark = QStringLiteral("reader_word_mark");
 const QString ReaderSettings::KeyWordMarkColour = QStringLiteral("reader_word_mark_colour");
+const QString ReaderSettings::KeyBacklogFont = QStringLiteral("reader_backlog_font");
 const QString ReaderSettings::KeyCardCorner = QStringLiteral("reader_card_corner");
 const QString ReaderSettings::KeyCardCornerMoved = QStringLiteral("reader_card_corner_top_right");
 const QString ReaderSettings::KeyPopupScale = QStringLiteral("reader_popup_scale");
@@ -275,7 +276,10 @@ QString ReaderSettings::WordMark() const {
     return known.contains(value) ? value : QStringLiteral("outline");
 }
 QString ReaderSettings::WordMarkColour() const {
-    return String(KeyWordMarkColour, QStringLiteral("default"));
+    return String(KeyWordMarkColour, QStringLiteral("white"));
+}
+QString ReaderSettings::BacklogFont() const {
+    return String(KeyBacklogFont, QStringLiteral("default"));
 }
 int ReaderSettings::PopupScale() const {
     return Int(KeyPopupScale, 100, 60, 200);
@@ -588,10 +592,10 @@ bool ReaderSettings::SessionHud() const {
     return Bool(KeySessionHud, true);
 }
 QString ReaderSettings::StatsStyle() const {
-    const QString value = String(KeyStatsStyle, QStringLiteral("paper"));
-    static const QStringList styles{QStringLiteral("paper"), QStringLiteral("paper-dark"), QStringLiteral("card"),
-                                    QStringLiteral("ink")};
-    return styles.contains(value) ? value : QStringLiteral("paper");
+    // "paper" and "paper-dark" were styles of their own and are popup looks too; "card", "ink" and
+    // anything else unknown follow the popup.
+    const QString value = String(KeyStatsStyle, QStringLiteral("popup"));
+    return value == QStringLiteral("console") || PopupThemes().contains(value) ? value : QStringLiteral("popup");
 }
 
 bool ReaderSettings::DiscordEnabled() const {

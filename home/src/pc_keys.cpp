@@ -57,6 +57,18 @@ void Send([[maybe_unused]] const Key& key, [[maybe_unused]] bool press) {
 
 } // namespace
 
+bool WindowInFront([[maybe_unused]] quintptr window) {
+#if defined(_WIN32)
+    if (window == 0) {
+        return false;
+    }
+    const HWND front = GetForegroundWindow();
+    return front != nullptr && GetAncestor(front, GA_ROOT) == GetAncestor(reinterpret_cast<HWND>(window), GA_ROOT);
+#else
+    return false;
+#endif
+}
+
 bool InFront([[maybe_unused]] qint64 pid) {
 #if defined(_WIN32)
     if (pid <= 0) {

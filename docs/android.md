@@ -23,7 +23,7 @@ Statistics and Settings use the lower display the same way: the top shows the pa
 
 <p align="center"><img src="../home/publish/media/thor-settings.jpg" width="620" alt="Furoshiki's Settings on the AYN Thor: the list on the top display, the sections as keys on the lower display"></p>
 
-Quick buttons along the bottom provide **Pause**, **Pause timer**, **Backlog**, and **Menu**. In the popup, `+` adds a card and the speaker icon adds a card with line audio.
+Quick buttons along the bottom provide **Pause**, **Pause stats**, **Backlog**, and **Menu**. In the popup, `+` adds a card and the speaker icon adds a card with line audio.
 
 ## OCR on Android
 

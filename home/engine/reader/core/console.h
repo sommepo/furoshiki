@@ -26,7 +26,7 @@ inline const char* AppName = "Furoshiki";
 inline const char* AppKey = "reader-home";
 inline const char* MediaPrefix = "reader_home_";
 
-inline const char* GameIdPattern = "[A-Za-z0-9-]{4,32}";
+inline const char* GameIdPattern = "[A-Za-z0-9_-]{4,32}";
 inline bool GameIdUpper = true;
 inline const char* GamePage = "";
 inline bool GamePageUpper = false;

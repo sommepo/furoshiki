@@ -3,7 +3,9 @@
 
 #include "art_fetch.h"
 
+#include <algorithm>
 #include <functional>
+#include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -15,6 +17,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -116,6 +119,41 @@ QString SpineFile(const QString& shared, const QString& game_id) {
         return {};
     }
     return shared + QStringLiteral("/program/art/%1.spine.jpg").arg(safe);
+}
+
+QString TriedFile(const QString& shared, const QString& game_id) {
+    const QString safe = SafeGameId(game_id);
+    if (safe.isEmpty()) {
+        return {};
+    }
+    return shared + QStringLiteral("/program/art/%1.tried").arg(safe);
+}
+
+QString ChosenFile(const QString& shared, const QString& game_id) {
+    const QString safe = SafeGameId(game_id);
+    if (safe.isEmpty()) {
+        return {};
+    }
+    return shared + QStringLiteral("/program/art/%1.chosen.jpg").arg(safe);
+}
+
+bool SaveChosen(const QString& shared, const QString& game_id, QImage picture) {
+    const QString file = ChosenFile(shared, game_id);
+    if (file.isEmpty() || picture.isNull()) {
+        return false;
+    }
+    QDir().mkpath(QFileInfo(file).absolutePath());
+    if (picture.height() > 1400) {
+        picture = picture.scaledToHeight(1400, Qt::SmoothTransformation);
+    }
+    if (picture.hasAlphaChannel()) {
+        QImage flat(picture.size(), QImage::Format_RGB32);
+        flat.fill(Qt::white);
+        QPainter(&flat).drawImage(0, 0, picture);
+        picture = flat;
+    }
+    QSaveFile out(file);
+    return out.open(QIODevice::WriteOnly) && picture.save(&out, "JPEG", 92) && out.commit();
 }
 
 QString VndbPlatform(const QString& system) {
@@ -378,6 +416,35 @@ int ScreenScraperSystem(const QString& platform) {
                                              {QStringLiteral("psv"), 62}, {QStringLiteral("drc"), 23}, {QStringLiteral("n3d"), 17},
                                              {QStringLiteral("swi"), 225}, {QStringLiteral("nds"), 15}};
     return systems.value(platform, 0);
+}
+
+/// The VNDB entry of a search's answer whose name is exactly the title's (its own, an alias, or
+/// its English one): never a looser match, which finds another game as readily.
+QString VndbMatch(const QByteArray& body, const QString& title, const QString& english) {
+    const QSet<QString> wanted = QSet<QString>{PlainName(title), PlainName(english)} - QSet<QString>{QString()};
+    for (const QJsonValue& value : QJsonDocument::fromJson(body).object().value(QStringLiteral("results")).toArray()) {
+        const QJsonObject entry = value.toObject();
+        QStringList names{entry.value(QStringLiteral("title")).toString(), entry.value(QStringLiteral("alttitle")).toString()};
+        for (const QJsonValue& alias : entry.value(QStringLiteral("aliases")).toArray()) {
+            names.append(alias.toString());
+        }
+        for (const QJsonValue& other : entry.value(QStringLiteral("titles")).toArray()) {
+            names.append(other.toObject().value(QStringLiteral("title")).toString());
+        }
+        for (const QString& name : names) {
+            const QString plain = PlainName(name);
+            if (!plain.isEmpty() && wanted.contains(plain)) {
+                return entry.value(QStringLiteral("id")).toString();
+            }
+        }
+    }
+    return {};
+}
+
+QJsonObject VndbSearch(const QString& title) {
+    return {{QStringLiteral("filters"), QJsonArray{QStringLiteral("search"), QStringLiteral("="), title}},
+            {QStringLiteral("fields"), QStringLiteral("id,title,alttitle,aliases,titles.title")},
+            {QStringLiteral("results"), 20}};
 }
 
 } // namespace
@@ -643,37 +710,13 @@ void Finder::Vndb() {
         Releases(want.vndb);
         return;
     }
-    // The entry whose name is exactly the title's (its own, an alias, or its English one): never
-    // a looser match, which finds another game as readily.
-    const QJsonObject query{{QStringLiteral("filters"), QJsonArray{QStringLiteral("search"), QStringLiteral("="), want.title}},
-                            {QStringLiteral("fields"), QStringLiteral("id,title,alttitle,aliases,titles.title")},
-                            {QStringLiteral("results"), 20}};
+    const QJsonObject query = VndbSearch(want.title);
     QNetworkRequest request = Request(VndbApi + QStringLiteral("vn"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     QNetworkReply* reply = net->post(request, QJsonDocument(query).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
-        const QSet<QString> wanted = QSet<QString>{PlainName(want.title), PlainName(want.english)} - QSet<QString>{QString()};
-        QString vn;
-        for (const QJsonValue& value : QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("results")).toArray()) {
-            const QJsonObject entry = value.toObject();
-            QStringList names{entry.value(QStringLiteral("title")).toString(), entry.value(QStringLiteral("alttitle")).toString()};
-            for (const QJsonValue& alias : entry.value(QStringLiteral("aliases")).toArray()) {
-                names.append(alias.toString());
-            }
-            for (const QJsonValue& other : entry.value(QStringLiteral("titles")).toArray()) {
-                names.append(other.toObject().value(QStringLiteral("title")).toString());
-            }
-            for (const QString& name : names) {
-                const QString plain = PlainName(name);
-                if (!plain.isEmpty() && wanted.contains(plain)) {
-                    vn = entry.value(QStringLiteral("id")).toString();
-                }
-            }
-            if (!vn.isEmpty()) {
-                break;
-            }
-        }
+        const QString vn = VndbMatch(reply->readAll(), want.title, want.english);
         if (vn.isEmpty()) {
             AfterVndb();
         } else {
@@ -805,7 +848,351 @@ void Finder::Finish() {
     if (!problem.isEmpty()) {
         said += QStringLiteral(" (%1)").arg(problem);
     }
+    qInfo("box art: %s (%s): %s", qUtf8Printable(want.game_id), qUtf8Printable(want.system), qUtf8Printable(said));
     emit Done(want.game_id, found, said);
+}
+
+
+// ---- Every candidate, for the box art window ----
+
+Lister::Lister(QObject* parent) : QObject(parent), net(new QNetworkAccessManager(this)) {}
+
+void Lister::Stop() {
+    ++generation;
+    pending = 0;
+    open_of.clear();
+}
+
+void Lister::Start(const Want& want_) {
+    Stop();
+    want = want_;
+    sources = LoadSources();
+    seen.clear();
+    states.clear();
+    found_of.clear();
+    if (want.system == QStringLiteral("PC")) {
+        Steam();
+    }
+    if (ScreenScraperSystem(VndbPlatform(want.system)) != 0) {
+        if (sources.ScreenScraperReady()) {
+            ScreenScraper();
+        } else {
+            states.append({QStringLiteral("ScreenScraper"), QStringLiteral("needs an account")});
+        }
+    }
+    if (!VndbPlatform(want.system).isEmpty()) {
+        if (sources.vndb) {
+            Vndb();
+        } else {
+            states.append({QStringLiteral("VNDB"), QStringLiteral("off")});
+        }
+    }
+    if (sources.collections) {
+        Collections();
+    }
+    emit Changed();
+}
+
+QList<QPair<QString, QString>> Lister::SourceStates() const {
+    return states;
+}
+
+void Lister::Began(const QString& source) {
+    ++pending;
+    ++open_of[source];
+    for (auto& [name, state] : states) {
+        if (name == source) {
+            if (found_of.value(source) == 0) {
+                state = QStringLiteral("searching");
+            }
+            return;
+        }
+    }
+    states.append({source, QStringLiteral("searching")});
+}
+
+void Lister::Ended(const QString& source) {
+    pending = std::max(0, pending - 1);
+    const int open = --open_of[source];
+    for (auto& [name, state] : states) {
+        if (name == source) {
+            const int found = found_of.value(source);
+            state = found > 0 ? QStringLiteral("%1 found").arg(found) : open > 0 ? QStringLiteral("searching") : QStringLiteral("nothing found");
+        }
+    }
+    emit Changed();
+}
+
+void Lister::Fetch(Candidate candidate, const QString& instead) {
+    const QUrl parsed(candidate.url);
+    if (seen.contains(candidate.url) || (parsed.scheme() != QStringLiteral("https") && parsed.scheme() != QStringLiteral("http"))) {
+        return;
+    }
+    seen.insert(candidate.url);
+    Began(candidate.source);
+    const int asked = generation;
+    QNetworkReply* reply = net->get(Request(parsed));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, candidate, instead, asked]() mutable {
+        reply->deleteLater();
+        if (asked != generation) {
+            return;
+        }
+        QImage picture;
+        if (reply->error() == QNetworkReply::NoError) {
+            constexpr qint64 MaxImageBytes = 20ll * 1024 * 1024;
+            const QByteArray bytes = reply->read(MaxImageBytes + 1);
+            if (bytes.size() <= MaxImageBytes) {
+                picture.loadFromData(bytes);
+            }
+        }
+        const bool card = candidate.url.contains(QStringLiteral("art.gametdb.com/switch/")) && !picture.isNull() && EshopCard(picture);
+        if (picture.isNull() || picture.width() < 40 || card) {
+            if (!instead.isEmpty()) {
+                Candidate next = candidate;
+                next.url = instead;
+                Fetch(next);
+            }
+            Ended(candidate.source);
+            return;
+        }
+        const QString size = QStringLiteral("%1×%2").arg(picture.width()).arg(picture.height());
+        candidate.meta = candidate.meta.isEmpty() ? size : candidate.meta + QStringLiteral(" · ") + size;
+        if (picture.height() > 1400) {
+            picture = picture.scaledToHeight(1400, Qt::SmoothTransformation);
+        }
+        candidate.picture = picture;
+        ++found_of[candidate.source];
+        emit Found(candidate);
+        Ended(candidate.source);
+    });
+}
+
+void Lister::Steam() {
+    const QString app = SteamAppId(want.exe_path, want.exe_name);
+    if (app.isEmpty()) {
+        states.append({QStringLiteral("Steam"), QStringLiteral("not a Steam game")});
+        return;
+    }
+    Candidate c;
+    c.source = QStringLiteral("Steam");
+    c.label = QStringLiteral("Library art");
+    c.rank = 1;
+    c.url = QStringLiteral("https://cdn.cloudflare.steamstatic.com/steam/apps/%1/library_600x900_2x.jpg").arg(app);
+    Fetch(c, QStringLiteral("https://cdn.cloudflare.steamstatic.com/steam/apps/%1/library_600x900.jpg").arg(app));
+}
+
+void Lister::ScreenScraper() {
+    const QString source = QStringLiteral("ScreenScraper");
+    const int system = ScreenScraperSystem(VndbPlatform(want.system));
+    const auto url = [this](const QString& page, const QList<QPair<QString, QString>>& params) {
+        QList<QPair<QString, QString>> all = params;
+        all.append({QStringLiteral("devid"), sources.ss_dev_id});
+        all.append({QStringLiteral("devpassword"), sources.ss_dev_password});
+        all.append({QStringLiteral("softname"), QStringLiteral("Furoshiki")});
+        all.append({QStringLiteral("output"), QStringLiteral("json")});
+        all.append({QStringLiteral("ssid"), sources.ss_user});
+        all.append({QStringLiteral("sspassword"), sources.ss_password});
+        QByteArray encoded;
+        for (const auto& [key, val] : all) {
+            encoded += (encoded.isEmpty() ? "" : "&") + QUrl::toPercentEncoding(key) + '=' + QUrl::toPercentEncoding(val);
+        }
+        QUrl out(QStringLiteral("https://api.screenscraper.fr/api2/") + page);
+        out.setQuery(QString::fromLatin1(encoded), QUrl::StrictMode);
+        return out;
+    };
+    const bool by_serial = want.system != QStringLiteral("Nintendo Switch") && !want.game_id.isEmpty() && !want.game_id.startsWith(QStringLiteral("LINES-"));
+    const int asked = generation;
+    const auto search = [this, url, system, source, asked] {
+        Began(source);
+        const QUrl address = url(QStringLiteral("jeuRecherche.php"), {{QStringLiteral("systemeid"), QString::number(system)}, {QStringLiteral("recherche"), want.title}});
+        QNetworkReply* reply = net->get(Request(address));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, system, source, asked] {
+            reply->deleteLater();
+            if (asked != generation) {
+                return;
+            }
+            const QSet<QString> wanted = QSet<QString>{PlainName(want.title), PlainName(want.english)} - QSet<QString>{QString()};
+            for (const QJsonValue& value : QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("response")).toObject().value(QStringLiteral("jeux")).toArray()) {
+                const QJsonObject game = value.toObject();
+                if (game.value(QStringLiteral("systeme")).toObject().value(QStringLiteral("id")).toVariant().toInt() != system) {
+                    continue;
+                }
+                bool same = false;
+                for (const QJsonValue& name : game.value(QStringLiteral("noms")).toArray()) {
+                    same = same || wanted.contains(PlainName(name.toObject().value(QStringLiteral("text")).toString()));
+                }
+                if (same) {
+                    ScreenScraperGame(game, asked);
+                    break;
+                }
+            }
+            Ended(source);
+        });
+    };
+    if (!by_serial) {
+        search();
+        return;
+    }
+    Began(source);
+    const QUrl address = url(QStringLiteral("jeuInfos.php"), {{QStringLiteral("systemeid"), QString::number(system)},
+                                                             {QStringLiteral("romtype"), QStringLiteral("iso")},
+                                                             {QStringLiteral("romnom"), want.game_id + QStringLiteral(".iso")},
+                                                             {QStringLiteral("serialnum"), want.game_id}});
+    QNetworkReply* reply = net->get(Request(address));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, system, source, asked, search] {
+        reply->deleteLater();
+        if (asked != generation) {
+            return;
+        }
+        const QJsonObject game = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("response")).toObject().value(QStringLiteral("jeu")).toObject();
+        // Its own serial among the game's roms', and of this console: never another game.
+        bool serial = false;
+        const QString wanted = PlainSerial(want.game_id);
+        QJsonArray roms = game.value(QStringLiteral("roms")).toArray();
+        if (game.value(QStringLiteral("rom")).isObject()) {
+            roms.append(game.value(QStringLiteral("rom")));
+        }
+        for (const QJsonValue& rom : roms) {
+            const QJsonObject r = rom.toObject();
+            serial = serial || PlainSerial(r.value(QStringLiteral("romserial")).toString()) == wanted;
+            for (const QJsonValue& s : r.value(QStringLiteral("serials")).toArray()) {
+                serial = serial || PlainSerial(s.toString()) == wanted;
+            }
+        }
+        if (serial && game.value(QStringLiteral("systeme")).toObject().value(QStringLiteral("id")).toVariant().toInt() == system) {
+            ScreenScraperGame(game, asked);
+        } else {
+            search();
+        }
+        Ended(source);
+    });
+}
+
+void Lister::ScreenScraperGame(const QJsonObject& game, int asked) {
+    if (asked != generation) {
+        return;
+    }
+    static const QStringList regions{QStringLiteral("jp"), QStringLiteral("wor"), QStringLiteral("ss"), QStringLiteral("us"), QStringLiteral("eu")};
+    for (const QJsonValue& value : game.value(QStringLiteral("medias")).toArray()) {
+        const QJsonObject media = value.toObject();
+        if (media.value(QStringLiteral("type")).toString() != QStringLiteral("box-2D")) {
+            continue;
+        }
+        const QString region = media.value(QStringLiteral("region")).toString();
+        Candidate c;
+        c.source = QStringLiteral("ScreenScraper");
+        c.label = region.isEmpty() ? QStringLiteral("Box front") : QStringLiteral("Box front, ") + region.toUpper();
+        const int at = static_cast<int>(regions.indexOf(region));
+        c.rank = at < 0 ? 0 : 10 - at;
+        c.url = media.value(QStringLiteral("url")).toString();
+        Fetch(c);
+    }
+}
+
+void Lister::Vndb() {
+    const QString source = QStringLiteral("VNDB");
+    if (!want.vndb.isEmpty()) {
+        Releases(want.vndb, generation);
+        return;
+    }
+    Began(source);
+    const int asked = generation;
+    QNetworkRequest request = Request(VndbApi + QStringLiteral("vn"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    QNetworkReply* reply = net->post(request, QJsonDocument(VndbSearch(want.title)).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, source, asked] {
+        reply->deleteLater();
+        if (asked != generation) {
+            return;
+        }
+        const QString vn = VndbMatch(reply->readAll(), want.title, want.english);
+        if (!vn.isEmpty()) {
+            Releases(vn, asked);
+        }
+        Ended(source);
+    });
+}
+
+void Lister::Releases(const QString& vn, int asked) {
+    const QString source = QStringLiteral("VNDB");
+    const QString platform = VndbPlatform(want.system);
+    const QJsonObject query{{QStringLiteral("filters"), QJsonArray{QStringLiteral("and"), QJsonArray{QStringLiteral("vn"), QStringLiteral("="), QJsonArray{QStringLiteral("id"), QStringLiteral("="), vn}},
+                                                               QJsonArray{QStringLiteral("platform"), QStringLiteral("="), platform}}},
+                            {QStringLiteral("fields"), QStringLiteral("id,title,released,languages.lang,platforms,images{type,url,dims,sexual}")},
+                            {QStringLiteral("results"), 100}};
+    Began(source);
+    QNetworkRequest request = Request(VndbApi + QStringLiteral("release"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    QNetworkReply* reply = net->post(request, QJsonDocument(query).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, platform, source, asked] {
+        reply->deleteLater();
+        if (asked != generation) {
+            return;
+        }
+        for (const QJsonValue& value : QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("results")).toArray()) {
+            const QJsonObject release = value.toObject();
+            const QJsonArray platforms = release.value(QStringLiteral("platforms")).toArray();
+            if (!platforms.contains(platform)) {
+                continue;
+            }
+            QStringList languages;
+            for (const QJsonValue& language : release.value(QStringLiteral("languages")).toArray()) {
+                languages.append(language.toObject().value(QStringLiteral("lang")).toString().toUpper());
+            }
+            const bool japanese = languages.contains(QStringLiteral("JA"));
+            const bool named = !want.release.isEmpty() && release.value(QStringLiteral("id")).toString() == want.release;
+            QStringList meta;
+            if (!languages.isEmpty()) {
+                meta.append(languages.size() > 2 ? languages.mid(0, 2).join(QLatin1Char('/')) + QStringLiteral("+") : languages.join(QLatin1Char('/')));
+            }
+            const QString released = release.value(QStringLiteral("released")).toString();
+            if (released.size() >= 4 && released.at(0).isDigit()) {
+                meta.append(released.left(4));
+            }
+            for (const QJsonValue& picture : release.value(QStringLiteral("images")).toArray()) {
+                const QJsonObject image = picture.toObject();
+                if (image.value(QStringLiteral("sexual")).toDouble() >= 1 || image.value(QStringLiteral("type")).toString() != QStringLiteral("pkgfront")) {
+                    continue;
+                }
+                Candidate c;
+                c.source = source;
+                c.label = release.value(QStringLiteral("title")).toString();
+                c.meta = meta.join(QStringLiteral(" · "));
+                c.rank = (named ? 4 : 0) + (japanese ? 2 : 0) + (platforms.size() == 1 ? 1 : 0);
+                c.url = image.value(QStringLiteral("url")).toString();
+                Fetch(c);
+            }
+        }
+        Ended(source);
+    });
+}
+
+void Lister::Collections() {
+    const QStringList urls = CollectionCovers(want.system, want.game_id, want.path, want.gametdb, {want.title, want.english});
+    for (int i = 0; i < urls.size(); ++i) {
+        const QString& url = urls[i];
+        Candidate c;
+        c.url = url;
+        c.rank = static_cast<int>(urls.size()) - i;
+        if (url.contains(QStringLiteral("gametdb.com"))) {
+            // A region's large picture, else its smaller one: never both.
+            if (url.contains(QStringLiteral("/coverM/"))) {
+                continue;
+            }
+            const QStringList parts = QUrl(url).path().split(QLatin1Char('/'));
+            c.source = QStringLiteral("GameTDB");
+            c.label = parts.size() >= 2 ? QStringLiteral("Box front, ") + parts[parts.size() - 2] : QStringLiteral("Box front");
+            Fetch(c, QString(url).replace(QStringLiteral("/coverHQ/"), QStringLiteral("/coverM/")));
+        } else if (url.contains(QStringLiteral("libretro"))) {
+            c.source = QStringLiteral("libretro thumbnails");
+            c.label = QUrl::fromPercentEncoding(QFileInfo(QUrl(url).path()).completeBaseName().toUtf8());
+            Fetch(c);
+        } else {
+            c.source = want.system == QStringLiteral("PlayStation") ? QStringLiteral("PS1 cover collection") : QStringLiteral("PS2 cover collection");
+            c.label = QStringLiteral("By disc ID");
+            Fetch(c);
+        }
+    }
 }
 
 } // namespace Home::Art

@@ -23,7 +23,34 @@ class ReaderBacklogActivity : ReaderScreen() {
         content.addView(backlog, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // Whose lines these are, under the title.
         runCatching { ReaderSession.database(this).gameTitle(game) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { toolbar.subtitle = it }
+        overGame()
         current = this
+    }
+
+    /**
+     * The screen as a panel over the game: its ground as solid as the popup's (Popup › Opacity),
+     * the game still seen round it, and a tap outside the panel closes it. The window is only
+     * see-through where the app's manifest gives this screen a translucent theme.
+     */
+    private fun overGame() {
+        val panel = content.parent as? android.view.ViewGroup ?: return
+        val frame = panel.parent as? android.view.ViewGroup ?: return
+        val opacity = org.readers.app.reader.ReaderSettings(this).popupOpacity.let { if (it == 0) 100 else it }
+        val ground = (panel.background as? android.graphics.drawable.ColorDrawable)?.color
+            ?: com.google.android.material.color.MaterialColors.getColor(panel, com.google.android.material.R.attr.colorSurface)
+        panel.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ground, opacity * 255 / 100))
+        toolbar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        // Taps on the panel stay there; only the space round it closes.
+        panel.isClickable = true
+        frame.removeView(panel)
+        val outside = android.widget.FrameLayout(this).apply {
+            setOnClickListener { finish() }
+        }
+        val wide = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+        outside.addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, MATCH).apply {
+            setMargins(dp(if (wide) 56f else 16f), dp(24f), dp(if (wide) 56f else 16f), dp(24f))
+        })
+        frame.addView(outside, android.view.ViewGroup.LayoutParams(MATCH, MATCH))
     }
 
     /** A card that could not be made because Anki is not set up: the reason, and a button that opens Anki setup. */

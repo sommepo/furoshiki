@@ -386,7 +386,7 @@ std::vector<TermEntry> Dictionary::FindTerms(const std::vector<std::string>& ter
         for (const char* column : {"expression", "reading"}) {
             const std::string sql =
                 std::string("SELECT t.id, t.dict, d.title, d.priority, t.expression, t.reading, "
-                            "t.def_tags, t.rules, t.score, t.glossary, t.sequence, t.term_tags, " +
+                            "t.def_tags, t.rules, t.score, t.glossary, t.sequence, t.term_tags, ") +
                             (has_scope ? "d.scope != ''" : "0") +
                             " FROM terms t JOIN dictionaries d ON d.id = t.dict WHERE t." + column +
                             " IN (" + Placeholders(count) + ") AND d.enabled = 1" +

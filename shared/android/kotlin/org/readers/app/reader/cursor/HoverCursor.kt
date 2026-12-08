@@ -39,12 +39,32 @@ object HoverCursor {
         /** The trackpad was tapped: a click where the cursor is. For the main screen to act on. */
         fun onCursorClick() {}
 
+        /** The trackpad was tapped with two fingers: the [gameMouse]'s right button where the cursor is. */
+        fun onCursorRightClick() {}
+
         /** True when this surface is the second display's, which is the trackpad. */
         fun hasTrackpad(): Boolean
 
         /** True when this surface is a display of its own beside the game's, all trackpad. */
         fun isSecondDisplay(): Boolean = false
     }
+
+    /**
+     * The game's own mouse, for a console whose games are played with one (PC games). The cursor
+     * moves it, so the game sees the mouse hover as it would on a computer, and a tap on the
+     * trackpad clicks the game where the cursor is (the popup and the text panel keep their own
+     * taps). Positions are in the main screen overlay's pixels. Null for every other console,
+     * where the cursor only points at words.
+     */
+    interface GameMouse {
+        fun moveTo(x: Float, y: Float)
+
+        /** The left button, or the right one, went down or up with the cursor at ([x], [y]). */
+        fun button(right: Boolean, down: Boolean, x: Float, y: Float)
+    }
+
+    /** Set by the app for a console played with a mouse, while its game runs. */
+    var gameMouse: GameMouse? = null
 
     /** Where a press of the button came from. A button can be held from more than one place. */
     const val SOURCE_KEY = 0
@@ -253,6 +273,11 @@ object HoverCursor {
     /** A tap on the trackpad. */
     fun click() {
         if (active) surfaces.forEach { it.onCursorClick() }
+    }
+
+    /** A tap with two fingers on the trackpad. */
+    fun rightClick() {
+        if (active) surfaces.forEach { it.onCursorRightClick() }
     }
 
     /** Lets go of the cursor whoever holds it: the game was paused, or closed. */

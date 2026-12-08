@@ -58,6 +58,10 @@ public:
     [[nodiscard]] bool OnScreen() const {
         return on_screen;
     }
+    /// What the system knows the window read by (a HWND on Windows); 0 for none or a stand-in.
+    [[nodiscard]] quintptr WindowHandle() const {
+        return window.handle;
+    }
     /// Where the window's picture is on the screen now; empty where that is not known.
     [[nodiscard]] QRect Place() const {
         return place;

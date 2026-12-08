@@ -598,7 +598,7 @@ void Statistics(QWidget* parent) {
     tabs->addTab(sessions, Tr("Sessions"));
     layout->addWidget(tabs, 1);
 
-    auto* paused = new QCheckBox(Tr("Pause reading timer"));
+    auto* paused = new QCheckBox(Tr("Pause stats"));
     paused->setChecked(session.Settings().StatsPaused());
     layout->addWidget(paused);
 
@@ -1424,7 +1424,7 @@ void ReaderSettingsDialog(QWidget* parent) {
             {Tr("None"), QStringLiteral("none")}},
            settings.WordMark());
     choice(text, Tr("Highlight colour"), Settings::KeyWordMarkColour,
-           {{Tr("Default"), QStringLiteral("default")},
+           {{Tr("Theme colour"), QStringLiteral("default")},
             {Tr("Yellow"), QStringLiteral("yellow")},
             {Tr("Orange"), QStringLiteral("orange")},
             {Tr("Red"), QStringLiteral("red")},
@@ -1664,12 +1664,17 @@ void ReaderSettingsDialog(QWidget* parent) {
     QFormLayout* stats = section(Tr("Statistics"));
     check(stats, Tr("Session stats overlay"), Settings::KeySessionHud,
           settings.SessionHud());
-    choice(stats, Tr("Overlay style"), Settings::KeyStatsStyle,
-           {{Tr("Paper"), QStringLiteral("paper")},
-            {Tr("Paper dark"), QStringLiteral("paper-dark")},
-            {Tr("Card"), QStringLiteral("card")},
-            {Tr("Ink (no box)"), QStringLiteral("ink")}},
-           settings.StatsStyle());
+    {
+        // The popup's own look, then each popup look as the Popup theme list names it.
+        QList<std::pair<QString, QString>> looks{{Tr("Same as popup"), QStringLiteral("popup")}};
+        for (int i = 0; i < theme_box->count(); ++i) {
+            const QString value = theme_box->itemData(i).toString();
+            if (value != QStringLiteral("auto") && value != QStringLiteral("classic")) {
+                looks.append({theme_box->itemText(i), value});
+            }
+        }
+        choice(stats, Tr("Overlay style"), Settings::KeyStatsStyle, looks, settings.StatsStyle());
+    }
     check(stats, Tr("Pause statistics (Ctrl+T)"), Settings::KeyStatsPaused, settings.StatsPaused());
     choice(stats, Tr("Pause statistics button"), Settings::KeyStatsButton,
            buttons(false),

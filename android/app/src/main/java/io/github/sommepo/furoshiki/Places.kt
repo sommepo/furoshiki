@@ -36,6 +36,16 @@ object Places {
         "psvita" to ("PS Vita" to "PS Vita"),
     )
 
+    /**
+     * A core that plays a PC game engine's games (xsystem4's System 4), not a console's: its games
+     * are PC games, under PC; the engine is a detail of the core and of each game.
+     */
+    fun isPcEngine(key: String): Boolean = key == "system4"
+
+    /** The engine a PC engine core plays, as a game's details say it ("System 4"); empty for a console. */
+    val ENGINES: Map<String, String> = mapOf(
+    )
+
     fun shortName(key: String): String = NAMES[key]?.first ?: key
     fun fullName(key: String): String = NAMES[key]?.second ?: key
 
@@ -64,8 +74,15 @@ object Places {
         }
     }
 
-    fun corePath(context: Context, file: String): String =
-        File(context.applicationInfo.nativeLibraryDir, file).path
+    fun corePath(context: Context, file: String): String {
+        // A core installed into the app's own files folder (cores/<id>/, as downloaded cores will
+        // be) wins over the one packaged in the APK. Internal storage, not external: external
+        // storage is mounted noexec. A core that loads its own helper libraries from beside itself
+        // (Eden's driver hooks) needs them in that folder too.
+        val id = file.removePrefix("libreader_core_").removeSuffix(".so")
+        val installed = File(context.filesDir, "cores/$id/$file")
+        return if (installed.isFile) installed.path else File(context.applicationInfo.nativeLibraryDir, file).path
+    }
 
     /** What the last look through a console's games found (ScanService). */
     fun gamesFile(context: Context, key: String) = File(context.filesDir, "games-$key.json")
@@ -127,10 +144,51 @@ object Places {
         return (own ?: File(console(context, key, "system"))).path
     }
 
-    /** Returns existing `BIOS/<System>` subdirectories across all game folders for [key]. */
+    /**
+     * Where [key]'s BIOS, firmware or keys are looked for. A folder chosen for it (Settings ›
+     * Cores, [setChosenBios]) is the only one. Otherwise every `BIOS/<System>` folder in the game
+     * folders, as deep as the game scan looks (ScanService: four levels), the shallowest first:
+     * a game folder of "Furoshiki" finds Furoshiki/Games/BIOS/PS1 as it finds the games beside it.
+     */
     fun biosFolders(context: Context, key: String): List<File> {
         val name = BIOS_FOLDERS[key] ?: return emptyList()
-        return gameFolders(context).map { File(it, "BIOS/$name") }.filter { it.isDirectory }
+        chosenBios(context, key)?.let { chosen -> return listOf(File(chosen)).filter { it.isDirectory } }
+        val now = System.currentTimeMillis()
+        biosFound[key]?.let { (at, found) -> if (now - at < 5_000) return found }
+        val found = ArrayList<Pair<Int, File>>()
+        for (root in gameFolders(context)) {
+            root.walkTopDown().maxDepth(3)
+                .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Android") }
+                .filter { it.isDirectory && it.name.equals("BIOS", ignoreCase = true) }
+                .forEach { bios ->
+                    bios.listFiles()?.filter { it.isDirectory && it.name.equals(name, ignoreCase = true) }?.forEach {
+                        found += it.path.count { c -> c == '/' } to it
+                    }
+                }
+        }
+        val folders = found.sortedBy { it.first }.map { it.second }.distinctBy { it.canonicalPath }
+        biosFound[key] = now to folders
+        return folders
+    }
+
+    /** biosFolders' last search for each console and when it was made: cards ask for it often. */
+    private val biosFound = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<File>>>()
+
+    private fun biosChoicesFile(context: Context) = File(context.filesDir, "bios-folders.json")
+
+    /** The folder chosen for [key]'s BIOS, firmware or keys, or null to look for one. */
+    fun chosenBios(context: Context, key: String): String? = try {
+        JSONObject(biosChoicesFile(context).readText()).optString(key).takeIf { it.isNotEmpty() }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Chooses [path] as [key]'s BIOS folder; null goes back to looking in the game folders. */
+    fun setChosenBios(context: Context, key: String, path: String?) {
+        val all = try { JSONObject(biosChoicesFile(context).readText()) } catch (_: Exception) { JSONObject() }
+        if (path.isNullOrEmpty()) all.remove(key) else all.put(key, path)
+        biosChoicesFile(context).writeText(all.toString())
+        biosFound.remove(key)
     }
 
     /**

@@ -99,8 +99,10 @@ void HomeWindow::ShowSettingsSection(const QString& section) {
     }
     const QList<Item> items = Items();
     for (int i = 0; i < items.size(); ++i) {
-        if ((items[i].kind == Item::Settings && items[i].system == section) ||
-            (items[i].kind == Item::Consoles && section == QStringLiteral("Consoles"))) {
+        if (((items[i].kind == Item::Settings || items[i].kind == Item::Dictionaries || items[i].kind == Item::Scripts) &&
+             items[i].system == section) ||
+            (items[i].kind == Item::Consoles && section == QStringLiteral("Consoles")) ||
+            (items[i].kind == Item::Cores && section == QStringLiteral("Cores"))) {
             axis_choice = i;
             pages_rows = true;
             break;
@@ -109,10 +111,49 @@ void HomeWindow::ShowSettingsSection(const QString& section) {
     update();
 }
 
+bool HomeWindow::ShowCoreOptions(const QString& console) {
+    if (console.isEmpty()) {
+        // Default settings: the layer under every core's own.
+        console_layer = 0;
+        core_page = 0;
+        console_game = 0;
+        console_group.clear();
+        ShowSettingsSection(QStringLiteral("Consoles"));
+        for (const Item& item : Items()) {
+            if (item.kind == Item::Consoles) {
+                row_choice.insert(item.label, 0);
+            }
+        }
+        Changed(PartCard | PartList);
+        return true;
+    }
+    for (int i = 0; i < consoles.size(); ++i) {
+        if (consoles[i].key == console) {
+            ShowGameSettings(console, {});
+            return true;
+        }
+    }
+    return false;
+}
+
+void HomeWindow::BackToCores() {
+    const QList<Item> items = Items();
+    for (int i = 0; i < items.size(); ++i) {
+        if (items[i].kind == Item::Cores) {
+            axis_choice = i;
+            pages_rows = true;
+            sounds.Play(Sound::Back);
+            Changed();
+            return;
+        }
+    }
+}
+
 void HomeWindow::ShowGameSettings(const QString& console, const QString& game) {
     for (int i = 0; i < consoles.size(); ++i) {
         if (consoles[i].key == console) {
             console_layer = i + 1;
+            core_page = i + 1;
             console_game = 0;
             console_group.clear();
             const QList<ConsoleGame> games = console_games.value(console);
@@ -124,6 +165,9 @@ void HomeWindow::ShowGameSettings(const QString& console, const QString& game) {
         }
     }
     ShowSettingsSection(QStringLiteral("Consoles"));
+    if (cores_panel != nullptr && cores_panel->RowForConsole(console) == nullptr) {
+        cores_panel->Reload();
+    }
     for (const Item& item : Items()) {
         if (item.kind == Item::Consoles) {
             row_choice.insert(item.label, 0);
@@ -190,17 +234,31 @@ void HomeWindow::SetScripts(ScriptShelf* shelf) {
         const TitleRecord record = RecordOf(id);
         const QString platform = ArtPlatform(id);
         const bool cover = (!record.key.isEmpty() && !platform.isEmpty() && QFileInfo::exists(QStringLiteral(":/covers/%1.%2.jpg").arg(record.key, platform))) ||
-                           QFileInfo::exists(Art::CoverFile(SharedFolder(), id));
+                           QFileInfo::exists(Art::CoverFile(SharedFolder(), id)) || QFileInfo::exists(Art::ChosenFile(SharedFolder(), id));
         const bool spine = !SpineOf(record.key, id).isNull() || QFileInfo::exists(Art::SpineFile(SharedFolder(), id));
         return std::make_pair(cover, spine);
     };
     scripts_panel->english = [](const QString& id) { return RecordOf(id).english; };
     scripts_panel->fetch_art = [this](const QList<ScriptGame>& games) {
+        if (games.size() == 1) {
+            // One game: the box art window, to choose among every source's pictures.
+            const ScriptGame& one = games.first();
+            Game shelved;
+            shelved.id = one.id;
+            for (const Game& game : library.games) {
+                if (game.id == one.id && shelved.path.isEmpty()) {
+                    shelved = game;
+                }
+            }
+            OpenBoxArt(one.id, ShelfName(one.title), LibrarySystemOf(one.console), shelved.path, shelved);
+            return;
+        }
         if (script_art_queue.isEmpty() && (script_art == nullptr || !script_art->Busy())) {
             script_art_done = 0;
             script_art_total = 0;
             script_art_found = 0;
         }
+        script_art_quiet = false; // asked for: say how it went
         QSet<QString> pending;
         for (const ScriptGame& q : script_art_queue) {
             pending.insert(q.id);
@@ -246,6 +304,74 @@ void HomeWindow::SetScripts(ScriptShelf* shelf) {
     Changed();
 }
 
+void HomeWindow::SetCores(CoreShelf* shelf) {
+    cores = shelf;
+    delete cores_panel;
+    if (cores == nullptr) {
+        Changed();
+        return;
+    }
+    cores_panel = new CoresPanel(this, cores);
+    cores_panel->hide();
+    cores_panel->ask = [this](const QString& title, const QStringList& said, int now, std::function<void(int)> take, const QString& note) {
+        OpenChoices(title, said, now, std::move(take), {}, false, note);
+    };
+    cores_panel->sound = [this](int which) { PlayPageSound(which); };
+    cores_panel->entered = [this] {
+        if (!pages_rows) {
+            pages_rows = true;
+            update();
+        }
+    };
+    cores_panel->games = [this] { return scripts != nullptr ? scripts->Games() : QList<ScriptGame>(); };
+    cores_panel->program_licences = [this] { OpenLicences(); };
+    cores_panel->options = [this](const QString& console) { return ShowCoreOptions(console); };
+    cores_panel->files_ask = [this] {
+        if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+            return; // page scripts give the file with cores-file
+        }
+        const QString zip = QFileDialog::getOpenFileName(this, QStringLiteral("Install a core from a file"), QDir::homePath(),
+                                                         QStringLiteral("Cores (*.zip);;All files (*)"));
+        if (!zip.isEmpty() && cores_panel) {
+            cores_panel->AskFile(zip);
+        }
+    };
+    cores->changed = [this] {
+        if (cores_panel && cores_panel->isVisible()) {
+            cores_panel->Reload();
+        }
+        update();
+    };
+    cores->say = [this](const QString& text) { Say(text); };
+    Changed();
+}
+
+void HomeWindow::ShowCores(const QString& id) {
+    if (!shelf_pages) {
+        OpenPages();
+    }
+    const QList<Item> items = Items();
+    for (int i = 0; i < items.size(); ++i) {
+        if (items[i].kind == Item::Cores) {
+            axis_choice = i;
+            pages_rows = true;
+        }
+    }
+    if (cores_panel) {
+        cores_panel->Reload();
+        cores_panel->Open(id);
+    }
+    update();
+}
+
+bool HomeWindow::CoresShown() const {
+    if (!shelf_on || !shelf_pages || cores == nullptr || !find_text.isNull()) {
+        return false;
+    }
+    const QList<Item> items = Items();
+    return axis_choice >= 0 && axis_choice < items.size() && items[axis_choice].kind == Item::Cores;
+}
+
 void HomeWindow::ScriptArtNext() {
     if (script_art == nullptr) {
         script_art = new Art::Finder(this);
@@ -260,7 +386,9 @@ void HomeWindow::ScriptArtNext() {
                 scripts_panel->RefreshArt();
             }
             if (script_art_queue.isEmpty()) {
-                if (script_art_total == 1) {
+                if (script_art_quiet) {
+                    qInfo("box art: found for %d of %d games without a cover", script_art_found, script_art_total);
+                } else if (script_art_total == 1) {
                     Say(script_art_found == 1 ? QStringLiteral("Box art found") : QStringLiteral("No box art found"));
                 } else {
                     Say(QStringLiteral("Found box art for %1 of %2 games").arg(script_art_found).arg(script_art_total));
@@ -293,6 +421,65 @@ void HomeWindow::ScriptArtNext() {
             ++script_art_done;
         }
     }
+}
+
+void HomeWindow::FetchMissingArt() {
+    const Art::Sources sources = Art::LoadSources();
+    if (!sources.vndb && !sources.collections && !sources.ScreenScraperReady()) {
+        return;
+    }
+    QSet<QString> pending;
+    for (const ScriptGame& q : script_art_queue) {
+        pending.insert(q.id);
+    }
+    if (script_art != nullptr && script_art->Busy()) {
+        pending.insert(script_art->GameId());
+    }
+    const QString shared_folder = SharedFolder();
+    const QDateTime week_ago = QDateTime::currentDateTime().addDays(-7);
+    QList<ScriptGame> games;
+    for (const Game& game : library.games) {
+        // The consoles' games; a PC title looks for its box when it is added (FindArtOf), with
+        // what only the wizard knows (its program's path, a module's release).
+        const QString key = game.app.startsWith(QStringLiteral("reader-home-")) ? game.app.mid(12) : QString();
+        if (key.isEmpty() || key == QStringLiteral("lines") || LibrarySystemOf(key).isEmpty() || pending.contains(game.id)) {
+            continue;
+        }
+        // A cover as the shelf takes it (TitleCover), by the files alone: built in, found here,
+        // or the game's own picture.
+        const TitleRecord record = RecordOf(game.id);
+        const QString platform = ArtPlatform(game.id);
+        if ((!record.key.isEmpty() && !platform.isEmpty() && QFileInfo::exists(QStringLiteral(":/covers/%1.%2.jpg").arg(record.key, platform))) ||
+            QFileInfo::exists(Art::CoverFile(shared_folder, game.id)) || QFileInfo::exists(Art::ChosenFile(shared_folder, game.id)) || (!game.cover.isEmpty() && QFileInfo::exists(game.cover))) {
+            continue;
+        }
+        // Looked for in the last week and not found: not again yet.
+        const QString tried = Art::TriedFile(shared_folder, game.id);
+        const QFileInfo tried_info(tried);
+        if (tried.isEmpty() || (tried_info.exists() && tried_info.lastModified() > week_ago)) {
+            continue;
+        }
+        QDir().mkpath(tried_info.absolutePath());
+        QFile mark(tried);
+        if (mark.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            mark.close();
+        }
+        pending.insert(game.id);
+        games.append({game.id, game.title, key});
+    }
+    if (games.isEmpty()) {
+        return;
+    }
+    if (script_art_queue.isEmpty() && (script_art == nullptr || !script_art->Busy())) {
+        script_art_done = 0;
+        script_art_total = 0;
+        script_art_found = 0;
+        script_art_quiet = true;
+    }
+    script_art_queue.append(games);
+    script_art_total += static_cast<int>(games.size());
+    qInfo("box art: looking for the covers of %lld games without one", static_cast<long long>(games.size()));
+    ScriptArtNext();
 }
 
 void HomeWindow::ShowScripts(const QString& console) {
@@ -344,9 +531,29 @@ void HomeWindow::PlayPageSound(int which) {
     sounds.Play(sounds_of[std::clamp(which, 0, 3)]);
 }
 
+DictionaryPanel::Style HomeWindow::PageStyle() const {
+    DictionaryPanel::Style style;
+    if (!shelf_look) {
+        return style;
+    }
+    const ShelfLook& l = *shelf_look;
+    style.ground = l.ground;
+    style.raised = l.raised;
+    style.ink = l.ink;
+    style.muted = l.muted;
+    style.accent = l.accent;
+    style.rule = l.rule.isValid() && l.rule.alpha() > 0 ? l.rule : l.muted;
+    style.row = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 13.5);
+    style.mono = ShelfFont(l.mono, 10.5, 0.12);
+    style.mono_small = ShelfFont(l.mono, 10, 0.08);
+    style.head = ShelfFont(l.mono, 9, 0.14);
+    style.scale = std::min(width() / SheetW, height() / SheetH);
+    return style;
+}
+
 void HomeWindow::PlaceDictionaries(bool there) {
     // Over the page's place for rows, once the page is at rest; dressed in the page's look.
-    if (!dictionary_panel && !scripts_panel) {
+    if (!dictionary_panel && !scripts_panel && !cores_panel) {
         return;
     }
     if (shelf_look) {
@@ -356,29 +563,24 @@ void HomeWindow::PlaceDictionaries(bool there) {
         const QString dressed = QStringLiteral("%1|%2").arg(l.key).arg(scale);
         if (dressed != dictionary_style) {
             dictionary_style = dressed;
-            DictionaryPanel::Style style;
-            style.ground = l.ground;
-            style.raised = l.raised;
-            style.ink = l.ink;
-            style.muted = l.muted;
-            style.accent = l.accent;
-            style.rule = l.rule.isValid() && l.rule.alpha() > 0 ? l.rule : l.muted;
-            style.row = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 13.5);
-            style.mono = ShelfFont(l.mono, 10.5, 0.12);
-            style.mono_small = ShelfFont(l.mono, 10, 0.08);
-            style.head = ShelfFont(l.mono, 9, 0.14);
-            style.scale = scale;
+            const DictionaryPanel::Style style = PageStyle();
             if (dictionary_panel) {
                 dictionary_panel->SetStyle(style);
             }
             if (scripts_panel) {
                 scripts_panel->SetStyle(style);
             }
+            if (cores_panel) {
+                cores_panel->SetStyle(style);
+            }
             if (conversion_strip) {
                 conversion_strip->SetStyle(style);
             }
             if (conversion_box) {
                 conversion_box->SetStyle(style);
+            }
+            if (box_art) {
+                box_art->SetStyle(style);
             }
             if (page_dressed) {
                 page_dressed(style);
@@ -412,6 +614,30 @@ void HomeWindow::PlaceDictionaries(bool there) {
             if (!scripts_panel->isVisible()) {
                 scripts_panel->Reload();
                 scripts_panel->show();
+            }
+        }
+    }
+    {
+        // The Cores page's list, placed as the others.
+        const bool cores_there = there && cores_panel && CoresShown() && pages_at > 0.98 && !wizard_on;
+        if (cores_panel && !cores_there && cores_panel->isVisible()) {
+            if (cores_panel->isAncestorOf(QApplication::focusWidget())) {
+                setFocus();
+            }
+            cores_panel->hide();
+        } else if (cores_there) {
+            const double scale = std::min(width() / SheetW, height() / SheetH);
+            const QRectF area(440, 92, ShelfRight + 12 - 440, 552);
+            const QRect place = QRectF((width() - SheetW * scale) / 2 + area.x() * scale, (height() - SheetH * scale) / 2 + area.y() * scale,
+                                       area.width() * scale, area.height() * scale)
+                                    .toRect();
+            if (cores_panel->geometry() != place) {
+                cores_panel->setGeometry(place);
+            }
+            cores_panel->SetActive(pages_rows);
+            if (!cores_panel->isVisible()) {
+                cores_panel->Reload();
+                cores_panel->show();
             }
         }
     }

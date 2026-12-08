@@ -684,7 +684,7 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
             // dictionaries, and whether it is a name of this game.
             auto& session = ReaderSession::Instance();
             QJsonArray found;
-            for (const ReaderApp::LookupResult& result : session.Lookup().Lookup(rest, 8, session.GameKey())) {
+            for (const ReaderApp::LookupResult& result : session.Lookup().Lookup(rest, 8, session.NamesKey())) {
                 QJsonArray dictionaries;
                 for (const ReaderApp::TermEntry& entry : result.entries) {
                     dictionaries.append(entry.dictionary);

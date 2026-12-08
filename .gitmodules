@@ -332,3 +332,6 @@
 [submodule "vita3k/external/substitute"]
 	path = vita3k/external/substitute
 	url = https://github.com/Vita3K/substitute.git
+[submodule "shared/identify/libchdr"]
+	path = shared/identify/libchdr
+	url = https://github.com/rtissera/libchdr.git

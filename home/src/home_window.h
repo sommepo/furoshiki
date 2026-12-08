@@ -35,13 +35,17 @@
 #include "steam_pad.h"
 
 #include "dictionary_panel.h"
+#include "box_art_box.h"
 
 namespace Home {
 class DictionaryConversionStrip;
 class DictionaryConversionBox;
 class ScriptsPanel;
+class CoresPanel;
+class CoreShelf;
 namespace Art {
 class Finder;
+struct Want;
 }
 
 /// A top-level window's first size and place, in the middle of its screen. A test run stays at
@@ -54,6 +58,9 @@ class HomeWindow : public QWidget {
     Q_OBJECT
 
 public:
+    /// How a game's text is read, as each game in the library is marked (PutReadBy).
+    enum class ReadBy { Script, Ocr, None };
+
     explicit HomeWindow(QWidget* parent = nullptr);
     ~HomeWindow() override;
 
@@ -84,8 +91,28 @@ public:
     /// The consoles this program plays itself (its cores) and the settings for playing them:
     /// with any, a CONSOLES page shows those settings, for all consoles or one.
     void SetConsoles(QList<PlayConsole> list, PlaySettings* store) {
+        const QString prev_layer = console_layer > 0 && console_layer <= consoles.size() ? consoles[console_layer - 1].key : QString();
+        const QString prev_core = core_page > 0 && core_page <= consoles.size() ? consoles[core_page - 1].key : QString();
         consoles = std::move(list);
         play = store;
+        auto find_key = [&](const QString& key) {
+            if (key.isEmpty()) {
+                return 0;
+            }
+            for (int i = 0; i < consoles.size(); ++i) {
+                if (consoles[i].key == key) {
+                    return i + 1;
+                }
+            }
+            return 0;
+        };
+        const int next_layer = find_key(prev_layer);
+        if (next_layer != console_layer || next_layer == 0) {
+            console_game = 0;
+        }
+        console_layer = next_layer;
+        core_page = find_key(prev_core);
+        Clamp();
         Changed();
     }
     /// A console's games the program plays, for the CONSOLES page's settings of one game.
@@ -93,6 +120,9 @@ public:
         QString id, title;
     };
     void SetConsoleGames(const QString& console, QList<ConsoleGame> games) {
+        if (console == LayerConsole() && console_game > games.size()) {
+            console_game = 0;
+        }
         console_games[console] = std::move(games);
         Changed();
     }
@@ -153,8 +183,8 @@ public:
     void SetPopupThemePreview(std::function<void(int)> preview) {
         popup_theme_preview = std::move(preview);
     }
-    /// What the Settings pages' rows of the program's own show (Accounts, Discord application
-    /// ID, the popup's...), by the row's name.
+    /// What the Settings pages' rows of the program's own show (RetroAchievements, the
+    /// popup's...), by the row's name.
     void SetSettingValue(std::function<QString(const QString& row)> value) {
         setting_value = std::move(value);
     }
@@ -184,6 +214,10 @@ public:
     /// is in use (-1 when the row is no choice); the picker takes one by stepping to it.
     void SetSettingChoices(std::function<std::pair<QStringList, int>(const QString& row)> choices) {
         setting_choices = std::move(choices);
+    }
+    /// What each choice of a row of the program's looks like in its picker (none: no sample).
+    void SetSettingSample(std::function<ChoicePicker::Sample(const QString& row)> sample) {
+        setting_sample = std::move(sample);
     }
     /// Shows the settings anew after they were changed elsewhere.
     void SettingsChanged() {
@@ -252,6 +286,13 @@ public:
     /// The settings pages, shown now; `back` is where leaving them goes (a game they were
     /// opened over), none: the shelf.
     void OpenPages(std::function<void()> back = {});
+    /// The pages left for the game they stand over, as Esc on the sections does; nothing where
+    /// they stand over no game.
+    void LeavePagesForGame() {
+        if (shelf_pages && pages_back) {
+            SetPages(false);
+        }
+    }
     /// The Dictionaries page and its work (dictionary_shelf.h); none, and there is no such page.
     void SetDictionaries(DictionaryShelf* shelf);
     /// The settings pages at Dictionaries, its rows in hand (the Quick menu's Dictionaries…).
@@ -264,8 +305,15 @@ public:
     void ShowSettingsSection(const QString& section);
     /// The Consoles page at one console's layer and one of its games (the Game menu's Game settings).
     void ShowGameSettings(const QString& console, const QString& game);
+    /// A loaded core's options (Settings › Cores › the core), by its console's key: false when no
+    /// core of that console is loaded.
+    bool ShowCoreOptions(const QString& console);
     /// The Game scripts page and its work (script_shelf.h); none, and there is no such page.
     void SetScripts(ScriptShelf* shelf);
+    /// The Cores page and its work (core_shelf.h); none, and there is no such page.
+    void SetCores(CoreShelf* shelf);
+    /// The settings at Cores: the list, or the page of the core `id`.
+    void ShowCores(const QString& id = {});
     /// The settings pages at Game scripts, one console's games (its key) or every console's.
     void ShowScripts(const QString& console = {});
     /// Characters to read in a day (0: no goal), kept in QSettings (stats/goal).
@@ -417,7 +465,7 @@ protected:
 private:
     /// What stands along the horizontal line: a console that has games, or one of three pages.
     struct Item {
-        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts } kind;
+        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts, Cores } kind;
         QString label;
         QString system;
     };
@@ -431,6 +479,9 @@ private:
         bool dim{};    ///< Value is inherited rather than set on this layer (CONSOLES: "same as all")
         bool yours{};  ///< Modified from default: highlighted and resettable with Backspace
         bool steps{};  ///< Supports left/right stepping (draws inline arrows for mouse input)
+        /// A group of settings and what is in it: 1 a group, closed; 2 a group, open; 3 a setting
+        /// in the open group; 4 its last setting.
+        int nest{};
     };
     struct Hit {
         QRectF area; ///< On the sheet
@@ -561,6 +612,13 @@ private:
     /// The stage: the title in hand as a page of its own (down from the shelf, up to go back).
     void PaintStage(QPainter& p);
     void SetStage(bool on);
+    void ToggleNeoAbout(); ///< The Neo game page's summary whole, or as it fits
+    /// How a game's text is read: its game script (or a text hook, or lines sent), OCR, or nothing.
+    [[nodiscard]] ReadBy HowRead(const Game& game) const;
+    /// The colour of that mark: the accent where nothing reads it, else muted.
+    [[nodiscard]] QColor ReadColour(ReadBy way) const;
+    /// A game's system as its page says it, with the engine of a PC engine's game ("PC · System 4").
+    [[nodiscard]] QString SystemShown(const Game& game, const QString& system) const;
     /// The pages: statistics, the readers, the consoles' settings and the program's, up from the
     /// shelf; the save menu's own rows, set as this page sets things.
     void PaintPages(QPainter& p);
@@ -619,6 +677,25 @@ private:
     void FindArt();
     /// Fetches box art for the given title ID, name, console, and file path.
     void FindArtOf(const QString& id, const QString& title, const QString& system, const QString& path);
+    /// The box art window over the window, for one game (box_art_box.h).
+    /// `shelved`: the game as the library has it, for the cover shown now.
+    void OpenBoxArt(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved);
+    /// The button on the game page's box that opens its box art window.
+    void PaintBoxArtKey(QPainter& p, const QRectF& box, const Game& game);
+    /// The box art window over the library, for one game or a run through several.
+    void ShowBoxArt(const BoxArtBox::Game& game);
+    [[nodiscard]] BoxArtBox::Game BoxArtGameOf(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved);
+    /// Every shelved game that shows no cover, section by section.
+    [[nodiscard]] QList<ShelfTitle> GamesWithoutArt();
+    /// The box art window for each game without a cover in turn (`every`: then every other
+    /// game too): kept or skipped, the next comes.
+    void BoxArtRun(bool every);
+    /// The Library page's "Set box art": the games without a cover, or every game.
+    void SetBoxArt();
+    /// What the box art sources are told of a game.
+    [[nodiscard]] Art::Want WantOf(const QString& id, const QString& title, const QString& system, const QString& path) const;
+    /// The settings pages' look, for the lists and boxes drawn over them.
+    [[nodiscard]] DictionaryPanel::Style PageStyle() const;
     /// Prompts to confirm removing the selected hook, OCR, or line-source title from the library.
     void AskRemoveTitle();
     [[nodiscard]] QString ConsoleOfGame(const Game& game) const;
@@ -753,6 +830,13 @@ private:
     double stats_at{};     ///< 0 hidden, 1 shown
     int tab_dir{1};        ///< Horizontal tab slide direction: +1 right, -1 left
     double tab_body_dx{};  ///< Current horizontal slide offset for tab content body (header/footer stay pinned)
+    /// A page drawn once when a change of tab starts, then faded and slid as a picture until the
+    /// change ends (`PaintShelf`): 0 the library, 1 the settings pages, 2 Statistics.
+    struct TabPicture {
+        QImage image;
+        QList<Hit> hits; ///< Its hits as drawn, before the slide
+    };
+    TabPicture tab_pictures[3];
     int stats_range{2};    ///< Period selector: 0 week, 1 month, 2 year, 3 all time (drives Characters + Arc graph)
     double stats_range_at{2.0}; ///< Smooth vertical slide position for the period word drum
     bool stats_period_open{false}; ///< True when the period word is selected for vertical sliding
@@ -795,6 +879,72 @@ private:
     bool GoalKey(int key);
     void PaintLibraryCaseStage(QPainter& p);
     void PaintLibraryCoverFlow(QPainter& p);
+    // Neo library layouts (3 Shelf Neo, 4 Stage Neo, 5 Flow Neo) in neo_shelf.inc.
+    bool IsNeoLayout() const { return shelf_layout >= 3 && shelf_layout <= 5; }
+    void PaintLibraryShelfNeo(QPainter& p);
+    void PaintShelfNeoPanel(QPainter& p, const QRectF& area);
+    [[nodiscard]] QString ConsoleKeyOfGame(const QString& id) const;
+    void PaintLibraryStageNeo(QPainter& p);
+    void PaintLibraryFlowNeo(QPainter& p);
+    void PaintNeoStage(QPainter& p);
+    void NeoResetShelf();
+    void NeoSelectShelf(int idx, bool play_sound);
+    void NeoPrepareStageBlur();
+    bool NeoStep(double dt);
+    bool NeoMoving() const;
+    QPixmap NeoSpineRefl(const Game& game, QSizeF device_size);
+    struct NeoPullState {
+        double pull{};
+        double from{};
+        double to{};
+        double elapsed{1.0};
+        double duration{0.50};
+    };
+    int neo_layout_seen{-1};
+    int neo_section_seen{-1};
+    int neo_active{-1}; ///< Shelf Neo: currently peeked spine (-1 when none peeked)
+    QHash<int, NeoPullState> neo_spines;
+    QHash<int, NeoPullState> neo_stage_rows;
+    double neo_cam_x{};
+    double neo_cam_to{};
+    int neo_dwell_idx{-1};
+    double neo_dwell_s{};
+    double neo_pop_alpha{};
+    bool neo_side{false};  // Shelf Neo with few games: the shelf in the left half, the game beside it
+    double neo_breathe{};
+    double neo_list_pos{};
+    double neo_list_from{};
+    double neo_list_to{};
+    double neo_list_elapsed{1.0};
+    double neo_flow_step{};
+    double neo_flow_pos{};
+    double neo_flow_from{};
+    double neo_flow_elapsed{1.0};
+    QImage neo_flow_bg;
+    QString neo_flow_bg_key;
+    QList<Hit> neo_flow_bg_hits;
+    double neo_stage_p{};
+    double neo_stage_from{};
+    double neo_stage_to{};
+    double neo_stage_elapsed{1.0};
+    bool neo_stage_opening{true};
+    QImage neo_stage_bg;
+    // The Neo game page's summary shown whole (MORE): the game it is for, its first line in sight,
+    // and the last first line that still fills the column (set as it is drawn).
+    bool neo_about_full{};
+    QString neo_about_for;
+    int neo_about_first{};
+    int neo_about_most{};
+    bool neo_about_more{}; ///< the summary drawn did not fit: MORE was offered
+    QPointF neo_mouse_sheet{-1000.0, -1000.0};
+    double neo_tilt_x{}, neo_tilt_y{}, neo_tilt_tx{}, neo_tilt_ty{};
+    QPointF neo_origin_center{960.0, 320.0};
+    double neo_origin_h{360.0};
+    double neo_origin_yaw{-20.0};
+    QPointF neo_fly_center{960.0, 320.0};
+    double neo_fly_scale{0.78};
+    double neo_fly_yaw{-20.0};
+    bool neo_hide_flying{false};
     /// One number on a spring (a mass of 1, the popup's and the rail's springs): the case stage's
     /// and the cover flow's motion.
     struct Spring {
@@ -974,10 +1124,16 @@ private:
     [[nodiscard]] QString LayerConsole() const;
     /// A CONSOLES row's setting moved by so many steps; 0 with `clear` takes it back.
     void ChangeConsoleSetting(int row, int steps, bool clear = false);
-    /// The CONSOLES page's rows before its settings: "Settings for", and with one console
-    /// chosen its game, its folders and its system files.
+    /// The CONSOLES page's rows before its settings: "Settings for", then for all consoles
+    /// the game folders of every console, and with one console chosen its game, its folders,
+    /// its system files and its scripts.
     [[nodiscard]] int ConsoleHeadRows() const {
-        return console_layer > 0 ? 5 : 1;
+        return console_layer > 0 ? 5 : 2;
+    }
+    /// A core's options leave the first head row out (the core, or Default settings, is the
+    /// layer): the rows shown start one further on than the rows counted above.
+    [[nodiscard]] int ConsoleRowsHidden() const {
+        return CoreOptionsMode() ? 1 : 0;
     }
     /// The game whose own settings the page shows (empty: the console's).
     [[nodiscard]] QString LayerGame() const;
@@ -998,6 +1154,23 @@ private:
     QList<PlayConsole> consoles;
     PlaySettings* play{};
     int console_layer{}; ///< 0 all consoles, else the console's place in `consoles` plus one
+    int core_page{};     ///< On the shelf, the core whose options are shown: its place in `consoles` plus one; 0 Default settings
+    /// On the shelf the options are each core's (Settings › Cores › a core), not a page of their
+    /// own: the Consoles page is left off the sections. The Cores list's Default settings shows
+    /// the layer of every core.
+    [[nodiscard]] bool CoreOptionsMode() const {
+        return shelf_on && cores != nullptr;
+    }
+    [[nodiscard]] bool HiddenItem(const Item& item) const {
+        return item.kind == Item::Consoles && CoreOptionsMode();
+    }
+    /// From a core's options back to the Cores list.
+    void BackToCores();
+    /// What a loaded core plays, as the Cores list says it: "PlayStation 2", "PC".
+    [[nodiscard]] QString CoreSystem(int place) const {
+        const PlayConsole& one = consoles[place - 1];
+        return IsPcEngine(one.key) ? QStringLiteral("PC") : ConsoleFull(one.key, one.name);
+    }
     int console_game{};  ///< 0 every game of that console, else the game's place plus one
     QString console_group; ///< The group open on a console's page (cores/setting_groups.json), or none
     /// Opens a group of a console's page (closing the one open), or closes it; the row stays on it.
@@ -1017,6 +1190,7 @@ private:
     std::function<QString(const QString&)> setting_value;
     std::function<void(const QString&, int)> setting_step;
     std::function<std::pair<QStringList, int>(const QString&)> setting_choices;
+    std::function<ChoicePicker::Sample(const QString&)> setting_sample;
     /// A choice row's every choice at once (choice_picker.h): Enter or a click on the row.
     struct Pick {
         QString title;
@@ -1025,6 +1199,7 @@ private:
         std::function<void(int)> take;
         std::function<void(int)> focus;
         bool keep_preview{};
+        ChoicePicker::Sample sample; ///< What each choice looks like, where it can be shown
     };
     [[nodiscard]] Pick PickAt(int row);
     bool OpenPick(int row);
@@ -1046,14 +1221,27 @@ private:
     /// The Game scripts page (home_dictionaries.inc), placed and dressed as the Dictionaries one.
     [[nodiscard]] bool ScriptsShown() const;
     void ScriptArtNext();
+    /// Queues every library game with no cover for a search (script_art), each at most once a
+    /// week; run a few seconds after the library is read (missing_art_timer).
+    void FetchMissingArt();
     ScriptShelf* scripts{};
     QPointer<ScriptsPanel> scripts_panel;
+    CoreShelf* cores{};
+    QPointer<CoresPanel> cores_panel;
+    bool licences_program_only{}; ///< OpenLicences: the program's own, without asking which
+    [[nodiscard]] bool CoresShown() const;
     Art::Finder* script_art{}; ///< Box art the Game scripts page asked for, one game after another
     QList<ScriptGame> script_art_queue;
     int script_art_done{}, script_art_total{}, script_art_found{};
+    bool script_art_quiet{}; ///< The queue was filled by FetchMissingArt: no message when it ends
+    QTimer* missing_art_timer{};
     QString dictionary_style; ///< What the panel was dressed for last (theme and scale)
     bool anki_from_welcome{}; ///< The Anki setup was opened by the first steps, which wait for it
     QPointer<ChoicePicker> picker;
+    QPointer<BoxArtBox> box_art; ///< Choosing a game's cover, made when first asked
+    QList<ShelfTitle> art_run;    ///< The games of a run through those without a cover
+    int art_run_at{};
+    int art_run_kept{};
     std::function<bool(const QString&)> setting_is_set;
     std::function<void(const QString&)> setting_reset;
 };

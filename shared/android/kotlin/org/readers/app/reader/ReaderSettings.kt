@@ -369,13 +369,18 @@ class ReaderSettings(context: Context) {
     val idleTimeoutMs get() = preferences.getInt(KEY_IDLE_MINUTES, 5).coerceIn(1, 60) * 60_000L
 
     /** Show the running session's characters, speed and time in a corner of the game. */
-    val sessionHud get() = preferences.getBoolean(KEY_SESSION_HUD, true)
+    var sessionHud: Boolean
+        get() = preferences.getBoolean(KEY_SESSION_HUD, true)
+        set(value) = preferences.edit().putBoolean(KEY_SESSION_HUD, value).apply()
 
-    /** How the session line is drawn: "paper" (the default), "paper-dark", "card" or "ink". */
+    /**
+     * The popup look the session line is drawn in: "popup" (the default: the popup's own look,
+     * [popupTheme]), "console" or one of [POPUP_THEMES]. The old "paper" and "paper-dark" are popup
+     * looks too; "card", "ink" and anything unknown follow the popup.
+     */
     val statsStyle: String
-        get() = when (val value = preferences.getString(KEY_STATS_STYLE, "paper")) {
-            "paper", "paper-dark", "card", "ink" -> value
-            else -> "paper"
+        get() = preferences.getString(KEY_STATS_STYLE, "popup").let { value ->
+            if (value == "console" || value in POPUP_THEMES) value!! else "popup"
         }
 
     // ---- Text output ----
@@ -620,7 +625,7 @@ class ReaderSettings(context: Context) {
         const val WORD_MARK_MARKER = "marker"
         const val WORD_MARK_NONE = "none"
         const val KEY_WORD_MARK_COLOUR = "reader_word_mark_colour"
-        const val WORD_MARK_COLOUR_DEFAULT = "default"
+        const val WORD_MARK_COLOUR_DEFAULT = "white"
         const val KEY_POPUP_SCALE = "reader_popup_scale"
         const val KEY_POPUP_HEIGHT = "reader_popup_height"
         const val KEY_POPUP_FIT = "reader_popup_fit"
@@ -680,7 +685,8 @@ class ReaderSettings(context: Context) {
         const val KEY_POPUP_PORTRAIT = "reader_popup_portrait"
         /** The looks the page has besides the console's own colours (shared/popup/themes). */
         val POPUP_THEMES = listOf("furoshiki", "yomitan-dark", "paper", "paper-dark", "solarized-dark", "solarized-light",
-            "glass", "dense", "kuro", "shoin", "kumihan", "kon", "kon-neo", "inaba", "obsidian", "bunko", "notebook", "ki")
+            "glass", "dense", "kuro", "shoin", "kumihan", "kon", "kon-neo", "inaba", "obsidian", "bunko", "notebook", "ki",
+        )
         const val KEY_POPUP_LOOKUPS = "reader_popup_lookups"
         const val KEY_CURSOR_BUTTON = "reader_cursor_button"
         const val KEY_CURSOR_TOGGLE = "reader_cursor_toggle"

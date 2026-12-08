@@ -194,8 +194,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
     static const char* const names[] = {"DICTIONARIES", "GAME SOURCES", "ANKI"};
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral(" / 03 · "), l.muted, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("%1").arg(w.welcome_step + 1, 2, 10, QLatin1Char('0')), l.accent, 1);
+    right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF 3 · ").arg(w.welcome_step + 1), l.muted, 1);
     Put(p, small, right, 49, QLatin1String(names[w.welcome_step]) + QStringLiteral(" · "), l.muted, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
@@ -288,8 +287,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         if (!on && lit > 0) {
             p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), Faded(l.accent, 0.4 * lit));
         }
-        Put(p, tiny, ShelfLeft + 16, y - 1, QStringLiteral("%1").arg(i + 1, 2, 10, QLatin1Char('0')), on ? l.ink : l.muted);
-        Put(p, name_face, ShelfLeft + 56, y, Paint::Fit(list[i].first, name_face, table_width - 56 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
+        Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(list[i].first, name_face, table_width - 16 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
         Put(p, value, ShelfLeft + table_width, y - 1, Paint::Fit(list[i].second, value, 310), on ? l.ink : Mix(l.muted, l.ink, lit), 1);
         p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
         shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 21, i});

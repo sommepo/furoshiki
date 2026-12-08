@@ -7,6 +7,7 @@
 #include "reader/desktop/settings.h"
 #include "reader_rows.h"
 #include "pad_names.h"
+#include "play_settings.h"
 #include <QHash>
 
 namespace ReaderRows {
@@ -65,7 +66,7 @@ const QList<Entry>& Entries() {
                     {QStringLiteral("Marker"), QStringLiteral("marker")},
                     {QStringLiteral("None"), QStringLiteral("none")}}),
             Chosen("Mark colour", Settings::KeyWordMarkColour, text(&Settings::WordMarkColour),
-                   {{QStringLiteral("Default"), QStringLiteral("default")},
+                   {{QStringLiteral("Theme colour"), QStringLiteral("default")},
                     {QStringLiteral("Yellow"), QStringLiteral("yellow")},
                     {QStringLiteral("Orange"), QStringLiteral("orange")},
                     {QStringLiteral("Red"), QStringLiteral("red")},
@@ -75,14 +76,26 @@ const QList<Entry>& Entries() {
                     {QStringLiteral("Cyan"), QStringLiteral("cyan")},
                     {QStringLiteral("Green"), QStringLiteral("green")},
                     {QStringLiteral("White"), QStringLiteral("white")}}),
+            Chosen("Backlog font", Settings::KeyBacklogFont, text(&Settings::BacklogFont),
+                   {{QStringLiteral("Default"), QStringLiteral("default")},
+                    {QStringLiteral("Zen Kaku Gothic"), QStringLiteral("zen-kaku")},
+                    {QStringLiteral("Meiryo"), QStringLiteral("meiryo")},
+                    {QStringLiteral("Mincho"), QStringLiteral("mincho")},
+                    {QStringLiteral("DotGothic16"), QStringLiteral("dot")}}),
             Switch("Play by touch", Settings::KeyTouchPlay, &Settings::TouchPlay),
             Switch("Outline what can be clicked", Settings::KeyScreenTextOutline, &Settings::ScreenTextOutline),
             Switch("Session line over the game", Settings::KeySessionHud, &Settings::SessionHud),
-            Chosen("Session line's look", Settings::KeyStatsStyle, text(&Settings::StatsStyle),
-                   {{QStringLiteral("Paper"), QStringLiteral("paper")},
-                    {QStringLiteral("Paper dark"), QStringLiteral("paper-dark")},
-                    {QStringLiteral("Card"), QStringLiteral("card")},
-                    {QStringLiteral("Ink"), QStringLiteral("ink")}}),
+            Chosen("Session line's look", Settings::KeyStatsStyle, text(&Settings::StatsStyle), [] {
+                // The popup's own look, then every popup look by the name the Popup page gives it.
+                Home::PlaySetting theme;
+                theme.key = QStringLiteral("popup.theme");
+                theme.kind = Home::PlaySetting::Choice;
+                QList<Choice> looks{{QStringLiteral("Same as popup"), QStringLiteral("popup")}};
+                for (const QString& look : QStringList{QStringLiteral("console")} + Settings::PopupThemes()) {
+                    looks.append({theme.Said(look), look});
+                }
+                return looks;
+            }()),
             Switch("Pause the reading clock", Settings::KeyStatsPaused, &Settings::StatsPaused),
             {QStringLiteral("Idle after"), Settings::KeyIdleSeconds, Entry::Number,
              [](const Settings& s) { return QString::number(s.IdleTimeoutMs() / 1000); }, Settings::IdleSecondsMin, 300, 5,
@@ -255,6 +268,17 @@ QStringList Choices(const Settings& settings, const QString& name, int* in_use) 
         }
     }
     return said;
+}
+
+QStringList Values(const QString& name) {
+    const Entry* entry = Find(name);
+    QStringList values;
+    if (entry != nullptr && entry->kind == Entry::Chosen) {
+        for (const Choice& choice : entry->choices) {
+            values.append(choice.value);
+        }
+    }
+    return values;
 }
 
 bool IsSet(const Settings& settings, const QString& name) {

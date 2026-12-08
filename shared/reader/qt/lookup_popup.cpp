@@ -646,6 +646,69 @@ QString LookupPopup::ThemeStyle(const QString& theme) {
     return ThemeCss(theme);
 }
 
+LookupPopup::Palette LookupPopup::ThemePalette(const QString& theme) {
+    static QHash<QString, Palette> made;
+    if (const auto found = made.constFind(theme); found != made.cend()) {
+        return *found;
+    }
+    QHash<QString, QString> vars;
+    const auto read = [&vars](const QString& css) {
+        static const QRegularExpression variable(QStringLiteral("--([a-z-]+)\\s*:\\s*([^;}]+)"));
+        QSet<QString> seen;
+        for (auto it = variable.globalMatch(css); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            if (!seen.contains(match.captured(1))) {
+                seen.insert(match.captured(1));
+                vars.insert(match.captured(1), match.captured(2).trimmed());
+            }
+        }
+    };
+    // The page's own :root (base.css comes first in it), then the theme's.
+    read(QString::fromUtf8(PopupPage));
+    read(theme == QStringLiteral("console") || theme == QStringLiteral("classic") ? ConsoleStyle() : ThemeCss(theme));
+    static const QRegularExpression reference(QStringLiteral("^var\\(--([a-z-]+)\\)$"));
+    static const QRegularExpression rgba(
+        QStringLiteral("^rgba?\\(\\s*([\\d.]+)\\s*,\\s*([\\d.]+)\\s*,\\s*([\\d.]+)\\s*(?:,\\s*([\\d.]+)\\s*)?\\)$"));
+    std::function<QColor(const QString&, int)> colour = [&](const QString& name, int depth) -> QColor {
+        const QString value = vars.value(name);
+        if (value.isEmpty()) {
+            return {};
+        }
+        if (const QRegularExpressionMatch ref = reference.match(value); ref.hasMatch()) {
+            return depth < 4 ? colour(ref.captured(1), depth + 1) : QColor();
+        }
+        if (const QRegularExpressionMatch m = rgba.match(value); m.hasMatch()) {
+            const double alpha = m.captured(4).isEmpty() ? 1.0 : m.captured(4).toDouble();
+            return QColor(m.captured(1).toDouble(), m.captured(2).toDouble(), m.captured(3).toDouble(),
+                          std::clamp(static_cast<int>(alpha * 255), 0, 255));
+        }
+        const QColor plain = QColor::fromString(value);
+        return plain.isValid() ? plain : QColor();
+    };
+    const auto first = [&](std::initializer_list<const char*> names) {
+        for (const char* name : names) {
+            const QColor found = colour(QString::fromLatin1(name), 0);
+            if (found.isValid()) {
+                return found;
+            }
+        }
+        return QColor();
+    };
+    Palette palette;
+    palette.ground = first({"raised", "ground"});
+    palette.text = first({"text"});
+    palette.valid = palette.ground.isValid() && palette.text.isValid();
+    palette.dim = first({"dim", "text"});
+    palette.accent = first({"accent", "text"});
+    palette.rule = first({"rule", "edge", "dim", "text"});
+    static const QRegularExpression radius(QStringLiteral("^(\\d+)px$"));
+    if (const QRegularExpressionMatch m = radius.match(vars.value(QStringLiteral("radius"))); m.hasMatch()) {
+        palette.radius = m.captured(1).toInt();
+    }
+    made.insert(theme, palette);
+    return palette;
+}
+
 QString LookupPopup::ConsoleStyle() {
     QImage ground(64, 64, QImage::Format_ARGB32_Premultiplied);
     ground.fill(Qt::transparent);
@@ -1557,7 +1620,11 @@ void LookupPopup::mouseMoveEvent(QMouseEvent* event) {
     // another machine's.
     if (!pointer_set) {
         pointer_set = true;
-        setCursor(Style::PointerCursor(Style::PointerSize(parentWidget()), devicePixelRatioF()));
+        // A window that keeps the system's pointer (readerSystemPointer) keeps it over the popup too.
+        const QWidget* host = parentWidget() != nullptr ? parentWidget()->window() : nullptr;
+        if (host == nullptr || !host->property("readerSystemPointer").toBool()) {
+            setCursor(Style::PointerCursor(Style::PointerSize(parentWidget()), devicePixelRatioF()));
+        }
     }
     event->accept();
 }

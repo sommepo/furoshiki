@@ -11,9 +11,8 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
-    <!-- The reader's own pages (settings, dictionaries, cards): Kon, Furoshiki's look, cream on
-         indigo with the vermilion for what is on (the maintainer, 2026-11-17: settings on the lower
-         screen in the app's look, not Android's light one). -->
+    <!-- Native reader screens (settings, dictionaries, cards): Kon theme, cream on indigo with
+         vermilion accents. -->
     <style name="Theme.Reader" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">#d9472b</item>
         <item name="colorOnPrimary">#101a3a</item>
@@ -33,12 +32,16 @@
         <item name="colorSurfaceContainerHigh">#18244d</item>
         <item name="colorSurfaceContainerHighest">#22305e</item>
         <item name="colorOutline">#4a5480</item>
-        <item name="colorOutlineVariant">#2c3766</item>
+        <item name="colorOutlineVariant">#454b5f</item>
         <item name="android:windowBackground">@color/reader_kon_ground</item>
         <item name="android:statusBarColor">@color/reader_kon_ground</item>
         <item name="android:navigationBarColor">@color/reader_kon_ground</item>
-        <item name="colorOutlineVariant">#454b5f</item>
         <item name="preferenceTheme">@style/Furoshiki.PreferenceTheme</item>
+    </style>
+    <!-- The backlog over the game: the reader's page as a panel, the game seen round it. -->
+    <style name="Theme.Reader.OverGame" parent="Theme.Reader">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 
     <!-- The page's other themes over it (home/shelf/*.json: ground, raised, ink, muted, accent,

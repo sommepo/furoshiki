@@ -33,7 +33,12 @@ data class ProfileInfo(
      * ("-- reader: buttons up down circle square"): shown as a column of round buttons while
      * Play by touch is on. Empty for most games.
      */
-    val buttons: List<String> = emptyList()
+    val buttons: List<String> = emptyList(),
+    /**
+     * The console key of a game whose ID does not tell it ("-- reader: console system4"), such
+     * as a PC engine's game, whose ID is the game's own name; empty if unspecified.
+     */
+    val console: String = ""
 )
 
 /**
@@ -64,7 +69,8 @@ object ReaderCatalog {
 
     /**
      * Reads the lines "-- reader: <key> <value>" among the comments a profile begins with:
-     * title, reads, version and audio. Other lines, and other keys, are passed over.
+     * title, reads, version, audio, touch, buttons and console. Other lines, and other keys, are
+     * passed over.
      */
     fun describe(titleId: String, source: String, own: Boolean): ProfileInfo {
         val said = HashMap<String, String>()
@@ -87,12 +93,17 @@ object ReaderCatalog {
             own,
             said["audio"].orEmpty().lowercase(),
             said["touch"].orEmpty().lowercase().takeIf { it == TOUCH_GAME || it == TOUCH_PRESS }.orEmpty(),
-            said["buttons"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
+            said["buttons"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() },
+            said["console"].orEmpty().lowercase()
         )
     }
 
+    /** Documentation filenames that are never game IDs, even for engines with word-like IDs. */
+    private val RESERVED_NAMES = setOf("README", "LICENSE", "LICENCE", "COPYING", "NOTICE", "CHANGELOG")
+
     /** The title ID a profile file of this name is for, or null when it is not a profile. */
-    fun titleIdOf(fileName: String): String? = PROFILE_NAME.matchEntire(fileName)?.groupValues?.get(1)
+    fun titleIdOf(fileName: String): String? =
+        PROFILE_NAME.matchEntire(fileName)?.groupValues?.get(1)?.takeUnless { it.uppercase() in RESERVED_NAMES }
 
     /** Returns all games with an available profile, sorted by title; custom profiles override bundled ones. */
     fun games(context: Context): List<ProfileInfo> {

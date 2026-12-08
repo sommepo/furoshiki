@@ -27,30 +27,35 @@ class ScanService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val key = intent?.getStringExtra(EXTRA_CONSOLE).orEmpty()
         // Each scan process loads at most one core because cores cannot be unloaded. If a scan for
-        // a different console arrives before this process exits, reject it with EXTRA_AGAIN so
-        // HomeActivity retries in a fresh process instead of misidentifying files with the wrong core.
+        // a different console arrives after this process loaded a core, reject it with EXTRA_AGAIN
+        // so HomeActivity retries in a fresh process instead of misidentifying files with the wrong
+        // core. A process that loaded none (every file read by the shared reader) takes the next.
         synchronized(ScanService) {
-            if (claimed != null) {
-                if (claimed != key) {
-                    Log.w("Furoshiki", "$key: this look's process has $claimed's core, the look is asked again")
+            if (claimed != null || busy) {
+                if (claimed != key || busy) {
+                    Log.w("Furoshiki", "$key: this look's process has ${claimed ?: "a look"} going, the look is asked again")
                     sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(EXTRA_CONSOLE, key).putExtra(EXTRA_AGAIN, true))
                 }
                 return START_NOT_STICKY
             }
-            claimed = key
+            busy = true
         }
         Thread({
-            try {
+            val loaded = try {
                 scan(key)
             } catch (e: Throwable) {
                 Log.e("Furoshiki", "Looking through the games failed", e)
+                true
             }
-            sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(EXTRA_CONSOLE, key))
+            synchronized(ScanService) { busy = false }
+            sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(EXTRA_CONSOLE, key).putExtra(EXTRA_STAYS, !loaded && claimed == null))
             stopSelf()
-            // A core stays loaded for good, and the next console's is another process's. A
-            // broadcast from a process that has just gone is dropped: it is left time to go out.
-            Thread.sleep(BROADCAST_MS)
-            Process.killProcess(Process.myPid())
+            if (loaded || claimed != null) {
+                // A core stays loaded for good, and the next console's is another process's. A
+                // broadcast from a process that has just gone is dropped: it is left time to go out.
+                Thread.sleep(BROADCAST_MS)
+                Process.killProcess(Process.myPid())
+            }
         }, "GameScan").start()
         return START_NOT_STICKY
     }
@@ -76,24 +81,46 @@ class ScanService : Service() {
         }.onFailure { Log.w("Furoshiki", "The script list could not be read: ${it.message}") }
     }
 
-    private fun scan(key: String) {
-        val file = Places.CORES[key] ?: return
+    /**
+     * Looks through the game folders for [key]'s games. Each file is read by the shared reader
+     * first ([GameNative.readId]); the console's core is loaded and asked only for the files it
+     * cannot read, and for its description when the one kept from an earlier look is not that
+     * of the core installed now. Returns whether the core was loaded.
+     */
+    private fun scan(key: String): Boolean {
+        val file = Places.CORES[key] ?: return false
         ReaderNative.appContext = applicationContext
         Console.use(key)
         val core = Places.corePath(this, file)
-        if (!File(core).isFile) return
-        CoreAssets.forConsole(this, key)
-        val error = GameNative.open(
-            core, Places.console(this, key, "data"), Places.console(this, key, "saves"),
-            Places.console(this, key, "states"), Places.system(this, key)
-        )
-        if (error != null) {
-            Log.e("Furoshiki", "$key: $error")
-            return
+        val coreFile = File(core)
+        if (!coreFile.isFile) return false
+        GameNative.ensureLoaded()
+        val stamp = "${coreFile.length()}:${coreFile.lastModified()}"
+        var opened = false
+        val open: () -> Boolean = {
+            if (!opened) {
+                synchronized(ScanService) {
+                    if (claimed == null) claimed = key
+                }
+                CoreAssets.forConsole(this, key)
+                val error = GameNative.open(
+                    core, Places.console(this, key, "data"), Places.console(this, key, "saves"),
+                    Places.console(this, key, "states"), Places.system(this, key)
+                )
+                if (error != null) Log.e("Furoshiki", "$key: $error")
+                opened = error == null
+                if (!opened) throw IllegalStateException("$key: $error")
+            }
+            true
         }
-        val about = GameNative.info() ?: return
-        Places.coreFile(this, key).writeText(about)
-        val info = JSONObject(about)
+        // The core's description (its types, the console's names): kept from the last look while
+        // the core's file is the same, else the core's own.
+        val kept = runCatching { JSONObject(Places.coreFile(this, key).readText()) }.getOrNull()
+        val info = if (kept != null && kept.optString(CORE_STAMP) == stamp && kept.has("types")) kept else {
+            open()
+            val about = GameNative.info() ?: return opened
+            JSONObject(about).put(CORE_STAMP, stamp).also { Places.coreFile(this, key).writeText(it.toString()) }
+        }
         val typesList = info.getJSONArray("types")
         val types = List(typesList.length()) { typesList.getString(it) }.toSet()
         val found = JSONArray()
@@ -102,11 +129,21 @@ class ScanService : Service() {
         // Identify all matching files first, then auto-download any missing published scripts so
         // builds that do not bundle scripts recognize supported games on the first scan.
         val saidOf = HashMap<String, Array<String>?>()
+        var read = 0
+        var asked = 0
         for (folder in Places.gameFolders(this)) {
             folder.walkTopDown().maxDepth(4)
                 .filter { it.isFile && it.extension.lowercase() in types && it.path !in saidOf }
-                .forEach { saidOf[it.path] = GameNative.identify(it.path) }
+                .forEach { game ->
+                    val shared = runCatching { GameNative.readId(game.path) }.getOrDefault(arrayOf("unknown"))
+                    saidOf[game.path] = when (shared[0]) {
+                        "found" -> { read++; if (shared[1] == key) arrayOf(shared[2], shared[3]) else null }
+                        "none" -> { read++; null }
+                        else -> { asked++; if (runCatching { open() }.getOrDefault(false)) GameNative.identify(game.path) else null }
+                    }
+                }
         }
+        Log.i("Furoshiki", "$key: ${read + asked} files, $read read without the core, $asked asked of it")
         installScripts(saidOf.values.mapNotNull { it?.getOrNull(0) }.toSet())
         val titles = ReaderCatalog.games(this).associate { it.titleId to it.title }
         for (folder in Places.gameFolders(this)) {
@@ -131,8 +168,9 @@ class ScanService : Service() {
                         ?.let { " (Disc ${it.groupValues[1]})" }.orEmpty()
                     val entry = JSONObject().put("id", said[0]).put("title", title + disc).put("path", game.path)
                         .put("script", scripted != null)
-                        .put("console", key).put("system", info.getString("system"))
-                        .put("short", info.getString("short"))
+                        .put("console", key)
+                        .put("system", if (Places.isPcEngine(key)) "PC" else info.getString("system"))
+                        .put("short", if (Places.isPcEngine(key)) "PC" else info.getString("short"))
                     Covers.of(this, key, said[0], game)?.let { entry.put("cover", it.path) }
                     Covers.spineOf(this, key, said[0])?.let { entry.put("spine", it.path) }
                     // Where no spine is found, one drawn in its console's look (Spines): the page
@@ -145,8 +183,8 @@ class ScanService : Service() {
         // is not mounted yet or game folders are unreadable (e.g. right after boot). If all folders
         // are readable and truly empty for this core, overwrite the list.
         val games = oneEntryAGame(found, records(this))
-        val kept = games.length() == 0 && (onMissingVolume(key) || !foldersReady())
-        if (kept) {
+        val keptList = games.length() == 0 && (onMissingVolume(key) || !foldersReady())
+        if (keptList) {
             Log.w("Furoshiki", "$key: no game found while its games could not be looked at, its last list kept")
         } else {
             save(key, games)
@@ -180,7 +218,8 @@ class ScanService : Service() {
                 game.put("spine", it.path)
             }
         }
-        if (fetched && !kept) save(key, games)
+        if (fetched && !keptList) save(key, games)
+        return opened
     }
 
     /** Returns true if every configured game folder exists and is currently readable. */
@@ -220,9 +259,19 @@ class ScanService : Service() {
         /** On [Places.SCANNED]: this console was not looked at (its process had another's core): again, later. */
         const val EXTRA_AGAIN = "again"
 
-        /** The console this process looks at, the only one its core may be: set by the first look. */
+        /** On [Places.SCANNED]: the process loaded no core and stays, so the next console may follow at once. */
+        const val EXTRA_STAYS = "stays"
+
+        /** The console whose core this process loaded, the only one it may look at from then on. */
         @Volatile
         private var claimed: String? = null
+
+        /** A look is going in this process. */
+        @Volatile
+        private var busy = false
+
+        /** In core-<key>.json: the core file's size and time when its description was written. */
+        private const val CORE_STAMP = "core_stamp"
         private const val BROADCAST_MS = 300L
 
         /** Long enough after its last broadcast for a scan's process to have gone. */

@@ -85,6 +85,9 @@ public:
     [[nodiscard]] QString WordMark() const;
     /// The mark's colour: "default" (each surface's own) or a name (reader_word_mark.h).
     [[nodiscard]] QString WordMarkColour() const;
+    /// The font of the Japanese lines in Furoshiki's backlog: "default" (the system's Japanese
+    /// gothic), "zen-kaku", "meiryo", "mincho" or "dot".
+    [[nodiscard]] QString BacklogFont() const;
     /// The corner of each headword's part of the popup where its card buttons stand:
     /// "top_right" (the default), "top_left", "bottom_left" or "bottom_right".
     [[nodiscard]] QString CardCorner() const;
@@ -206,7 +209,8 @@ public:
             QStringLiteral("shoin"),         QStringLiteral("ookii"),          QStringLiteral("kumihan"),
             QStringLiteral("kon"),           QStringLiteral("kon-neo"),        QStringLiteral("inaba"),
             QStringLiteral("obsidian"),      QStringLiteral("bunko"),          QStringLiteral("notebook"),
-            QStringLiteral("ki")};
+            QStringLiteral("ki"),
+        };
         return themes;
     }
     /// How solid the popup's ground is, 20 to 100 %; 0: as its look has it.
@@ -271,8 +275,8 @@ public:
     [[nodiscard]] qint64 IdleTimeoutMs() const;
     /// Show the running session's characters, speed and time in a corner of the game.
     [[nodiscard]] bool SessionHud() const;
-    /// How the session line is drawn: "paper" (a cream slip, the default), "paper-dark",
-    /// "card" (a small pink-edged card, a row for each figure) or "ink" (no box).
+    /// The popup look the session line is drawn in: "popup" (the default: the popup's own look
+    /// as PopupTheme() has it), "console" or one of PopupThemes().
     [[nodiscard]] QString StatsStyle() const;
     /// Discord Rich Presence (DiscordPresence): disabled by default, and inactive unless a
     /// Discord application ID is configured.
@@ -402,6 +406,7 @@ public:
     static const QString KeyTouchPlay;
     static const QString KeyWordMark;
     static const QString KeyWordMarkColour;
+    static const QString KeyBacklogFont;
     static const QString KeyCardCorner;
     /// Marks that the one-time migration to the top-right card corner has run so later changes persist.
     static const QString KeyCardCornerMoved;

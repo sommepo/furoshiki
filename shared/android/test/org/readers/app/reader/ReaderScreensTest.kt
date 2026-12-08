@@ -164,18 +164,24 @@ class ReaderScreensTest {
         val activity = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
         TestSupport.await("dictionary list") { text(activity).contains("Second Dict") }
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-dictionaries")
-        assertTrue(text(activity).contains("2 terms"))
-        assertTrue(text(activity).contains("2026-10"))
+        assertTrue(text(activity), text(activity).contains("Words · 2 entries"))
+        // Revision and term breakdown live in the dictionary's options sheet.
+        TestSupport.find(root(activity), TextView::class.java) { it.text.toString().contains("Test Dict") }!!.let {
+            (it.parent as View).performClick()
+        }
+        TestSupport.idle()
+        val sheet = ShadowDialog.getLatestDialog()!!
+        val sheetText = TestSupport.allText(sheet.window!!.decorView)
+        assertTrue(sheetText, sheetText.contains("2 terms"))
+        assertTrue(sheetText, sheetText.contains("2026-10"))
+        sheet.dismiss()
+        TestSupport.idle()
 
-        // Faster imports: on at first, and what its switch is set to is kept.
+        // Two imports at a time is not a switch on this screen; the stored preference is still read.
         val settings = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        val faster = TestSupport.find(root(activity), MaterialSwitch::class.java) { it.text.toString() == "Faster imports" }!!
-        assertTrue(faster.isChecked)
-        faster.performClick()
-        assertTrue(!settings.getBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, true))
+        settings.edit().putBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, false).commit()
         assertEquals(1, DictionaryImporter.sideBySide(context))
-        faster.performClick()
-        assertTrue(settings.getBoolean(DictionaryImporter.KEY_FASTER_IMPORTS, true))
+        settings.edit().remove(DictionaryImporter.KEY_FASTER_IMPORTS).commit()
 
         // Switch the first one off (a row's switch has no words of its own).
         TestSupport.find(root(activity), MaterialSwitch::class.java) { it.text.isNullOrEmpty() }!!.performClick()
@@ -309,34 +315,46 @@ class ReaderScreensTest {
             .putString(ReaderSettings.KEY_ANKICONNECT_URL, server.url)
             .apply()
         val activity = Robolectric.buildActivity(AnkiSetupActivity::class.java).setup().get()
-        TestSupport.await("connection") { text(activity).contains("Connected: 2 decks, 2 note types") }
-        val spinners = ArrayList<Spinner>()
-        fun collect(v: View) {
-            if (v is Spinner) spinners.add(v)
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        TestSupport.await("connection") { text(activity).contains("Connected") }
+        fun tapRow(label: String) {
+            val view = TestSupport.find(root(activity), TextView::class.java) { it.text.toString() == label }
+                ?: throw AssertionError("no row \"$label\" on screen:\n${text(activity)}")
+            (view.parent as View).performClick()
+            TestSupport.idle()
         }
-        collect(root(activity))
-        spinners[0].setSelection(1) // 日本語::Vocab
-        spinners[1].setSelection(1) // Vokabeln
+        fun pickFromSheet(label: String) {
+            val dialog = ShadowDialog.getLatestDialog() ?: throw AssertionError("no sheet open for \"$label\"")
+            val view = TestSupport.find(dialog.window!!.decorView, TextView::class.java) { it.text.toString().equals(label, ignoreCase = true) }
+                ?: throw AssertionError("no \"$label\" in sheet:\n${TestSupport.allText(dialog.window!!.decorView)}")
+            var target: View = view
+            while (!target.isClickable && target.parent is View) target = target.parent as View
+            target.performClick()
+            TestSupport.idle()
+        }
+        tapRow("Deck")
+        pickFromSheet("日本語::Vocab")
+        tapRow("Note type")
+        pickFromSheet("Vokabeln")
         TestSupport.await("fields of the note type") { text(activity).contains("Bild") }
 
         button(activity, "Save").performClick()
         TestSupport.idle()
-        val warning = ShadowDialog.getLatestDialog() as AlertDialog
+        val warning = ShadowDialog.getLatestDialog()!!
         assertTrue(warning.isShowing)
-        assertEquals(
-            "Cards made now would be empty, so nothing was saved. Choose which field gets the word: tap + next to that field and pick {expression}. Then tap Save.",
-            warning.findViewById<TextView>(android.R.id.message)!!.text.toString()
+        val warningText = TestSupport.allText(warning.window!!.decorView)
+        assertTrue(
+            warningText,
+            warningText.contains("Cards made now would be empty, so nothing was saved. Choose which field gets the word: tap that field and pick {expression}. Then tap Save.")
         )
         assertEquals("nothing saved", "", ReaderSettings(context).ankiModel)
         assertFalse(activity.isFinishing)
-        confirmDialog()
+        pickFromSheet("OK")
 
         // The field for the word filled in: saved.
-        val label = TestSupport.find(root(activity), TextView::class.java) { it.text.toString() == "Wort" && it !is EditText }!!
-        val box = label.parent as android.view.ViewGroup
-        val row = box.getChildAt(box.indexOfChild(label) + 1) as android.view.ViewGroup
-        (row.getChildAt(0) as EditText).setText("{expression}")
+        tapRow("Wort")
+        val editorDialog = ShadowDialog.getLatestDialog()!!
+        TestSupport.find(editorDialog.window!!.decorView, EditText::class.java)!!.setText("{expression}")
+        pickFromSheet("Done")
         button(activity, "Save").performClick()
         TestSupport.idle()
         val settings = ReaderSettings(context)
@@ -356,28 +374,38 @@ class ReaderScreensTest {
             .apply()
 
         val activity = Robolectric.buildActivity(AnkiSetupActivity::class.java).setup().get()
-        TestSupport.await("connection") { text(activity).contains("Connected: 2 decks, 2 note types") }
-        val spinners = ArrayList<Spinner>()
-        fun collect(v: View) {
-            if (v is Spinner) spinners.add(v)
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        TestSupport.await("connection") { text(activity).contains("Connected") }
+        fun tapRow(label: String) {
+            val view = TestSupport.find(root(activity), TextView::class.java) { it.text.toString() == label }
+                ?: throw AssertionError("no row \"$label\" on screen:\n${text(activity)}")
+            (view.parent as View).performClick()
+            TestSupport.idle()
         }
-        collect(root(activity))
-        assertEquals(2, spinners.size)
-        spinners[0].setSelection(1) // 日本語::Mining
-        spinners[1].setSelection(1) // Lapis
+        fun pickFromSheet(label: String) {
+            val dialog = ShadowDialog.getLatestDialog() ?: throw AssertionError("no sheet open for \"$label\"")
+            val view = TestSupport.find(dialog.window!!.decorView, TextView::class.java) { it.text.toString().equals(label, ignoreCase = true) }
+                ?: throw AssertionError("no \"$label\" in sheet:\n${TestSupport.allText(dialog.window!!.decorView)}")
+            var target: View = view
+            while (!target.isClickable && target.parent is View) target = target.parent as View
+            target.performClick()
+            TestSupport.idle()
+        }
+        tapRow("Deck")
+        pickFromSheet("日本語::Mining")
+        tapRow("Note type")
+        pickFromSheet("Lapis")
         TestSupport.await("fields of the note type") { text(activity).contains("Picture") }
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-anki-setup")
 
         // Fields come pre-filled from their names; one is edited by hand.
-        val editors = ArrayList<EditText>()
-        fun fields(v: View) {
-            if (v is EditText && v.text.toString().startsWith("{")) editors.add(v)
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) fields(v.getChildAt(i))
-        }
-        fields(root(activity))
-        assertEquals(listOf("{expression}", "{sentence}", "{screenshot}"), editors.map { it.text.toString() })
-        editors[1].setText("{sentence}<br>{audio}")
+        val shown = text(activity)
+        assertTrue(shown, shown.contains("{expression}"))
+        assertTrue(shown, shown.contains("{sentence}"))
+        assertTrue(shown, shown.contains("{screenshot}"))
+        tapRow("Sentence")
+        val editorDialog = ShadowDialog.getLatestDialog()!!
+        TestSupport.find(editorDialog.window!!.decorView, EditText::class.java)!!.setText("{sentence}<br>{audio}")
+        pickFromSheet("Done")
 
         button(activity, "Save").performClick()
         TestSupport.idle()
@@ -413,6 +441,13 @@ class ReaderScreensTest {
     }
 
     /** Everything on a page in its order; an entry of a group follows the group's heading. */
+    /** Opens a page's More group, where it has one, so that its settings show. */
+    private fun openMore(page: PreferenceFragmentCompat) {
+        val more = page.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY) ?: return
+        more.onPreferenceClickListener!!.onPreferenceClick(more)
+        TestSupport.idle()
+    }
+
     private fun entries(group: PreferenceGroup): List<Preference> =
         // What the page shows: a setting this app does not have is hidden.
         (0 until group.preferenceCount).map(group::getPreference).filter { it.isVisible }.flatMap {
@@ -476,8 +511,9 @@ class ReaderScreensTest {
             listOf("reader_touch_buttons", "reader_touch_play", ReaderSettings.KEY_VOLUME_ADVANCE),
             entries(controller.preferenceScreen).mapNotNull { it.key }
         )
-        // The few most changed are shown; the rest stand behind "More".
-        assertEquals(7, controller.preferenceScreen.initialExpandedChildrenCount)
+        // The few most changed are shown; the rest would stand behind More, and under the test
+        // there are too few for it.
+        assertNull(controller.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY))
         assertTrue(text(activity), text(activity).contains("Volume buttons advance text"))
         assertFalse(text(activity), text(activity).contains("Toggle instead of hold"))
 
@@ -513,6 +549,25 @@ class ReaderScreensTest {
         assertFalse(ReaderSettings(context).touchPlay)
     }
 
+    /** A page's further settings stand behind More, which opens and closes them as often as asked. */
+    @Test
+    fun moreOpensAndClosesItsSettings() {
+        val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
+        activity.open(ReaderSettingsActivity.Section.POPUP)
+        val page = settingsPage(activity)
+        val more = page.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY)!!
+        val shut = entries(page.preferenceScreen).mapNotNull { it.key }
+        assertTrue(more.summary.toString(), more.summary.toString().contains("settings ·"))
+        more.onPreferenceClickListener!!.onPreferenceClick(more)
+        TestSupport.idle()
+        val open = entries(page.preferenceScreen).mapNotNull { it.key }
+        assertTrue("$shut / $open", open.size > shut.size && open.containsAll(shut))
+        assertFalse(more.summary.toString().contains("·"))
+        more.onPreferenceClickListener!!.onPreferenceClick(more)
+        TestSupport.idle()
+        assertEquals(shut, entries(page.preferenceScreen).mapNotNull { it.key })
+    }
+
     /** Search settings finds what the pages show, and not the rows this device has no use for. */
     @Test
     fun theSearchLeavesOutWhatTheDeviceCannotUse() {
@@ -537,8 +592,9 @@ class ReaderScreensTest {
         val pages = ReaderSettingsActivity.Section.values().map { section ->
             activity.open(section)
             settingsPage(activity).also { page ->
+                openMore(page)
                 (if (section == ReaderSettingsActivity.Section.CONSOLE) own else keys) +=
-                    entries(page.preferenceScreen).mapNotNull { it.key }
+                    entries(page.preferenceScreen).mapNotNull { it.key }.filter { it != ReaderSettingsActivity.SectionPage.MORE_KEY }
             }
         } + run {
             repeat(ReaderSettingsActivity.Section.values().size) { activity.onBackPressedDispatcher.onBackPressed() }
@@ -566,7 +622,7 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_POPUP_WIDTH, ReaderSettings.KEY_POPUP_GLOSSARY,
                 ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH,
                 ReaderSettings.KEY_POPUP_FOLD, ReaderSettings.KEY_POPUP_FREQUENCY, ReaderSettings.KEY_POPUP_RECALL,
-                ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_SOURCES,
+                ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_SOURCES, ReaderSettings.KEY_WORD_AUDIO_LOCAL,
                 ReaderSettings.KEY_POPUP_HIDE_TAGS,
                 ReaderSettings.KEY_POPUP_PORTRAIT, ReaderSettings.KEY_POPUP_LOOKUPS, ReaderSettings.KEY_POPUP_CSS,
                 "reader_popup_import", "reader_popup_export",
@@ -759,10 +815,10 @@ class ReaderScreensTest {
         val dictController = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup()
         val dictActivity = dictController.get()
         TestSupport.await("dictionaries screen ready") { text(dictActivity).contains("No dictionaries yet") }
-        button(dictActivity, "?").performClick()
+        button(dictActivity, "Setup…").performClick()
         TestSupport.idle()
         val dictDialog = ShadowDialog.getLatestDialog()
-        assertNotNull("tip dialog should open", dictDialog)
+        assertNotNull("setup dialog should open", dictDialog)
         assertTrue(dictDialog!!.isShowing)
         val folded = android.content.res.Configuration(dictActivity.resources.configuration).apply {
             screenWidthDp = 360

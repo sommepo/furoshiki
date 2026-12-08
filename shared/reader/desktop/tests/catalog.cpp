@@ -200,6 +200,12 @@ TEST_CASE("Settings: the line's audio on a card is a choice, for all games and p
     REQUIRE(ReaderSettings::CardAudioValue(Audio::Never) == QStringLiteral("never"));
 }
 
+TEST_CASE("Catalog: a profile says its console where the game's ID does not", "[reader][catalog]") {
+    REQUIRE(Catalog::Describe(QStringLiteral("RANCE10"), QStringLiteral("-- reader: no hooks\n-- reader: console System4\n"), false)
+                .console == QStringLiteral("system4"));
+    REQUIRE(Catalog::Describe(QStringLiteral("RANCE10"), QStringLiteral("-- reader: title x\n"), false).console.isEmpty());
+}
+
 TEST_CASE("Catalog: a profile says how its game is played by touch; the setting is on",
           "[reader][catalog][settings]") {
     const QString game = TestGame;

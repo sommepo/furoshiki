@@ -34,6 +34,10 @@ struct Script {
     bool module{};    ///< One of Furoshiki's own game modules (../pc/), not one of 0xDC00's scripts
     QString title;    ///< A module's @title: the game's own name, tidy, for the shelf where no title record has it
     QString release;  ///< A module's @release: the VNDB release ("r73212") of the edition it reads, whose box art is used
+    /// A module's @saves: the game's save folder, under "Documents/" (the user's, or the Proton
+    /// prefix's) or "{game}/" (the program's own folder).
+    QString saves;
+    QStringList saves_kept; ///< Its @saveskept: files of that folder that stay this device's
 };
 
 #ifndef HOME_PUBLIC

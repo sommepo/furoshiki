@@ -27,6 +27,13 @@ object GameNative {
     /** Returns `[gameId, title]` for [path], or null if not recognized by the loaded core. */
     external fun identify(path: String): Array<String>?
 
+    /**
+     * What the shared reader (shared/identify) says of [path] with no core loaded:
+     * `["found", console, gameId, title]`, `["none"]` for a file that is no game, or `["unknown"]`
+     * for a kind of file only its core can read.
+     */
+    external fun readId(path: String): Array<String>
+
     /** Extracts embedded cover art from [path] into [to]; returns true if written. */
     external fun gameArt(path: String, to: String): Boolean
 
@@ -44,6 +51,9 @@ object GameNative {
 
     /** Sends normalized touch coordinates (`0..1`) to [screen]. */
     external fun pointer(screen: Int, x: Float, y: Float, pressed: Boolean)
+
+    /** The game's mouse on the first screen: where it is (`0..1`) and which of its buttons are down. */
+    external fun mouse(x: Float, y: Float, left: Boolean, right: Boolean)
 
     /** Loads and starts the game at [path]; returns an error message or null on success. */
     external fun load(path: String): String?
