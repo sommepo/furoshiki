@@ -5,12 +5,12 @@
 <p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck, and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
 Point at, tap, or step through exact in-game text with a controller, look up words on screen, and send cards straight to Anki.</p>
 
-<p align="center"><b>Latest release (0.6.2):</b>
-<a href="../../releases/download/v0.6.2/Furoshiki-0.6.2-android.apk">Android 0.6.2</a> ·
-<a href="../../releases/download/v0.6.2/Furoshiki-0.6.2-windows.zip">Windows 0.6.2</a> ·
-<a href="../../releases/download/v0.6.2/Furoshiki-0.6.2-linux.tar.gz">Linux 0.6.2</a> ·
-<a href="../../releases/download/v0.6.2/Furoshiki-0.6.2-steamdeck.tar.gz">Steam Deck 0.6.2</a> ·
-<a href="../../releases/download/v0.6.2/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
+<p align="center"><b>Latest release (0.6.3):</b>
+<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-android.apk">Android 0.6.3</a> ·
+<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-windows.zip">Windows 0.6.3</a> ·
+<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-linux.tar.gz">Linux 0.6.3</a> ·
+<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-steamdeck.tar.gz">Steam Deck 0.6.3</a> ·
+<a href="../../releases/download/v0.6.3/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
 <a href="../../releases">all releases</a></p>
 
 <p align="center">
@@ -149,7 +149,7 @@ Furoshiki keeps a searchable session **Backlog** of every line read (from game s
 
 ## Steam Deck
 
-Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.2-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
+Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.3-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
 
 - **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause stats, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
 - **60 fps GPU popup & background Anki:** Popups are GPU-accelerated on the Deck, and Anki (with AnkiConnect) can auto-launch in the background during Game Mode and sync on exit.

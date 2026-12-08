@@ -27,9 +27,12 @@ QString IdOf(const QString& file_name) {
     return QString::fromStdString(CoreIdOfFile(file_name.toStdString()));
 }
 
+// A core's id has no dot, so a copy left beside a core under another name
+// (reader_core_ppsspp.stripped.dll, reader_core_eden.old.so) is not taken for a core of its own.
 bool IsCoreFile(const QString& file_name) {
-    return file_name.startsWith(QStringLiteral("reader_core_")) && file_name.endsWith(CoreSuffix) &&
-           !IdOf(file_name).isEmpty();
+    const QString id = IdOf(file_name);
+    return file_name.startsWith(QStringLiteral("reader_core_")) && file_name.endsWith(CoreSuffix) && !id.isEmpty() &&
+           !id.contains(QLatin1Char('.'));
 }
 
 QString CacheFile(const QString& cache, const QString& id) {
