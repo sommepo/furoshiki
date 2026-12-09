@@ -5,12 +5,12 @@
 <p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck, and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
 Point at, tap, or step through exact in-game text with a controller, look up words on screen, and send cards straight to Anki.</p>
 
-<p align="center"><b>Latest release (0.6.3):</b>
-<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-android.apk">Android 0.6.3</a> ·
-<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-windows.zip">Windows 0.6.3</a> ·
-<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-linux.tar.gz">Linux 0.6.3</a> ·
-<a href="../../releases/download/v0.6.3/Furoshiki-0.6.3-steamdeck.tar.gz">Steam Deck 0.6.3</a> ·
-<a href="../../releases/download/v0.6.3/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
+<p align="center"><b>Latest release (0.6.3.1):</b>
+<a href="../../releases/download/v0.6.3.1/Furoshiki-0.6.3.1-android.apk">Android 0.6.3.1</a> ·
+<a href="../../releases/download/v0.6.3.1/Furoshiki-0.6.3.1-windows.zip">Windows 0.6.3.1</a> ·
+<a href="../../releases/download/v0.6.3.1/Furoshiki-0.6.3.1-linux.tar.gz">Linux 0.6.3.1</a> ·
+<a href="../../releases/download/v0.6.3.1/Furoshiki-0.6.3.1-steamdeck.tar.gz">Steam Deck 0.6.3.1</a> ·
+<a href="../../releases/download/v0.6.3.1/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
 <a href="../../releases">all releases</a></p>
 
 <p align="center">
@@ -21,6 +21,7 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="#android-dual-screen-ocr-and-gamenative">Android &amp; dual-screen</a> ·
 <a href="#reading-statistics-across-devices">Statistics</a> ·
 <a href="docs/setup.md">Setup</a> ·
+<a href="docs/word-audio.md">Offline word audio</a> ·
 <a href="docs/supported-games.md">Supported games</a>
 </p>
 
@@ -149,7 +150,7 @@ Furoshiki keeps a searchable session **Backlog** of every line read (from game s
 
 ## Steam Deck
 
-Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.3-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
+Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.3.1-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
 
 - **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause stats, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
 - **60 fps GPU popup & background Anki:** Popups are GPU-accelerated on the Deck, and Anki (with AnkiConnect) can auto-launch in the background during Game Mode and sync on exit.
@@ -216,6 +217,7 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 | [Steam Deck setup guide](docs/steam-deck.md) | Portable SteamOS install, Game Mode artwork, back grips, trackpads, background AnkiConnect, and launch options |
 | [Consoles and supported games](docs/supported-games.md) | Built-in emulator cores and the full list of scripted games by console |
 | [Reading, popups, and controller controls](docs/reading.md) | Dictionary lookups, VNDB character names, Anki cards, backlog, keyboard shortcuts, and full controller reading bindings |
+| [Offline word audio](docs/word-audio.md) | Setting up local Japanese word audio (`android.db` or `entries.db`) from Anki's Local Audio Server add-on on desktop and Android |
 | [Desktop features, OCR, themes, and settings](docs/desktop.md) | Windows PC game hooks, OCR helper (`meikiocr`, OneOCR, Chrome Screen AI, Google Lens), library themes, CRT filter, and Settings |
 | [Android, dual-screen, OCR, and GameNative](docs/android.md) | Touch/controller play, AYN Thor trackpad & text panel modes, on-device OCR, and GameNative integration |
 | [Adding a game](docs/adding-a-game.md) | Writing and verifying a new game script with a coding agent via `sommepo/furoshiki-scripts` |

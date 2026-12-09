@@ -344,12 +344,8 @@ void LookupFlow::Say(int index) {
     }
     const int request = token;
     const LookupResult& word = pinned->results.at(index);
-#ifdef READER_NO_SAVE_SYNC
-    const QStringList sources = ReaderApp::WordAudio::SourcesOf(ReaderSession::Instance().Settings().WordAudioSources());
-#else
     const QStringList sources = ReaderApp::WordAudio::SourcesOf(ReaderSession::Instance().Settings().WordAudioSources(),
                                                                    ReaderSession::Instance().Settings().WordAudioLocal());
-#endif
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/word-audio");
     QPointer<LookupFlow> self(this);
     // Away from the lookups' thread: an answer from the network takes its time.

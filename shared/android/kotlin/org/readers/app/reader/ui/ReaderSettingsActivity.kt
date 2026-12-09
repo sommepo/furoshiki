@@ -237,6 +237,47 @@ class ReaderSettingsActivity : ReaderScreen() {
                 onCreatePreferences(null, null)
             }
         }
+        // Offline word audio: the Local Audio Server add-on's android.db, read where it is (the app
+        // may read all files), so a file of several gigabytes is never copied.
+        private val chooseLocalAudio = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            val context = requireContext().applicationContext
+            val path = LocalAudioFile.pathOf(context, uri)
+            if (path == null || !java.io.File(path).canRead()) {
+                Toast.makeText(context, R.string.reader_word_audio_local_nowhere, Toast.LENGTH_LONG).show()
+                return@registerForActivityResult
+            }
+            Thread {
+                val count = org.readers.app.reader.mining.WordAudio.localCount(path)
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    if (count < 0) {
+                        Toast.makeText(context, getString(R.string.reader_word_audio_local_unreadable, java.io.File(path).name), Toast.LENGTH_LONG).show()
+                    } else {
+                        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                            .putString(ReaderSettings.KEY_WORD_AUDIO_LOCAL, path)
+                            .putLong(LocalAudioFile.KEY_COUNT, count)
+                            .apply()
+                        Toast.makeText(context, getString(R.string.reader_word_audio_local_on, java.text.NumberFormat.getInstance().format(count)),
+                            Toast.LENGTH_SHORT).show()
+                        showLocalAudio()
+                    }
+                }
+            }.start()
+        }
+
+        private fun showLocalAudio() {
+            val row = findPreference<Preference>(ReaderSettings.KEY_WORD_AUDIO_LOCAL) ?: return
+            val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+            val path = preferences.getString(ReaderSettings.KEY_WORD_AUDIO_LOCAL, "").orEmpty()
+            val count = preferences.getLong(LocalAudioFile.KEY_COUNT, -1)
+            row.summary = when {
+                path.isEmpty() -> getString(R.string.reader_word_audio_local_off)
+                !java.io.File(path).canRead() || count < 0 -> getString(R.string.reader_word_audio_local_broken, java.io.File(path).name)
+                else -> getString(R.string.reader_word_audio_local_summary, java.io.File(path).name,
+                    java.text.NumberFormat.getInstance().format(count))
+            }
+        }
 
         private val exportStyle = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri == null) return@registerForActivityResult
@@ -509,6 +550,30 @@ class ReaderSettingsActivity : ReaderScreen() {
                 summaryProvider = Preference.SummaryProvider<EditTextPreference> { row ->
                     org.readers.app.reader.mining.WordAudio.sourcesOf(row.text.orEmpty())
                         .joinToString(", ") { if (it == "jpod") "JapanesePod101" else it.substringAfter("://").substringBefore('/') }
+                }
+            }
+            findPreference<Preference>(ReaderSettings.KEY_WORD_AUDIO_LOCAL)?.apply {
+                showLocalAudio()
+                setOnPreferenceClickListener {
+                    val now = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+                        .getString(ReaderSettings.KEY_WORD_AUDIO_LOCAL, "").orEmpty()
+                    if (now.isEmpty()) {
+                        chooseLocalAudio.launch(arrayOf("*/*"))
+                    } else {
+                        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                            .setTitle(R.string.reader_pref_word_audio_local)
+                            .setItems(arrayOf(getString(R.string.reader_word_audio_local_choose), getString(R.string.reader_word_audio_local_turn_off))) { _, which ->
+                                if (which == 0) {
+                                    chooseLocalAudio.launch(arrayOf("*/*"))
+                                } else {
+                                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext()).edit()
+                                        .remove(ReaderSettings.KEY_WORD_AUDIO_LOCAL).remove(LocalAudioFile.KEY_COUNT).apply()
+                                    showLocalAudio()
+                                }
+                            }
+                            .show()
+                    }
+                    true
                 }
             }
             findPreference<Preference>("reader_popup_import")?.setOnPreferenceClickListener {

@@ -195,12 +195,10 @@ private:
     [[nodiscard]] QString PopupPageKey(const QString& row) const;
     /// The settings window (settings_window.h), made when it is first opened.
     void OpenSettings(const QString& tab = {});
-#ifndef HOME_PUBLIC
     /// Settings › Popup › Offline word audio: selects a Local Audio Server file (or clears it)
     /// and formats its display label (WordAudio::FromLocal).
     void ChooseLocalAudio();
     [[nodiscard]] static QString LocalAudioSaid(const QString& path);
-#endif
     /// Opens the settings pages (pausing and overlaying the running game if one is active).
     void ShowSettingsPages();
     /// Queries the paired save sync service for companion service addresses (services.h).

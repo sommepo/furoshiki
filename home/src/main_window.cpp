@@ -981,10 +981,8 @@ MainWindow::MainWindow() {
             settings.Sync();
         } else if (row == QStringLiteral("Customise the popup")) {
             OpenSettings(QStringLiteral("Popup"));
-#ifndef HOME_PUBLIC
         } else if (row == QStringLiteral("Offline word audio")) {
             ChooseLocalAudio();
-#endif
         } else if (row == QStringLiteral("Map the controller")) {
             OpenControllerMap();
         } else if (row == QStringLiteral("Controller layout")) {
@@ -1268,11 +1266,9 @@ MainWindow::MainWindow() {
             }
         }
         const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
-#ifndef HOME_PUBLIC
         if (row == QStringLiteral("Offline word audio")) {
             return LocalAudioSaid(settings.WordAudioLocal());
         }
-#endif
         if (const QString said = ReaderRows::Value(settings, row); !said.isEmpty()) {
             return said;
         }
@@ -2256,7 +2252,6 @@ QString MainWindow::PopupPageKey(const QString& row) const {
     return {};
 }
 
-#ifndef HOME_PUBLIC
 QString MainWindow::LocalAudioSaid(const QString& path) {
     if (path.isEmpty()) {
         return QStringLiteral("OFF");
@@ -2318,7 +2313,6 @@ void MainWindow::ChooseLocalAudio() {
             }
     });
 }
-#endif
 
 void MainWindow::OpenSettings(const QString& tab) {
     if (tab.isEmpty()) {

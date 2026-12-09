@@ -241,9 +241,8 @@ class Miner(context: Context) {
                     // The word as somebody says it, when a field asks for it and the card has a
                     // word: fetched now, and left out when it cannot be had.
                     val wordAudioName = word?.takeIf { CardBuilder.needsWordAudio(templates.values) }?.let {
-                        var localAudio = ""
                         WordAudio.store(client, it.expression, it.reading, MediaCapture.folder(context),
-                            WordAudio.sourcesOf(settings.wordAudioSources, localAudio),
+                            WordAudio.sourcesOf(settings.wordAudioSources, settings.wordAudioLocal),
                             java.io.File(context.cacheDir, "word-audio"))
                     }
                     val fields = CardBuilder.build(

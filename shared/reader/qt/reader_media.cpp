@@ -507,11 +507,7 @@ Setup Snapshot() {
         }
     }
     setup.tags = settings.AnkiTags().split(u' ', Qt::SkipEmptyParts);
-#ifdef READER_NO_SAVE_SYNC
-    setup.word_sources = ReaderApp::WordAudio::SourcesOf(settings.WordAudioSources());
-#else
     setup.word_sources = ReaderApp::WordAudio::SourcesOf(settings.WordAudioSources(), settings.WordAudioLocal());
-#endif
     setup.word_cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/word-audio");
     setup.duplicates = settings.AnkiAllowDuplicates()
                            ? Duplicates::Allow

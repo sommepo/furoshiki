@@ -8,7 +8,7 @@ Hover or click a word on the desktop (or tap it on Android) to open a dictionary
 
 Supported games also have character names dictionaries built from [VNDB](https://vndb.org), prioritised ahead of general dictionaries. Hovering a character's name opens a card with their portrait, full name, reading, role, and description.
 
-Each Anki card includes the word, full sentence, screenshot, and line audio (optionally trimmed to voice). On Android, card buttons are inside the popup; on the desktop, you can use the popup buttons or these keyboard shortcuts:
+Each Anki card includes the word, full sentence, screenshot, and line audio (optionally trimmed to voice), plus optional [offline word audio](word-audio.md) from Anki's Local Audio Server add-on. On Android, card buttons are inside the popup; on the desktop, you can use the popup buttons or these keyboard shortcuts:
 
 | Key | Action |
 | --- | --- |

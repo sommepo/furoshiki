@@ -489,8 +489,7 @@ class LookupLayer(
     /** Fetches the word's recording away from the lookups' thread, and hands it to the popup's page to play. */
     private fun say(index: Int, result: LookupResult) {
         val request = token
-        var localAudio = ""
-        val sources = org.readers.app.reader.mining.WordAudio.sourcesOf(settings.wordAudioSources, localAudio)
+        val sources = org.readers.app.reader.mining.WordAudio.sourcesOf(settings.wordAudioSources, settings.wordAudioLocal)
         val cache = java.io.File(context.cacheDir, "word-audio")
         voices.execute {
             val bytes = runCatching {

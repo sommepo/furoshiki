@@ -162,6 +162,11 @@
         app:defaultValue=""
         app:title="@string/reader_pref_word_audio_sources"
         app:iconSpaceReserved="false" />
+    <!-- The Local Audio Server add-on's android.db, chosen with the file picker (ReaderSettingsActivity). -->
+    <Preference
+        app:key="reader_word_audio_local"
+        app:title="@string/reader_pref_word_audio_local"
+        app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat
         app:key="reader_popup_hide_tags"
         app:defaultValue="false"

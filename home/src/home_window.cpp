@@ -256,9 +256,7 @@ constexpr SettingRow SettingRows[] = {
     {"Lookup count", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Character portraits", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Word audio", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
-#ifndef HOME_PUBLIC
     {"Offline word audio", "", nullptr, 0, 0, 0, 0, "Popup", 2, true},
-#endif
     {"Add button's corner", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
     {"Close after", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
     {"Close when the pointer leaves", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
