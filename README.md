@@ -32,9 +32,10 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 
 ## Scoop (Windows)
 
-Furoshiki has its own [Scoop](https://scoop.sh) bucket:
+Furoshiki has its own [Scoop](https://scoop.sh) bucket. Adding a bucket needs Git, so install it first if Scoop does not have it yet:
 
 ```powershell
+scoop install git
 scoop bucket add furoshiki https://github.com/sommepo/scoop-furoshiki
 scoop install furoshiki/furoshiki
 ```
