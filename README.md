@@ -13,6 +13,9 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="../../releases/download/v0.6.3.1/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
 <a href="../../releases">all releases</a></p>
 
+<p align="center"><b>Windows with <a href="https://scoop.sh">Scoop</a>:</b> <code>scoop bucket add furoshiki https://github.com/sommepo/scoop-furoshiki</code>, then <code>scoop install furoshiki/furoshiki</code>.<br>
+<code>scoop update furoshiki</code> then installs each new release over the old one and keeps your settings, dictionaries and saves.</p>
+
 <p align="center">
 <a href="#game-scripts">Game scripts</a> ·
 <a href="#controller-first-experience">Controller reading</a> ·
