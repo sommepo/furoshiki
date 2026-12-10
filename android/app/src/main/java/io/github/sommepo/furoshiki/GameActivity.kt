@@ -145,6 +145,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 within(drawerHandle, x, y, 10 * density) || within(drawer, x, y, 0f)
         }
         ocr = io.github.sommepo.furoshiki.ocr.OcrSource(this, io.github.sommepo.furoshiki.ocr.SurfaceFrames(surface), gameId) { resumedNow && !inMenu && !leaving && started }
+        ReaderSession.ocrActive = ocr != null
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.onMenuChord = { showMenu() }
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.onGuideChord = { shoulder ->
+            if (guide?.offered() == true) {
+                if (shoulder == 1) guide?.toggle() else guide?.done()
+                true
+            } else false
+        }
         ReaderGlue.stoppedByItself = {
             if (!leaving) fail(GameNative.lastError()?.removePrefix("core: ")?.let { getString(R.string.game_stopped, it) } ?: getString(R.string.game_ended))
         }
@@ -230,14 +238,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun resumes(): Boolean = started && Console.KEY != "switch" && GameNative.stateSlots() > 0
 
     /** What was noted as the game was quit: its file, and the newest time of the console's saves. */
-    private fun resumeNote(): File {
-        val name = gameId.ifEmpty { File(path).name }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        return File(Places.console(this, Console.KEY, "states"), "resume/$name.json")
-    }
+    private fun resumeNote(): File = ResumeNotes.file(this, Console.KEY, gameId, path)
 
     /** The newest time any save of this console was written: a save newer than the state forbids the state. */
-    private fun newestSave(): Long =
-        File(Places.savedata(this, Console.KEY)).walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: 0L
+    private fun newestSave(): Long = ResumeNotes.newestSave(this, Console.KEY)
 
     /**
      * The state written as the game is quit, waited for (the core writes it on its own thread, and
@@ -276,12 +280,29 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val note = runCatching { JSONObject(resumeNote().readText()) }.getOrNull() ?: return
         val why = when {
             note.optString("path") != path -> "the note is another file's"
-            GameNative.stateSaved(RESUME_SLOT) == 0L -> "no state"
             note.optLong("saves_ms") != newestSave() -> "the saves changed since"
             else -> null
         }
         if (why != null) {
             Log.i("Furoshiki", "resume: not loaded, $why")
+            return
+        }
+        offerResume(note, 0)
+    }
+
+    /**
+     * Asks whether to take the state, once the core finds it. A core may name a game's states by
+     * what it reads from the game once that has booted (the PS2's: its serial and checksum), so
+     * "no state" is asked again for a while before it is believed.
+     */
+    private fun offerResume(note: JSONObject, tries: Int) {
+        if (leaving || !started || isFinishing || isDestroyed) return
+        if (GameNative.stateSaved(RESUME_SLOT) == 0L) {
+            if (tries < RESUME_FIND_TRIES) {
+                window.decorView.postDelayed({ offerResume(note, tries + 1) }, RESUME_FIND_EVERY_MS)
+            } else {
+                Log.i("Furoshiki", "resume: not loaded, no state")
+            }
             return
         }
         val saved = note.optLong("saved_ms")
@@ -398,6 +419,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         nintendoFace = FaceButtons.nintendo(this)
         FaceButtons.forgetHandSwap(this)
         keySettings = ReaderSettings(this)
+        chordList = null
         loadPad()
         steam.start()
         if (started) ReaderSession.onSettingsChanged()
@@ -407,19 +429,34 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // Back from a screen a Game menu row opened: the menu again, the game held still under it.
         reopenMenu()
         applyPause()
+        putDrawerAway(false)
     }
 
     override fun onPause() {
         resumedNow = false
+        // A screen over the game (the backlog is see-through round its panel): the keys under it go.
+        putDrawerAway(true)
         noteMenuLeft()
         AudioFocus.give(this)
         ReaderGlue.onPause()
         applyPause()
         steamInput.releaseAll()
         steam.stop()
+        // A combo held as the game went behind another screen: its release will not come here.
+        downKeys.clear()
+        triggersPast.clear()
+        chordKept.clear()
+        chordWaiting.clear()
+        readerWaiting.clear()
+        stickHeld = emptySet()
+        stickAtReader.clear()
+        if (pointerChord != null) {
+            pointerChord = null
+            io.github.sommepo.furoshiki.reader.cursor.HoverCursor.onHotkey(false)
+        }
         keepDisc()
-        // Cards made in the game go to AnkiDroid, which syncs only when opened: asked to now, as
-        // the game is left (never while it plays: AnkiDroid's request would pause it a moment).
+        // Cards made in the game go to the Anki app, which syncs only when opened: asked to now, as
+        // the game is left (never while it plays: the sync request would pause it a moment).
         io.github.sommepo.furoshiki.reader.anki.AnkiDroidClient.requestSyncIfUnsynced(this)
         super.onPause()
     }
@@ -429,6 +466,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (coreReady) GameNative.pause(!resumedNow || inMenu || held)
         // Keep the secondary display active while paused behind the in-game menu.
         ReaderGlue.held = held || inMenu
+        ReaderGlue.menuOpen = inMenu
     }
 
     /** Held still by the second display's key, with the reader going on: for looking words up at leisure. */
@@ -573,7 +611,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     }
                 },
                 LowerKeys.Key(getString(R.string.lower_key_explain)) { act("explain") }.takeIf { Explain.offered(this) },
-                LowerKeys.Key(getString(R.string.lower_key_read)) { act("ocr_now") }.takeIf { ocr?.active == true },
+                LowerKeys.Key(getString(R.string.lower_key_area), shown = { ocrOffered() }) { act("ocr_setup") },
+                LowerKeys.Key(getString(R.string.lower_key_read), shown = { ocr?.active == true }) { act("ocr_now") },
                 LowerKeys.Key(getString(R.string.lower_key_guide), { guide?.shown == true }) { act("guide") }.takeIf { guide?.offered() == true },
                 LowerKeys.Key(getString(R.string.lower_key_menu), says = getString(R.string.game_menu_title)) { act("menu") },
             )
@@ -632,6 +671,26 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /** The drawer and its handle as they were before a screen came over the game; null while they are shown. */
+    private var drawerBefore: Pair<Int, Int>? = null
+
+    private fun putDrawerAway(away: Boolean) {
+        val keys = drawer ?: return
+        val handle = drawerHandle ?: return
+        if (away) {
+            if (drawerBefore == null) drawerBefore = keys.visibility to handle.visibility
+            keys.animate().cancel()
+            keys.translationY = 0f
+            keys.visibility = android.view.View.GONE
+            handle.visibility = android.view.View.GONE
+        } else {
+            val before = drawerBefore ?: return
+            drawerBefore = null
+            keys.visibility = before.first
+            handle.visibility = before.second
+        }
+    }
+
     private fun within(view: android.view.View?, x: Float, y: Float, slop: Float): Boolean =
         view != null && view.visibility == android.view.View.VISIBLE &&
             x >= view.left - slop && x <= view.right + slop && y >= view.top - slop && y <= view.bottom + slop
@@ -653,6 +712,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             "panel" -> ReaderSession.dispatch(ReaderSession.Command.TOGGLE_PANEL)
             "explain" -> explain()
             "ocr_now" -> ocr?.readNow()
+            "ocr_setup" -> setUpOcr()
             "next_choice" -> if (Console.HAS_NEXT_CHOICE) NextChoice.toggle()
             "fast" -> setFast(!fast)
             "guide" -> if (guide?.offered() == true) guide?.toggle()
@@ -844,6 +904,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             row(key, label, shown) { leaveMenuFor(key, open) }
         row(MENU_RESUME, R.string.game_menu_resume) {}
         row(MENU_BACKLOG, R.string.reader_backlog, host != null) { host?.openBacklog() }
+        row(MENU_TEXT_AREA, R.string.game_menu_ocr_setup, ocrOffered()) { setUpOcr() }
         lastLine()?.let { (id, counted) ->
             row(MENU_COUNT, if (counted) R.string.game_menu_uncount_line else R.string.game_menu_count_line) {
                 setLastLineCounted(id, !counted)
@@ -993,6 +1054,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun dialog() = com.google.android.material.dialog.MaterialAlertDialogBuilder(
         android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
     )
+
+    /**
+     * Whether the game's text area is offered (the menu bar's TEXT AREA, the Game menu's row): the
+     * game is read by OCR now, or it has no script, or OCR has been set up for it.
+     */
+    private fun ocrOffered(): Boolean {
+        val source = ocr ?: return false
+        if (!started || leaving) return false
+        return source.active || source.areaSet || !ReaderSession.profileStatus.loaded
+    }
 
     /** OCR text reader active when no script matches or OCR is enabled (`ocr/OcrSource`). */
     private var ocr: io.github.sommepo.furoshiki.ocr.OcrSource? = null
@@ -1201,6 +1272,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         keepDisc() // while the core still says which disc is in: it is stopped below, before onPause
         guide?.hide()
         ocr?.stop()
+        ReaderSession.ocrActive = false
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.stop()
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.onMenuChord = {}
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.onGuideChord = { false }
         var gone = false
         // The game ends here whatever its core does: one that never comes back from stopping (a
         // hung emulator thread) left the game "in play" and its process running behind the shelf.
@@ -1252,6 +1327,51 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** The keys that press the console's L2 and R2, for the triggers as the core hears how far they are pulled. */
     private val triggerKeys = intArrayOf(KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2)
 
+    /** The left stick's directions held (ButtonMap.STICK_UP...), and those of them given to the reader as d-pad keys. */
+    private var stickHeld: Set<Int> = emptySet()
+    private val stickAtReader = HashSet<Int>()
+
+    /** Whether any of the left stick's directions presses a button of the game (the map gives it one). */
+    private fun stickMapped() = padPlaces.keys.any { it in ButtonMap.STICK_UP..ButtonMap.STICK_RIGHT }
+
+    /**
+     * The left stick's directions, where the map gives them buttons. One that presses a d-pad
+     * direction goes to Lookup mode or the popup as that d-pad key while either has the buttons
+     * (pressed and let go as the stick is), so a d-pad that comes as the stick walks words too;
+     * the rest press the game's buttons ([heldAxes]).
+     */
+    private fun stickToReader(event: MotionEvent) {
+        val now = ButtonMap.stickDirections(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), stickHeld)
+        fun key(code: Int, action: Int) {
+            val at = android.os.SystemClock.uptimeMillis()
+            ReaderGlue.onKey(KeyEvent(at, at, action, code, 0, 0, event.deviceId, 0, 0, InputDevice.SOURCE_GAMEPAD))
+        }
+        for (code in stickHeld - now) {
+            if (stickAtReader.remove(code)) dpadOf(code)?.let { key(it, KeyEvent.ACTION_UP) }
+        }
+        val readerHas = io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen || io.github.sommepo.furoshiki.reader.cursor.ReadMode.active
+        for (code in now - stickHeld) {
+            val dpad = dpadOf(code) ?: continue
+            if (readerHas) {
+                stickAtReader.add(code)
+                key(dpad, KeyEvent.ACTION_DOWN)
+            }
+        }
+        stickHeld = now
+    }
+
+    /** The d-pad key a stick direction presses, by the map, or null when it presses no d-pad direction. */
+    private fun dpadOf(stick: Int): Int? {
+        val place = padPlaces[stick]?.firstNotNullOfOrNull { ButtonMap.PAD_PLACES.getOrNull(it) } ?: return null
+        return when (place) {
+            "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            else -> null
+        }
+    }
+
     /** The controller's buttons held now: by their key events, and by its axes (the d-pad as a hat, the triggers). */
     private val heldKeys = HashSet<Int>()
     private val heldAxes = HashSet<Int>()
@@ -1286,8 +1406,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** A button the reader or a shortcut has: an axis of it is not the game's either. */
     private fun isShortcut(code: Int): Boolean {
         val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
-        return code == settings.cursorButton || code == settings.statsButton || code == settings.nextChoiceButton ||
-            code == settings.menuButton || settings.buttonAction(code) != null
+        return code == settings.cursorButton || code == settings.readButton || code == settings.statsButton ||
+            code == settings.nextChoiceButton || code == settings.menuButton || settings.buttonAction(code) != null
     }
 
     /**
@@ -1298,6 +1418,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun readerHas(code: Int): Boolean {
         val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
         if (code == settings.cursorButton) return io.github.sommepo.furoshiki.reader.cursor.HoverCursor.let { !it.always && it.active }
+        if (io.github.sommepo.furoshiki.reader.cursor.ReadMode.let { it.active && !it.inPopup && !it.choicesUp() } &&
+            (code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2)) return true
         return isShortcut(code)
     }
 
@@ -1326,9 +1448,111 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    // ---- Combos: two buttons held together given an action (ButtonMap.chords) ----
+
+    /** The combos of this console's games: read again as the game comes back to the front. */
+    private var chordList: List<ButtonMap.Chord>? = null
+
+    private fun chords(): List<ButtonMap.Chord> = chordList ?: run {
+        val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
+        ButtonMap.chords(settings.preferences, Console.KEY).also { chordList = it }
+    }
+
+    /** The controller's buttons down now (the triggers pulled past half too), whoever has them. */
+    private val downKeys = HashSet<Int>()
+
+    /** The buttons of a combo that was made: neither the game's nor the reader's until let go. */
+    private val chordKept = HashSet<Int>()
+
+    /** Buttons of a combo held back from the game a moment, so that the other one can still come. */
+    private val chordWaiting = HashSet<Int>()
+
+    /** The pointer's combo while it holds the pointer. */
+    private var pointerChord: ButtonMap.Chord? = null
+
+    /** The triggers pulled past half way, as their axes say. */
+    private val triggersPast = HashSet<Int>()
+
+    private fun inChord(code: Int) = chords().any { it.a == code || it.b == code }
+
+    /** Presses held back from the popup and lookup mode a moment, so that a combo can still be made. */
+    private val readerWaiting = HashMap<Int, KeyEvent>()
+
+    /**
+     * True when [event], a press of a combo's button while the popup or lookup mode has the
+     * buttons, is held back: it reaches the reader [CHORD_WAIT_MS] later, or as it is let go
+     * sooner, unless the combo is made meanwhile (chordKey drops it).
+     */
+    private fun readerHoldsBack(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (code in readerWaiting) return true
+                if (event.repeatCount > 0 || !inChord(code)) return false
+                readerWaiting[code] = KeyEvent(event)
+                window.decorView.postDelayed({ readerWaiting.remove(code)?.let { ReaderGlue.onKey(it) } }, CHORD_WAIT_MS)
+                return true
+            }
+            KeyEvent.ACTION_UP -> {
+                // Let go before the moment ended: its press first, then this release as usual.
+                readerWaiting.remove(code)?.let { ReaderGlue.onKey(it) }
+                return false
+            }
+        }
+        return false
+    }
+
+    /**
+     * A button went down or up ([event] null for a trigger moved as an axis). Down while the
+     * other button of a combo is held: the combo's action runs (the pointer is held while both
+     * are) and neither button reaches the game until it is let go. Its release still goes to the
+     * reader, which may have had the first button's press. True when the event is the combo's.
+     */
+    private fun chordKey(code: Int, down: Boolean, repeat: Boolean, event: KeyEvent?): Boolean {
+        if (code !in ButtonMap.PAD_INPUTS.values) return false
+        if (!down) {
+            downKeys.remove(code)
+            if (pointerChord?.let { it.a == code || it.b == code } == true) {
+                pointerChord = null
+                io.github.sommepo.furoshiki.reader.cursor.HoverCursor.onHotkey(false)
+            }
+            if (!chordKept.remove(code)) return false
+            if (event != null) ReaderGlue.onKey(event)
+            return true
+        }
+        if (code in chordKept) return true
+        if (repeat) return false
+        downKeys.add(code)
+        // A popup has its own buttons, unless lookup mode is on: then a combo (the one that turns
+        // lookup mode off, above all) still works with the popup open.
+        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen && !io.github.sommepo.furoshiki.reader.cursor.ReadMode.active) return false
+        val chord = chords().firstOrNull { (it.a == code && it.b in downKeys) || (it.b == code && it.a in downKeys) } ?: return false
+        val other = if (chord.a == code) chord.b else chord.a
+        chordKept.add(code)
+        chordKept.add(other)
+        // What the first button began is taken back: its press held back from the game, or
+        // given to it already, and a tap of Select the reader was waiting on.
+        chordWaiting.remove(other)
+        readerWaiting.remove(other)
+        heldKeys.remove(other)
+        mappedKeys.remove(other)
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.onChord()
+        pressPad()
+        sendPad()
+        if (chord.action == ButtonMap.POINTER) {
+            pointerChord = chord
+            io.github.sommepo.furoshiki.reader.cursor.HoverCursor.onHotkey(true)
+        } else {
+            runAction(chord.action)
+        }
+        return true
+    }
+
     /** What each action of shared/controllers/controllers.json does here; false for one this app has not. */
     private fun runAction(action: String): Boolean {
         when (action) {
+            // Lookup mode: on and off, as its own button does it.
+            ButtonMap.READ -> io.github.sommepo.furoshiki.reader.cursor.ReadMode.toggle()
             "reader_menu" -> showReaderMenu()
             "reader_pause_game" -> {
                 held = !held
@@ -1375,8 +1599,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             return true
         }
-        // An open popup is modal: its buttons (and Back, which closes it) before anything else.
-        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen && ReaderGlue.onKey(event)) return true
+        // Two buttons held together given an action: before the reader and the game have them.
+        if ((event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) &&
+            chordKey(event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount > 0, event)
+        ) {
+            return true
+        }
+        // An open popup or lookup mode takes priority (including Back to exit). A button of a
+        // combo reaches it a moment late, so that the combo (Lookup mode on L3 and R3, say) still
+        // runs when its other button comes, rather than the first one doing its own thing there.
+        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen || io.github.sommepo.furoshiki.reader.cursor.ReadMode.active) {
+            if (readerHoldsBack(event)) return true
+            if (ReaderGlue.onKey(event)) return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
             event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
         ) {
@@ -1388,7 +1623,35 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val code = event.keyCode
         if (code !in ButtonMap.PAD_INPUTS.values) return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
+        if (down && code in chordWaiting) return true
+        if (down && event.repeatCount == 0 && code !in heldKeys && inChord(code)) {
+            // A button of a combo: the game has it a moment late, unless the other one comes.
+            chordWaiting.add(code)
+            window.decorView.postDelayed({
+                if (chordWaiting.remove(code)) {
+                    heldKeys.add(code)
+                    pressPad()
+                    sendPad()
+                }
+            }, CHORD_WAIT_MS)
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_UP && chordWaiting.remove(code)) {
+            // Let go within that moment and no combo: a tap, the game's now, let go after a frame or two.
+            heldKeys.add(code)
+            pressPad()
+            sendPad()
+            window.decorView.postDelayed({
+                if (code !in downKeys) {
+                    heldKeys.remove(code)
+                    pressPad()
+                    sendPad()
+                }
+            }, CHORD_TAP_MS)
+            return true
+        }
         if (down) heldKeys.add(code) else if (event.action == KeyEvent.ACTION_UP) heldKeys.remove(code)
+        val selectDown = KeyEvent.KEYCODE_BUTTON_SELECT in heldKeys || KeyEvent.KEYCODE_BUTTON_SELECT in chordWaiting
         // These two are of the controller in the hand, whatever its buttons press in the game.
         // The guide's next step: Select and L1 show or hide it, Select and R1 tick it.
         val shoulder = when (code) {
@@ -1396,8 +1659,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             KeyEvent.KEYCODE_BUTTON_R1 -> 2
             else -> 0
         }
-        if (shoulder != 0 && down && KeyEvent.KEYCODE_BUTTON_SELECT in heldKeys && guide?.offered() == true) {
+        if (shoulder != 0 && down && selectDown && guide?.offered() == true) {
             heldKeys.remove(KeyEvent.KEYCODE_BUTTON_SELECT)
+            chordWaiting.remove(KeyEvent.KEYCODE_BUTTON_SELECT)
             heldKeys.remove(code)
             pressPad()
             sendPad()
@@ -1405,8 +1669,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             return true
         }
         // Select and Start held together: the menu over the game.
-        if (KeyEvent.KEYCODE_BUTTON_SELECT in heldKeys && KeyEvent.KEYCODE_BUTTON_START in heldKeys) {
+        if (selectDown && (KeyEvent.KEYCODE_BUTTON_START in heldKeys || KeyEvent.KEYCODE_BUTTON_START in chordWaiting)) {
             heldKeys.clear()
+            chordWaiting.clear()
             pressPad()
             sendPad()
             showMenu()
@@ -1419,30 +1684,49 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return super.dispatchGenericMotionEvent(event)
+        val stickMapped = stickMapped()
+        if (stickMapped) stickToReader(event)
         if (ReaderGlue.onMotion(event)) return true
         fun axis(id: Int): Int {
             val value = event.getAxisValue(id)
             return if (abs(value) < DEAD_ZONE) 0 else (value * 32767).toInt()
         }
-        sticks[0] = axis(MotionEvent.AXIS_X)
-        sticks[1] = axis(MotionEvent.AXIS_Y)
-        sticks[2] = axis(MotionEvent.AXIS_Z)
-        sticks[3] = axis(MotionEvent.AXIS_RZ)
-        pulled[0] = (maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)) * 255).toInt()
-        pulled[1] = (maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)) * 255).toInt()
+        val readingText = io.github.sommepo.furoshiki.reader.cursor.ReadMode.let { it.active && !it.inPopup && !it.choicesUp() }
+        // A left stick mapped to buttons (a d-pad that comes as the stick) moves no stick in the game.
+        sticks[0] = if (stickMapped) 0 else axis(MotionEvent.AXIS_X)
+        sticks[1] = if (stickMapped) 0 else axis(MotionEvent.AXIS_Y)
+        sticks[2] = if (readingText) 0 else axis(MotionEvent.AXIS_Z)
+        sticks[3] = if (readingText) 0 else axis(MotionEvent.AXIS_RZ)
+        pulled[0] = if (readingText) 0 else (maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)) * 255).toInt()
+        pulled[1] = if (readingText) 0 else (maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)) * 255).toInt()
         // The d-pad as a hat and the triggers as axes are buttons of the controller like the
         // rest: they press what the map gives them. A trigger moved elsewhere counts as held
         // from half way (one on its own place is the core's by its pull alone, as it was).
         val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         heldAxes.clear()
-        if (hatX < -0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_LEFT)
-        if (hatX > 0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_RIGHT)
-        if (hatY < -0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_UP)
-        if (hatY > 0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_DOWN)
+        if (!readingText) {
+            if (hatX < -0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_LEFT)
+            if (hatX > 0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (hatY < -0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_UP)
+            if (hatY > 0.5f) heldAxes.add(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        if (stickMapped) for (code in stickHeld) if (code !in stickAtReader) heldAxes.add(code)
         val sides = intArrayOf(KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2)
         for (side in 0..1) {
             val code = sides[side]
+            // A trigger past half way is a button of a combo too (one that also comes as a key
+            // is seen there first, and here again only as the same press).
+            val raw = if (side == 0) maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+            else maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+            if ((raw > 0.5f) != (code in triggersPast)) {
+                if (raw > 0.5f) triggersPast.add(code) else triggersPast.remove(code)
+                chordKey(code, raw > 0.5f, false, null)
+            }
+            if (code in chordKept) {
+                pulled[side] = 0
+                continue
+            }
             // Asked only while the trigger is pulled: the answer reads the settings.
             if (pulled[side] > 0 && readerHas(code)) {
                 pulled[side] = 0
@@ -1457,16 +1741,24 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        /** How long a button of a combo is held back from the game, for the other one to come (the desktop's 70 ms). */
+        private const val CHORD_WAIT_MS = 70L
+        /** How long the game has a button of a combo that was only tapped. */
+        private const val CHORD_TAP_MS = 50L
         /** How long the game may take to stop before it is ended anyway. */
         private const val LEAVE_AT_MOST_MS = 4000L
         /** Beyond the slots the menu shows: the state of the last quit. The desktop's number. */
         private const val RESUME_SLOT = 99
         private const val RESUME_SAVE_AT_MOST_MS = 2500L
         private const val RESUME_LOAD_AFTER_MS = 600L
+        /** How long a core is given to find the state of the last quit: the PS2's knows it once the game has booted. */
+        private const val RESUME_FIND_TRIES = 40
+        private const val RESUME_FIND_EVERY_MS = 1000L
 
         /** The Game menu's rows, by key ([showMenu]'s `returnTo`). */
         private const val MENU_RESUME = "resume"
         private const val MENU_BACKLOG = "backlog"
+        private const val MENU_TEXT_AREA = "text_area"
         private const val MENU_COUNT = "count"
         private const val MENU_FAST = "fast"
         private const val MENU_VOLUME = "volume"

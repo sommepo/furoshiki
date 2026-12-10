@@ -617,7 +617,7 @@ body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520
 #map-rows::-webkit-scrollbar { display: none; }
 .map-row {
   position: relative;
-  display: grid; grid-template-columns: calc(22 * var(--s)) minmax(0, 1fr) auto auto auto auto; align-items: center;
+  display: grid; grid-template-columns: calc(22 * var(--s)) minmax(0, 1fr) auto auto auto auto auto; align-items: center;
   gap: calc(10 * var(--s));
   min-height: calc(38 * var(--s)); padding: 0 0 0 calc(12 * var(--s));
   border-bottom: 1px solid var(--rule);
@@ -657,6 +657,16 @@ body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520
 .map-row .learn { border: 1px solid var(--rule); color: var(--ink); min-width: calc(66 * var(--s)); }
 .map-row.on .learn { background: var(--accent); border-color: var(--accent); color: var(--ground); }
 .map-row:not(.on) .clear { visibility: hidden; }
+/* A shortcut's combo: dashed while it has none, the chosen row's offered at full strength. */
+.map-row .combo { border: 1px dashed var(--rule); }
+.map-row .combo.set { border-style: solid; color: var(--ink); text-transform: none; letter-spacing: .06em; font-size: calc(11 * var(--s)); }
+.map-row:not(.on) .combo:not(.set) { visibility: hidden; }
+/* With a mouse: the row under the pointer offers its buttons, and the one under the pointer lights alone. */
+@media (hover: hover) {
+  .map-row:hover .combo, .map-row:hover .clear { visibility: visible; }
+  .map-row button:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+  .map-row.on .learn:hover { background: var(--accent); box-shadow: inset 0 0 0 2px var(--ink); color: var(--ground); }
+}
 .map-row button:active { transform: scale(.96); }
 /* Waiting for a button: the row says so, a hairline runs out with the time left. */
 .map-row.learning .where { color: var(--accent); }
@@ -1365,7 +1375,10 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 #boxart-picture img { position: absolute; }
 #boxart-picture img[hidden], #boxart-frame[hidden] { display: none; }
 #boxart-frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ground) 62%, transparent); cursor: move; }
+#boxart-part { display: grid; grid-template-columns: 1fr 1fr; gap: calc(6 * var(--s)); }
+#boxart-part button.on { background: var(--ink); color: var(--ground); border-color: var(--ink); }
 #boxart-foot { display: flex; align-items: center; gap: calc(12 * var(--s)); padding: calc(12 * var(--s)) calc(24 * var(--s)); border-top: 1px solid var(--rule); }
+#boxart-staged { flex: none; white-space: nowrap; font: 500 max(12px, calc(13 * var(--s))) var(--text); color: var(--accent); }
 #boxart-chosen { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 max(12px, calc(13 * var(--s))) var(--text); color: var(--ink); }
 @media (orientation: portrait) {
   #boxart-sources, #boxart-web { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

@@ -30,7 +30,8 @@ case "$id" in
   pcsx2) core="${READER_PCSX2_CORE:-$forks/pcsx2/build-core-portable/bin/reader_core_pcsx2.so}" ;;
   eden) core="$forks/eden/build-core/bin/reader_core_eden.so" ;;
   vita3k) core="$forks/vita3k/build-core/bin/reader_core_vita3k.so" ;;
-  xsystem4) core="$forks/xsystem4/build-core/out/reader_core_xsystem4.so" ;;
+  xsystem4) core="$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
+  xsystem4_rancex) core="$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
   *) echo "core-folder-linux: no core called $id" >&2; exit 1 ;;
 esac
 [ -f "$core" ] || { echo "core-folder-linux: no $core: build it (its fork's tools/reader/build-core.sh)" >&2; exit 1; }
@@ -67,7 +68,8 @@ case "$id" in
     cp -r "$forks/ppsspp/assets" "$out/ppsspp"
     rm -rf "$out/ppsspp/debugger" "$out/ppsspp/reader" ;;
   vita3k) cp -r "$forks/vita3k/build-core/bin/vita3k" "$out/vita3k" ;;
-  xsystem4) cp -r "$forks/xsystem4/build-core/out/xsystem4" "$out/xsystem4" ;;
+  xsystem4) cp -r "$forks/xsystem4-upstream/build-core/out/xsystem4" "$out/xsystem4" ;;
+  xsystem4_rancex) cp -r "$forks/xsystem4/build-core/out/xsystem4_rancex" "$out/xsystem4_rancex" ;;
 esac
 "$python" "$here/elf_rpath.py" '$ORIGIN:$ORIGIN/lib' "$out/reader_core_$id.so"
 if compgen -G "$out/lib/*" > /dev/null; then

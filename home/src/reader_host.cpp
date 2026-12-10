@@ -423,7 +423,7 @@ void Install(QMainWindow* window, QWidget* screen) {
     host.is_powered_on = [] { return GameLoaded(); };
     host.is_running = [] { return Playing(); };
     // Pause emulation (keeping the current frame visible) while reader modal windows are open
-    // or during on-screen reading mode.
+    // or during lookup mode.
     host.pause = [] {
         if (Playing()) {
             g_session->Pause(true);

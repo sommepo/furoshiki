@@ -22,13 +22,13 @@ namespace Home::PadShortcuts {
 /// that follow "B " ("makes a card while reading"); empty where it is free. A chord is free.
 [[nodiscard]] QString Conflict(const QString& input);
 
-/// The "Start reading with" value an input or chord is ("select", "select+a", "lb+rb"), or empty
+/// The "Lookup mode with" value an input or chord is ("select", "select+a", "lb+rb"), or empty
 /// where it is none of those.
 [[nodiscard]] QString ReadStartOf(const QString& input);
 
-/// Puts a row's action on an input or a chord ("select+l3") for all consoles. "Start or stop
-/// reading" on one of "Start reading with"'s own buttons sets that (set_read_start) and takes the
-/// action off any other button. False where it cannot be (a held action on two buttons).
+/// Puts a row's action on an input or a chord ("select+l3") for all consoles. "Lookup
+/// mode" on one of "Lookup mode with"'s own buttons sets that (set_read_start) and takes the
+/// action off any other button.
 bool Assign(const ControllerMap::Store& store, const QString& action, const QString& input,
             const std::function<void(const QString&)>& set_read_start);
 

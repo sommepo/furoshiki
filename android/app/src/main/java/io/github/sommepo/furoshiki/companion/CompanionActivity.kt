@@ -27,6 +27,7 @@ import io.github.sommepo.furoshiki.ocr.OcrSetup
 import io.github.sommepo.furoshiki.ocr.OcrSource
 import io.github.sommepo.furoshiki.reader.ReaderSession
 import io.github.sommepo.furoshiki.reader.cursor.HoverCursor
+import io.github.sommepo.furoshiki.reader.screen.Area
 import io.github.sommepo.furoshiki.reader.screen.ScreenGeometry
 import io.github.sommepo.furoshiki.reader.ui.ReaderHost
 import io.github.sommepo.furoshiki.reader.ui.ReaderOverlay
@@ -71,6 +72,8 @@ class CompanionActivity : Activity() {
     private val armedBefore = HoverCursor.armed
     private val geometryBefore = ScreenTextLayer.geometryOf
     private var setting = false
+    /** This page is in front (between onStart and onStop). */
+    private var pageInFront = false
     private var launched = false
     private var ended = false
 
@@ -90,9 +93,13 @@ class CompanionActivity : Activity() {
         (id ?: Display.DEFAULT_DISPLAY) == Display.DEFAULT_DISPLAY
     }
 
-    /** One display: the taps on the text read (and on the open popup), and the button back here. */
-    private var catcher: android.view.View? = null
-    private var catcherParams: WindowManager.LayoutParams? = null
+    /**
+     * One display: windows that take the taps on the text read (and on the open popup), and on
+     * the text panel, each following its place; and the button back here.
+     */
+    private class Catcher(val view: android.view.View, val params: WindowManager.LayoutParams, val area: (ReaderOverlay) -> Area?)
+
+    private val catchers = ArrayList<Catcher>()
     private var button: android.view.View? = null
     private var waitingForLayer = false
 
@@ -156,13 +163,25 @@ class CompanionActivity : Activity() {
         // Screen capture includes Furoshiki's own overlay; exclude drawn areas (popup, word
         // highlight, cursor) from change detection so advancing text is still detected while
         // a popup is open, allowing the popup to close before reading the new line.
-        ocr = OcrSource(this, frames, gameId, R.string.ocr_off_here_companion) { frames.capturing && !setting && !ended }.also { source ->
+        // One display: not while this page is in front, where the capture is this page, not the game.
+        ocr = OcrSource(this, frames, gameId, R.string.ocr_off_here_companion) { frames.capturing && !setting && !ended && !(oneScreen && pageInFront) }.also { source ->
             source.drawn = {
                 val layer = above
                 val width = layer?.width ?: 0
                 val height = layer?.height ?: 0
                 if (layer == null || width <= 0 || height <= 0) emptyList()
                 else layer.drawnAreas().map { android.graphics.RectF(it.left / width, it.top / height, it.right / width, it.bottom / height) }
+            }
+            source.kept = {
+                val layer = above
+                val width = layer?.width ?: 0
+                val height = layer?.height ?: 0
+                if (layer == null || width <= 0 || height <= 0 || layer.visibility != android.view.View.VISIBLE) emptyList()
+                else layer.keptAreas().map { android.graphics.RectF(it.left / width, it.top / height, it.right / width, it.bottom / height) } +
+                    listOfNotNull(button?.takeIf { it.visibility == android.view.View.VISIBLE && it.isAttachedToWindow }?.let { view ->
+                        val place = IntArray(2).also { view.getLocationOnScreen(it) }
+                        android.graphics.RectF(place[0].toFloat() / width, place[1].toFloat() / height, (place[0] + view.width).toFloat() / width, (place[1] + view.height).toFloat() / height)
+                    })
             }
             source.onChanged = { if (above?.popupOpen == true) ReaderSession.dispatch(ReaderSession.Command.CLOSE_POPUP) }
         }
@@ -251,11 +270,10 @@ class CompanionActivity : Activity() {
 
     private fun removeAbove() {
         stage.removeCallbacks(followText)
-        for (view in listOfNotNull(catcher, button)) {
+        for (view in catchers.map { it.view } + listOfNotNull(button)) {
             runCatching { (view.context.getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view) }
         }
-        catcher = null
-        catcherParams = null
+        catchers.clear()
         button = null
         val layer = above ?: return
         above = null
@@ -270,50 +288,28 @@ class CompanionActivity : Activity() {
         val layer = above ?: return
         val manager = layer.context.getSystemService(WINDOW_SERVICE) as WindowManager
         val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        val taps = object : android.view.View(layer.context) {
-            override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-                val target = above ?: return false
-                // A touch anywhere else is the game's, and closes the popup as a tap off it would.
-                if (event.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) {
-                    if (target.readerArea() != null) ReaderSession.dispatch(ReaderSession.Command.CLOSE_POPUP)
-                    return true
-                }
-                val params = catcherParams ?: return false
-                val moved = android.view.MotionEvent.obtain(event)
-                moved.offsetLocation(params.x.toFloat(), params.y.toFloat())
-                target.dispatchTouchEvent(moved)
-                moved.recycle()
-                return true
-            }
-        }
-        val params = WindowManager.LayoutParams(
-            1, 1, type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            android.graphics.PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            title = "Furoshiki: the text read"
-        }
-        runCatching { manager.addView(taps, params) }.onSuccess {
-            catcher = taps
-            catcherParams = params
-        }
-        // The button back to the companion's page and its keys: small, in the top left corner.
+        addCatcher(manager, layer, "Furoshiki: the text read", closesPopup = true) { it.readerArea() }
+        addCatcher(manager, layer, "Furoshiki: the text panel", closesPopup = false) { it.panelArea() }
+        // The button back to the companion's page and its keys: the Furoshiki mark on a small
+        // square, on the left edge until it is dragged elsewhere (a game's own buttons are often
+        // in the top corners). Where it was left is kept for the next game.
         val density = resources.displayMetrics.density
-        val size = (40 * density).toInt()
-        val back = TextView(layer.context).apply {
-            text = "ふ"
-            gravity = Gravity.CENTER
-            setTextColor(0xFFECE5D3.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        val size = (44 * density).toInt()
+        val back = android.widget.ImageView(layer.context).apply {
+            setImageResource(R.drawable.ic_furoshiki_mark)
+            imageTintList = android.content.res.ColorStateList.valueOf(0xFFECE5D3.toInt())
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            val pad = (3 * density).toInt()
+            setPadding(pad, pad, pad, pad)
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0x99101A3A.toInt())
+                cornerRadius = 8 * density
+                setColor(0xE6101A3A.toInt())
+                setStroke((1 * density).toInt().coerceAtLeast(1), 0x66ECE5D3)
             }
-            setOnClickListener { comeBack() }
+            contentDescription = getString(R.string.companion_back_to_page)
         }
+        val kept = getSharedPreferences("game", MODE_PRIVATE)
+        val screen = resources.displayMetrics
         val at = WindowManager.LayoutParams(
             size, size, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -321,23 +317,100 @@ class CompanionActivity : Activity() {
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (8 * density).toInt()
-            // Below the status bar, which stands over every app's layer and would take the touch.
-            val bar = resources.getIdentifier("status_bar_height", "dimen", "android")
-            y = (if (bar > 0) resources.getDimensionPixelSize(bar) else 0) + (8 * density).toInt()
+            x = kept.getInt(KEY_BUTTON_X, (6 * density).toInt()).coerceIn(0, (screen.widthPixels - size).coerceAtLeast(0))
+            y = kept.getInt(KEY_BUTTON_Y, (screen.heightPixels * .3f).toInt()).coerceIn(0, (screen.heightPixels - size).coerceAtLeast(0))
             title = "Furoshiki: back to the companion"
+        }
+        // A tap opens the page; a drag moves the button, and it stays where it is let go.
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var fromX = 0
+        var fromY = 0
+        var dragged = false
+        back.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    fromX = at.x
+                    fromY = at.y
+                    dragged = false
+                    view.alpha = .75f
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!dragged && dx * dx + dy * dy > slop * slop) dragged = true
+                    if (dragged) {
+                        at.x = (fromX + dx).toInt().coerceIn(0, (screen.widthPixels - size).coerceAtLeast(0))
+                        at.y = (fromY + dy).toInt().coerceIn(0, (screen.heightPixels - size).coerceAtLeast(0))
+                        runCatching { manager.updateViewLayout(view, at) }
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    view.alpha = 1f
+                    if (dragged) kept.edit().putInt(KEY_BUTTON_X, at.x).putInt(KEY_BUTTON_Y, at.y).apply()
+                    else comeBack()
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> view.alpha = 1f
+            }
+            true
         }
         runCatching { manager.addView(back, at) }.onSuccess { button = back }
         stage.post(followText)
     }
 
-    /** The catching window follows the text read and the popup, a few times a second. */
+    /**
+     * A window over what [area] gives that hands its touches to the layer (where they look a word
+     * up, or press the popup's or the panel's keys); the game has every touch elsewhere.
+     * [closesPopup]: a touch outside it closes the popup, as a tap off the popup would.
+     */
+    private fun addCatcher(manager: WindowManager, layer: ReaderOverlay, title: String, closesPopup: Boolean, area: (ReaderOverlay) -> Area?) {
+        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        lateinit var params: WindowManager.LayoutParams
+        val taps = object : android.view.View(layer.context) {
+            override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+                val target = above ?: return false
+                if (event.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) {
+                    if (closesPopup && target.readerArea() != null) ReaderSession.dispatch(ReaderSession.Command.CLOSE_POPUP)
+                    return true
+                }
+                val moved = android.view.MotionEvent.obtain(event)
+                moved.offsetLocation(params.x.toFloat(), params.y.toFloat())
+                target.dispatchTouchEvent(moved)
+                moved.recycle()
+                return true
+            }
+        }
+        params = WindowManager.LayoutParams(
+            1, 1, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                (if (closesPopup) WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0) or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.title = title
+        }
+        runCatching { manager.addView(taps, params) }.onSuccess { catchers.add(Catcher(taps, params, area)) }
+    }
+
+    /** The catching windows follow the text read, the popup and the panel, a few times a second. */
     private val followText = object : Runnable {
         override fun run() {
             val layer = above ?: return
-            val taps = catcher ?: return
-            val params = catcherParams ?: return
-            val area = layer.readerArea()
+            for (catcher in catchers) follow(layer, catcher)
+            stage.postDelayed(this, FOLLOW_MS)
+        }
+    }
+
+    private fun follow(layer: ReaderOverlay, catcher: Catcher) {
+        run {
+            val taps = catcher.view
+            val params = catcher.params
+            val area = catcher.area(layer)
             val touchable = area != null && !area.isEmpty
             val flags = if (touchable) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -353,13 +426,16 @@ class CompanionActivity : Activity() {
                 params.height = h
                 runCatching { (taps.context.getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(taps, params) }
             }
-            stage.postDelayed(this, FOLLOW_MS)
         }
     }
 
     /** One display: this page, with the line and its keys, in front of the game. */
     private fun comeBack() {
-        startActivity(Intent(this, CompanionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(
+            Intent(this, CompanionActivity::class.java)
+                .putExtra(EXTRA_PAGE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     /** The *Over game* key: changes the way, asking Android first for the layer over other apps. */
@@ -447,6 +523,7 @@ class CompanionActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        pageInFront = true
         ReaderSession.setReading(true)
         // One display: this page in front, the layer over the game stands aside until it is back.
         if (oneScreen) showAbove(false)
@@ -454,11 +531,12 @@ class CompanionActivity : Activity() {
 
     private fun showAbove(shown: Boolean) {
         val visibility = if (shown) android.view.View.VISIBLE else android.view.View.GONE
-        for (view in listOfNotNull(above, catcher, button)) view.visibility = visibility
+        for (view in listOfNotNull(above, button) + catchers.map { it.view }) view.visibility = visibility
         if (!shown) ReaderSession.dispatch(ReaderSession.Command.CLOSE_POPUP)
     }
 
     override fun onStop() {
+        pageInFront = false
         // One display: the game in front is what is being read, the layer over it shown again.
         if (!oneScreen) ReaderSession.setReading(false) else if (!ended) showAbove(true)
         super.onStop()
@@ -500,6 +578,8 @@ class CompanionActivity : Activity() {
      */
     override fun onNewIntent(next: Intent) {
         super.onNewIntent(next)
+        // The button over the game asked for this page: it stays in front.
+        if (next.getBooleanExtra(EXTRA_PAGE, false)) return
         val quit = next.getBooleanExtra(EXTRA_QUIT, false)
         val nextPath = next.getStringExtra(EXTRA_NEXT_PATH) ?: next.getStringExtra(EXTRA_PATH)?.takeIf { it != intent.getStringExtra(EXTRA_PATH) }
         if (!quit && nextPath == null) {
@@ -714,12 +794,16 @@ class CompanionActivity : Activity() {
         const val EXTRA_TITLE = "title"
         /** Quit the title in play (the shelf's *Quit game*). */
         const val EXTRA_QUIT = "quit"
+        /** From the button over the game (one display): this page in front, the game left as it is. */
+        private const val EXTRA_PAGE = "page"
         /** Another game asked for while this one plays: started once this one has ended. */
         const val EXTRA_NEXT_PATH = "next_path"
         const val EXTRA_NEXT_CONSOLE = "next_console"
         const val EXTRA_NEXT_GAME = "next_game"
         private const val ASK_CAPTURE = 41
         private const val KEY_OVER = "companion_over"
+        private const val KEY_BUTTON_X = "companion_button_x"
+        private const val KEY_BUTTON_Y = "companion_button_y"
         private const val KEY_LINE = "companion_line"
         private const val FOLLOW_MS = 200L
     }

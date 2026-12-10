@@ -31,6 +31,10 @@ namespace Home::Art {
 
 [[nodiscard]] QString CoverFile(const QString& shared, const QString& game_id);
 [[nodiscard]] QString SpineFile(const QString& shared, const QString& game_id);
+/// The spine chosen in the box art window, which comes before any other spine.
+[[nodiscard]] QString ChosenSpineFile(const QString& shared, const QString& game_id);
+/// Keeps `picture` as the game's chosen spine.
+bool SaveChosenSpine(const QString& shared, const QString& game_id, QImage picture);
 /// An empty file beside them whose time says when a game's cover was last looked for by itself
 /// (HomeWindow::FetchMissingArt).
 [[nodiscard]] QString TriedFile(const QString& shared, const QString& game_id);

@@ -2317,6 +2317,11 @@ function handler(regs, index) {
         // A 3DS game: its name's GameTDB ID where the file says nothing.
         CHECK(CollectionCovers(QStringLiteral("Nintendo 3DS"), QStringLiteral("0004000000088A00"), {}, {}, {QStringLiteral("Shin Megami Tensei IV")})
                   .value(0) == QStringLiteral("https://art.gametdb.com/3ds/coverHQ/JA/AMXJ.jpg"));
+        // A 3DS game by its title ID alone (a file the code cannot be read from, a short name):
+        // its GameTDB ID from the eShop's lists.
+        CHECK(CollectionCovers(QStringLiteral("Nintendo 3DS"), QStringLiteral("0004000000033400"), QStringLiteral("/games/Ocarina of Time 3D.z3ds"), {},
+                               {QStringLiteral("Ocarina of Time 3D")})
+                  .contains(QStringLiteral("https://art.gametdb.com/3ds/coverM/JA/AQEJ.jpg")));
 
         // A cartridge's file (NCSD, its first partition one 0x200 unit in) and a CIA's (its first
         // content after the header, at 0x2040), each with its product code.

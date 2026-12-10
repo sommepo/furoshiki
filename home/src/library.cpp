@@ -125,8 +125,75 @@ int Streak(const QList<Day>& days, const QString& today) {
     return count;
 }
 
+QList<RemovedGame> Removed(const QString& folder) {
+    QFile file(folder + QStringLiteral("/program/removed.json"));
+    QList<RemovedGame> removed;
+    if (!file.open(QIODevice::ReadOnly)) {
+        return removed;
+    }
+    for (const QJsonValue& value : QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("games")).toArray()) {
+        const QJsonObject entry = value.toObject();
+        if (const QString id = entry.value(QStringLiteral("id")).toString(); !id.isEmpty()) {
+            removed.append({id, entry.value(QStringLiteral("path")).toString()});
+        }
+    }
+    return removed;
+}
+
+namespace {
+
+bool WriteRemoved(const QString& folder, const QList<RemovedGame>& removed) {
+    QJsonArray games;
+    for (const RemovedGame& game : removed) {
+        games.append(QJsonObject{{QStringLiteral("id"), game.id}, {QStringLiteral("path"), game.path}});
+    }
+    QDir().mkpath(folder + QStringLiteral("/program"));
+    QSaveFile file(folder + QStringLiteral("/program/removed.json"));
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    file.write(QJsonDocument(QJsonObject{{QStringLiteral("games"), games}}).toJson());
+    return file.commit();
+}
+
+/// One file named two ways (Windows' separators and case, a trailing slash) is one.
+QString SamePath(const QString& path) {
+    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+#ifdef Q_OS_WIN
+    clean = clean.toLower();
+#endif
+    return clean;
+}
+
+} // namespace
+
+bool Remove(const QString& folder, const QString& id, const QString& path) {
+    QList<RemovedGame> removed = Removed(folder);
+    for (const RemovedGame& game : removed) {
+        if (game.id == id && SamePath(game.path) == SamePath(path)) {
+            return true;
+        }
+    }
+    removed.append({id, path});
+    return WriteRemoved(folder, removed);
+}
+
+int PutBack(const QString& folder, const QString& path) {
+    QList<RemovedGame> removed = Removed(folder);
+    const QString under = SamePath(path);
+    const qsizetype back = removed.removeIf([&](const RemovedGame& game) {
+        const QString file = SamePath(game.path);
+        return !under.isEmpty() && (file == under || file.startsWith(under + QLatin1Char('/')));
+    });
+    if (back > 0) {
+        WriteRemoved(folder, removed);
+    }
+    return static_cast<int>(back);
+}
+
 Library Load(const QString& folder) {
     Library library;
+    const QList<RemovedGame> removed = Removed(folder);
     QMap<QString, Day> days;
     const QDir apps(folder + QStringLiteral("/apps"));
     for (const QFileInfo& info : apps.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
@@ -224,6 +291,11 @@ Library Load(const QString& folder) {
             game.script = entry.value(QStringLiteral("script")).toBool(true);
             if (game.id.isEmpty() || (game.path.isEmpty() && NeedsFile(app))) {
                 continue;
+            }
+            if (std::any_of(removed.begin(), removed.end(), [&](const RemovedGame& gone) {
+                    return gone.id == game.id && SamePath(gone.path) == SamePath(game.path);
+                })) {
+                continue; // removed by the user; its reading stays in the statistics
             }
             const auto found = read.constFind(game.id);
             if (found != read.constEnd()) {

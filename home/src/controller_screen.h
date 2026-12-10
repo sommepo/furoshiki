@@ -48,9 +48,17 @@ public:
     void SetHand(const QString& name, const PadNames::Names& names, bool steam, bool grips = false);
     /// A key (the keyboard's, or a controller's turned into one).
     void Key(int key);
+    /// The pointer moved to, or a click at, a place on the 1280x720 sheet (page scripts' pictures).
+    void ScriptPointer(const QPointF& sheet, bool click);
     /// The row in hand on the first shortcut (the list's Shortcuts), as the setup opens it.
     void ShowShortcuts();
     void Close();
+
+    /// Lookup mode's own button or buttons (Settings, Lookup mode with) as inputs: "select",
+    /// "select+south"; empty when it is always on during dialogue.
+    std::function<QString()> read_start;
+    /// Lookup mode put on an input learnt on its row: false where that is none of its own buttons.
+    std::function<bool(const QString& input)> set_read_start;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -67,6 +75,14 @@ private:
     [[nodiscard]] int Rows() const;
     void Learn(int row);
     void Stop();
+    /// A shortcut's combo: the next of the presets (controllers.json "combos"), none after the last.
+    /// The combo list over the map for a shortcut's row: none, then each preset with what is on it now.
+    void OpenCombos(int row);
+    /// The list's entry `at` (0 none, else Load().combos[at - 1]) put on the row's action.
+    void ChooseCombo(int at);
+    void PaintCombos(QPainter& p);
+    /// What a shortcut's row shows it on: Lookup mode's own button first, then the map's.
+    [[nodiscard]] QList<ControllerMap::Binding> RowBindings(int action, const QString& console) const;
     void Say(const QString& text);
     void ShowRow(int row);
     void PaintPad(QPainter& p, const QRectF& area);
@@ -112,6 +128,10 @@ private:
     int tab{0};
     int row{0};
     int hover{-1};
+    int hover_kind{-1}; ///< What under the pointer on the `hover` row: 1 the row, 2 its Learn, 7 its Combo
+    int combos_for{-1};  ///< The row whose combo list is open; -1 none
+    int combos_at{0};    ///< The list's entry in hand
+    int combos_hover{-1};
     int learning{-1};
     double top{0};
     qint64 learn_since{0};
@@ -125,7 +145,7 @@ private:
     qint64 left_at{0};
     struct Hit {
         QRectF area;
-        int kind; ///< 0 a tab, 1 a row, 2 a row's Learn, 3 Same as all consoles
+        int kind; ///< 0 a tab, 1 a row, 2 a row's Learn, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry
         int index;
     };
     QList<Hit> hits;

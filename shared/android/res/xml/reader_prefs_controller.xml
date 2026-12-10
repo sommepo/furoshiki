@@ -34,6 +34,16 @@
         app:defaultValue="false"
         app:title="@string/reader_pref_cursor_toggle"
         app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat
+        app:key="reader_read_mark"
+        app:defaultValue="true"
+        app:title="@string/reader_pref_read_mark"
+        app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat
+        app:key="reader_read_hints"
+        app:defaultValue="true"
+        app:title="@string/reader_pref_read_hints"
+        app:iconSpaceReserved="false" />
     <SeekBarPreference
         app:key="reader_cursor_speed"
         app:defaultValue="100"

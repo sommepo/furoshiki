@@ -313,4 +313,114 @@ class ButtonMapTest {
         assertEquals("south", ButtonMap.padSource(values, "south", "psp"))
         assertEquals("east", ButtonMap.padSource(values, "south", null))
     }
+
+    private val select = 109
+    private val up = 19
+
+    @Test
+    fun aComboIsKeptBesideTheOneButton() {
+        val values = HashMap<String, Any?>()
+        assertTrue(ButtonMap.assign(values, "reader_backlog", l3, null))
+        assertTrue(ButtonMap.setCombo(values, "reader_backlog", "select+l2", null))
+        // The desktop's key: the lower key code first.
+        assertEquals("reader_backlog", values["reader_chord_action_${l2}_$select"])
+        assertEquals(ButtonMap.Binding(l3, true), ButtonMap.binding(values, "reader_backlog", null))
+        assertEquals(ButtonMap.ComboBinding("select+l2", true), ButtonMap.combo(values, "reader_backlog", null))
+        // A button learnt again leaves the combo where it is.
+        ButtonMap.assign(values, "reader_backlog", r3, null)
+        assertEquals("select+l2", ButtonMap.combo(values, "reader_backlog", null).combo)
+        // Said in the presets' order, whichever order the key has it in.
+        assertEquals(listOf(ButtonMap.Chord(l2, select, "select+l2", "reader_backlog")), ButtonMap.chords(values, null))
+        assertEquals("select+up", ButtonMap.comboOf(select, up))
+    }
+
+    @Test
+    fun aComboDoesOneThingAndAnActionHasOneCombo() {
+        val values = HashMap<String, Any?>()
+        ButtonMap.setCombo(values, "reader_backlog", "select+l1", null)
+        ButtonMap.setCombo(values, "reader_backlog", "select+r1", null)
+        assertEquals(listOf("select+r1"), ButtonMap.chords(values, null).map { it.combo })
+        // Another action given the same combo takes it.
+        ButtonMap.setCombo(values, ButtonMap.READ, "select+r1", null)
+        assertNull(ButtonMap.combo(values, "reader_backlog", null).combo)
+        assertEquals("select+r1", ButtonMap.combo(values, ButtonMap.READ, null).combo)
+        // The pointer can be held on a combo too, and none takes it off.
+        assertTrue(ButtonMap.setCombo(values, ButtonMap.POINTER, "l3+r3", null))
+        assertEquals("l3+r3", ButtonMap.combo(values, ButtonMap.POINTER, null).combo)
+        assertTrue(ButtonMap.setCombo(values, ButtonMap.POINTER, null, null))
+        assertNull(ButtonMap.combo(values, ButtonMap.POINTER, null).combo)
+        // What is no two buttons of a controller is refused.
+        assertFalse(ButtonMap.setCombo(values, "reader_backlog", "select", null))
+        assertFalse(ButtonMap.setCombo(values, "reader_backlog", "select+select", null))
+        assertFalse(ButtonMap.setCombo(values, "reader_backlog", "select+grip1", null))
+    }
+
+    @Test
+    fun aConsolesComboWinsOverAllConsoles() {
+        val values = HashMap<String, Any?>()
+        ButtonMap.setCombo(values, "reader_backlog", "select+l1", null)
+        // From all consoles, not the console's own.
+        assertEquals(ButtonMap.ComboBinding("select+l1", false), ButtonMap.combo(values, "reader_backlog", "ps2"))
+        ButtonMap.setCombo(values, "reader_backlog", "l3+r3", "ps2")
+        assertEquals(ButtonMap.ComboBinding("l3+r3", true), ButtonMap.combo(values, "reader_backlog", "ps2"))
+        assertEquals(listOf("l3+r3"), ButtonMap.chords(values, "ps2").map { it.combo })
+        assertEquals(listOf("select+l1"), ButtonMap.chords(values, null).map { it.combo })
+        assertTrue(ButtonMap.hasOwn(values, "ps2"))
+        ButtonMap.sameAsAll(values, "ps2")
+        assertEquals(listOf("select+l1"), ButtonMap.chords(values, "ps2").map { it.combo })
+    }
+
+    @Test
+    fun theCombosGoInOrderThenNone() {
+        var combo: String? = null
+        for (expected in ButtonMap.COMBOS) {
+            combo = ButtonMap.nextCombo(combo)
+            assertEquals(expected, combo)
+        }
+        assertNull(ButtonMap.nextCombo(combo))
+        // One written another way round, or not a preset.
+        assertEquals(ButtonMap.COMBOS[1], ButtonMap.nextCombo("l1+select"))
+        assertEquals(ButtonMap.COMBOS[0], ButtonMap.nextCombo("north+south"))
+        // Start and Select together stay the Game menu's.
+        assertFalse(ButtonMap.COMBOS.any { ButtonMap.comboCodes(it) == ButtonMap.comboCodes("start+select") })
+    }
+
+    @Test
+    fun combosAreWrittenToThePreferencesAndTakenOutWithThem() {
+        assertTrue(ButtonMap.setCombo(preferences, ButtonMap.READ, "select+l1", "psp"))
+        assertEquals(ButtonMap.READ, preferences.getString("reader_chord_action_102_109@psp", null))
+        assertEquals(listOf(ButtonMap.Chord(102, 109, "select+l1", ButtonMap.READ)), ButtonMap.chords(preferences, "psp"))
+        ButtonMap.sameAsAll(preferences, "psp")
+        assertFalse(preferences.contains("reader_chord_action_102_109@psp"))
+    }
+
+    @Test
+    fun theCombosAreTheControllerScreensData() {
+        // controllers.json's "combos", which the desktop reads: found from wherever the tests run.
+        var folder: java.io.File? = java.io.File(System.getProperty("user.dir")).absoluteFile
+        var file: java.io.File? = null
+        while (folder != null && file == null) {
+            file = java.io.File(folder, "shared/controllers/controllers.json").takeIf { it.isFile }
+            folder = folder.parentFile
+        }
+        val combos = org.json.JSONObject(file!!.readText()).getJSONArray("combos")
+        assertEquals(ButtonMap.COMBOS, (0 until combos.length()).map { combos.getString(it) })
+    }
+
+    @Test
+    fun theLeftStickDirectionsAreInputsAndHoldUntilBackIn() {
+        // Pushed past 0.6 a direction counts, and it lets go only under 0.35.
+        assertEquals(emptySet<Int>(), ButtonMap.stickDirections(0.5f, 0f, emptySet()))
+        assertEquals(setOf(ButtonMap.STICK_RIGHT), ButtonMap.stickDirections(1f, 0f, emptySet()))
+        assertEquals(setOf(ButtonMap.STICK_RIGHT), ButtonMap.stickDirections(0.5f, 0f, setOf(ButtonMap.STICK_RIGHT)))
+        assertEquals(emptySet<Int>(), ButtonMap.stickDirections(0.3f, 0f, setOf(ButtonMap.STICK_RIGHT)))
+        assertEquals(setOf(ButtonMap.STICK_UP, ButtonMap.STICK_LEFT), ButtonMap.stickDirections(-1f, -1f, emptySet()))
+
+        // The d-pad's up by the stick pushed up: the stick presses it, the d-pad's own up nothing.
+        val values = HashMap<String, Any?>()
+        assertTrue(ButtonMap.assignPad(values, "up", "ls_up", null))
+        assertEquals(listOf("up"), ButtonMap.padKeys(values, null)[ButtonMap.STICK_UP])
+        assertNull(ButtonMap.padKeys(values, null)[19])
+        assertEquals("ls_up", ButtonMap.padInput(ButtonMap.STICK_UP))
+    }
 }

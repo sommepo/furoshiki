@@ -41,6 +41,8 @@ const CONSOLE_NAMES = {
  * games, on the PC shelf; the engine is a detail of each game ("PC · System 4").
  */
 const ENGINES = {system4: 'System 4'};
+/** The core that plays each PC engine's games, as its line and case say it. */
+const CORES = {system4: 'xsystem4'};
 /** A console's name on a tab: by its key, else by its system's name, else what its emulator calls it. */
 const tabName = (key, system, short) => CONSOLE_NAMES[key]?.[0] || LOOKS[system]?.[0] || short || system || '';
 /** A console's name in a sentence or a header. */
@@ -420,19 +422,35 @@ const otherName = game => {
 const shownId = game => /^APP-/i.test(String(game?.id || '')) ? '' : String(game?.id || '');
 
 /** How a game's text is read, in words: its mark on the spine says the same. */
-const READ_BY = {script: 'Game script', ocr: 'OCR', unset: 'No game script found'};
+const READ_BY = {script: 'Furoshiki script', ocr: 'OCR', unset: 'No script'};
 const READ_ICONS = {
-  script: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg>',
+  // Furoshiki's ふ, its icon's four shards (home/icon/furoshiki.svg).
+  script: '<svg viewBox="50 60 418 386" fill="currentColor"><polygon points="170,72 316,96 330,150 184,126"/><polygon points="204,174 272,174 366,272 366,322 264,434 176,434 292,314 292,284"/><polygon points="104,282 168,282 124,412 60,412"/><polygon points="378,252 438,252 458,384 398,384"/></svg>',
   ocr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="6.5" cy="14" r="3.6"/><circle cx="17.5" cy="14" r="3.6"/><path d="M10.1 14h3.8M2.9 14 4.4 8M21.1 14 19.6 8"/></svg>',
   unset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="miter"><path d="M7 4h7l4 4v12H7z M14 4v4h4"/><path d="M4 22 21 2" stroke-width="2.4"/></svg>',
 };
-/** How a game is read, as an icon (a check, spectacles, a struck page), with its words for a reader of the screen. */
+/** How a game is read, as an icon (Furoshiki's ふ, spectacles, a struck page), with its words for a reader of the screen. */
 function readMark(read, cls) {
   const mark = document.createElement('i');
   mark.className = (cls || 'mark') + ' ' + read;
   mark.title = 'Read by: ' + READ_BY[read];
   mark.setAttribute('aria-label', mark.title);
   mark.innerHTML = READ_ICONS[read] || READ_ICONS.unset;
+  return mark;
+}
+
+/** When a game's saved-and-quit state was written, as the page writes days and times (2026/12/10 01:59). */
+function stateText(ms) {
+  const d = new Date(ms), two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${two(d.getMonth() + 1)}/${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+/** A game whose next start offers the state it was saved and quit in: a mark, with its words for a reader of the screen. */
+function stateMark(game, cls) {
+  const mark = document.createElement('i');
+  mark.className = (cls || 'mark') + ' state';
+  mark.title = 'Saved state, ' + stateText(game.state);
+  mark.setAttribute('aria-label', mark.title);
+  mark.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>';
   return mark;
 }
 
@@ -544,22 +562,25 @@ function pickOrder() {
 }
 
 /** A cover chosen in the box art window (BoxArt.kt), which comes before a built-in one. */
-const chosenCover = game => /\.chosen\.jpg$/.test(game.cover || '') ? game.cover : '';
+const chosenCover = game => /\.chosen(\.\d+)?\.jpg$/.test(game.cover || '') ? game.cover : '';
 
 /** A game as the box art window takes it (boxart.js). */
 const boxArtGame = game => ({id: game.id, console: game.console, path: game.path || '', title: shelfName(game),
   cover: chosenCover(game) || recordOf(game)?.cover || game.cover || ''});
 
+/** A game the box art window takes: a console's, or a title another app plays (its Steam and VNDB art). */
+const takesBoxArt = game => !!(game && (CONSOLE_NAMES[game.console] || game.console === 'app'));
+
 /** The library's games of the consoles that show no cover, and with `every` every other one after them. */
 function boxArtRun(every) {
-  const games = (state.games || []).filter(game => CONSOLE_NAMES[game.console]);
+  const games = (state.games || []).filter(takesBoxArt);
   const missing = games.filter(game => !boxArtGame(game).cover);
   return every ? missing.concat(games.filter(game => boxArtGame(game).cover)) : missing;
 }
 
-/** The box art window for a row's game, for a console's game. */
+/** The box art window for a row's game. */
 function openArtOf(row) {
-  if (row?.game && CONSOLE_NAMES[row.game.console] && window.BoxArt) BoxArt.open(boxArtGame(row.game));
+  if (takesBoxArt(row?.game) && window.BoxArt) BoxArt.open(boxArtGame(row.game));
 }
 
 /** Settings › Library › Set box art: the games without a cover, or every game, one by one. */
@@ -603,7 +624,8 @@ function gameRows(games) {
     cover: chosenCover(game) || recordOf(game)?.cover || game.cover,
     // Its box's spine: built in, else found (VNDB, ScreenScraper), else drawn in its console's look
     // (Spines.kt, as the desktop draws one).
-    spine: recordOf(game)?.spine || game.spine || game.drawn || '',
+    // One chosen in the box art window comes before the built-in one.
+    spine: (/\.chosen(\.\d+)?\.jpg$/.test(game.spine || '') ? game.spine : '') || recordOf(game)?.spine || game.spine || game.drawn || '',
     band: bandOf(game),
     // How its text is read, in words: the tick, the glasses and the "?" on its spine say no more.
     figures: [...gameFigures(game), ['Read by', READ_BY[readBy(game)]]],
@@ -646,14 +668,74 @@ function gameRows(games) {
 }
 
 /**
- * Prompts for how to add games (add folder, add an external app title, or rescan) before
- * opening the installed-apps list.
+ * Add game, as on the desktop: first how the game is read, in the order of the shelf's marks
+ * (a Furoshiki script, then OCR), then where it is.
  */
 function addGame() {
-  const ways = [['Add games folder', () => host.addFolder()]];
-  if (host.addTitle) ways.push(['Add game from another app', addTitle]);
+  const ways = [['Furoshiki script · Console and PC', addScripted]];
+  if (host.addTitle) ways.push(['OCR · Another app or unscripted game', addByOcr]);
   ways.push(['Scan for games', () => scanForGames()]);
-  pick('Add game', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
+  pick('How is the game read?', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
+}
+
+/** Door A: a folder of games, or one of the PC games a Furoshiki script reads (its folder). */
+function addScripted() {
+  // Called on host itself: the page's bridge refuses a method taken off its object.
+  const chooseFolder = () => host.addFolderToCheck ? host.addFolderToCheck() : host.addFolder();
+  let pc = [];
+  try { pc = JSON.parse(host.pcGames?.() || '[]'); } catch (error) { console.error(error); }
+  const name = game => recordOf({id: game.id, title: game.title})?.english || game.title;
+  const labels = ['Game folder · Consoles and PC'];
+  if (pc.length) labels.push({head: 'Supported PC games'}, ...pc.map(game => name(game) + (game.inLibrary ? ' · In library' : '')));
+  pick('Where are the games?', labels, 0, at => {
+    const game = pc[at - 2];
+    if (at === 0 || (game && !game.inLibrary)) chooseFolder();
+    else if (game) {
+      // Already in the library: shown on the shelf.
+      const shelved = (state.games || []).find(one => (one.id || '').toUpperCase() === game.id.toUpperCase());
+      if (shelved) showOnShelf(shelved);
+      else say(name(game) + ' is in the library');
+    }
+  });
+}
+
+/** Door C: another app's game (read as its companion), or a game on the shelf that no script reads. */
+function addByOcr() {
+  const unread = (state.games || []).filter(game => game.console !== 'app' && game.script !== true);
+  const ways = [['Game from another app', addTitle]];
+  if (unread.length) ways.push(['Console game without a script', () => {
+    pick('Which game?', unread.map(game => shelfName(game) + ' · ' + tabName(game.console, game.system)), 0, at => {
+      const game = unread[at];
+      if (!game) return;
+      say('Choose Set text area in the game menu when text appears');
+      play(game);
+    });
+  }]);
+  pick('What kind of game?', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
+}
+
+/**
+ * Add game's folder, added and being looked through: its games as they are found, new or already
+ * in the library, with the folder kept or taken back out. Shown again when a scan ends.
+ */
+function showFound() {
+  const found = state.found;
+  if (!found) return;
+  const under = game => game.path && (game.path === found.folder || game.path.startsWith(found.folder.replace(/\/$/, '') + '/'));
+  const games = (state.games || []).filter(under);
+  const fresh = games.filter(game => !found.before.has(game.path));
+  const lines = games.map(game => ({head: shelfName(game) + ' · ' + tabName(game.console, game.system)
+    + (found.before.has(game.path) ? ' · In library' : ' · New') + (game.script === true ? '' : ' · No script')}));
+  const keep = fresh.length === 0 ? 'Done' : fresh.length === 1 ? 'Add 1 game' : `Add ${fresh.length} games`;
+  const choices = found.fresh ? [keep, 'Cancel'] : [keep];
+  const note = (games.length ? '' : (document.getElementById('scan')?.textContent ? 'Scanning… ' : 'No games found. ')) + found.folder;
+  pick('Games found', [...lines, ...choices], lines.length, at => {
+    const choice = at - lines.length;
+    if (choice === 1) host.takeFolderBack?.(found.folder);
+    if (choice === 1) say('Folder not added');
+    else if (fresh.length) say(fresh.length === 1 ? 'Added 1 game to the library' : `Added ${fresh.length} games to the library`);
+    state.found = null;
+  }, note, {cancel: false});
 }
 
 /** Starts a manual library scan; completion status is reported via Front.scanning. */
@@ -1125,9 +1207,10 @@ function statsKey(name) {
   const last = PERIOD_GOAL[at.range] ? 2 : 1;
   const order = PERIOD_GOAL[at.range] ? [0, 1, 2] : [0, 2];
   const here = Math.max(order.indexOf(at.focus), 0);
-  if (name === 'ArrowLeft') { if (here > 0) at.focus = order[here - 1]; else setInList(false); }
+  // B is the page's way back (Front.key), as on any other page.
+  if (name === 'Escape') return false;
+  if (name === 'ArrowLeft') at.focus = order[Math.max(0, here - 1)];
   else if (name === 'ArrowRight') at.focus = order[Math.min(order.length - 1, here + 1)];
-  else if (name === 'Escape') setInList(false);
   else if (name === 'Enter') {
     if (order[here] === 0) at.open = 'period';
     else { openGoal(order[here] === 1 ? PERIOD_GOAL[at.range] : 'daily'); return true; }
@@ -1285,6 +1368,21 @@ function consolesPage() {
   if (scope.core) {
     rows.push({title: 'Core details', about: 'Update, licences and games', go: 'Open', id: 'core-details',
       act() { host.open('core:' + scope.core); }});
+  }
+  // A game from a game folder: off the shelf, its files kept (adding its folder again brings it back).
+  const removable = scope.game && !coreMode && host.removeGame
+    ? state.games.find(one => one.id === scope.game && one.console === scope.console && one.console !== 'app' && one.path) : null;
+  if (removable) {
+    rows.push({title: 'Remove from library', about: '', go: 'Remove', id: 'remove-game',
+      act() {
+        pick('Remove ' + shelfName(removable) + ' from library?', ['Remove', 'Cancel'], 1, at => {
+          if (at !== 0) return;
+          host.removeGame(removable.path);
+          const short = tabName(removable.console, removable.system);
+          setScope({console: removable.console, game: '', name: short, tag: short});
+          say('Removed ' + shelfName(removable) + ' from the library');
+        }, "Game files won't be deleted.", {cancel: false});
+      }});
   }
   // Whose settings these are, in the header: a core's (with its game's), every core's, a game's
   // ("Game settings" on its card comes here), a console's, or all.
@@ -1505,6 +1603,36 @@ function pick(title, labels, at, chosen, note, options = {}) {
   drawPick();
 }
 
+/** A key on the choice list that is up: up and down move, Enter chooses, Escape shuts it. */
+function pickKey(name) {
+  const picking = state.picking;
+  if (!picking) return;
+  if (name === 'Escape' || picking.slider) {
+    if (name === 'Escape') closePick();
+  } else if (name === 'ArrowUp' || name === 'ArrowDown') {
+    const by = name === 'ArrowUp' ? -1 : 1;
+    const last = picking.labels.length - (picking.cancel ? 0 : 1);
+    let next = picking.at + by;
+    while (picking.labels[next]?.head) next += by;
+    if (next >= 0 && next <= last) {
+      picking.at = next;
+      drawPick();
+    }
+  } else if (name === 'Enter' || name === 'Play') {
+    closePick();
+    if (picking.at < picking.labels.length) picking.chosen(picking.at);
+  }
+}
+
+/** A game chosen on its console's shelf, that shelf shown. */
+function showOnShelf(game) {
+  const at = state.pages.findIndex(one => one.key === 'console:' + game.system);
+  if (at < 0) return;
+  state.chosen[state.pages[at].key] = game.path;
+  state.lastGame = game;
+  goTo(at);
+}
+
 /** A title looked for by a part of its name: what is typed lists the games that hold it. */
 function findTitle() {
   state.picking = {slider: true};
@@ -1529,11 +1657,7 @@ function findTitle() {
       item.textContent = `${shelfName(game)} · ${tabName(game.console, game.system, game.short)}`;
       item.onclick = () => {
         closePick();
-        const at = state.pages.findIndex(one => one.key === 'console:' + game.system);
-        if (at < 0) return;
-        state.chosen[state.pages[at].key] = game.path;
-        state.lastGame = game;
-        goTo(at);
+        showOnShelf(game);
       };
       list.lastChild.before(item);
     }
@@ -2470,7 +2594,13 @@ function rowElement(row, index, on) {
     putText(body, row.title);
     box.append(capL, body);
     const id = (row.game.id || '').trim();
-    if (id && id.length <= 12 && !/^(APP|HASH|FILE|CUSTOM)-/i.test(id)) {
+    if (row.game.core) {
+      // A PC game: the core that plays it at the case's foot, where a console's game has its ID.
+      const capR = document.createElement('span');
+      capR.className = 'cap-r';
+      capR.textContent = row.game.core.toUpperCase();
+      box.append(capR);
+    } else if (id && id.length <= 12 && !/^(APP|HASH|FILE|CUSTOM)-/i.test(id)) {
       const capR = document.createElement('span');
       capR.className = 'cap-r';
       capR.textContent = id;
@@ -2608,9 +2738,10 @@ function drawStage() {
   facts.textContent = '';
   // A console's game says its console; another app's game its app.
   if (game.console === 'app') facts.append(fact('App', game.via || 'Another app'));
-  else if (game.engine) facts.append(fact('System', 'PC'), fact('Engine', game.engine));
+  else if (game.engine) facts.append(fact('System', 'PC'), fact('Core', game.core || game.engine));
   else facts.append(fact('Console', fullName(game.console, game.system)));
   facts.append(fact('Read by', READ_BY[row.read] || READ_BY.unset));
+  if (game.state > 0) facts.append(fact('Saved state', stateText(game.state)));
   // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
   const known = jitenOf(game);
   const jiten = known?.none ? ['Not on Jiten'] : known ? [jitenBadge(known.difficulty) + '/5', jitenWords(known.words)] : [];
@@ -2668,8 +2799,8 @@ function drawStage() {
   const art = $('stage-art'), cover = $('stage-cover');
   art.classList.remove('boxed');
   // No cover: a button in its place opens the box art window; a tap on a cover does too.
-  $('stage-findart').hidden = !!row.cover || !CONSOLE_NAMES[game.console];
-  art.classList.toggle('missing', !row.cover && !!CONSOLE_NAMES[game.console]);
+  $('stage-findart').hidden = !!row.cover || !takesBoxArt(game);
+  art.classList.toggle('missing', !row.cover && takesBoxArt(game));
   if (row.cover) {
     cover.onload = () => art.classList.add('boxed');
     cover.onerror = () => art.classList.remove('boxed');
@@ -2785,9 +2916,9 @@ function backToTitle() {
 function goTo(index) {
   const before = state.page;
   state.stage = false;
-  // Keep controller focus on the navigation rail when switching to a non-shelf page so Up/Down
-  // continue stepping through pages; A or Right enters the page's content, and B returns to the rail.
-  setInList(false);
+  // The controller works the page shown at once: the places change with L and R (or a tap on the
+  // rail), never with up and down, as on the desktop.
+  setInList(true);
   state.page = (index + state.pages.length) % state.pages.length;
   if (page()?.key !== 'consoles') {
     state.backTo = null;
@@ -2861,7 +2992,7 @@ const Front = {
       state.games = JSON.parse(state.gamesText);
       for (const game of state.games) if (game.console === 'app' && /gamenative/i.test(game.path + ' ' + (game.via || ''))) game.system = 'GameNative';
       // A PC engine's games (a scan before they were PC games named the engine as the system).
-      for (const game of state.games) if (ENGINES[game.console]) { game.system = 'PC'; game.engine = ENGINES[game.console]; }
+      for (const game of state.games) if (ENGINES[game.console]) { game.system = 'PC'; game.engine = ENGINES[game.console]; game.core = CORES[game.console]; }
       state.stats = JSON.parse(host.stats());
       if (!Object.keys(state.titles).length) state.titles = JSON.parse(host.titles?.() || '{}');
       state.tracker = JSON.parse(host.tracker?.() || 'null');
@@ -2976,6 +3107,12 @@ const Front = {
   },
   /** Marks the automatic post-permission scan as user-initiated so its result toast is shown. */
   granted() { state.scanAsked = true; },
+  /** Add game's folder was chosen and added: `{folder, fresh}` (fresh: not a game folder before). */
+  found(info) {
+    const before = new Set((state.games || []).filter(game => game.path && game.path.startsWith(info.folder)).map(game => game.path));
+    state.found = {...info, before};
+    setTimeout(showFound, 400);
+  },
   /** Updates the scan progress banner ("PSP · 2 of 9"), or clears it when finished. */
   scanning(text) {
     const was = !!$('scan').textContent;
@@ -2991,6 +3128,11 @@ const Front = {
         else if (state.scanAsked) say(games.length === 1 ? '1 game in the library' : games.length + ' games in the library');
         state.scanAsked = false;
         if (none !== !!state.scanFoundNone) { state.scanFoundNone = none; rebuild(); }
+        // Add game's folder, still being looked at: shown again with what the scan found.
+        if (state.found && !$('pick').hidden && $('pick-title').textContent === 'Games found') {
+          Front.reload();
+          setTimeout(showFound, 300);
+        }
       }, 700);
     }
   },
@@ -3042,7 +3184,11 @@ const Front = {
   key(name, byFinger) {
     // A controller is in the hand: its hints (L, R, the buttons' letters) are shown from here on.
     if (!byFinger) document.body.classList.add('pad');
-    // The controller mapping screen over the page takes the keys (map.js).
+    // A list over the controller map (its combos) comes first, then the map (map.js).
+    if (state.picking && window.MapScreen?.open) {
+      pickKey(name);
+      return;
+    }
     if (window.MapScreen?.open) {
       MapScreen.key(name);
       return;
@@ -3050,22 +3196,7 @@ const Front = {
     if (window.BoxArt?.key(name)) return;
     if (window.Neo?.key?.(name)) return;
     if (state.picking) {
-      const picking = state.picking;
-      if (name === 'Escape' || picking.slider) {
-        if (name === 'Escape') closePick();
-      } else if (name === 'ArrowUp' || name === 'ArrowDown') {
-        const by = name === 'ArrowUp' ? -1 : 1;
-        const last = picking.labels.length - (picking.cancel ? 0 : 1);
-        let next = picking.at + by;
-        while (picking.labels[next]?.head) next += by;
-        if (next >= 0 && next <= last) {
-          picking.at = next;
-          drawPick();
-        }
-      } else if (name === 'Enter' || name === 'Play') {
-        closePick();
-        if (picking.at < picking.labels.length) picking.chosen(picking.at);
-      }
+      pickKey(name);
       return;
     }
     const current = page();
@@ -3099,20 +3230,8 @@ const Front = {
       return;
     }
     if (current.view === 'stats' && statsKey(name)) return;
-    if (!current.shelf && !state.inList) {
-      // The rail in hand: along the pages, or into this one's rows.
-      if (name === 'ArrowUp' || name === 'ArrowDown' || name === 'PageUp' || name === 'PageDown') {
-        goPlace(name === 'ArrowUp' ? -1 : name === 'ArrowDown' ? 1 : railStep(name));
-      } else if ((name === 'Enter' || name === 'ArrowRight') && current.rows.length) {
-        // Into the page, which lies to the right of the rail.
-        setInList(true);
-        if (current.view === 'stats') drawStats();
-      } else if (name === 'Escape') {
-        if (host.homeScreen?.() === 'on') Front.home();
-        else Front.back();
-      }
-      return;
-    }
+    // The page shown always has the keys (the rail is changed with L and R).
+    if (!current.shelf && !state.inList) setInList(true);
     if (current.key === 'consoles' && state.consoleGroup && name === 'Escape') {
       // B in a group of a console's settings: back to the console's page.
       closeConsoleGroup();
@@ -3131,7 +3250,9 @@ const Front = {
       return;
     }
     if (!current.shelf && name === 'Escape') {
-      setInList(false);
+      // B on a page: the way back, as B on the rail was.
+      if (host.homeScreen?.() === 'on') Front.home();
+      else Front.back();
       return;
     }
     const step = current.rows[index]?.step;
@@ -3151,9 +3272,6 @@ const Front = {
       if (next >= 0 && next < current.rows.length) choose(next, false);
     } else if (name === 'PageUp' || name === 'PageDown') {
       goPlace(railStep(name));
-    } else if (name === 'ArrowLeft' && !current.shelf) {
-      // Back to the rail, which lies to the left.
-      setInList(false);
     } else if (name === 'Enter') {
       const row = current.rows[index];
       (row?.open || row?.act)?.();

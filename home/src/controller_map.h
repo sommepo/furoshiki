@@ -61,6 +61,7 @@ struct Pad {
 struct Data {
     QList<Input> inputs;
     QList<Action> actions; ///< Those of the desktop program
+    QStringList combos;    ///< The two-button combos offered for any action ("select+l1"), in order
     QHash<QString, QString> pad_of; ///< Console key ("ps2", "all") to pad id
     QHash<QString, Pad> pads;
 };
@@ -125,10 +126,20 @@ struct ChordBinding {
 /// The chords that do an action in that layer (all consoles' under a console's own).
 [[nodiscard]] QList<ChordBinding> Chords(const Store& store, const QString& console);
 
-/// Puts `action` on `input` (or on a chord, "select+l3") in that layer, alone: the action leaves the inputs it was on and
-/// what was on the input leaves it. False (and nothing changed) where it cannot be: a held
-/// action on a back button.
+/// Puts `action` on `input` in that layer: the action leaves the button it was on (its combo
+/// stays) and what was on the input leaves it. On a chord ("select+l3") the action is there
+/// alone: it leaves every input it was on. False (and nothing changed) where it cannot be: a
+/// held action on a back button. A held action on a chord is held while both buttons are.
 bool Assign(const Store& store, const Action& action, const QString& input, const QString& console);
+/// The combo (two inputs held together, "select+l1") `action` is on in that layer (all
+/// consoles' under a console's own), or empty; `inherited` as BindingsOf says it.
+[[nodiscard]] QString ComboOf(const Store& store, const Action& action, const QString& console, bool* inherited = nullptr);
+/// Puts `action` on the combo `combo` in that layer, beside the one button it may also be on:
+/// it leaves its other combos, and what was on that combo leaves it. An empty `combo` takes it
+/// off every combo. False for what is no combo of two numbered inputs.
+bool SetCombo(const Store& store, const Action& action, const QString& combo, const QString& console);
+/// The preset after `combo` in Load().combos: the first after none, none after the last.
+[[nodiscard]] QString NextCombo(const QString& combo);
 /// Takes the action off every input in that layer.
 void Clear(const Store& store, const Action& action, const QString& console);
 /// A console's layer emptied: all consoles' bindings again.

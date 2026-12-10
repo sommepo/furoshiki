@@ -88,12 +88,13 @@ object AppSetup {
     fun anki(context: Context) {
         val settings = ReaderSettings(context)
         if (settings.ankiModel.isNotEmpty() || settings.ankiTransport != ReaderSettings.ANKI_ANKIDROID) return
-        if (context.checkSelfPermission(AnkiDroidClient.PERMISSION) != PackageManager.PERMISSION_GRANTED) return
+        val app = AnkiDroidClient.chosenApp(context)
+        if (context.checkSelfPermission(app.permission) != PackageManager.PERMISSION_GRANTED) return
         try {
-            val client = AnkiDroidClient(context)
+            val client = AnkiDroidClient(context, app)
             val decks = client.deckNames()
             val models = client.modelNames()
-            Log.i("Furoshiki", "AnkiDroid has decks $decks and note types $models")
+            Log.i("Furoshiki", "${app.label} has decks $decks and note types $models")
             // Auto-select the mining deck and its most-used note type only when unambiguous:
             // if multiple decks match "mining" or multiple non-default decks exist without one,
             // leave it unset so Anki setup prompts instead of silently sending cards to the wrong deck.
@@ -120,7 +121,7 @@ object AppSetup {
                 .apply()
             Log.i("Furoshiki", "Cards go to deck $deck as $model: $mapping")
         } catch (e: Exception) {
-            Log.w("Furoshiki", "AnkiDroid could not be asked: ${e.message}")
+            Log.w("Furoshiki", "${app.label} could not be asked: ${e.message}")
         }
     }
 }

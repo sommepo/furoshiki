@@ -60,7 +60,8 @@ object PopupKeys {
     @Volatile
     var buttons: Map<Int, String> = emptyMap()
 
-    private fun buttonOf(code: Int): String? = buttons[code] ?: when (code) {
+    /** Maps an Android key code to the console's face-button position ("south", "east", "west", "north"). */
+    fun faceButtonOf(code: Int): String? = buttons[code] ?: when (code) {
         KeyEvent.KEYCODE_BUTTON_Y -> "north"
         KeyEvent.KEYCODE_BUTTON_B -> "east"
         KeyEvent.KEYCODE_BUTTON_A -> "south"
@@ -74,6 +75,7 @@ object PopupKeys {
         if (!down) return true
         if (code == KeyEvent.KEYCODE_BACK) {
             layer.close()
+            org.readers.app.reader.cursor.ReadMode.exitPopup()
             return true
         }
         if (code == KeyEvent.KEYCODE_P) {
@@ -81,11 +83,14 @@ object PopupKeys {
             return true
         }
         inputFrom(pad = true)
-        when (buttonOf(code)) {
+        when (faceButtonOf(code)) {
             "north" -> layer.mineWord(audio = false)
             "west" -> layer.mineWord(audio = true)
             "east" -> layer.toggleMore()
-            "south" -> layer.close()
+            "south" -> {
+                layer.close()
+                org.readers.app.reader.cursor.ReadMode.exitPopup()
+            }
         }
         when (code) {
             KeyEvent.KEYCODE_BUTTON_THUMBL -> layer.sayChosen()

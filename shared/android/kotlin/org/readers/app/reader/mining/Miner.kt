@@ -69,15 +69,18 @@ class Miner(context: Context) {
      * true, uses shorter timeouts for background checks that do not block interaction.
      */
     fun client(quick: Boolean = false): Pair<AnkiClient?, String?> = when (settings.ankiTransport) {
-        ReaderSettings.ANKI_ANKIDROID -> when {
-            // Said in a game, which has no Connect button: each says to open Anki setup.
-            !AnkiDroidClient.isInstalled(context) ->
-                null to context.getString(R.string.reader_card_ankidroid_missing)
+        ReaderSettings.ANKI_ANKIDROID -> {
+            val app = AnkiDroidClient.chosenApp(context)
+            when {
+                // Said in a game, which has no Connect button: each says to open Anki setup.
+                !AnkiDroidClient.isInstalled(context, app) ->
+                    null to context.getString(R.string.reader_card_ankidroid_missing, app.label)
 
-            !AnkiDroidClient.hasPermission(context) ->
-                null to context.getString(R.string.reader_card_ankidroid_permission)
+                !AnkiDroidClient.hasPermission(context, app) ->
+                    null to context.getString(R.string.reader_card_ankidroid_permission, app.label)
 
-            else -> AnkiDroidClient(context) to null
+                else -> AnkiDroidClient(context, app) to null
+            }
         }
 
         ReaderSettings.ANKI_ANKICONNECT -> if (settings.ankiConnectUrl.isBlank()) {

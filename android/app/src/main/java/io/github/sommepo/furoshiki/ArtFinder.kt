@@ -30,6 +30,8 @@ object ArtFinder {
     /** VNDB's name of each console, by the app's key. */
     private val VNDB_PLATFORM = mapOf(
         "psp" to "psp", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "psv", "dc" to "drc", "3ds" to "n3d", "nds" to "nds", "switch" to "swi",
+        // The titles other apps play (AppTitles): PC games, as VNDB lists Windows releases.
+        "app" to "win",
     )
     /** ScreenScraper's numbers of the consoles (tools/titles.py, SCREENSCRAPER_SYSTEMS). */
     private val SS_SYSTEM = mapOf(

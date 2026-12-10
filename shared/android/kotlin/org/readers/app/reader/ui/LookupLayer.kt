@@ -482,8 +482,8 @@ class LookupLayer(
      * closes a popup that is open (the cursor went from its word to something else): for
      * lookups nobody asked for by hand, such as under a cursor passing over punctuation.
      */
-    fun lookup(target: Target, presented: PresentedLine, offset: Int, beside: Anchor, quiet: Boolean = false) {
-        look(target, presented, offset, beside, quiet, null, 0)
+    fun lookup(target: Target, presented: PresentedLine, offset: Int, beside: Anchor, quiet: Boolean = false, maxLength: Int = Int.MAX_VALUE) {
+        look(target, presented, offset, beside, quiet, null, 0, maxLength = maxLength)
     }
 
     /** Fetches the word's recording away from the lookups' thread, and hands it to the popup's page to play. */
@@ -537,7 +537,7 @@ class LookupLayer(
      * 0 for a lookup in the game's text.
      */
     private fun look(target: Target, presented: PresentedLine, offset: Int, beside: Anchor, quiet: Boolean,
-                     inside: String?, step: Int, whole: Boolean = false, backTo: Int = -1) {
+                     inside: String?, step: Int, whole: Boolean = false, backTo: Int = -1, maxLength: Int = Int.MAX_VALUE) {
         val text = presented.line.text
         if (offset !in text.indices) return
         val forward = step > 0
@@ -552,13 +552,16 @@ class LookupLayer(
             scanRulesText = rulesText
             scanRules = org.readers.app.reader.dict.ScanText.parse(rulesText)
         }
+        val slice = if (inside == null && maxLength < Int.MAX_VALUE) {
+            text.substring(offset, (offset + maxLength).coerceAtMost(text.length))
+        } else text.substring(offset)
         val replaced = if (inside == null && scanRules.isNotEmpty()) {
-            org.readers.app.reader.dict.ScanText.apply(text.substring(offset), scanRules)
+            org.readers.app.reader.dict.ScanText.apply(slice, scanRules)
         } else null
         val rest = when {
             inside != null && scanRules.isNotEmpty() -> org.readers.app.reader.dict.ScanText.apply(inside, scanRules).text
             inside != null -> inside
-            else -> replaced?.text ?: text.substring(offset)
+            else -> replaced?.text ?: slice
         }
         val store = DictionaryStore.get(context)
         val lookups = settings.popupLookups

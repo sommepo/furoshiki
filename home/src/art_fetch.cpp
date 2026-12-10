@@ -137,8 +137,17 @@ QString ChosenFile(const QString& shared, const QString& game_id) {
     return shared + QStringLiteral("/program/art/%1.chosen.jpg").arg(safe);
 }
 
-bool SaveChosen(const QString& shared, const QString& game_id, QImage picture) {
-    const QString file = ChosenFile(shared, game_id);
+QString ChosenSpineFile(const QString& shared, const QString& game_id) {
+    const QString safe = SafeGameId(game_id);
+    if (safe.isEmpty()) {
+        return {};
+    }
+    return shared + QStringLiteral("/program/art/%1.chosen-spine.jpg").arg(safe);
+}
+
+namespace {
+
+bool SavePicture(const QString& file, QImage picture) {
     if (file.isEmpty() || picture.isNull()) {
         return false;
     }
@@ -154,6 +163,16 @@ bool SaveChosen(const QString& shared, const QString& game_id, QImage picture) {
     }
     QSaveFile out(file);
     return out.open(QIODevice::WriteOnly) && picture.save(&out, "JPEG", 92) && out.commit();
+}
+
+} // namespace
+
+bool SaveChosen(const QString& shared, const QString& game_id, QImage picture) {
+    return SavePicture(ChosenFile(shared, game_id), std::move(picture));
+}
+
+bool SaveChosenSpine(const QString& shared, const QString& game_id, QImage picture) {
+    return SavePicture(ChosenSpineFile(shared, game_id), std::move(picture));
 }
 
 QString VndbPlatform(const QString& system) {
@@ -369,7 +388,10 @@ QStringList CollectionCovers(const QString& system, const QString& game_id, cons
     } else if (system == QStringLiteral("Nintendo DS")) {
         out += GameTdbCovers(QStringLiteral("ds"), game_id.toUpper());
     } else if (system == QStringLiteral("Nintendo 3DS")) {
-        QStringList codes{ProductCode3ds(path), gametdb.toUpper()};
+        // From the file, from the title record, then by the title ID in the eShop's lists (a
+        // file the code cannot be read from), then by the game's names.
+        QStringList codes{ProductCode3ds(path), gametdb.toUpper(),
+                          Catalogues().value(QStringLiteral("3ds-titles")).toObject().value(game_id.toUpper()).toString()};
         for (const QString& name : names) {
             codes.append(Catalogues().value(QStringLiteral("3ds")).toObject().value(PlainName(name)).toString());
         }

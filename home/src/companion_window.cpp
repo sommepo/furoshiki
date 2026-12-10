@@ -520,7 +520,11 @@ void CompanionWindow::SetOnTop(bool on) {
 }
 
 QList<CompanionWindow::Tab> CompanionWindow::Tabs() const {
-    QList<Tab> tabs{Backlog, Cards, Source};
+    // No source of its own to show (a console's game, whose core reads it): no tab for one.
+    QList<Tab> tabs{Backlog, Cards};
+    if (!source.isEmpty()) {
+        tabs.append(Source);
+    }
     if (!actions.guide_service.isEmpty() && !actions.game_id.isEmpty()) {
         tabs.append(Guide);
     }
@@ -995,19 +999,22 @@ void CompanionWindow::PaintBody(QPainter& p, double shown) {
         Button(p, QRectF(fx + 32 - 1, by, sw, 32), size, QStringLiteral("text-size"), {});
         Button(p, QRectF(fx + 32 + sw - 2, by, 32, 32), QStringLiteral("+"), QStringLiteral("text-larger"), [this] { StepText(1); });
     }
-    // With the library in front, the way back to the game.
+    // With the library in front, the way back to the game. None beside a console's game, which
+    // plays in the program's own window.
     const bool library_shown = actions.library_shown && actions.library_shown() && actions.back_to_game;
-    const QString library_label = library_shown ? QStringLiteral("BACK TO GAME") : QStringLiteral("LIBRARY");
-    const double lw = fm.horizontalAdvance(library_label) + 26;
-    const QRectF library(width() - Pad - lw, by, lw, 32);
-    Button(p, library, library_label, QStringLiteral("library"), [this, library_shown] {
-        if (library_shown) {
-            actions.back_to_game();
-        } else if (actions.library) {
-            actions.library();
-        }
-        update();
-    }, library_shown);
+    if (library_shown || actions.library) {
+        const QString library_label = library_shown ? QStringLiteral("BACK TO GAME") : QStringLiteral("LIBRARY");
+        const double lw = fm.horizontalAdvance(library_label) + 26;
+        const QRectF library(width() - Pad - lw, by, lw, 32);
+        Button(p, library, library_label, QStringLiteral("library"), [this, library_shown] {
+            if (library_shown) {
+                actions.back_to_game();
+            } else if (actions.library) {
+                actions.library();
+            }
+            update();
+        }, library_shown);
+    }
 }
 
 void CompanionWindow::PaintBacklog(QPainter& p, const QRectF& area) {

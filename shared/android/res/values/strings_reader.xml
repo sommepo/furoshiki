@@ -70,7 +70,7 @@
     <string name="reader_dictionaries">Dictionaries</string>
     <string name="reader_anki_setup">Anki setup</string>
     <string name="reader_reload_profile">Reload game script</string>
-    <string name="reader_no_profile">No game script for this game. It is read by OCR</string>
+    <string name="reader_no_profile">No game script for this game. Choose Text Area from the Menu Bar to set it up</string>
     <string name="reader_profile_error">Couldn\'t load the game script: %1$s</string>
 
     <string name="reader_hotkey_panel">Show/hide text panel</string>
@@ -110,11 +110,12 @@
     <string name="reader_audio_drop">Without audio</string>
     <string name="reader_anki_not_configured">Set up Anki first</string>
     <string name="reader_anki_disabled">Anki is off</string>
-    <string name="reader_ankidroid_missing">AnkiDroid is not installed. Install it, then tap Connection.</string>
-    <string name="reader_ankidroid_permission">Tap Connection to allow access to AnkiDroid</string>
+    <!-- %1$s: the Android Anki app, such as AnkiDroid or kuma3 Anki. -->
+    <string name="reader_ankidroid_missing">%1$s is not installed. Install it, then tap Connection.</string>
+    <string name="reader_ankidroid_permission">Tap Connection to allow access to %1$s</string>
     <!-- Shown in-game where there is no Connection button, paired with a button that opens Anki setup (Miner.Outcome.Failed.setup). -->
-    <string name="reader_card_ankidroid_missing">AnkiDroid is not installed. Install it, then open Anki setup and tap Connection.</string>
-    <string name="reader_card_ankidroid_permission">AnkiDroid is not connected yet. Open Anki setup and tap Connection.</string>
+    <string name="reader_card_ankidroid_missing">%1$s is not installed. Install it, then open Anki setup and tap Connection.</string>
+    <string name="reader_card_ankidroid_permission">%1$s is not connected yet. Open Anki setup and tap Connection.</string>
     <string name="reader_card_ankiconnect_url_missing">AnkiConnect address is missing. Open Anki setup, enter the address, and tap Connection.</string>
     <string name="reader_card_anki_not_configured">Anki is not set up yet. Open Anki setup and choose a deck, a note type and its fields.</string>
     <string name="reader_card_failed_title">Couldn\'t add card</string>
@@ -287,7 +288,6 @@
 
     <!-- Anki setup -->
     <string name="reader_anki_target">Add cards to</string>
-    <string name="reader_anki_target_ankidroid">AnkiDroid</string>
     <string name="reader_anki_target_ankiconnect">Anki desktop (AnkiConnect)</string>
     <string name="reader_anki_target_none">Off</string>
     <string name="reader_anki_url">AnkiConnect address</string>
@@ -356,6 +356,8 @@
     <string name="reader_pref_second_screen">Use second display</string>
     <string name="reader_pad_active">Trackpad</string>
     <string name="reader_pref_cursor_toggle">Toggle instead of hold</string>
+    <string name="reader_pref_read_mark">Reading mark</string>
+    <string name="reader_pref_read_hints">Reading hints</string>
     <string name="reader_pref_cursor_speed">Pointer speed</string>
     <string name="reader_pref_hover_delay">Popup delay</string>
     <string name="reader_pref_cursor_frame">Snap to characters</string>

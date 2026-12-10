@@ -1,0 +1,21 @@
+{
+ "title": "ランス6 ゼス崩壊",
+ "english": "Rance VI: Collapse of Zeth",
+ "ids": [
+  "RANCE6"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v2047",
+ "anilist": null,
+ "guide": null,
+ "jiten": 107252,
+ "jiten_figures": {
+  "difficulty": 2.12,
+  "words": 323756,
+  "decks": [
+   107252
+  ],
+  "fetched": "2026-12-09"
+ }
+}

@@ -201,7 +201,9 @@ object ReaderNative {
         currentGameId = gameId
         // Where the app starts its session before the game's ID is known, it learns it here.
         ReaderSession.adoptTitleId(gameId)
-        return profileSource(gameId)
+        val source = profileSource(gameId)
+        android.util.Log.i("Furoshiki", "script for $gameId: ${if (source != null) "found" else "none"}")
+        return source
     }
 
     @Keep

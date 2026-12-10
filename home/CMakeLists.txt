@@ -434,10 +434,11 @@ if(HOME_CORES)
 		set(HOME_BUNDLED_PROFILES station/reader/profiles flycast/reader/profiles ppsspp/assets/reader/profiles
 			azahar/src/android/app/src/main/assets/reader/profiles pcsx2/reader/profiles
 			eden/src/android/app/src/main/assets/reader/profiles vita3k/reader/profiles
-			xsystem4/reader/profiles)
+			xsystem4-upstream/reader/profiles xsystem4/reader/profiles)
 	endif()
 	foreach(fork_profiles IN LISTS HOME_BUNDLED_PROFILES)
 		string(REGEX REPLACE "/.*" "" fork "${fork_profiles}")
+		string(MAKE_C_IDENTIFIER "${fork}" fork)
 		set(HOME_PROFILE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../${fork_profiles}")
 		file(GLOB HOME_PROFILE_FILES CONFIGURE_DEPENDS "${HOME_PROFILE_DIR}/*")
 		list(FILTER HOME_PROFILE_FILES EXCLUDE REGEX "/(README[^/]*|index\\.json|names-[^/]*\\.zip)$")

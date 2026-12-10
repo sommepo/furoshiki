@@ -93,6 +93,10 @@ public:
     /// A stick of a controller moved. True when the game must see it at rest instead.
     bool OnStick(std::size_t stick, float x, float y);
 
+    /// The cursor's button as two buttons held together give it (a frontend's combo): the
+    /// handler is told as for the button itself, and nothing reaches the game.
+    void HoldCursor(bool pressed);
+
 private:
     InputFilter() = default;
 

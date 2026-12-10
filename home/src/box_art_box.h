@@ -26,7 +26,9 @@ namespace Home {
  *    edition, languages, year and size; one is chosen and kept.
  *  - From your browser: a search opened in the system's browser, a picture taken from the
  *    clipboard, a drop or a file, then framed to the console's case and kept.
- * What is kept is the game's chosen cover (Art::SaveChosen), which comes before every other.
+ * What is kept is the game's chosen cover (Art::SaveChosen), which comes before every other. The
+ * browser view can frame the spine instead (Art::SaveChosenSpine), from any picture: a whole
+ * sleeve has it between the back and the front.
  */
 class BoxArtBox : public QWidget {
 public:
@@ -95,7 +97,10 @@ private:
     void Leave(bool saved);
     void Step();
     void Search(const QString& title);
+    /// The cover or the spine in hand chosen; nothing is written until Save.
     void Keep();
+    /// What was chosen written, then the next game of a run, or the box goes.
+    void Save();
     void Skip();
     void Advance(bool saved);
     void Load(const Game& game);
@@ -106,6 +111,12 @@ private:
     void FitFrame();
     void MoveChoice(int dx, int dy);
     [[nodiscard]] double CaseAspect() const;
+    /// The frame's shape, width to height: the front of the case, or its spine.
+    [[nodiscard]] double FrameAspect() const;
+    /// The browser view on the cover or the spine, the frame fitted again.
+    void SetSpine(bool on);
+    /// The sources' chosen picture taken into the browser view, to frame its spine.
+    void SpineFromChosen();
     [[nodiscard]] QRectF CropArea() const;
     [[nodiscard]] QRectF PictureInCrop() const;
     void PaintSources(QPainter& p);
@@ -126,6 +137,7 @@ private:
     int generation{};
 
     bool web{}; ///< The browser view, else the sources
+    bool spine{}; ///< The browser view frames the box's spine, else its front
     QList<Shown> shown;
     int chosen{-1};
     bool picked{}; ///< Chosen by hand: the choice no longer follows the best found
@@ -141,6 +153,7 @@ private:
     QPointF drag_from;
     QRectF crop_from;
     QString web_said; ///< A download's trouble, said in the drop area
+    QImage pending_cover, pending_spine; ///< Chosen with USE THIS, written by SAVE
 };
 
 } // namespace Home

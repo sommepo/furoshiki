@@ -118,6 +118,16 @@ const ChordSlot* ChordOf(const QString& id) {
     return nullptr;
 }
 
+/// A chord as it is said: in the order a preset has it ("select+l1", not "l1+select").
+QString ShownId(const ChordSlot& slot) {
+    for (const QString& preset : Load().combos) {
+        if (ChordOf(preset) == &slot) {
+            return preset;
+        }
+    }
+    return slot.id;
+}
+
 } // namespace
 
 QList<ChordBinding> Chords(const Store& store, const QString& console) {
@@ -207,6 +217,9 @@ const Data& Load() {
             out.actions.append({o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("label")).toString(),
                                 o.value(QStringLiteral("setting")).toString(), o.value(QStringLiteral("held")).toBool(),
                                 o.value(QStringLiteral("desktop")).toBool()});
+        }
+        for (const QJsonValue& value : root.value(QStringLiteral("combos")).toArray()) {
+            out.combos.append(value.toString());
         }
         const QJsonObject consoles = root.value(QStringLiteral("consoles")).toObject();
         for (auto it = consoles.begin(); it != consoles.end(); ++it) {
@@ -397,7 +410,7 @@ QList<Binding> BindingsOf(const Store& store, const Action& action, const QStrin
     }
     for (const ChordSlot& slot : ChordSlots()) {
         if (Resolved(store, slot.key, console, &inherited) == action.id) {
-            out.append({slot.id, inherited});
+            out.append({ShownId(slot), inherited});
         }
     }
     return out;
@@ -414,7 +427,10 @@ QString ActionOn(const Store& store, const QString& id, const QString& console) 
     return {};
 }
 
-void Clear(const Store& store, const Action& action, const QString& console) {
+namespace {
+
+/// Takes the action off every single input in that layer; its combo stays.
+void ClearButtons(const Store& store, const Action& action, const QString& console) {
     if (!action.setting.isEmpty() && Resolved(store, action.setting, console).toInt() >= 0) {
         store.set(action.setting, QStringLiteral("-1"), console);
     }
@@ -424,6 +440,12 @@ void Clear(const Store& store, const Action& action, const QString& console) {
             store.set(key, QStringLiteral("none"), console);
         }
     }
+}
+
+} // namespace
+
+void Clear(const Store& store, const Action& action, const QString& console) {
+    ClearButtons(store, action, console);
     for (const ChordSlot& slot : ChordSlots()) {
         if (Resolved(store, slot.key, console) == action.id) {
             store.set(slot.key, QStringLiteral("none"), console);
@@ -434,9 +456,6 @@ void Clear(const Store& store, const Action& action, const QString& console) {
 bool Assign(const Store& store, const Action& action, const QString& id, const QString& console) {
     // Two buttons held together: the action leaves where it was, and what was on them leaves them.
     if (const ChordSlot* chord = ChordOf(id)) {
-        if (action.held) {
-            return false; // a held action needs one button the reader's filter can keep
-        }
         Clear(store, action, console);
         store.set(chord->key, action.id, console);
         if (store.save) {
@@ -448,8 +467,8 @@ bool Assign(const Store& store, const Action& action, const QString& id, const Q
     if (input == nullptr || (action.held && input->back > 0)) {
         return false;
     }
-    // The action leaves where it was, and what was on the input leaves it.
-    Clear(store, action, console);
+    // The action leaves the button it was on (its combo stays), and what was on the input leaves it.
+    ClearButtons(store, action, console);
     if (input->number >= 0) {
         for (const Action& other : Load().actions) {
             if (!other.setting.isEmpty() && Resolved(store, other.setting, console).toInt() == input->number) {
@@ -468,6 +487,58 @@ bool Assign(const Store& store, const Action& action, const QString& id, const Q
         store.save();
     }
     return true;
+}
+
+QString ComboOf(const Store& store, const Action& action, const QString& console, bool* inherited) {
+    if (inherited != nullptr) {
+        *inherited = false;
+    }
+    for (const ChordSlot& slot : ChordSlots()) {
+        bool from_all = false;
+        if (Resolved(store, slot.key, console, &from_all) == action.id) {
+            if (inherited != nullptr) {
+                *inherited = from_all;
+            }
+            return ShownId(slot);
+        }
+    }
+    return {};
+}
+
+bool SetCombo(const Store& store, const Action& action, const QString& combo, const QString& console) {
+    const ChordSlot* chord = combo.isEmpty() ? nullptr : ChordOf(combo);
+    if (!combo.isEmpty() && chord == nullptr) {
+        return false;
+    }
+    for (const ChordSlot& slot : ChordSlots()) {
+        if (&slot != chord && Resolved(store, slot.key, console) == action.id) {
+            store.set(slot.key, QStringLiteral("none"), console);
+        }
+    }
+    if (chord != nullptr) {
+        store.set(chord->key, action.id, console);
+    }
+    if (store.save) {
+        store.save();
+    }
+    return true;
+}
+
+QString NextCombo(const QString& combo) {
+    const QStringList& combos = Load().combos;
+    if (combos.isEmpty()) {
+        return {};
+    }
+    if (combo.isEmpty()) {
+        return combos.first();
+    }
+    const ChordSlot* now = ChordOf(combo);
+    for (int i = 0; i < combos.size(); ++i) {
+        if (ChordOf(combos[i]) == now) {
+            return i + 1 < combos.size() ? combos[i + 1] : QString();
+        }
+    }
+    return combos.first(); // a combo learnt elsewhere: the presets from their start
 }
 
 void Reset(const Store& store, const QString& console) {

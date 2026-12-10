@@ -14,18 +14,22 @@
 (() => {
   const $b = id => document.getElementById(id);
   /** Each console's case front, width to height (the desktop's CaseAspect). */
-  const CASE = {ps2: 135 / 190, psp: 101 / 172, psvita: 105 / 135, switch: 105 / 170, nds: 125 / 137, '3ds': 125 / 137, ps1: 1, dc: 1};
-  const SOURCES = ['ScreenScraper', 'VNDB', 'Collections'];
+  // A title another app plays takes Steam's library picture's shape.
+  const CASE = {ps2: 135 / 190, psp: 101 / 172, psvita: 105 / 135, switch: 105 / 170, nds: 125 / 137, '3ds': 125 / 137, ps1: 1, dc: 1, app: 2 / 3};
+  /** The sources a game's pictures come from (BoxArt.kt): another app's titles have Steam's and VNDB's. */
+  const sourcesOf = game => game?.console === 'app' ? ['Steam', 'VNDB'] : ['ScreenScraper', 'VNDB', 'Collections'];
+  let SOURCES = sourcesOf(null);
 
   const box = {
     open: false, game: null, run: null, at: 0, kept: 0, web: false, search: 0,
     shown: [], chosen: -1, picked: false, states: {},
-    picture: '', pictureFrom: '', frame: null, natural: null, keeping: false, done: null,
+    picture: '', pictureFrom: '', frame: null, natural: null, keeping: false, done: null, spine: false,
   };
 
   const esc = text => String(text ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const consoleName = key => CONSOLE_NAMES[key]?.[0] || key || '';
-  const aspect = () => CASE[box.game?.console] || 135 / 190;
+  // The frame's shape: the case's front, or its spine (a narrow strip about a fourteenth of its height).
+  const aspect = () => box.spine ? 1 / 14 : CASE[box.game?.console] || 135 / 190;
 
   function make() {
     if ($b('boxart')) return;
@@ -51,6 +55,8 @@
         </div>
         <div id="boxart-web" hidden>
           <aside>
+            <span class="boxart-caption">Frame</span>
+            <div id="boxart-part"><button type="button" id="boxart-cover-part">Cover</button><button type="button" id="boxart-spine-part">Spine</button></div>
             <label class="boxart-caption" for="boxart-query">Search</label>
             <input id="boxart-query" type="search" enterkeyhint="go" autocomplete="off">
             <button type="button" id="boxart-browser">Open in browser</button>
@@ -62,16 +68,23 @@
         </div>
         <footer id="boxart-foot">
           <span id="boxart-chosen"></span>
+          <span id="boxart-staged"></span>
           <button type="button" id="boxart-back" hidden>‹ Sources</button>
+          <button type="button" id="boxart-spinefrom">Spine from this</button>
           <button type="button" id="boxart-toweb">Search the web</button>
-          <button type="button" id="boxart-keep" class="primary">Use this cover</button>
+          <button type="button" id="boxart-keep">Use this cover</button>
+          <button type="button" id="boxart-save" class="primary">Save</button>
         </footer>
       </div>`;
     document.body.append(element);
     $b('boxart-close').onclick = () => close();
     $b('boxart-skip').onclick = () => advance();
     $b('boxart-keep').onclick = () => keep();
+    $b('boxart-save').onclick = () => save();
     $b('boxart-toweb').onclick = () => showWeb(true);
+    $b('boxart-spinefrom').onclick = () => spineFromChosen();
+    $b('boxart-cover-part').onclick = () => setSpine(false);
+    $b('boxart-spine-part').onclick = () => setSpine(true);
     $b('boxart-back').onclick = () => showWeb(false);
     $b('boxart-browser').onclick = () => host.boxArtWeb?.($b('boxart-query').value);
     $b('boxart-paste').onclick = () => paste(true);
@@ -107,6 +120,7 @@
   function load(game) {
     box.game = game;
     box.web = false;
+    box.spine = false;
     box.shown = [];
     box.chosen = -1;
     box.picked = false;
@@ -114,6 +128,7 @@
     box.picture = '';
     box.frame = null;
     box.keeping = false;
+    box.pending = {cover: null, spine: null};
     $b('boxart-step').textContent = box.run ? `Box art · ${box.at + 1} of ${box.run.length}` : 'Box art';
     $b('boxart-skip').hidden = !box.run;
     $b('boxart-title').textContent = game.title;
@@ -139,6 +154,7 @@
     box.chosen = -1;
     box.picked = false;
     box.states = {};
+    SOURCES = sourcesOf(box.game);
     SOURCES.forEach(source => { box.states[source] = ''; });
     drawFound();
     const game = box.game;
@@ -230,9 +246,33 @@
     $b('boxart-chosen').textContent = box.web ? (box.picture ? (box.pictureFrom === 'shared' ? 'A shared picture' : box.pictureFrom === 'file' ? 'A picture from a file' : 'A pasted picture') : '')
       : chosen ? `${chosen.label} from ${chosen.source}` : '';
     $b('boxart-keep').disabled = box.keeping || (box.web ? !box.picture : !chosen);
-    $b('boxart-keep').textContent = box.keeping ? 'Saving…' : 'Use this cover';
+    $b('boxart-keep').textContent = box.web && box.spine ? 'Use this spine' : 'Use this cover';
+    const p = box.pending || {};
+    $b('boxart-staged').textContent = p.cover && p.spine ? 'Cover and spine chosen' : p.cover ? 'Cover chosen' : p.spine ? 'Spine chosen' : '';
+    $b('boxart-save').disabled = box.keeping || !(p.cover || p.spine);
+    $b('boxart-save').textContent = box.keeping ? 'Saving…' : 'Save';
     $b('boxart-back').hidden = !box.web;
     $b('boxart-toweb').hidden = box.web;
+    $b('boxart-spinefrom').hidden = box.web;
+    $b('boxart-spinefrom').disabled = !chosen;
+    $b('boxart-cover-part').classList.toggle('on', !box.spine);
+    $b('boxart-spine-part').classList.toggle('on', box.spine);
+  }
+
+  /** The browser view frames the spine or the cover, the frame fitted again. */
+  function setSpine(on) {
+    if (box.spine === on) return;
+    box.spine = on;
+    if (box.natural) { fitFrame(); drawPicture(); }
+    drawFoot();
+  }
+
+  /** The chosen found picture, taken into the browser view to frame its spine. */
+  function spineFromChosen() {
+    const chosen = box.shown[box.chosen];
+    if (!chosen) return;
+    box.spine = true;
+    picture(chosen.url, 'found');
   }
 
   function showWeb(on) {
@@ -277,7 +317,8 @@
     const want = aspect(), own = w / h;
     if (Math.abs(own - want) / want < 0.04) { box.frame = {x: 0, y: 0, w: 1, h: 1}; return; }
     const fw = own > want ? h * want : w, fh = own > want ? h : w / want;
-    const x = own > want * 1.6 ? w - fw : (w - fw) / 2;
+    // A wide sleeve: its front at the right, its spine in the middle.
+    const x = !box.spine && own > want * 1.6 ? w - fw : (w - fw) / 2;
     box.frame = {x: x / w, y: (h - fh) / 2 / h, w: fw / w, h: fh / h};
   }
 
@@ -309,7 +350,9 @@
     // Never larger than the picture, at the same shape.
     const most = Math.min(1 / w, 1 / h, 1);
     if (most < 1) { w *= most; h *= most; }
-    if (w * box.natural.w < 40) return;
+    // A smaller frame stops at 12 pixels of the picture on its short side; a move is always taken,
+    // as a spine's frame on a small picture is narrower than that from the start.
+    if (grow < 1 && Math.min(w * box.natural.w, h * box.natural.h) < 12) return;
     const cx = f.x + f.w / 2 + dx, cy = f.y + f.h / 2 + dy;
     box.frame = {
       x: Math.min(Math.max(cx - w / 2, 0), 1 - w), y: Math.min(Math.max(cy - h / 2, 0), 1 - h), w, h,
@@ -347,35 +390,51 @@
     area.addEventListener('wheel', event => { event.preventDefault(); moveFrame(0, 0, event.deltaY < 0 ? 1.05 : 1 / 1.05); }, {passive: false});
   }
 
+  /** The cover or the spine in hand chosen; nothing is written until Save. */
   function keep() {
     if (box.keeping) return;
     const game = box.game;
     if (box.web) {
       if (!box.picture || !box.frame) return;
       const f = box.frame;
-      box.keeping = true;
-      host.boxArtKeep?.(game.console, game.id, box.picture, f.x, f.y, f.w, f.h);
+      box.pending[box.spine ? 'spine' : 'cover'] = {src: box.picture, x: f.x, y: f.y, w: f.w, h: f.h};
+      // The cover may be wanted from the same picture next.
+      if (box.spine) setSpine(false);
     } else {
       const chosen = box.shown[box.chosen];
       if (!chosen) return;
-      box.keeping = true;
-      host.boxArtKeep?.(game.console, game.id, chosen.url, 0, 0, 1, 1);
+      box.pending.cover = {src: chosen.url, x: 0, y: 0, w: 1, h: 1};
     }
     drawFoot();
   }
 
-  /** The cover kept (its path), or "" when it could not be. */
-  function kept(path) {
+  /** What was chosen written, the cover first and then the spine; then the next game, or the window goes. */
+  function save() {
+    if (box.keeping) return;
+    const game = box.game, p = box.pending;
+    const next = p.cover ? 'cover' : p.spine ? 'spine' : '';
+    if (!next) return;
+    const f = p[next];
+    box.keeping = true;
+    if (next === 'spine') host.boxArtKeepSpine?.(game.console, game.id, f.src, f.x, f.y, f.w, f.h);
+    else host.boxArtKeep?.(game.console, game.id, f.src, f.x, f.y, f.w, f.h);
+    drawFoot();
+  }
+
+  /** The cover or the spine kept (its path), or "" when it could not be. */
+  function kept(path, spine = false) {
     box.keeping = false;
     if (!box.open) return;
     if (!path) {
       drawFoot();
-      said('Couldn\'t save the cover. Check the connection and try again.');
+      said(spine ? 'Couldn\'t save the spine. Check the connection and try again.' : 'Couldn\'t save the cover. Check the connection and try again.');
       return;
     }
     box.kept++;
-    box.game.cover = path;
-    advance();
+    if (spine) { box.game.spine = path; box.pending.spine = null; }
+    else { box.game.cover = path; box.pending.cover = null; }
+    if (box.pending.cover || box.pending.spine) save();
+    else advance();
   }
 
   /** The next game of a run; at its end, or alone, the window goes. */
@@ -398,7 +457,7 @@
     box.run = null;
     if (count > 0) {
       window.Front?.reload?.();
-      said(count === 1 ? 'Cover saved' : `${count} covers saved`);
+      said(count === 1 ? 'Box art saved' : `Box art saved for ${count} games`);
     }
   }
 
@@ -438,12 +497,17 @@
       if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur();
       else if (box.web) showWeb(false);
       else close();
-    } else if (name === 'Enter' || name === 'Play') {
+    } else if (name === 'Enter') {
       keep();
+    } else if (name === 'Play') {
+      save();
     } else if (name === 'Other') {
       showWeb(!box.web);
     } else if (name === 'Art') {
-      if (box.run) advance();
+      // X: the frame between the cover and the spine; in a run's found pictures, the next game.
+      if (box.web) setSpine(!box.spine);
+      else if (box.run) advance();
+      else spineFromChosen();
     } else if (name.startsWith('Arrow')) {
       const dx = name === 'ArrowLeft' ? -1 : name === 'ArrowRight' ? 1 : 0, dy = name === 'ArrowUp' ? -1 : name === 'ArrowDown' ? 1 : 0;
       if (box.web) moveFrame(dx * 0.02, dy * 0.02);

@@ -22,6 +22,7 @@ import com.google.android.material.color.MaterialColors
 import java.util.concurrent.Executors
 import org.readers.app.R
 import org.readers.app.reader.ReaderSettings
+import org.readers.app.reader.anki.AnkiApp
 import org.readers.app.reader.anki.AnkiClient
 import org.readers.app.reader.anki.AnkiConnectClient
 import org.readers.app.reader.anki.AnkiDroidClient
@@ -75,6 +76,8 @@ class AnkiSetupActivity : ReaderScreen() {
 
     // What the screen shows, written by Save.
     private var target = ReaderSettings.ANKI_ANKIDROID
+    /** The Android Anki app, when [target] is one. */
+    private var app: AnkiApp = AnkiDroidClient.ANKIDROID
     private var url = ""
     private var key = ""
     private var tags = ""
@@ -94,7 +97,7 @@ class AnkiSetupActivity : ReaderScreen() {
 
     private val askPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) connect() else say(getString(R.string.reader_ankidroid_permission))
+            if (granted) connect() else say(getString(R.string.reader_ankidroid_permission, app.label))
         }
 
     private fun colour(attribute: Int) = MaterialColors.getColor(content, attribute)
@@ -344,29 +347,35 @@ class AnkiSetupActivity : ReaderScreen() {
 
     private fun chooseTarget() {
         val sheet = sheet(getString(R.string.reader_anki_target))
-        fun one(value: String, label: Int) = sheet.row(getString(label), chosen = target == value) {
-            if (target != value) {
-                target = value
-                connected = false
-                client = null
-                say("")
-                refresh()
-                connect()
-            }
+        fun take(value: String, androidApp: AnkiApp?) {
+            if (target == value && (androidApp == null || androidApp == app)) return
+            target = value
+            if (androidApp != null) app = androidApp
+            connected = false
+            client = null
+            say("")
+            refresh()
+            connect()
         }
-        one(ReaderSettings.ANKI_ANKIDROID, R.string.reader_anki_target_ankidroid)
+        fun one(value: String, label: Int) = sheet.row(getString(label), chosen = target == value) {
+            take(value, null)
+        }
+        // Each Android Anki app that is installed; AnkiDroid when none is, so that it can be chosen.
+        val androidApps = AnkiDroidClient.installedApps(this).ifEmpty { listOf(AnkiDroidClient.ANKIDROID) }
+        for (each in androidApps) {
+            val chosen = target == ReaderSettings.ANKI_ANKIDROID && each == app
+            sheet.row(each.label, chosen = chosen) { take(ReaderSettings.ANKI_ANKIDROID, each) }
+        }
         one(ReaderSettings.ANKI_ANKICONNECT, R.string.reader_anki_target_ankiconnect)
         one(ReaderSettings.ANKI_NONE, R.string.reader_anki_target_none)
         showSheet(sheet)
     }
 
-    private fun targetName(): String = getString(
-        when (target) {
-            ReaderSettings.ANKI_ANKIDROID -> R.string.reader_anki_target_ankidroid
-            ReaderSettings.ANKI_ANKICONNECT -> R.string.reader_anki_target_ankiconnect
-            else -> R.string.reader_anki_target_none
-        }
-    )
+    private fun targetName(): String = when (target) {
+        ReaderSettings.ANKI_ANKIDROID -> app.label
+        ReaderSettings.ANKI_ANKICONNECT -> getString(R.string.reader_anki_target_ankiconnect)
+        else -> getString(R.string.reader_anki_target_none)
+    }
 
     /** Updates the status message below Connection (error or next step), hiding it when empty. */
     private fun say(said: CharSequence) {
@@ -414,6 +423,7 @@ class AnkiSetupActivity : ReaderScreen() {
             ReaderSettings.ANKI_NONE -> ReaderSettings.ANKI_NONE
             else -> ReaderSettings.ANKI_ANKIDROID
         }
+        app = AnkiDroidClient.chosenApp(this)
         url = settings.ankiConnectUrl
         key = settings.ankiConnectKey
         tags = settings.ankiTags
@@ -444,16 +454,16 @@ class AnkiSetupActivity : ReaderScreen() {
             }
 
             ReaderSettings.ANKI_ANKIDROID -> {
-                if (!AnkiDroidClient.isInstalled(this)) {
-                    say(getString(R.string.reader_ankidroid_missing))
+                if (!AnkiDroidClient.isInstalled(this, app)) {
+                    say(getString(R.string.reader_ankidroid_missing, app.label))
                     setConnection(R.string.reader_anki_not_connected)
                     return
                 }
-                if (checkSelfPermission(AnkiDroidClient.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+                if (checkSelfPermission(app.permission) != PackageManager.PERMISSION_GRANTED) {
                     if (mayAsk) {
-                        askPermission.launch(AnkiDroidClient.PERMISSION)
+                        askPermission.launch(app.permission)
                     } else {
-                        say(getString(R.string.reader_ankidroid_permission))
+                        say(getString(R.string.reader_ankidroid_permission, app.label))
                     }
                     setConnection(R.string.reader_anki_not_connected)
                     return
@@ -461,7 +471,7 @@ class AnkiSetupActivity : ReaderScreen() {
             }
         }
         val candidate: AnkiClient = if (target == ReaderSettings.ANKI_ANKIDROID) {
-            AnkiDroidClient(applicationContext)
+            AnkiDroidClient(applicationContext, app)
         } else {
             if (url.isEmpty()) {
                 if (mayAsk) say(getString(R.string.reader_anki_url_missing))
@@ -508,6 +518,7 @@ class AnkiSetupActivity : ReaderScreen() {
     private fun rememberTarget() {
         settings.preferences.edit()
             .putString(ReaderSettings.KEY_ANKI_TRANSPORT, target)
+            .putString(ReaderSettings.KEY_ANKI_APP, app.packageName)
             .putString(ReaderSettings.KEY_ANKICONNECT_URL, url)
             .putString(ReaderSettings.KEY_ANKICONNECT_KEY, key)
             .apply()
@@ -631,6 +642,7 @@ class AnkiSetupActivity : ReaderScreen() {
         }
         val editor = settings.preferences.edit()
         editor.putString(ReaderSettings.KEY_ANKI_TRANSPORT, target)
+        editor.putString(ReaderSettings.KEY_ANKI_APP, app.packageName)
         editor.putString(ReaderSettings.KEY_ANKICONNECT_URL, url)
         editor.putString(ReaderSettings.KEY_ANKICONNECT_KEY, key)
         editor.putString(ReaderSettings.KEY_ANKI_TAGS, tags)

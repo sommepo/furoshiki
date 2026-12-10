@@ -523,6 +523,7 @@ class HomeActivity : AppCompatActivity() {
                 if (title.isNotEmpty()) {
                     val entry = io.github.sommepo.furoshiki.companion.AppTitles.add(this, title, app, activity, label)
                     callPage("Front.added(" + org.json.JSONObject.quote(entry.optString("path")) + ")")
+                    fetchAppArt()
                 }
             }
             .setNegativeButton(R.string.add_title_cancel, null)
@@ -700,6 +701,9 @@ class HomeActivity : AppCompatActivity() {
         AudioFocus.give(this)
         steamInput.releaseAll()
         steam.stop()
+        // A hat held as the page went away: no repeat goes on, and its release need not come.
+        stickAsKey.fill(false)
+        stickRepeat?.let { page.removeCallbacks(it); stickRepeat = null }
         // The second display is a game's from here (its trackpad, a 3DS's lower screen).
         if (front === this) front = null
         getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays)
@@ -747,9 +751,8 @@ class HomeActivity : AppCompatActivity() {
         val kept = getSharedPreferences("home", MODE_PRIVATE)
         if (!hasAccess() || kept.getBoolean(KEY_OFFERED, false) || !setUpByItself()) return
         kept.edit().putBoolean(KEY_OFFERED, true).apply()
-        if (packageManager.getLaunchIntentForPackage(AnkiDroidClient.ANKIDROID_PACKAGE) != null) {
-            requestPermissions(arrayOf(AnkiDroidClient.PERMISSION), 1)
-        }
+        val ankiApps = AnkiDroidClient.installedApps(this)
+        if (ankiApps.isNotEmpty()) requestPermissions(ankiApps.map { it.permission }.toTypedArray(), 1)
     }
 
     /** Whether one of GameNative's apps is installed: its setup step and its folder's row are for those who have it. */
@@ -1004,7 +1007,18 @@ class HomeActivity : AppCompatActivity() {
                 io.github.sommepo.furoshiki.companion.AppTitles.importExports(context, Places.gameFolders(context))
             }.onFailure { android.util.Log.w("Furoshiki", "Exported games: ${it.message}") }.getOrDefault(false)
             if (changed) runOnUiThread { callPage("Front.reload()") }
+            fetchAppArt()
         }, "exported-games").start()
+    }
+
+    /** Box art for the app titles without any (AppArt), off the main thread; the shelf again when some came. */
+    private fun fetchAppArt() {
+        val context = applicationContext
+        Thread({
+            val any = runCatching { AppArt.fetchMissing(context) }
+                .onFailure { android.util.Log.w("Furoshiki", "App titles' box art: ${it.message}") }.getOrDefault(false)
+            if (any) runOnUiThread { callPage("Front.reload()") }
+        }, "app-art").start()
     }
 
     private fun scanNext() {
@@ -1063,6 +1077,9 @@ class HomeActivity : AppCompatActivity() {
     private val triggerDown = booleanArrayOf(false, false)
     private val hatDown = booleanArrayOf(false, false, false, false)
 
+    /** The left stick's directions held while the map learns (ButtonMap.STICK_UP...). */
+    private var stickDown: Set<Int> = emptySet()
+
     private fun rawKey(event: KeyEvent): Boolean {
         val code = event.keyCode
         val ours = KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK ||
@@ -1101,6 +1118,12 @@ class HomeActivity : AppCompatActivity() {
                     callPage("Front.pad($code, $down)")
                 }
             }
+            // The left stick's directions are inputs of their own (a d-pad that comes as the stick).
+            val stick = ButtonMap.stickDirections(
+                event.getAxisValue(android.view.MotionEvent.AXIS_X), event.getAxisValue(android.view.MotionEvent.AXIS_Y), stickDown)
+            for (code in stickDown - stick) callPage("Front.pad($code, false)")
+            for (code in stick - stickDown) callPage("Front.pad($code, true)")
+            stickDown = stick
             // The sticks too stay here: the screen is the controller's alone while it is open.
             return true
         }
@@ -1108,6 +1131,7 @@ class HomeActivity : AppCompatActivity() {
         // A controller that sends their keys as well is left to those.
         if (event.source and android.view.InputDevice.SOURCE_CLASS_JOYSTICK != 0) {
             val device = event.device
+            stickAsKeys(event)
             val sides = listOf(
                 Triple(KeyEvent.KEYCODE_BUTTON_L2, "TabLeft", maxOf(event.getAxisValue(android.view.MotionEvent.AXIS_LTRIGGER), event.getAxisValue(android.view.MotionEvent.AXIS_BRAKE))),
                 Triple(KeyEvent.KEYCODE_BUTTON_R2, "TabRight", maxOf(event.getAxisValue(android.view.MotionEvent.AXIS_RTRIGGER), event.getAxisValue(android.view.MotionEvent.AXIS_GAS))),
@@ -1126,6 +1150,44 @@ class HomeActivity : AppCompatActivity() {
 
     /** The triggers that are axes only, pressed (dispatchGenericMotionEvent). */
     private val triggerAsKey = booleanArrayOf(false, false)
+
+    /** The left stick's directions held (left, right, up, down), and the one that repeats while held. */
+    private val stickAsKey = booleanArrayOf(false, false, false, false)
+    private var stickRepeat: Runnable? = null
+
+    /**
+     * The left stick's directions as the page's arrow keys, repeated while held as a d-pad's keys
+     * are, as the desktop's pages go along with the stick (an 8BitDo Micro in D mode sends its
+     * d-pad as the stick). The WebView keeps a joystick's moves, so Android makes no keys of the
+     * stick. A hat is not read here: Android makes d-pad keys of it by itself, and reading it too
+     * moved the page twice a press. The stick counts from 0.6 of its way out and lets go under
+     * 0.35, so a stick at rest near the middle never moves the page.
+     */
+    private fun stickAsKeys(event: android.view.MotionEvent) {
+        val stickX = event.getAxisValue(android.view.MotionEvent.AXIS_X)
+        val stickY = event.getAxisValue(android.view.MotionEvent.AXIS_Y)
+        fun stick(value: Float, at: Int) = value > (if (stickAsKey[at]) ButtonMap.STICK_LET_GO else ButtonMap.STICK_PUSHED)
+        val now = booleanArrayOf(stick(-stickX, 0), stick(stickX, 1), stick(-stickY, 2), stick(stickY, 3))
+        val names = arrayOf("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown")
+        for (at in now.indices) {
+            if (now[at] == stickAsKey[at]) continue
+            stickAsKey[at] = now[at]
+            if (now[at]) {
+                stickRepeat?.let { page.removeCallbacks(it) }
+                callPage("Front.key('${names[at]}')")
+                val again = object : Runnable {
+                    override fun run() {
+                        if (!stickAsKey[at]) return
+                        callPage("Front.key('${names[at]}')")
+                        page.postDelayed(this, STICK_REPEAT_STEP_MS)
+                    }
+                }
+                stickRepeat = again
+                page.postDelayed(again, STICK_REPEAT_FIRST_MS)
+            }
+        }
+        if (now.none { it }) stickRepeat?.let { page.removeCallbacks(it); stickRepeat = null }
+    }
 
     // A controller works the page as the desktop's: the page takes keys, the rest are told here.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1228,13 +1290,37 @@ class HomeActivity : AppCompatActivity() {
         val path = tree?.let { Places.pathOfTree(DocumentsContract.getTreeDocumentId(it)) }
         if (path == null) {
             // Nothing chosen: the page goes on all the same (its setup's next step).
+            checkFolder = false
             callPage("Front.reload()")
             return@registerForActivityResult
         }
-        Places.setFolders(this, (Places.folders(this) + path).distinct())
+        val known = Places.folders(this)
+        val fresh = path !in known
+        Places.setFolders(this, (known + path).distinct())
+        putBack(path)
         scan()
         callPage("Front.reload()")
+        // Add game's folder: what it holds is shown before it is kept (Front.found).
+        if (checkFolder) {
+            checkFolder = false
+            callPage("Front.found(${JSONObject().put("folder", path).put("fresh", fresh)})")
+        }
     }
+
+    /** True while Add game's folder picker is open: its folder is shown before it is kept. */
+    @Volatile
+    private var checkFolder = false
+
+    /** The games the user removed from the library, by file: their files stay, the shelf leaves them out. */
+    private fun removedPaths(): Set<String> =
+        getSharedPreferences("library", MODE_PRIVATE).getStringSet("removed", emptySet()).orEmpty()
+
+    private fun setRemoved(paths: Set<String>) =
+        getSharedPreferences("library", MODE_PRIVATE).edit().putStringSet("removed", paths).apply()
+
+    /** The removed games in `folder` (or that file) come back: it was added again. */
+    private fun putBack(folder: String) =
+        setRemoved(removedPaths().filterNot { it == folder || it.startsWith(folder.trimEnd('/') + "/") }.toSet())
 
     /** The console whose BIOS folder the folder picker is choosing (a core's settings). */
     @Volatile
@@ -1259,6 +1345,10 @@ class HomeActivity : AppCompatActivity() {
 
     companion object {
         private const val KEY_OFFERED = "getting_started_offered"
+
+        /** A held stick direction's first repeat, then each after it, as a held d-pad key's. */
+        private const val STICK_REPEAT_FIRST_MS = 380L
+        private const val STICK_REPEAT_STEP_MS = 110L
 
         /** How long one console's look may take before the next is looked at anyway. */
         private const val SCAN_AT_MOST_MS = 120_000L
@@ -1366,12 +1456,28 @@ class HomeActivity : AppCompatActivity() {
                     // Not looked through yet.
                 }
             }
+            // Games the user removed stay off the shelf.
+            val removed = removedPaths()
+            if (removed.isNotEmpty()) {
+                for (i in list.length() - 1 downTo 0) {
+                    if (list.optJSONObject(i)?.optString("path") in removed) list.remove(i)
+                }
+            }
             // The titles other apps play (Add a title), read as their companion.
             val apps = io.github.sommepo.furoshiki.companion.AppTitles.list(this@HomeActivity)
-            for (i in 0 until apps.length()) list.put(apps.get(i))
+            for (i in 0 until apps.length()) {
+                val app = apps.getJSONObject(i)
+                val id = app.optString("id")
+                AppArt.coverOf(this@HomeActivity, id)?.let { app.put("cover", it.path) }
+                Covers.spineOf(this@HomeActivity, app.optString("console"), id)?.let { app.put("spine", it.path) }
+                list.put(app)
+            }
             val read = database.gameTotals().associateBy { it.game }
+            // A game saved and quit: the state its next start offers.
+            val states = ResumeNotes.offered(this@HomeActivity, (0 until list.length()).mapNotNull { list.optJSONObject(it) })
             for (i in 0 until list.length()) {
                 val game = list.getJSONObject(i)
+                states[game.optString("id")]?.let { game.put("state", it) }
                 val totals = read[game.getString("id")]?.counters ?: continue
                 game.put("chars", totals.characters).put("activeMs", totals.activeMs)
                 database.dailyHistory(game.getString("id"), 1).firstOrNull()?.let { game.put("last", it.first) }
@@ -1529,6 +1635,53 @@ class HomeActivity : AppCompatActivity() {
         /** *Add a title*: a game [label] plays, its name asked for here. */
         @JavascriptInterface
         fun addTitle(app: String, activity: String, label: String) = runOnUiThread { askTitle(app, activity, label) }
+
+        /** Add game's folder: chosen, added and looked through, then shown (Front.found) before it is kept. */
+        @JavascriptInterface
+        fun addFolderToCheck() = runOnUiThread {
+            checkFolder = true
+            pickFolder.launch(null)
+        }
+
+        /** Add game's folder not kept: out of the game folders again, and the library looked through. */
+        @JavascriptInterface
+        fun takeFolderBack(path: String) {
+            Places.setFolders(this@HomeActivity, Places.folders(this@HomeActivity) - path)
+            scan()
+            callPage("Front.reload()")
+        }
+
+        /** A game found in a game folder, taken off the shelf; its files stay where they are. */
+        @JavascriptInterface
+        fun removeGame(path: String) {
+            if (path.isEmpty()) return
+            setRemoved(removedPaths() + path)
+            callPage("Front.reload()")
+        }
+
+        /**
+         * The PC games a Furoshiki script reads, for Add game: `[{id, title, inLibrary}]`, by the
+         * scripts of the PC engine consoles.
+         */
+        @JavascriptInterface
+        fun pcGames(): String {
+            val out = JSONArray()
+            val scripted = runCatching { io.github.sommepo.furoshiki.reader.ReaderCatalog.games(applicationContext) }.getOrDefault(emptyList())
+            for (key in Places.CORES.keys.filter { Places.isPcEngine(it) }) {
+                val owned = runCatching {
+                    val all = JSONArray(Places.gamesFile(this@HomeActivity, key).readText())
+                    (0 until all.length()).map { all.getJSONObject(it).optString("id").uppercase() }.toSet()
+                }.getOrDefault(emptySet())
+                val seen = mutableSetOf<String>()
+                for (game in scripted) {
+                    val console = game.console.ifEmpty { GameScriptsActivity.consoleOfId(game.titleId) }
+                    if (console != key || !seen.add(game.titleId.uppercase())) continue
+                    out.put(JSONObject().put("id", game.titleId).put("title", game.title).put("console", key)
+                        .put("inLibrary", game.titleId.uppercase() in owned))
+                }
+            }
+            return out.toString()
+        }
 
         /** A title added for another app, taken off the shelf (what was read of it stays). */
         @JavascriptInterface
@@ -1741,6 +1894,15 @@ class HomeActivity : AppCompatActivity() {
             Thread {
                 val cover = BoxArt.keep(this@HomeActivity, key, id, source, x, y, w, h)
                 callPage("window.BoxArt && BoxArt.kept(${JSONObject.quote(cover.orEmpty())})")
+            }.apply { isDaemon = true }.start()
+        }
+
+        /** As boxArtKeep, the part kept as the game's spine; the page hears `kept` with `true`. */
+        @JavascriptInterface
+        fun boxArtKeepSpine(key: String, id: String, source: String, x: Double, y: Double, w: Double, h: Double) {
+            Thread {
+                val spine = BoxArt.keep(this@HomeActivity, key, id, source, x, y, w, h, spine = true)
+                callPage("window.BoxArt && BoxArt.kept(${JSONObject.quote(spine.orEmpty())}, true)")
             }.apply { isDaemon = true }.start()
         }
 
@@ -2009,6 +2171,7 @@ class HomeActivity : AppCompatActivity() {
             rawKeys = on
             triggerDown.fill(false)
             hatDown.fill(false)
+            stickDown = emptySet()
         }
 
         /** What each of [ids] (a JSON list of action ids) is on in [console]'s layer ("" for all consoles). */
@@ -2031,7 +2194,12 @@ class HomeActivity : AppCompatActivity() {
             for (i in 0 until list.length()) {
                 val id = list.getString(i)
                 val binding = ButtonMap.binding(values, id, layer)
-                actions.put(id, JSONObject().put("button", binding.button).put("own", binding.own))
+                val combo = ButtonMap.combo(values, id, layer)
+                actions.put(
+                    id,
+                    JSONObject().put("button", binding.button).put("own", binding.own)
+                        .put("combo", combo.combo ?: "").put("comboOwn", combo.own),
+                )
             }
             return JSONObject().put("actions", actions).put("pad", pad).put("own", layer != null && ButtonMap.hasOwn(values, console)).toString()
         }
@@ -2041,9 +2209,50 @@ class HomeActivity : AppCompatActivity() {
         fun assignButton(action: String, button: Int, console: String): Boolean =
             ButtonMap.assign(ReaderSettings.fresh(this@HomeActivity), action, button, console.ifEmpty { null })
 
+        /** Clear: the action off its button and its combo. */
         @JavascriptInterface
-        fun clearButton(action: String, console: String) =
-            ButtonMap.clear(ReaderSettings.fresh(this@HomeActivity), action, console.ifEmpty { null })
+        fun clearButton(action: String, console: String) {
+            val preferences = ReaderSettings.fresh(this@HomeActivity)
+            ButtonMap.clear(preferences, action, console.ifEmpty { null })
+            ButtonMap.setCombo(preferences, action, null, console.ifEmpty { null })
+        }
+
+        /**
+         * The action on the next of the preset combos (none after the last), beside its button.
+         * Says `{"combo": "select+l1" or "", "was": the action that had that combo, or ""}`.
+         */
+        @JavascriptInterface
+        fun nextCombo(action: String, console: String): String {
+            val preferences = ReaderSettings.fresh(this@HomeActivity)
+            val layer = console.ifEmpty { null }
+            val values = ButtonMap.read(preferences)
+            val next = ButtonMap.nextCombo(ButtonMap.combo(values, action, layer).combo)
+            val codes = next?.let { ButtonMap.comboCodes(it) }
+            val was = ButtonMap.chords(values, layer).firstOrNull { codes != null && it.a == codes.first && it.b == codes.second }
+                ?.action?.takeIf { it != action } ?: ""
+            ButtonMap.setCombo(values, action, next, layer)
+            ButtonMap.write(preferences, values)
+            return JSONObject().put("combo", next ?: "").put("was", was).toString()
+        }
+
+        /**
+         * The action put on [combo] ("select+l1"; empty: off every combo), beside its button.
+         * Says `{"combo": combo or "", "was": the action that had that combo, or ""}`.
+         */
+        @JavascriptInterface
+        fun setCombo(action: String, combo: String, console: String): String {
+            val preferences = ReaderSettings.fresh(this@HomeActivity)
+            val layer = console.ifEmpty { null }
+            val values = ButtonMap.read(preferences)
+            val next = combo.ifEmpty { null }
+            val codes = next?.let { ButtonMap.comboCodes(it) }
+            if (next != null && codes == null) return JSONObject().put("combo", "").put("was", "").toString()
+            val was = ButtonMap.chords(values, layer).firstOrNull { codes != null && it.a == codes.first && it.b == codes.second }
+                ?.action?.takeIf { it != action } ?: ""
+            ButtonMap.setCombo(values, action, next, layer)
+            ButtonMap.write(preferences, values)
+            return JSONObject().put("combo", next ?: "").put("was", was).toString()
+        }
 
         /** The console's [button] pressed by the controller's key [code]; what was on it takes the other's. */
         @JavascriptInterface

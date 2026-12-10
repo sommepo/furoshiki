@@ -107,6 +107,14 @@ object ReaderSession {
     private var titleId: String = ""
     private var title: String = ""
 
+    /** True while OCR is active for the running game (used to arm pointer and reading mode). */
+    @Volatile
+    var ocrActive = false
+
+    /** True while the game is paused for reading (keeps pointer and reading mode responsive). */
+    @Volatile
+    var pausedForReading = false
+
     @Volatile
     private var reading = false
     private var lastFlush = 0L // worker thread only
@@ -257,6 +265,11 @@ object ReaderSession {
         media = MediaCapture(app, prefs)
         HoverCursor.configure(prefs.cursorButton, prefs.cursorSpeed, prefs.cursorToggle)
         setStatsButton(prefs)
+        org.readers.app.reader.cursor.ReadMode.configure(
+            prefs.readButton.takeIf { it != prefs.cursorButton } ?: -1,
+            prefs.readMark,
+            prefs.readHints,
+        )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
         CrtSettings.switchOffOnce(app)
         seedCrtLook(app)
@@ -350,15 +363,22 @@ object ReaderSession {
         if (!value) {
             // A paused game does not receive button-release events.
             HoverCursor.cancel()
+            org.readers.app.reader.cursor.ReadMode.stop()
             worker?.execute { tracker?.flush() }
         }
     }
 
     /** Re-reads preferences that affect a running session. Main thread. */
     fun onSettingsChanged() {
-        val prefs = settings ?: return
+        val app = appContext
+        val prefs = if (app != null) ReaderSettings(app).also { settings = it } else (settings ?: return)
         HoverCursor.configure(prefs.cursorButton, prefs.cursorSpeed, prefs.cursorToggle)
         setStatsButton(prefs)
+        org.readers.app.reader.cursor.ReadMode.configure(
+            prefs.readButton.takeIf { it != prefs.cursorButton } ?: -1,
+            prefs.readMark,
+            prefs.readHints,
+        )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
         applyTextHookSettings()
         worker?.execute {

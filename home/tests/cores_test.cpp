@@ -221,7 +221,7 @@ void TestWordWalk() {
 }
 
 /// The setup's reading shortcuts, kept as the controller map keeps them (pad_shortcuts.h): one
-/// button, a button already taken, two held together, and "Start reading with"'s own buttons.
+/// button, a button already taken, two held together, and "Lookup mode with"'s own buttons.
 void TestShortcuts() {
     using namespace Home;
     QHash<QString, QString> kept; // "console|key" to value
@@ -271,9 +271,11 @@ void TestShortcuts() {
     // The same chord for another action: that one has it now.
     CHECK(PadShortcuts::Assign(store, QStringLiteral("reader_backlog"), QStringLiteral("select+r3"), set_start));
     CHECK(ControllerMap::Chords(store, {}).size() == 1 && ControllerMap::Chords(store, {}).value(0).action == QStringLiteral("reader_backlog"));
-    // A held action cannot be two buttons.
-    CHECK(!ControllerMap::Assign(store, action(QStringLiteral("pointer")), QStringLiteral("l3+r3"), {}));
-    // Start or stop reading on "Start reading with"'s own buttons sets that setting.
+    // A held action can be two buttons too: it is held while both are.
+    CHECK(ControllerMap::Assign(store, action(QStringLiteral("pointer")), QStringLiteral("l3+r3"), {}));
+    CHECK(on(QStringLiteral("pointer")) == QStringList{QStringLiteral("l3+r3")});
+    CHECK(ControllerMap::SetCombo(store, action(QStringLiteral("pointer")), {}, {}) && on(QStringLiteral("pointer")).isEmpty());
+    // Lookup mode on "Lookup mode with"'s own buttons sets that setting.
     CHECK(PadShortcuts::Assign(store, QStringLiteral("furoshiki_read"), QStringLiteral("south+select"), set_start) &&
           start == QStringLiteral("select+a"));
     CHECK(on(QStringLiteral("furoshiki_read")).isEmpty());
@@ -288,6 +290,76 @@ void TestShortcuts() {
     CHECK(PadShortcuts::Conflict(QStringLiteral("west")).contains(QStringLiteral("audio")) &&
           PadShortcuts::Conflict(QStringLiteral("east")).contains(QStringLiteral("more")) &&
           !PadShortcuts::Conflict(QStringLiteral("north")).contains(QStringLiteral("audio")));
+}
+
+/// A preset combo beside a shortcut's one button (controller_map.h, SetCombo): kept with the
+/// button, moved from another action, cycled through the presets, in a console's own layer.
+void TestCombos() {
+    using namespace Home;
+    QHash<QString, QString> kept; // "console|key" to value
+    ControllerMap::Store store;
+    store.get = [&](const QString& key, const QString& console) { return kept.value(console + QLatin1Char('|') + key); };
+    store.set = [&](const QString& key, const QString& value, const QString& console) {
+        if (value.isEmpty()) {
+            kept.remove(console + QLatin1Char('|') + key);
+        } else {
+            kept.insert(console + QLatin1Char('|') + key, value);
+        }
+    };
+    const auto action = [](const QString& id) {
+        for (const ControllerMap::Action& one : ControllerMap::Load().actions) {
+            if (one.id == id) {
+                return one;
+            }
+        }
+        return ControllerMap::Action{};
+    };
+    const QStringList presets = ControllerMap::Load().combos;
+    CHECK(presets.size() == 9 && presets.first() == QStringLiteral("select+l1") && presets.contains(QStringLiteral("l3+r3")));
+    // Start and Select together is the Game menu's, never a preset.
+    CHECK(!presets.contains(QStringLiteral("start+select")) && !presets.contains(QStringLiteral("select+start")));
+    const ControllerMap::Action backlog = action(QStringLiteral("reader_backlog"));
+    const ControllerMap::Action stats = action(QStringLiteral("reader_pause_stats"));
+    // The combo is kept beside the one button.
+    CHECK(ControllerMap::Assign(store, backlog, QStringLiteral("l3"), {}));
+    CHECK(ControllerMap::SetCombo(store, backlog, QStringLiteral("select+l2"), {}));
+    QStringList inputs;
+    for (const ControllerMap::Binding& binding : ControllerMap::BindingsOf(store, backlog, {})) {
+        inputs.append(binding.input);
+    }
+    CHECK(inputs == (QStringList{QStringLiteral("l3"), QStringLiteral("select+l2")}));
+    CHECK(ControllerMap::ComboOf(store, backlog, {}) == QStringLiteral("select+l2"));
+    // Said in the order the presets have it, whichever order it was learnt in.
+    CHECK(ControllerMap::Assign(store, stats, QStringLiteral("up+select"), {}));
+    CHECK(ControllerMap::ComboOf(store, stats, {}) == QStringLiteral("select+up"));
+    // Another action given the same combo takes it; the first keeps its button.
+    CHECK(ControllerMap::SetCombo(store, stats, QStringLiteral("select+l2"), {}));
+    CHECK(ControllerMap::ComboOf(store, backlog, {}).isEmpty() && ControllerMap::ComboOf(store, stats, {}) == QStringLiteral("select+l2"));
+    CHECK(ControllerMap::Chords(store, {}).size() == 1);
+    CHECK(ControllerMap::BindingsOf(store, backlog, {}).size() == 1);
+    // A console's own combo over all consoles', and the chord the program acts on there.
+    CHECK(ControllerMap::SetCombo(store, backlog, QStringLiteral("l3+r3"), QStringLiteral("ps2")));
+    bool inherited = true;
+    CHECK(ControllerMap::ComboOf(store, backlog, QStringLiteral("ps2"), &inherited) == QStringLiteral("l3+r3") && !inherited);
+    CHECK(ControllerMap::ComboOf(store, stats, QStringLiteral("ps2"), &inherited) == QStringLiteral("select+l2") && inherited);
+    CHECK(ControllerMap::ComboOf(store, backlog, {}).isEmpty());
+    int found = 0;
+    for (const ControllerMap::ChordBinding& chord : ControllerMap::Chords(store, QStringLiteral("ps2"))) {
+        found += chord.action == QStringLiteral("reader_backlog") && chord.a == 106 && chord.b == 107 ? 1 : 0;
+    }
+    CHECK(found == 1);
+    // Cycling: none, each preset in turn, none again; one learnt elsewhere goes to the first.
+    QString combo;
+    for (int i = 0; i < presets.size(); ++i) {
+        combo = ControllerMap::NextCombo(combo);
+        CHECK(combo == presets[i]);
+    }
+    CHECK(ControllerMap::NextCombo(combo).isEmpty());
+    CHECK(ControllerMap::NextCombo(QStringLiteral("north+south")) == presets.first());
+    CHECK(ControllerMap::NextCombo(QStringLiteral("l1+select")) == presets.value(1));
+    // Not a combo of two numbered inputs, and none.
+    CHECK(!ControllerMap::SetCombo(store, stats, QStringLiteral("select"), {}));
+    CHECK(ControllerMap::SetCombo(store, stats, {}, {}) && ControllerMap::ComboOf(store, stats, {}).isEmpty());
 }
 
 // The Steam Deck's grips from its controller's state report (reader_pad.h).
@@ -803,6 +875,7 @@ int main(int argc, char** argv) {
     QTemporaryDir folder;
     TestWordWalk();
     TestShortcuts();
+    TestCombos();
     TestDeckGrips();
     TestLayoutCloseAudioBackdate();
     TestIdentify();

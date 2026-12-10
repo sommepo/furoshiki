@@ -36,13 +36,9 @@ ControllerScreen::ControllerScreen(QWidget* over, Look look_, ControllerMap::Sto
                                    std::function<void()> closed_)
     : QWidget(over), look(std::move(look_)), store(std::move(store_)), consoles(std::move(consoles_)), closed(std::move(closed_)) {
     setObjectName(QStringLiteral("controller-screen"));
-    for (const ControllerMap::Action& action : ControllerMap::Load().actions) {
-        // Start or stop reading has one place, Settings › Controls › Start reading with (it can
-        // also be "always during dialogue", which no button is).
-        if (action.id != QStringLiteral("furoshiki_read")) {
-            actions.append(action);
-        }
-    }
+    // Lookup mode's one button is Settings › Controls › Lookup mode with (read_start); its row
+    // here shows that and takes a combo beside it.
+    actions = ControllerMap::Load().actions;
     Build();
     setGeometry(over->rect());
     setMouseTracking(true);
@@ -82,6 +78,17 @@ double ControllerScreen::Scale() const {
 QPointF ControllerScreen::ToSheet(const QPointF& at) const {
     const double s = Scale();
     return {(at.x() - (width() - SheetW * s) / 2) / s, (at.y() - (height() - SheetH * s) / 2) / s};
+}
+
+void ControllerScreen::ScriptPointer(const QPointF& sheet, bool click) {
+    const double s = Scale();
+    const QPointF at((width() - SheetW * s) / 2 + sheet.x() * s, (height() - SheetH * s) / 2 + sheet.y() * s);
+    QMouseEvent move(QEvent::MouseMove, at, mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    mouseMoveEvent(&move);
+    if (click) {
+        QMouseEvent press(QEvent::MouseButtonPress, at, mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        mousePressEvent(&press);
+    }
 }
 
 QString ControllerScreen::ConsoleKey() const {
@@ -305,6 +312,134 @@ void ControllerScreen::Stop() {
     learning = -1;
 }
 
+QList<ControllerMap::Binding> ControllerScreen::RowBindings(int action, const QString& console) const {
+    if (action < 0 || action >= actions.size()) {
+        return {};
+    }
+    QList<ControllerMap::Binding> out;
+    if (actions[action].id == QStringLiteral("furoshiki_read") && read_start) {
+        if (const QString start = read_start(); !start.isEmpty()) {
+            out.append({start, false});
+        }
+    }
+    out.append(ControllerMap::BindingsOf(store, actions[action], console));
+    return out;
+}
+
+namespace {
+/// Two combos written either way round ("select+l1", "l1+select") are the same.
+bool SameCombo(const QString& a, const QString& b) {
+    QStringList x = a.split(QLatin1Char('+')), y = b.split(QLatin1Char('+'));
+    x.sort();
+    y.sort();
+    return x == y;
+}
+} // namespace
+
+void ControllerScreen::OpenCombos(int index) {
+    ShowRow(index);
+    if (lines[row].kind != Line::Shortcut) {
+        return; // the console's own buttons take one button each
+    }
+    const QString now = ControllerMap::ComboOf(store, ActionAt(row), ConsoleKey());
+    const QStringList& presets = ControllerMap::Load().combos;
+    combos_for = row;
+    combos_at = 0;
+    combos_hover = -1;
+    for (int i = 0; i < presets.size(); ++i) {
+        if (!now.isEmpty() && SameCombo(presets[i], now)) {
+            combos_at = i + 1;
+        }
+    }
+    update();
+}
+
+void ControllerScreen::ChooseCombo(int at) {
+    const int chosen_row = combos_for;
+    combos_for = -1;
+    combos_hover = -1;
+    update();
+    if (chosen_row < 0) {
+        return;
+    }
+    const QStringList& presets = ControllerMap::Load().combos;
+    const QString next = at > 0 && at <= presets.size() ? presets[at - 1] : QString();
+    const ControllerMap::Action& action = ActionAt(chosen_row);
+    const QString before = next.isEmpty() ? QString() : ControllerMap::ActionOn(store, next, ConsoleKey());
+    ControllerMap::SetCombo(store, action, next, ConsoleKey());
+    if (next.isEmpty()) {
+        Say(QStringLiteral("%1 has no combo now").arg(action.label));
+        return;
+    }
+    QString was;
+    for (const ControllerMap::Action& other : actions) {
+        if (other.id == before && before != action.id) {
+            was = other.label;
+        }
+    }
+    Say(was.isEmpty() ? QStringLiteral("%1 on %2").arg(action.label, HandName(next))
+                      : QStringLiteral("%1 on %2 (was %3)").arg(action.label, HandName(next), was));
+}
+
+void ControllerScreen::PaintCombos(QPainter& p) {
+    if (combos_for < 0) {
+        return;
+    }
+    const ControllerMap::Action& action = ActionAt(combos_for);
+    const QStringList& presets = ControllerMap::Load().combos;
+    const QString console = ConsoleKey();
+    // Over the map, which stays in sight behind it, as the pages' choice lists are.
+    QColor veil = look.ground;
+    veil.setAlphaF(0.82);
+    p.fillRect(QRectF(0, 0, SheetW, SheetH), veil);
+    const int count = static_cast<int>(presets.size()) + 1;
+    constexpr double W = 460, Head = 50, EntryH = 38;
+    const double h = Head + count * EntryH;
+    const QRectF box((SheetW - W) / 2, std::max(40.0, (SheetH - h) / 2), W, h);
+    p.setBrush(look.raised);
+    p.setPen(QPen(look.rule, 1));
+    p.drawRect(box);
+    p.setBrush(Qt::NoBrush);
+    const QFont head_face = look.font(2, 11, 0.14);
+    const QFont entry_face = look.font(1, 15, 0);
+    const QFont side_face = look.font(2, 10, 0.1);
+    p.setFont(head_face);
+    p.setPen(look.muted);
+    p.drawText(QRectF(box.left() + 20, box.top(), W - 40, Head), Qt::AlignVCenter | Qt::AlignLeft,
+               QStringLiteral("COMBO FOR %1").arg(action.label.toUpper()));
+    p.fillRect(QRectF(box.left(), box.top() + Head - 1, W, 1), look.rule);
+    for (int i = 0; i < count; ++i) {
+        const QRectF entry(box.left(), box.top() + Head + i * EntryH, W, EntryH);
+        const bool in_hand = i == combos_at;
+        const bool over = i == combos_hover;
+        if (over) {
+            p.fillRect(entry.adjusted(0, 0, 0, -1), Faded(look.ink, 0.08));
+        }
+        if (in_hand) {
+            p.fillRect(QRectF(entry.left(), entry.top() + 1, 3, EntryH - 2), look.accent);
+        }
+        if (i + 1 < count) {
+            p.fillRect(QRectF(entry.left(), entry.bottom() - 1, W, 1), Faded(look.rule, 0.7));
+        }
+        p.setFont(entry_face);
+        p.setPen(in_hand || over ? look.ink : Faded(look.ink, 0.66));
+        p.drawText(entry.adjusted(20, 0, -20, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                   i == 0 ? QStringLiteral("No combo") : HandName(presets[i - 1]));
+        if (i > 0) {
+            // What the combo does now, so that a choice that takes it from another shortcut is seen first.
+            const QString on = ControllerMap::ActionOn(store, presets[i - 1], console);
+            for (const ControllerMap::Action& other : actions) {
+                if (!on.isEmpty() && other.id == on) {
+                    p.setFont(side_face);
+                    p.setPen(look.muted);
+                    p.drawText(entry.adjusted(20, 0, -20, 0), Qt::AlignVCenter | Qt::AlignRight, other.label.toUpper());
+                }
+            }
+        }
+        hits.append({entry, 8, i});
+    }
+}
+
 void ControllerScreen::Close() {
     if (leaving) {
         return;
@@ -360,6 +495,18 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
         const ControllerMap::Action& action = ActionAt(learning);
         const QString before = ControllerMap::ActionOn(store, input, ConsoleKey());
         Stop();
+        if (action.id == QStringLiteral("furoshiki_read")) {
+            // Lookup mode's one button is the setting Lookup mode with, for all consoles: a tap
+            // of Select, L3 or R3, which the game never gets.
+            if (!set_read_start || !set_read_start(input)) {
+                Say(QStringLiteral("%1 starts with %2, %3 or %4, or a combo")
+                        .arg(action.label, HandName(QStringLiteral("select")), HandName(QStringLiteral("l3")), HandName(QStringLiteral("r3"))));
+                return;
+            }
+            Say(QStringLiteral("%1 on %2").arg(action.label, name));
+            lit_at.insert(input, clock.elapsed());
+            return;
+        }
         if (!ControllerMap::Assign(store, action, input, ConsoleKey())) {
             Say(QStringLiteral("%1 can't use a back button").arg(action.label));
             return;
@@ -393,7 +540,7 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
         {QStringLiteral("south"), Qt::Key_Return}, {QStringLiteral("east"), Qt::Key_Escape},
         {QStringLiteral("west"), Qt::Key_Backspace}, {QStringLiteral("north"), Qt::Key_Y},
         {QStringLiteral("l1"), Qt::Key_Q},        {QStringLiteral("r1"), Qt::Key_E},
-        {QStringLiteral("start"), Qt::Key_W}};
+        {QStringLiteral("start"), Qt::Key_W},     {QStringLiteral("select"), Qt::Key_C}};
     if (const int key = keys.value(input, 0); key != 0) {
         Key(key);
     }
@@ -401,6 +548,22 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
 
 void ControllerScreen::Key(int key) {
     if (leaving) {
+        return;
+    }
+    if (combos_for >= 0) {
+        // The combo list has the keys while it is open.
+        const int count = static_cast<int>(ControllerMap::Load().combos.size()) + 1;
+        if (key == Qt::Key_Up) {
+            combos_at = std::max(0, combos_at - 1);
+        } else if (key == Qt::Key_Down) {
+            combos_at = std::min(count - 1, combos_at + 1);
+        } else if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
+            ChooseCombo(combos_at);
+        } else if (key == Qt::Key_Escape || key == Qt::Key_Backspace || key == Qt::Key_C || key == Qt::Key_F2) {
+            combos_for = -1;
+            combos_hover = -1;
+        }
+        update();
         return;
     }
     if (!wizard_steps.isEmpty()) {
@@ -459,10 +622,16 @@ void ControllerScreen::Key(int key) {
         if (store.save) {
             store.save();
         }
-        Say(QStringLiteral("%1 has no button now").arg(ActionAt(row).label));
+        // Lookup mode keeps its own button (Lookup mode with), which this row cannot take away.
+        Say(ActionAt(row).id == QStringLiteral("furoshiki_read") && read_start && !read_start().isEmpty()
+                ? QStringLiteral("%1 is on %2 only now").arg(ActionAt(row).label, HandName(read_start()))
+                : QStringLiteral("%1 has no button now").arg(ActionAt(row).label));
         break;
     case Qt::Key_W:
         StartWizard();
+        break;
+    case Qt::Key_C:
+        OpenCombos(row);
         break;
     case Qt::Key_Y:
         if (!ConsoleKey().isEmpty()) {
@@ -487,17 +656,34 @@ void ControllerScreen::keyPressEvent(QKeyEvent* event) {
 
 void ControllerScreen::mouseMoveEvent(QMouseEvent* event) {
     const QPointF at = ToSheet(event->position());
-    int now = -1;
+    bool clickable = false;
+    if (combos_for >= 0) {
+        int entry = -1;
+        for (const Hit& hit : hits) {
+            if (hit.kind == 8 && hit.area.contains(at)) {
+                entry = hit.index;
+            }
+        }
+        if (entry != combos_hover) {
+            combos_hover = entry;
+            update();
+        }
+        setCursor(entry >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        return;
+    }
+    // The row under the pointer, and which of its parts: each of its buttons lights alone.
+    int now = -1, kind = -1;
     for (const Hit& hit : hits) {
-        if (hit.area.contains(at) && (hit.kind == 1 || hit.kind == 2)) {
+        if (hit.area.contains(at) && (hit.kind == 1 || hit.kind == 2 || hit.kind == 7)) {
             now = hit.index;
+            kind = hit.kind;
         }
     }
-    if (now != hover) {
+    if (now != hover || kind != hover_kind) {
         hover = now;
+        hover_kind = kind;
         update();
     }
-    bool clickable = false;
     for (const Hit& hit : hits) {
         clickable = clickable || hit.area.contains(at);
     }
@@ -506,6 +692,23 @@ void ControllerScreen::mouseMoveEvent(QMouseEvent* event) {
 
 void ControllerScreen::mousePressEvent(QMouseEvent* event) {
     const QPointF at = ToSheet(event->position());
+    if (combos_for >= 0) {
+        // A click on an entry chooses it; anywhere else closes the list as it was.
+        int chosen = -1;
+        for (const Hit& hit : hits) {
+            if (hit.kind == 8 && hit.area.contains(at)) {
+                chosen = hit.index;
+            }
+        }
+        if (chosen >= 0 && event->button() == Qt::LeftButton) {
+            ChooseCombo(chosen);
+        } else {
+            combos_for = -1;
+            combos_hover = -1;
+        }
+        update();
+        return;
+    }
     if (!wizard_steps.isEmpty()) {
         for (const Hit& hit : hits) {
             if (hit.area.contains(at) && hit.kind == 6) {
@@ -552,6 +755,8 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
         Close();
     } else if (found->kind == 5) {
         StartWizard();
+    } else if (found->kind == 7) {
+        OpenCombos(found->index);
     }
     update();
 }
@@ -579,8 +784,10 @@ void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
     } else if (lines.value(row).kind == Line::Game) {
         chosen.insert(ControllerMap::GameSource(store, lines[row].id, ConsoleKey()));
     } else {
-        for (const ControllerMap::Binding& binding : ControllerMap::BindingsOf(store, ActionAt(row), ConsoleKey())) {
-            chosen.insert(binding.input);
+        for (const ControllerMap::Binding& binding : RowBindings(lines.value(row).action, ConsoleKey())) {
+            for (const QString& part : binding.input.split(QLatin1Char('+'))) {
+                chosen.insert(part); // a combo lights both of its buttons
+            }
         }
     }
     const auto glow = [&](const QString& drawn) {
@@ -827,13 +1034,28 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
             hits.append({line, 1, i});
             continue;
         }
-        p.setBrush(on ? look.ink : Qt::NoBrush);
-        p.setPen(QPen(on ? look.ink : Faded(look.ink, over ? 0.7 : 0.35), 1));
+        // Each button lights alone under the pointer: the accent round it and a wash of it inside.
+        const bool over_learn = over && hover_kind == 2;
+        const bool over_combo = over && hover_kind == 7;
+        p.setBrush(on ? QBrush(look.ink) : over_learn ? QBrush(Faded(look.accent, 0.16)) : QBrush(Qt::NoBrush));
+        p.setPen(QPen(over_learn ? look.accent : on ? look.ink : Faded(look.ink, 0.35), over_learn ? 1.5 : 1));
         p.drawRoundedRect(learn, 4, 4);
-        p.setPen(on ? look.ground : (over ? look.ink : look.muted));
+        p.setPen(on ? look.ground : (over_learn ? look.ink : look.muted));
         p.drawText(learn, Qt::AlignCenter, QStringLiteral("LEARN"));
         p.setBrush(Qt::NoBrush);
         double chip_right = learn.left() - 12;
+        QRectF combo;
+        if (one.kind == Line::Shortcut) {
+            // Combo, before Learn: a shortcut on two buttons held together, beside its one button.
+            combo = QRectF(learn.left() - 8 - 74, y + 5, 74, RowH - 10);
+            p.setBrush(over_combo ? QBrush(Faded(look.accent, 0.16)) : QBrush(Qt::NoBrush));
+            p.setPen(QPen(over_combo ? look.accent : Faded(look.ink, on ? 0.7 : 0.35), over_combo ? 1.5 : 1));
+            p.drawRoundedRect(combo, 4, 4);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(over_combo || on ? look.ink : look.muted);
+            p.drawText(combo, Qt::AlignCenter, QStringLiteral("COMBO"));
+            chip_right = combo.left() - 12;
+        }
         QList<ControllerMap::Binding> bindings;
         if (one.kind == Line::Game) {
             // The controller's button it is on: marked where that is not its own.
@@ -843,7 +1065,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
                 bindings.append({from, !changed || inherited});
             }
         } else {
-            bindings = ControllerMap::BindingsOf(store, actions[one.action], console);
+            bindings = RowBindings(one.action, console);
         }
         const bool own_default = one.kind == Line::Game && !bindings.isEmpty() && bindings.first().input == one.id;
         p.setFont(chip_face);
@@ -869,6 +1091,9 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         }
         hits.append({line, 1, i});
         hits.append({learn, 2, i});
+        if (!combo.isNull()) {
+            hits.append({combo, 7, i});
+        }
     }
     p.restore();
 
@@ -882,14 +1107,16 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(Left, 656, 640, 28), Qt::AlignVCenter | Qt::AlignLeft, notice);
     }
     p.setPen(look.muted);
-    const QString keys = asking ? QStringLiteral("WAIT TO SKIP A BUTTON")
+    const QString keys = combos_for >= 0 ? QStringLiteral("%1 CHOOSE · %2 CANCEL").arg(hand_names.south, hand_names.east).toUpper()
+                         : asking ? QStringLiteral("WAIT TO SKIP A BUTTON")
                          : learning >= 0 ? QStringLiteral("PRESS ANY BUTTON · ESC OR CLICK CANCEL")
-                         : QStringLiteral("%1 CHANGE · %2 CLEAR · %3%4 %5 CONSOLE · %6 BACK")
+                         : QStringLiteral("%1 CHANGE · %7 COMBO · %2 CLEAR · %3%4 %5 CONSOLE · %6 BACK")
                                .arg(hand_names.south, hand_names.west,
                                     console.isEmpty() ? QString() : hand_names.north + QStringLiteral(" RESET · "), hand_names.l1,
-                                    hand_names.r1, hand_names.east)
+                                    hand_names.r1, hand_names.east, hand_names.select)
                                .toUpper();
     p.drawText(QRectF(Left + 640, 656, Right - Left - 640, 28), Qt::AlignVCenter | Qt::AlignRight, keys);
+    PaintCombos(p);
 }
 
 } // namespace Home

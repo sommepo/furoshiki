@@ -276,9 +276,9 @@
     window.addEventListener('pointerup', () => { N.fsDrag = null; });
   }
 
-  /** The box art window for a row's game (boxart.js), for a console's game. */
+  /** The box art window for a row's game (boxart.js). */
   function openArt(row) {
-    if (!row?.game || typeof CONSOLE_NAMES === 'undefined' || !CONSOLE_NAMES[row.game.console] || !window.BoxArt) return;
+    if (typeof takesBoxArt !== 'function' || !takesBoxArt(row?.game) || !window.BoxArt) return;
     BoxArt.open(boxArtGame(row.game));
   }
 
@@ -427,6 +427,11 @@
     span.className = 'neo-read ' + read;
     span.append(typeof readMark === 'function' ? readMark(read, 'neo-mark') : document.createElement('i'));
     if (words) span.append(document.createTextNode(READ_BY[read] || ''));
+    // Saved and quit: its next start offers that state.
+    if (row.game?.state > 0 && typeof stateMark === 'function') {
+      span.append(stateMark(row.game, 'neo-mark'));
+      if (words) span.append(document.createTextNode('Saved state'));
+    }
     return span;
   }
 
@@ -1177,7 +1182,7 @@
       nhFb.style.display = cUrl ? 'none' : 'flex';
     }
     const findArt = document.getElementById('neo-hero-findart');
-    if (findArt) findArt.hidden = !!cUrl || typeof CONSOLE_NAMES === 'undefined' || !CONSOLE_NAMES[row.game?.console];
+    if (findArt) findArt.hidden = !!cUrl || typeof takesBoxArt !== 'function' || !takesBoxArt(row.game);
     for (const id of ['nh-spine', 'nhr-spine']) {
       const im = document.getElementById(id);
       if (im) { im.src = sUrl || ''; im.style.display = sUrl ? 'block' : 'none'; }
@@ -1566,7 +1571,7 @@
       const cur = page();
       const gameRows = cur.rows.filter(r => r.game);
       const ja = typeof japaneseTitles === 'function' && japaneseTitles() ? '1' : '0';
-      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}`).join(',')}`;
+      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}`).join(',')}`;
       buildConhead();
       if (sig !== N.rowsSig) {
         const reopenId = N.fsOpen ? N.rows[N.fsIdx]?.id : null;

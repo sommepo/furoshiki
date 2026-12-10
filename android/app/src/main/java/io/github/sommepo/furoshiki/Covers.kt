@@ -47,17 +47,31 @@ object Covers {
     fun of(context: Context, key: String, id: String, game: File): File? {
         val safe = safeId(id)
         val own = Places.console(context, key, "covers")
+        // A menu picture from the disc is dropped, so the game is looked for again.
+        if (key == "psp") File(own, "$safe.png").let { if (pspMenuPicture(it)) it.delete() }
         val folder = game.parentFile
         val base = game.nameWithoutExtension
         val places = TYPES.flatMap { type ->
             listOf(File(own, "$safe.$type"), File(folder, "$base.$type"), File(folder, "covers/$base.$type"), File(folder, "covers/$safe.$type"))
         }
-        return listOf(File(own, "$safe.chosen.jpg")).plus(places).firstOrNull { it.isFile && isPicture(it) }
+        return listOfNotNull(chosenIn(File(own), safe).firstOrNull { isPicture(it) }).plus(places).firstOrNull { it.isFile && isPicture(it) }
+    }
+
+    /**
+     * The pictures chosen for a game in the box art window (BoxArt.keep) in [folder], newest first:
+     * `<ID>.chosen.<time>.jpg`, or `<ID>.chosen.jpg` as older versions named it.
+     */
+    fun chosenIn(folder: File, safe: String): List<File> {
+        val name = Regex(Regex.escape(safe) + """\.chosen(\.\d+)?\.jpg""")
+        return folder.listFiles { file -> file.isFile && name.matches(file.name) }.orEmpty().sortedByDescending { it.lastModified() }
     }
 
     /** A spine found for this game (ScreenScraper's or VNDB's, ArtFinder), or null. */
-    fun spineOf(context: Context, key: String, id: String): File? =
-        File(Places.console(context, key, "spines"), "${safeId(id)}.jpg").takeIf { it.isFile && isPicture(it) }
+    fun spineOf(context: Context, key: String, id: String): File? {
+        val folder = File(Places.console(context, key, "spines"))
+        // One chosen in the box art window comes before one found.
+        return (chosenIn(folder, safeId(id)) + File(folder, "${safeId(id)}.jpg")).firstOrNull { it.isFile && isPicture(it) }
+    }
 
     /** A game's title record's English name and VNDB entry (the app's titles.json), for the art's search. */
     fun recordOf(context: Context, id: String): Pair<String, String> = runCatching {
@@ -105,7 +119,11 @@ object Covers {
             "psp", "dc" -> discs(key)
             "nds" -> out.addAll(gameTdbCovers("ds", id.uppercase()))
             "3ds" -> {
-                val codes = linkedSetOf(productCode3ds(game), gametdbOf(context, id).uppercase())
+                // From the file, the title record, the title ID in the eShop's lists, then the names.
+                val codes = linkedSetOf(
+                    productCode3ds(game), gametdbOf(context, id).uppercase(),
+                    catalogue(context, "3ds-titles").optString(id.uppercase()),
+                )
                 names.forEach { codes.add(catalogue(context, "3ds").optString(ArtFinder.plainName(it))) }
                 codes.filter { it.isNotEmpty() }.forEach { out.addAll(gameTdbCovers("3ds", it)) }
             }
@@ -213,7 +231,6 @@ object Covers {
                 download(address, File(own, "$safe.$type"), eshopCheck = address.contains("art.gametdb.com/switch/"))?.let { return it }
             }
         }
-        if (key == "psp" && game.extension.equals("iso", ignoreCase = true)) return fromPspDisc(game, File(own, "$safe.png"))
         if (key == "psvita") return fromVitaGame(context, id, File(own, "$safe.png"))
         return null
     }
@@ -271,58 +288,17 @@ object Covers {
         false
     }
 
-    /** The art a PSP disc carries for its menu: its large picture, else its icon. */
-    private fun fromPspDisc(disc: File, to: File): File? = try {
-        RandomAccessFile(disc, "r").use { file ->
-            val sector = ByteArray(SECTOR)
-            file.seek(16L * SECTOR)
-            file.readFully(sector)
-            val root = entry(sector, 156)
-            val game = find(file, root, "PSP_GAME") ?: return null
-            val art = find(file, game, "PIC1.PNG") ?: find(file, game, "ICON0.PNG") ?: return null
-            if (art.size <= 0 || art.size > MAX_ISO_READ) return null
-            val bytes = ByteArray(art.size)
-            file.seek(art.sector * SECTOR.toLong())
-            file.readFully(bytes)
-            to.writeBytes(bytes)
-            to
-        }
-    } catch (e: Exception) {
-        Log.i("Furoshiki", "No art on ${disc.name}: ${e.message}")
-        null
-    }
-
-    private class Entry(val sector: Long, val size: Int, val name: String)
-
     private fun int32(bytes: ByteArray, at: Int): Long =
         (0..3).fold(0L) { value, i -> value or ((bytes[at + i].toLong() and 0xFF) shl (8 * i)) }
 
-    /** An ISO 9660 directory record. */
-    private fun entry(bytes: ByteArray, at: Int): Entry {
-        val length = bytes[at + 32].toInt() and 0xFF
-        val name = String(bytes, at + 33, length, Charsets.ISO_8859_1).substringBefore(';')
-        return Entry(int32(bytes, at + 2), int32(bytes, at + 10).toInt(), name)
+    /**
+     * Whether a PSP cover is the picture an older version took from the disc for the console's
+     * menu (480x272 background or 144x80 icon), not a box. No box art source has those sizes.
+     */
+    private fun pspMenuPicture(file: File): Boolean {
+        if (!file.isFile) return false
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+        return (bounds.outWidth == 480 && bounds.outHeight == 272) || (bounds.outWidth == 144 && bounds.outHeight == 80)
     }
-
-    private fun find(file: RandomAccessFile, folder: Entry, name: String): Entry? {
-        if (folder.size <= 0 || folder.size > MAX_ISO_READ) return null
-        val bytes = ByteArray(folder.size)
-        file.seek(folder.sector * SECTOR.toLong())
-        file.readFully(bytes)
-        var at = 0
-        while (at < bytes.size) {
-            val length = bytes[at].toInt() and 0xFF
-            if (length == 0) {
-                at = (at / SECTOR + 1) * SECTOR // records do not cross a sector
-                continue
-            }
-            val found = entry(bytes, at)
-            if (found.name == name) return found
-            at += length
-        }
-        return null
-    }
-
-    private const val SECTOR = 2048
-    private const val MAX_ISO_READ = 8 * 1024 * 1024
 }

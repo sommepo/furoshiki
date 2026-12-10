@@ -57,4 +57,4 @@ When you switch to the *Kanji* tab with `RT` and focus the popup with `X`, D-pad
 
 `Start` and the left stick always stay mapped to the game. When a game presents a choice, all buttons pass through to the game until the next dialogue line. Moving or clicking the mouse exits controller reading mode immediately. This works in scripted console games as well as OCR-read console games (though OCR cannot auto-detect choices).
 
-Customize the activation trigger in Settings › Controls › *Start reading with* (`Select`, `L3`, `R3`, chorded combos like `Select + A` / `L3 + R3` / `LB + RB`, or *Always during dialogue*). You can also toggle the on-screen *Reading mark* and *Reading hints* there.
+Customize the activation trigger in Settings › Controls › *Lookup mode with* (`Select`, `L3`, `R3`, chorded combos like `Select + A` / `L3 + R3` / `LB + RB`, or *Always during dialogue*). You can also toggle the on-screen *Reading mark* and *Reading hints* there.

@@ -420,6 +420,7 @@ private:
     QTimer* companion_watch{}; ///< A hooked program that closes ends the reading
     bool companion_attached{}; ///< The hook has been in its program since the reading began
     bool companion_on{}; ///< A title of this computer is read with the companion (shown, or out of sight under gamescope)
+    bool companion_core{}; ///< The companion was opened beside a console's game (OpenCoreCompanion)
     // The reader's keys while a title of this computer is read and its window is in front (on
     // Windows): taken from the system only while the game is in front, let go when it is not.
     struct ReadingKey {
@@ -438,12 +439,23 @@ private:
     /// The settings pages from the companion's Menu tab: the program's window comes up at the
     /// page `open` chooses, and leaving the pages puts it away again, back to the companion's menu.
     void PagesFromCompanion(const std::function<void()>& open);
+    /// No reading time counted while `held`: the program's own pages stand over a game that goes on.
+    void ReadingHeld(bool held);
     /// The companion's Menu rows (CompanionWindow::Actions::menu).
     [[nodiscard]] QList<CompanionWindow::Actions::Row> CompanionMenu();
     bool quitting{};           ///< The window is closing: nothing shows it again
     void StartCompanion(const Lines::Title& title);
     void EndCompanion();
-    /// The lookups of the line being read: the layer's over the game, else the strip's.
+    /// The companion window, made once, with what it hears of every reading.
+    void MakeCompanion();
+    /// The companion beside the console's game playing (its Game menu's row), or put away again.
+    void OpenCoreCompanion();
+    /// The reading's figures as the game's statistics line counts them.
+    static void CompanionFigures(CompanionWindow::Info& info);
+    /// The companion's Backlog tab: the game screen's backlog list, in its ground.
+    QWidget* CompanionBacklog(QWidget* parent, double text, const QColor& ground);
+    /// The lookups of the line being read: a console game's own beside it, else the layer's over
+    /// the game, else the strip's.
     [[nodiscard]] ReaderUi::LookupFlow* ReadingFlow();
     /// A title read by a hook or OCR has begun: its cards take the game window's picture and the
     /// computer's sound (loopback_audio.h), as a core's take the game's.

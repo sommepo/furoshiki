@@ -10,16 +10,25 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import org.readers.app.reader.ReaderSettings
 import java.io.File
 
 /**
- * AnkiDroid client using its content provider (matching the AddContentApi contract).
- * Requires AnkiDroid's READ_WRITE_DATABASE runtime permission.
+ * An Anki app on this device (AnkiDroid, or an app built from it such as kuma3 Anki), through its
+ * content provider (matching the AddContentApi contract). Requires the app's
+ * READ_WRITE_DATABASE runtime permission.
  */
-class AnkiDroidClient(private val context: Context) : AnkiClient {
+class AnkiDroidClient(
+    private val context: Context,
+    val app: AnkiApp = chosenApp(context)
+) : AnkiClient {
     private class Model(val id: Long, val name: String, val fields: List<String>)
 
     private val resolver get() = context.contentResolver
+    private val notesUri: Uri = Uri.parse("content://${app.authority}/notes")
+    private val modelsUri: Uri = Uri.parse("content://${app.authority}/models")
+    private val decksUri: Uri = Uri.parse("content://${app.authority}/decks")
+    private val mediaUri: Uri = Uri.parse("content://${app.authority}/media")
 
     override fun deckNames(): List<String> = decks().keys.toList()
 
@@ -27,18 +36,18 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
 
     override fun fieldNames(model: String): List<String> =
         models().firstOrNull { it.name == model }?.fields
-            ?: throw AnkiException("AnkiDroid has no note type \"$model\"")
+            ?: throw AnkiException("${app.label} has no note type \"$model\"")
 
     override fun storeMedia(file: File, preferredName: String): String {
         val uri = FileProvider.getUriForFile(context, fileAuthority(context), file)
-        context.grantUriPermission(ANKIDROID_PACKAGE, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             val values = ContentValues().apply {
                 put("file_uri", uri.toString())
                 put("preferred_name", preferredName.substringBeforeLast('.').replace(' ', '_'))
             }
-            val stored = guard { resolver.insert(MEDIA_URI, values) }
-                ?: throw AnkiException("AnkiDroid did not accept the media file")
+            val stored = guard { resolver.insert(mediaUri, values) }
+                ?: throw AnkiException("${app.label} did not accept the media file")
             // The provider answers with a file URI whose path is the stored name.
             return File(stored.path ?: preferredName).name
         } finally {
@@ -54,8 +63,8 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         duplicates: Duplicates
     ): Long {
         val noteType = models().firstOrNull { it.name == model }
-            ?: throw AnkiException("AnkiDroid has no note type \"$model\"")
-        val deckId = decks()[deck] ?: throw AnkiException("AnkiDroid has no deck \"$deck\"")
+            ?: throw AnkiException("${app.label} has no note type \"$model\"")
+        val deckId = decks()[deck] ?: throw AnkiException("${app.label} has no deck \"$deck\"")
         val ordered = noteType.fields.map { fields[it] ?: "" }
         if (ordered.firstOrNull().isNullOrBlank()) {
             throw AnkiException("The first field (${noteType.fields.firstOrNull()}) would be empty")
@@ -80,9 +89,9 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         // AnkiDroid's single-note insert always places new cards in the note type's last-used deck
         // (deckId is only honoured by bulkInsert, which does not return a note ID). Match
         // AddContentApi by moving the newly created cards to the target deck immediately after insert.
-        val created = guard { resolver.insert(NOTES_URI, values) }
-            ?: throw AnkiException("AnkiDroid did not create the note")
-        unsynced = true
+        val created = guard { resolver.insert(notesUri, values) }
+            ?: throw AnkiException("${app.label} did not create the note")
+        markUnsynced(app)
         moveCards(created, deckId, deck)
         afterAdd?.invoke(context)
         return created.lastPathSegment?.toLongOrNull() ?: 0L
@@ -92,21 +101,21 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
     private fun moveCards(note: Uri, deckId: Long, deck: String) {
         val cards = Uri.withAppendedPath(note, "cards")
         val placed = cardDecks(cards)
-        if (placed.isEmpty()) throw AnkiException("AnkiDroid made no cards from this note")
+        if (placed.isEmpty()) throw AnkiException("${app.label} made no cards from this note")
         for ((ord, did) in placed) {
             if (did == deckId) continue
             val values = ContentValues().apply { put(CARD_DECK_ID, deckId) }
             guard { resolver.update(Uri.withAppendedPath(cards, ord), values, null, null) }
         }
         if (cardDecks(cards).any { it.second != deckId }) {
-            throw AnkiException("AnkiDroid added the card to another deck and would not move it to \"$deck\"")
+            throw AnkiException("${app.label} added the card to another deck and would not move it to \"$deck\"")
         }
     }
 
     /** Each card of a note: its ordinal and the deck it is in. */
     private fun cardDecks(cards: Uri): List<Pair<String, Long>> {
         val cursor = guard { resolver.query(cards, arrayOf(CARD_ORD, CARD_DECK_ID), null, null, null) }
-            ?: throw AnkiException("AnkiDroid did not say where the card went")
+            ?: throw AnkiException("${app.label} did not say where the card went")
         return cursor.use { c ->
             val ord = c.getColumnIndexOrThrow(CARD_ORD)
             val did = c.getColumnIndexOrThrow(CARD_DECK_ID)
@@ -121,7 +130,7 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
 
     override fun findNotesWhere(query: String): List<Long> {
         // The provider takes a card browser search where a database would take a selection.
-        val cursor = guard { resolver.query(NOTES_URI, arrayOf("_id"), query, null, null) }
+        val cursor = guard { resolver.query(notesUri, arrayOf("_id"), query, null, null) }
             ?: return emptyList()
         return cursor.use { c ->
             val out = ArrayList<Long>(c.count)
@@ -135,7 +144,7 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         // Where the field stands among each note type's fields.
         val position = models().associate { it.id to it.fields.indexOf(field) }
         val cursor = guard {
-            resolver.query(NOTES_URI, arrayOf("_id", "mid", "flds"), AnkiSearch.notes(noteIds), null, null)
+            resolver.query(notesUri, arrayOf("_id", "mid", "flds"), AnkiSearch.notes(noteIds), null, null)
         } ?: return emptyMap()
         return cursor.use { c ->
             val out = HashMap<Long, String>(c.count)
@@ -149,12 +158,12 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
     }
 
     override fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {
-        val note = Uri.withAppendedPath(NOTES_URI, noteId.toString())
+        val note = Uri.withAppendedPath(notesUri, noteId.toString())
         val (typeId, had, hadTags) = guard { resolver.query(note, arrayOf("mid", "flds", "tags"), null, null, null) }?.use { c ->
             if (c.moveToFirst()) Triple(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty()) else null
-        } ?: throw AnkiException("AnkiDroid no longer has this note")
+        } ?: throw AnkiException("${app.label} no longer has this note")
         val names = models().firstOrNull { it.id == typeId }?.fields
-            ?: throw AnkiException("AnkiDroid did not say what fields this note has")
+            ?: throw AnkiException("${app.label} did not say what fields this note has")
         val values = had.split(FIELD_SEPARATOR).toMutableList()
         while (values.size < names.size) values += ""
         for ((name, value) in fields) {
@@ -167,8 +176,8 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
             put("tags", allTags.joinToString(" "))
         }
         val rows = guard { resolver.update(note, changed, null, null) }
-        if (rows <= 0) throw AnkiException("AnkiDroid did not update the note")
-        unsynced = true
+        if (rows <= 0) throw AnkiException("${app.label} did not update the note")
+        markUnsynced(app)
         afterAdd?.invoke(context)
     }
 
@@ -179,7 +188,7 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         val address = Uri.parse("anki://x-callback-url/browser")
             .buildUpon().appendQueryParameter("search", AnkiSearch.notes(noteIds)).build()
         val intent = Intent(Intent.ACTION_VIEW, address)
-            .setPackage(ANKIDROID_PACKAGE)
+            .setPackage(app.packageName)
             .addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_TASK_ON_HOME
@@ -187,14 +196,14 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         try {
             context.startActivity(intent)
         } catch (e: Exception) {
-            throw AnkiException("This AnkiDroid cannot show a note from another app", e)
+            throw AnkiException("This ${app.label} cannot show a note from another app", e)
         }
     }
 
     private fun decks(): Map<String, Long> {
         val out = LinkedHashMap<String, Long>()
-        val cursor = guard { resolver.query(DECKS_URI, arrayOf("deck_name", "deck_id"), null, null, null) }
-            ?: throw AnkiException("AnkiDroid did not answer. Open AnkiDroid once, then try again.")
+        val cursor = guard { resolver.query(decksUri, arrayOf("deck_name", "deck_id"), null, null, null) }
+            ?: throw AnkiException("${app.label} did not answer. Open ${app.label} once, then try again.")
         cursor.use { c ->
             val name = c.getColumnIndexOrThrow("deck_name")
             val id = c.getColumnIndexOrThrow("deck_id")
@@ -206,8 +215,8 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
     private fun models(): List<Model> {
         val out = ArrayList<Model>()
         val cursor = guard {
-            resolver.query(MODELS_URI, arrayOf("_id", "name", "field_names"), null, null, null)
-        } ?: throw AnkiException("AnkiDroid did not answer. Open AnkiDroid once, then try again.")
+            resolver.query(modelsUri, arrayOf("_id", "name", "field_names"), null, null, null)
+        } ?: throw AnkiException("${app.label} did not answer. Open ${app.label} once, then try again.")
         cursor.use { c ->
             val id = c.getColumnIndexOrThrow("_id")
             val name = c.getColumnIndexOrThrow("name")
@@ -222,41 +231,70 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
     private inline fun <T> guard(block: () -> T): T = try {
         block()
     } catch (e: SecurityException) {
-        throw AnkiException("AnkiDroid has not granted access yet", e)
+        throw AnkiException("${app.label} has not granted access yet", e)
     } catch (e: IllegalArgumentException) {
-        throw AnkiException("AnkiDroid is not installed or too old", e)
+        throw AnkiException("${app.label} is not installed or too old", e)
     } catch (e: Exception) {
-        throw AnkiException("AnkiDroid refused the request: ${e.message}", e)
+        throw AnkiException("${app.label} refused the request: ${e.message}", e)
     }
 
     companion object {
-        const val ANKIDROID_PACKAGE = "com.ichi2.anki"
-        const val PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
-        private const val AUTHORITY = "com.ichi2.anki.flashcards"
         private const val FIELD_SEPARATOR = "\u001f"
         private const val CARD_ORD = "ord"
         private const val CARD_DECK_ID = "deck_id"
-        private val NOTES_URI: Uri = Uri.parse("content://$AUTHORITY/notes")
-        private val MODELS_URI: Uri = Uri.parse("content://$AUTHORITY/models")
-        private val DECKS_URI: Uri = Uri.parse("content://$AUTHORITY/decks")
-        private val MEDIA_URI: Uri = Uri.parse("content://$AUTHORITY/media")
+
+        /** AnkiDroid itself, and the default when no Anki app is installed. */
+        val ANKIDROID = AnkiApp("com.ichi2.anki", "AnkiDroid")
+
+        /** kuma3 Anki: AnkiDroid with RWKV scheduling, under its own application id. */
+        val KUMA3 = AnkiApp("io.github.pedrubik2000.kuma3", "kuma3 Anki")
+
+        /** The Anki apps cards can be added to, in the order they are offered. */
+        val APPS = listOf(ANKIDROID, KUMA3)
 
         fun fileAuthority(context: Context) = context.packageName + ".reader.files"
 
-        fun isInstalled(context: Context): Boolean =
-            context.packageManager.resolveContentProvider(AUTHORITY, 0) != null
-
-        fun hasPermission(context: Context): Boolean =
-            ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
+        /** The known Anki apps installed on this device. */
+        fun installedApps(context: Context): List<AnkiApp> = APPS.filter { isInstalled(context, it) }
 
         /**
-         * True when cards have been added since the last requested AnkiDroid sync. AnkiDroid
-         * normally syncs only when opened or closed, so triggering a sync ensures new cards reach
-         * configured sync servers without waiting for AnkiDroid to be launched.
+         * The Anki app cards go to: the one chosen in Anki setup while it is installed, else the
+         * first installed one, else the chosen one (so that messages name what to install).
+         */
+        fun chosenApp(context: Context): AnkiApp = pickApp(
+            ReaderSettings(context).ankiApp,
+            installedApps(context)
+        )
+
+        /** [chosenApp]'s rule, given the stored choice and what is installed. */
+        fun pickApp(stored: String, installed: List<AnkiApp>): AnkiApp {
+            val wanted = APPS.firstOrNull { it.packageName == stored }
+            return wanted?.takeIf { it in installed } ?: installed.firstOrNull() ?: wanted ?: ANKIDROID
+        }
+
+        fun isInstalled(context: Context, app: AnkiApp = chosenApp(context)): Boolean =
+            context.packageManager.resolveContentProvider(app.authority, 0) != null
+
+        fun hasPermission(context: Context, app: AnkiApp = chosenApp(context)): Boolean =
+            ContextCompat.checkSelfPermission(context, app.permission) == PackageManager.PERMISSION_GRANTED
+
+        /**
+         * True when cards have been added since the last requested sync. AnkiDroid normally
+         * syncs only when opened or closed, so triggering a sync ensures new cards reach
+         * configured sync servers without waiting for the app to be launched.
          */
         @Volatile
         var unsynced = false
             private set
+
+        /** The app the unsynced cards went to. */
+        @Volatile
+        private var unsyncedApp: AnkiApp? = null
+
+        private fun markUnsynced(app: AnkiApp) {
+            unsyncedApp = app
+            unsynced = true
+        }
 
         /** What an app does after each card added: Furochibi asks for a sync a little later. */
         @Volatile
@@ -268,8 +306,9 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
         private var pendingContext: Context? = null
 
         /**
-         * Asks AnkiDroid to sync (its DO_SYNC, which it runs in the background without a screen of
-         * its own, and spaces out by itself), [delayMs] from now; cards added meanwhile go along.
+         * Asks the Anki app to sync (AnkiDroid's DO_SYNC, which it runs in the background without
+         * a screen of its own, and spaces out by itself), [delayMs] from now; cards added
+         * meanwhile go along.
          */
         fun syncSoon(context: Context, delayMs: Long = 20_000L) {
             pendingContext = context.applicationContext
@@ -277,24 +316,35 @@ class AnkiDroidClient(private val context: Context) : AnkiClient {
             main.postDelayed(syncNow, delayMs)
         }
 
-        /** Asks AnkiDroid to sync now when cards were added since the last time; false if none were. */
+        /** Asks the Anki app to sync now when cards were added since the last time; false if none were. */
         fun requestSyncIfUnsynced(context: Context): Boolean {
             if (!unsynced) return false
             requestSync(context)
             return true
         }
 
+        /** The intent that asks [app] to sync. Apps built from AnkiDroid keep its action name. */
+        fun syncIntent(app: AnkiApp): Intent =
+            Intent("com.ichi2.anki.DO_SYNC").setPackage(app.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
         private fun requestSync(context: Context) {
             try {
-                context.startActivity(
-                    Intent("com.ichi2.anki.DO_SYNC").setPackage(ANKIDROID_PACKAGE)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+                context.startActivity(syncIntent(unsyncedApp ?: chosenApp(context)))
                 unsynced = false
             } catch (_: Exception) {
-                // An AnkiDroid without it, or an app in the background that may not start it:
-                // the cards stay for AnkiDroid's own sync when it is opened.
+                // An app without it, or an app in the background that may not start it:
+                // the cards stay for the Anki app's own sync when it is opened.
             }
         }
     }
+}
+
+/**
+ * An Android Anki app that has AnkiDroid's content provider: its package, and the provider and
+ * permission names that AnkiDroid derives from the application id.
+ */
+data class AnkiApp(val packageName: String, val label: String) {
+    val authority get() = "$packageName.flashcards"
+    val permission get() = "$packageName.permission.READ_WRITE_DATABASE"
 }

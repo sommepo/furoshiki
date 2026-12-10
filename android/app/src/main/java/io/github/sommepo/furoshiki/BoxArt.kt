@@ -63,6 +63,14 @@ object BoxArt {
                 if (current()) state(search, source, said)
             }.apply { isDaemon = true }.start()
         }
+        // A title another app plays: Steam's pictures (by the game's number from its export, and
+        // a store search for the name) and VNDB's Windows releases; no console collection has it.
+        if (key == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) {
+            val steamId = AppArt.steamIdOf(io.github.sommepo.furoshiki.companion.AppTitles.find(context, id))
+            run("Steam", true, "Off") { AppArt.steamCovers(steamId, if (own) title else name) to "" }
+            run("VNDB", sources.vndb, "Off") { ArtFinder.vndbCovers(want, anyMatch = !own) to "" }
+            return search
+        }
         run("ScreenScraper", sources.screenScraperReady, if (sources.screenScraper) "Needs an account" else "Off") {
             ArtFinder.screenScraperCovers(sources, want)
         }
@@ -103,11 +111,11 @@ object BoxArt {
     /**
      * Keeps `source` (a picture's address, or a file taken here), its part from (x, y) of size
      * (w, h) in fractions of it, as the game's chosen cover: at most 1400 high, JPEG, in the
-     * console's covers folder as `<ID>.chosen.jpg`, which Covers.of and the page take before any
+     * console's covers folder as `<ID>.chosen.<time>.jpg`, which Covers.of and the page take before any
      * other, a built-in one included. The games' list gets it at once.
      * Returns the cover's path, or null.
      */
-    fun keep(context: Context, key: String, id: String, source: String, x: Double, y: Double, w: Double, h: Double): String? {
+    fun keep(context: Context, key: String, id: String, source: String, x: Double, y: Double, w: Double, h: Double, spine: Boolean = false): String? {
         val bytes = if (source.startsWith("/")) {
             File(source).takeIf { it.canonicalPath.startsWith(context.cacheDir.canonicalPath) }?.readBytes() ?: return null
         } else {
@@ -134,29 +142,33 @@ object BoxArt {
             drawColor(Color.WHITE)
             drawBitmap(sized, 0f, 0f, null)
         }
-        val folder = File(Places.console(context, key, "covers"))
+        // A spine goes beside the found ones, where Covers.spineOf looks first.
+        val folder = File(Places.console(context, key, if (spine) "spines" else "covers")).apply { mkdirs() }
         val safe = Covers.safeId(id)
-        val to = File(folder, "$safe.chosen.jpg")
-        val partial = File(folder, "$safe.chosen.jpg.new")
+        // A new name each time: the page loads pictures by their path, and a picture written over
+        // an old one's path would be shown as the old one from the WebView's cache.
+        val to = File(folder, "$safe.chosen.${System.currentTimeMillis()}.jpg")
+        val partial = File(folder, to.name + ".new")
         val written = runCatching { partial.outputStream().use { flat.compress(Bitmap.CompressFormat.JPEG, 92, it) } }.getOrDefault(false)
         listOf(picture, part, sized, flat).distinct().forEach { it.recycle() }
         if (!written || !partial.renameTo(to)) {
             partial.delete()
             return null
         }
-        setCover(context, key, id, to.path)
-        Log.i("Furoshiki", "box art: $id: cover chosen (${if (source.startsWith("/")) "a picture brought" else source.substringBefore('?')})")
+        Covers.chosenIn(folder, safe).filter { it != to }.forEach { it.delete() }
+        setCover(context, key, id, to.path, if (spine) "spine" else "cover")
+        Log.i("Furoshiki", "box art: $id: ${if (spine) "spine" else "cover"} chosen (${if (source.startsWith("/")) "a picture brought" else source.substringBefore('?')})")
         return to.path
     }
 
     /** The games' list of the console with the cover, so that the page shows it before the next look. */
-    private fun setCover(context: Context, key: String, id: String, cover: String) {
+    private fun setCover(context: Context, key: String, id: String, cover: String, field: String = "cover") {
         val file = Places.gamesFile(context, key)
         runCatching {
             val list = JSONArray(file.readText())
             for (i in 0 until list.length()) {
                 val game = list.optJSONObject(i) ?: continue
-                if (game.optString("id") == id) game.put("cover", cover)
+                if (game.optString("id") == id) game.put(field, cover)
             }
             val partial = File(file.path + ".new")
             partial.writeText(list.toString())

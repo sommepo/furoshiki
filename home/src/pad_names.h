@@ -10,7 +10,7 @@
 /**
  * What the buttons of the controller in the hand are called, by its kind: the one place the
  * program names them (the controller screen, the feet's caps, the popup's key marks, the reading
- * hints, "Start reading with", the Keys page). SDL numbers buttons by position (south, east, west,
+ * hints, "Lookup mode with", the Keys page). SDL numbers buttons by position (south, east, west,
  * north), so the letter written on each comes from the pad's kind. No SDL here: the caller turns
  * SDL's controller type into a Kind (main_window.cpp), so this can be tested on its own.
  */

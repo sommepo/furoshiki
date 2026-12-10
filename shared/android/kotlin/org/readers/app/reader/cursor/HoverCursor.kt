@@ -75,7 +75,9 @@ object HoverCursor {
     const val SOURCE_PAD = 4
 
     /** Whether there is anything to point at: a game is running and its text is being read. */
-    var armed: () -> Boolean = { ReaderSession.isActive && ReaderSession.profileStatus.loaded }
+    var armed: () -> Boolean = {
+        ReaderSession.isActive && (ReaderSession.profileStatus.loaded || ReaderSession.current != null || ReaderSession.ocrActive)
+    }
 
     /**
      * Takes the sticks away from the game, which sees them at rest from then on, or hands them
@@ -223,6 +225,7 @@ object HoverCursor {
             if (active) cancel()
             return false
         }
+        if (pressed) ReadMode.onPointerUsed()
         hold(source, pressed)
         return true
     }
@@ -234,6 +237,7 @@ object HoverCursor {
             if (active) cancel()
             return
         }
+        if (pressed) ReadMode.onPointerUsed()
         hold(SOURCE_HOTKEY, pressed)
     }
 

@@ -903,6 +903,10 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
             }
             const ReadBy how = HowRead(titles[i].game);
             PutReadBy(p, tiny, sx + g.sw * 0.5, top_y - 13.0, how, ReadColour(how), l.muted, false, 1e9, true);
+            if (ResumeSaved(titles[i].game) > 0) {
+                // Quit with its place kept: the ribbon over that mark.
+                PutResumeMark(p, tiny, sx + g.sw * 0.5, top_y - 28.0, l.ink, true);
+            }
         } else {
             Put(p, tiny, sx + g.sw * 0.5, top_y - 10.0, QStringLiteral("＋"), is_active ? l.accent : Faded(l.muted, 0.78), 2);
         }
@@ -1101,9 +1105,12 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
         p.drawRoundedRect(card, 7.0, 7.0);
 
         const double ix = card.left() + 18.0;
-        const QString sys = SystemLabel(library, st.system).toUpper();
+        const QString sys = SystemShown(game, st.system).toUpper();
         const double id_end = ix + Put(p, tiny, ix, card.top() + 20.0, QStringLiteral("%1 · %2").arg(sys, game.id.toUpper()), l.muted);
-        PutReadBy(p, tiny, id_end + 12, card.top() + 20.0, HowRead(game), ReadColour(HowRead(game)), l.muted, false);
+        const double read_end = PutReadBy(p, tiny, id_end + 12, card.top() + 20.0, HowRead(game), ReadColour(HowRead(game)), l.muted, false);
+        if (ResumeSaved(game) > 0) {
+            PutResumeMark(p, tiny, read_end + 6, card.top() + 20.0, l.ink);
+        }
         if (rec.figures.Known()) {
             const QString jtxt = QStringLiteral("JITEN %1/5").arg(Home::Jiten::BadgeText(rec.figures.difficulty).toUpper());
             Put(p, tiny, card.right() - 18.0, card.top() + 20.0, jtxt, l.accent, 1);
@@ -1337,6 +1344,10 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     if (!day.isEmpty()) {
         Put(p, tiny, tx, y, Paint::Fit(QStringLiteral("LAST READ  ") + DayText(day, true).toUpper(), tiny, tw), l.muted);
     }
+    if (const qint64 resume = ResumeSaved(game); resume > 0) {
+        y += day.isEmpty() ? 0.0 : 20.0;
+        PutResumeLine(p, tiny, tx, y, resume, l.ink, l.muted, tw);
+    }
 
     // How far, and the way in.
     double by = std::max(cover.bottom(), y) + 24.0;
@@ -1558,7 +1569,11 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         const double jiten_end = PutJiten(p, tiny, ix, 229, RecordOf(game.id).figures, l.muted, iw);
         {
             const double at = jiten_end > ix ? jiten_end + 16 : ix;
-            PutReadBy(p, tiny, at, 229, HowRead(game), ReadColour(HowRead(game)), l.muted, true, iw - (at - ix));
+            const double read_end = PutReadBy(p, tiny, at, 229, HowRead(game), ReadColour(HowRead(game)), l.muted, true, iw - (at - ix), false,
+                                              ReadSaid(game));
+            if (ResumeSaved(game) > 0 && read_end + 16 < ix + iw) {
+                PutResumeMark(p, tiny, read_end + 10, 229, l.ink);
+            }
         }
         const QString meta = QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
@@ -1638,7 +1653,10 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
             const QFont sys_face = ShelfFont(l.display, 9.5, 0.08);
             Put(p, sys_face, ShelfLeft + 10, ry + 19, Paint::Fit(SystemLabel(library, t.system).toUpper(), sys_face, 78), on ? l.ink : l.muted);
             const ReadBy how = HowRead(g);
-            PutReadBy(p, sys_face, ShelfLeft + 10, ry + 33, how, ReadColour(how), l.muted, false);
+            const double read_end = PutReadBy(p, sys_face, ShelfLeft + 10, ry + 33, how, ReadColour(how), l.muted, false);
+            if (ResumeSaved(g) > 0) {
+                PutResumeMark(p, sys_face, read_end + 6, ry + 33, on ? l.ink : l.muted);
+            }
             QColor tint;
             const QPixmap laid = CaseSpine(g, case_h * device, &tint);
             double len = 260.0;
@@ -1926,10 +1944,14 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
         const qint64 read = tr != nullptr ? tr->read : g.chars;
         const qint64 spent = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
         const int pct = tr != nullptr && tr->total > 0 ? std::clamp(static_cast<int>(std::lround(100.0 * read / tr->total)), 0, 100) : -1;
-        const QString sys = SystemLabel(library, t.system).toUpper();
+        const QString sys = SystemShown(g, t.system).toUpper();
         const double id_end = ShelfLeft + Put(p, tiny, ShelfLeft, 504, QStringLiteral("%1 · %2").arg(sys, g.id.toUpper()), l.muted);
         const double jiten_end = PutJiten(p, tiny, id_end + 16, 504, RecordOf(g.id).figures, l.muted, area_w - 360 - (id_end + 16 - ShelfLeft));
-        PutReadBy(p, tiny, jiten_end + 16, 504, HowRead(g), ReadColour(HowRead(g)), l.muted, true, ShelfLeft + area_w - 360 - jiten_end - 16);
+        const double read_end = PutReadBy(p, tiny, jiten_end + 16, 504, HowRead(g), ReadColour(HowRead(g)), l.muted, true,
+                                          ShelfLeft + area_w - 360 - jiten_end - 16, false, ReadSaid(g));
+        if (ResumeSaved(g) > 0 && read_end + 16 < ShelfLeft + area_w - 360) {
+            PutResumeMark(p, tiny, read_end + 10, 504, l.ink);
+        }
         const QString said = ShelfTitleOf(g.id, g.title);
         const bool jp = HasJapanese(said);
         const QFont tface = jp ? ShelfFont(l.text, 28) : ShelfFont(l.display, 26, 0.03);
@@ -2153,8 +2175,25 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     if (fp > 0.5) {
         shelf_hits.append({key, 3, 0});
     }
+    // Beside it, the way off the shelf (Delete does the same).
+    const QFont remove_face = ShelfFont(l.display, 11, 0.16);
+    const QRectF remove(key.right() + 12, key.top(), QFontMetricsF(remove_face).horizontalAdvance(QStringLiteral("REMOVE")) + 48, key.height());
+    p.setPen(QPen(ShelfHovered(35, 0) ? l.ink : l.rule, 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(remove.adjusted(0.5, 0.5, -0.5, -0.5));
+    Put(p, remove_face, remove.center().x(), remove.center().y() + 4, QStringLiteral("REMOVE"), ShelfHovered(35, 0) ? l.ink : l.muted, 2);
+    if (fp > 0.5) {
+        shelf_hits.append({remove, 35, 0});
+    }
+    // Beside them, the last day read, and where it starts when it was quit with its place kept.
+    const qint64 resume = ResumeSaved(game);
     if (!day.isEmpty()) {
-        Put(p, small, key.right() + 22, key.center().y() + 4, QStringLiteral("LAST READ  ") + DayText(day, true), l.muted);
+        Put(p, small, remove.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4, QStringLiteral("LAST READ  ") + DayText(day, true),
+            l.muted);
+    }
+    if (resume > 0) {
+        PutResumeLine(p, small, remove.right() + 22, day.isEmpty() ? key.center().y() + 4 : key.bottom() - 6, resume, l.ink, l.muted,
+                      column - (remove.right() + 22 - ShelfLeft));
     }
     if (tracked != nullptr && tracked->total > 0) {
         const QRectF bar(ShelfLeft, key.bottom() + 16, column, 2);
@@ -2176,7 +2215,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     if (!about_full) {
     double ends = PutJiten(p, small, ShelfLeft, y, record.figures, l.muted, column);
     ends = PutReadBy(p, small, ends > ShelfLeft ? ends + 18 : ShelfLeft, y, HowRead(game), ReadColour(HowRead(game)), l.muted, true,
-                     column - (ends - ShelfLeft) - 18);
+                     column - (ends - ShelfLeft) - 18, false, ReadSaid(game));
     if (ends > ShelfLeft) {
         y += 30;
     }
@@ -2333,9 +2372,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     if (about_cut || about_full) {
         stage_keys.append({about_full ? QStringLiteral("M LESS") : QStringLiteral("M MORE"), Qt::Key_M});
     }
-    if (title.game.app == Lines::AppKey) {
-        stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
-    }
+    stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
     stage_keys.append({QStringLiteral("F2 SETTINGS"), Qt::Key_F2});
     PutKeys(p, tiny, ShelfRight, 674, stage_keys);
     p.restore();

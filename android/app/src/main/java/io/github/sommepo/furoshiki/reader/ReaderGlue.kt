@@ -193,7 +193,19 @@ object ReaderGlue : ReaderNative.Frontend {
     var held = false
         set(value) {
             field = value
+            ReaderSession.pausedForReading = value
             update()
+        }
+
+    /**
+     * True while Furoshiki's own menu (the Game menu, the Quick menu, a setting over the game) is
+     * open: the reader stays shown, but no reading time is counted.
+     */
+    var menuOpen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            ReaderSession.setReading(inFront && !value)
         }
 
     private fun update() {
@@ -209,7 +221,7 @@ object ReaderGlue : ReaderNative.Frontend {
         overlay?.visibility = if (front) View.VISIBLE else View.GONE
         // Back from the settings: the on-screen buttons as they are set now.
         activity?.let { overlay?.touchButtonsAlways = ReaderSettings(it).touchButtons }
-        ReaderSession.setReading(front)
+        ReaderSession.setReading(front && !menuOpen)
         if (!front) HoverCursor.cancel()
         if (keepSecond) second?.start() else second?.stop()
     }

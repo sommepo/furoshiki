@@ -109,9 +109,8 @@ void StickCursor::Detach() {
 }
 
 void StickCursor::OnButton(bool pressed) {
-    if (button < 0) {
-        return;
-    }
+    // Without a button of its own the cursor is still held by a frontend's combo
+    // (InputFilter::HoldCursor).
     if (!armed) {
         Cancel();
         return;

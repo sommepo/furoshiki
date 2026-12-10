@@ -91,11 +91,19 @@ class BacklogView(
     /** The popup over the lines. */
     val lookups: LookupLayer
 
+    /** The row above the lines: the search field and Clear duplicates. */
+    private val topBar: LinearLayout
+
+    /** Puts [view] (a screen's back arrow) at the start of the row above the lines. */
+    fun addLeading(view: View) {
+        topBar.addView(view, 0, LayoutParams(WRAP, WRAP).apply { marginEnd = dp(4f) })
+    }
+
     init {
         orientation = VERTICAL
         ReaderTextView.markStyle = settings.wordMark
         ReaderTextView.markColour = settings.wordMarkColour
-        val topBar = LinearLayout(context).apply {
+        topBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
@@ -104,6 +112,7 @@ class BacklogView(
             val search = EditText(context).apply {
                 setHint(R.string.reader_backlog_search)
                 isSingleLine = true
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
                 addTextChangedListener(object : TextWatcher {
                     override fun afterTextChanged(s: Editable) {

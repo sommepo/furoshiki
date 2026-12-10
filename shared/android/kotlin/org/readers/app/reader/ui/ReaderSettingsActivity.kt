@@ -684,7 +684,8 @@ class ReaderSettingsActivity : ReaderScreen() {
             }
             if (!ReaderSettings.hasController(context)) {
                 hidden += listOf(
-                    ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
+                    ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_READ_MARK, ReaderSettings.KEY_READ_HINTS,
+                    ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
                     ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,
                 )
             }

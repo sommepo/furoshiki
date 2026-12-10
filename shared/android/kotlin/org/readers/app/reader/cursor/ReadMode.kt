@@ -1,0 +1,424 @@
+// SPDX-FileCopyrightText: Furoshiki contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+package org.readers.app.reader.cursor
+
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import org.readers.app.reader.ReaderSession
+import org.readers.app.reader.ui.PopupKeys
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
+
+/**
+ * Controller reading mode: walks words on screen with the d-pad while leaving South, Start, and
+ * the left stick to the game so dialogue can be advanced without leaving reading mode.
+ *
+ * Activated by [button] (Select by default, matching desktop's "Lookup mode with"). When bound
+ * to Select, toggling fires on key release if no chord button (such as Start for the game menu or
+ * L1/R1 for the guide) was pressed while Select was held. Main thread throughout.
+ */
+object ReadMode {
+    enum class Key {
+        LEFT, RIGHT, UP, DOWN,
+        UNKNOWN_PREV, UNKNOWN_NEXT,
+        SHORTER, LONGER,
+        TAB_PREV, TAB_NEXT,
+        MINE_AUDIO, MINE_NO_AUDIO, TOGGLE_MORE,
+    }
+
+    interface Host {
+        fun onReadModeChanged()
+        fun onReadKey(key: Key): Boolean
+        fun onReadScroll(dy: Int)
+        fun hasReadableText(): Boolean
+    }
+
+    /** Button that toggles reading mode (Android KeyEvent code), or -1 for none. */
+    @Volatile
+    var button: Int = KeyEvent.KEYCODE_BUTTON_SELECT
+        private set
+
+    /** Whether to show the top-left reading status badge. */
+    @Volatile
+    var showMark: Boolean = true
+        private set
+
+    /** Whether to show the bottom controller hint bar while reading. */
+    @Volatile
+    var showHints: Boolean = true
+        private set
+
+    /** True while reading mode is active. */
+    @Volatile
+    var active: Boolean = false
+        private set
+
+    /** True while the user stepped into the open lookup popup modal (via R3 / L3). */
+    @Volatile
+    var inPopup: Boolean = false
+        private set
+
+    /** Whether reading mode can be armed for the current session. */
+    var armed: () -> Boolean = {
+        ReaderSession.isActive && (ReaderSession.profileStatus.loaded || ReaderSession.current != null || ReaderSession.ocrActive)
+    }
+
+    /** True while the game is presenting a dialogue choice (hands all buttons back to the game). */
+    var choicesUp: () -> Boolean = { ReaderSession.currentChoices != null }
+
+    /** Called when Select + Start is pressed while Select is held for tap-toggle. */
+    var onMenuChord: () -> Unit = {}
+
+    /** Called when Select + L1 (1) or Select + R1 (2) is pressed while Select is held. */
+    var onGuideChord: (Int) -> Boolean = { false }
+
+    private val hosts = CopyOnWriteArrayList<Host>()
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Keys consumed on ACTION_DOWN so their repeats and ACTION_UP are also consumed. */
+    private val taken = HashSet<Int>()
+
+    /** True while Select is held waiting to see if it is a solo tap or a chord. */
+    private var selectPending = false
+
+    /** D-pad repeat state. */
+    private var repeatKey: Key? = null
+    private var repeatIntervalMs = REPEAT_STEP_MS
+    private val repeatTick = object : Runnable {
+        override fun run() {
+            val key = repeatKey ?: return
+            if (!active || inPopup || choicesUp()) {
+                stopRepeat()
+                return
+            }
+            dispatchKey(key)
+            repeatIntervalMs = (repeatIntervalMs - 20L).coerceAtLeast(REPEAT_MIN_MS)
+            main.postDelayed(this, repeatIntervalMs)
+        }
+    }
+
+    /** Right stick Y scroll state. */
+    private var scrollAxis = 0f
+    private val scrollTick = object : Runnable {
+        override fun run() {
+            if (!active || inPopup || abs(scrollAxis) < SCROLL_DEAD) {
+                scrollAxis = 0f
+                return
+            }
+            val dy = (scrollAxis * abs(scrollAxis) * SCROLL_STEP).toInt()
+            hosts.forEach { it.onReadScroll(dy) }
+            main.postDelayed(this, FRAME_MS)
+        }
+    }
+
+    /** Right stick X debounce (prevents rapid resize repeats from one push). */
+    private var resizeDir = 0
+
+    /** Hat d-pad and trigger axis states. */
+    private val hatDown = BooleanArray(4)
+    private val triggerDown = BooleanArray(2)
+
+    fun configure(button: Int, showMark: Boolean = true, showHints: Boolean = true) {
+        if (button != this.button) {
+            selectPending = false
+        }
+        this.button = button
+        this.showMark = showMark
+        this.showHints = showHints
+        if (button < 0 && active) stop() else notifyHosts()
+    }
+
+    fun attach(host: Host) {
+        hosts.addIfAbsent(host)
+    }
+
+    fun detach(host: Host) {
+        hosts.remove(host)
+    }
+
+    fun toggle() {
+        if (active) stop() else start()
+    }
+
+    fun start() {
+        if (active || !armed()) return
+        active = true
+        inPopup = false
+        HoverCursor.cancel()
+        PopupKeys.inputFrom(pad = true)
+        notifyHosts()
+    }
+
+    fun stop() {
+        if (!active && !inPopup && !selectPending) return
+        active = false
+        inPopup = false
+        selectPending = false
+        stopRepeat()
+        scrollAxis = 0f
+        resizeDir = 0
+        hatDown.fill(false)
+        taken.clear()
+        notifyHosts()
+    }
+
+    /**
+     * Two buttons held together did a shortcut of their own (a combo): a tap of Select that was
+     * waiting to start or stop reading is not one, and a d-pad step repeating stops.
+     */
+    fun onChord() {
+        selectPending = false
+        stopRepeat()
+    }
+
+    fun exitPopup() {
+        if (!inPopup) return
+        inPopup = false
+        notifyHosts()
+    }
+
+    /** Called when the player explicitly moves or taps the pointer, ending reading mode. */
+    fun onPointerUsed() {
+        if (active) stop()
+    }
+
+    /** The button that steps into/out of the popup (R3, or L3 if R3 is the toggle button). */
+    val intoPopupButton: Int
+        get() = if (button == KeyEvent.KEYCODE_BUTTON_THUMBR) KeyEvent.KEYCODE_BUTTON_THUMBL else KeyEvent.KEYCODE_BUTTON_THUMBR
+
+    /**
+     * Handles controller key events for reading mode. Returns true when consumed so the game
+     * does not receive the event.
+     */
+    fun onKey(event: KeyEvent, inGame: Boolean): Boolean {
+        val code = event.keyCode
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (taken.contains(code)) return true
+                // Handle Select chords (Select + Start = menu, Select + L1/R1 = guide) while Select is held.
+                if (selectPending) {
+                    if (code == KeyEvent.KEYCODE_BUTTON_START) {
+                        selectPending = false
+                        taken.add(code)
+                        onMenuChord()
+                        return true
+                    }
+                    if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {
+                        val shoulder = if (code == KeyEvent.KEYCODE_BUTTON_L1) 1 else 2
+                        if (onGuideChord(shoulder)) {
+                            selectPending = false
+                            taken.add(code)
+                            return true
+                        }
+                    }
+                    selectPending = false
+                }
+
+                // Toggle button check.
+                if (button >= 0 && code == button && (inGame || active)) {
+                    if (!active && !armed()) return false
+                    if (button == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                        selectPending = true
+                        taken.add(code)
+                        return true
+                    }
+                    toggle()
+                    taken.add(code)
+                    return true
+                }
+
+                if (!active) return false
+
+                // While choices are up, hand all game buttons back to the game.
+                if (choicesUp()) return false
+
+                // When inside the popup modal, R3 (or L3) exits back to word walking; other keys go to PopupKeys.
+                if (inPopup) {
+                    if (code == intoPopupButton) {
+                        exitPopup()
+                        taken.add(code)
+                        return true
+                    }
+                    return false
+                }
+
+                // Reading mode on text: Back exits reading mode.
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    stop()
+                    taken.add(code)
+                    return true
+                }
+
+                // Enter popup modal if a popup is open.
+                if (code == intoPopupButton && PopupKeys.isOpen) {
+                    inPopup = true
+                    stopRepeat()
+                    taken.add(code)
+                    notifyHosts()
+                    return true
+                }
+
+                val key = mapKey(code) ?: return false
+                PopupKeys.inputFrom(pad = true)
+                dispatchKey(key)
+                if (key == Key.LEFT || key == Key.RIGHT || key == Key.UP || key == Key.DOWN) {
+                    startRepeat(key)
+                }
+                taken.add(code)
+                return true
+            }
+            KeyEvent.ACTION_UP -> {
+                val wasTaken = taken.remove(code)
+                if (code == KeyEvent.KEYCODE_BUTTON_SELECT && selectPending) {
+                    selectPending = false
+                    if (inGame || active) toggle()
+                    return true
+                }
+                val mapped = mapKey(code)
+                if (mapped != null && mapped == repeatKey) {
+                    stopRepeat()
+                }
+                return wasTaken
+            }
+        }
+        return false
+    }
+
+    /**
+     * Handles hat d-pad, trigger axes (L2/R2), and right stick (resize/scroll) while reading.
+     * Left stick is intentionally left to the game. Returns true if the entire motion event should
+     * be kept from the game (never true when left stick is moved, so the game still gets it).
+     */
+    fun onMotion(event: MotionEvent, inGame: Boolean): Boolean {
+        if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0 || event.action != MotionEvent.ACTION_MOVE) {
+            return false
+        }
+        // Trigger axes can also act as the toggle button (if bound to L2/R2) or popup tab switches.
+        val l2 = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+        val r2 = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+        handleTriggerAxis(0, KeyEvent.KEYCODE_BUTTON_L2, l2, inGame)
+        handleTriggerAxis(1, KeyEvent.KEYCODE_BUTTON_R2, r2, inGame)
+
+        if (!active || inPopup || choicesUp()) {
+            hatDown.fill(false)
+            scrollAxis = 0f
+            resizeDir = 0
+            return false
+        }
+
+        // Hat d-pad walks words.
+        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val hatKeys = arrayOf(
+            Key.LEFT to (hatX < -0.5f),
+            Key.RIGHT to (hatX > 0.5f),
+            Key.UP to (hatY < -0.5f),
+            Key.DOWN to (hatY > 0.5f),
+        )
+        for (i in hatKeys.indices) {
+            val (key, down) = hatKeys[i]
+            if (down != hatDown[i]) {
+                hatDown[i] = down
+                if (down) {
+                    PopupKeys.inputFrom(pad = true)
+                    dispatchKey(key)
+                    startRepeat(key)
+                } else if (repeatKey == key) {
+                    stopRepeat()
+                }
+            }
+        }
+
+        // Right stick X adjusts match length (shorter/longer).
+        val rx = event.getAxisValue(MotionEvent.AXIS_Z)
+        val newResize = when {
+            rx < -RESIZE_THRESHOLD -> -1
+            rx > RESIZE_THRESHOLD -> 1
+            abs(rx) < RESIZE_RELEASE -> 0
+            else -> resizeDir
+        }
+        if (newResize != resizeDir) {
+            resizeDir = newResize
+            if (newResize < 0) dispatchKey(Key.SHORTER)
+            else if (newResize > 0) dispatchKey(Key.LONGER)
+        }
+
+        // Right stick Y scrolls the popup.
+        val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
+        val wasScrolling = abs(scrollAxis) >= SCROLL_DEAD
+        scrollAxis = ry
+        if (!wasScrolling && abs(ry) >= SCROLL_DEAD) {
+            main.post(scrollTick)
+        }
+
+        // Never swallow the whole MotionEvent here because the left stick stays the game's;
+        // GameActivity strips hat/trigger/right-stick axes while ReadMode.active is true.
+        return false
+    }
+
+    private fun handleTriggerAxis(index: Int, code: Int, value: Float, inGame: Boolean) {
+        val down = if (triggerDown[index]) value > 0.25f else value > 0.5f
+        if (down == triggerDown[index]) return
+        triggerDown[index] = down
+        if (!down) return
+        if (button == code && (inGame || active)) {
+            if (active || armed()) toggle()
+            return
+        }
+        if (active && !inPopup && !choicesUp()) {
+            dispatchKey(if (index == 0) Key.TAB_PREV else Key.TAB_NEXT)
+        }
+    }
+
+    private fun mapKey(code: Int): Key? {
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> return Key.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return Key.RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> return Key.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> return Key.DOWN
+            KeyEvent.KEYCODE_BUTTON_L1 -> return Key.UNKNOWN_PREV
+            KeyEvent.KEYCODE_BUTTON_R1 -> return Key.UNKNOWN_NEXT
+            KeyEvent.KEYCODE_BUTTON_L2 -> return Key.TAB_PREV
+            KeyEvent.KEYCODE_BUTTON_R2 -> return Key.TAB_NEXT
+        }
+        return when (PopupKeys.faceButtonOf(code)) {
+            "west" -> Key.MINE_AUDIO
+            "north" -> Key.MINE_NO_AUDIO
+            "east" -> Key.TOGGLE_MORE
+            else -> null
+        }
+    }
+
+    private fun dispatchKey(key: Key) {
+        hosts.forEach { it.onReadKey(key) }
+    }
+
+    private fun startRepeat(key: Key) {
+        stopRepeat()
+        repeatKey = key
+        repeatIntervalMs = REPEAT_STEP_MS
+        main.postDelayed(repeatTick, REPEAT_INITIAL_MS)
+    }
+
+    private fun stopRepeat() {
+        repeatKey = null
+        main.removeCallbacks(repeatTick)
+    }
+
+    private fun notifyHosts() {
+        hosts.forEach { it.onReadModeChanged() }
+    }
+
+    private const val REPEAT_INITIAL_MS = 380L
+    private const val REPEAT_STEP_MS = 140L
+    private const val REPEAT_MIN_MS = 60L
+    private const val SCROLL_DEAD = 0.25f
+    private const val SCROLL_STEP = 26f
+    private const val FRAME_MS = 16L
+    private const val RESIZE_THRESHOLD = 0.55f
+    private const val RESIZE_RELEASE = 0.25f
+}

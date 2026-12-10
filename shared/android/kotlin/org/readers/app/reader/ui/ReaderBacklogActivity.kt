@@ -21,25 +21,35 @@ class ReaderBacklogActivity : ReaderScreen() {
             startActivity(android.content.Intent(this, DictionaryManagerActivity::class.java))
         }
         content.addView(backlog, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        // Whose lines these are, under the title.
-        runCatching { ReaderSession.database(this).gameTitle(game) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { toolbar.subtitle = it }
         overGame()
         current = this
     }
 
     /**
-     * The screen as a panel over the game: its ground as solid as the popup's (Popup › Opacity),
-     * the game still seen round it, and a tap outside the panel closes it. The window is only
-     * see-through where the app's manifest gives this screen a translucent theme.
+     * The screen as a solid panel over the game, the game still seen round it, and a tap outside
+     * the panel closes it. No header: the back arrow goes at the start of the search row, so the
+     * lines have the height. The window is only see-through where the app's manifest gives this
+     * screen a translucent theme.
      */
     private fun overGame() {
         val panel = content.parent as? android.view.ViewGroup ?: return
         val frame = panel.parent as? android.view.ViewGroup ?: return
-        val opacity = org.readers.app.reader.ReaderSettings(this).popupOpacity.let { if (it == 0) 100 else it }
         val ground = (panel.background as? android.graphics.drawable.ColorDrawable)?.color
             ?: com.google.android.material.color.MaterialColors.getColor(panel, com.google.android.material.R.attr.colorSurface)
-        panel.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ground, opacity * 255 / 100))
-        toolbar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        panel.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ground, 255))
+        // The header and the rule under it give their room to the lines.
+        for (i in 0 until panel.childCount) panel.getChildAt(i).takeIf { it !== content }?.visibility = android.view.View.GONE
+        val arrow = toolbar.navigationIcon
+        if (arrow != null) {
+            toolbar.navigationIcon = null
+            backlog.addLeading(android.widget.ImageButton(this).apply {
+                setImageDrawable(arrow)
+                background = null
+                contentDescription = getString(R.string.reader_back)
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                setOnClickListener { finish() }
+            })
+        }
         // Taps on the panel stay there; only the space round it closes.
         panel.isClickable = true
         frame.removeView(panel)
@@ -48,7 +58,7 @@ class ReaderBacklogActivity : ReaderScreen() {
         }
         val wide = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
         outside.addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, MATCH).apply {
-            setMargins(dp(if (wide) 56f else 16f), dp(24f), dp(if (wide) 56f else 16f), dp(24f))
+            setMargins(dp(if (wide) 32f else 8f), dp(12f), dp(if (wide) 32f else 8f), dp(12f))
         })
         frame.addView(outside, android.view.ViewGroup.LayoutParams(MATCH, MATCH))
     }

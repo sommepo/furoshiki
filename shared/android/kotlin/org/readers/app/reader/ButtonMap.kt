@@ -18,7 +18,8 @@ import android.content.SharedPreferences
  *
  * Within a layer an action is on one button and a button does one thing: [assign] takes the
  * action off its other buttons and frees the button first. On a console's layer what comes from
- * all consoles is shadowed rather than changed ("-1", "none" there).
+ * all consoles is shadowed rather than changed ("-1", "none" there). Beside its button an action
+ * may be on one combo, two buttons held together ([setCombo], [chords]).
  *
  * The game's own buttons are here as well, with the desktop's keys: `pad_button_<id>` is the
  * input (south, l2...: the controller's button, by where it lies) that presses the console's
@@ -29,10 +30,12 @@ object ButtonMap {
     const val ACTION_PREFIX = "reader_button_action_"
     const val NONE = "none"
     const val POINTER = "pointer"
+    const val READ = "furoshiki_read"
 
     /** The actions kept in a setting of their own, by action id. */
     val SETTINGS: Map<String, String> = linkedMapOf(
         POINTER to ReaderSettings.KEY_CURSOR_BUTTON,
+        READ to ReaderSettings.KEY_READ_BUTTON,
         "reader_menu" to ReaderSettings.KEY_MENU_BUTTON,
         "reader_pause_stats" to ReaderSettings.KEY_STATS_BUTTON,
         "reader_next_choice" to ReaderSettings.KEY_NEXT_CHOICE_BUTTON,
@@ -49,8 +52,11 @@ object ButtonMap {
 
     private fun text(values: Map<String, *>, key: String): String? = values[key]?.toString()
 
-    private fun defaultOf(setting: String): Int =
-        if (setting == ReaderSettings.KEY_CURSOR_BUTTON) Console.CURSOR_BUTTON_DEFAULT else -1
+    private fun defaultOf(setting: String): Int = when (setting) {
+        ReaderSettings.KEY_CURSOR_BUTTON -> Console.CURSOR_BUTTON_DEFAULT
+        ReaderSettings.KEY_READ_BUTTON -> android.view.KeyEvent.KEYCODE_BUTTON_SELECT
+        else -> -1
+    }
 
     /** A setting's button as a game of [console] has it (null: all consoles'). */
     fun setting(values: Map<String, *>, setting: String, console: String?): Int {
@@ -98,7 +104,8 @@ object ButtonMap {
 
     private fun ownKeys(values: Map<String, *>, console: String): List<String> = values.keys.filter { key ->
         key.endsWith("@$console") &&
-            (key.startsWith(ACTION_PREFIX) || key.startsWith(PAD_PREFIX) || SETTINGS.values.any { key == "$it@$console" })
+            (key.startsWith(ACTION_PREFIX) || key.startsWith(PAD_PREFIX) || key.startsWith(CHORD_PREFIX) ||
+                SETTINGS.values.any { key == "$it@$console" })
     }
 
     /** The action taken off every button of the layer: what "Clear" does. */
@@ -133,6 +140,96 @@ object ButtonMap {
         return true
     }
 
+    // ---- Combos: two buttons held together, beside an action's one button ----
+
+    /**
+     * `reader_chord_action_<a>_<b>` (the lower key code first, `@<console>` for a console's
+     * layer) = the action two buttons held together do, or "none": the desktop's keys, as its
+     * input numbers are Android's key codes.
+     */
+    const val CHORD_PREFIX = "reader_chord_action_"
+
+    /** The combos offered for any action, as controllers.json's "combos" has them, in order. */
+    val COMBOS = listOf(
+        "select+l1", "select+r1", "select+l2", "select+r2",
+        "select+up", "select+down", "select+left", "select+right", "l3+r3",
+    )
+
+    /** Two buttons held together, by key code (the lower first), and the action they do. */
+    data class Chord(val a: Int, val b: Int, val combo: String, val action: String)
+
+    /** A combo's two key codes, the lower first, or null for what is no two buttons of a controller. */
+    fun comboCodes(combo: String): Pair<Int, Int>? {
+        val parts = combo.split('+')
+        if (parts.size != 2) return null
+        val a = PAD_INPUTS[parts[0]] ?: return null
+        val b = PAD_INPUTS[parts[1]] ?: return null
+        if (a == b) return null
+        return minOf(a, b) to maxOf(a, b)
+    }
+
+    /** Two key codes as a combo is said: a preset's order ("select+l1"), else by input ids. */
+    fun comboOf(a: Int, b: Int): String {
+        val pair = minOf(a, b) to maxOf(a, b)
+        COMBOS.firstOrNull { comboCodes(it) == pair }?.let { return it }
+        return "${padInput(pair.first)}+${padInput(pair.second)}"
+    }
+
+    private fun chordKey(pair: Pair<Int, Int>): String = "$CHORD_PREFIX${pair.first}_${pair.second}"
+
+    /** Every pair of buttons that has a combo's key, in any layer. */
+    private fun chordPairs(values: Map<String, *>): List<Pair<Int, Int>> = values.keys.mapNotNull { key ->
+        if (!key.startsWith(CHORD_PREFIX)) return@mapNotNull null
+        val codes = key.removePrefix(CHORD_PREFIX).substringBefore('@').split('_')
+        val a = codes.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+        val b = codes.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+        if (codes.size != 2 || padInput(a) == null || padInput(b) == null || a >= b) null else a to b
+    }.distinct().sortedWith(compareBy({ it.first }, { it.second }))
+
+    private fun chordAction(values: Map<String, *>, pair: Pair<Int, Int>, console: String?): String? {
+        val own = if (console.isNullOrEmpty()) null else text(values, key(chordKey(pair), console))
+        return (own ?: text(values, chordKey(pair)))?.takeIf { it.isNotEmpty() && it != NONE }
+    }
+
+    /** The combos a game of [console] has, each with its action. */
+    fun chords(values: Map<String, *>, console: String?): List<Chord> = chordPairs(values).mapNotNull { pair ->
+        chordAction(values, pair, console)?.let { Chord(pair.first, pair.second, comboOf(pair.first, pair.second), it) }
+    }
+
+    /** Where an action's combo is: its combo (null for none), and whether [console]'s own layer says so. */
+    data class ComboBinding(val combo: String?, val own: Boolean)
+
+    fun combo(values: Map<String, *>, action: String, console: String?): ComboBinding {
+        val layered = !console.isNullOrEmpty()
+        val pairs = chordPairs(values)
+        val found = pairs.firstOrNull { chordAction(values, it, console) == action }
+        val own = !layered || (found != null && values.containsKey(key(chordKey(found), console))) ||
+            (found == null && pairs.any { text(values, chordKey(it)) == action })
+        return ComboBinding(found?.let { comboOf(it.first, it.second) }, own)
+    }
+
+    /**
+     * Puts [action] on [combo] in [console]'s layer, beside the one button it may be on: off its
+     * other combos, the combo freed of what it did. Null takes it off every combo. False, and
+     * nothing changed, for what is no combo of two buttons.
+     */
+    fun setCombo(values: MutableMap<String, Any?>, action: String, combo: String?, console: String?): Boolean {
+        val target = combo?.let { comboCodes(it) ?: return false }
+        for (pair in chordPairs(values)) {
+            if (pair != target && chordAction(values, pair, console) == action) values[key(chordKey(pair), console)] = NONE
+        }
+        if (target != null) values[key(chordKey(target), console)] = action
+        return true
+    }
+
+    /** The preset after [combo]: the first after none, none (null) after the last. */
+    fun nextCombo(combo: String?): String? {
+        if (combo == null) return COMBOS.firstOrNull()
+        val now = comboCodes(combo)
+        val at = COMBOS.indexOfFirst { comboCodes(it) == now }
+        return if (at < 0) COMBOS.firstOrNull() else COMBOS.getOrNull(at + 1)
+    }
+
     /** A console's layer taken away: its games do as all consoles do. */
     fun sameAsAll(values: MutableMap<String, Any?>, console: String) {
         for (key in ownKeys(values, console)) values.remove(key)
@@ -148,12 +245,37 @@ object ButtonMap {
         "l1", "r1", "l2", "r2", "l3", "r3", "select", "start",
     )
 
-    /** The controller's buttons (the inputs of controllers.json) and Android's key code of each. */
+    /**
+     * The left stick's four directions as inputs of their own, Android's only: codes no key has.
+     * A pad whose d-pad comes as the left stick (an 8BitDo Micro in D mode) has its d-pad mapped
+     * by them. A direction counts from [STICK_PUSHED] of the stick's way out and lets go under
+     * [STICK_LET_GO].
+     */
+    const val STICK_UP = 1001
+    const val STICK_DOWN = 1002
+    const val STICK_LEFT = 1003
+    const val STICK_RIGHT = 1004
+    const val STICK_PUSHED = 0.6f
+    const val STICK_LET_GO = 0.35f
+
+    /** The four directions held now, as [STICK_UP] to [STICK_RIGHT], by the stick at [x], [y] and the ones [held] before. */
+    fun stickDirections(x: Float, y: Float, held: Set<Int>): Set<Int> {
+        fun on(code: Int, value: Float) = value > (if (code in held) STICK_LET_GO else STICK_PUSHED)
+        return buildSet {
+            if (on(STICK_UP, -y)) add(STICK_UP)
+            if (on(STICK_DOWN, y)) add(STICK_DOWN)
+            if (on(STICK_LEFT, -x)) add(STICK_LEFT)
+            if (on(STICK_RIGHT, x)) add(STICK_RIGHT)
+        }
+    }
+
+    /** The controller's buttons (the inputs of controllers.json) and Android's key code of each, then the stick's directions. */
     val PAD_INPUTS: Map<String, Int> = linkedMapOf(
         "up" to 19, "down" to 20, "left" to 21, "right" to 22,
         "south" to 96, "east" to 97, "west" to 99, "north" to 100,
         "l1" to 102, "r1" to 103, "l2" to 104, "r2" to 105, "l3" to 106, "r3" to 107,
         "start" to 108, "select" to 109,
+        "ls_up" to STICK_UP, "ls_down" to STICK_DOWN, "ls_left" to STICK_LEFT, "ls_right" to STICK_RIGHT,
     )
 
     /** An input's id for a key code, or null for a key that is no button of a controller's. */
@@ -284,8 +406,19 @@ object ButtonMap {
     /** A key of this map's (of any layer): only these are ever taken out. */
     private fun isMapping(key: String): Boolean {
         val base = key.substringBefore('@')
-        return base.startsWith(ACTION_PREFIX) || base.startsWith(PAD_PREFIX) || base in SETTINGS.values
+        return base.startsWith(ACTION_PREFIX) || base.startsWith(PAD_PREFIX) || base.startsWith(CHORD_PREFIX) ||
+            base in SETTINGS.values
     }
+
+    fun setCombo(preferences: SharedPreferences, action: String, combo: String?, console: String?): Boolean {
+        val values = read(preferences)
+        if (!setCombo(values, action, combo, console)) return false
+        write(preferences, values)
+        return true
+    }
+
+    /** The combos a game of [console] has, read from the preferences. */
+    fun chords(preferences: SharedPreferences, console: String?): List<Chord> = chords(read(preferences), console)
 
     fun assign(preferences: SharedPreferences, action: String, button: Int, console: String?): Boolean {
         val values = read(preferences)

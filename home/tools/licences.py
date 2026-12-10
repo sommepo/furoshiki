@@ -57,8 +57,10 @@ FORKS = {
                              ("melonds/freebios/drastic_bios_readme.txt", "melonDS-FreeBIOS.txt")],
                 "libraries": ["melonds/src/teakra", "melonds/src/fatfs", "melonds/src/tiny-AES-c",
                               "melonds/src/sha1", "melonds/src/xxhash", "melonds/src/dolphin", "melonds/freebios"]},
-    "xsystem4": {"licences": [("xsystem4/COPYING", "xsystem4-COPYING.txt")],
-                 "parents": ["xsystem4/subprojects"]},
+    "xsystem4": {"licences": [("xsystem4-upstream/COPYING", "xsystem4-COPYING.txt")],
+                 "parents": ["xsystem4-upstream/subprojects"]},
+    "xsystem4_rancex": {"licences": [("xsystem4/COPYING", "xsystem4-rancex-COPYING.txt")],
+                        "parents": ["xsystem4/subprojects"]},
 }
 PLATFORM_CORES = {
     "windows": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k"],

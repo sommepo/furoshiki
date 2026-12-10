@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Add game wizard door A (READ BY HOOK) for emulated console games without a dedicated script
-// (docs/core-hooks.md). From the console step, pressing H lists unscripted games found in that
+// Add game wizard door B (TEXT HOOK) for emulated console games without a dedicated script
+// (docs/core-hooks.md). From the console step, Enter lists unscripted games found in that
 // console's folders along with matching LunaHook and Agent hook definitions. Pressing Enter on a
 // game installs its hook profile into the local profiles directory (core_hooks.h, Install) so it
 // runs like a scripted game. The final row re-fetches and converts LunaHook tables and Agent
@@ -95,7 +95,7 @@ void HomeWindow::CoreHookAccept() {
             return;
         }
         c.fetching = {QStringLiteral("scripts")};
-        c.said = QStringLiteral("DOWNLOADING THE TEXT HOOK LIST…");
+        c.said = QStringLiteral("DOWNLOADING TEXT HOOK LIST…");
         c.fetch.Start(QStringLiteral("luna-tables"), shared);
         sounds.Play(Sound::Select);
         update();
@@ -105,7 +105,7 @@ void HomeWindow::CoreHookAccept() {
     const QList<CoreHooks::Game> found = CoreHooks::Find(c.known, c.console, game.id);
     if (found.isEmpty()) {
         sounds.Play(Sound::Refuse);
-        c.said = c.known.isEmpty() ? QStringLiteral("DOWNLOAD THE TEXT HOOK LIST FIRST: THE BOTTOM ROW") : QStringLiteral("NO TEXT HOOK IS KNOWN FOR %1. ADD IT AS ONE GAME, READ BY OCR.").arg(game.id);
+        c.said = c.known.isEmpty() ? QStringLiteral("DOWNLOAD THE TEXT HOOK LIST FIRST.") : QStringLiteral("NO TEXT HOOK FOUND FOR %1. ADD IT WITH OCR INSTEAD.").arg(game.id);
         update();
         return;
     }
@@ -164,14 +164,13 @@ void HomeWindow::PaintCoreHook(QPainter& p) {
     Put(p, small, x, 49, QStringLiteral("ADD GAME"), l.ink);
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral(" / 02 · "), l.muted, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("02"), l.accent, 1);
-    Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[0]), QLatin1String(DoorNames[0])), l.muted, 1);
+    right -= Put(p, small, right, 49, QStringLiteral("STEP 4 OF 4 · "), l.muted, 1);
+    Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[1]), QLatin1String(DoorNames[1])), l.muted, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 
     Put(p, ShelfFont(l.display, 27, 0.02), ShelfLeft, ShelfTop + 44, QStringLiteral("WHICH GAME?"), l.ink);
-    Put(p, small, ShelfLeft, ShelfTop + 72, QStringLiteral("%1 GAMES WITHOUT A GAME SCRIPT").arg(c.console_name.toUpper()), l.muted);
+    Put(p, small, ShelfLeft, ShelfTop + 72, QStringLiteral("%1 GAMES WITHOUT A SCRIPT").arg(c.console_name.toUpper()), l.muted);
 
     const bool fetch_row = w.row >= c.games.size();
     const QList<CoreHooks::Game> found = fetch_row ? QList<CoreHooks::Game>() : CoreHooks::Find(c.known, c.console, c.games[w.row].id);
@@ -195,7 +194,7 @@ void HomeWindow::PaintCoreHook(QPainter& p) {
             left = c.games[i].title.isEmpty() ? c.games[i].id : c.games[i].title;
             right_text = KnownOf(CoreHooks::Find(c.known, c.console, c.games[i].id));
         } else {
-            left = c.known.isEmpty() ? QStringLiteral("Download the text hook list") : QStringLiteral("Download the text hook list again");
+            left = c.known.isEmpty() ? QStringLiteral("Download text hook list") : QStringLiteral("Update text hook list");
             right_text = c.known.isEmpty() ? QStringLiteral("NOT DOWNLOADED YET") : QStringLiteral("%1 GAMES KNOWN").arg(c.known.size());
         }
         if (on) {

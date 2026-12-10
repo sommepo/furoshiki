@@ -56,10 +56,11 @@ if [ "$public" = 1 ] && ! grep -qx "HOME_PUBLIC:BOOL=ON" "$build/CMakeCache.txt"
 fi
 forks="${READER_HOME_FORKS:-$root/..}"
 # Eden's core is dev-only and must never be included in a published package. Nor, for now, is
-# xsystem4's (System 4 PC games): it is published once every Rance title it plays is supported.
+# the System 4 cores (PC games): xsystem4 is published once every Rance title it plays is
+# supported; xsystem4_rancex (the Rance X fork) is dev only.
 eden=""
 { [ "$public" != 1 ] || [ "$edenbuild" = 1 ]; } && [ -d "$forks/eden" ] && eden=" eden"
-cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)}"
+cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ] && echo " xsystem4_rancex" || true)}"
 if [ "$public" = 1 ] && [ "$edenbuild" != 1 ] && [[ " $cores_wanted " == *" eden "* ]]; then
   echo "package-linux: Eden's core is never in a published package" >&2
   exit 1
@@ -85,7 +86,8 @@ core_file() {
     pcsx2) echo "${READER_PCSX2_CORE:-$forks/pcsx2/build-core-portable/bin/reader_core_pcsx2.so}" ;;
     eden) echo "$forks/eden/build-core/bin/reader_core_eden.so" ;;
     vita3k) echo "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ;;
-    xsystem4) echo "$forks/xsystem4/build-core/out/reader_core_xsystem4.so" ;;
+    xsystem4) echo "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
+    xsystem4_rancex) echo "$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
     *) echo "package-linux: no core called $1" >&2; return 1 ;;
   esac
 }
@@ -189,9 +191,12 @@ install -m 644 "$root/../ppsspp/assets/gamecontrollerdb.txt" "$out/gamecontrolle
 if [ -f "$out/cores/reader_core_vita3k.so" ]; then
   cp -r "$forks/vita3k/build-core/bin/vita3k" "$out/cores/vita3k"
 fi
-# xsystem4's shaders and fonts beside its core, where the core looks for them.
+# The System 4 cores' shaders and fonts beside each, where the core looks for them.
 if [ -f "$out/cores/reader_core_xsystem4.so" ]; then
-  cp -r "$forks/xsystem4/build-core/out/xsystem4" "$out/cores/xsystem4"
+  cp -r "$forks/xsystem4-upstream/build-core/out/xsystem4" "$out/cores/xsystem4"
+fi
+if [ -f "$out/cores/reader_core_xsystem4_rancex.so" ]; then
+  cp -r "$forks/xsystem4/build-core/out/xsystem4_rancex" "$out/cores/xsystem4_rancex"
 fi
 # This machine's folders out of the files' search paths: each finds its libraries in lib.
 "$python" "$here/elf_rpath.py" '$ORIGIN/lib' "$out/reader-home.bin"
@@ -289,7 +294,8 @@ if [ "$public" = 1 ]; then
   lic Flycast-LICENSE.txt "$src/flycast/LICENSE"
   lic Azahar-license.txt "$src/azahar/license.txt"
   [ -f "$out/cores/reader_core_vita3k.so" ] && lic Vita3K-COPYING.txt "$src/vita3k/COPYING.txt"
-  [ -f "$out/cores/reader_core_xsystem4.so" ] && lic xsystem4-COPYING.txt "$src/xsystem4/COPYING"
+  [ -f "$out/cores/reader_core_xsystem4.so" ] && lic xsystem4-COPYING.txt "$src/xsystem4-upstream/COPYING"
+  [ -f "$out/cores/reader_core_xsystem4_rancex.so" ] && lic xsystem4-rancex-COPYING.txt "$src/xsystem4/COPYING"
   [ -f "$out/hooks/frida-COPYING.txt" ] && lic Frida-COPYING.txt "$out/hooks/frida-COPYING.txt"
   # Every library in lib: its package's licence and texts (licenses/LIBRARIES.txt and
   # licenses/libraries/), from where it came from; a library with none found stops the package.

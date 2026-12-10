@@ -140,7 +140,7 @@ const QList<Entry>& Entries() {
             // Controller
             Switch("Pointer button: press once", Settings::KeyCursorToggle, &Settings::CursorToggle),
             // Reading with the d-pad (docs/furoshiki-3.md, 31).
-            Chosen("Start reading with", Settings::KeyReadStart, text(&Settings::ReadStart),
+            Chosen("Lookup mode with", Settings::KeyReadStart, text(&Settings::ReadStart),
                    {{QStringLiteral("Select"), QStringLiteral("select")},
                     {QStringLiteral("L3"), QStringLiteral("l3")},
                     {QStringLiteral("R3"), QStringLiteral("r3")},
@@ -159,7 +159,7 @@ const QList<Entry>& Entries() {
     return entries;
 }
 
-/// A choice as it is said: "Start reading with" in the words of the controller in use
+/// A choice as it is said: "Lookup mode with" in the words of the controller in use
 /// (pad_names.h: Select or View, LB or L1), the others as written.
 QString Said(const Entry& entry, const Choice& choice) {
     if (entry.key != Settings::KeyReadStart) {

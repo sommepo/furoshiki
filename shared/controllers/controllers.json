@@ -1,5 +1,5 @@
 {
- "about": "The controller mapping screen's data, the desktop program's and the Android app's alike: each console's controller as line art on a 400 by 260 grid (a body outline as an SVG path of M, L, C, Q and Z only, then its buttons as circles and rounded boxes), the inputs an action can be put on (by the reader's button numbers, Android's key codes, and the Steam Controller's back buttons), and the actions. A button's id is its place on a pad, not its name: south, east, west and north are the four face buttons, so a console's own name for each comes with its pad.",
+ "about": "The controller mapping screen's data, the desktop program's and the Android app's alike: each console's controller as line art on a 400 by 260 grid (a body outline as an SVG path of M, L, C, Q and Z only, then its buttons as circles and rounded boxes), the inputs an action can be put on (by the reader's button numbers, Android's key codes, and the Steam Controller's back buttons), the combos (two inputs held together, by their ids) offered for any action besides one button, and the actions. A button's id is its place on a pad, not its name: south, east, west and north are the four face buttons, so a console's own name for each comes with its pad.",
  "inputs": [
   {
    "id": "up",
@@ -96,12 +96,28 @@
    "label": "···"
   }
  ],
+ "combos": [
+  "select+l1",
+  "select+r1",
+  "select+l2",
+  "select+r2",
+  "select+up",
+  "select+down",
+  "select+left",
+  "select+right",
+  "l3+r3"
+ ],
  "actions": [
   {
    "id": "pointer",
    "label": "Pointer (hold)",
    "setting": "reader_cursor_button",
    "held": true
+  },
+  {
+   "id": "furoshiki_read",
+   "label": "Lookup mode",
+   "setting": "reader_read_button"
   },
   {
    "id": "reader_menu",
@@ -148,11 +164,6 @@
   {
    "id": "furoshiki_game_menu",
    "label": "Game menu"
-  },
-  {
-   "id": "furoshiki_read",
-   "label": "Start or stop reading",
-   "desktop": true
   },
   {
    "id": "furoshiki_text_panel",

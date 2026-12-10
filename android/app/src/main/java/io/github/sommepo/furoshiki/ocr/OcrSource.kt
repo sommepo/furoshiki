@@ -57,6 +57,26 @@ class OcrSource(
      */
     var drawn: () -> List<android.graphics.RectF> = { emptyList() }
 
+    /**
+     * Where the app's own layers keep text over the picture while they are shown (the text panel
+     * over another app's game), as fractions of the frame: blanked in every copy before it is
+     * looked at or read, as the game's own text cannot be seen there anyway.
+     */
+    var kept: () -> List<android.graphics.RectF> = { emptyList() }
+
+    /** [bitmap] with the [kept] areas painted black: the same bitmap where there are none. */
+    private fun withoutKept(bitmap: Bitmap): Bitmap {
+        val areas = kept()
+        if (areas.isEmpty()) return bitmap
+        val out = if (bitmap.isMutable) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true).also { bitmap.recycle() }
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK }
+        for (area in areas) {
+            canvas.drawRect(area.left * out.width, area.top * out.height, area.right * out.width, area.bottom * out.height, paint)
+        }
+        return out
+    }
+
     /** The text has begun to change: the game moved on (an app's companion closes its popup). */
     var onChanged: () -> Unit = {}
 
@@ -157,11 +177,13 @@ class OcrSource(
         override fun run() {
             if (stopped) return
             main.postDelayed(this, LOOK_MS)
-            if (scripted == null && ReaderSession.profileStatus.loaded) scripted = true
+            // A script found late (a PS2 game boots for longer than the wait) takes over from OCR.
+            if (scripted != true && ReaderSession.profileStatus.loaded) scripted = true
             if (!wanted() || !running() || !ReaderSession.isActive || reading) return
             val picture = frames.picture() ?: return
-            frames.copy(LOOK_WIDTH) { bitmap ->
-                if (bitmap == null) return@copy
+            frames.copy(LOOK_WIDTH) { copied ->
+                if (copied == null) return@copy
+                val bitmap = withoutKept(copied)
                 val now = SystemClock.uptimeMillis()
                 val audioAtLook = frames.audioPosition()
                 val rate = frames.audioSampleRate()
@@ -276,11 +298,12 @@ class OcrSource(
         reading = true
         // Where the game's sound was when the line began changing (or now for a manual read).
         val audio = if (!asked && startAudio >= 0L) startAudio else frames.audioPosition()
-        frames.copy(FULL_WIDTH) { bitmap ->
-            if (bitmap == null) {
+        frames.copy(FULL_WIDTH) { copied ->
+            if (copied == null) {
                 reading = false
                 return@copy
             }
+            val bitmap = withoutKept(copied)
             worker.execute {
                 try {
                     val read = read(bitmap, picture, look)

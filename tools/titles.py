@@ -93,6 +93,7 @@ PROFILE_FOLDERS = {
     "vita3k/reader/profiles": "vita",
     "melonds/reader/profiles": "nds",
     "eden/src/android/app/src/main/assets/reader/profiles": "switch",
+    "xsystem4-upstream/reader/profiles": "system4",
     "xsystem4/reader/profiles": "system4",
 }
 KINDS = ("person", "place", "thing")

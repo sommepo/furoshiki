@@ -4,7 +4,8 @@
 #pragma once
 
 // Compact companion window shown alongside an external PC game (hook, window OCR, or incoming
-// line feed) instead of the full library window. The top bar displays the title, active text
+// line feed) instead of the full library window, or opened from the Game menu beside a console's
+// game that plays in the program's own window. The top bar displays the title, active text
 // source, current line, and line actions; it expands downward into the reading's figures (time
 // read, characters, characters per hour, cards) and tabs (Backlog, Cards, Source, Guide) and
 // collapses back to the bar at its saved position. The Backlog tab is the program's own backlog
@@ -83,7 +84,8 @@ public:
 
     void SetLook(const Look& look);
     /// A title begins to be read: its name as the shelf calls it, its cover, what reads it
-    /// ("HOOK", "OCR", "LINES"); what was read before goes.
+    /// ("HOOK", "OCR", "LINES"; empty for a console's game: no tab of its own); what was read
+    /// before goes.
     void Begin(const QString& name, const QPixmap& cover, const QString& source, const Actions& actions);
     void AddLine(const ReaderApp::PresentedLine& presented);
     /// A card made: its line, its word (empty: a sentence card) and where the word stands in the

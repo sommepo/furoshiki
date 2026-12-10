@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Add Game setup wizard (docs/furoshiki-3.md, section 8). Opened from the shelf or Settings,
-// presenting side-by-side entry doors: A for a console disc or file folder, B for a local game
-// window (hook or OCR), C for an external texthooker (WebSocket or clipboard), and on dev builds
-// D for PC games with a built-in Furoshiki game module (../pc/). Each door steps through its
+// presenting side-by-side entry doors in the order of the shelf's read-by marks: A for games a
+// Furoshiki script reads (a folder of games, one game file, or a supported PC game: a PC core's,
+// or on dev builds one with a built-in Furoshiki game module, ../pc/), B for a text hook (a game
+// window, or a console game without a script), C for OCR (the same two), D for an external
+// texthooker (WebSocket or clipboard). Each door steps through its
 // configuration (such as window selection, OCR area selection with live test reads, or hooking)
 // and title naming matched against known title records before adding the game to the shelf.
 // Supports both gamepad and pointer navigation; a keyboard is only needed for custom names or
@@ -12,9 +14,18 @@
 // Part of home_window.cpp, included after shelf_page.inc inside namespace Home.
 
 struct HomeWindow::Wizard {
-    enum Step { Doors, Console, Hook, Helper, Window, Area, Name, Script, Program, Thread, Match, Way, Game, CoreHook, Module };
+    enum Step { Doors, Console, Hook, Helper, Window, Area, Name, Script, Program, Thread, Match, Way, Game, CoreHook, Module, Furoshiki, Kind, Found };
     Step step{Doors};
+    /// The way in use: 0 a Furoshiki script, 1 a game window (hooked, or read by OCR when
+    /// `ocr_door`), 2 a texthooker. Set when a door is taken; `shown` is the door chosen on the
+    /// first step (A to D, in the order of the shelf's marks).
     int door{};
+    int shown{};
+    bool ocr_door{};
+    // Door A's folder, added while its games are looked at (Found): taken back unless kept.
+    QString found_folder, found_console;
+    bool found_new{};       ///< The folder was not one of the console's folders before
+    QSet<QString> found_before; ///< The library's games in it before it was added
     bool helper_only{}; ///< True when opened directly from Settings to configure the OCR helper
     /// First-run welcome flow state (welcome_page.inc): active step and whether to open Add Game
     /// after finishing.
@@ -127,11 +138,26 @@ QList<NamedRecord> RecordsLike(const QString& typed) {
 }
 
 const char* const DoorLetters[] = {"A", "B", "C", "D"};
-const char* const DoorNames[] = {"DISC OR FILE", "GAME WINDOW", "TEXTHOOKER", "FUROSHIKI HOOK"};
-#ifdef HOME_PUBLIC
-constexpr int DoorCount = 3;
-#else
-constexpr int DoorCount = 4; // Includes Door D for built-in PC game modules (dev builds only)
+const char* const DoorNames[] = {"FUROSHIKI SCRIPT", "TEXT HOOK", "OCR", "TEXTHOOKER"};
+constexpr int DoorCount = 4;
+
+/// One file or folder path written the same way however it was given (separators, a trailing
+/// slash; case on Windows), so one can be found inside another.
+QString CleanPath(const QString& path) {
+    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+#ifdef Q_OS_WIN
+    clean = clean.toLower();
+#endif
+    return clean;
+}
+
+/// True when `path` is `folder` or inside it.
+bool PathUnder(const QString& path, const QString& folder) {
+    const QString file = CleanPath(path), in = CleanPath(folder);
+    return !file.isEmpty() && !in.isEmpty() && (file == in || file.startsWith(in + QLatin1Char('/')));
+}
+
+#ifndef HOME_PUBLIC
 
 /// Entry for a PC game with a built-in Furoshiki module in Door D, combining the module
 /// metadata with its matching title record (../pc/AGENTS.md).
@@ -493,26 +519,99 @@ void HomeWindow::WizardAccept() {
     }
     switch (w.step) {
     case Wizard::Doors:
-        if (w.door == 0) {
+        // The door shown (A to D) and the way it takes: a script, a window (hook or OCR), a texthooker.
+        w.door = w.shown == 0 ? 0 : w.shown == 3 ? 2 : 1;
+        w.ocr_door = w.shown == 2;
+        if (w.shown == 0) {
             if (consoles.isEmpty()) {
                 sounds.Play(Sound::Refuse);
                 Say(QStringLiteral("No emulators are installed. Unzip Furoshiki again with its cores folder"));
                 return;
             }
-            WizardGo(Wizard::Way);
-        } else if (w.door == 1) {
-            w.window = {};
-            w.game = {};
-            WizardGo(Wizard::Window);
-        } else if (w.door == 3) {
-            WizardGo(Wizard::Module);
-        } else {
+            WizardGo(Wizard::Furoshiki);
+        } else if (w.shown == 3) {
             HookOpen();
             HookGo(Wizard::Hook);
+        } else {
+            WizardGo(Wizard::Kind);
         }
         sounds.Play(Sound::Select);
         return;
+    case Wizard::Furoshiki: {
+        const QList<PcGame> pc = PcGames();
+        if (w.row == 0) {
+            WizardFolder(QStringLiteral("all"), QString());
+        } else if (w.row == 1) {
+            if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+                Say(QStringLiteral("Couldn't open the file chooser: there is no display"));
+                return;
+            }
+            const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Choose game file"));
+            if (path.isEmpty()) {
+                return;
+            }
+            Home::PutBack(SharedFolder(), path); // a game removed from the library, added again
+            if (game_player && game_player(path)) {
+                sounds.Play(Sound::Select);
+                CloseWizard();
+                SetPages(false);
+            } else {
+                sounds.Play(Sound::Refuse);
+            }
+        } else if (const int at = w.row - 2; at < pc.size()) {
+            if (pc[at].module >= 0) {
+#ifndef HOME_PUBLIC
+                WizardModule(pc[at].module);
+#endif
+            } else {
+                WizardFolder(pc[at].console, pc[at].name);
+            }
+        }
+        return;
+    }
+    case Wizard::Kind:
+        // A game window, or a console game in an emulator; hooked (door B) or read by OCR (door C).
+        sounds.Play(Sound::Select);
+        if (w.row == 0) {
+            w.window = {};
+            w.game = {};
+            WizardGo(Wizard::Window);
+        } else if (w.ocr_door) {
+            WizardGo(Wizard::Game);
+        } else {
+            WizardGo(Wizard::Console);
+        }
+        return;
+    case Wizard::Found: {
+        // The chosen row: a game without a script is read by OCR; otherwise the folder is kept.
+        int row = 0;
+        for (const Game& game : library.games) {
+            row += PathUnder(game.path, w.found_folder) ? 1 : 0;
+        }
+        if (w.row >= row) {
+            int at = row;
+            for (const UnreadGame& game : unread_games) {
+                if (!PathUnder(game.path, w.found_folder)) {
+                    continue;
+                }
+                if (at++ == w.row) {
+                    WizardFoundDone(true);
+                    if (core_ocr_adder && core_ocr_adder(game.console, game.path)) {
+                        sounds.Play(Sound::Select);
+                    }
+                    return;
+                }
+            }
+        }
+        sounds.Play(Sound::Select);
+        WizardFoundDone(true);
+        return;
+    }
     case Wizard::Console: {
+        if (w.door == 1) {
+            CoreHookOpen(); // door B: the console's games without a script, by text hook
+            return;
+        }
         // Reuse the Consoles page folder picker to add a game folder for the selected console.
         if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
             Say(QStringLiteral("Couldn't open the folder chooser: there is no display"));
@@ -544,7 +643,7 @@ void HomeWindow::WizardAccept() {
                 Say(QStringLiteral("Couldn't open the file chooser: there is no display"));
                 return;
             }
-            path = QFileDialog::getOpenFileName(this, QStringLiteral("Choose game"));
+            path = QFileDialog::getOpenFileName(this, QStringLiteral("Choose game file"));
         } else if (w.row - 1 < unread_games.size()) {
             console = unread_games[w.row - 1].console;
             path = unread_games[w.row - 1].path;
@@ -552,6 +651,7 @@ void HomeWindow::WizardAccept() {
         if (path.isEmpty()) {
             return;
         }
+        Home::PutBack(SharedFolder(), path); // a game removed from the library, added again
         if (core_ocr_adder && core_ocr_adder(console, path)) {
             sounds.Play(Sound::Select);
             CloseWizard();
@@ -633,8 +733,8 @@ void HomeWindow::WizardAccept() {
         w.window = w.windows[w.row];
         w.game = w.window_programs.value(w.row);
         sounds.Play(Sound::Select);
-        // Offer text hooking if the window's process is known; otherwise go straight to OCR.
-        if (w.game.name.isEmpty()) {
+        // Door C reads it by OCR; door B hooks it where its program is known, else OCR.
+        if (w.ocr_door || w.game.name.isEmpty()) {
             WizardOcr();
         } else {
             HookMatch();
@@ -663,7 +763,7 @@ void HomeWindow::WizardAccept() {
         return;
 #ifndef HOME_PUBLIC
     case Wizard::Module:
-        WizardModule();
+        WizardModule(w.row);
         return;
 #endif
     case Wizard::Name: {
@@ -726,13 +826,21 @@ void HomeWindow::WizardBack() {
         [[fallthrough]];
     case Wizard::Console:
     case Wizard::Game:
-        w.row = w.step == Wizard::Game ? 1 : 0;
-        w.step = Wizard::Way;
-        break;
-    case Wizard::Way:
     case Wizard::Window:
-    case Wizard::Module:
+        w.row = w.step == Wizard::Window ? 0 : 1;
+        w.step = Wizard::Kind;
+        break;
+    case Wizard::Found:
+        WizardFoundDone(false);
+        return;
+    case Wizard::Way:
+    case Wizard::Kind:
+    case Wizard::Furoshiki:
         w.step = Wizard::Doors;
+        break;
+    case Wizard::Module:
+        w.row = 0;
+        w.step = Wizard::Furoshiki;
         break;
     case Wizard::Area:
         if (w.core) {
@@ -779,14 +887,13 @@ void HomeWindow::WizardOcr() {
 }
 
 #ifndef HOME_PUBLIC
-void HomeWindow::WizardModule() {
-    Wizard& w = *wizard;
+void HomeWindow::WizardModule(int index) {
     const QList<ModuleGame> games = ModuleGames();
-    if (w.row >= games.size()) {
+    if (index < 0 || index >= games.size()) {
         sounds.Play(Sound::Refuse);
         return;
     }
-    const ModuleGame& game = games[w.row];
+    const ModuleGame& game = games[index];
     // Only one hooked title per process is allowed (Lines::HookedIn): reuse the existing entry
     // if it already uses this module, or refuse if the process is hooked differently.
     QString id;
@@ -796,14 +903,14 @@ void HomeWindow::WizardModule() {
         }
         if (known.script != game.script.file) {
             sounds.Play(Sound::Refuse);
-            Say(QStringLiteral("%1 is in the library already as %2, read another way. Remove it first").arg(game.script.program, known.title));
+            Say(QStringLiteral("%1 is already in the library as %2. Remove it first").arg(game.script.program, known.title));
             return;
         }
         id = known.id;
-        Say(QStringLiteral("%1 is in the library already").arg(known.title));
+        Say(QStringLiteral("%1 is already in the library").arg(known.title));
     }
     QString path;
-    for (const Hooks::Program& one : w.running) {
+    for (const Hooks::Program& one : Hooks::Programs()) {
         if (one.name.compare(game.script.program, Qt::CaseInsensitive) == 0) {
             path = one.path; // executable path used to locate local or Steam cover art
         }
@@ -833,6 +940,131 @@ void HomeWindow::WizardModule() {
 }
 #endif
 
+QList<HomeWindow::PcGame> HomeWindow::PcGames() {
+    QList<PcGame> games;
+    QSet<QString> core_ids;
+    QSet<QString> seen;
+    if (scripts != nullptr) {
+        for (const ScriptGame& game : scripts->Games()) {
+            if (!IsPcEngine(game.console) || (!game.in_list && game.script == ScriptGame::Script::None)) {
+                continue;
+            }
+            core_ids.insert(game.id.toUpper());
+            const QString name = ShelfTitleOf(game.id, DiscRowTitle(game.title));
+            if (seen.contains(name)) {
+                continue;
+            }
+            seen.insert(name);
+            // The core that plays it, as the shelf names it (CoreShown): "XSYSTEM4 · RANCE X".
+            Game as;
+            as.app = QStringLiteral("reader-home-") + game.console;
+            as.id = game.id;
+            QString path; // the game's file where it is in the library: which core plays it
+            for (const Game& known : library.games) {
+                if (known.id.compare(game.id, Qt::CaseInsensitive) == 0) {
+                    path = known.path;
+                }
+            }
+            QString core = core_name ? core_name(as.app, path) : QString();
+            core.replace(QStringLiteral(" ("), QStringLiteral(" · ")).remove(QLatin1Char(')'));
+            games.append({name, core.isEmpty() ? QStringLiteral("PC") : core.toUpper(), game.console, game.in_library, -1});
+        }
+    }
+#ifndef HOME_PUBLIC
+    const QList<ModuleGame> modules = ModuleGames();
+    const QList<Lines::Title> titles = Lines::Load(SharedFolder()).titles;
+    for (int i = 0; i < modules.size(); ++i) {
+        // A module of a game a core plays is not offered: the core reads it.
+        bool cored = false;
+        if (QFile record(QStringLiteral(":/titles/%1.json").arg(modules[i].record)); !modules[i].record.isEmpty() && record.open(QIODevice::ReadOnly)) {
+            for (const QJsonValue& id : QJsonDocument::fromJson(record.readAll()).object().value(QStringLiteral("ids")).toArray()) {
+                cored = cored || core_ids.contains(id.toString().toUpper());
+            }
+        }
+        if (cored) {
+            continue;
+        }
+        const bool in = std::any_of(titles.begin(), titles.end(), [&](const Lines::Title& title) {
+            return title.by == QStringLiteral("hook") && title.process.compare(modules[i].script.program, Qt::CaseInsensitive) == 0;
+        });
+        games.append({modules[i].english.isEmpty() ? modules[i].name : modules[i].english, QStringLiteral("STANDALONE"), QString(), in, i});
+    }
+#endif
+    std::stable_sort(games.begin(), games.end(), [](const PcGame& a, const PcGame& b) { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
+    return games;
+}
+
+void HomeWindow::WizardFolder(const QString& console, const QString& title) {
+    Wizard& w = *wizard;
+    if (play == nullptr) {
+        sounds.Play(Sound::Refuse);
+        return;
+    }
+    if (script_choice.isEmpty() && QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+        Say(QStringLiteral("Couldn't open the folder chooser: there is no display"));
+        return;
+    }
+    QStringList folders = play->Folders(console);
+    const QString chosen = !script_choice.isEmpty() ? std::exchange(script_choice, QString()) : QFileDialog::getExistingDirectory(
+        this, title.isEmpty() ? QStringLiteral("Choose game folder") : QStringLiteral("Choose %1 folder").arg(title),
+        folders.isEmpty() ? QDir::homePath() : folders.last());
+    if (chosen.isEmpty()) {
+        return;
+    }
+    w.found_folder = chosen;
+    w.found_console = console;
+    w.found_before.clear();
+    for (const Game& game : library.games) {
+        if (PathUnder(game.path, chosen)) {
+            w.found_before.insert(game.id);
+        }
+    }
+    w.found_new = std::none_of(folders.begin(), folders.end(), [&](const QString& one) { return CleanPath(one) == CleanPath(chosen); });
+    Home::PutBack(SharedFolder(), chosen); // games removed from the library, added again
+    if (w.found_new) {
+        folders.append(chosen);
+        play->SetFolders(console, folders);
+        if (!play->Save()) {
+            Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
+        }
+    }
+    if (console_folders_changed) {
+        console_folders_changed(console); // looked through now; its games show as they are found
+    }
+    sounds.Play(Sound::Select);
+    Changed();
+    WizardGo(Wizard::Found);
+}
+
+void HomeWindow::WizardFoundDone(bool keep) {
+    Wizard& w = *wizard;
+    int added = 0;
+    for (const Game& game : library.games) {
+        added += PathUnder(game.path, w.found_folder) && !w.found_before.contains(game.id) ? 1 : 0;
+    }
+    if (!keep && w.found_new && play != nullptr) {
+        QStringList folders = play->Folders(w.found_console);
+        folders.removeIf([&](const QString& one) { return CleanPath(one) == CleanPath(w.found_folder); });
+        play->SetFolders(w.found_console, folders);
+        play->Save();
+        if (console_folders_changed) {
+            console_folders_changed(w.found_console);
+        }
+        Changed();
+    }
+    if (!keep) {
+        sounds.Play(Sound::Back);
+        w.step = Wizard::Furoshiki;
+        update();
+        return;
+    }
+    CloseWizard();
+    SetPages(false);
+    if (added > 0) {
+        Say(added == 1 ? QStringLiteral("Added 1 game to the library") : QStringLiteral("Added %1 games to the library").arg(added));
+    }
+}
+
 void HomeWindow::WizardArea(const QRectF& area) {
     Wizard& w = *wizard;
     const QRectF clean = Lines::CleanArea(area);
@@ -861,10 +1093,6 @@ bool HomeWindow::WizardKey(int key) {
     if (CoreHookStepOn()) {
         return CoreHookKey(key);
     }
-    if (w.step == Wizard::Console && key == Qt::Key_H) {
-        CoreHookOpen(); // open core hook setup for games without a script (wizard_core_hooks.inc)
-        return true;
-    }
     if (key == Qt::Key_Return || key == Qt::Key_Enter) {
         WizardAccept();
         return true;
@@ -891,9 +1119,32 @@ bool HomeWindow::WizardKey(int key) {
     switch (w.step) {
     case Wizard::Doors:
         if (across) {
-            move(w.door, by, DoorCount);
+            move(w.shown, by, DoorCount);
         }
         break;
+    case Wizard::Furoshiki:
+        if (along) {
+            move(w.row, by, 2 + static_cast<int>(PcGames().size()));
+        }
+        break;
+    case Wizard::Kind:
+        if (along) {
+            move(w.row, by, 2);
+        }
+        break;
+    case Wizard::Found: {
+        int count = 0;
+        for (const Game& game : library.games) {
+            count += PathUnder(game.path, w.found_folder) ? 1 : 0;
+        }
+        for (const UnreadGame& game : unread_games) {
+            count += PathUnder(game.path, w.found_folder) ? 1 : 0;
+        }
+        if (along) {
+            move(w.row, by, count);
+        }
+        break;
+    }
 #ifndef HOME_PUBLIC
     case Wizard::Module:
         if (along) {
@@ -1018,7 +1269,7 @@ bool HomeWindow::WizardPress(const QPointF& at) {
             WizardAccept();
         } else if (hit.kind == 21) {
             // Single-click selects an item; clicking the already-selected item confirms it.
-            int& chosen = w.welcome ? w.row : w.step == Wizard::Doors ? w.door : w.step == Wizard::Helper ? w.field : w.row;
+            int& chosen = w.welcome ? w.row : w.step == Wizard::Doors ? w.shown : w.step == Wizard::Helper ? w.field : w.row;
             if (chosen == hit.index && w.step != Wizard::Helper) {
                 WizardAccept();
             } else {
@@ -1153,13 +1404,16 @@ void HomeWindow::PaintWizard(QPainter& p) {
     const QFont key_face = ShelfFont(l.display, 12, 0.16);
 
     // Header bar: back link, title, door label, step counter, and clock.
-    int steps = w.door == 0 ? 3 : w.door == 3 ? 2 : HookStepCount();
-    int step = w.step == Wizard::Doors ? 1 : w.step == Wizard::Name ? steps : w.step == Wizard::Area || w.step == Wizard::Helper ? 4
-               : w.step == Wizard::Console || w.step == Wizard::Game ? 3 : 2;
+    // Door A: doors, where the games are, what was found. Doors B and C: doors, the kind of game,
+    // then a window's steps or a console game's.
+    const bool window_way = w.door == 1 && (w.step == Wizard::Window || w.step == Wizard::Helper || w.step == Wizard::Area || w.step == Wizard::Name);
+    int steps = w.step == Wizard::Doors || w.door == 0 ? 3 : !window_way && w.step != Wizard::Kind ? 3 : w.ocr_door ? 5 : HookStepCount();
+    int step = w.step == Wizard::Doors ? 1 : w.step == Wizard::Furoshiki || w.step == Wizard::Kind ? 2 : w.step == Wizard::Name ? steps
+               : w.step == Wizard::Window || w.step == Wizard::Found || w.step == Wizard::Console || w.step == Wizard::Game || w.step == Wizard::Module ? 3 : 4;
     if (w.door == 1 && (w.step == Wizard::Helper || w.step == Wizard::Area || (w.step == Wizard::Name && w.by_ocr))) {
-        // Window OCR step count: doors, window, optional match step (if process known),
-        // optional helper setup step, OCR area, and title name.
-        const int before = 2 + (w.game.name.isEmpty() ? 0 : 1), helper = w.helper_seen ? 1 : 0;
+        // Window OCR step count: doors, kind, window, optional match step (if process known
+        // and hooking was offered), optional helper setup step, OCR area, and title name.
+        const int before = 3 + (w.game.name.isEmpty() || w.ocr_door ? 0 : 1), helper = w.helper_seen ? 1 : 0;
         steps = before + helper + 2;
         step = w.step == Wizard::Helper ? before + 1 : w.step == Wizard::Area ? before + helper + 1 : steps;
     }
@@ -1172,7 +1426,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     if (!w.helper_only && !w.core) {
         right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF %2 · ").arg(step).arg(steps), l.muted, 1);
         if (w.step != Wizard::Doors) {
-            Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.door]), QLatin1String(DoorNames[w.door])), l.muted, 1);
+            Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.shown]), QLatin1String(DoorNames[w.shown])), l.muted, 1);
         }
     }
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
@@ -1182,13 +1436,45 @@ void HomeWindow::PaintWizard(QPainter& p) {
     QString question, about, keys, key_label;
     switch (w.step) {
     case Wizard::Doors:
-        question = QStringLiteral("WHAT ARE YOU ADDING?");
+        question = QStringLiteral("HOW IS THE GAME READ?");
         keys = QStringLiteral("← → CHOOSE   ENTER NEXT   ESC BACK");
         break;
+    case Wizard::Furoshiki: {
+        question = QStringLiteral("WHERE ARE THE GAMES?");
+        keys = QStringLiteral("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK");
+        const QList<PcGame> pc = w.row >= 2 ? PcGames() : QList<PcGame>();
+        key_label = w.row == 0 ? QStringLiteral("CHOOSE FOLDER") : w.row == 1 ? QStringLiteral("CHOOSE FILE")
+                    : w.row - 2 < pc.size() && pc[w.row - 2].module >= 0 ? QStringLiteral("ADD GAME") : QStringLiteral("CHOOSE FOLDER");
+        break;
+    }
+    case Wizard::Kind:
+        question = QStringLiteral("WHAT KIND OF GAME?");
+        keys = QStringLiteral("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK");
+        key_label = QStringLiteral("NEXT");
+        break;
+    case Wizard::Found: {
+        question = QStringLiteral("GAMES FOUND");
+        keys = QStringLiteral("↑ ↓ CHOOSE   ENTER ADD   ESC CANCEL");
+        int in = 0, fresh = 0;
+        for (const Game& game : library.games) {
+            if (PathUnder(game.path, w.found_folder)) {
+                ++in;
+                fresh += w.found_before.contains(game.id) ? 0 : 1;
+            }
+        }
+        key_label = w.row >= in && in + static_cast<int>(std::count_if(unread_games.begin(), unread_games.end(), [&](const UnreadGame& game) {
+                                                     return PathUnder(game.path, w.found_folder);
+                                                 })) > w.row
+                        ? QStringLiteral("USE OCR")
+                    : fresh == 0 ? QStringLiteral("DONE")
+                    : fresh == 1 ? QStringLiteral("ADD 1 GAME")
+                                 : QStringLiteral("ADD %1 GAMES").arg(fresh);
+        break;
+    }
     case Wizard::Console:
         question = QStringLiteral("WHICH CONSOLE?");
-        keys = QStringLiteral("↑ ↓ CHOOSE   ENTER ADD FOLDER   H USE A TEXT HOOK   ESC BACK");
-        key_label = QStringLiteral("CHOOSE A FOLDER");
+        keys = QStringLiteral("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK");
+        key_label = QStringLiteral("NEXT");
         break;
     case Wizard::Way:
         question = QStringLiteral("WHERE DOES THE TEXT COME FROM?");
@@ -1198,7 +1484,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
     case Wizard::Game:
         question = QStringLiteral("WHICH GAME?");
         keys = QStringLiteral("↑ ↓ CHOOSE   ENTER ADD   ESC BACK");
-        key_label = w.row == 0 ? QStringLiteral("CHOOSE A FILE") : QStringLiteral("ADD AND START");
+        key_label = w.row == 0 ? QStringLiteral("CHOOSE FILE") : QStringLiteral("ADD AND PLAY");
         break;
     case Wizard::Helper:
         question = w.service ? QStringLiteral("WHERE IS THE OCR SERVICE?") : QStringLiteral("WHERE IS THE OCR HELPER?");
@@ -1229,7 +1515,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
         break;
     }
     // Reset transition animation and selection indicator when entering a new step.
-    const int mark = w.step == Wizard::Doors ? w.door : w.step == Wizard::Helper ? w.field : w.step == Wizard::Name ? w.suggestion : w.row;
+    const int mark = w.step == Wizard::Doors ? w.shown : w.step == Wizard::Helper ? w.field : w.step == Wizard::Name ? w.suggestion : w.row;
     if (wizard_seen_step != static_cast<int>(w.step)) {
         wizard_seen_step = static_cast<int>(w.step);
         wizard_t = shelf_still ? 1 : 0;
@@ -1292,22 +1578,23 @@ void HomeWindow::PaintWizard(QPainter& p) {
         // Side-by-side entry doors separated by vertical rules; the active door shows the action button.
         const double width = (ShelfRight - ShelfLeft) / DoorCount;
         const Lines::Sources sources = Lines::Load(SharedFolder());
+        const int pc_games = static_cast<int>(PcGames().size());
         const QList<QPair<QString, QString>> door_facts[] = {
-            {{QStringLiteral("TEXT FROM"), QStringLiteral("GAME SCRIPT OR OCR")},
-             {QStringLiteral("EMULATORS"), consoles.isEmpty() ? QStringLiteral("NONE INSTALLED") : consoles.size() == 1 ? QStringLiteral("1 CONSOLE") : QStringLiteral("%1 CONSOLES").arg(consoles.size())}},
-            {{QStringLiteral("TEXT FROM"), QStringLiteral("TEXT HOOK OR OCR")},
-             {OcrWhere(sources.ocr) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("OCR HELPER"),
-              OcrInUse(sources.ocr).address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(OcrInUse(sources.ocr).address).authority()}},
-            {{QStringLiteral("TEXT FROM"), QStringLiteral("TEXTHOOKER")},
-             {QStringLiteral("OR FROM"), QStringLiteral("CLIPBOARD")}},
-#ifndef HOME_PUBLIC
-            {{QStringLiteral("TEXT FROM"), QStringLiteral("GAME MODULE")},
-             {QStringLiteral("PC GAMES"), QStringLiteral("%1 SUPPORTED").arg(Hooks::Agent::Modules().size())}},
-#endif
+            {{QStringLiteral("CONSOLES"), consoles.isEmpty() ? QStringLiteral("NONE") : QString::number(consoles.size())},
+             {QStringLiteral("PC GAMES"), QString::number(pc_games)}},
+            {{QStringLiteral("SCRIPTS"), QStringLiteral("AGENT")},
+             {QStringLiteral("HOOKS"), QStringLiteral("LUNAHOOK, TEXTRACTOR")}},
+            {{QStringLiteral("RUNS ON"), OcrWhere(sources.ocr) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")},
+             {QStringLiteral("ADDRESS"), OcrInUse(sources.ocr).address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(OcrInUse(sources.ocr).address).authority()}},
+            {{QStringLiteral("SOURCES"), QStringLiteral("WEBSOCKET, CLIPBOARD")},
+             {QStringLiteral("ADDRESS"), sources.address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(sources.address).authority()}},
         };
+        const QString door_about[] = {QStringLiteral("CONSOLE GAMES AND SUPPORTED PC GAMES"), QStringLiteral("PC GAMES OR CONSOLE GAMES WITHOUT A SCRIPT"),
+                                      QStringLiteral("ANY WINDOW OR CONSOLE GAMES WITHOUT A SCRIPT"), QStringLiteral("EXTERNAL TEXTHOOKER OR CLIPBOARD")};
+        const ReadBy door_marks[] = {ReadBy::Script, ReadBy::Hook, ReadBy::Ocr};
         p.fillRect(QRectF(ShelfLeft, WizardTop, ShelfRight - ShelfLeft, 1), l.rule);
         for (int i = 0; i < DoorCount; ++i) {
-            const bool on = i == w.door;
+            const bool on = i == w.shown;
             const double left = ShelfLeft + i * width, inner = left + (i == 0 ? 0 : 28), room = width - 28 - (i == 0 ? 0 : 28);
             if (i > 0) {
                 p.fillRect(QRectF(left, WizardTop, 1, bottom - WizardTop), l.rule);
@@ -1322,12 +1609,19 @@ void HomeWindow::PaintWizard(QPainter& p) {
                 p.fillRect(QRectF(inner, WizardTop, room, 3), Faded(l.accent, 0.35 * lit));
             }
             Put(p, ShelfFont(l.display, 64, 0), inner - 3, WizardTop + 96 - 3 * lit * (on ? 0 : 1), QLatin1String(DoorLetters[i]), on ? l.ink : Mix(Faded(l.muted, 0.55), l.ink, 0.8 * lit));
-            Put(p, ShelfFont(l.display, 19, 0.03), inner, WizardTop + 142, QLatin1String(DoorNames[i]), on ? l.ink : Mix(l.muted, l.ink, lit));
-            double y = WizardTop + 196;
+            // The door's name after the mark its games have on the shelf (a texthooker's has none).
+            const QFont door_face = ShelfFont(l.display, 16, 0.03);
+            double name_x = inner;
+            if (i < 3) {
+                name_x = PutReadBy(p, door_face, inner, WizardTop + 142, door_marks[i], i == 0 ? l.ink : l.muted, l.muted, false) + 12;
+            }
+            Put(p, door_face, name_x, WizardTop + 142, Paint::Fit(QLatin1String(DoorNames[i]), door_face, inner + room - name_x), on ? l.ink : Mix(l.muted, l.ink, lit));
+            Wrapped(p, tiny, QRectF(inner, WizardTop + 156, room, 40), door_about[i], on ? l.muted : Faded(l.muted, 0.7));
+            double y = WizardTop + 222;
             for (const auto& fact : door_facts[i]) {
                 p.fillRect(QRectF(inner, y - 19, room, 1), l.rule);
-                Put(p, tiny, inner, y, fact.first, on ? l.muted : Faded(l.muted, 0.7));
-                Put(p, value, inner + room, y, Paint::Fit(fact.second, value, room - 110), on ? l.ink : l.muted, 1);
+                const double label_w = Put(p, tiny, inner, y, fact.first, on ? l.muted : Faded(l.muted, 0.7));
+                Put(p, value, inner + room, y, Paint::Fit(fact.second, value, room - label_w - 12), on ? l.ink : l.muted, 1);
                 y += 30;
             }
             p.fillRect(QRectF(inner, y - 19, room, 1), l.rule);
@@ -1380,6 +1674,132 @@ void HomeWindow::PaintWizard(QPainter& p) {
                         .arg(game.script.program.toUpper()), l.muted);
         }
 #endif
+    } else if (w.step == Wizard::Furoshiki) {
+        // A folder, one file, then the PC games a Furoshiki script reads, under their own label.
+        const QList<PcGame> pc = PcGames();
+        const int count = 2 + static_cast<int>(pc.size());
+        w.row = std::clamp(w.row, 0, count - 1);
+        constexpr double gap = 56;
+        const double top = WizardTop + 30;
+        const auto row_y = [&](double at) { return top + at * 34 + gap * std::clamp(at - 1, 0.0, 1.0); };
+        p.fillRect(QRectF(ShelfLeft, top - 22, table_width, 1), l.rule);
+        p.fillRect(QRectF(ShelfLeft, row_y(std::clamp(wizard_mark_at, 0.0, count - 1.0)) - 21, 3, 33), l.accent);
+        if (!pc.isEmpty()) {
+            Put(p, tiny, ShelfLeft, row_y(2) - 34, QStringLiteral("SUPPORTED PC GAMES"), l.muted);
+            p.fillRect(QRectF(ShelfLeft, row_y(2) - 22, table_width, 1), l.rule);
+        }
+        for (int i = 0; i < count; ++i) {
+            const bool on = i == w.row;
+            const double y = row_y(i), lit = Ease(21, i, ShelfHovered(21, i));
+            if (!on && lit > 0) {
+                p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), Faded(l.accent, 0.4 * lit));
+            }
+            const QColor ink = on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit), side_ink = on ? l.ink : Mix(l.muted, l.ink, lit);
+            if (i < 2) {
+                Put(p, name_face, ShelfLeft + 16, y, i == 0 ? QStringLiteral("Game folder") : QStringLiteral("Single game file"), ink);
+                Put(p, value, ShelfLeft + table_width, y - 1, i == 0 ? QStringLiteral("SCANS SUBFOLDERS") : QStringLiteral("ADD AND PLAY"), side_ink, 1);
+            } else {
+                const PcGame& game = pc[i - 2];
+                Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(game.name, name_face, table_width - 16 - 420), ink);
+                Put(p, tiny, ShelfLeft + table_width - 400, y - 1, Paint::Fit(game.side, tiny, 240), l.muted);
+                if (game.in_library) {
+                    Put(p, tiny, ShelfLeft + table_width, y - 1, QStringLiteral("IN LIBRARY"), l.muted, 1);
+                }
+            }
+            p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
+            shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 21, i});
+        }
+        QList<QPair<QString, QString>> known;
+        QString about;
+        if (w.row == 0) {
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("FUROSHIKI SCRIPT")},
+                     {QStringLiteral("SCANS"), QStringLiteral("FOLDER AND SUBFOLDERS")},
+                     {QStringLiteral("SYSTEMS"), QStringLiteral("CONSOLES AND PC")}};
+        } else if (w.row == 1) {
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("FUROSHIKI SCRIPT")},
+                     {QStringLiteral("ACTION"), QStringLiteral("ADD AND PLAY")},
+                     {QStringLiteral("FORMATS"), QStringLiteral("DISC, ROM, OR PC FILE")}};
+        } else if (const PcGame& game = pc[w.row - 2]; game.module >= 0) {
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("BUILT-IN HOOK")},
+                     {QStringLiteral("MODE"), QStringLiteral("STANDALONE")},
+                     {QStringLiteral("IN LIBRARY"), game.in_library ? QStringLiteral("YES") : QStringLiteral("NO")}};
+            about = QStringLiteral("READS AUTOMATICALLY WHEN THE GAME RUNS.");
+        } else {
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("FUROSHIKI SCRIPT")},
+                     {QStringLiteral("CORE"), game.side},
+                     {QStringLiteral("IN LIBRARY"), game.in_library ? QStringLiteral("YES") : QStringLiteral("NO")}};
+        }
+        const double after = facts(WizardTop + 27, known);
+        if (!about.isEmpty()) {
+            Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 150), about, l.muted);
+        }
+    } else if (w.step == Wizard::Kind) {
+        w.row = std::clamp(w.row, 0, 1);
+        const QList<QPair<QString, QString>> list =
+            w.ocr_door ? QList<QPair<QString, QString>>{{QStringLiteral("Game window"), QStringLiteral("ANY APP")},
+                                                       {QStringLiteral("Console game without a script"), QStringLiteral("IN AN EMULATOR")}}
+                       : QList<QPair<QString, QString>>{{QStringLiteral("PC game window"), QStringLiteral("RUNNING APP")},
+                                                       {QStringLiteral("Console game without a script"), QStringLiteral("IN AN EMULATOR")}};
+        rows(ShelfLeft, table_width, WizardTop + 30, list, w.row, 21);
+        QList<QPair<QString, QString>> known{{QStringLiteral("TEXT FROM"), w.ocr_door ? QStringLiteral("OCR") : QStringLiteral("TEXT HOOK")}};
+        if (w.ocr_door) {
+            known.append({QStringLiteral("RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")});
+        } else {
+            known.append({QStringLiteral("HOOKS"), w.row == 0 ? QStringLiteral("AGENT · LUNAHOOK · TEXTRACTOR") : QStringLiteral("AGENT · LUNAHOOK")});
+        }
+        facts(WizardTop + 27, known);
+    } else if (w.step == Wizard::Found) {
+        // The folder's games: the library's (new, or there before), then those with no script.
+        struct Line {
+            QString title, side, state;
+            ReadBy mark;
+            bool new_one;
+        };
+        QList<Line> lines;
+        int fresh = 0, before = 0, unscripted = 0;
+        for (const Game& game : library.games) {
+            if (PathUnder(game.path, w.found_folder)) {
+                const bool old = w.found_before.contains(game.id);
+                (old ? before : fresh) += 1;
+                lines.append({ShelfTitleOf(game.id, game.title), SystemShown(game, game.system).toUpper(), old ? QStringLiteral("IN LIBRARY") : QStringLiteral("NEW"), HowRead(game), !old});
+            }
+        }
+        for (const UnreadGame& game : unread_games) {
+            if (PathUnder(game.path, w.found_folder)) {
+                ++unscripted;
+                lines.append({ShelfName(game.title), game.console_name.toUpper() + QStringLiteral(" · NO SCRIPT"), QStringLiteral("NOT ADDED"), ReadBy::None, false});
+            }
+        }
+        w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(lines.size()) - 1));
+        Put(p, small, ShelfLeft, ShelfTop + 72, QDir::toNativeSeparators(w.found_folder).toUpper(), l.muted);
+        const int shown = 11, first = std::clamp(w.row - shown / 2, 0, std::max(0, static_cast<int>(lines.size()) - shown));
+        double y = WizardTop + 30;
+        p.fillRect(QRectF(ShelfLeft, y - 22, table_width, 1), l.rule);
+        if (lines.isEmpty()) {
+            Put(p, ShelfFont(l.display, 19, 0.04), ShelfLeft, y + 30, QStringLiteral("SCANNING…"), l.muted);
+        }
+        for (int i = first; i < std::min(static_cast<int>(lines.size()), first + shown); ++i) {
+            const Line& line = lines[i];
+            const bool on = i == w.row;
+            const double lit = Ease(21, i, ShelfHovered(21, i));
+            if (on || lit > 0) {
+                p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), on ? l.accent : Faded(l.accent, 0.4 * lit));
+            }
+            PutReadBy(p, value, ShelfLeft + 16, y, line.mark, ReadColour(line.mark), l.muted, false);
+            Put(p, name_face, ShelfLeft + 48, y, Paint::Fit(line.title, name_face, table_width - 48 - 400), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
+            Put(p, tiny, ShelfLeft + table_width - 380, y - 1, Paint::Fit(line.side, tiny, 240), l.muted);
+            Put(p, tiny, ShelfLeft + table_width, y - 1, line.state, line.mark == ReadBy::None ? l.accent : line.new_one ? l.ink : l.muted, 1);
+            p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
+            shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 21, i});
+            y += 34;
+        }
+        QList<QPair<QString, QString>> known{{QStringLiteral("NEW"), QString::number(fresh)}, {QStringLiteral("IN LIBRARY"), QString::number(before)}};
+        if (unscripted > 0) {
+            known.append({QStringLiteral("NO SCRIPT"), QString::number(unscripted)});
+        }
+        const double after = facts(WizardTop + 27, known);
+        Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 150),
+                QStringLiteral("NEW GAMES IN THIS FOLDER ARE ADDED AUTOMATICALLY."), l.muted);
     } else if (w.step == Wizard::Console) {
         QList<QPair<QString, QString>> list;
         for (const PlayConsole& console : consoles) {
@@ -1388,9 +1808,8 @@ void HomeWindow::PaintWizard(QPainter& p) {
         }
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(list.size()) - 1));
         rows(ShelfLeft, table_width, WizardTop + 30, list, w.row, 21);
-        facts(WizardTop + 27, {{QStringLiteral("TEXT FROM"), QStringLiteral("GAME SCRIPT")},
-                               {QStringLiteral("CONSOLE"), w.row < consoles.size() ? consoles[w.row].name.toUpper() : QString()},
-                               {QStringLiteral("NAME"), QStringLiteral("FROM THE GAME SCRIPT")}});
+        facts(WizardTop + 27, {{QStringLiteral("TEXT FROM"), w.door == 1 ? QStringLiteral("TEXT HOOK") : QStringLiteral("FUROSHIKI SCRIPT")},
+                               {QStringLiteral("CONSOLE"), w.row < consoles.size() ? consoles[w.row].name.toUpper() : QString()}});
     } else if (w.step == Wizard::Way) {
         const int found = static_cast<int>(unread_games.size());
         w.row = std::clamp(w.row, 0, 1);
@@ -1417,8 +1836,8 @@ void HomeWindow::PaintWizard(QPainter& p) {
             if (on || lit > 0) {
                 p.fillRect(QRectF(ShelfLeft, y - 21, 3, 33), on ? l.accent : Faded(l.accent, 0.4 * lit));
             }
-            const QString name = i == 0 ? QStringLiteral("Choose a game file…") : ShelfName(unread_games[i - 1].title);
-            const QString side = i == 0 ? QStringLiteral("ANY SUPPORTED CONSOLE") : unread_games[i - 1].console_name.toUpper() + QStringLiteral(" · ") + unread_games[i - 1].id;
+            const QString name = i == 0 ? QStringLiteral("Choose game file…") : ShelfName(unread_games[i - 1].title);
+            const QString side = i == 0 ? QStringLiteral("ANY CONSOLE") : unread_games[i - 1].console_name.toUpper() + QStringLiteral(" · ") + unread_games[i - 1].id;
             Put(p, name_face, ShelfLeft + 16, y, Paint::Fit(name, name_face, table_width - 16 - 320), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
             Put(p, value, ShelfLeft + table_width, y - 1, Paint::Fit(side, value, 300), on ? l.ink : Mix(l.muted, l.ink, lit), 1);
             p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
@@ -1428,9 +1847,8 @@ void HomeWindow::PaintWizard(QPainter& p) {
         const Lines::Helper use = OcrInUse(w.helper);
         facts(WizardTop + 27, {{QStringLiteral("TEXT FROM"), QStringLiteral("OCR")},
                                {QStringLiteral("GAMES FOUND"), QString::number(count - 1)},
-                               {QStringLiteral("OCR RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")},
-                               {QStringLiteral("AT"), use.address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(use.address).authority()},
-                               {QStringLiteral("NAME"), QStringLiteral("FROM THE GAME")}});
+                               {QStringLiteral("RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")},
+                               {QStringLiteral("ADDRESS"), use.address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(use.address).authority()}});
     } else if (w.step == Wizard::Helper) {
         const QFont field_face = ShelfFont(l.mono, 19, 0.02);
         const QString labels[] = {QStringLiteral("ADDRESS"), QStringLiteral("PICTURE SOURCE"), QStringLiteral("TOKEN")};

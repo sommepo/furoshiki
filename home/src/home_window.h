@@ -59,7 +59,7 @@ class HomeWindow : public QWidget {
 
 public:
     /// How a game's text is read, as each game in the library is marked (PutReadBy).
-    enum class ReadBy { Script, Ocr, None };
+    enum class ReadBy { Script, Hook, Ocr, None };
 
     explicit HomeWindow(QWidget* parent = nullptr);
     ~HomeWindow() override;
@@ -312,6 +312,11 @@ public:
     void SetScripts(ScriptShelf* shelf);
     /// The Cores page and its work (core_shelf.h); none, and there is no such page.
     void SetCores(CoreShelf* shelf);
+    /// The name of the core that plays a game of the app `app` from `path`, as core.json names it,
+    /// found without loading a core; empty where no core plays it.
+    void SetCoreName(std::function<QString(const QString& app, const QString& path)> find) {
+        core_name = std::move(find);
+    }
     /// The settings at Cores: the list, or the page of the core `id`.
     void ShowCores(const QString& id = {});
     /// The settings pages at Game scripts, one console's games (its key) or every console's.
@@ -385,6 +390,11 @@ public:
     /// word said, when it could not.
     void SetCoreOcrAdder(std::function<bool(const QString& console, const QString& path)> adder) {
         core_ocr_adder = std::move(adder);
+    }
+    /// The wizard's "one game file": the program plays it, which puts it on the shelf. False,
+    /// with a word said, when it could not.
+    void SetGamePlayer(std::function<bool(const QString& path)> player) {
+        game_player = std::move(player);
     }
     /// Asks where a core game's text is: the wizard's area step over `picture` (the game's own,
     /// as it stands now), starting from `boxes` (none: the usual first box). `done` hears the
@@ -607,17 +617,33 @@ private:
     void SetShelfTheme(const QString& key, bool keep);
     [[nodiscard]] const QList<ShelfTitle>& ShelfTitles();
     [[nodiscard]] QStringList ShelfSections() const;
+    /// Whether the shelf shows a game: every game, or with Show games set to scripts only, one
+    /// that something reads (HowRead).
+    [[nodiscard]] bool ShelfShows(const Game& game) const;
+    bool all_games{true}; ///< Settings › Library › Show games (`library/all_games`)
     void PaintShelf();
     void PaintShelfBody(QPainter& p);
     /// The stage: the title in hand as a page of its own (down from the shelf, up to go back).
     void PaintStage(QPainter& p);
     void SetStage(bool on);
     void ToggleNeoAbout(); ///< The Neo game page's summary whole, or as it fits
-    /// How a game's text is read: its game script (or a text hook, or lines sent), OCR, or nothing.
+    /// How a game's text is read: a Furoshiki script, another program's text hook (or lines sent),
+    /// OCR, or nothing.
     [[nodiscard]] ReadBy HowRead(const Game& game) const;
-    /// The colour of that mark: the accent where nothing reads it, else muted.
+    /// What that mark says: "FUROSHIKI SCRIPT", the hook's name ("TEXT HOOK · AGENT"), "OCR" or
+    /// "NO SCRIPT".
+    [[nodiscard]] QString ReadSaid(const Game& game) const;
+    /// The colour of that mark: the accent where nothing reads it, the ink for a Furoshiki script,
+    /// else muted.
     [[nodiscard]] QColor ReadColour(ReadBy way) const;
-    /// A game's system as its page says it, with the engine of a PC engine's game ("PC · System 4").
+    /// When the game was quit with its place kept to go on from (the program's resume state,
+    /// `program/consoles/<key>/states/resume/<ID>.json`), in ms since 1970; 0 when there is none.
+    [[nodiscard]] qint64 ResumeSaved(const Game& game) const;
+    /// What plays a PC game, as its line and spine say it: its core ("XSYSTEM4",
+    /// "XSYSTEM4 · RANCE X"), or "STANDALONE" for a standalone PC game read by a text hook or OCR.
+    /// Empty for a console game.
+    [[nodiscard]] QString CoreShown(const Game& game) const;
+    /// A game's system as its page says it, with the core of a PC game ("PC · XSYSTEM4").
     [[nodiscard]] QString SystemShown(const Game& game, const QString& system) const;
     /// The pages: statistics, the readers, the consoles' settings and the program's, up from the
     /// shelf; the save menu's own rows, set as this page sets things.
@@ -736,9 +762,25 @@ private:
     /// The chosen window is read by OCR: the helper's settings first where it has none.
     void WizardOcr();
 #ifndef HOME_PUBLIC
-    /// Door D: the game module chosen is added as a title, with its name and box art.
-    void WizardModule();
+    /// A PC game's built-in game module (ModuleGames' `index`) is added as a title, with its name
+    /// and box art.
+    void WizardModule(int index);
 #endif
+    /// Door A's list of PC games a Furoshiki script reads: a PC core's games, then (dev builds)
+    /// those with a built-in game module that no core plays.
+    struct PcGame {
+        QString name;
+        QString side;   ///< Its core ("XSYSTEM4"), or "STANDALONE" for a built-in game module
+        QString console;
+        bool in_library{};
+        int module{-1}; ///< Its index in ModuleGames(), for a game module
+    };
+    [[nodiscard]] QList<PcGame> PcGames();
+    /// Door A: a folder of `console`'s games ("all": every console's) chosen and added, then
+    /// what it holds shown (Found) before it is kept.
+    void WizardFolder(const QString& console, const QString& title);
+    /// Leaves the Found step: the folder kept, or taken back out of the console's folders.
+    void WizardFoundDone(bool keep);
     /// A script's: the game window whose title has `words` is the one in hand.
     void WizardChooseWindow(const QString& words);
     /// The chosen window's program: how it is read, an Agent script for it first (wizard_hooks.inc).
@@ -1103,6 +1145,7 @@ private:
     QHash<QString, QPixmap> covers;
     QHash<QString, QPixmap> spine_cache;
     QHash<QString, QPixmap> made_spines;
+    std::function<QString(const QString&, const QString&)> core_name; ///< SetCoreName
     QPixmap SpineOf(const QString& key, const QString& game_id);
     QTimer ticker;
     QElapsedTimer clock;
@@ -1143,8 +1186,12 @@ private:
     QStringList script;
     std::function<bool(const QString&, const QString&)> core_player;
     std::function<bool(const QString&, const QString&)> core_ocr_adder;
+    std::function<bool(const QString&)> game_player;
+    QString script_choice; ///< A test script's answer to the next folder chooser
     QList<UnreadGame> unread_games;
     QSet<QString> ocr_games;
+    /// The resume notes found at the last Reload: a game's ID and file (cleaned) to when it was quit.
+    QHash<QString, qint64> resume_notes;
     std::function<void()> lines_changed;
     std::function<void(const QString&, const QString&)> hook_stop;
     std::function<bool(const QString&, const QString&)> script_commands;

@@ -41,7 +41,7 @@ struct HomeWindow::HookSteps {
 
 namespace {
 
-const char* const HookWayNames[] = {"A hook script", "LunaHook", "Textractor", "A texthooker", "The clipboard"};
+const char* const HookWayNames[] = {"A hook script", "LunaHook", "Textractor", "Texthooker", "Clipboard"};
 
 /// Returns the download kit identifier for the given hook method.
 QString HookKitOf(int way) {
@@ -537,7 +537,7 @@ int HomeWindow::HookStepCount() const {
     // External texthooker flow: doors, source selection, name.
     const HookSteps* h = wizard->hook.get();
     if (wizard->door == 1) {
-        return h != nullptr && h->searched ? 6 : 5;
+        return h != nullptr && h->searched ? 7 : 6; // with the step choosing the kind of game
     }
     return 3;
 }
@@ -560,7 +560,7 @@ void HomeWindow::PaintHook(QPainter& p) {
 
     // Header bar with breadcrumb, step counter, and clock.
     const int steps = HookStepCount();
-    const int step = w.door == 1 ? (w.step == Wizard::Match ? 3 : w.step == Wizard::Script ? 4 : h.searched ? 5 : 4)
+    const int step = w.door == 1 ? (w.step == Wizard::Match ? 4 : w.step == Wizard::Script ? 5 : h.searched ? 6 : 5)
                                  : w.step == Wizard::Hook ? 2 : w.step == Wizard::Script ? 3 : w.step == Wizard::Program ? (agent ? 4 : 3) : (agent ? 5 : 4);
     double x = ShelfLeft;
     x += Put(p, small, x, 49, QStringLiteral("‹  LIBRARY"), l.muted);
@@ -569,7 +569,7 @@ void HomeWindow::PaintHook(QPainter& p) {
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
     right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF %2 · ").arg(step).arg(steps), l.muted, 1);
-    Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.door]), QLatin1String(DoorNames[w.door])), l.muted, 1);
+    Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.shown]), QLatin1String(DoorNames[w.shown])), l.muted, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 
@@ -665,7 +665,7 @@ void HomeWindow::PaintHook(QPainter& p) {
 
     if (w.step == Wizard::Hook) {
         const double end = rows(WizardTop + 30, {{QString::fromLatin1(HookWayNames[3]), QStringLiteral("WEBSOCKET"), false},
-                                                 {QString::fromLatin1(HookWayNames[4]), QStringLiteral("JAPANESE TEXT COPIED"), false}},
+                                                 {QString::fromLatin1(HookWayNames[4]), QStringLiteral("COPIED TEXT"), false}},
                                 0, w.row, false);
         if (way == HookSteps::WebSocket) {
             Field(p, l, ShelfFont(l.mono, 19, 0.02), ShelfLeft, end + 60, table_width, w.address, QStringLiteral("ws://localhost:6677"), true);

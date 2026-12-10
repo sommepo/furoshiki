@@ -7,6 +7,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import org.readers.app.reader.cursor.HoverCursor
+import org.readers.app.reader.cursor.ReadMode
 import org.readers.app.reader.ui.PopupKeys
 import kotlin.math.abs
 
@@ -52,6 +53,8 @@ object ReaderInput {
     /** True when the reader keeps the key and the emulator must not get it. */
     fun onKey(event: KeyEvent): Boolean {
         val code = event.keyCode
+        val playing = inGame()
+        if (ReaderSession.isActive && ReadMode.onKey(event, playing)) return true
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (taken.contains(code)) return true // a repeat of a key that was taken
@@ -67,17 +70,18 @@ object ReaderInput {
                     taken.add(code)
                     return true
                 }
-                // An open popup is modal and consumes gamepad buttons (PopupKeys). Checked before
-                // inGame() because pausing the game for lookup sets inGame() to false, which would
-                // otherwise prevent shoulder buttons from switching popup tabs.
-                if (PopupKeys.isOpen && (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_P ||
+                // An open popup is modal and consumes gamepad buttons (PopupKeys), except while
+                // reading mode is walking words on screen (ReadMode.active && !ReadMode.inPopup),
+                // where South, Start, and the left stick stay with the game.
+                if (PopupKeys.isOpen && (!ReadMode.active || ReadMode.inPopup) &&
+                    (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_P ||
                         code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
                         code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                     PopupKeys.onKey(code, true)
                     taken.add(code)
                     return true
                 }
-                if (!inGame()) return false
+                if (!playing) return false
                 if (code == HoverCursor.button) {
                     if (HoverCursor.onButton(code, true, HoverCursor.SOURCE_KEY)) {
                         taken.add(code)
@@ -131,9 +135,10 @@ object ReaderInput {
         // A trigger that reports itself as an axis only.
         trigger(0, KeyEvent.KEYCODE_BUTTON_L2, maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)))
         trigger(1, KeyEvent.KEYCODE_BUTTON_R2, maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)))
+        if (ReadMode.onMotion(event, inGame())) return true
         // An open popup takes the left stick to scroll and the hat d-pad to step entries and kanji,
-        // and the game gets none of it meanwhile.
-        if (PopupKeys.onStick(
+        // except while reading mode is walking words on screen (left stick stays the game's).
+        if ((!ReadMode.active || ReadMode.inPopup) && PopupKeys.onStick(
                 event.getAxisValue(MotionEvent.AXIS_Y),
                 event.getAxisValue(MotionEvent.AXIS_HAT_X),
                 event.getAxisValue(MotionEvent.AXIS_HAT_Y),
@@ -158,7 +163,7 @@ object ReaderInput {
         HoverCursor.onButton(code, down, HoverCursor.SOURCE_AXIS)
     }
 
-    private fun inGame(): Boolean = try {
+    private fun inGame(): Boolean = ReaderSession.pausedForReading || try {
         ReaderNative.inGame()
     } catch (_: UnsatisfiedLinkError) {
         true // off the device (tests) there is only the game

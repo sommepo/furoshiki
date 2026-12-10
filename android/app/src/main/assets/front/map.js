@@ -26,6 +26,7 @@ const CONSOLE_TABS = {psp: 'PSP', dc: 'Dreamcast', '3ds': '3DS', nds: 'DS', ps1:
 const ANDROID_NAMES = {
   up: '↑', down: '↓', left: '←', right: '→', south: 'A', east: 'B', west: 'X', north: 'Y',
   l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', l3: 'L3', r3: 'R3', start: 'Start', select: 'Select',
+  ls_up: 'Left stick ↑', ls_down: 'Left stick ↓', ls_left: 'Left stick ←', ls_right: 'Left stick →',
 };
 // Controller face button labels (Settings › Controls › Controller layout, FaceButtons):
 // maps physical positions to Nintendo (B bottom, A right, Y left, X top), PlayStation
@@ -73,8 +74,16 @@ const map = {
   wizard: null,
 };
 
+/** The left stick's directions, inputs of Android's own (ButtonMap.STICK_UP...): a d-pad sent as the stick is mapped by them. */
+const STICK = {up: 1001, down: 1002, left: 1003, right: 1004};
+
 function mapData() {
-  if (!map.data) map.data = JSON.parse(host.asset('controllers.json'));
+  if (!map.data) {
+    map.data = JSON.parse(host.asset('controllers.json'));
+    map.data.inputs.push(
+      {id: 'ls_up', android: STICK.up}, {id: 'ls_down', android: STICK.down},
+      {id: 'ls_left', android: STICK.left}, {id: 'ls_right', android: STICK.right});
+  }
   return map.data;
 }
 
@@ -341,8 +350,8 @@ function drawMap() {
     rows.append(item);
     return item;
   };
-  /** One row: a name, where it comes from, the button on it, Clear and Learn. */
-  const row = (index, {cls, name, where, chip, clearable, learning}) => {
+  /** One row: a name, where it comes from, the button on it, its combo (a shortcut's), Clear and Learn. */
+  const row = (index, {cls, name, where, chip, combo, clearable, learning}) => {
     const item = document.createElement('li');
     item.className = 'map-row' + (index === map.at ? ' on' : '') + cls + (learning ? ' learning' : '');
     const dot = document.createElement('i');
@@ -372,7 +381,14 @@ function drawMap() {
       if (learning) stopLearning(); else startLearning();
       drawMap();
     };
-    item.append(dot, label, from, on, clear, learn);
+    // A shortcut's combo, two buttons held together beside its one button: a tap lists them.
+    const pair = document.createElement('button');
+    pair.type = 'button';
+    pair.className = 'combo' + (combo ? ' set' : '');
+    pair.textContent = combo || 'Combo';
+    pair.hidden = combo === undefined || learning;
+    pair.onclick = event => { event.stopPropagation(); map.at = index; drawMap(); chooseCombo(); };
+    item.append(dot, label, from, on, pair, clear, learn);
     if (learning) {
       const left = document.createElement('b');
       left.className = 'wait';
@@ -405,14 +421,15 @@ function drawMap() {
         // Said where the tab has its own: else the whole tab is all consoles', and the bar says so.
         where: !shown.own && console && map.own ? 'All consoles' : '',
         chip: bound ? buttonName(shown.button, pad) : 'None',
-        clearable: bound,
+        combo: shown.combo ? comboName(shown.combo, pad) : '',
+        clearable: bound || !!shown.combo,
         learning: map.learning?.action === one.action.id,
       });
     } else {
       // The settings of the controller that are no button's: the pointer's speed, touch play...
       const more = document.createElement('li');
       more.className = 'map-row more' + (map.at === index ? ' on' : '');
-      more.innerHTML = '<i class="dot"></i><span class="name">More controller settings</span><span class="where"></span><span class="chip"></span><span></span>';
+      more.innerHTML = '<i class="dot"></i><span class="name">More controller settings</span><span class="where"></span><span class="chip"></span><span></span><span></span>';
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'learn';
@@ -448,7 +465,8 @@ function drawFootLine() {
     foot.textContent = pad ? 'Press a button · B twice to cancel' : 'Press a controller button, or tap Cancel';
     return;
   }
-  foot.textContent = !pad ? '' : ['Start  Set up all buttons', 'A  Set', 'X  Clear', consoleKey() ? 'Y  Reset to default' : '', 'L R  Console', 'B  Back']
+  const shortcut = !!mapRows()[map.at]?.action;
+  foot.textContent = !pad ? '' : ['Start  Set up all buttons', 'A  Set', shortcut ? 'Select  Combo' : '', 'X  Clear', consoleKey() ? 'Y  Reset to default' : '', 'L R  Console', 'B  Back']
     .filter(Boolean).join('    ');
 }
 
@@ -529,6 +547,7 @@ function learnt(code) {
     fresh($('map-rows').querySelector('.map-row.on'), 'fresh-card');
     return;
   }
+  if (Object.values(STICK).includes(code)) return refuse('Use a button. Press another.');
   if (learning.action === 'pointer' && !POINTER_BUTTONS.has(code)) return refuse('Use a shoulder, trigger, stick, Select or Start');
   if (!host.assignButton(learning.action, code, consoleKey())) return refuse('Can\'t use this button. Press another.');
   stopLearning();
@@ -623,6 +642,47 @@ function wizardPress(code, down) {
   wizardStep(code);
 }
 
+// ---- Combos: two buttons held together, beside a shortcut's one button ----
+
+/** A combo ("select+l1") as the tab's pad names its buttons: "Select + L1". */
+function comboName(combo, pad) {
+  return combo.split('+').map(id => {
+    const input = mapData().inputs.find(one => one.id === id);
+    return input ? buttonName(codeOf(input), pad) : id;
+  }).join(' + ');
+}
+
+/** Two combos written either way round ("select+l1", "l1+select") are the same. */
+const sameCombo = (a, b) => a.split('+').sort().join('+') === b.split('+').sort().join('+');
+
+/** The combo list for the chosen shortcut: none, then each preset, with the shortcut already on it. */
+function chooseCombo() {
+  const row = mapRows()[map.at];
+  if (!row?.action || map.learning || map.wizard || typeof pick !== 'function') return;
+  const pad = padOf(consoleKey());
+  const presets = mapData().combos || [];
+  const now = map.shown[row.action.id]?.combo || '';
+  const onIt = combo => actions().find(one => one.id !== row.action.id && map.shown[one.id]?.combo && sameCombo(map.shown[one.id].combo, combo));
+  const labels = ['No combo', ...presets.map(combo => {
+    const other = onIt(combo);
+    return comboName(combo, pad) + (other ? ` (${other.label})` : '');
+  })];
+  const at = now ? Math.max(0, presets.findIndex(combo => sameCombo(combo, now)) + 1) : 0;
+  pick(`Combo for ${row.action.label}`, labels, at, chosen => putCombo(row.action, chosen > 0 ? presets[chosen - 1] : ''));
+}
+
+/** A shortcut put on a combo, or off every combo. */
+function putCombo(action, combo) {
+  let answer = {combo: '', was: ''};
+  try { answer = JSON.parse(host.setCombo(action.id, combo, consoleKey())); } catch (error) { console.error(error); }
+  readMap();
+  drawMap();
+  const pad = padOf(consoleKey());
+  const was = answer.was ? actions().find(one => one.id === answer.was)?.label : '';
+  say(!answer.combo ? `${action.label} has no combo now`
+    : `${action.label} on ${comboName(answer.combo, pad)}` + (was ? ` (was ${was})` : ''));
+}
+
 // ---- Clear and reset ----
 
 function clearRow() {
@@ -658,8 +718,18 @@ function light(code, down) {
   }
 }
 
+/** The controller's keys as the choice list over the map takes them (front.js, pickKey). */
+const PICK_NAMES = {[CODE.up]: 'ArrowUp', [CODE.down]: 'ArrowDown', [STICK.up]: 'ArrowUp', [STICK.down]: 'ArrowDown',
+  [CODE.a]: 'Enter', [CODE.b]: 'Escape', [CODE.back]: 'Escape', 109: 'Escape'};
+
 function mapPad(code, down) {
   if (!map.open) return;
+  // A list over the map (the combos) has the controller while it is up.
+  if (typeof state !== 'undefined' && state.picking) {
+    const name = PICK_NAMES[byLetter(code)];
+    if (down && name) pickKey(name);
+    return;
+  }
   // Gamepad input detected; enable controller button hints.
   if (down && code !== CODE.back && !document.body.classList.contains('pad')) { document.body.classList.add('pad'); drawFootLine(); }
   if (map.wizard) {
@@ -674,14 +744,15 @@ function mapPad(code, down) {
   }
   const count = mapRows().length;
   switch (byLetter(code)) {
-    case CODE.up: if (map.at > 0) chooseRow(map.at - 1); break;
-    case CODE.down: if (map.at < count - 1) chooseRow(map.at + 1); break;
-    case CODE.l1: case CODE.left: goToTab(map.tab - 1); break;
-    case CODE.r1: case CODE.right: goToTab(map.tab + 1); break;
+    case CODE.up: case STICK.up: if (map.at > 0) chooseRow(map.at - 1); break;
+    case CODE.down: case STICK.down: if (map.at < count - 1) chooseRow(map.at + 1); break;
+    case CODE.l1: case CODE.left: case STICK.left: goToTab(map.tab - 1); break;
+    case CODE.r1: case CODE.right: case STICK.right: goToTab(map.tab + 1); break;
     case CODE.a: startLearning(); drawMap(); break;
     case CODE.x: clearRow(); break;
     case CODE.y: sameAsAll(); break;
     case 108: startWizard(); break;
+    case 109: chooseCombo(); break;
     case CODE.b: case CODE.back: closeMap(); break;
     default: break;
   }
@@ -728,6 +799,16 @@ if (!window.FuroshikiHost) {
     if (SETTINGS[id]) { values[key(SETTINGS[id], c)] = '-1'; return; }
     for (const b of buttons()) if (action(b, c) === id) values[key(PREFIX + b, c)] = 'none';
   };
+  const CHORD = 'reader_chord_action_';
+  const chordKey = combo => CHORD + combo.split('+').map(id => codeOf(inputNamed(id))).sort((a, b) => a - b).join('_');
+  const inputNamed = id => mapData().inputs.find(one => one.id === id);
+  const chordOf = (combo, c) => { const v = (c ? values[key(chordKey(combo), c)] : undefined) ?? values[chordKey(combo)]; return v && v !== 'none' ? v : null; };
+  const comboOf = (id, c) => (mapData().combos || []).find(combo => chordOf(combo, c) === id) || '';
+  const setCombo = (id, combo, c) => {
+    for (const other of mapData().combos || []) if (other !== combo && chordOf(other, c) === id) values[key(chordKey(other), c)] = 'none';
+    if (combo) values[key(chordKey(combo), c)] = id;
+  };
+  values[chordKey('select+l1')] = 'furoshiki_read';
   const PAD = 'pad_button_';
   const source = (id, c) => (c ? values[key(PAD + id, c)] : undefined) ?? values[PAD + id] ?? id;
   const putPad = (id, to, c) => {
@@ -761,6 +842,7 @@ if (!window.FuroshikiHost) {
           const found = buttons().find(b => action(b, c) === id) ?? -1;
           out[id] = {button: found, own: !c || (found >= 0 && values[key(PREFIX + found, c)] !== undefined)};
         }
+        out[id].combo = comboOf(id, c);
       }
       const pad = {};
       for (const id of PAD_ORDER) pad[id] = {source: source(id, c), own: !c || values[key(PAD + id, c)] !== undefined, changed: source(id, c) !== id};
@@ -774,7 +856,20 @@ if (!window.FuroshikiHost) {
       if (SETTINGS[id]) values[key(SETTINGS[id], c)] = String(button); else values[key(PREFIX + button, c)] = id;
       return true;
     },
-    clearButton: clear,
+    clearButton(id, c) { clear(id, c); setCombo(id, '', c); },
+    setCombo(id, combo, c) {
+      const was = combo ? chordOf(combo, c) || '' : '';
+      setCombo(id, combo, c);
+      return JSON.stringify({combo, was: was === id ? '' : was});
+    },
+    nextCombo(id, c) {
+      const combos = mapData().combos || [];
+      const now = comboOf(id, c);
+      const next = now ? combos[combos.indexOf(now) + 1] || '' : combos[0] || '';
+      const was = next ? chordOf(next, c) || '' : '';
+      setCombo(id, next, c);
+      return JSON.stringify({combo: next, was: was === id ? '' : was});
+    },
     sameAsAll(c) { for (const k of Object.keys(values)) if (k.endsWith('@' + c)) delete values[k]; },
   });
 }

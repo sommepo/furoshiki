@@ -36,7 +36,8 @@ if [ -z "${READER_HOME_CORES:-}" ]; then
                "$root/../pcsx2/build-core/bin/reader_core_pcsx2.so" \
                "$root/../eden/build-core/bin/reader_core_eden.so" \
                "$root/../vita3k/build-core/bin/reader_core_vita3k.so" \
-               "$root/../xsystem4/build-core/out/reader_core_xsystem4.so"; do
+               "$root/../xsystem4-upstream/build-core/out/reader_core_xsystem4.so" \
+               "$root/../xsystem4/build-core/out/reader_core_xsystem4_rancex.so"; do
     [ -f "$built" ] && ln -sfn "$(realpath "$built")" "$cores/$(basename "$built")"
   done
   # PPSSPP's assets beside its core, where it looks when the console's system folder has none.
@@ -45,8 +46,10 @@ if [ -z "${READER_HOME_CORES:-}" ]; then
   [ -e "$cores/reader_core_pcsx2.so" ] && ln -sfn "$(realpath "$root/../pcsx2/bin")" "$cores/pcsx2"
   # Vita3K's data and built-in shaders in vita3k beside its core.
   [ -e "$cores/reader_core_vita3k.so" ] && ln -sfn "$(realpath "$root/../vita3k/build-core/bin/vita3k")" "$cores/vita3k"
-  # xsystem4's shaders and fonts in xsystem4 beside its core.
-  [ -e "$cores/reader_core_xsystem4.so" ] && ln -sfn "$(realpath "$root/../xsystem4/build-core/out/xsystem4")" "$cores/xsystem4"
+  # The System 4 cores' shaders and fonts in a folder named after each, beside it: xsystem4 is
+  # the main xsystem4 project's (xsystem4-upstream/), xsystem4_rancex the Rance X fork's (xsystem4/).
+  [ -e "$cores/reader_core_xsystem4.so" ] && ln -sfn "$(realpath "$root/../xsystem4-upstream/build-core/out/xsystem4")" "$cores/xsystem4"
+  [ -e "$cores/reader_core_xsystem4_rancex.so" ] && ln -sfn "$(realpath "$root/../xsystem4/build-core/out/xsystem4_rancex")" "$cores/xsystem4_rancex"
 fi
 # READER_HOME_PUBLIC=1 (or HOME_PUBLIC=1): the published build (build-desktop-public), as build-desktop.sh names it.
 public="${READER_HOME_PUBLIC:-${HOME_PUBLIC:-0}}"

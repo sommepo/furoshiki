@@ -30,6 +30,8 @@ object LowerKeys {
         val label: String, val on: (() -> Boolean)? = null, val labelOn: String? = null,
         /** Accessibility description when [label] is abbreviated (e.g. "Menu" -> "Game menu"). */
         val says: String? = null,
+        /** Whether the key is shown now; checked again every second while the bar is on screen. */
+        val shown: (() -> Boolean)? = null,
         val act: () -> Unit,
     )
 
@@ -59,6 +61,9 @@ object LowerKeys {
         val views = ArrayList<Pair<Key, TextView>>()
         fun paint() {
             for ((key, view) in views) {
+                val visible = key.shown?.invoke() != false
+                val visibility = if (visible) View.VISIBLE else View.GONE
+                if (view.visibility != visibility) view.visibility = visibility
                 val on = key.on?.invoke() == true
                 // Update label text along with fill state when an active label is provided.
                 val word = (if (on) key.labelOn else null) ?: key.label
@@ -95,6 +100,20 @@ object LowerKeys {
             })
         }
         paint()
+        // Keys that come and go (OCR's, once the game turns out to have no script) follow the
+        // game while the bar is attached.
+        if (keys.any { it.shown != null }) {
+            val tick = object : Runnable {
+                override fun run() {
+                    paint()
+                    main.postDelayed(this, 1000)
+                }
+            }
+            row.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { main.postDelayed(tick, 1000) }
+                override fun onViewDetachedFromWindow(v: View) { main.removeCallbacks(tick) }
+            })
+        }
         return row
     }
 }

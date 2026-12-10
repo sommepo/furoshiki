@@ -105,8 +105,21 @@ inline constexpr int AppFileFormat = 1;
 /// elsewhere (a rename then fails, and SharedFolder goes on with the old one). True if moved.
 bool MoveOldFolder();
 
-/// Reads every file in <folder>/apps.
+/// Reads every file in <folder>/apps, leaving out the games the user removed (Removed).
 [[nodiscard]] Library Load(const QString& folder);
+
+/// A game the user removed from the library: found in a game folder, so its files stay, and
+/// it is left off the shelf. Kept in <folder>/program/removed.json.
+struct RemovedGame {
+    QString id;
+    QString path;
+};
+[[nodiscard]] QList<RemovedGame> Removed(const QString& folder);
+/// Leaves the game off the shelf from now on. False if the list could not be written.
+bool Remove(const QString& folder, const QString& id, const QString& path);
+/// Puts back the removed games whose files are `path` or are inside it (a game or a game folder
+/// added again). Returns how many came back.
+int PutBack(const QString& folder, const QString& path);
 
 /// The settings every reader app takes from Furoshiki: <folder>/settings.json. The apps
 /// read it when they start and when it changes.

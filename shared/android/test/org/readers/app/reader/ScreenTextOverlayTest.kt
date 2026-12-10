@@ -277,8 +277,11 @@ class ScreenTextOverlayTest {
         assertTrue("expected #%08X, drawn #%08X".format(expected, actual), close)
     }
 
-    private fun panel(): View = TestSupport.find(root, ReaderTextView::class.java)!!.let {
-        it.parent.parent.parent as View
+    /** The text panel: the overlay's own child the line is in. */
+    private fun panel(): View {
+        var current: View = TestSupport.find(root, ReaderTextView::class.java)!!
+        while (current.parent !is ReaderOverlay) current = current.parent as View
+        return current
     }
 
     @Test

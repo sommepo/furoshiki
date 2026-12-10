@@ -221,6 +221,7 @@ void BoxArtBox::Load(const Game& game_) {
     ++generation;
     game = game_;
     web = false;
+    spine = false;
     shown.clear();
     chosen = -1;
     picked = false;
@@ -229,6 +230,8 @@ void BoxArtBox::Load(const Game& game_) {
     picture_from.clear();
     picture_where.clear();
     web_said.clear();
+    pending_cover = QImage();
+    pending_spine = QImage();
     hover_hit = -1;
     keys_on = true;
     search_edit->setText(game.title);
@@ -331,29 +334,81 @@ double BoxArtBox::CaseAspect() const {
     return 135.0 / 190;
 }
 
+double BoxArtBox::FrameAspect() const {
+    // A spine is drawn upright on the shelf: a narrow strip, about one fourteenth of its height.
+    return spine ? 1.0 / 14 : CaseAspect();
+}
+
+void BoxArtBox::SetSpine(bool on) {
+    if (spine == on) {
+        return;
+    }
+    spine = on;
+    if (!picture.isNull()) {
+        FitFrame();
+    }
+    update();
+}
+
+void BoxArtBox::SpineFromChosen() {
+    if (chosen < 0 || chosen >= shown.size() || shown[chosen].candidate.picture.isNull()) {
+        Play(3);
+        return;
+    }
+    const Art::Candidate& c = shown[chosen].candidate;
+    spine = true;
+    TakePicture(c.picture, c.source, c.label);
+}
+
 void BoxArtBox::Keep() {
-    QImage cover;
     if (web) {
         if (picture.isNull()) {
             Play(3);
             return;
         }
-        cover = picture.copy(crop.toAlignedRect());
-    } else {
-        if (chosen < 0 || chosen >= shown.size()) {
-            Play(3);
-            return;
+        (spine ? pending_spine : pending_cover) = picture.copy(crop.toAlignedRect());
+        Play(1);
+        if (spine) {
+            // The cover may still be wanted from the same picture.
+            SetSpine(false);
         }
-        cover = shown[chosen].candidate.picture;
-    }
-    if (!Art::SaveChosen(game.shared, game.id, cover)) {
-        Play(3);
-        web_said = QStringLiteral("Couldn't save the cover. Check that Furoshiki's data folder can be written");
         update();
         return;
     }
-    qInfo("box art: %s: cover chosen (%s, %dx%d)", qUtf8Printable(game.id),
-          qUtf8Printable(web ? picture_from : shown[chosen].candidate.source), cover.width(), cover.height());
+    if (chosen < 0 || chosen >= shown.size()) {
+        Play(3);
+        return;
+    }
+    pending_cover = shown[chosen].candidate.picture;
+    Play(1);
+    update();
+}
+
+void BoxArtBox::Save() {
+    if (pending_cover.isNull() && pending_spine.isNull()) {
+        Play(3);
+        return;
+    }
+    if (!pending_cover.isNull()) {
+        if (!Art::SaveChosen(game.shared, game.id, pending_cover)) {
+            Play(3);
+            web_said = QStringLiteral("Couldn't save the cover. Check that Furoshiki's data folder can be written");
+            update();
+            return;
+        }
+        qInfo("box art: %s: cover chosen (%dx%d)", qUtf8Printable(game.id), pending_cover.width(), pending_cover.height());
+        pending_cover = QImage();
+    }
+    if (!pending_spine.isNull()) {
+        if (!Art::SaveChosenSpine(game.shared, game.id, pending_spine)) {
+            Play(3);
+            web_said = QStringLiteral("Couldn't save the spine. Check that Furoshiki's data folder can be written");
+            update();
+            return;
+        }
+        qInfo("box art: %s: spine chosen (%dx%d)", qUtf8Printable(game.id), pending_spine.width(), pending_spine.height());
+        pending_spine = QImage();
+    }
     Play(1);
     if (kept) {
         kept(game.id);
@@ -498,14 +553,15 @@ void BoxArtBox::FitFrame() {
     // The largest frame of the case's shape inside the picture, in its middle; the whole picture
     // when it is that shape already.
     const QSizeF size = picture.size();
-    const double aspect = CaseAspect(), own = size.width() / size.height();
+    const double aspect = FrameAspect(), own = size.width() / size.height();
     if (std::fabs(own - aspect) / aspect < 0.04) {
         crop = QRectF(QPointF(0, 0), size);
         return;
     }
     const QSizeF frame = own > aspect ? QSizeF(size.height() * aspect, size.height()) : QSizeF(size.width(), size.width() / aspect);
-    // A wide picture is most often a whole sleeve, back, spine and front: the front is at the right.
-    const double x = own > aspect * 1.6 ? size.width() - frame.width() : (size.width() - frame.width()) / 2;
+    // A wide picture is most often a whole sleeve, back, spine and front: the front is at the
+    // right and the spine in the middle.
+    const double x = !spine && own > aspect * 1.6 ? size.width() - frame.width() : (size.width() - frame.width()) / 2;
     crop = QRectF(QPointF(x, (size.height() - frame.height()) / 2), frame);
 }
 
@@ -634,7 +690,12 @@ bool BoxArtBox::Key(int key) {
         break;
     case Qt::Key_Return:
     case Qt::Key_Enter:
-        Keep();
+        // Ctrl+Enter saves what was chosen; Enter chooses the cover or spine in hand.
+        if (QGuiApplication::keyboardModifiers() & Qt::ControlModifier) {
+            Save();
+        } else {
+            Keep();
+        }
         break;
     case Qt::Key_Left:
     case Qt::Key_Right:
@@ -658,6 +719,16 @@ bool BoxArtBox::Key(int key) {
             Place();
         } else {
             ShowWeb();
+        }
+        break;
+    case Qt::Key_Q:
+        // The browser view between the cover and the spine; from the sources, the chosen
+        // picture's spine.
+        Play(1);
+        if (web) {
+            SetSpine(!spine);
+        } else {
+            SpineFromChosen();
         }
         break;
     case Qt::Key_S:
@@ -868,7 +939,7 @@ void BoxArtBox::paintEvent(QPaintEvent*) {
             Place();
         });
         const QRectF area = CropArea();
-        button(QRectF(area.left(), FootTop - 58, area.width(), 40), QStringLiteral("USE THIS COVER"), true, [this] { Keep(); });
+        button(QRectF(area.left(), FootTop - 58, area.width(), 40), spine ? QStringLiteral("USE THIS SPINE") : QStringLiteral("USE THIS COVER"), false, [this] { Keep(); });
         if (picture.isNull()) {
             hits.last().act = nullptr;
             p.fillRect(hits.last().area, Faded(style.ground, 0.55));
@@ -878,14 +949,33 @@ void BoxArtBox::paintEvent(QPaintEvent*) {
         // The foot: what is chosen, the other way, and keeping it.
         if (chosen >= 0 && chosen < shown.size()) {
             const Art::Candidate& c = shown[chosen].candidate;
-            Put(p, style.row, Edge, FootTop + 38, Fit(c.label + QStringLiteral(" from ") + c.source, style.row, BoxW - 2 * Edge - 420), style.ink);
+            Put(p, style.row, Edge, FootTop + (pending_cover.isNull() && pending_spine.isNull() ? 38 : 30), Fit(c.label + QStringLiteral(" from ") + c.source, style.row, BoxW - 2 * Edge - 830), style.ink);
         }
-        button(QRectF(BoxW - Edge - 370, FootTop + 14, 180, 38), QStringLiteral("SEARCH THE WEB"), false, [this] { ShowWeb(); });
-        button(QRectF(BoxW - Edge - 180, FootTop + 14, 180, 38), QStringLiteral("USE THIS COVER"), true, [this] { Keep(); });
+        button(QRectF(BoxW - Edge - 690, FootTop + 14, 180, 38), QStringLiteral("SPINE FROM THIS"), false, [this] { SpineFromChosen(); });
         if (chosen < 0) {
             hits.last().act = nullptr;
             p.fillRect(hits.last().area, Faded(style.ground, 0.55));
         }
+        button(QRectF(BoxW - Edge - 500, FootTop + 14, 180, 38), QStringLiteral("SEARCH THE WEB"), false, [this] { ShowWeb(); });
+        button(QRectF(BoxW - Edge - 310, FootTop + 14, 180, 38), QStringLiteral("USE THIS COVER"), false, [this] { Keep(); });
+        if (chosen < 0) {
+            hits.last().act = nullptr;
+            p.fillRect(hits.last().area, Faded(style.ground, 0.55));
+        }
+    }
+    // What USE THIS chose, and SAVE, which writes it.
+    const QString staged = !pending_cover.isNull() && !pending_spine.isNull() ? QStringLiteral("COVER AND SPINE CHOSEN")
+                           : !pending_cover.isNull()                        ? QStringLiteral("COVER CHOSEN")
+                           : !pending_spine.isNull()                        ? QStringLiteral("SPINE CHOSEN")
+                                                                            : QString();
+    if (!staged.isEmpty()) {
+        // Beside ‹ SOURCES in the browser view; under the chosen picture's name in the sources.
+        Put(p, style.mono, web ? Edge + 160 : Edge, web ? FootTop + 38 : FootTop + 54, staged, style.accent);
+    }
+    button(QRectF(BoxW - Edge - 120, FootTop + 14, 120, 38), QStringLiteral("SAVE"), true, [this] { Save(); });
+    if (pending_cover.isNull() && pending_spine.isNull()) {
+        hits.last().act = nullptr;
+        p.fillRect(hits.last().area, Faded(style.ground, 0.55));
     }
 }
 
@@ -1062,7 +1152,26 @@ void BoxArtBox::PaintWeb(QPainter& p) {
     p.fillRect(QRectF(WebAside, HeadH, BoxW - WebAside, FootTop - HeadH), style.raised.alpha() > 0 ? style.raised : style.ground);
     p.setPen(QPen(style.rule, 1));
     p.drawLine(QPointF(WebAside, HeadH), QPointF(WebAside, FootTop));
-    Put(p, style.head, WebAside + Edge, 128, QStringLiteral("FIT TO THE %1 CASE").arg(game.console.toUpper()), style.muted);
+    // Which part of the box is framed: two tabs, the one on filled.
+    const auto tab = [&](const QRectF& at, const QString& said, bool on, std::function<void()> act) {
+        const int index = static_cast<int>(hits.size());
+        const bool over = index == hover_hit && !keys_on;
+        QPainterPath path;
+        path.addRoundedRect(at.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+        if (on) {
+            p.fillPath(path, style.ink);
+            Put(p, style.mono, at.center().x(), at.center().y() + 4, said, style.ground, 2);
+        } else {
+            p.fillPath(path, over ? Faded(style.ink, 0.08) : Qt::transparent);
+            p.setPen(QPen(over ? style.ink : Faded(style.ink, 0.4), 1));
+            p.drawPath(path);
+            Put(p, style.mono, at.center().x(), at.center().y() + 4, said, style.ink, 2);
+        }
+        hits.append({at, std::move(act), -1});
+    };
+    const double tab_w = (BoxW - WebAside - 2 * Edge - 8) / 2;
+    tab(QRectF(WebAside + Edge, 112, tab_w, 30), QStringLiteral("COVER"), !spine, [this] { SetSpine(false); });
+    tab(QRectF(WebAside + Edge + tab_w + 8, 112, tab_w, 30), QStringLiteral("SPINE"), spine, [this] { SetSpine(true); });
     const QRectF area = CropArea();
     QPainterPath well;
     well.addRoundedRect(area, 6, 6);

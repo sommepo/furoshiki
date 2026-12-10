@@ -187,7 +187,8 @@ QString LibrarySystemOf(const QString& key) {
         {QStringLiteral("3ds"), QStringLiteral("Nintendo 3DS")},         {QStringLiteral("switch"), QStringLiteral("Nintendo Switch")},
         {QStringLiteral("lines"), QStringLiteral("PC")},
     };
-    return names.value(key);
+    // A PC engine core's games are PC games, and their boxes are looked for as PC games.
+    return IsPcEngine(key) ? QStringLiteral("PC") : names.value(key);
 }
 
 } // namespace

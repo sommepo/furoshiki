@@ -138,6 +138,17 @@ bool InputFilter::OnButton(const void* controller, std::size_t button, bool pres
     return taken;
 }
 
+void InputFilter::HoldCursor(bool pressed) {
+    ButtonHandler handler;
+    {
+        std::scoped_lock lock{mutex};
+        handler = button_handler;
+    }
+    if (handler) {
+        handler(pressed);
+    }
+}
+
 bool InputFilter::OnStick(std::size_t stick, float x, float y) {
     if (ui_captured.load(std::memory_order_relaxed)) [[unlikely]] {
         return true;

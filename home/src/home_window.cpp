@@ -84,6 +84,43 @@ namespace Home {
 
 namespace {
 
+/// A game's file as a resume note and the library both name it, whatever the separators (and
+/// the case, on Windows).
+QString ResumePathKey(const QString& path) {
+    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+#ifdef Q_OS_WIN
+    return clean.toLower();
+#else
+    return clean;
+#endif
+}
+
+/// Every console's resume notes (MainWindow::NoteResume): `program/consoles/<key>/states/resume/<ID>.json`,
+/// each with the file it is of and when it was written. None while resuming is off.
+QHash<QString, qint64> ResumeNotes() {
+    QHash<QString, qint64> notes;
+    if (!QSettings().value(QStringLiteral("resume/on"), true).toBool()) {
+        return notes;
+    }
+    const QDir consoles(SharedFolder() + QStringLiteral("/program/consoles"));
+    for (const QString& key : consoles.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QDir resume(consoles.filePath(key + QStringLiteral("/states/resume")));
+        for (const QFileInfo& note : resume.entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
+            QFile file(note.filePath());
+            if (!file.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            const QJsonObject kept = QJsonDocument::fromJson(file.readAll()).object();
+            const QString path = kept.value(QStringLiteral("path")).toString();
+            const qint64 saved = static_cast<qint64>(kept.value(QStringLiteral("saved_ms")).toDouble());
+            if (!path.isEmpty() && saved > 0) {
+                notes.insert(note.completeBaseName() + QLatin1Char('\n') + ResumePathKey(path), saved);
+            }
+        }
+    }
+    return notes;
+}
+
 /// What the shelf calls a game (shelf_page.inc).
 QString ShelfTitleOf(const QString& id, const QString& title);
 bool JapaneseTitles();
@@ -274,6 +311,7 @@ constexpr SettingRow SettingRows[] = {
     // Where Find box art and the Game scripts page look (art_fetch.h, Sources).
     {"Sort by", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Game titles", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Show games", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Set box art", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from VNDB", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from public collections", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
@@ -286,7 +324,7 @@ constexpr SettingRow SettingRows[] = {
     {"Set up this controller again", "", nullptr, 0, 0, 0, 0, "Controls", 2, false},
     {"Pointer button: press once", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Pointer speed", "", nullptr, 0, 0, 0, 0, "Controls", 3, false},
-    {"Start reading with", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
+    {"Lookup mode with", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Reading mark", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Reading hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Controls", 0, false},
@@ -319,7 +357,7 @@ constexpr SettingRow SettingRows[] = {
     {"Pause the game", "Ctrl+G", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Pause the reading clock", "Ctrl+T", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Next choice", "Ctrl+N", nullptr, 0, 0, 0, 0, "Keys", 0, false},
-    {"Start or stop reading", "Controller: Select", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Lookup mode", "Controller: Select", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Read the on-request boxes (OCR)", "Ctrl+Shift+R", nullptr, 0, 0, 0, 0, "Keys", 0, false},
 #ifndef READER_NO_SAVE_SYNC
     {"Guide's next step over the game", "Ctrl+Shift+G · Select+L1", nullptr, 0, 0, 0, 0, "Keys", 0, false},
@@ -1014,6 +1052,7 @@ void HomeWindow::Reload() {
     }
     shelf_stale = true;
     tracker_asked = 0; // asked again, as the files are read again
+    resume_notes = ResumeNotes(); // the games quit with their place kept (MainWindow::NoteResume)
     title_readings.clear();
     shared = LoadShared(SharedFolder());
     pad.SetTuning(TuningOf(shared.value(QStringLiteral("steam")).toObject()));
@@ -1331,7 +1370,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             if (qstrcmp(setting.section, "Keys") == 0) {
                 // The keys that are a setting or a controller's buttons say them as they are now
                 // (Settings, Controls; the controller in the hand's own words).
-                const bool asked = name == QStringLiteral("Start or stop reading") || name == QStringLiteral("Guide's next step over the game") ||
+                const bool asked = name == QStringLiteral("Lookup mode") || name == QStringLiteral("Guide's next step over the game") ||
                                    name == QStringLiteral("Tick the guide's step shown");
                 const QString set = asked && setting_value ? setting_value(name) : QString();
                 rows.append({name, {}, set.isEmpty() ? QString::fromUtf8(setting.about) : set, {}, i});
@@ -1373,6 +1412,8 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 value = SortNames().value(SortFirst());
             } else if (name == QStringLiteral("Game titles")) {
                 value = JapaneseTitles() ? QStringLiteral("JAPANESE FIRST") : QStringLiteral("ENGLISH FIRST");
+            } else if (name == QStringLiteral("Show games")) {
+                value = all_games ? QStringLiteral("ALL GAMES") : QStringLiteral("WITH A GAME SCRIPT ONLY");
             } else if (name == QStringLiteral("Set box art")) {
                 const qsizetype missing = GamesWithoutArt().size();
                 value = missing == 0 ? QString() : QStringLiteral("%1 MISSING").arg(missing);
@@ -1420,7 +1461,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             rows.last().steps = setting.host == 1 || setting.host == 3 || (setting.key != nullptr && setting.step != 0) ||
                                 name == QStringLiteral("Look") || name == QStringLiteral("Library layout") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz") ||
                                 name == QStringLiteral("Daily goal") || name == QStringLiteral("Sort by") ||
-                                name == QStringLiteral("Game titles") ||
+                                name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") ||
                                 name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
                                 name == QStringLiteral("Box art from public collections") || name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") ||
                                 name == QStringLiteral("Import several dictionaries at once");
@@ -1582,25 +1623,64 @@ void HomeWindow::SetSlide(int row, double value) {
 }
 
 HomeWindow::ReadBy HomeWindow::HowRead(const Game& game) const {
+    // A title of lines (line_titles.h) is read by another program or by OCR; a core's game by
+    // one of Furoshiki's scripts, else by OCR where it is set to be.
     const QString way = Lines::WayOf(game.path);
-    if (game.script || (!way.isEmpty() && way != QStringLiteral("OCR"))) {
+    if (!way.isEmpty()) {
+        return way == QStringLiteral("OCR") ? ReadBy::Ocr : ReadBy::Hook;
+    }
+    if (game.script) {
         return ReadBy::Script;
     }
-    return way == QStringLiteral("OCR") || ocr_games.contains(game.id) ? ReadBy::Ocr : ReadBy::None;
+    return ocr_games.contains(game.id) ? ReadBy::Ocr : ReadBy::None;
+}
+
+qint64 HomeWindow::ResumeSaved(const Game& game) const {
+    if (game.id.isEmpty() || game.path.isEmpty() || resume_notes.isEmpty()) {
+        return 0;
+    }
+    return resume_notes.value(game.id + QLatin1Char('\n') + ResumePathKey(game.path), 0);
+}
+
+QString HomeWindow::ReadSaid(const Game& game) const {
+    switch (HowRead(game)) {
+    case ReadBy::Script:
+        return QStringLiteral("FUROSHIKI SCRIPT");
+    case ReadBy::Hook:
+        return Lines::ReadByOf(game.path);
+    case ReadBy::Ocr:
+        return QStringLiteral("OCR");
+    case ReadBy::None:
+        break;
+    }
+    return QStringLiteral("NO SCRIPT");
+}
+
+QString HomeWindow::CoreShown(const Game& game) const {
+    static const QString own = QStringLiteral("reader-home-");
+    if (game.app.startsWith(own) && IsPcEngine(game.app.mid(own.size()))) {
+        // core.json's name, "xsystem4 (Rance X)", said as "XSYSTEM4 · RANCE X".
+        QString name = core_name ? core_name(game.app, game.path) : QString();
+        if (name.isEmpty()) {
+            return {};
+        }
+        name = name.trimmed();
+        if (name.endsWith(QLatin1Char(')')) && name.contains(QStringLiteral(" ("))) {
+            const qsizetype open = name.lastIndexOf(QStringLiteral(" ("));
+            name = name.left(open) + QStringLiteral(" · ") + name.mid(open + 2).chopped(1);
+        }
+        return name.toUpper();
+    }
+    if (!Lines::WayOf(game.path).isEmpty() && SystemLabel(library, game.system) == QStringLiteral("PC")) {
+        return QStringLiteral("STANDALONE");
+    }
+    return {};
 }
 
 QString HomeWindow::SystemShown(const Game& game, const QString& system) const {
     const QString shown = SystemLabel(library, system);
-    static const QString own = QStringLiteral("reader-home-");
-    if (!game.app.startsWith(own) || !IsPcEngine(game.app.mid(own.size()))) {
-        return shown;
-    }
-    for (const PlayConsole& console : consoles) {
-        if (console.key == game.app.mid(own.size())) {
-            return shown + QStringLiteral(" · ") + console.name;
-        }
-    }
-    return shown;
+    const QString core = CoreShown(game);
+    return core.isEmpty() ? shown : shown + QStringLiteral(" · ") + core;
 }
 
 QString HomeWindow::LayerConsole() const {
@@ -1871,6 +1951,7 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
         }
         folders.removeAll(chosen);
         folders.append(chosen);
+        Home::PutBack(SharedFolder(), chosen); // games removed from the library, added again
         save_folders(folders);
     };
     if (row == (every ? 1 : 2)) {
@@ -2314,6 +2395,18 @@ void HomeWindow::Key(int key) {
             Changed();
             return;
         }
+        if (IsSetting(srow, "Show games")) {
+            // Every game on the shelf, or only those something reads (ShelfShows).
+            // The console in hand stays by its name; one with no game left to show gives way to all.
+            const QString section = shelf_section > 0 ? ShelfSections().value(shelf_section - 1) : QString();
+            all_games = !all_games;
+            QSettings().setValue(QStringLiteral("library/all_games"), all_games);
+            shelf_section = section.isEmpty() ? 0 : static_cast<int>(ShelfSections().indexOf(section)) + 1;
+            shelf_stale = true;
+            sounds.Play(Sound::Move);
+            Changed();
+            return;
+        }
         if (IsSetting(srow, "Daily goal")) {
             SetDailyGoal(DailyGoal() + (key == Qt::Key_Left ? -GoalStep : GoalStep));
             sounds.Play(Sound::Move);
@@ -2528,7 +2621,7 @@ void HomeWindow::Accept() {
                 Slide(srow, 1);
                 sounds.Play(Sound::Select);
             }
-        } else if (name == QStringLiteral("Game titles")) {
+        } else if (name == QStringLiteral("Game titles") || name == QStringLiteral("Show games")) {
             Key(Qt::Key_Right);
             return;
         } else if (name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") || name == QStringLiteral("Sort by")) {
@@ -4365,6 +4458,9 @@ void HomeWindow::NextScriptLine() {
         pad_forced = rest == QStringLiteral("xbox") ? 0 : rest == QStringLiteral("playstation") ? 1 : rest == QStringLiteral("nintendo") ? 2
                      : rest == QStringLiteral("off") ? -1 : -2;
         update();
+    } else if (word == QStringLiteral("choose")) {
+        // choose PATH: the next folder Add game asks for is PATH, with no chooser shown.
+        script_choice = rest.trimmed();
     } else if (word == QStringLiteral("dialog")) {
         // dialog MS FILE: a window that stops the page while it is open (the dictionaries, Anki
         // setup, the game scripts), pictured MS from now and closed. Said before the key that

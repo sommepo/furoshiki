@@ -253,8 +253,10 @@ QString ArtPlatform(const QString& game_id) {
     static const QRegularExpression vita(QStringLiteral("^PCS"));
     static const QRegularExpression n3ds(QStringLiteral("^0004[0-9A-F]{12}$"));
     static const QRegularExpression swi(QStringLiteral("^[0-9A-F]{16}$"));
-    static const QRegularExpression ps2(QStringLiteral("^(?:SLPS-?2|SLPM-?[5-7]|SCPS-?[15-7]|SLPS-?7)"));
-    static const QRegularExpression ps1(QStringLiteral("^(?:SLPS-?[0189]|SLPM-?8|SCPS-?[14]0)"));
+    // Sony's own Japanese codes: SCPS-10xxx, 18xxx and 45xxx are PS1, SCPS-15xxx to 17xxx and
+    // 5xxxx to 7xxxx are PS2.
+    static const QRegularExpression ps2(QStringLiteral("^(?:SLPS-?2|SLPM-?[5-7]|SCPS-?(?:1[5-7]|5[0-9]|[67])|SLPS-?7)"));
+    static const QRegularExpression ps1(QStringLiteral("^(?:SLPS-?[0189]|SLPM-?8|SCPS-?(?:10|18|45))"));
     static const QRegularExpression dc(QStringLiteral("^(?:T-?\\d|HDR-|MK-|\\d{7}$)"));
     static const QRegularExpression nds(QStringLiteral("^[A-Z0-9]{4}$"));
     if (psp.match(i).hasMatch()) return QStringLiteral("psp");
@@ -461,32 +463,60 @@ QString ShortHours(qint64 ms) {
     return QStringLiteral("%1H").arg(h, 0, 'f', 1);
 }
 
-/// Draws how a game is read (HomeWindow::HowRead): a check for a game script or a text hook,
-/// spectacles for OCR, a struck-through page for neither, in `mark`; then, when `words` is true,
-/// what it is in `muted` ("GAME SCRIPT", "OCR", "NO GAME SCRIPT FOUND", or `said`). `x` is the
+/// Draws how a game is read (HomeWindow::HowRead): Furoshiki's mark (its icon's ふ) for one of
+/// its scripts, a hook for another program's text hook, spectacles for OCR, a struck-through page
+/// for neither, in `mark`; then, when `words` is true, what it is in `muted` ("FUROSHIKI SCRIPT",
+/// "TEXT HOOK", "OCR", "NO SCRIPT", or `said`). `x` is the
 /// left edge, or the horizontal center when `centred` is true (on narrow closed spines). Returns
 /// the right edge of what was drawn.
 double PutReadBy(QPainter& p, const QFont& font, double x, double baseline, HomeWindow::ReadBy way, const QColor& mark, const QColor& muted,
                  bool words = true, double room = 1e9, bool centred = false, const QString& said = {}) {
     const double cap = QFontMetricsF(font).capHeight();
     const double tall = cap + 4;
-    const double wide = way == HomeWindow::ReadBy::Ocr ? std::round(tall * 1.55) : way == HomeWindow::ReadBy::Script ? std::round(tall * 1.05) : std::round(tall * 0.78);
+    const double wide = way == HomeWindow::ReadBy::Ocr      ? std::round(tall * 1.55)
+                        : way == HomeWindow::ReadBy::Script ? std::round(tall * 1.05)
+                        : way == HomeWindow::ReadBy::Hook   ? std::round(tall * 0.8)
+                                                            : std::round(tall * 0.78);
     const double left = centred ? x - wide / 2 : x, top = baseline - cap - 2;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     QPen pen(mark, 1.25);
     p.setBrush(Qt::NoBrush);
     if (way == HomeWindow::ReadBy::Script) {
-        // A check: the game's own text is read.
-        pen.setWidthF(1.6);
+        // Furoshiki's ふ, its icon's four shards (icon/furoshiki.svg, a 512 square): one of its
+        // own scripts reads the game.
+        static const QList<QList<QPointF>> shards{
+            {{170, 72}, {316, 96}, {330, 150}, {184, 126}},
+            {{204, 174}, {272, 174}, {366, 272}, {366, 322}, {264, 434}, {176, 434}, {292, 314}, {292, 284}},
+            {{104, 282}, {168, 282}, {124, 412}, {60, 412}},
+            {{378, 252}, {438, 252}, {458, 384}, {398, 384}},
+        };
+        // The drawing spans 60..458 across and 72..434 down: fitted to the mark's box.
+        const double scale = std::min(wide / 398.0, tall / 362.0) * 1.08;
+        const double ox = left + (wide - 398.0 * scale) / 2 - 60.0 * scale, oy = top + (tall - 362.0 * scale) / 2 - 72.0 * scale;
+        p.setPen(Qt::NoPen);
+        p.setBrush(mark);
+        for (const QList<QPointF>& shard : shards) {
+            QPolygonF polygon;
+            for (const QPointF& point : shard) {
+                polygon << QPointF(ox + point.x() * scale, oy + point.y() * scale);
+            }
+            p.drawPolygon(polygon);
+        }
+        p.setBrush(Qt::NoBrush);
+    } else if (way == HomeWindow::ReadBy::Hook) {
+        // A fish hook: another program's text hook reads the game.
+        pen.setWidthF(1.4);
         pen.setCapStyle(Qt::RoundCap);
         pen.setJoinStyle(Qt::RoundJoin);
         p.setPen(pen);
-        QPainterPath check;
-        check.moveTo(left + wide * 0.08, top + tall * 0.55);
-        check.lineTo(left + wide * 0.38, top + tall * 0.88);
-        check.lineTo(left + wide * 0.94, top + tall * 0.14);
-        p.drawPath(check);
+        QPainterPath hook;
+        hook.moveTo(left + wide * 0.62, top);
+        hook.lineTo(left + wide * 0.62, top + tall * 0.6);
+        hook.arcTo(QRectF(left + wide * 0.1, top + tall * 0.34, wide * 0.52, tall * 0.62), 0, -180);
+        hook.lineTo(left + wide * 0.1, top + tall * 0.5);
+        hook.lineTo(left - wide * 0.05, top + tall * 0.63);
+        p.drawPath(hook);
     } else if (way == HomeWindow::ReadBy::Ocr) {
         // Spectacles: the picture is read.
         pen.setWidthF(1.3);
@@ -525,10 +555,43 @@ double PutReadBy(QPainter& p, const QFont& font, double x, double baseline, Home
         return ends;
     }
     const QString text = !said.isEmpty()                         ? said
-                         : way == HomeWindow::ReadBy::Script ? QStringLiteral("GAME SCRIPT")
+                         : way == HomeWindow::ReadBy::Script ? QStringLiteral("FUROSHIKI SCRIPT")
+                         : way == HomeWindow::ReadBy::Hook   ? QStringLiteral("TEXT HOOK")
                          : way == HomeWindow::ReadBy::Ocr    ? QStringLiteral("OCR")
-                                                             : QStringLiteral("NO GAME SCRIPT FOUND");
+                                                             : QStringLiteral("NO SCRIPT");
     const double at = left + wide + 8;
+    return at + Put(p, font, at, baseline, Paint::Fit(text, font, room - (at - x)), muted);
+}
+
+/// Draws the mark of a game quit with its place kept (HomeWindow::ResumeSaved): a bookmark's
+/// ribbon in `mark`, as tall as PutReadBy's marks in the same font. `x` is the left edge, or the
+/// horizontal center when `centred` is true. Returns the right edge.
+double PutResumeMark(QPainter& p, const QFont& font, double x, double baseline, const QColor& mark, bool centred = false) {
+    const double cap = QFontMetricsF(font).capHeight();
+    const double tall = cap + 4;
+    const double wide = std::round(tall * 0.62);
+    const double left = centred ? x - wide / 2 : x, top = baseline - cap - 2;
+    QPolygonF ribbon;
+    ribbon << QPointF(left, top) << QPointF(left + wide, top) << QPointF(left + wide, top + tall)
+           << QPointF(left + wide / 2, top + tall * 0.7) << QPointF(left, top + tall);
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(mark);
+    p.drawPolygon(ribbon);
+    p.restore();
+    return left + wide;
+}
+
+/// A game page's line for a game quit with its place kept: the ribbon, then when it was quit.
+/// Returns the right edge.
+double PutResumeLine(QPainter& p, const QFont& font, double x, double baseline, qint64 saved, const QColor& mark, const QColor& muted,
+                     double room = 1e9) {
+    const double at = PutResumeMark(p, font, x, baseline, mark) + 8;
+    const QDateTime when = QDateTime::fromMSecsSinceEpoch(saved);
+    const QString text = QStringLiteral("RESUMES WHERE YOU LEFT OFF  ") +
+                         (when.date() == QDate::currentDate() ? when.toString(QStringLiteral("'TODAY' HH:mm"))
+                                                              : when.toString(QStringLiteral("yyyy/MM/dd HH:mm")));
     return at + Put(p, font, at, baseline, Paint::Fit(text, font, room - (at - x)), muted);
 }
 
@@ -594,7 +657,7 @@ const SpineStyle* SpineStyleOf(const QString& platform) {
 
 /// Generates a 1000px-tall fallback spine matching the console's retail look (top band, vertical
 /// title, and optional serial at the foot), rather than tinting from the cover art.
-QImage MadeSpine(const SpineStyle& style, const QString& title, const QString& serial) {
+QImage MadeSpine(const SpineStyle& style, const QString& title, const QString& serial, const QString& core = {}) {
     const int height = 1000;
     const int width = std::max(40, static_cast<int>(std::lround(height * style.shape)));
     QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
@@ -634,8 +697,34 @@ QImage MadeSpine(const SpineStyle& style, const QString& title, const QString& s
         p.restore();
         top = 22 + Advance(ShelfFont(QStringLiteral("Michroma-Regular.ttf"), width * 0.28), QLatin1String(style.name));
     }
-    // The foot: the serial, as on the real ones.
-    const double foot = style.serial ? height * 0.12 : height * 0.05;
+    // The foot: the serial, as on the real ones; for a PC game what plays it ("XSYSTEM4",
+    // "XSYSTEM4 · RANCE X", "STANDALONE"), lying down, one line a part.
+    double foot = style.serial ? height * 0.12 : height * 0.05;
+    if (!core.isEmpty()) {
+        QStringList parts = core.split(QStringLiteral(" · "));
+        if (parts.size() == 1 && core.contains(QLatin1Char(' '))) {
+            parts = core.split(QLatin1Char(' '));
+        }
+        QFont face = ShelfFont(QStringLiteral("Michroma-Regular.ttf"), width * 0.2);
+        double longest = 0;
+        for (const QString& part : parts) {
+            longest = std::max(longest, Advance(face, part));
+        }
+        const double most = height * 0.22;
+        if (longest > most) {
+            face = ShelfFont(QStringLiteral("Michroma-Regular.ttf"), width * 0.2 * most / longest);
+            longest = most;
+        }
+        foot = longest + width * 0.5;
+        p.save();
+        p.translate(width / 2.0, height - foot / 2.0);
+        p.rotate(90);
+        p.setFont(face);
+        p.setPen(style.foot_ink);
+        const double line = QFontMetricsF(face).height();
+        p.drawText(QRectF(-foot / 2.0, -line * parts.size() / 2.0, foot, line * parts.size()), Qt::AlignCenter, parts.join(QLatin1Char('\n')));
+        p.restore();
+    }
     if (style.foot.alpha() > 0) {
         p.fillRect(QRectF(0, height - foot, width, foot), style.foot);
     }
@@ -766,7 +855,7 @@ QString PlatformOfSystem(const QString& system) {
 } // namespace
 
 QColor HomeWindow::ReadColour(ReadBy way) const {
-    return way == ReadBy::None ? shelf_look->accent : shelf_look->muted;
+    return way == ReadBy::None ? shelf_look->accent : way == ReadBy::Script ? shelf_look->ink : shelf_look->muted;
 }
 
 HomeWindow::StripLook HomeWindow::LookOfStrip() {
@@ -947,6 +1036,7 @@ void HomeWindow::ShelfLoad() {
     overlay_blur = settings.value(QStringLiteral("shelf/overlay_blur"), true).toBool();
     shelf_layout = std::clamp(settings.value(QStringLiteral("shelf/layout"), 3).toInt(), 0, 5);
     SetJapaneseTitles(settings.value(QStringLiteral("library/titles")).toString() == QStringLiteral("japanese"));
+    all_games = settings.value(QStringLiteral("library/all_games"), true).toBool();
     dots_mode = static_cast<int>((QDateTime::currentMSecsSinceEpoch() ^ reinterpret_cast<quintptr>(this)) % 3);
     if (dots_mode < 0) {
         dots_mode = -dots_mode;
@@ -1026,8 +1116,21 @@ void HomeWindow::SetShelf(bool on, bool keep) {
     Changed();
 }
 
+bool HomeWindow::ShelfShows(const Game& game) const {
+    // Settings › Library › Show games: all, or only those a game script, a hook or OCR reads.
+    return all_games || HowRead(game) != ReadBy::None;
+}
+
 QStringList HomeWindow::ShelfSections() const {
-    return Systems();
+    // The consoles with a game shown: one whose games are all hidden has no section.
+    QStringList sections;
+    for (const QString& system : Systems()) {
+        const QList<Game> games = GamesOf(system);
+        if (std::any_of(games.begin(), games.end(), [this](const Game& game) { return ShelfShows(game); })) {
+            sections.append(system);
+        }
+    }
+    return sections;
 }
 
 const QList<HomeWindow::ShelfTitle>& HomeWindow::ShelfTitles() {
@@ -1035,7 +1138,7 @@ const QList<HomeWindow::ShelfTitle>& HomeWindow::ShelfTitles() {
         return shelf_titles;
     }
     shelf_stale = false;
-    const QStringList systems = Systems();
+    const QStringList systems = ShelfSections();
     shelf_section = std::clamp(shelf_section, 0, static_cast<int>(systems.size()));
     const QString kept = shelf_titles.isEmpty() ? shelf_kept.value(shelf_section) : shelf_titles.value(shelf_choice).game.path;
     shelf_titles.clear();
@@ -1044,7 +1147,9 @@ const QList<HomeWindow::ShelfTitle>& HomeWindow::ShelfTitles() {
             continue;
         }
         for (const Game& game : GamesOf(systems[i])) {
-            shelf_titles.append({game, systems[i]});
+            if (ShelfShows(game)) {
+                shelf_titles.append({game, systems[i]});
+            }
         }
     }
     // In the order chosen (SortLine): each key in turn, the next only where the one before is
@@ -1173,11 +1278,15 @@ void HomeWindow::SetShelfSection(int section) {
 }
 
 QList<Game> HomeWindow::SectionGames(int section) const {
-    const QStringList systems = Systems();
+    const QStringList systems = ShelfSections();
     QList<Game> games;
     for (int i = 0; i < systems.size(); ++i) {
         if (section == 0 || section == i + 1) {
-            games.append(GamesOf(systems[i]));
+            for (const Game& game : GamesOf(systems[i])) {
+                if (ShelfShows(game)) {
+                    games.append(game);
+                }
+            }
         }
     }
     return games;
@@ -1630,6 +1739,10 @@ QPixmap HomeWindow::SpineOf(const QString& key, const QString& game_id) {
 }
 
 QPixmap HomeWindow::ShelfSpine(const Game& game) {
+    // One chosen in the box art window comes first.
+    if (const QPixmap chosen = Cover(Art::ChosenSpineFile(SharedFolder(), game.id)); !chosen.isNull()) {
+        return chosen;
+    }
     const QPixmap real = SpineOf(RecordOf(game.id).key, game.id);
     if (!real.isNull()) {
         return real;
@@ -1638,9 +1751,10 @@ QPixmap HomeWindow::ShelfSpine(const Game& game) {
     if (!found.isNull()) {
         return found;
     }
-    QString platform = ArtPlatform(game.id);
+    // The console the game is filed under, before a guess from its ID.
+    QString platform = PlatformOfSystem(game.system);
     if (platform.isEmpty()) {
-        platform = PlatformOfSystem(game.system);
+        platform = ArtPlatform(game.id);
     }
     const SpineStyle* style = SpineStyleOf(platform);
     if (style == nullptr) {
@@ -1649,10 +1763,11 @@ QPixmap HomeWindow::ShelfSpine(const Game& game) {
     // The name as the shelf shows it (Settings › Library › Game titles), so a change of that
     // setting makes the spine again.
     const QString name = ShelfTitleOf(game.id, game.title);
-    const QString key = platform + QLatin1Char('\n') + game.id + QLatin1Char('\n') + name;
+    const QString core = CoreShown(game);
+    const QString key = platform + QLatin1Char('\n') + game.id + QLatin1Char('\n') + name + QLatin1Char('\n') + core;
     auto at = made_spines.find(key);
     if (at == made_spines.end()) {
-        at = made_spines.insert(key, QPixmap::fromImage(MadeSpine(*style, name, platform == QStringLiteral("swi") || game.id.startsWith(QStringLiteral("LINES-")) ? QString() : game.id)));
+        at = made_spines.insert(key, QPixmap::fromImage(MadeSpine(*style, name, platform == QStringLiteral("swi") || game.id.startsWith(QStringLiteral("LINES-")) ? QString() : game.id, core)));
     }
     return *at;
 }
@@ -1820,13 +1935,36 @@ bool HomeWindow::ArtMissing(const Game& game) {
 
 void HomeWindow::AskRemoveTitle() {
     const QList<ShelfTitle>& titles = ShelfTitles();
-    if (shelf_choice >= titles.size() || titles[shelf_choice].game.app != Lines::AppKey) {
+    if (shelf_choice >= titles.size()) {
         sounds.Play(Sound::Refuse);
         return;
     }
     const Game game = titles[shelf_choice].game;
-    const QString name = ShelfName(game.title);
-    OpenChoices(QStringLiteral("Remove %1 from the library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0,
+    const QString name = ShelfTitleOf(game.id, game.title);
+    if (game.app != Lines::AppKey) {
+        // A game found in a game folder: left off the shelf, its files where they are. Adding the
+        // game or its folder again brings it back.
+        OpenChoices(
+            QStringLiteral("Remove %1 from library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0,
+            [this, game, name](int index) {
+                if (index != 1) {
+                    return;
+                }
+                if (!Home::Remove(SharedFolder(), game.id, game.path)) {
+                    sounds.Play(Sound::Refuse);
+                    Say(QStringLiteral("Couldn't remove %1. Check that Furoshiki's data folder can be written").arg(name));
+                    return;
+                }
+                qInfo("library: %s removed (%s)", qUtf8Printable(game.id), qUtf8Printable(game.path));
+                SetStage(false);
+                ReloadKeepingChoice();
+                Changed();
+                Say(QStringLiteral("Removed %1 from the library").arg(name));
+            },
+            {}, false, QStringLiteral("Game files won't be deleted."));
+        return;
+    }
+    OpenChoices(QStringLiteral("Remove %1 from library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0,
                 [this, game, name](int index) {
                     if (index != 1) {
                         return;
@@ -1967,6 +2105,7 @@ void HomeWindow::ShowBoxArt(const BoxArtBox::Game& game) {
         box_art->kept = [this](const QString& game_id) {
             // What was drawn of it before goes; the shelf draws it again with the chosen one.
             covers.remove(Art::ChosenFile(SharedFolder(), game_id));
+            covers.remove(Art::ChosenSpineFile(SharedFolder(), game_id));
             art_missing.remove(game_id);
             shelf_tints.clear();
             if (scripts_panel) {
@@ -1991,7 +2130,7 @@ void HomeWindow::ShowBoxArt(const BoxArtBox::Game& game) {
             if (art_run_kept == 0) {
                 return;
             }
-            Say(run && art_run_kept > 1 ? QStringLiteral("%1 covers saved").arg(art_run_kept) : QStringLiteral("Cover saved"));
+            Say(run && art_run_kept > 1 ? QStringLiteral("Box art saved for %1 games").arg(art_run_kept) : QStringLiteral("Box art saved"));
             art_run_kept = 0;
         };
     }
@@ -2952,7 +3091,8 @@ bool HomeWindow::ShelfKey(int key) {
         }
         return true;
     case Qt::Key_Delete:
-        if (shelf_stage) {
+        // The game in hand, on its page or on the shelf.
+        if (shelf_stage || shelf_choice < ShelfTitles().size()) {
             AskRemoveTitle();
             return true;
         }
@@ -3140,6 +3280,9 @@ bool HomeWindow::ShelfClick(const QPointF& at) {
             } else if (hit.kind == 29) {
                 shelf_choice = hit.index;
                 SetStage(true);
+            } else if (hit.kind == 35) {
+                // The game page's REMOVE: the same question as Delete.
+                AskRemoveTitle();
             } else if (hit.kind == 34) {
                 // Shelf Neo's panel: the game's own settings, on its core's options page.
                 const QList<ShelfTitle>& titles = ShelfTitles();
@@ -5131,8 +5274,13 @@ void HomeWindow::PaintStage(QPainter& p) {
     Put(p, ShelfFont(l.display, 13, 0.16), key.center().x(), key.center().y() + 4.8, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"),
         l.ground, 2);
     shelf_hits.append({key, 3, 0});
-    Put(p, small, key.right() + 22, key.center().y() + 4,
+    // Beside it, the last day read, and where it starts when it was quit with its place kept.
+    const qint64 resume = ResumeSaved(game);
+    Put(p, small, key.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4,
         day.isEmpty() ? QStringLiteral("NOT STARTED") : QStringLiteral("LAST READ  ") + DayText(day, true), l.muted);
+    if (resume > 0) {
+        PutResumeLine(p, small, key.right() + 22, key.bottom() - 6, resume, l.ink, l.muted, column - (key.right() + 22 - ShelfLeft));
+    }
     if (tracked != nullptr && tracked->total > 0) {
         // How far through it: a hairline, filled to what was read.
         const QRectF bar(ShelfLeft, key.bottom() + 16, column, 2);
@@ -5149,10 +5297,7 @@ void HomeWindow::PaintStage(QPainter& p) {
     facts.append({QStringLiteral("TEXT FROM"),
                   !way.isEmpty() ? Lines::ReadByOf(game.path)
                                  // A game no script reads is read from the emulator's own picture.
-                                 : QStringLiteral("%1 · %2").arg(ocr_games.contains(game.id) ? QStringLiteral("OCR")
-                                                                 : game.script                  ? QStringLiteral("GAME SCRIPT")
-                                                                                                : QStringLiteral("NO GAME SCRIPT FOUND"),
-                                                                 SystemLabel(library, title.system).toUpper())});
+                                 : QStringLiteral("%1 · %2").arg(ReadSaid(game), SystemShown(game, title.system).toUpper())});
     QString from; // whose figures the rows under it are
     // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
     QStringList jiten;
@@ -5267,9 +5412,7 @@ void HomeWindow::PaintStage(QPainter& p) {
     if (art_missing) {
         stage_keys.append({QStringLiteral("F BOX ART"), Qt::Key_F});
     }
-    if (title.game.app == Lines::AppKey) {
-        stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
-    }
+    stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
     stage_keys.append({QStringLiteral("F2 SETTINGS"), Qt::Key_F2});
     PutKeys(p, tiny, ShelfRight, 674, stage_keys);
 }
@@ -5387,7 +5530,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
         // No game script reads it and OCR does not either: marked, closed and open.
         // How it is read, marked on every spine under its difficulty mark, closed and open.
         const ReadBy how = HowRead(game);
-        const double mark_room = 18;
+        // A game quit with its place kept has the ribbon under that mark.
+        const bool resumes = ResumeSaved(game) > 0;
+        const double mark_room = resumes ? 33 : 18;
 
         if (open < 0.98) {
             // Closed: its cover's own colour as a band, its difficulty mark, its name set down it.
@@ -5409,6 +5554,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                     p.fillRect(QRectF(box.center().x() - 6, box.top() + 13, 12, 3), Home::Jiten::BandColour(figures.difficulty));
                 }
                 PutReadBy(p, tiny, box.center().x(), box.top() + 40, how, ReadColour(how), l.muted, false, 1e9, true);
+                if (resumes) {
+                    PutResumeMark(p, tiny, box.center().x(), box.top() + 55, l.ink, true);
+                }
                 p.restore();
             }
             p.save();
@@ -5422,6 +5570,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 p.fillRect(QRectF(box.center().x() - 6, box.top() + 17, 12, 3), Faded(Home::Jiten::BandColour(figures.difficulty), seen));
             }
             PutReadBy(p, tiny, box.center().x(), box.top() + 44, how, Faded(ReadColour(how), seen), l.muted, false, 1e9, true);
+            if (resumes) {
+                PutResumeMark(p, tiny, box.center().x(), box.top() + 59, Faded(l.ink, seen), true);
+            }
             const double from = box.top() + 36 + mark_room, until = box.bottom() - 16 - Advance(tiny, console) - 14;
             const QColor ink = Faded(l.ink, seen * (0.86 + 0.14 * spine_lift.value(i)));
             const QString name = ShelfTitleOf(game.id, game.title);
@@ -5518,9 +5669,12 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             const double tx = plate.right() + 28, tw = box.left() + plates[i] + SpineOpen * (1 - PlateShare) - 28 - tx;
             // What reads it: a core and its console, or lines and how they come.
             const QString way = Lines::WayOf(game.path);
-            double at = tx + Put(p, small, tx, box.top() + 36, way.isEmpty() ? console + (ocr_games.contains(game.id) ? QStringLiteral(" · OCR") : QString()) : Lines::ReadByOf(game.path), l.accent);
+            double at = tx + Put(p, small, tx, box.top() + 36, way.isEmpty() ? SystemShown(game, title.system).toUpper() + (ocr_games.contains(game.id) ? QStringLiteral(" · OCR") : QString()) : SystemShown(game, title.system).toUpper() + QStringLiteral(" · ") + Lines::ReadByOf(game.path), l.accent);
             at += Put(p, small, at, box.top() + 36, QStringLiteral(" · "), l.muted);
-            PutReadBy(p, small, at + 2, box.top() + 36, how, ReadColour(how), l.muted, how == ReadBy::None, tx + tw - at - 2);
+            const double read_end = PutReadBy(p, small, at + 2, box.top() + 36, how, ReadColour(how), l.muted, how == ReadBy::None, tx + tw - at - 2);
+            if (resumes && read_end + 16 < tx + tw) {
+                PutResumeMark(p, small, read_end + 10, box.top() + 36, l.ink);
+            }
 
             // Its name, as large as the column and two lines let it be, with Strong Halo.
             const bool light_ground = l.ground.lightness() > 140;
@@ -5695,7 +5849,9 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
             p.setOpacity(p.opacity() * open);
             const double tx = box.left() + 28, tw = SpineOpen - 56;
             const double at = tx + Put(p, small, tx, box.top() + 36, QStringLiteral("＋"), l.accent);
-            Put(p, small, at, box.top() + 36, count == 0 ? QStringLiteral(" · LIBRARY IS EMPTY") : QStringLiteral(" · NEW"), l.muted);
+            // An empty shelf because Show games hides every game says so.
+            const QString empty = !all_games && !Systems().isEmpty() ? QStringLiteral(" · NO GAMES WITH A GAME SCRIPT") : QStringLiteral(" · LIBRARY IS EMPTY");
+            Put(p, small, at, box.top() + 36, count == 0 ? empty : QStringLiteral(" · NEW"), l.muted);
             Put(p, ShelfFont(l.display, 32, 0.02), tx, box.top() + 104, QStringLiteral("ADD GAME"), l.ink);
             // Hint text for unscripted games in the library, explaining OCR and where to find scripts.
             QString hint;
@@ -5977,7 +6133,11 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         const double jiten_end = PutJiten(p, tiny, ix, 229, RecordOf(game.id).figures, l.muted, iw);
         {
             const double at = jiten_end > ix ? jiten_end + 16 : ix;
-            PutReadBy(p, tiny, at, 229, HowRead(game), ReadColour(HowRead(game)), l.muted, true, iw - (at - ix));
+            const double read_end = PutReadBy(p, tiny, at, 229, HowRead(game), ReadColour(HowRead(game)), l.muted, true, iw - (at - ix), false,
+                                              ReadSaid(game));
+            if (ResumeSaved(game) > 0 && read_end + 16 < ix + iw) {
+                PutResumeMark(p, tiny, read_end + 10, 229, l.ink);
+            }
         }
         const QString meta = QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
@@ -6075,7 +6235,10 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             const QFont sys_face = ShelfFont(l.display, 9.5, 0.08);
             Put(p, sys_face, ShelfLeft + 10, ry + 19, Paint::Fit(SystemLabel(library, t.system).toUpper(), sys_face, 90), on ? l.ink : l.muted);
             const ReadBy how = HowRead(t.game);
-            PutReadBy(p, sys_face, ShelfLeft + 10, ry + 33, how, ReadColour(how), l.muted, false);
+            const double read_end = PutReadBy(p, sys_face, ShelfLeft + 10, ry + 33, how, ReadColour(how), l.muted, false);
+            if (ResumeSaved(g) > 0) {
+                PutResumeMark(p, sys_face, read_end + 6, ry + 33, on ? l.ink : l.muted);
+            }
             QColor tint;
             const QPixmap laid = CaseSpine(g, case_h * device, &tint);
             double len = 300;
@@ -6407,10 +6570,15 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
         const qint64 read = tr != nullptr ? tr->read : g.chars;
         const qint64 spent = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
         const int pct = tr != nullptr && tr->total > 0 ? std::clamp(static_cast<int>(std::lround(100.0 * read / tr->total)), 0, 100) : -1;
-        const double id_end = ShelfLeft - 16; // the badges begin at the left edge
+        // The badges begin at the left edge; a PC game's system and core come first.
+        const QString core_line = CoreShown(g).isEmpty() ? QString() : SystemShown(g, t.system).toUpper();
+        const double id_end = core_line.isEmpty() ? ShelfLeft - 16 : ShelfLeft + Put(p, tiny, ShelfLeft, 504, core_line, l.muted);
         const double jiten_end = PutJiten(p, tiny, id_end + 16, 504, RecordOf(g.id).figures, l.muted, area_w - 360 - (id_end + 16 - ShelfLeft));
-        PutReadBy(p, tiny, jiten_end + (jiten_end > id_end + 16 ? 16 : 0), 504, HowRead(g), ReadColour(HowRead(g)), l.muted, true,
-                  ShelfLeft + area_w - 360 - jiten_end - 16);
+        const double read_end = PutReadBy(p, tiny, jiten_end + (jiten_end > id_end + 16 ? 16 : 0), 504, HowRead(g), ReadColour(HowRead(g)),
+                                          l.muted, true, ShelfLeft + area_w - 360 - jiten_end - 16, false, ReadSaid(g));
+        if (ResumeSaved(g) > 0 && read_end + 16 < ShelfLeft + area_w - 360) {
+            PutResumeMark(p, tiny, read_end + 10, 504, l.ink);
+        }
         const QString said = ShelfTitleOf(g.id, g.title);
         const bool jp = HasJapanese(said);
         const QFont tface = jp ? ShelfFont(l.text, 28) : ShelfFont(l.display, 26, 0.03);

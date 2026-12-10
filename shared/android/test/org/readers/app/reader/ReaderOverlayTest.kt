@@ -151,6 +151,13 @@ class ReaderOverlayTest {
         return null
     }
 
+    /** The text panel that holds [text]: the overlay's own child it is in. */
+    private fun panelOf(text: View): View {
+        var current: View = text
+        while (current.parent !is ReaderOverlay) current = current.parent as View
+        return current
+    }
+
     private fun positionInRoot(view: View): Pair<Int, Int> {
         var x = 0
         var y = 0
@@ -246,7 +253,7 @@ class ReaderOverlayTest {
     @Test
     fun panelShowsTheLineAtTheBottomAndLeavesTheGameAlone() {
         build(1920, 1080)
-        assertEquals(View.GONE, find<ReaderTextView>()!!.let { (it.parent.parent.parent as View).visibility })
+        assertEquals(View.GONE, panelOf(find<ReaderTextView>()!!).visibility)
         overlay.onLine(presented())
         layout()
         snapshot("panel-main-screen")
@@ -449,12 +456,15 @@ class ReaderOverlayTest {
         build(1920, 1080)
         overlay.onLine(presented())
         layout()
-        val hide = find<View> { it.contentDescription == "Hide text panel" }!!
+        // Over the game the panel's actions are behind its one key.
+        find<View> { it.contentDescription == "More" && it.isShown }!!.performClick()
+        layout()
+        val hide = find<android.widget.TextView> { it.text.toString().equals("Hide text panel", ignoreCase = true) }!!
         hide.performClick()
         layout()
         snapshot("panel-hidden")
         val text = find<ReaderTextView>()!!
-        assertEquals(View.GONE, (text.parent.parent.parent as View).visibility)
+        assertEquals(View.GONE, panelOf(text).visibility)
         // Where the panel was is the game's again.
         tap(960f, 1000f)
         assertEquals(1, gameTaps)
@@ -462,7 +472,7 @@ class ReaderOverlayTest {
         assertNotNull(show)
         show!!.performClick()
         layout()
-        assertEquals(View.VISIBLE, (text.parent.parent.parent as View).visibility)
+        assertEquals(View.VISIBLE, panelOf(text).visibility)
     }
 
     @Test
@@ -491,7 +501,7 @@ class ReaderOverlayTest {
         build(1920, 1080, secondary = false)
         overlay.onLine(presented())
         layout()
-        assertEquals(View.GONE, find<ReaderTextView>()!!.let { (it.parent.parent.parent as View).visibility })
+        assertEquals(View.GONE, panelOf(find<ReaderTextView>()!!).visibility)
 
         // ...and the one on the second screen shows the line.
         build(1240, 1080, secondary = true)
@@ -499,7 +509,7 @@ class ReaderOverlayTest {
         layout()
         snapshot("panel-second-screen")
         val text = find<ReaderTextView>()!!
-        assertEquals(View.VISIBLE, (text.parent.parent.parent as View).visibility)
+        assertEquals(View.VISIBLE, panelOf(text).visibility)
         val (textX, textY) = positionInRoot(text)
         assertTrue(textX >= 0 && textX + text.width <= 1240)
         assertTrue(textY + text.height <= 1080)
@@ -513,7 +523,7 @@ class ReaderOverlayTest {
         layout()
         snapshot("panel-long-line")
         val text = find<ReaderTextView>()!!
-        val panel = text.parent.parent.parent as View
+        val panel = panelOf(text)
         assertTrue("panel height ${panel.height}", panel.height <= 1080 * 38 / 100)
         assertTrue(text.height > panel.height) // the text itself is taller and scrolls
     }

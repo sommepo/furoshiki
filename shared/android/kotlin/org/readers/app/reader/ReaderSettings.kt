@@ -257,6 +257,15 @@ class ReaderSettings(context: Context) {
      */
     val cursorButton get() = preferences.getString(layered(KEY_CURSOR_BUTTON), null)?.toIntOrNull() ?: Console.CURSOR_BUTTON_DEFAULT
 
+    /** The button that turns lookup mode on or off (Select by default); -1 for none. */
+    val readButton get() = preferences.getString(layered(KEY_READ_BUTTON), null)?.toIntOrNull() ?: android.view.KeyEvent.KEYCODE_BUTTON_SELECT
+
+    /** Show the reading mode status badge while walking words with the controller. */
+    val readMark get() = preferences.getBoolean(KEY_READ_MARK, true)
+
+    /** Show controller hints along the bottom while walking words with the controller. */
+    val readHints get() = preferences.getBoolean(KEY_READ_HINTS, true)
+
     /**
      * A button's setting as the console in play has it (the controller mapping screen's layer
      * `<key>@<console>`, [ButtonMap]), else all consoles' plain key.
@@ -460,6 +469,8 @@ class ReaderSettings(context: Context) {
 
     // ---- Anki ----
     val ankiTransport get() = preferences.getString(KEY_ANKI_TRANSPORT, ANKI_ANKIDROID)!!
+    /** The package of the Android Anki app chosen in Anki setup; empty until one is chosen. */
+    val ankiApp get() = preferences.getString(KEY_ANKI_APP, "")!!
     val ankiDeck get() = preferences.getString(KEY_ANKI_DECK, "")!!
     val ankiModel get() = preferences.getString(KEY_ANKI_MODEL, "")!!
     /**
@@ -689,6 +700,9 @@ class ReaderSettings(context: Context) {
         )
         const val KEY_POPUP_LOOKUPS = "reader_popup_lookups"
         const val KEY_CURSOR_BUTTON = "reader_cursor_button"
+        const val KEY_READ_BUTTON = "reader_read_button"
+        const val KEY_READ_MARK = "reader_read_mark"
+        const val KEY_READ_HINTS = "reader_read_hints"
         const val KEY_CURSOR_TOGGLE = "reader_cursor_toggle"
         const val KEY_CURSOR_SPEED = "reader_cursor_speed"
         const val KEY_HOVER_DELAY = "reader_hover_delay_ms"
@@ -756,6 +770,7 @@ class ReaderSettings(context: Context) {
         /** Followed by a game's key: that game's own choice. */
         const val KEY_CARD_AUDIO_GAME = "reader_card_audio_game_"
         const val KEY_ANKI_TRANSPORT = "reader_anki_transport"
+        const val KEY_ANKI_APP = "reader_anki_app"
         const val KEY_ANKI_DECK = "reader_anki_deck"
         const val KEY_ANKI_MODEL = "reader_anki_model"
         const val KEY_ANKI_FIELDS = "reader_anki_fields"
