@@ -2,16 +2,16 @@
 
 [Back to README](../README.md) · [General setup](setup.md)
 
-Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.6.3.1-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
+Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.6.4-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
 
 ## 1. Download and install
 
 1. Switch to **Desktop Mode** (`Steam` button › *Power* › *Switch to Desktop*).
-2. Download [Furoshiki-0.6.3.1-steamdeck.tar.gz](../../../releases/download/v0.6.3.1/Furoshiki-0.6.3.1-steamdeck.tar.gz).
+2. Download [Furoshiki-0.6.4-steamdeck.tar.gz](../../../releases/download/v0.6.4/Furoshiki-0.6.4-steamdeck.tar.gz).
 3. Extract it into your home folder (for example `~/Applications` via Dolphin's *Extract here*, or in Konsole):
    ```bash
    mkdir -p ~/Applications
-   tar -xzf ~/Downloads/Furoshiki-0.6.3.1-steamdeck.tar.gz -C ~/Applications
+   tar -xzf ~/Downloads/Furoshiki-0.6.4-steamdeck.tar.gz -C ~/Applications
    ```
 4. With **Steam running**, run `~/Applications/Furoshiki/install.sh` (right-click › *Run in Konsole*, or run it from Konsole).
    - `install.sh` adds Furoshiki to your desktop application menu and registers it in Steam's **Non-Steam** library with custom cover/banner artwork.
