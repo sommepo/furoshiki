@@ -2,6 +2,12 @@
 
 <h1 align="center">Furoshiki</h1>
 
+<p align="center">
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/sommepo/furoshiki?label=release&color=e05d44" alt="Latest release"></a>
+<a href="../../releases"><img src="https://img.shields.io/github/downloads/sommepo/furoshiki/total?label=downloads&color=4c1" alt="Downloads"></a>
+<a href="COPYING"><img src="https://img.shields.io/github/license/sommepo/furoshiki?label=license&color=dfb317" alt="License"></a>
+</p>
+
 <p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck, and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
 Point at, tap, or step through exact in-game text with a controller, look up words on screen, and send cards straight to Anki.</p>
 
