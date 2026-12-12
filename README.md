@@ -145,8 +145,6 @@ On the desktop, tap `Select` in-game to start Lookup mode, which drops a cursor 
 
 <p align="center"><img src="home/publish/media/lookup-mode.gif" width="760" alt="Lookup mode with a controller in CLANNAD (PS2) on the desktop: in each new line the cursor goes straight to a rarer word, 気合いを入れる, 校門, HR, 切り替わる and ヘナヘナ, passing over the common words before it"></p>
 
-<p align="center"><img src="home/publish/media/controller-kanji.gif" width="760" alt="Controller reading mode on the desktop in CLANNAD (PS2), opening the Kanji tab for 常習犯 with RT, going into the popup, and stepping through 常, 習, and 犯 with the D-pad"></p>
-
 See [Reading, popups, and controller controls](docs/reading.md) for the full button map, keyboard shortcuts, and customisation options.
 
 ## Backlog
@@ -165,10 +163,6 @@ Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedic
 
 - **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause stats, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
 - **60 fps GPU popup & background Anki:** Popups are GPU-accelerated on the Deck, and Anki (with AnkiConnect) can auto-launch in the background during Game Mode and sync on exit.
-
-<p align="center"><img src="home/publish/media/deck-shelf-stats-settings.gif" width="760" alt="Browsing the Furoshiki library shelf, Statistics dashboard, and Settings on the Steam Deck"></p>
-
-<p align="center"><img src="home/publish/media/deck-lookup-backlog.gif" width="760" alt="In-game dictionary lookup and Backlog on the Steam Deck while playing Kanon (PS2)"></p>
 
 See the full [Steam Deck setup guide](docs/steam-deck.md) for installation, AnkiConnect in Game Mode, controls, SD card folders, and launch options.
 
