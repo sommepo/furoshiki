@@ -59,6 +59,7 @@ class PopupWeb;
 namespace Home {
 
 class HomeWindow;
+class SavesPanel;
 
 /// The widget a core draws the game into: a native window of its own, painted by nobody but
 /// the core. Its keys are the console's buttons; its pointer goes to the reader first.
@@ -80,6 +81,10 @@ public:
     /// screen, a light gun), with READER_CORE_POINTER_* flags; true when the game took it.
     void SetPointerSink(std::function<bool(const QPointF& at, uint32_t flags)> sink) {
         pointer_sink = std::move(sink);
+    }
+    /// The right button opens the Game menu (a PC game's) instead of the Quick menu.
+    void SetRightButtonGameMenu(bool game_menu) {
+        right_button_game_menu = game_menu;
     }
 
 signals:
@@ -104,6 +109,7 @@ private:
     std::map<int, int> key_bits; ///< Qt's key to the console's button bit
     std::atomic<uint64_t> key_buttons{0};
     std::function<bool(const QPointF&, uint32_t)> pointer_sink;
+    bool right_button_game_menu = false;
     uint32_t game_pointer{}; ///< The flags of a press the game took, until it is let go
 };
 
@@ -151,6 +157,11 @@ private:
     };
     /// The core for this app (or, with none, for this file's type), loaded once.
     Loaded* CoreFor(const QString& app, const QString& path, QString& error);
+    /// The core stored with a game's library entry, by its file; empty when none is.
+    [[nodiscard]] QString StoredCoreOf(const QString& path) const;
+    /// Empty when the game's script can run on the core chosen for it; else why it is passed over.
+    /// Also hands the reader that core's script interface version.
+    [[nodiscard]] QString ScriptProblem(const Loaded* entry, const QString& path) const;
     /// The cores installed here, found without loading them (core_manifest.h): their consoles
     /// and settings from each core's core.json. A core with none is loaded once to write it.
     void FindCores();
@@ -177,6 +188,20 @@ private:
         QString program; ///< The console's app's program, or empty
     };
     [[nodiscard]] ConsoleFolders FoldersOf(const QString& key, const QString& app) const;
+    /// Where a console's games keep their own saves inside its saves folder, as save sync looks
+    /// at them (the PSP's PSP/SAVEDATA, the 3DS's SD card titles, the Vita's memory card).
+    [[nodiscard]] static QString SavedataOf(const QString& key, const QString& saves);
+    /// Settings › Saves (saves_panel.h): its consoles, playing from a state and save sync.
+    void SetUpSaves();
+    /// Settings › Saves: chooses the folder `key`'s games keep their saves in, or Furoshiki's own.
+    void ChooseSaveFolder(SavesPanel* saves, const QString& key);
+    /// Makes `folder` (empty: Furoshiki's own) `key`'s save folder, copying the saves there first if asked.
+    void UseSaveFolder(SavesPanel* saves, const QString& key, const QString& name, const QString& app, const QString& folder,
+                       bool copy);
+    int slot_pending{-1}; ///< A state to load once the game just started is under way (Saves)
+    int slot_wanted{-1};  ///< The state the Saves page asked for, taken by the next Play alone
+    int chosen_slot{-1};  ///< That state while it is being loaded into the running game
+    int chosen_tries{0};  ///< How often its load is still asked again when the core refuses it
     /// The settings that apply to the running core's console (and game), handed to it.
     void ApplyPlaySettings(const QString& game);
     /// The add-ons of the game starting (addons.h): their scripts into the reader's profiles,
@@ -213,8 +238,6 @@ private:
     QPointer<SettingsWindow> settings_window;
 #ifndef READER_NO_SAVE_SYNC
     QStringList sync_folders; ///< Save sync's notes folder of each console started
-    class PcSaveSync* pc_saves{}; ///< Save sync of the module games' saves (save_sync_watch.h)
-    void StartPcSaveSync();
 #endif
     QString popup_folder;
 
@@ -222,6 +245,7 @@ private:
     struct OwnGame {
         QString id, title, path;
         bool script{true}; ///< A game script reads it; false: listed all the same, with a mark
+        QString core;      ///< The core that took it when the games were looked for (core_manager.h)
     };
     /// Looks (in the background) for each console's games: in the folders of the games the
     /// apps' files name, the folders the settings name, and where games were played; each file
@@ -324,6 +348,7 @@ private:
     void SetFastForward(bool on);
     void SaveStateTo(int slot);
     void LoadStateFrom(int slot);
+    void LoadChosenState();
     /// Where a savestate's picture is kept: states/pictures/<game>/<slot>.png of its console.
     [[nodiscard]] QString StatePicture(int slot) const;
     /// The running game's save folder, opened in the system's file manager.
@@ -386,11 +411,6 @@ private:
     QRectF place_area{0, 0, 1, 1}; ///< Where in the window the text was last: read there first
     void PlaceHooked(const ReaderApp::PresentedLine& presented);
     void HookedPlaced(const ReaderApp::PresentedLine& presented, bool ok, const QString& seen, const QList<QRectF>& layout);
-    // A game module's line (../pc/, the dev line's): its places are the game's own, sent with it,
-    // laid over the game's window as a core's game's text is. No strip and no OCR.
-    void PlaceModule(const ReaderApp::PresentedLine* presented);
-    QTimer* module_follow{};  ///< Keeps the layer on the window while it moves
-    QRect module_place;
     // A core's game that has no script, read by OCR from the core's own picture (core_ocr.h;
     // line_titles.h, Lines::CoreGame).
     class CoreOcr* core_ocr{};
@@ -419,6 +439,7 @@ private:
     class CompanionWindow* companion{};
     QTimer* companion_watch{}; ///< A hooked program that closes ends the reading
     bool companion_attached{}; ///< The hook has been in its program since the reading began
+    bool companion_wanted{true}; ///< A PC game's companion window is shown (out of sight until asked for)
     bool companion_on{}; ///< A title of this computer is read with the companion (shown, or out of sight under gamescope)
     bool companion_core{}; ///< The companion was opened beside a console's game (OpenCoreCompanion)
     // The reader's keys while a title of this computer is read and its window is in front (on
@@ -445,6 +466,7 @@ private:
     [[nodiscard]] QList<CompanionWindow::Actions::Row> CompanionMenu();
     bool quitting{};           ///< The window is closing: nothing shows it again
     void StartCompanion(const Lines::Title& title);
+    void ShowHiddenCompanion();
     void EndCompanion();
     /// The companion window, made once, with what it hears of every reading.
     void MakeCompanion();
@@ -582,6 +604,7 @@ private:
     // Resume reading: saves the game state on quit into a dedicated slot beyond the ten
     // user-facing picker slots, and offers to load it on the next launch.
     static constexpr int ResumeSlot = 99;
+    QString script_note;            ///< Why the game starting now plays without its script, said once it runs
     bool resume_pending{false};     ///< The game just started may go on from its resume state
     bool resume_skip{false};        ///< This start is from the beginning: nothing loaded
     QString playing_app;            ///< The app Play was asked for, to start the game again
@@ -597,6 +620,8 @@ private:
     [[nodiscard]] bool ResumeAsks() const;
     /// When the resume state that this game can go on from was saved (ms), or 0: none it can.
     [[nodiscard]] qint64 ResumeReady() const;
+    /// Says why the game's script was passed over, once a game is under way.
+    void OfferScriptNote();
     void OfferResume();
     int say_pad_button{7};       ///< SayButton for the reading start in use (7: SDL's left stick, the usual one)
     bool resume_declined{false}; ///< The next stop keeps no place: "Quit without saving"

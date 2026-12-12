@@ -18,6 +18,9 @@ copied into each of the others by `flycast/tools/reader/shared.py`; their histor
 | `reader/android/reader_jni_common.cpp` | The part of the Android app's native bridge that is the same in every app |
 | `android/kotlin/`, `android/test/`, `android/res/` | The Android reading layer, its JVM tests and its resources, in the package `org.readers.app.reader` |
 | `popup/` | The dictionary popup as a web page, its script and themes: Furoshiki's web engines and the Android apps' WebView draw it (`popup/README.md`; `tools/popup.py` makes its desktop form) |
+| `cores/` | The core manager, plain C++ (`core_manager.*`, `cores.cmake`): the installed cores, core.json, choosing a game's core when a console has several, the identified-games cache, the script interface version. The desktop calls it; Android is to (`../docs/layout.md`). Tests: `tests/core_manager_test.cpp` (`reader-cores-tests` in Furoshiki's build) |
+| `settings/schema.json` | The settings schema both apps are to read: one key, type and default each (`../docs/layout.md`, "One settings schema") |
+| `identify/` | A game file's console and ID without a core, with libchdr for CHD images |
 | `reader.cmake` | What a fork's CMake includes |
 | `android/reader.gradle` | What an Android app's Gradle file applies |
 

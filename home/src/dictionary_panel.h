@@ -192,7 +192,6 @@ private:
     void DragStep();
     void EndDrag(bool drop); ///< The rows set down where the gap is (drop), or put back
     [[nodiscard]] int DragSlots() const { return static_cast<int>(drag_rest.size()) + 1; }
-    QTimer converting_check;
     bool problems_open{}; ///< The last import's problems, in full, over the list
     bool updates_open{};  ///< Pending dictionary updates previewed before installing
     // Tracks dictionaries present before an import started so newly imported ones appear live with
@@ -220,38 +219,6 @@ private:
     QList<qint64> moving_from; ///< The order when the move began, put back by Esc
     QList<qint64> undo_order;  ///< The order before the last change; empty: nothing to undo
     bool undone{};             ///< The last change was undone: the link puts it back
-};
-
-/**
- * Compact progress strip pinned to the bottom of the window while legacy dictionaries migrate
- * into the dictionary engine. Polls migration progress every 500 ms, shows the current title,
- * count, and fill bar, and hides itself on completion.
- */
-class DictionaryConversionStrip : public QWidget {
-public:
-    DictionaryConversionStrip(QWidget* parent, DictionaryShelf* shelf);
-    /// The page's look (its colours, and faces at the sheet's sizes); its height follows `scale`.
-    void SetStyle(const DictionaryPanel::Style& style);
-    /// Starts looking, and shows itself while dictionaries are being moved.
-    void Watch();
-    /// Hidden while the modal conversion box is up so the strip never raises over it.
-    void SetSuppressed(bool suppressed);
-    /// Its place at the foot of its parent.
-    void Place();
-    /// A click on it (the box that says the move brought back).
-    std::function<void()> clicked;
-
-protected:
-    void paintEvent(QPaintEvent* event) override;
-    void mousePressEvent(QMouseEvent* event) override;
-    bool eventFilter(QObject* watched, QEvent* event) override;
-
-private:
-    DictionaryShelf* shelf;
-    DictionaryPanel::Style style;
-    DictionaryConversion now;
-    QTimer ticks;
-    bool suppressed{};
 };
 
 } // namespace Home

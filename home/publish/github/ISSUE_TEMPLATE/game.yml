@@ -40,4 +40,4 @@ body:
     id: extra
     attributes:
       label: Pictures, and the log
-      description: A picture of the screen with the line on it helps most. The log: Settings > Sync & About > Share log.
+      description: A picture of the screen with the line on it helps most. The log: Settings > About > Share log.

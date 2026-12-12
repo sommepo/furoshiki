@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
 #include <exception>
 #include <iterator>
 #include <mutex>
@@ -124,6 +125,7 @@ const QString BundledProfiles = QStringLiteral(":/reader/profiles/");
 std::mutex g_plain_mutex;
 std::map<std::string, std::string> g_plain_bundled;
 std::filesystem::path g_plain_user_directory;
+std::atomic<int> g_script_api{1};
 
 /// A profile or one of its data files by name, the user's own before the bundled one.
 std::optional<std::string> PlainSource(const std::string& name) {
@@ -149,6 +151,59 @@ std::optional<std::string> PlainSource(const std::string& name) {
                                           : std::optional<std::string>{found->second};
 }
 
+/// Where scripts are kept, in order of precedence, for Reader::ChooseScript: the user's folder,
+/// then the ones packed with the program.
+std::vector<Reader::ScriptPlace> PlainPlaces() {
+    std::filesystem::path directory;
+    {
+        std::scoped_lock lock{g_plain_mutex};
+        directory = g_plain_user_directory;
+    }
+    Reader::ScriptPlace user;
+    user.read = [directory](const std::string& name) -> std::optional<std::string> {
+        if (directory.empty() || name.empty() || name.find("..") != std::string::npos ||
+            name.find('/') != std::string::npos || name.find('\\') != std::string::npos) {
+            return std::nullopt;
+        }
+        std::ifstream file{directory / name, std::ios::binary};
+        if (!file) {
+            return std::nullopt;
+        }
+        return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    };
+    user.names = [directory] {
+        std::vector<std::string> names;
+        std::error_code error;
+        if (!directory.empty()) {
+            for (const auto& entry : std::filesystem::directory_iterator{directory, error}) {
+                const std::u8string name = entry.path().filename().u8string();
+                names.emplace_back(reinterpret_cast<const char*>(name.data()), name.size());
+            }
+        }
+        return names;
+    };
+    Reader::ScriptPlace bundled;
+    bundled.read = [](const std::string& name) -> std::optional<std::string> {
+        std::scoped_lock lock{g_plain_mutex};
+        const auto found = g_plain_bundled.find(name);
+        return found == g_plain_bundled.end() ? std::nullopt : std::optional<std::string>{found->second};
+    };
+    bundled.names = [] {
+        std::scoped_lock lock{g_plain_mutex};
+        std::vector<std::string> names;
+        for (const auto& [name, source] : g_plain_bundled) {
+            names.push_back(name);
+        }
+        return names;
+    };
+    return {std::move(user), std::move(bundled)};
+}
+
+/// The running game's script: its own, or its engine's (Reader::ChooseScript).
+std::optional<Reader::ScriptChoice> ChosenScript(const std::string& game_id) {
+    return Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), PlainPlaces(), g_script_api.load());
+}
+
 /// Asks for the running game's profile and loads it. Never from one of the game's own
 /// threads: the main thread before the game runs, or where frames are counted.
 void LoadProfileFromFrontend() {
@@ -158,14 +213,14 @@ void LoadProfileFromFrontend() {
         return;
     }
     // On the loader's thread or the CPU's: nothing of Qt here.
-    const auto source = PlainSource(title + ".lua");
+    const auto choice = ChosenScript(title);
     auto& session = ReaderSession::Instance();
-    if (!source) {
+    if (!choice) {
         engine.UnloadProfile();
         session.PostProfileStatus(title, false, 0, {});
         return;
     }
-    if (engine.LoadProfile(title + ".lua", *source)) {
+    if (engine.LoadProfile(*choice)) {
         session.PostProfileStatus(title, true, static_cast<int>(engine.HookCount()), {});
     } else {
         session.PostProfileStatus(title, false, 0, engine.LastError());
@@ -186,6 +241,20 @@ std::optional<QByteArray> ReaderBridge::ProfileSource(const QString& title_id) {
         return user;
     }
     return ReadFile(BundledProfiles + name);
+}
+
+void ReaderBridge::SetScriptApi(int script_api) {
+    g_script_api.store(script_api > 0 ? script_api : 1);
+}
+
+std::optional<std::pair<QString, int>> ReaderBridge::PassedOver(const QString& title_id) {
+    PrepareFiles();
+    std::optional<Reader::ScriptPassedOver> passed;
+    (void)Reader::ChooseScript(title_id.toStdString(), {}, PlainPlaces(), g_script_api.load(), &passed);
+    if (!passed) {
+        return std::nullopt;
+    }
+    return std::pair{QString::fromStdString(passed->name), passed->script_api};
 }
 
 bool ReaderBridge::HasUserProfile(const QString& title_id) {
@@ -248,8 +317,8 @@ void ReaderBridge::OnGameLoading() {
     // Asked by the loader: a game whose profile hooks its code runs on the recompiler. On a
     // PC every game does anyway; the answer matters where code can run natively.
     engine.SetHookPredicate([](const std::string& game_id) {
-        const auto source = PlainSource(game_id + ".lua");
-        return source && Reader::Engine::ProfileWantsHooks(*source);
+        const auto choice = ChosenScript(game_id);
+        return choice && choice->WantsHooks();
     });
 }
 
@@ -268,6 +337,15 @@ void ReaderBridge::OnGameStopped() {
 void ReaderBridge::ReloadProfile() {
     // Profiles are swapped where frames are counted: between frames.
     Reader::Engine::Instance().Post([] { LoadProfileFromFrontend(); });
+}
+
+std::pair<std::string, std::string> ReaderBridge::ScriptFiles() {
+    const std::string game = Reader::Engine::Instance().GameId();
+    const auto choice = game.empty() ? std::nullopt : ChosenScript(game);
+    if (!choice) {
+        return {};
+    }
+    return {choice->name, choice->game_name};
 }
 
 // ---- The sources ----

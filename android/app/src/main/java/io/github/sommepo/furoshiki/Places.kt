@@ -37,10 +37,10 @@ object Places {
     )
 
     /**
-     * A core that plays a PC game engine's games (xsystem4's System 4), not a console's: its games
-     * are PC games, under PC; the engine is a detail of the core and of each game.
+     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI), not a
+     * console's: its games are PC games, each engine with its own place in the game lists.
      */
-    fun isPcEngine(key: String): Boolean = key == "system4"
+    fun isPcEngine(key: String): Boolean = key == "system4" || key == "bgi"
 
     /** The engine a PC engine core plays, as a game's details say it ("System 4"); empty for a console. */
     val ENGINES: Map<String, String> = mapOf(
@@ -58,8 +58,61 @@ object Places {
 
     private fun root(context: Context): File = context.getExternalFilesDir(null) ?: context.filesDir
 
-    fun console(context: Context, key: String, folder: String): String =
-        File(root(context), "consoles/$key/$folder").apply { mkdirs() }.path
+    fun console(context: Context, key: String, folder: String): String {
+        // A save folder chosen on the Saves screen ([setChosenSaves]) replaces the app's own.
+        val chosen = if (folder == "saves") chosenSaves(context, key) else null
+        return (if (chosen != null) File(chosen) else File(root(context), "consoles/$key/$folder")).apply { mkdirs() }.path
+    }
+
+    /**
+     * Whether [key]'s save folder can be used: the app's own always; a chosen one when it is a
+     * directory that a file can be written in (not on a card that was taken out, nor in a place
+     * the app may no longer write to).
+     */
+    fun savesUsable(context: Context, key: String): Boolean {
+        val folder = File(chosenSaves(context, key) ?: return true)
+        val probe = File(folder, ".furoshiki-write-test")
+        return runCatching {
+            folder.mkdirs()
+            probe.writeText("")
+            probe.delete()
+            folder.isDirectory
+        }.getOrDefault(false)
+    }
+
+    /** The app's own saves folder for [key], whatever folder is chosen for it. */
+    fun ownSaves(context: Context, key: String): String = File(root(context), "consoles/$key/saves").path
+
+    /**
+     * Whether [key]'s save folder can be chosen. Not the Vita's: Vita3K keeps its games' saves on
+     * its memory card in the core's data folder, with the firmware it installed.
+     */
+    fun savesChoosable(key: String): Boolean = key != "psvita"
+
+    private fun savesChoicesFile(context: Context) = File(context.filesDir, "save-folders.json")
+
+    /** The folder chosen for [key]'s saves, or null for the app's own. */
+    fun chosenSaves(context: Context, key: String): String? = try {
+        if (!savesChoosable(key)) null
+        else JSONObject(savesChoicesFile(context).readText()).optString(key).takeIf { it.isNotEmpty() }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Chooses [path] as [key]'s save folder; null goes back to the app's own. */
+    fun setChosenSaves(context: Context, key: String, path: String?) {
+        val all = try { JSONObject(savesChoicesFile(context).readText()) } catch (_: Exception) { JSONObject() }
+        if (path.isNullOrEmpty()) all.remove(key) else all.put(key, path)
+        // Written beside the file and renamed over it: a write that is cut off leaves the old
+        // choices as they were.
+        val file = savesChoicesFile(context)
+        val part = File(file.path + ".part")
+        part.writeText(all.toString())
+        if (!part.renameTo(file)) {
+            part.delete()
+            file.writeText(all.toString())
+        }
+    }
 
     /** Where a console's core keeps its games' saves, as the desktop program's save sync has it. */
     fun savedata(context: Context, key: String): String {

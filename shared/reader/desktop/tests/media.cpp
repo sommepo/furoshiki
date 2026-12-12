@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QImageWriter>
 #include <cmath>
 #include <vector>
 #include <catch2/catch_test_macros.hpp>
@@ -266,6 +267,59 @@ TEST_CASE("Letterbox: black bars are cut off, a dark picture is left whole", "[r
     dark.fill(Qt::black);
     REQUIRE(Letterbox::Bounds(dark) == QRect(0, 0, 100, 60));
     REQUIRE(Letterbox::Trim(dark).size() == QSize(100, 60));
+}
+
+TEST_CASE("Letterbox: a picture cropped to a ratio keeps its middle", "[reader][media]") {
+    // A 20:9 phone screen with a 16:9 game in the middle: the sides go.
+    REQUIRE(Letterbox::CropTo(QRect(0, 0, 2400, 1080), 16, 9) == QRect(240, 0, 1920, 1080));
+    // A 4:3 picture cropped to 16:9: the top and bottom go.
+    REQUIRE(Letterbox::CropTo(QRect(10, 20, 640, 480), 16, 9) == QRect(10, 80, 640, 360));
+    // Already that shape, or no ratio: left as it is.
+    REQUIRE(Letterbox::CropTo(QRect(0, 0, 1280, 720), 16, 9) == QRect(0, 0, 1280, 720));
+    REQUIRE(Letterbox::CropTo(QRect(0, 0, 1281, 720), 16, 9) == QRect(0, 0, 1281, 720));
+    REQUIRE(Letterbox::CropTo(QRect(0, 0, 800, 600), 0, 9) == QRect(0, 0, 800, 600));
+
+    int across = 0, down = 0;
+    REQUIRE(Letterbox::ParseRatio(QStringLiteral("16:10"), across, down));
+    REQUIRE((across == 16 && down == 10));
+    REQUIRE_FALSE(Letterbox::ParseRatio(QStringLiteral("bars"), across, down));
+    REQUIRE_FALSE(Letterbox::ParseRatio(QStringLiteral("0:9"), across, down));
+
+    // Black bars first, then the ratio: a 16:9 game in a 4:3 window with bars above and below,
+    // asked for 4:3, comes out 4:3 from the game's middle.
+    QImage image(400, 300, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    for (int y = 37; y < 262; ++y) {
+        for (int x = 0; x < 400; ++x) {
+            image.setPixel(x, y, qRgb(30, 60, 90));
+        }
+    }
+    REQUIRE(Letterbox::ForCard(image, QStringLiteral("bars")).size() == QSize(400, 225));
+    REQUIRE(Letterbox::ForCard(image, QStringLiteral("4:3")).size() == QSize(300, 225));
+}
+
+TEST_CASE("EncodeCardPicture: WebP where chosen, a JPEG otherwise, cut as asked", "[reader][media]") {
+    QImage image(640, 480, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    for (int y = 60; y < 420; ++y) {
+        for (int x = 0; x < 640; ++x) {
+            image.setPixel(x, y, qRgb((x * 7) % 256, (y * 3) % 256, (x + y) % 256));
+        }
+    }
+    const QByteArray jpeg = EncodeCardPicture(image, QStringLiteral("jpeg"), QStringLiteral("bars"));
+    REQUIRE(PictureExtension(jpeg) == QStringLiteral("jpg"));
+    REQUIRE(QImage::fromData(jpeg).size() == QSize(640, 360));
+    const QByteArray cut = EncodeCardPicture(image, QStringLiteral("jpeg"), QStringLiteral("4:3"));
+    REQUIRE(QImage::fromData(cut).size() == QSize(480, 360));
+    if (QImageWriter::supportedImageFormats().contains("webp")) {
+        const QByteArray webp = EncodeCardPicture(image, QStringLiteral("webp"), QStringLiteral("16:9"));
+        REQUIRE(PictureExtension(webp) == QStringLiteral("webp"));
+        REQUIRE(QImage::fromData(webp).size() == QSize(640, 360));
+        REQUIRE(webp.size() < jpeg.size());
+    } else {
+        WARN("This Qt has no WebP plugin: only the JPEG fallback was tested");
+        REQUIRE(PictureExtension(EncodeCardPicture(image, QStringLiteral("webp"), QStringLiteral("bars"))) == QStringLiteral("jpg"));
+    }
 }
 
 TEST_CASE("EncodeOggOpus: a clip becomes a well-formed Ogg Opus stream", "[reader][media]") {

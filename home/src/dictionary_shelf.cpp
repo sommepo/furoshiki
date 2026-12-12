@@ -124,22 +124,6 @@ public:
         Changed();
     }
 
-    bool Converting() const override {
-        return Database().Converting();
-    }
-
-    int AbandonConversion() override {
-        const int count = static_cast<int>(Database().AbandonConversion().size());
-        stale = true;
-        Changed();
-        return count;
-    }
-
-    DictionaryConversion Conversion() const override {
-        const auto now = Database().ConversionProgress();
-        return {now.done, now.total, now.title, now.step, now.steps, now.finished, now.failed, now.seconds, now.resumed};
-    }
-
     QString LastImport() const override {
         return last_import;
     }
@@ -719,10 +703,6 @@ private:
     }
 
     bool Refused() {
-        if (Converting()) {
-            Say(QStringLiteral("Wait until dictionaries finish updating"));
-            return true;
-        }
         if (!work.busy) {
             return false;
         }

@@ -54,6 +54,11 @@ std::optional<QString> TitleIdOf(const QString& file_name) {
         pattern = now;
         name = QRegularExpression(QRegularExpression::anchoredPattern(QStringLiteral("(%1)\\.lua").arg(now)));
     }
+    // An engine script (engine-<name>.lua) reads many games and is no game's own: it is not
+    // listed as one, whatever the console's ID pattern lets through.
+    if (file_name.startsWith(QLatin1String("engine-"))) {
+        return std::nullopt;
+    }
     const QRegularExpressionMatch match = name.match(file_name);
     if (!match.hasMatch()) {
         return std::nullopt;

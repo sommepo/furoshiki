@@ -1362,20 +1362,13 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     p.fillRect(go, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
     Put(p, key_face, go.center().x(), go.center().y() + 4.0, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"), Qt::white, 2);
     shelf_hits.append({go, 3, 0});
-    if (!ConsoleKeyOfGame(game.id).isEmpty()) {
-        const QRectF set(go.right() + 12.0, by, 200, 44);
-        p.setPen(QPen(ShelfHovered(34, idx) ? l.ink : l.rule, 1));
-        p.setBrush(Qt::NoBrush);
-        p.drawRect(set.adjusted(0.5, 0.5, -0.5, -0.5));
-        Put(p, key_face, set.center().x(), set.center().y() + 4.0, QStringLiteral("GAME SETTINGS"), l.ink, 2);
-        shelf_hits.append({set, 34, idx});
-    }
+    const double keys_bottom = PaintGameKeys(p, left, go.bottom() + 10.0, left + width, idx, game, true, false);
 
     // What the game is about: as many lines as there is room for, and MORE for the game page.
     if (lines.isEmpty()) {
         return;
     }
-    double ty = go.bottom() + 34.0;
+    double ty = keys_bottom + 34.0;
     const double last = area.bottom() - line_h - 4.0;  // a line kept for the credit and MORE
     bool cut = false;
     for (int i = 0; i < lines.size(); ++i) {
@@ -1592,7 +1585,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         const TitleReading& reading = ReadingOf(game.id);
         if (!reading.lines.isEmpty()) {
             const QFont jp_face = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 12.5);
-            Put(p, jp_face, ix, 301, Paint::Fit(reading.lines.last().text, jp_face, iw), Faded(l.ink, 0.72));
+            Put(p, jp_face, ix, 301, Paint::Fit(reading.LastRead().text, jp_face, iw), Faded(l.ink, 0.72));
         }
         const QRectF ckey(ShelfRight - 210, 178, 210, 40);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
@@ -2175,28 +2168,20 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     if (fp > 0.5) {
         shelf_hits.append({key, 3, 0});
     }
-    // Beside it, the way off the shelf (Delete does the same).
-    const QFont remove_face = ShelfFont(l.display, 11, 0.16);
-    const QRectF remove(key.right() + 12, key.top(), QFontMetricsF(remove_face).horizontalAdvance(QStringLiteral("REMOVE")) + 48, key.height());
-    p.setPen(QPen(ShelfHovered(35, 0) ? l.ink : l.rule, 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawRect(remove.adjusted(0.5, 0.5, -0.5, -0.5));
-    Put(p, remove_face, remove.center().x(), remove.center().y() + 4, QStringLiteral("REMOVE"), ShelfHovered(35, 0) ? l.ink : l.muted, 2);
-    if (fp > 0.5) {
-        shelf_hits.append({remove, 35, 0});
-    }
-    // Beside them, the last day read, and where it starts when it was quit with its place kept.
+    // Under it, the backlog, the game's settings and the way off the shelf (PaintGameKeys).
+    const double keys_bottom = PaintGameKeys(p, ShelfLeft, key.bottom() + 12, ShelfLeft + column, shelf_choice, game, fp > 0.5);
+    // Beside it, the last day read, and where it starts when it was quit with its place kept.
     const qint64 resume = ResumeSaved(game);
     if (!day.isEmpty()) {
-        Put(p, small, remove.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4, QStringLiteral("LAST READ  ") + DayText(day, true),
+        Put(p, small, key.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4, QStringLiteral("LAST READ  ") + DayText(day, true),
             l.muted);
     }
     if (resume > 0) {
-        PutResumeLine(p, small, remove.right() + 22, day.isEmpty() ? key.center().y() + 4 : key.bottom() - 6, resume, l.ink, l.muted,
-                      column - (remove.right() + 22 - ShelfLeft));
+        PutResumeLine(p, small, key.right() + 22, day.isEmpty() ? key.center().y() + 4 : key.bottom() - 6, resume, l.ink, l.muted,
+                      column - (key.right() + 22 - ShelfLeft));
     }
     if (tracked != nullptr && tracked->total > 0) {
-        const QRectF bar(ShelfLeft, key.bottom() + 16, column, 2);
+        const QRectF bar(ShelfLeft, keys_bottom + 16, column, 2);
         p.fillRect(bar, l.rule);
         p.fillRect(QRectF(bar.left(), bar.top(), bar.width() * std::clamp(static_cast<double>(read) / tracked->total, 0.0, 1.0), bar.height()), l.accent);
     }
@@ -2211,7 +2196,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     }
     const ShownSummary shown_summary = SummaryOf(record);
     const bool about_full = neo_about_full && !shown_summary.text.isEmpty();
-    double y = ShelfTop + 306;
+    double y = std::max(ShelfTop + 306, keys_bottom + 48);
     if (!about_full) {
     double ends = PutJiten(p, small, ShelfLeft, y, record.figures, l.muted, column);
     ends = PutReadBy(p, small, ends > ShelfLeft ? ends + 18 : ShelfLeft, y, HowRead(game), ReadColour(HowRead(game)), l.muted, true,

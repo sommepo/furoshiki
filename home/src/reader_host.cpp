@@ -13,8 +13,11 @@
 
 #include <algorithm>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <vector>
@@ -38,6 +41,8 @@
 #include "core_session.h"
 #include "library.h"
 #include "reader/core/console.h"
+#include "reader/core/recording.h"
+#include "reader/core/registers.h"
 #include "reader/core/crt.h"
 #include "reader/core/emulator.h"
 #include "reader/desktop/screen_text.h"
@@ -244,6 +249,67 @@ void SetProgramCommands(
     g_program_commands = std::move(commands);
 }
 
+namespace {
+/// The recording being made, and its file.
+struct RunningRecording {
+    std::ofstream file;
+    std::shared_ptr<Reader::Recorder> recorder;
+};
+std::shared_ptr<RunningRecording> g_recording;
+
+bool StopRecording() {
+    const auto running = std::exchange(g_recording, nullptr);
+    if (!running) {
+        return false;
+    }
+    // Where frames are counted, as the script's own calls are: nothing is half written.
+    auto& engine = Reader::Engine::Instance();
+    engine.Post([running] {
+        auto& engine = Reader::Engine::Instance();
+        engine.SetTrace(nullptr);
+        running->recorder->Finish(engine.Frame());
+        running->file.close();
+    });
+    return true;
+}
+
+bool StartRecording(const QString& path, QString& error) {
+    const auto [script, game_script] = ReaderUi::ReaderBridge::ScriptFiles();
+    if (script.empty()) {
+        error = QStringLiteral("the game has no script");
+        return false;
+    }
+    StopRecording();
+    auto running = std::make_shared<RunningRecording>();
+    running->file.open(std::filesystem::path(path.toStdU16String()), std::ios::binary | std::ios::trunc);
+    if (!running->file) {
+        error = QStringLiteral("the file cannot be written");
+        return false;
+    }
+    auto& engine = Reader::Engine::Instance();
+    Reader::RecordingHeader header;
+    header.game = engine.GameId();
+    header.script = script;
+    header.game_script = game_script;
+    header.modules = engine.Modules();
+    const reader_core_cpu& cpu = Reader::Registers::Cpu;
+    header.cpu = QStringLiteral("%1 %2 %3")
+                     .arg(cpu.hook_alignment)
+                     .arg(cpu.thumb_odd)
+                     .arg(Reader::Registers::HighestAddress, 0, 16)
+                     .toStdString();
+    RunningRecording* raw = running.get();
+    running->recorder = std::make_shared<Reader::Recorder>(
+        header, [raw](std::string_view text) { raw->file.write(text.data(), static_cast<std::streamsize>(text.size())); });
+    g_recording = running;
+    // The trace is set and the script loaded again in the same place between two frames, so
+    // that the recording starts with the load of the script: all its state comes from what follows.
+    engine.Post([running] { Reader::Engine::Instance().SetTrace(running->recorder); });
+    ReaderUi::ReaderBridge::ReloadProfile();
+    return true;
+}
+} // namespace
+
 bool HostCommand(const QString& name, const QStringList& parts, const QString& rest,
                  const std::function<void(const QString&)>& reply, QObject*) {
     const auto ok = [&reply](const QString& text = {}) {
@@ -348,6 +414,24 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
         }
         ReaderUi::ReaderBridge::ReloadProfile();
         ok();
+    } else if (name == QStringLiteral("record")) {
+        // record FILE: the running game's script is loaded again and what it reads and
+        // produces from then on is written to FILE (reader/core/recording.h).
+        // record stop: the recording ends. A recording is replayed with reader-replay.
+        if (!GameLoaded()) {
+            reply(QStringLiteral("ERR no game"));
+            return true;
+        }
+        if (rest.trimmed() == QStringLiteral("stop")) {
+            reply(StopRecording() ? QStringLiteral("OK") : QStringLiteral("ERR nothing is being recorded"));
+            return true;
+        }
+        QString error;
+        if (StartRecording(rest.trimmed(), error)) {
+            ok(rest.trimmed());
+        } else {
+            reply(QStringLiteral("ERR ") + error);
+        }
     } else if (name == QStringLiteral("state")) {
         // state save|load SLOT: one of the core's savestates of the running game.
         if (HostState(parts.value(1) == QStringLiteral("save"), parts.value(2).toInt())) {

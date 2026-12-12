@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -38,6 +39,8 @@
 #include "game_id.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
+#include "reader/core/engine.h"
+#include "reader/core/recording.h"
 #include "reader/core/registers.h"
 #include "reader/desktop/catalog.h"
 #include "reader/desktop/screen_text.h"
@@ -190,7 +193,13 @@ void TestWordWalk() {
     // Text in rows: left and right are the words in order, also over the row's end.
     CHECK(Move(placed, 3, Way::Right, false) == 4 && Move(placed, 4, Way::Left, false) == 3);
     CHECK(Move(placed, 2, Way::Down, false) == 5 && Move(placed, 5, Way::Up, false) == 2);
-    // Landing: the first word not in Anki, of one text or of all; else the first word.
+    // A new word: not in Anki, and not passed over as common (rank 1 to the limit).
+    CHECK(New(true, std::nullopt, 1000) && !New(false, std::nullopt, 1000)); // no rank: never common
+    CHECK(!New(true, 1, 1000) && !New(true, 1000, 1000) && New(true, 1001, 1000));
+    CHECK(New(true, 1, 0) && New(true, 500, 0));     // 0: the rule is off
+    CHECK(!New(false, 5000, 1000) && !New(false, 5000, 0)); // in Anki: never new
+    CHECK(New(true, 0, 1000) && New(true, -3, 1000)); // not a rank
+    // Landing: the first new word, of one text or of all; else the first word.
     CHECK(Landing(placed) == 2 && Landing(placed, 0) == 2 && Landing(placed, 1) == 7);
     for (Word& word : placed) {
         word.unknown = false;
@@ -868,6 +877,239 @@ void TestIdentify() {
         make_raw_zip(big_stored, name, oversized, {}, {}, static_cast<uint32_t>(oversized.size()), static_cast<uint32_t>(sfo.size()));
         CHECK(Identify::IdentifyFile(big_stored.toStdString(), game) == Identify::Result::NotAGame);
     }
+    // A BGI game's folder: the engine's program is left to the cores (the OpenBGI core reads its
+    // ID from the archives); another program beside it, and a program with no sysprg.arc, are not games.
+    {
+        QDir bgi(dir.filePath(QStringLiteral("bgi-game")));
+        bgi.mkpath(QStringLiteral("."));
+        const auto write = [&](const QString& name, const QByteArray& bytes) {
+            QFile file(bgi.filePath(name));
+            CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+        };
+        const QString ethornell = QStringLiteral("Ethornell");
+        QByteArray program("MZ", 2);
+        program += QByteArray(64, '\0');
+        program += QByteArray(reinterpret_cast<const char*>(ethornell.utf16()), ethornell.size() * 2);
+        write(QStringLiteral("BGI.exe"), program);
+        write(QStringLiteral("Uninstaller.exe"), QByteArray("MZ") + QByteArray(64, '\0'));
+        Identify::Game game;
+        CHECK(Identify::IdentifyFile(bgi.filePath(QStringLiteral("BGI.exe")).toStdString(), game) ==
+              Identify::Result::NotAGame);
+        write(QStringLiteral("sysprg.arc"), QByteArray("BURIKO ARC20"));
+        CHECK(Identify::IdentifyFile(bgi.filePath(QStringLiteral("BGI.exe")).toStdString(), game) ==
+              Identify::Result::Unknown);
+        CHECK(Identify::IdentifyFile(bgi.filePath(QStringLiteral("Uninstaller.exe")).toStdString(), game) ==
+              Identify::Result::NotAGame);
+    }
+}
+
+/// A game's script chosen among the places scripts are kept (Reader::ChooseScript): the game's
+/// own first, the user's folder before the program's own, then an engine script that fits.
+void TestScriptChoice() {
+    using Files = std::map<std::string, std::string>;
+    const auto place = [](const Files& files) {
+        Reader::ScriptPlace out;
+        out.read = [&files](const std::string& name) -> std::optional<std::string> {
+            const auto found = files.find(name);
+            return found == files.end() ? std::nullopt : std::optional<std::string>{found->second};
+        };
+        out.names = [&files] {
+            std::vector<std::string> names;
+            for (const auto& [name, source] : files) {
+                names.push_back(name);
+            }
+            return names;
+        };
+        return out;
+    };
+    const std::string sact2 = "-- reader: no hooks\n-- reader: engine system4-sact2\n-- reader: modules SACT2 MsgLogManager\nengine = 1\n";
+    const std::string parts = "-- reader: engine system4-parts\n-- reader: modules PartsEngine\n-- reader: games OLDGAME\n";
+    const Files bundled{{"engine-system4-sact2.lua", sact2},
+                        {"engine-system4-parts.lua", parts},
+                        {"RANCE6.lua", "-- reader: no hooks\n-- reader: title Rance VI\n-- reader: uses system4-sact2\nown = 1\n"},
+                        {"RANCE01.lua", "-- reader: title Rance 01\n"},
+                        {"LOST.lua", "-- reader: uses nothing-here\n"},
+                        {"notes.txt", "-- reader: engine wrong\n-- reader: games SENGOKU\n"}};
+    Files user;
+    const std::vector<std::string> sact_game{"sact2", "MsgLogManager", "DrawGraph"};
+
+    // A game's own script, which nothing else replaces.
+    auto choice = Reader::ChooseScript("RANCE01", {"PartsEngine"}, {place(user), place(bundled)});
+    CHECK(choice && choice->name == "RANCE01.lua" && choice->engine.empty() && choice->game_name.empty());
+    // A game's own file that asks for an engine script: the engine script, then the game's file.
+    choice = Reader::ChooseScript("RANCE6", {}, {place(user), place(bundled)});
+    CHECK(choice && choice->name == "engine-system4-sact2.lua" && choice->engine == "system4-sact2" &&
+          choice->game_name == "RANCE6.lua" && choice->source == sact2 && !choice->WantsHooks());
+    // The engine script it asks for is missing: the game's file alone.
+    choice = Reader::ChooseScript("LOST", {}, {place(user), place(bundled)});
+    CHECK(choice && choice->name == "LOST.lua" && choice->engine.empty());
+    // No script of its own: the engine script whose modules the game has (in any case), or
+    // that lists its ID; none when neither fits, and never a file that is not an engine script.
+    choice = Reader::ChooseScript("SENGOKU", sact_game, {place(user), place(bundled)});
+    CHECK(choice && choice->name == "engine-system4-sact2.lua" && choice->game_name.empty());
+    choice = Reader::ChooseScript("OLDGAME", {}, {place(user), place(bundled)});
+    CHECK(choice && choice->engine == "system4-parts");
+    CHECK(!Reader::ChooseScript("SENGOKU", {"SACT2"}, {place(user), place(bundled)}));
+    CHECK(!Reader::ChooseScript("SENGOKU", {}, {place(user), place(bundled)}));
+    CHECK(!Reader::ChooseScript("", sact_game, {place(user), place(bundled)}));
+    // A script written for another interface version than the core's is passed over, and the
+    // first one is reported: a game's own file (the choice goes on to an engine script that
+    // fits), a game's file whose engine script is for another version (both passed over), and
+    // engine scripts found by modules.
+    {
+        Files versions{{"engine-system4-sact2.lua", sact2},
+                       {"NEWER.lua", "-- reader: script_api 2\n"},
+                       {"USESNEW.lua", "-- reader: script_api 2\n-- reader: uses system4-sact2\n"}};
+        std::optional<Reader::ScriptPassedOver> passed;
+        choice = Reader::ChooseScript("NEWER", sact_game, {place(versions)}, 1, &passed);
+        CHECK(choice && choice->name == "engine-system4-sact2.lua" && choice->game_name.empty());
+        CHECK(passed && passed->name == "NEWER.lua" && passed->script_api == 2);
+        passed.reset();
+        choice = Reader::ChooseScript("NEWER", sact_game, {place(versions)}, 2, &passed);
+        CHECK(choice && choice->name == "NEWER.lua" && !passed);
+        choice = Reader::ChooseScript("USESNEW", sact_game, {place(versions)}, 2, &passed);
+        CHECK(!choice && passed && passed->name == "engine-system4-sact2.lua" && passed->script_api == 1);
+        passed.reset();
+        choice = Reader::ChooseScript("RANCE01", {}, {place(user), place(bundled)}, 2, &passed);
+        CHECK(!choice && passed && passed->name == "RANCE01.lua" && passed->script_api == 1);
+        CHECK(Reader::ScriptApiOf("-- reader: title A\n-- reader: script_api 3\n") == 3);
+        CHECK(Reader::ScriptApiOf("-- reader: script_api x\n") == 1);
+        CHECK(Reader::ScriptApiOf("local a\n-- reader: script_api 3\n") == 1);
+    }
+    // The user's folder first: its engine script before the program's, its game script before
+    // any engine script, and its engine script for a game file of the program's that asks for it.
+    user["engine-system4-sact2.lua"] = "-- reader: engine system4-sact2\n-- reader: modules SACT2\n";
+    choice = Reader::ChooseScript("SENGOKU", sact_game, {place(user), place(bundled)});
+    CHECK(choice && choice->source == user["engine-system4-sact2.lua"]);
+    choice = Reader::ChooseScript("RANCE6", {}, {place(user), place(bundled)});
+    CHECK(choice && choice->source == user["engine-system4-sact2.lua"] && choice->game_name == "RANCE6.lua");
+    user["SENGOKU.lua"] = "-- its own\n";
+    choice = Reader::ChooseScript("SENGOKU", sact_game, {place(user), place(bundled)});
+    CHECK(choice && choice->name == "SENGOKU.lua" && choice->engine.empty());
+
+    CHECK(Reader::ScriptHeader("-- reader: title A  B \n--reader:uses x\nlocal a\n-- reader: engine late\n", "title") == "A  B");
+    CHECK(Reader::ScriptHeader("-- reader: title A\n--reader:uses x\nlocal a\n-- reader: engine late\n", "uses") == "x");
+    CHECK(Reader::ScriptHeader("-- reader: title A\nlocal a\n-- reader: engine late\n", "engine").empty());
+    CHECK(Reader::ScriptHeader("-- reader: engines x\n", "engine").empty());
+
+    // Both files run in one Lua state, the engine script first.
+    Reader::Engine& engine = Reader::Engine::Instance();
+    engine.StartDetached([](std::uint64_t, std::size_t size) { return std::string(size, '\0'); });
+    choice = Reader::ChooseScript("RANCE6", {}, {place(bundled)});
+    CHECK(choice && engine.LoadProfile(*choice));
+    std::string said;
+    CHECK(engine.Execute("return engine + own", said) && said == "2");
+    engine.StopDetached();
+}
+
+/// A recording of a script's session replays to the same texts with no game, and a changed
+/// script is noticed (reader/core/recording.h).
+void TestRecording() {
+    Reader::Engine& engine = Reader::Engine::Instance();
+    const auto script = [](const char* word, int counter_at) {
+        return std::string{"local last = 0\n"
+                           "reader.on_frame(function(frame)\n"
+                           "    local n = mem.u32("} +
+               std::to_string(counter_at) +
+               ")\n"
+               "    if n ~= last then last = n; reader.emit({ text = '" +
+               word +
+               " ' .. n .. ' ' .. mem.cstr(0x2000, 16) }) end\n"
+               "end)\n"
+               "reader.hook(0x8C001000, function(cpu)\n"
+               "    reader.emit({ text = 'hook ' .. cpu.r4, speaker = mem.cstr(cpu.r4, 16) })\n"
+               "end)\n"
+               "reader.hook(0x8C002000, function(cpu) local unused = cpu.r4 end)\n";
+    };
+    // The game's memory: a counter, a text that changes with it, and a name a hook points at.
+    std::uint32_t counter = 0;
+    const auto memory = [&counter](std::uint64_t address, std::size_t size) {
+        std::string bytes(size, '\0');
+        if (address == 0x1000 && size >= 4) {
+            std::memcpy(bytes.data(), &counter, 4);
+        } else if (address == 0x2000) {
+            const std::string text = counter == 1 ? "first" : "second";
+            std::memcpy(bytes.data(), text.data(), std::min(size, text.size()));
+        } else if (address == 0x3000) {
+            std::memcpy(bytes.data(), "name", std::min<std::size_t>(size, 4));
+        }
+        return bytes;
+    };
+    const reader_core_register_name names[] = {{"r4", 0, READER_CORE_REGISTER_INTEGER, 32}};
+    const reader_core_cpu kept = Reader::Registers::Cpu;
+    Reader::Registers::SetCpu(reader_core_cpu{"test", 1, names, 1, 2, 0, 0xFFFFFFFFULL});
+    const auto hook = [&engine](std::uint64_t pc, std::uint64_t r4) {
+        const reader_core_registers snapshot{pc, &r4, 1};
+        engine.Dispatch(Reader::GuestRegisters{&snapshot});
+    };
+
+    Reader::ScriptChoice choice;
+    choice.name = "TEST.lua";
+    choice.source = script("count", 0x1000);
+    Reader::RecordingHeader header;
+    header.game = "TEST";
+    header.script = choice.name;
+    header.cpu = "2 0 ffffffff";
+    std::string written;
+    const auto recorder =
+        std::make_shared<Reader::Recorder>(header, [&written](std::string_view text) { written += text; });
+    engine.StartDetached(memory, "TEST");
+    engine.SetTrace(recorder);
+    CHECK(engine.LoadProfile(choice));
+    for (int frame = 1; frame <= 12; ++frame) {
+        counter = frame < 4 ? 0 : frame < 8 ? 1 : 2;
+        engine.OnFrame();
+        if (frame == 5) {
+            hook(0x8C001000, 0x3000);
+            hook(0x8C001000, 0x3000);
+            for (int i = 0; i < 5; ++i) {
+                hook(0x8C002000, 7);
+            }
+        }
+    }
+    recorder->Finish(engine.Frame());
+    engine.SetTrace(nullptr);
+    engine.StopDetached();
+
+    std::string error;
+    const auto recording = Reader::ParseRecording(written, error);
+    CHECK(recording);
+    if (!recording) {
+        qInfo("%s\n%s", error.c_str(), written.c_str());
+        return;
+    }
+    CHECK(recording->TextCount() == 4);
+    CHECK(recording->end_frame == 12);
+    // Five hooks that read the same register value: one written with it, four counted.
+    CHECK(written.find("h 8c002000\ng r4 7\nh 8c002000 x4\n") != std::string::npos);
+    CHECK(written.find("r 2000 16 6669727374+11\n") != std::string::npos);
+
+    const Reader::ReplayDispatch dispatch = [&hook](std::uint64_t pc, const auto& registers) {
+        hook(pc, registers.empty() ? 0 : registers.front().bits);
+    };
+    Reader::ReplayResult result = Reader::Replay(engine, *recording, choice, nullptr, dispatch);
+    CHECK(result.Same());
+    CHECK(result.unknown_reads == 0);
+    CHECK(result.replayed.size() == 4);
+    if (!result.Same()) {
+        qInfo("%s\n%s", result.error.c_str(), written.c_str());
+        for (const std::string& line : result.replayed) {
+            qInfo("%s", line.c_str());
+        }
+    }
+    // A script that says something else is not the same; one that reads another place cannot
+    // be answered, and says so.
+    choice.source = script("Count", 0x1000);
+    result = Reader::Replay(engine, *recording, choice, nullptr, dispatch);
+    CHECK(result.ran && !result.Same() && result.unknown_reads == 0);
+    choice.source = script("count", 0x1004);
+    result = Reader::Replay(engine, *recording, choice, nullptr, dispatch);
+    CHECK(result.ran && !result.Same() && result.unknown_reads > 0);
+    choice.source = "this is not Lua";
+    result = Reader::Replay(engine, *recording, choice, nullptr, dispatch);
+    CHECK(!result.ran && !result.error.empty());
+    CHECK(!Reader::ParseRecording("something else\n", error));
+    Reader::Registers::Cpu = kept;
 }
 
 int main(int argc, char** argv) {
@@ -879,6 +1121,8 @@ int main(int argc, char** argv) {
     TestDeckGrips();
     TestLayoutCloseAudioBackdate();
     TestIdentify();
+    TestScriptChoice();
+    TestRecording();
 
     // Found by its name, loaded, checked.
     const QString built = QStringLiteral(HOME_TEST_CORE);

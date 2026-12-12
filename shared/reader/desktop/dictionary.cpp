@@ -14,18 +14,14 @@
 #include <QSet>
 #include <optional>
 #include <stdexcept>
-#include <mutex>
-#include <QElapsedTimer>
 #include <zlib.h>
 #ifdef READER_DICT_ENGINE
-#include "dict/json.h"
 #include "dict/library.h"
 #else
 namespace Dict {
 class Library {};
 } // namespace Dict
 #endif
-#include <QFile>
 #include <QFileInfo>
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/japanese_text.h"
@@ -52,9 +48,8 @@ std::string Placeholders(qsizetype count) {
 } // namespace
 
 DictionaryDatabase::~DictionaryDatabase() {
-    stopping = true;
-    if (converter.joinable()) {
-        converter.join();
+    if (compactor.joinable()) {
+        compactor.join();
     }
 }
 
@@ -66,393 +61,19 @@ void DictionaryDatabase::Compact() {
 #endif
 }
 
-#ifdef READER_DICT_ENGINE
-namespace {
-
-/// A dictionary of the SQLite file as the engine's source: its rows as Yomitan banks.
-class SqliteSource : public Dict::Source {
-public:
-    SqliteSource(SqliteDb& db_, std::mutex& mutex_, qint64 id_) : db{db_}, mutex{mutex_}, id{id_} {
-        std::lock_guard lock(mutex);
-        SqliteDb::Statement info(db, "SELECT title, revision, author, description, frequency_mode, scope, styles "
-                                     "FROM dictionaries WHERE id = ?");
-        info.Bind(1, id);
-        if (info.Step()) {
-            QJsonArray games;
-            for (const QString& game : info.Text(5).split(u'|', Qt::SkipEmptyParts)) {
-                games.append(game);
-            }
-            QJsonObject index{{QStringLiteral("title"), info.Text(0)},
-                              {QStringLiteral("revision"), info.Text(1)},
-                              {QStringLiteral("author"), info.Text(2)},
-                              {QStringLiteral("description"), info.Text(3)},
-                              {QStringLiteral("frequencyMode"), info.Text(4)},
-                              {QStringLiteral("format"), 3}};
-            if (!games.isEmpty()) {
-                index.insert(QStringLiteral("furoshikiScope"), games);
-            }
-            index_json = QJsonDocument(index).toJson(QJsonDocument::Compact).toStdString();
-            styles = info.Text(6).toStdString();
-        }
-        // The rows in runs, by id: a run is a bank.
-        const auto runs = [&](const char* sql, std::size_t per, const char* tag, std::vector<std::string>& out) {
-            std::vector<qint64> ids;
-            SqliteDb::Statement all(db, sql);
-            all.Bind(1, id);
-            while (all.Step()) {
-                ids.push_back(all.Int(0));
-            }
-            for (std::size_t at = 0; at < ids.size(); at += per) {
-                const std::size_t last = std::min(ids.size(), at + per) - 1;
-                out.push_back(std::string(tag) + std::to_string(ids[at]) + ":" + std::to_string(ids[last]));
-            }
-        };
-        runs("SELECT id FROM terms WHERE dict = ? ORDER BY id", 10000, "t", terms);
-        runs("SELECT id FROM term_meta WHERE dict = ? ORDER BY id", 50000, "m", metas);
-        SqliteDb::Statement paths(db, "SELECT path FROM media WHERE dict = ? ORDER BY path");
-        paths.Bind(1, id);
-        while (paths.Step()) {
-            media.push_back("p" + paths.Text(0).toStdString());
-        }
-    }
-
-    std::string Index() override {
-        return index_json;
-    }
-    std::vector<std::string> TermBanks() override {
-        return terms;
-    }
-    std::vector<std::string> MetaBanks() override {
-        return metas;
-    }
-    std::vector<std::string> Media() override {
-        return media;
-    }
-    std::string MediaPath(const std::string& name) override {
-        return name.substr(1);
-    }
-    std::uint64_t Size(const std::string& name) override {
-        return name.front() == 't' ? 10000ull * 1500 : name.front() == 'm' ? 50000ull * 60 : 64 * 1024;
-    }
-    std::string Read(const std::string& name) override {
-        std::lock_guard lock(mutex);
-        if (name.front() == 'p') {
-            SqliteDb::Statement picture(db, "SELECT data FROM media WHERE dict = ? AND path = ?");
-            picture.Bind(1, id).Bind(2, QString::fromStdString(name.substr(1)));
-            if (!picture.Step()) {
-                throw std::runtime_error("Missing picture in the old dictionaries file: " + name.substr(1));
-            }
-            return picture.Blob(0).toStdString();
-        }
-        const std::size_t colon = name.find(':');
-        const qint64 from = std::stoll(name.substr(1, colon - 1));
-        const qint64 to = std::stoll(name.substr(colon + 1));
-        std::string out = "[";
-        bool first = true;
-        if (name.front() == 't') {
-            SqliteDb::Statement rows(db, "SELECT expression, reading, def_tags, rules, score, glossary, sequence, term_tags "
-                                         "FROM terms WHERE dict = ? AND id BETWEEN ? AND ? ORDER BY id");
-            rows.Bind(1, id).Bind(2, from).Bind(3, to);
-            while (rows.Step()) {
-                out += first ? "[" : ",[";
-                first = false;
-                out += Dict::Json::Quote(rows.Text(0).toStdString()) + "," + Dict::Json::Quote(rows.Text(1).toStdString()) +
-                       "," + Dict::Json::Quote(rows.Text(2).toStdString()) + "," +
-                       Dict::Json::Quote(rows.Text(3).toStdString()) + "," + std::to_string(rows.Int(4)) + "," +
-                       DictionaryDatabase::Unpack(rows.Blob(5)).toStdString() + "," + std::to_string(rows.Int(6)) +
-                       "," + Dict::Json::Quote(rows.Text(7).toStdString()) + "]";
-            }
-        } else {
-            SqliteDb::Statement rows(db, "SELECT expression, mode, data FROM term_meta WHERE dict = ? AND id BETWEEN ? AND ? "
-                                         "ORDER BY id");
-            rows.Bind(1, id).Bind(2, from).Bind(3, to);
-            while (rows.Step()) {
-                out += first ? "[" : ",[";
-                first = false;
-                const std::string data = rows.Text(2).toStdString();
-                out += Dict::Json::Quote(rows.Text(0).toStdString()) + "," + Dict::Json::Quote(rows.Text(1).toStdString()) +
-                       "," + (data.empty() ? "null" : data) + "]";
-            }
-        }
-        out += "]";
-        return out;
-    }
-    std::string Styles() override {
-        return styles;
-    }
-
-private:
-    SqliteDb& db;
-    std::mutex& mutex;
-    qint64 id;
-    std::string index_json;
-    std::string styles;
-    std::vector<std::string> terms;
-    std::vector<std::string> metas;
-    std::vector<std::string> media;
-};
-
-} // namespace
-#endif
-
 DictionaryDatabase::DictionaryDatabase(const QString& sqlite_path, const QString& library_folder) {
 #ifdef READER_DICT_ENGINE
+    // Only the engine's library. A reader_dict.db left by a build before the engine is not
+    // read, and is left where it is.
+    Q_UNUSED(sqlite_path);
     engine = std::make_unique<Dict::Library>(library_folder.toStdString());
-    const QString stamp = library_folder + QStringLiteral("/converted-from-sqlite");
-    old_path = sqlite_path;
-    stamp_path = stamp;
-    const QString kept = sqlite_path + QStringLiteral(".converted");
-    if (QFileInfo::exists(stamp)) {
-        // Converted: the old file, if it could not go when the conversion ended, goes now.
-        for (const QString& gone : {sqlite_path, sqlite_path + QStringLiteral("-wal"), sqlite_path + QStringLiteral("-shm"),
-                                    kept}) {
-            QFile::remove(gone);
-        }
-        Open(QStringLiteral(":memory:"));
-        if (engine->Uncovered() > 0) {
-            converter = std::thread([this] { engine->Compact(); });
-        }
-        return;
-    }
-    Open(sqlite_path);
-    bool has_old = false;
-    try {
-        SqliteDb::Statement any(db, "SELECT 1 FROM dictionaries LIMIT 1");
-        has_old = any.Step();
-    } catch (const SqliteError&) {
-    }
-    if (has_old) {
-        converting = true;
-        converter = std::thread([this, sqlite_path, stamp] { Convert(sqlite_path, stamp); });
-    } else {
-        QFile file(stamp); // nothing to convert: this library is the dictionaries from now on
-        if (file.open(QIODevice::WriteOnly)) {
-            file.write("nothing to convert\n");
-        }
+    Open(QStringLiteral(":memory:"));
+    if (engine->Uncovered() > 0) {
+        compactor = std::thread([this] { engine->Compact(); });
     }
 #else
     Q_UNUSED(library_folder);
     Open(sqlite_path);
-#endif
-}
-
-QStringList DictionaryDatabase::AbandonConversion() {
-    QStringList titles;
-#ifdef READER_DICT_ENGINE
-    if (!engine || !converting.load()) {
-        return titles;
-    }
-    stopping = true; // between two banks
-    if (converter.joinable()) {
-        converter.join();
-    }
-    stopping = false;
-    QMutexLocker lock(&mutex);
-    if (!converting.load()) {
-        // Finished right before we joined: keep the converted library intact.
-        return titles;
-    }
-    try {
-        SqliteDb::Statement all(db, "SELECT title FROM dictionaries");
-        while (all.Step()) {
-            titles.append(all.Text(0));
-        }
-    } catch (const SqliteError&) {
-    }
-    std::vector<std::int64_t> moved;
-    for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
-        if (titles.contains(QString::fromStdString(info.title))) {
-            moved.push_back(info.id);
-        }
-    }
-    engine->Delete(moved);
-    Open(QStringLiteral(":memory:"));
-    for (const QString& gone : {old_path, old_path + QStringLiteral("-wal"), old_path + QStringLiteral("-shm")}) {
-        QFile::remove(gone);
-    }
-    QFile file(stamp_path);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(QStringLiteral("%1 dictionaries removed by the user, to be imported again\n").arg(titles.size()).toUtf8());
-    }
-    styles_known = false;
-    ++change_count;
-    pictures.clear();
-    sqlite_only = false;
-    {
-        QMutexLocker progress(&conversion_mutex);
-        conversion_failed.clear();
-    }
-    conversion_finished = true;
-    converting = false;
-    qInfo("[Reader] The old dictionaries file's %lld dictionaries removed by the user, to be imported again",
-          static_cast<long long>(titles.size()));
-#endif
-    return titles;
-}
-
-DictionaryDatabase::Conversion DictionaryDatabase::ConversionProgress() const {
-    QMutexLocker lock(&conversion_mutex);
-    return Conversion{conversion_done.load(),     conversion_total.load(),    conversion_title,
-                      conversion_step.load(),     conversion_steps.load(),    conversion_finished.load(),
-                      conversion_failed,          conversion_seconds,         conversion_resumed.load()};
-}
-
-void DictionaryDatabase::Convert(QString sqlite_path, QString stamp) {
-#ifdef READER_DICT_ENGINE
-    // A connection of its own to the old file: lookups go on through `db` meanwhile.
-    SqliteDb old;
-    std::mutex old_mutex;
-    try {
-        old.Open(sqlite_path);
-        struct Old {
-            qint64 id;
-            QString title;
-            bool enabled;
-        };
-        QList<Old> list;
-        {
-            SqliteDb::Statement all(old, "SELECT id, title, enabled FROM dictionaries ORDER BY priority, id");
-            while (all.Step()) {
-                list.append(Old{all.Int(0), all.Text(1), all.Int(2) != 0});
-            }
-        }
-        QElapsedTimer clock;
-        clock.start();
-        int converted = 0;
-        conversion_total = static_cast<int>(list.size());
-        conversion_done = 0;
-        for (const Old& one : list) {
-            if (stopping) {
-                return; // the next start goes on where this one stopped
-            }
-            {
-                QMutexLocker lock(&conversion_mutex);
-                conversion_title = one.title;
-            }
-            bool there = false;
-            for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
-                there = there || QString::fromStdString(info.title) == one.title;
-            }
-            if (there) {
-                // Moved by an earlier start that was closed halfway: counted as done.
-                ++conversion_resumed;
-                ++conversion_done;
-                continue;
-            }
-            conversion_step = 0;
-            conversion_steps = 0;
-            SqliteSource source(old, old_mutex, one.id);
-            Dict::ImportOptions options;
-            options.keep_going = [this] { return !stopping.load(); };
-            options.progress = [this](int done, int total) {
-                conversion_step = done;
-                conversion_steps = total;
-            };
-            // Limit background conversion to two threads to avoid saturating the CPU during active use.
-            options.threads = 2;
-            const Dict::ImportResult result = engine->ImportFrom(source, options);
-            if (stopping) {
-                return;
-            }
-            if (!result.ok) {
-                qWarning("[Reader] Converting %s failed: %s", qPrintable(one.title), result.error.c_str());
-            }
-            ++converted;
-            ++conversion_done;
-        }
-        if (stopping) {
-            return;
-        }
-        // Preserve enabled states and display order from the SQLite database.
-        std::vector<std::int64_t> order;
-        for (const Old& one : list) {
-            for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
-                if (QString::fromStdString(info.title) == one.title) {
-                    engine->SetEnabled(info.id, one.enabled);
-                    order.push_back(info.id);
-                }
-            }
-        }
-        engine->SetOrder(order);
-        engine->Compact();
-        // Verify every dictionary and its entry counts before removing the old SQLite file.
-        QStringList missing;
-        {
-            SqliteDb::Statement counts(old, "SELECT title, terms, metas FROM dictionaries");
-            while (counts.Step()) {
-                const QString title = counts.Text(0);
-                bool same = false;
-                for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
-                    if (QString::fromStdString(info.title) == title) {
-                        same = info.terms == counts.Int(1) && info.metas == counts.Int(2);
-                    }
-                }
-                if (!same) {
-                    missing.append(title);
-                }
-            }
-        }
-        if (!missing.isEmpty()) {
-            qWarning("[Reader] Not converted whole, the old dictionaries file is kept: %s",
-                     qPrintable(missing.join(QStringLiteral(", "))));
-            // Remove partially converted dictionaries so the next startup retries them instead of skipping.
-            std::vector<std::int64_t> short_ones;
-            for (const Dict::DictionaryInfo& info : engine->Dictionaries()) {
-                if (missing.contains(QString::fromStdString(info.title))) {
-                    short_ones.push_back(info.id);
-                }
-            }
-            engine->Delete(short_ones);
-            sqlite_only = true; // keep using the SQLite database for this session
-            {
-                QMutexLocker lock(&conversion_mutex);
-                conversion_failed = missing;
-                conversion_seconds = clock.elapsed() / 1000.0;
-            }
-            conversion_finished = true;
-            converting = false;
-            return; // no stamp: the next start tries again
-        }
-        QFile file(stamp);
-        if (file.open(QIODevice::WriteOnly)) {
-            file.write(QStringLiteral("%1 dictionaries converted from %2 in %3 s\n")
-                           .arg(converted)
-                           .arg(sqlite_path)
-                           .arg(clock.elapsed() / 1000.0, 0, 'f', 1)
-                           .toUtf8());
-        }
-        qInfo("[Reader] %d dictionaries converted to the dictionary engine in %.1f s", converted, clock.elapsed() / 1000.0);
-        QMutexLocker lock(&conversion_mutex);
-        conversion_seconds = clock.elapsed() / 1000.0;
-    } catch (const std::exception& error) {
-        qWarning("[Reader] Converting the dictionaries stopped: %s", error.what());
-        {
-            QMutexLocker lock(&conversion_mutex);
-            conversion_failed = QStringList{QString::fromUtf8(error.what())};
-        }
-        // Keep using the SQLite database; the next startup will retry conversion.
-        sqlite_only = true;
-        conversion_finished = true;
-        converting = false;
-        return;
-    }
-    old.Close();
-    {
-        // Switch active lookups to the dictionary engine and release the old SQLite file.
-        QMutexLocker lock(&mutex);
-        styles_known = false;
-        ++change_count;
-        pictures.clear();
-        conversion_finished = true;
-        converting = false;
-        Open(QStringLiteral(":memory:"));
-    }
-    for (const QString& gone : {sqlite_path, sqlite_path + QStringLiteral("-wal"), sqlite_path + QStringLiteral("-shm")}) {
-        QFile::remove(gone); // files still locked on Windows are cleaned up on the next startup
-    }
-#else
-    Q_UNUSED(sqlite_path);
-    Q_UNUSED(stamp);
 #endif
 }
 
@@ -833,7 +454,7 @@ void DictionaryDatabase::SetOrder(const QList<qint64>& ids) {
 int DictionaryDatabase::TakeFrom(const QString& other_path) {
 #ifdef READER_DICT_ENGINE
     if (UseEngine()) {
-        return 0; // phase 2: converting reader_dict.db
+        return 0; // the engine's library takes nothing from SQLite files
     }
 #endif
     QMutexLocker lock(&mutex);

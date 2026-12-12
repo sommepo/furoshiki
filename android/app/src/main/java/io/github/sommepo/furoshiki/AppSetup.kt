@@ -55,8 +55,6 @@ object AppSetup {
     /** Off the main thread: what is new in the dictionaries folder (Games/Dictionaries) is imported. */
     fun dictionaries(context: Context) {
         val database = DictionaryStore.get(context).database
-        // Leave the SQLite file untouched while the main process still needs to convert it.
-        if (database.conversionNeeded) return
         val fresh = SharedDictionaries.newFiles(context)
         if (fresh.isEmpty()) return
         val importer = DictionaryImporter(database)

@@ -44,6 +44,7 @@ TEST_CASE("Catalog: which files are profiles", "[reader][catalog]") {
     REQUIRE_FALSE(Catalog::TitleIdOf(TestGame + QStringLiteral(".table.bin")).has_value());
     REQUIRE_FALSE(Catalog::TitleIdOf(QStringLiteral("notes.lua")).has_value());
     REQUIRE_FALSE(Catalog::TitleIdOf(QStringLiteral("README.lua")).has_value());
+    REQUIRE_FALSE(Catalog::TitleIdOf(QStringLiteral("engine-system4-sact2.lua")).has_value());
     REQUIRE_FALSE(Catalog::TitleIdOf(QString::fromLatin1(Reader::ConsoleTraits::Test::ForeignId) +
                                      QStringLiteral(".lua"))
                       .has_value());

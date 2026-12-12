@@ -23,7 +23,7 @@ No games, BIOS, or firmware files are included. Supply your own dumps along with
 
 1. Launch `Furoshiki.exe` (or `Furoshiki/reader-home` on Linux). Because the Windows binary isn't code-signed, Windows SmartScreen may warn you (*More info* › *Run anyway*). First launch opens a 3-step Setup wizard (all steps can be skipped and revisited later under Settings › About › Setup).
 2. Download [Jitendex](https://jitendex.org) (39 MB) automatically or import your own Yomitan `.zip` dictionaries (individual files or a whole folder). At least one dictionary is required for lookups; manage them anytime under Settings › Dictionaries.
-3. Point Furoshiki to your game folders, or add them later via **Add game** at the end of the shelf › *Disc or file*. Place required BIOS or firmware files in the folders below, or choose a folder of your own for a console under Settings › Cores › the console › *System files* › *Choose folder…*.
+3. Point Furoshiki to your game folders, or add them later via **Add game** at the end of the shelf › *Furoshiki script*. Place required BIOS or firmware files in the folders below, or choose a folder of your own for a console under Settings › Cores › the console › *System files* › *Choose folder…*.
 4. For optional Anki mining, open Anki with [AnkiConnect](https://ankiweb.net/shared/info/2055492159) installed. Furoshiki selects your mining deck (or first non-Default deck) and its primary note type, mapping recognized field names automatically. Adjust anytime under Settings › Anki › Anki setup.
 5. Install game scripts under Settings › Game scripts (or from the in-game Quick menu with `F1` or right-click › *Game scripts…*), then restart the game.
 
@@ -63,13 +63,13 @@ Supported game scripts and box art are downloaded automatically once games are f
 Furoshiki can combine your reading history across Windows, Linux, and Android through any folder you keep in sync yourself (such as [Syncthing](https://syncthing.net/), a network share, or a cloud folder):
 
 1. Create a synced folder (for example `Furoshiki-Stats`) with Syncthing or your preferred sync tool across your devices.
-2. On each device, point Furoshiki to that folder under **Settings › Sync & About › Statistics folder** (or place it at `<shared folder>/stats`).
+2. On each device, point Furoshiki to that folder under **Settings › About › Statistics folder** (or place it at `<shared folder>/stats`).
 
 Each device writes only its own JSON file (`<device-id>.json`) and reads every other device's file to merge totals, streaks, and daily activity, so sync tools never hit file-merge conflicts. Your daily, weekly, monthly, and yearly goals are shared in `goals.json` (newest written wins).
 
 ## Reporting a problem
 
-When something goes wrong (a black screen, a game that won't start, a crash), open **Settings › Sync & About › Share log** right after it happens and attach the file to your report:
+When something goes wrong (a black screen, a game that won't start, a crash), open **Settings › About › Share log** right after it happens and attach the file to your report:
 
 - **Android:** the share sheet opens with the log as a text file. Send it to Discord, email, or save it.
 - **Windows, Linux, and the Steam Deck:** the log is saved to your Downloads folder as `furoshiki-log-<date>-<time>.txt`, copied so you can paste it straight into Discord or a GitHub issue, and shown in its folder.

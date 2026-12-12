@@ -150,14 +150,14 @@ data class TermMeta(
  *
  * In Furoshiki (whose native library has the dictionary engine, docs/dictionary-engine.md) they
  * are in the engine's library, [library]: each dictionary's files, mapped, and one index of them
- * all. Elsewhere (tests on a computer, a named database), and until the dictionaries of an
- * earlier SQLite file are converted, in SQLite, with glossaries kept compressed.
+ * all, and no SQLite file is opened. Without the native library (another app, tests on a computer,
+ * a named database) they are in SQLite, with glossaries kept compressed.
  */
 class DictionaryDatabase(
     context: Context,
-    private val name: String? = DATABASE_NAME,
+    name: String? = DATABASE_NAME,
     library: File? = if (name == DATABASE_NAME) File(context.filesDir, LIBRARY_FOLDER) else null
-) : SQLiteOpenHelper(context, name, null, VERSION) {
+) : SQLiteOpenHelper(context, sqliteName(name, library), null, VERSION) {
 
     /** The engine's library, or 0 (SQLite only). */
     private val engine: Long = if (library != null && DictionaryNative.available) {
@@ -166,9 +166,6 @@ class DictionaryDatabase(
             0L
         }
     } else 0L
-
-    /** The SQLite file the dictionaries were in before the engine: used until it is converted. */
-    private val legacy: File? = if (engine != 0L && name != null) context.getDatabasePath(name) else null
 
     /** Definitions lately read from the engine, by (dictionary shl 32 or entry), about 2 M characters. */
     private val definitions = object : android.util.LruCache<Long, String>(2 * 1024 * 1024) {
@@ -179,44 +176,13 @@ class DictionaryDatabase(
     @Volatile
     var steps: LongArray? = null
 
-    /** Whether lookups and changes go to the engine now (the SQLite file is gone, or never was). */
-    val onEngine: Boolean get() = engine != 0L && (legacy == null || !legacy.exists())
+    /** Whether lookups and changes go to the engine (the native library is there and its library opened). */
+    val onEngine: Boolean get() = engine != 0L
 
-    @Volatile
-    private var wasOnEngine: Boolean = onEngine
+    private fun useEngine(): Boolean = engine != 0L
 
-    /**
-     * Checks [onEngine] and clears in-memory caches once if another process finished converting
-     * SQLite into the engine (IDs restart at 1 on the engine, and SQLite's [stylesKnown] would be stale).
-     */
-    private fun useEngine(): Boolean {
-        val now = onEngine
-        if (now && !wasOnEngine) {
-            wasOnEngine = true
-            changed()
-        }
-        return now
-    }
-
-    /** The engine's library, for the importer (0 when [onEngine] is false). */
-    internal val engineHandle: Long get() = if (useEngine()) engine else 0L
-
-    private val appContext = context.applicationContext
-
-    /**
-     * Whether an earlier SQLite file's dictionaries are still to be moved into the engine's
-     * library. They are moved only when asked ([startConversion]), from the app's home screen, so
-     * never from the game's process; until then, and while they move, the SQLite file is used.
-     */
-    val conversionNeeded: Boolean get() = engine != 0L && legacy != null && legacy.exists()
-
-    /** Starts moving them (DictionaryConversion), once a process; its progress is DictionaryConversion.state. */
-    fun startConversion() {
-        if (conversionNeeded) DictionaryConversion.start(this, appContext, engine)
-    }
-
-    /** The move given up and the old file's dictionaries removed, to be imported again (DictionaryConversion.abandon). Returns -1 if already finished. */
-    fun abandonConversion(): Int = if (conversionNeeded) DictionaryConversion.abandon(this, appContext, engine) else -1
+    /** The engine's library, for the importer (0 without the engine). */
+    internal val engineHandle: Long get() = engine
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -638,6 +604,13 @@ class DictionaryDatabase(
         private const val VERSION = 3
         private const val MEDIA_TABLE = "CREATE TABLE IF NOT EXISTS media (dict INTEGER NOT NULL, path TEXT NOT NULL, " +
             "data BLOB NOT NULL, PRIMARY KEY(dict, path)) WITHOUT ROWID"
+
+        /**
+         * The SQLite file's name, or null (a database in memory, never used) where the engine
+         * keeps the dictionaries: an old reader_dict.db from before the engine is not opened.
+         */
+        private fun sqliteName(name: String?, library: File?): String? =
+            if (library != null && DictionaryNative.available) null else name
 
         fun mimeOf(path: String): String = when (val extension = path.substringAfterLast('.').lowercase()) {
             "svg" -> "image/svg+xml"

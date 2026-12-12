@@ -40,6 +40,12 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32)
+// winmm's two calls, declared here: windows.h's macros (small, near...) break Vita3K's headers.
+extern "C" __declspec(dllimport) unsigned int __stdcall timeBeginPeriod(unsigned int period);
+extern "C" __declspec(dllimport) unsigned int __stdcall timeEndPeriod(unsigned int period);
+#endif
+
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
 #include <miniz.h>
@@ -1141,11 +1147,63 @@ void AnswerGrabs() {
     }
 }
 
+/// Windows wakes a sleeper at its timer's tick, a sixty-fourth of a second unless a program asks
+/// for finer. The vblank thread and the loop below sleep less than a frame, so while a game runs
+/// the timer is a millisecond's, as the other cores have it.
+class FinerTimers {
+public:
+    FinerTimers() {
+#if defined(_WIN32)
+        timeBeginPeriod(1);
+#endif
+    }
+    ~FinerTimers() {
+#if defined(_WIN32)
+        timeEndPeriod(1);
+#endif
+    }
+    FinerTimers(const FinerTimers &) = delete;
+    FinerTimers &operator=(const FinerTimers &) = delete;
+};
+
+/// Once a minute the log says the game's pace: the frames it drew and the vblanks it was given a
+/// second, for a slow game to be read from the log alone.
+class PaceLine {
+public:
+    void Count(size_t frames, uint64_t vblanks) {
+        const auto now = std::chrono::steady_clock::now();
+        if (started.time_since_epoch().count() == 0) {
+            Restart(now, frames, vblanks);
+            return;
+        }
+        const double seconds = std::chrono::duration<double>(now - started).count();
+        if (seconds < 60.0)
+            return;
+        char line[160];
+        std::snprintf(line, sizeof line, "pace: %.1f frames and %.1f vblanks a second over %.0f s",
+            static_cast<double>(frames - first_frames) / seconds, static_cast<double>(vblanks - first_vblanks) / seconds, seconds);
+        Say(READER_CORE_LOG_INFO, line);
+        Restart(now, frames, vblanks);
+    }
+
+private:
+    void Restart(std::chrono::steady_clock::time_point now, size_t frames, uint64_t vblanks) {
+        started = now;
+        first_frames = frames;
+        first_vblanks = vblanks;
+    }
+    std::chrono::steady_clock::time_point started{};
+    size_t first_frames = 0;
+    uint64_t first_vblanks = 0;
+};
+
 /// Looks after the running game until it ends; a request for another program, if it asks for
 /// one.
 std::optional<AppLaunchRequest> Watch() {
     auto &emu = *g_emu;
     auto &session = *g_session;
+    const FinerTimers timers;
+    PaceLine pace;
     std::array<int, 4> picture{ -1, -1, -1, -1 };
     size_t frames = 0;
     bool paused = false;
@@ -1155,10 +1213,14 @@ std::optional<AppLaunchRequest> Watch() {
         if (now >= next_feed) {
             Feed();
             next_feed = now + 8ms;
+            if (!paused)
+                pace.Count(emu.frame_count, emu.display.vblank_count.load());
         }
         if (const bool wanted = g_paused.load(std::memory_order_relaxed); wanted != paused) {
-            if (session.set_pause_reason(app::AppSessionPauseReason::User, wanted))
+            if (session.set_pause_reason(app::AppSessionPauseReason::User, wanted)) {
                 paused = wanted;
+                pace = PaceLine{}; // a pause is no part of the pace
+            }
         }
         const size_t counted = emu.frame_count;
         if (counted != frames) {

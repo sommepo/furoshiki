@@ -211,6 +211,55 @@ object ReaderNative {
     fun profileSource(gameId: String): ByteArray? =
         readUserFile("$gameId.lua") ?: readAsset("$gameId.lua")
 
+    /**
+     * The places scripts are kept, for the native layer's Reader::ChooseScript, which chooses a
+     * game's script (its own, or its engine's) the same way as the desktop: a file of the app's
+     * folder or of its assets by name, and each place's file names, one a line.
+     */
+    @Keep
+    @JvmStatic
+    fun userScript(name: String): ByteArray? = if (plainName(name)) readUserFile(name) else null
+
+    @Keep
+    @JvmStatic
+    fun bundledScript(name: String): ByteArray? = if (plainName(name)) readAsset(name) else null
+
+    @Keep
+    @JvmStatic
+    @Suppress("UNUSED_PARAMETER")
+    fun userScriptNames(unused: String): ByteArray? = try {
+        appContext?.getExternalFilesDir(null)?.let { File(it, PROFILE_USER_DIR).list() }
+            ?.joinToString("\n")?.toByteArray()
+    } catch (_: Exception) {
+        null
+    }
+
+    @Keep
+    @JvmStatic
+    @Suppress("UNUSED_PARAMETER")
+    fun bundledScriptNames(unused: String): ByteArray? = try {
+        appContext?.assets?.list(PROFILE_ASSET_DIR)?.joinToString("\n")?.toByteArray()
+    } catch (_: IOException) {
+        null
+    }
+
+    /**
+     * The native layer chose the starting game's script: "<game ID>\n<script file>", the file
+     * empty when nothing reads the game. What [findProfile] did for the app besides finding it.
+     */
+    @Keep
+    @JvmStatic
+    fun scriptChosen(text: String): ByteArray? {
+        val gameId = text.substringBefore('\n')
+        val script = text.substringAfter('\n', "")
+        currentGameId = gameId
+        ReaderSession.adoptTitleId(gameId)
+        android.util.Log.i("Furoshiki", "script for $gameId: ${script.ifEmpty { "none" }}")
+        return null
+    }
+
+    private fun plainName(name: String) = !name.contains("..") && !name.contains('/') && !name.contains('\\')
+
     /** A data file a profile asks for with reader.data(name): `<GAMEID>.name`. */
     @Keep
     @JvmStatic

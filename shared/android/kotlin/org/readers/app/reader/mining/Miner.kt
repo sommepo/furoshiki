@@ -228,7 +228,7 @@ class Miner(context: Context) {
                     // for, and never the field Anki tells notes apart by or a field whose only
                     // marker is {word-audio}. A field this lookup has nothing for keeps what it holds.
                     val stamp = System.currentTimeMillis()
-                    val pictureName = picture?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.jpg") }
+                    val pictureName = picture?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.${it.extension.ifEmpty { "jpg" }}") }
                     val audioName = clip?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.m4a") }
                     val fields = CardBuilder.updateFields(templates, card.copy(screenshotName = pictureName, audioName = audioName), key.first)
                     val note = existing.max()
@@ -239,7 +239,7 @@ class Miner(context: Context) {
                     Outcome.Exists(existing)
                 } else {
                     val stamp = System.currentTimeMillis()
-                    val pictureName = picture?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.jpg") }
+                    val pictureName = picture?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.${it.extension.ifEmpty { "jpg" }}") }
                     val audioName = clip?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.m4a") }
                     // The word as somebody says it, when a field asks for it and the card has a
                     // word: fetched now, and left out when it cannot be had.

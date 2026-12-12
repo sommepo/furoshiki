@@ -765,76 +765,28 @@ TEST_CASE("Dictionary: many dictionaries switched and deleted at once", "[reader
     REQUIRE_FALSE(f.lookup.Lookup(Q(u"食べる")).isEmpty());
 }
 
-TEST_CASE("Dictionary: the SQLite file's dictionaries are converted into the engine's library once",
+TEST_CASE("Dictionary: the engine's library does not read an older SQLite file, and leaves it",
           "[reader][dictionary]") {
 #ifdef READER_DICT_ENGINE
     Fixture f;
     const QString old = f.folder.filePath(QStringLiteral("reader_dict.db"));
     const QString library = f.folder.filePath(QStringLiteral("dictionaries"));
-    QStringList before;
-    QList<bool> enabled;
     {
         DictionaryDatabase sqlite(old);
         DictionaryImporter importer(sqlite);
         REQUIRE(importer.Import(f.Main()).ok);
-        REQUIRE(importer.Import(f.FrequencyArchive()).ok);
+    }
+    const qint64 size = QFileInfo(old).size();
+    {
+        DictionaryDatabase engine(old, library);
+        REQUIRE(engine.Engine() != nullptr);
+        REQUIRE(engine.Dictionaries().isEmpty());
+        DictionaryImporter importer(engine);
         REQUIRE(importer.Import(f.Mono()).ok);
-        // Preserve custom dictionary order and enabled/disabled state across conversion.
-        QList<qint64> ids;
-        for (const DictionaryInfo& info : sqlite.Dictionaries()) {
-            ids.prepend(info.id);
-        }
-        sqlite.SetOrder(ids);
-        sqlite.SetEnabled(sqlite.Dictionaries().last().id, false);
-        DictionaryLookup lookup(sqlite);
-        for (const QString& word : {Q(u"食べた"), Q(u"読む"), Q(u"食べ物")}) {
-            for (const LookupResult& result : lookup.Lookup(word)) {
-                before.append(result.expression + u'|' + result.reading + u'|' + DictionariesOf(result).join(u',') + u'|' +
-                              QString::number(result.frequencies.size()));
-            }
-        }
-        for (const DictionaryInfo& info : sqlite.Dictionaries()) {
-            enabled.append(info.enabled);
-        }
+        REQUIRE(engine.Dictionaries().size() == 1);
     }
-    QStringList titles_before;
-    {
-        DictionaryDatabase sqlite(old);
-        titles_before = Titles(sqlite);
-    }
-    {
-        DictionaryDatabase converted(old, library);
-        for (int i = 0; i < 500 && converted.Converting(); ++i) {
-            QThread::msleep(10);
-        }
-        REQUIRE_FALSE(converted.Converting());
-        const DictionaryDatabase::Conversion progress = converted.ConversionProgress();
-        REQUIRE(progress.done == 3);
-        REQUIRE(progress.total == 3);
-        REQUIRE(Titles(converted) == titles_before);
-        QList<bool> now;
-        for (const DictionaryInfo& info : converted.Dictionaries()) {
-            now.append(info.enabled);
-        }
-        REQUIRE(now == enabled);
-        DictionaryLookup lookup(converted);
-        QStringList after;
-        for (const QString& word : {Q(u"食べた"), Q(u"読む"), Q(u"食べ物")}) {
-            for (const LookupResult& result : lookup.Lookup(word)) {
-                after.append(result.expression + u'|' + result.reading + u'|' + DictionariesOf(result).join(u',') + u'|' +
-                             QString::number(result.frequencies.size()));
-            }
-        }
-        REQUIRE(after == before);
-    }
-    // Converted whole: the old file is gone with its data, and the next start is the library's.
-    REQUIRE_FALSE(QFileInfo::exists(old));
-    {
-        DictionaryDatabase again(old, library);
-        REQUIRE_FALSE(again.Converting());
-        REQUIRE(Titles(again) == titles_before);
-    }
-    REQUIRE_FALSE(QFileInfo::exists(old));
+    REQUIRE(QFileInfo::exists(old));
+    REQUIRE(QFileInfo(old).size() == size);
 #endif
 }
 

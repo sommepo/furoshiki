@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
@@ -193,6 +194,58 @@ QString LastLines(const QString& text, int count) {
     return QStringLiteral("(the first %1 lines left out)\n").arg(left_out) + lines.mid(left_out).join(QLatin1Char('\n'));
 }
 
+QString Folded(const QString& text, int keep) {
+    // The time at a line's start ("21:26:14.715 "), and logcat's date and process too.
+    static const QRegularExpression time(QStringLiteral(R"(^(\d\d-\d\d )?\d\d:\d\d:\d\d\.\d+\s+(\d+\s+\d+\s+)?)"));
+    const auto words_of = [](const QString& line) {
+        QString words = line;
+        words.remove(time);
+        return words.trimmed();
+    };
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    // How often each line comes in the whole text.
+    QHash<QString, int> seen;
+    for (const QString& line : lines) {
+        if (const QString words = words_of(line); !words.isEmpty()) {
+            ++seen[words];
+        }
+    }
+    // The last `keep` of a line that keeps coming stay, so that the newest part of the log is
+    // whole; the earlier ones go, with one note where the first of them stood.
+    QHash<QString, int> met;
+    QStringList order; ///< The lines that came more than `keep` times, in the order they first did
+    QStringList out;
+    for (const QString& line : lines) {
+        const QString words = words_of(line);
+        if (words.isEmpty()) {
+            out.append(line);
+            continue;
+        }
+        const int left_out = seen.value(words) - keep;
+        const int count = ++met[words];
+        if (count > left_out) {
+            out.append(line);
+        } else if (count == 1) {
+            order.append(words);
+            out.append(QStringLiteral("(this line keeps coming; the earlier ones are left out and counted at the end: %1)")
+                           .arg(words.left(160)));
+        }
+    }
+    while (!out.isEmpty() && out.last().trimmed().isEmpty()) {
+        out.removeLast();
+    }
+    if (order.isEmpty()) {
+        return out.join(QLatin1Char('\n'));
+    }
+    std::stable_sort(order.begin(), order.end(),
+                     [&seen](const QString& a, const QString& b) { return seen.value(a) > seen.value(b); });
+    out.append(QStringLiteral("(lines left out because they repeat)"));
+    for (int i = 0; i < std::min<int>(20, static_cast<int>(order.size())); ++i) {
+        out.append(QStringLiteral("  %1 more: %2").arg(seen.value(order[i]) - keep).arg(order[i].left(160)));
+    }
+    return out.join(QLatin1Char('\n'));
+}
+
 QString Build() {
     QString out = QStringLiteral("Furoshiki log, %1\n\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
     out += About();
@@ -203,7 +256,7 @@ QString Build() {
             continue;
         }
         out += QStringLiteral("\n== %1: %2 ==\n").arg(QLatin1String(title), QLatin1String(name));
-        out += LastLines(text, MaxLines) + QLatin1Char('\n');
+        out += LastLines(Folded(text), MaxLines) + QLatin1Char('\n');
     }
     return HideHome(Redact(out, KeptSecrets()), QDir::homePath());
 }

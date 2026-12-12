@@ -6,15 +6,16 @@
 
 Console games without a script still run normally and can be read with OCR. PC games can be read with a text hook or OCR.
 
-<p align="center"><img src="../home/publish/media/add-game.png" width="760" alt="Add game wizard on Windows showing Disc or file, Game window, and Texthooker or clipboard"></p>
+<p align="center"><img src="../home/publish/media/add-game.png" width="760" alt="Add game wizard on Windows"></p>
 
 Use **Add game** at the end of the shelf to choose a source:
 
 | Option | Use for | Capture method |
 | --- | --- | --- |
-| **Disc or file** | Console games | Game script, or OCR if no script exists |
-| **Game window** | Running PC games | Text hook, or OCR if no hook works |
-| **Texthooker or clipboard** | Any other text source | WebSocket texthooker or clipboard |
+| **Furoshiki script** | Console games | A game script |
+| **Text hook** | A running PC game's window, or a console game without a script | Agent script, LunaHook or Textractor |
+| **OCR** | Any window, or a console game without a script | OCR on this computer or an OCR service |
+| **Texthooker** | Any other text source | WebSocket texthooker or clipboard |
 
 For PC games, Furoshiki launches the hook backend automatically using [Agent](https://github.com/0xDC00/agent) scripts, LunaHook, or [Textractor](https://github.com/Artikash/Textractor) (downloaded on demand when selected; none are bundled in this repo).
 

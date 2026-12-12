@@ -90,6 +90,41 @@ TEST_CASE("Scripts: the published list is read", "[reader][scripts]") {
     REQUIRE(index->entries.isEmpty());
 }
 
+TEST_CASE("Scripts: a list's engine scripts are read and installed as scripts are", "[reader][scripts]") {
+    const QByteArray source = "-- reader: no hooks\n-- reader: engine made-up\n-- reader: modules A B\nlocal x = 1\n";
+    QJsonObject root = QJsonDocument::fromJson(IndexJson(MadeUp)).object();
+    QJsonObject engine{{QStringLiteral("engine"), QStringLiteral("made-up")},
+                       {QStringLiteral("reads"), QStringLiteral("Dialogue")},
+                       {QStringLiteral("api"), 1},
+                       {QStringLiteral("file"), QStringLiteral("engine-made-up.lua")},
+                       {QStringLiteral("sha256"), Sha256(source)},
+                       {QStringLiteral("size"), source.size()}};
+    // One whose file is not named after it, and one whose name is not an engine's, are passed over.
+    QJsonObject misnamed = engine;
+    misnamed.insert(QStringLiteral("file"), QStringLiteral("engine-other.lua"));
+    QJsonObject capitals = engine;
+    capitals.insert(QStringLiteral("engine"), QStringLiteral("Made_Up"));
+    root.insert(QStringLiteral("engines"), QJsonArray{engine, misnamed, capitals});
+    const auto index = ParseIndex(QJsonDocument(root).toJson());
+    REQUIRE(index.has_value());
+    REQUIRE(index->entries.size() == 1); // the game's script is still the only game
+    REQUIRE(index->engines.size() == 1);
+    const Entry entry = index->engines.first();
+    REQUIRE(entry.id == QStringLiteral("engine-made-up"));
+    REQUIRE(IsEngineId(entry.id));
+    REQUIRE_FALSE(IsEngineId(QStringLiteral("engine-")));
+    REQUIRE_FALSE(IsEngineId(TestScriptGame));
+
+    QTemporaryDir dir;
+    Folder folder(dir.path());
+    REQUIRE(StateOf(entry, folder.Script(entry.id), std::nullopt, folder.Recorded(entry.id)) == State::NotInstalled);
+    REQUIRE(StateOf(entry, std::nullopt, source, {}) == State::Installed); // the app comes with it
+    QString error;
+    REQUIRE(folder.Install(entry, {{entry.script.file, source}}, &error));
+    REQUIRE(QFile::exists(dir.filePath(QStringLiteral("engine-made-up.lua"))));
+    REQUIRE(StateOf(entry, folder.Script(entry.id), std::nullopt, folder.Recorded(entry.id)) == State::Installed);
+}
+
 TEST_CASE("Scripts: which files a script may be or ask for", "[reader][scripts]") {
     REQUIRE(IdOfFile((TestScriptGame + QStringLiteral(".lua"))) == TestScriptGame);
     REQUIRE(IdOfFile((TestScriptGame + QStringLiteral(".charset"))) == TestScriptGame);

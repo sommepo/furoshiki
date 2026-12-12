@@ -95,6 +95,9 @@ object ConsoleLook {
             if (view !is android.widget.TextView || view.getTag(R.id.shelf_dressed) != null) return
             view.setTag(R.id.shelf_dressed, true)
             when {
+                // A button a screen puts in its header (Cores' Default settings) keeps its own look
+                // and words: only the title and subtitle take the "Settings · " header.
+                inToolbar && view.isClickable -> Unit
                 // The header: the page's small tracked capitals; the subtitle a line of them, muted.
                 inToolbar -> {
                     view.typeface = mono

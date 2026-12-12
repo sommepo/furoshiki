@@ -129,6 +129,7 @@ class CompanionActivity : Activity() {
         ReaderSession.start(this, gameId, title)
         HomeScreen.setPlaying(this, path, AppTitles.CONSOLE, gameId)
         ReaderSession.media?.frameSource = { maxWidth, done -> frames.copy(maxWidth, done) }
+        ReaderSession.media?.cleanFrameSource = { maxWidth, done -> copyClean(maxWidth, done) }
 
         val density = resources.displayMetrics.density
         val root = LinearLayout(this).apply {
@@ -248,6 +249,27 @@ class CompanionActivity : Activity() {
             if (oneScreen) addTouches()
         }
         HoverCursor.refresh()
+    }
+
+    /**
+     * The screen for a card's picture: the capture has Furoshiki's own windows over the game in
+     * it (the popup, the text marks, the button), so they are taken out of sight until a frame
+     * without them has been captured, and shown again at once.
+     */
+    private fun copyClean(maxWidth: Int, done: (android.graphics.Bitmap?) -> Unit) {
+        val shown = listOfNotNull(above, button).filter { it.isAttachedToWindow && it.alpha > 0f }
+        if (shown.isEmpty()) {
+            frames.copy(maxWidth, done)
+            return
+        }
+        val alphas = shown.map { it.alpha }
+        for (view in shown) view.alpha = 0f
+        stage.postDelayed({
+            frames.copy(maxWidth) { bitmap ->
+                shown.forEachIndexed { i, view -> if (view.alpha == 0f) view.alpha = alphas[i] }
+                done(bitmap)
+            }
+        }, CLEAN_FRAME_MS)
     }
 
     private fun addAbove(host: ReaderHost) {
@@ -526,7 +548,8 @@ class CompanionActivity : Activity() {
         pageInFront = true
         ReaderSession.setReading(true)
         // One display: this page in front, the layer over the game stands aside until it is back.
-        if (oneScreen) showAbove(false)
+        // Two displays: this page back from under another screen, the layer over the game with it.
+        if (oneScreen) showAbove(false) else if (!ended) showAbove(true)
     }
 
     private fun showAbove(shown: Boolean) {
@@ -538,7 +561,9 @@ class CompanionActivity : Activity() {
     override fun onStop() {
         pageInFront = false
         // One display: the game in front is what is being read, the layer over it shown again.
-        if (!oneScreen) ReaderSession.setReading(false) else if (!ended) showAbove(true)
+        // Two displays: another screen of the app over this page (a settings page on the lower
+        // display): the layer over the game and its pointer stand aside until this page is back.
+        if (!oneScreen) { ReaderSession.setReading(false); showAbove(false) } else if (!ended) showAbove(true)
         super.onStop()
     }
 
@@ -806,5 +831,7 @@ class CompanionActivity : Activity() {
         private const val KEY_BUTTON_Y = "companion_button_y"
         private const val KEY_LINE = "companion_line"
         private const val FOLLOW_MS = 200L
+        /** From hiding the windows over the game to a captured frame without them, on a slow phone. */
+        private const val CLEAN_FRAME_MS = 160L
     }
 }

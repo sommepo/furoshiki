@@ -6,6 +6,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <opus.h>
+#include <QBuffer>
+#include <QImageWriter>
+#include <QStringList>
 #include "reader/desktop/media.h"
 #include "reader/core/console.h"
 
@@ -424,6 +427,73 @@ QImage Letterbox::Trim(const QImage& image) {
         return image;
     }
     return image.copy(bounds);
+}
+
+QRect Letterbox::CropTo(const QRect& bounds, int across, int down) {
+    if (across <= 0 || down <= 0 || bounds.width() <= 0 || bounds.height() <= 0) {
+        return bounds;
+    }
+    const qint64 width = bounds.width(), height = bounds.height();
+    // Wider than the shape: as tall as it is, the width cut. Else as wide, the height cut.
+    if (width * down > height * across) {
+        const int cut = static_cast<int>(height * across / down);
+        return width - cut <= 1 ? bounds : QRect(bounds.x() + static_cast<int>((width - cut) / 2), bounds.y(), cut, bounds.height());
+    }
+    const int cut = static_cast<int>(width * down / across);
+    return height - cut <= 1 ? bounds : QRect(bounds.x(), bounds.y() + static_cast<int>((height - cut) / 2), bounds.width(), cut);
+}
+
+bool Letterbox::ParseRatio(const QString& text, int& across, int& down) {
+    const QStringList parts = text.split(QLatin1Char(':'));
+    if (parts.size() != 2) {
+        return false;
+    }
+    bool ok_across = false, ok_down = false;
+    across = parts[0].trimmed().toInt(&ok_across);
+    down = parts[1].trimmed().toInt(&ok_down);
+    return ok_across && ok_down && across > 0 && down > 0 && across <= 100 && down <= 100;
+}
+
+QImage Letterbox::ForCard(const QImage& image, const QString& crop) {
+    QRect place = Bounds(image);
+    int across = 0, down = 0;
+    if (ParseRatio(crop, across, down)) {
+        place = CropTo(place, across, down);
+    }
+    if (place == image.rect()) {
+        return image;
+    }
+    return image.copy(place);
+}
+
+QByteArray EncodeCardPicture(const QImage& image, const QString& format, const QString& crop) {
+    const QImage picture = Letterbox::ForCard(image, crop);
+    QByteArray bytes;
+    const auto write = [&picture, &bytes](const char* type, int quality) {
+        bytes.clear();
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        return picture.save(&buffer, type, quality) && !bytes.isEmpty();
+    };
+    // WebP at 80 is about the size of a JPEG at 60 and looks like one at 88.
+    if (format == QStringLiteral("webp") && QImageWriter::supportedImageFormats().contains("webp") &&
+        write("WEBP", 80)) {
+        return bytes;
+    }
+    if (write("JPG", 88) || write("PNG", -1)) {
+        return bytes;
+    }
+    return {};
+}
+
+QString PictureExtension(const QByteArray& bytes) {
+    if (bytes.startsWith("\x89PNG")) {
+        return QStringLiteral("png");
+    }
+    if (bytes.startsWith("RIFF") && bytes.mid(8, 4) == "WEBP") {
+        return QStringLiteral("webp");
+    }
+    return QStringLiteral("jpg");
 }
 
 // ---- Ogg Opus ----

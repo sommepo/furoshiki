@@ -5,7 +5,7 @@ static const char* const PopupPage = R"popup(<!doctype html>
      The dictionary popup as a page: README.md here says how it is drawn and what each class is.
      tools/popup.py puts base.css and popup.js into this page for the desktop (popup_page.inc);
      the Android app loads the three files from its assets. -->
-<html>
+<html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

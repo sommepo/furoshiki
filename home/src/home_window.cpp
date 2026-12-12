@@ -65,9 +65,9 @@
 #include "app_icon.h"
 #include "home_window.h"
 #include "goal_abacus.h"
-#include "conversion_box.h"
 #include "dictionary_panel.h"
 #include "scripts_panel.h"
+#include "saves_panel.h"
 #include "cores_panel.h"
 #include "box_art_box.h"
 #include "choice_picker.h"
@@ -307,11 +307,15 @@ constexpr SettingRow SettingRows[] = {
     {"Start the clip earlier by", "", nullptr, 0, 0, 0, 0, "Anki", 3, true},
     {"Pictures kept", "", nullptr, 0, 0, 0, 0, "Anki", 3, true},
     {"Picture width, at most", "", nullptr, 0, 0, 0, 0, "Anki", 3, true},
+    {"Picture format", "", nullptr, 0, 0, 0, 0, "Anki", 1, true},
+    {"Crop pictures to", "", nullptr, 0, 0, 0, 0, "Anki", 1, true},
     {"Add a title", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     // Where Find box art and the Game scripts page look (art_fetch.h, Sources).
     {"Sort by", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Game titles", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Show games", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Find game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Set box art", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from VNDB", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from public collections", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
@@ -325,9 +329,10 @@ constexpr SettingRow SettingRows[] = {
     {"Pointer button: press once", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Pointer speed", "", nullptr, 0, 0, 0, 0, "Controls", 3, false},
     {"Lookup mode with", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
-    {"Reading mark", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
-    {"Reading hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
+    {"Lookup mode mark", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
+    {"Lookup mode hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Controls", 0, false},
+    {"Frequency threshold for Lookup mode", "", nullptr, 0, 0, 0, 0, "Controls", 3, true},
     {"Frame the character pointed at", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
     {"Pointer jumps to each new line", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
@@ -458,6 +463,8 @@ constexpr RowLabel RowLabels[] = {
     {"Start the clip earlier by", "Clip lead-in"},
     {"Pictures kept", "Screenshots kept"},
     {"Picture width, at most", "Maximum screenshot width"},
+    {"Picture format", "Screenshot format"},
+    {"Crop pictures to", "Crop screenshots to"},
     {"Add a title", "Add game"},
     {"OCR runs on", "Run OCR on"},
     {"Lines address", "Texthooker address"},
@@ -1053,6 +1060,7 @@ void HomeWindow::Reload() {
     shelf_stale = true;
     tracker_asked = 0; // asked again, as the files are read again
     resume_notes = ResumeNotes(); // the games quit with their place kept (MainWindow::NoteResume)
+    resume_states.reset();
     title_readings.clear();
     shared = LoadShared(SharedFolder());
     pad.SetTuning(TuningOf(shared.value(QStringLiteral("steam")).toObject()));
@@ -1106,6 +1114,10 @@ QList<HomeWindow::Item> HomeWindow::Items() const {
         if (name == QStringLiteral("Text & OCR") && scripts != nullptr) {
             // Dedicated Game scripts settings page covering scripts, names, and box art (home_dictionaries.inc).
             items.append({Item::Scripts, QStringLiteral("GAME SCRIPTS"), QStringLiteral("Game scripts")});
+        }
+        if (name == QStringLiteral("Text & OCR") && saves_panel) {
+            // Settings › Saves: save states, the games' saves, and save sync (saves_panel.h).
+            items.append({Item::Saves, QStringLiteral("SAVES"), QStringLiteral("Saves")});
         }
         if (name == QStringLiteral("Text & OCR") && cores != nullptr) {
             // Settings › Cores, before Popup: what plays each system, installed and updated here
@@ -1347,7 +1359,8 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
     case Item::Dictionaries:
     case Item::Scripts:
     case Item::Cores:
-        break; // a list of its own (dictionary_panel.h, scripts_panel.h, cores_panel.h)
+    case Item::Saves:
+        break; // a list of its own (dictionary_panel.h, scripts_panel.h, cores_panel.h, saves_panel.h)
     case Item::Settings:
         for (int i = 0; i < SettingCount; ++i) {
             const bool opened = more_open.contains(item.system);
@@ -1414,6 +1427,16 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 value = JapaneseTitles() ? QStringLiteral("JAPANESE FIRST") : QStringLiteral("ENGLISH FIRST");
             } else if (name == QStringLiteral("Show games")) {
                 value = all_games ? QStringLiteral("ALL GAMES") : QStringLiteral("WITH A GAME SCRIPT ONLY");
+            } else if (name == QStringLiteral("Game folders")) {
+                // The folders added for games of any console (Core options' Default settings has the same).
+                const qsizetype n = play != nullptr ? play->Folders(QStringLiteral("all")).size() : 0;
+                value = n == 0 ? QStringLiteral("NONE") : QString::number(n);
+            } else if (name == QStringLiteral("Find game folders")) {
+                // On: how many of the usual places are here (FoundGameFolders), once looked through.
+                value = !find_folders                 ? QStringLiteral("OFF")
+                        : found_folders.size() == 1   ? QStringLiteral("ON · 1 FOLDER")
+                        : !found_folders.isEmpty()    ? QStringLiteral("ON · %1 FOLDERS").arg(found_folders.size())
+                                                      : QStringLiteral("ON");
             } else if (name == QStringLiteral("Set box art")) {
                 const qsizetype missing = GamesWithoutArt().size();
                 value = missing == 0 ? QString() : QStringLiteral("%1 MISSING").arg(missing);
@@ -1462,6 +1485,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                                 name == QStringLiteral("Look") || name == QStringLiteral("Library layout") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz") ||
                                 name == QStringLiteral("Daily goal") || name == QStringLiteral("Sort by") ||
                                 name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") ||
+                                name == QStringLiteral("Find game folders") ||
                                 name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
                                 name == QStringLiteral("Box art from public collections") || name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") ||
                                 name == QStringLiteral("Import several dictionaries at once");
@@ -1633,6 +1657,16 @@ HomeWindow::ReadBy HomeWindow::HowRead(const Game& game) const {
         return ReadBy::Script;
     }
     return ocr_games.contains(game.id) ? ReadBy::Ocr : ReadBy::None;
+}
+
+bool HomeWindow::ResumeStateKept(const Game& game) const {
+    if (game.path.isEmpty() || saves_panel == nullptr) {
+        return false;
+    }
+    if (!resume_states) {
+        resume_states = saves_panel->ResumeStates();
+    }
+    return resume_states->contains(game.path);
 }
 
 qint64 HomeWindow::ResumeSaved(const Game& game) const {
@@ -1920,16 +1954,10 @@ void HomeWindow::AskSystemFiles(const QString& console, const QString& title, co
                 {}, false, note);
 }
 
-void HomeWindow::ConsoleHeadAction(int row, bool remove) {
+void HomeWindow::GameFolders(const QString& console, const QString& full, bool remove) {
     if (play == nullptr) {
         return;
     }
-    // With all consoles chosen, the folders are every console's ("all" in settings.json).
-    const bool every = LayerConsole().isEmpty();
-    const QString console = every ? QStringLiteral("all") : LayerConsole();
-    const QString full = every || console_layer <= 0 || console_layer > consoles.size()
-                             ? QString()
-                             : ConsoleFull(console, consoles[console_layer - 1].name);
     const auto save_folders = [this, console](const QStringList& folders) {
         play->SetFolders(console, folders);
         if (!play->Save()) {
@@ -1954,7 +1982,7 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
         Home::PutBack(SharedFolder(), chosen); // games removed from the library, added again
         save_folders(folders);
     };
-    if (row == (every ? 1 : 2)) {
+    {
         // Game folders: one more, or one forgotten (Backspace: the last one).
         QStringList folders = play->Folders(console);
         if (remove) {
@@ -1985,6 +2013,21 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
                 save_folders(now);
             }
         });
+    }
+}
+
+void HomeWindow::ConsoleHeadAction(int row, bool remove) {
+    if (play == nullptr) {
+        return;
+    }
+    // With all consoles chosen, the folders are every console's ("all" in settings.json).
+    const bool every = LayerConsole().isEmpty();
+    const QString console = every ? QStringLiteral("all") : LayerConsole();
+    const QString full = every || console_layer <= 0 || console_layer > consoles.size()
+                             ? QString()
+                             : ConsoleFull(console, consoles[console_layer - 1].name);
+    if (row == (every ? 1 : 2)) {
+        GameFolders(console, full, remove);
     } else if (every) {
         return;
     } else if (row == 3 && !remove && console_setup) {
@@ -2306,9 +2349,6 @@ void HomeWindow::Key(int key) {
     if (!running.isEmpty() || playing_game) {
         return;
     }
-    if (conversion_box && conversion_box->Key(key)) {
-        return; // the dictionaries' move said over the window: its keys first
-    }
     if (box_art && box_art->IsOpen() && box_art->Key(key)) {
         return; // choosing a cover: the keys are its own
     }
@@ -2391,6 +2431,20 @@ void HomeWindow::Key(int key) {
             SetJapaneseTitles(!JapaneseTitles());
             QSettings().setValue(QStringLiteral("library/titles"), JapaneseTitles() ? QStringLiteral("japanese") : QStringLiteral("english"));
             shelf_stale = true;
+            sounds.Play(Sound::Move);
+            Changed();
+            return;
+        }
+        if (IsSetting(srow, "Find game folders")) {
+            // The usual places for games looked through by themselves, or only the folders added.
+            find_folders = !find_folders;
+            QSettings().setValue(QStringLiteral("library/find_folders"), find_folders);
+            if (!find_folders) {
+                found_folders.clear();
+            }
+            if (console_folders_changed) {
+                console_folders_changed(QStringLiteral("all"));
+            }
             sounds.Play(Sound::Move);
             Changed();
             return;
@@ -2615,13 +2669,18 @@ void HomeWindow::Accept() {
                 Say(QStringLiteral("This setting needs an emulator, and this build has none"));
             }
         } else if (SettingRows[srow].host == 3) {
-            // A number: the arrows change it.
+            // A number: the arrows change it. One that can be typed is asked for.
+            if (setting_step) {
+                setting_step(name, 0);
+                Changed();
+            }
         } else if (SettingRows[srow].key != nullptr) {
             if (SettingRows[srow].step == 0) {
                 Slide(srow, 1);
                 sounds.Play(Sound::Select);
             }
-        } else if (name == QStringLiteral("Game titles") || name == QStringLiteral("Show games")) {
+        } else if (name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") ||
+                   name == QStringLiteral("Find game folders")) {
             Key(Qt::Key_Right);
             return;
         } else if (name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") || name == QStringLiteral("Sort by")) {
@@ -2692,6 +2751,12 @@ void HomeWindow::Accept() {
             ScreenScraperAccount();
         } else if (name == QStringLiteral("Set box art")) {
             SetBoxArt();
+        } else if (name == QStringLiteral("Game folders")) {
+            if (play != nullptr) {
+                GameFolders(QStringLiteral("all"), QString(), false);
+            } else {
+                sounds.Play(Sound::Refuse);
+            }
         } else if (name == QStringLiteral("Save sync")) {
             if (save_sync_open) {
                 sounds.Play(Sound::Select);
@@ -3355,6 +3420,7 @@ HomeWindow::Card HomeWindow::CardOf(const Item& item, const QList<Row>& rows, in
     case Item::Dictionaries:
     case Item::Scripts:
     case Item::Cores:
+    case Item::Saves:
         card.file = file(n, item.kind == Item::Consoles ? QStringLiteral("CONSOLES") : QStringLiteral("SETTINGS"));
         card.title = row.title;
         card.sub = PageTab(item.kind) + QStringLiteral("  %1／%2").arg(n).arg(total);
@@ -4519,17 +4585,22 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("dictionaries")) {
         // The settings at Dictionaries, as the Quick menu's Dictionaries… opens them.
         ShowDictionaries();
-    } else if (word == QStringLiteral("dictionaries-moved-hide")) {
-        // The box that says the dictionaries are being moved to the engine, put away as Escape
-        // does (the move goes on): while it is up the keys are its own, not the page's. A test
-        // that brings a reader_dict.db says this before its first key.
-        if (conversion_box) {
-            conversion_box->Key(Qt::Key_Escape);
-        }
     } else if (word == QStringLiteral("grab-all")) {
-        // The program's whole window, with what stands over the page (the conversion's strip).
+        // The program's whole window, with what stands over the page.
         repaint();
         window()->grab().save(rest);
+    } else if (word == QStringLiteral("saves")) {
+        // The settings at Saves: its tab by number (0 Save states, 1 Game saves, 2 Sync).
+        ShowSaves(rest.toInt());
+    } else if (word == QStringLiteral("saves-search") && saves_panel) {
+        saves_panel->Search(rest);
+    } else if (word == QStringLiteral("saves-click") && saves_panel) {
+        const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            saves_panel->ClickAt(QPointF(parts[0].toDouble(), parts[1].toDouble()), parts.value(2));
+        }
+    } else if (word == QStringLiteral("saves-key") && saves_panel) {
+        saves_panel->Key(QKeySequence::fromString(rest)[0].key());
     } else if (word == QStringLiteral("scripts")) {
         // The settings at Game scripts: every console's games, or one console's (its key).
         ShowScripts(rest);

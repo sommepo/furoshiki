@@ -33,6 +33,15 @@ class ReaderSettings(context: Context) {
         if (FORMER_KEYS.any { preferences.contains(it) }) {
             preferences.edit().apply { for (key in FORMER_KEYS) remove(key) }.apply()
         }
+        // The idle time was kept in minutes; it is kept in seconds now. A stored value converts once.
+        if (preferences.contains(KEY_IDLE_MINUTES)) {
+            val edit = preferences.edit().remove(KEY_IDLE_MINUTES)
+            val minutes = (preferences.all[KEY_IDLE_MINUTES] as? Number)?.toInt()
+            if (minutes != null && !preferences.contains(KEY_IDLE_SECONDS)) {
+                edit.putInt(KEY_IDLE_SECONDS, (minutes * 60).coerceIn(IDLE_SECONDS_MIN, IDLE_SECONDS_MAX))
+            }
+            edit.apply()
+        }
     }
 
     // ---- Text on screen ----
@@ -115,13 +124,13 @@ class ReaderSettings(context: Context) {
 
     /** How solid the popup's ground is (100, 80, 60, or 40 %). Accepts legacy Int or String. */
     val popupOpacity: Int get() {
-        val v = preferences.all[KEY_POPUP_OPACITY]?.toString()?.toIntOrNull() ?: 100
+        val v = preferences.all[KEY_POPUP_OPACITY]?.toString()?.toIntOrNull() ?: POPUP_OPACITY_DEFAULT
         return v.coerceIn(0, 100).let { if (it == 0) 0 else maxOf(20, it) }
     }
 
     /** The popup's corners (Sharp = 0, Rounded = 12, Rounded+ = 24). Accepts legacy Int or String. */
     val popupRadius: Int get() =
-        (preferences.all[KEY_POPUP_RADIUS]?.toString()?.toIntOrNull() ?: 0).coerceIn(-1, 28)
+        (preferences.all[KEY_POPUP_RADIUS]?.toString()?.toIntOrNull() ?: POPUP_RADIUS_DEFAULT).coerceIn(-1, 28)
 
     /** How many senses of a word are shown before "more" (1 to 9); 0: all of them. */
     val popupCompact: Int get() = preferences.getInt(KEY_POPUP_COMPACT, 0).coerceIn(0, 9)
@@ -267,6 +276,12 @@ class ReaderSettings(context: Context) {
     val readHints get() = preferences.getBoolean(KEY_READ_HINTS, true)
 
     /**
+     * In lookup mode the shoulder buttons pass over a word whose frequency rank is this or lower
+     * (1 is the most common word); 0: no word is passed over for being common.
+     */
+    val readSkipRank get() = (preferences.getString(KEY_READ_SKIP_RANK, null)?.toIntOrNull() ?: 1000).coerceIn(0, 100_000)
+
+    /**
      * A button's setting as the console in play has it (the controller mapping screen's layer
      * `<key>@<console>`, [ButtonMap]), else all consoles' plain key.
      */
@@ -375,7 +390,9 @@ class ReaderSettings(context: Context) {
     var statsPaused: Boolean
         get() = preferences.getBoolean(KEY_STATS_PAUSED, false)
         set(value) = preferences.edit().putBoolean(KEY_STATS_PAUSED, value).apply()
-    val idleTimeoutMs get() = preferences.getInt(KEY_IDLE_MINUTES, 5).coerceIn(1, 60) * 60_000L
+    /** Reading time stops counting after this long without a new line or a lookup. */
+    val idleTimeoutMs get() =
+        preferences.getInt(KEY_IDLE_SECONDS, IDLE_SECONDS_DEFAULT).coerceIn(IDLE_SECONDS_MIN, IDLE_SECONDS_MAX) * 1000L
 
     /** Show the running session's characters, speed and time in a corner of the game. */
     var sessionHud: Boolean
@@ -423,6 +440,15 @@ class ReaderSettings(context: Context) {
     val cardContextLines get() = preferences.getInt(KEY_CARD_CONTEXT_LINES, 2).coerceIn(0, 5)
     val screenshotCacheLines get() = preferences.getInt(KEY_SCREENSHOT_CACHE, 30).coerceIn(0, 200)
     val screenshotMaxWidth get() = preferences.getInt(KEY_SCREENSHOT_WIDTH, 1280).coerceIn(320, 3840)
+    /** A card picture's file type: "jpeg" or "webp". */
+    val pictureFormat: String
+        get() = if (preferences.getString(KEY_PICTURE_FORMAT, null)?.trim()?.lowercase() == "webp") "webp" else "jpeg"
+    /**
+     * What is cut off a card picture: "bars" (only black bars) or a ratio such as "16:9", whose
+     * middle is kept after the bars are cut.
+     */
+    val pictureCrop: String
+        get() = preferences.getString(KEY_PICTURE_CROP, null)?.trim()?.takeIf { it in PICTURE_CROPS } ?: "bars"
 
     /**
      * What a card does with the audio of its line. That audio is everything the game played
@@ -563,16 +589,25 @@ class ReaderSettings(context: Context) {
         }
 
         /** Whether the device has a display of its own besides the one the app is on (Android's presentation displays). */
-        fun hasSecondDisplay(context: Context): Boolean = runCatching {
-            val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java) ?: return@runCatching false
-            val primaryName = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.name
-            dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).any { d ->
-                d.displayId != android.view.Display.DEFAULT_DISPLAY &&
+        fun hasSecondDisplay(context: Context): Boolean = secondDisplayOf(context) != null
+
+        /**
+         * The second display, by the one rule every part of the app uses: a presentation display
+         * that is not the built-in one or [own] (the display the caller is on), is valid and not
+         * switched off, is not private, and is not named like the built-in one. Casting, screen
+         * recorders and desktop modes make virtual displays that fail one of these, and a window
+         * put on one of them would be off-screen.
+         */
+        fun secondDisplayOf(context: Context, own: Int? = null): android.view.Display? = runCatching {
+            val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java) ?: return@runCatching null
+            val main = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.name
+            dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull { d ->
+                d.displayId != android.view.Display.DEFAULT_DISPLAY && d.displayId != own && d.isValid &&
                     d.state != android.view.Display.STATE_OFF &&
                     (d.flags and android.view.Display.FLAG_PRIVATE) == 0 &&
-                    (primaryName == null || d.name != primaryName)
+                    (main == null || d.name != main)
             }
-        }.getOrDefault(false)
+        }.getOrNull()
 
         /**
          * Whether a controller is in reach: a built-in or connected gamepad, an AYN handheld, or a
@@ -679,6 +714,8 @@ class ReaderSettings(context: Context) {
         const val KEY_POPUP_CSS = "reader_popup_css"
         const val KEY_POPUP_OPACITY = "reader_popup_opacity"
         const val KEY_POPUP_RADIUS = "reader_popup_radius"
+        const val POPUP_OPACITY_DEFAULT = 80
+        const val POPUP_RADIUS_DEFAULT = 12
         const val KEY_POPUP_COMPACT = "reader_popup_compact"
         const val KEY_POPUP_GLOSSARY = "reader_popup_glossary"
         const val KEY_POPUP_PITCH = "reader_popup_pitch"
@@ -703,6 +740,7 @@ class ReaderSettings(context: Context) {
         const val KEY_READ_BUTTON = "reader_read_button"
         const val KEY_READ_MARK = "reader_read_mark"
         const val KEY_READ_HINTS = "reader_read_hints"
+        const val KEY_READ_SKIP_RANK = "reader_read_skip_rank"
         const val KEY_CURSOR_TOGGLE = "reader_cursor_toggle"
         const val KEY_CURSOR_SPEED = "reader_cursor_speed"
         const val KEY_HOVER_DELAY = "reader_hover_delay_ms"
@@ -748,6 +786,11 @@ class ReaderSettings(context: Context) {
         )
         // The key alone is in every build: SharedStats reads it (empty where nothing sends statistics).
         const val KEY_STATS_INSTALL = "reader_stats_install"
+        const val KEY_IDLE_SECONDS = "reader_idle_seconds"
+        const val IDLE_SECONDS_DEFAULT = 30
+        const val IDLE_SECONDS_MIN = 10
+        const val IDLE_SECONDS_MAX = 300
+        /** The idle time in minutes, as it was kept before; converted to [KEY_IDLE_SECONDS] once. */
         const val KEY_IDLE_MINUTES = "reader_idle_minutes"
         const val KEY_SESSION_HUD = "reader_session_hud"
         const val KEY_STATS_STYLE = "reader_stats_style"
@@ -765,6 +808,9 @@ class ReaderSettings(context: Context) {
         const val KEY_CARD_CONTEXT_LINES = "reader_card_context_lines"
         const val KEY_SCREENSHOT_CACHE = "reader_screenshot_cache"
         const val KEY_SCREENSHOT_WIDTH = "reader_screenshot_width"
+        const val KEY_PICTURE_FORMAT = "reader_picture_format"
+        const val KEY_PICTURE_CROP = "reader_picture_crop"
+        private val PICTURE_CROPS = setOf("16:9", "16:10", "4:3", "3:2")
         const val KEY_CARD_AUDIO = "reader_card_audio"
 
         /** Followed by a game's key: that game's own choice. */

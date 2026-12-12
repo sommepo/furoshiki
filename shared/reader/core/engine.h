@@ -128,6 +128,89 @@ struct Module {
     std::string build_id; ///< Upper-case hex: a hash of the executable as the game ships it
 };
 
+/// One place game scripts are kept: the user's own folder, or the ones packed with the app.
+struct ScriptPlace {
+    /// A file of the place by its name ("RANCE6.lua"), or nothing.
+    std::function<std::optional<std::string>(const std::string& name)> read;
+    /// The names of the place's files. Only asked when a game has no script of its own.
+    std::function<std::vector<std::string>()> names;
+};
+
+/// The script a game is read with (ChooseScript).
+struct ScriptChoice {
+    std::string name;   ///< The file that is loaded first: the game's own, or an engine script
+    std::string source;
+    std::string engine; ///< The engine script's name ("system4-sact2"), empty for a game's own
+    /// With an engine script, the game's own file when it has one and asks for the engine
+    /// script ("-- reader: uses NAME"): run after it, in the same Lua state.
+    std::string game_name, game_source;
+    /// Both sources, as ProfileWantsHooks reads them.
+    [[nodiscard]] bool WantsHooks() const;
+};
+
+/// The value of a line "-- reader: KEY VALUE" among the comments a script begins with, or empty.
+[[nodiscard]] std::string ScriptHeader(std::string_view source, std::string_view key);
+
+/// Whether a file's name is an engine script's: "engine-<name>.lua".
+[[nodiscard]] bool IsEngineScriptName(std::string_view name);
+
+/// The interface version a script was written for: its line "-- reader: script_api N", else 1.
+[[nodiscard]] int ScriptApiOf(std::string_view source);
+
+/// A script ChooseScript passed over because it was written for another interface version.
+struct ScriptPassedOver {
+    std::string name;  ///< Its file, "<ID>.lua" or "engine-<name>.lua"
+    int script_api{1}; ///< The version it was written for
+};
+
+/**
+ * Chooses a game's script, the same way in every app. `places` are in order of precedence
+ * (the user's folder before the app's own). In order:
+ *   1. the game's own script, "<ID>.lua", in the first place that has one. When it says
+ *      "-- reader: uses NAME", the engine script "engine-NAME.lua" (from the first place that
+ *      has it) is loaded and the game's file is run after it;
+ *   2. else an engine script ("engine-*.lua", with a line "-- reader: engine NAME") that fits
+ *      the game, each place in turn and by name within a place. One fits when every module it
+ *      names ("-- reader: modules A B") is among the game's (`modules`, compared without
+ *      case), or when it lists the game's ID ("-- reader: games ID ID").
+ * A script written for another interface version than `script_api` (the running core's) is
+ * passed over, the engine script a game's file uses as well as the game's file: the choice goes
+ * on to step 2, and the first script passed over is put in `passed_over` when one is given.
+ * Nothing when the game is not read.
+ */
+[[nodiscard]] std::optional<ScriptChoice> ChooseScript(const std::string& game_id,
+                                                       const std::vector<std::string>& modules,
+                                                       const std::vector<ScriptPlace>& places,
+                                                       int script_api = 1,
+                                                       std::optional<ScriptPassedOver>* passed_over = nullptr);
+
+/**
+ * Receives what a script takes in from the game and what it puts out, in the order it happens:
+ * what a recording is made of (reader/core/recording.h). Every call is made with the engine's
+ * lock held, on the thread that runs the script.
+ */
+class ScriptTrace {
+public:
+    virtual ~ScriptTrace() = default;
+    /// The script is about to be loaded, at this frame.
+    virtual void Loaded(u64 frame) = 0;
+    /// The script's frame callbacks are about to run for this frame.
+    virtual void Frame(u64 frame) = 0;
+    /// One of the script's hooks is about to run, at this frame.
+    virtual void Hook(u64 pc, u64 frame) = 0;
+    /// A savestate was loaded and the script is about to be told.
+    virtual void StateLoaded(u64 frame) = 0;
+    /// The script read memory and got these bytes (fewer than `size` where memory ends).
+    virtual void Read(u64 address, std::size_t size, const std::string& bytes) = 0;
+    /// The script read a register in a hook: an integer's bits, or a floating-point number's.
+    virtual void Register(std::string_view name, bool is_float, u64 bits) = 0;
+    /// The script asked for the size of the game's picture.
+    virtual void Picture(u32 width, u32 height) = 0;
+    virtual void Text(const TextEvent& event) = 0;
+    virtual void Layout(const TextLayout& layout) = 0;
+    virtual void Closed(const std::string& window) = 0;
+};
+
 /// A stretch of the game's address space that is mapped in one way throughout.
 struct MemoryRegion {
     u64 base{};
@@ -286,6 +369,10 @@ public:
 
     /// Replaces the running profile. Returns false and keeps no profile when the script fails.
     bool LoadProfile(const std::string& chunk_name, const std::string& source);
+    /// The same for a chosen script: an engine script, then the game's own file where it has one.
+    bool LoadProfile(const ScriptChoice& choice);
+    /// The names of the running game's modules, for ChooseScript.
+    [[nodiscard]] std::vector<std::string> ModuleNames() const;
     void UnloadProfile();
     /// Runs a chunk in the profile's Lua state, starting an empty profile when none is loaded.
     /// `output` receives the returned values (tab separated) or the error. For development tools.
@@ -331,6 +418,18 @@ public:
                        MemoryWriter writer = nullptr);
     /// Leaves detached operation, removing the profile and every hook.
     void StopDetached();
+    /// Detached only: the frame counter, for replaying a recording that began in mid-game.
+    void SetFrame(u64 frame_);
+
+    // ---- Recordings (reader/core/recording.h) ----
+
+    /// From now on `trace` is told what the script takes in and puts out; nullptr ends it.
+    void SetTrace(std::shared_ptr<ScriptTrace> trace_);
+    /// The trace while a script is running and one is set, else nullptr. For the script
+    /// interface, which calls it with the engine's lock held.
+    [[nodiscard]] ScriptTrace* RunningTrace() const {
+        return in_script > 0 ? trace.get() : nullptr;
+    }
 
     // ---- Guest memory for profiles and tools ----
 
@@ -385,7 +484,8 @@ private:
     [[nodiscard]] bool IsHookedSlow(u64 pc) const;
     void InvalidateCode() const;
     void UnloadProfileLocked();
-    bool LoadProfileLocked(const std::string& chunk_name, const std::string& source);
+    bool LoadProfileLocked(const std::string& chunk_name, const std::string& source,
+                           const std::string& second_name = {}, const std::string& second_source = {});
     /// Calls the function below `arg_count` arguments on the Lua stack, reporting any error.
     bool CallTop(int arg_count, const char* what);
 
@@ -438,6 +538,8 @@ private:
     std::atomic<u64> texts_emitted{};
     void CloseAllLayouts();
     std::string last_error;
+    std::shared_ptr<ScriptTrace> trace;
+    int in_script{}; ///< Above zero while the script's own code runs (its load, a callback)
     MemoryReader detached_memory; ///< Set while running detached from an emulated system
     MemoryWriter detached_writer;
 

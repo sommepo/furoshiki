@@ -93,4 +93,31 @@ class LogReportTest {
         assertEquals(text, LogReport.lastLines(text, 10))
         assertEquals("(the first 7 lines left out)\nline 8\nline 9\nline 10", LogReport.lastLines(text, 3))
     }
+
+    @Test
+    fun aLineThatKeepsComingKeepsItsLastTwoNotedAndCounted() {
+        val text = listOf(
+            "12-10 21:00:00.001  4242  4250 I Furoshiki: start",
+            "12-10 21:00:00.002  4242  4251 W PPSSPP: frame late",
+            "12-10 21:00:00.003  4242  4251 W PPSSPP: frame late",
+            "12-10 21:00:00.004  4242  4250 I Furoshiki: a key",
+            "12-10 21:00:00.005  4242  4251 W PPSSPP: frame late",
+            "12-10 21:00:00.006  4242  4252 W PPSSPP: frame late",
+            "12-10 21:00:00.007  4242  4250 I Furoshiki: end",
+        ).joinToString("\n")
+        assertEquals(
+            listOf(
+                "12-10 21:00:00.001  4242  4250 I Furoshiki: start",
+                "(this line keeps coming; the earlier ones are left out and counted at the end: W PPSSPP: frame late)",
+                "12-10 21:00:00.004  4242  4250 I Furoshiki: a key",
+                "12-10 21:00:00.005  4242  4251 W PPSSPP: frame late",
+                "12-10 21:00:00.006  4242  4252 W PPSSPP: frame late",
+                "12-10 21:00:00.007  4242  4250 I Furoshiki: end",
+                "(lines left out because they repeat)",
+                "  2 more: W PPSSPP: frame late",
+            ).joinToString("\n"),
+            LogReport.folded(text, keep = 2),
+        )
+        assertEquals("a\nb", LogReport.folded("a\nb\n"))
+    }
 }

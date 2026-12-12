@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QFileInfo>
 #include <QClipboard>
 #include <QDateTime>
 #include <QFile>
 #include <QSaveFile>
 #include "dictionary_setup.h"
+#include "library.h"
 #include <algorithm>
 #include <cmath>
 #include <QGuiApplication>
@@ -75,15 +77,6 @@ DictionaryPanel::DictionaryPanel(QWidget* parent, DictionaryShelf* shelf_) : QWi
         first = 0;
         Filter();
         update();
-    });
-    // While the old file's dictionaries are moved into the engine the list is the old file's:
-    // looked at again every few seconds until that is done.
-    converting_check.setInterval(2000);
-    connect(&converting_check, &QTimer::timeout, this, [this] {
-        if (!shelf->Converting()) {
-            converting_check.stop();
-            shelf->Refresh();
-        }
     });
     drag_tick.setInterval(15);
     connect(&drag_tick, &QTimer::timeout, this, [this] { DragStep(); });
@@ -387,9 +380,6 @@ void DictionaryPanel::Reload() {
             arrived.clear();
         }
     }
-    if (shelf->Converting() && !converting_check.isActive()) {
-        converting_check.start();
-    }
     Filter();
     if (newest >= 0 && !moving && marked.isEmpty()) {
         current = newest;
@@ -580,7 +570,7 @@ void DictionaryPanel::MarkAll(bool on) {
 }
 
 void DictionaryPanel::Switch(const QList<qint64>& ids, bool on) {
-    if (ids.isEmpty() || shelf->Work().busy || shelf->Converting()) {
+    if (ids.isEmpty() || shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -589,7 +579,7 @@ void DictionaryPanel::Switch(const QList<qint64>& ids, bool on) {
 }
 
 void DictionaryPanel::Move(const QList<qint64>& ids, int how, int steps) {
-    if (shelf->Work().busy || shelf->Converting()) {
+    if (shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -631,7 +621,7 @@ void DictionaryPanel::Move(const QList<qint64>& ids, int how, int steps) {
 }
 
 void DictionaryPanel::Reordered(const QList<qint64>& order) {
-    if (shelf->Work().busy || shelf->Converting()) {
+    if (shelf->Work().busy) {
         return;
     }
     undo_order = Order();
@@ -640,7 +630,7 @@ void DictionaryPanel::Reordered(const QList<qint64>& order) {
 }
 
 void DictionaryPanel::Undo() {
-    if (undo_order.isEmpty() || shelf->Work().busy || shelf->Converting()) {
+    if (undo_order.isEmpty() || shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -653,7 +643,7 @@ void DictionaryPanel::Undo() {
 }
 
 void DictionaryPanel::BeginMove() {
-    if (shelf->Work().busy || shelf->Converting()) {
+    if (shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -736,7 +726,7 @@ bool DictionaryPanel::MoveKey(int key) {
 
 void DictionaryPanel::SortByKind() {
     // Words, grammar, kanji, pitch, frequency: each type's own order kept.
-    if (!ask || shelf->Work().busy || shelf->Converting()) {
+    if (!ask || shelf->Work().busy) {
         return;
     }
     ask(QStringLiteral("SORT BY POPUP CATEGORY"),
@@ -764,7 +754,7 @@ void DictionaryPanel::SortByKind() {
 }
 
 void DictionaryPanel::DropAt(const QList<qint64>& ids, int gap) {
-    if (shelf->Work().busy || shelf->Converting()) {
+    if (shelf->Work().busy) {
         return;
     }
     // The rows dragged go before the row shown at `gap` (after the last visible row at its end).
@@ -802,7 +792,7 @@ void DictionaryPanel::DropAt(const QList<qint64>& ids, int gap) {
 }
 
 void DictionaryPanel::AskDelete(const QList<qint64>& ids) {
-    if (ids.isEmpty() || !ask || shelf->Work().busy || shelf->Converting()) {
+    if (ids.isEmpty() || !ask || shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -982,7 +972,7 @@ void DictionaryPanel::AskCards(const QList<qint64>& ids) {
 void DictionaryPanel::Actions() {
     // Open the action menu for marked rows (or the focused row) on right-click or controller confirm.
     const QList<qint64> target = Target();
-    if (target.isEmpty() || !ask || shelf->Work().busy || shelf->Converting()) {
+    if (target.isEmpty() || !ask || shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -1136,7 +1126,7 @@ bool DictionaryPanel::Key(int key) {
         Play(1);
         return true;
     case Qt::Key_I:
-        if (!shelf->Work().busy && !shelf->Converting() && import_ask) {
+        if (!shelf->Work().busy && import_ask) {
             Play(1);
             import_ask();
         } else {
@@ -1338,8 +1328,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
 
     // The toolbar: the search (a line of its own, placed by PlaceSearch), import and Jitendex.
     const DictionaryWork work = shelf->Work();
-    const bool converting = shelf->Converting();
-    const bool editable = !work.busy && !converting && !moving;
+    const bool editable = !work.busy && !moving;
     double x = right;
     x = button(x, 3, QStringLiteral("IMPORT…"), true, editable, [this] {
             Play(1);
@@ -1783,8 +1772,12 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     p.restore();
     if (shown.isEmpty()) {
         const bool none_installed = others == 0 && kind < 0 && state == AnyState && search->text().trimmed().isEmpty();
+        // An earlier version's dictionary file is no longer read: with it still there and
+        // nothing installed, the page says why it is empty.
+        const bool older = none_installed && !work.busy && QFileInfo::exists(SharedFolder() + QStringLiteral("/reader_dict.db"));
         const QString empty = none_installed
                                   ? (work.busy ? QStringLiteral("Dictionaries will appear here as they are imported.")
+                                     : older   ? QStringLiteral("No dictionaries yet\nDictionaries from an older version need importing again.")
                                                : QStringLiteral("No dictionaries yet"))
                                   : QStringLiteral("No matching dictionaries");
         p.setFont(style.row);
@@ -1814,14 +1807,6 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     if (work.busy) {
         // The banner above the list says it all; the foot waits.
         Put(p, style.mono_small, 0, foot + 16, QStringLiteral("EDITING IS DISABLED WHILE THIS FINISHES"), style.muted);
-    } else if (converting) {
-        const DictionaryConversion conv = shelf->Conversion();
-        Put(p, style.mono_small, 0, foot + 16,
-            conv.total > 0 ? QStringLiteral("UPDATING DICTIONARIES TO NEW FORMAT · %1 OF %2 · LIST WILL UPDATE WHEN DONE")
-                                 .arg(conv.done)
-                                 .arg(conv.total)
-                           : QStringLiteral("UPDATING DICTIONARIES TO NEW FORMAT · LIST WILL UPDATE WHEN DONE"),
-            style.muted);
     } else {
         const QList<qint64> target = Target();
         const int n = static_cast<int>(target.size());
@@ -2038,7 +2023,7 @@ void DictionaryPanel::mousePressEvent(QMouseEvent* event) {
 
 void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
     const QPointF at = Sheet(event->position());
-    if (press_id >= 0 && (event->buttons() & Qt::LeftButton) && !shelf->Work().busy && !shelf->Converting()) {
+    if (press_id >= 0 && (event->buttons() & Qt::LeftButton) && !shelf->Work().busy) {
         if (!dragging && std::abs(at.y() - press_at.y()) > 4) {
             // With a search or a filter too: the rows go before the row they are dropped on.
             if (EntryOf(press_id) == nullptr || EntryOf(press_id)->names) {
@@ -2070,7 +2055,7 @@ void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
     // switch and the cells a click sets), and none over a names dictionary.
     const double right = Width() - Bar;
     const bool grabbable = row >= 0 && over < 0 && at.x() >= CheckWide && at.x() < right - 40 && !moving &&
-                           !all[shown[row]].names && !shelf->Work().busy && !shelf->Converting();
+                           !all[shown[row]].names && !shelf->Work().busy;
     const Qt::CursorShape shape = grabbable ? Qt::OpenHandCursor : over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor;
     if (cursor().shape() != shape) {
         setCursor(shape);
@@ -2157,7 +2142,7 @@ void DictionaryPanel::ExportSetup(const QString& path) {
 }
 
 void DictionaryPanel::ImportSetup(const QString& path) {
-    if (shelf->Work().busy || shelf->Converting()) {
+    if (shelf->Work().busy) {
         Play(3);
         return;
     }
@@ -2230,105 +2215,6 @@ void DictionaryPanel::ImportSetup(const QString& path) {
         say(parts.join(QStringLiteral(" · ")));
     }
     Reload();
-}
-
-DictionaryConversionStrip::DictionaryConversionStrip(QWidget* parent, DictionaryShelf* shelf_) : QWidget(parent), shelf(shelf_) {
-    setCursor(Qt::PointingHandCursor); // a click brings the box that says the move back
-    hide();
-    parent->installEventFilter(this); // its size: the strip keeps to its foot
-    ticks.setInterval(500);
-    connect(&ticks, &QTimer::timeout, this, [this] {
-        if (!shelf->Converting()) {
-            // Done: the list is the engine's now.
-            ticks.stop();
-            hide();
-            shelf->Refresh();
-            return;
-        }
-        now = shelf->Conversion();
-        if (suppressed) {
-            if (isVisible()) {
-                hide();
-            }
-            return;
-        }
-        if (!isVisible()) {
-            Place();
-            show();
-        }
-        raise();
-        update();
-    });
-}
-
-void DictionaryConversionStrip::SetSuppressed(bool hidden) {
-    suppressed = hidden;
-    if (suppressed) {
-        hide();
-    } else if (shelf->Converting()) {
-        now = shelf->Conversion();
-        Place();
-        show();
-        raise();
-        update();
-    }
-}
-
-void DictionaryConversionStrip::SetStyle(const DictionaryPanel::Style& style_) {
-    style = style_;
-    Place();
-    update();
-}
-
-bool DictionaryConversionStrip::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == parentWidget() && event->type() == QEvent::Resize) {
-        Place();
-    }
-    return QWidget::eventFilter(watched, event);
-}
-
-void DictionaryConversionStrip::mousePressEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton && clicked) {
-        clicked();
-    }
-    event->accept();
-}
-
-void DictionaryConversionStrip::Watch() {
-    if (shelf->Converting() && !ticks.isActive()) {
-        ticks.start();
-    }
-}
-
-void DictionaryConversionStrip::Place() {
-    if (parentWidget() == nullptr) {
-        return;
-    }
-    const int tall = std::max(24, static_cast<int>(std::lround(30 * style.scale)));
-    setGeometry(0, parentWidget()->height() - tall, parentWidget()->width(), tall);
-}
-
-void DictionaryConversionStrip::paintEvent(QPaintEvent*) {
-    QPainter p(this);
-    p.setRenderHint(QPainter::TextAntialiasing);
-    p.fillRect(rect(), style.raised.alpha() > 0 ? style.raised : style.ground);
-    p.fillRect(QRectF(0, 0, width(), 1), style.rule);
-    if (now.total > 0) {
-        const double part = now.steps > 0 ? std::clamp(static_cast<double>(now.step) / now.steps, 0.0, 1.0) : 0.0;
-        const double share = std::clamp((now.done + part) / now.total, 0.0, 1.0);
-        p.fillRect(QRectF(0, 0, width() * share, 2), style.accent);
-    }
-    p.scale(style.scale, style.scale);
-    const double wide = width() / std::max(0.01, style.scale);
-    QString said = QStringLiteral("UPDATING DICTIONARIES");
-    if (now.total > 0) {
-        said += QStringLiteral(" · %1 OF %2").arg(now.done).arg(now.total);
-    }
-    const double left = Put(p, style.mono_small, 40, 19, said, style.ink) + 52;
-    if (!now.title.isEmpty()) {
-        Put(p, style.row, left, 20, Fit(now.title, style.row, wide - left - 260), style.muted);
-    }
-    Put(p, style.mono_small, wide - 40, 19, QStringLiteral("LOOKUPS KEEP WORKING MEANWHILE"), style.muted, 1);
 }
 
 } // namespace Home

@@ -310,7 +310,7 @@ class ReaderSettingsActivity : ReaderScreen() {
             ReaderSettings.KEY_CURSOR_SPEED to "%",
             ReaderSettings.KEY_PANEL_HEIGHT to "%",
             ReaderSettings.KEY_PANEL_OPACITY to "%",
-            ReaderSettings.KEY_IDLE_MINUTES to " min",
+            ReaderSettings.KEY_IDLE_SECONDS to " s",
             ReaderSettings.KEY_AUDIO_MAX to " s",
             ReaderSettings.KEY_AUDIO_LEAD to " ms",
             ReaderSettings.KEY_SCREENSHOT_WIDTH to " px",
@@ -588,6 +588,20 @@ class ReaderSettingsActivity : ReaderScreen() {
                 startActivity(Intent(requireContext(), AnkiSetupActivity::class.java))
                 true
             }
+            // A frequency rank, typed: 0 passes no word over and shows as Off.
+            findPreference<EditTextPreference>(ReaderSettings.KEY_READ_SKIP_RANK)?.apply {
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_NUMBER
+                    it.selectAll()
+                }
+                setOnPreferenceChangeListener { _, value ->
+                    (value as? String)?.toIntOrNull()?.let { it in 0..100_000 } == true
+                }
+                summaryProvider = androidx.preference.Preference.SummaryProvider<EditTextPreference> { preference ->
+                    val rank = preference.text?.toIntOrNull() ?: 1000
+                    if (rank == 0) getString(R.string.reader_pref_read_skip_rank_off) else rank.toString()
+                }
+            }
             findPreference<EditTextPreference>("reader_texthook_port")?.apply {
                 setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_NUMBER }
                 setOnPreferenceChangeListener { _, value ->
@@ -685,6 +699,7 @@ class ReaderSettingsActivity : ReaderScreen() {
             if (!ReaderSettings.hasController(context)) {
                 hidden += listOf(
                     ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_READ_MARK, ReaderSettings.KEY_READ_HINTS,
+                    ReaderSettings.KEY_READ_SKIP_RANK,
                     ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
                     ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,
                 )

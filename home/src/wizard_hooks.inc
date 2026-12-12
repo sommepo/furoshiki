@@ -166,14 +166,6 @@ void HomeWindow::HookMatch() {
     h.searched = false;
     h.typed.clear();
     HookGo(Wizard::Match);
-#ifndef HOME_PUBLIC
-    // Built-in Furoshiki game modules do not require downloading external Agent scripts.
-    for (const Hooks::Agent::Script& module : Hooks::Agent::Modules()) {
-        if (module.program.compare(QFileInfo(h.program.name).fileName(), Qt::CaseInsensitive) == 0) {
-            return;
-        }
-    }
-#endif
     // Download Agent scripts immediately if the local script runtime is missing.
     if (!Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(SharedFolder()))) {
         HookFetch(QStringLiteral("scripts"));
@@ -190,9 +182,6 @@ void HomeWindow::HookStep() {
     if ((w.step == Wizard::Script || w.step == Wizard::Match) && !h.listed) {
         h.listed = true;
         h.scripts = Hooks::Agent::List(Hooks::ScriptsFolder(SharedFolder()));
-#ifndef HOME_PUBLIC
-        h.scripts = Hooks::Agent::Modules() + h.scripts;
-#endif
         h.found = Hooks::Agent::Search(h.scripts, h.typed);
         h.matches = Hooks::Agent::Suggest(h.scripts, h.program.name, h.program.path, h.program.window);
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(h.found.size()) - 1));
@@ -313,7 +302,7 @@ void HomeWindow::HookAccept() {
         if (h.fetch.Busy()) {
             return;
         }
-        if (h.scripts.isEmpty() || (!Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(shared)) && !(w.row < h.found.size() && h.found[w.row].module))) {
+        if (h.scripts.isEmpty() || !Hooks::Agent::HasRuntime(Hooks::ScriptsFolder(shared))) {
             HookFetch(QStringLiteral("scripts"));
             return;
         }

@@ -164,4 +164,21 @@ class PureHelpersTest {
         // Nothing to remove.
         assertEquals(Letterbox.Bounds(0, 0, 8, 8), Letterbox.bounds(picture(8, 8, 0, 0, 8, 8), 8, 8))
     }
+
+    @Test
+    fun cropsToARatioFromTheMiddle() {
+        // A 20:9 phone screen with a 16:9 game in the middle: the sides go.
+        assertEquals(Letterbox.Bounds(240, 0, 2160, 1080), Letterbox.cropTo(Letterbox.Bounds(0, 0, 2400, 1080), 16, 9))
+        // A 4:3 picture cut to 16:9: the top and bottom go.
+        assertEquals(Letterbox.Bounds(10, 80, 650, 440), Letterbox.cropTo(Letterbox.Bounds(10, 20, 650, 500), 16, 9))
+        // Already that shape, within a pixel, or no ratio: left as it is.
+        assertEquals(Letterbox.Bounds(0, 0, 1281, 720), Letterbox.cropTo(Letterbox.Bounds(0, 0, 1281, 720), 16, 9))
+        assertEquals(Letterbox.Bounds(0, 0, 800, 600), Letterbox.cropTo(Letterbox.Bounds(0, 0, 800, 600), 0, 9))
+        assertEquals(Pair(16, 10), Letterbox.parseRatio("16:10"))
+        assertEquals(null, Letterbox.parseRatio("bars"))
+        // The black bars first, then the ratio: a 16:9 game letterboxed in 4:3, asked for 4:3.
+        val pixels = picture(400, 300, 0, 37, 400, 262)
+        assertEquals(Letterbox.Bounds(0, 37, 400, 262), Letterbox.forCard(pixels, 400, 300, "bars"))
+        assertEquals(Letterbox.Bounds(50, 37, 350, 262), Letterbox.forCard(pixels, 400, 300, "4:3"))
+    }
 }

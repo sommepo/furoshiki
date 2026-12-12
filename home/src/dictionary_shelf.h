@@ -64,20 +64,6 @@ struct DictionaryWork {
     bool updating{}; ///< Installing newer revisions: `file` of `files` dictionaries
 };
 
-/// The old dictionary file's dictionaries moved into the dictionary engine (once, at the first
-/// start with the engine): how far it is.
-struct DictionaryConversion {
-    int done{};
-    int total{};
-    QString title; ///< The one being moved
-    int step{};    ///< Its parts done (banks and pictures) of `steps`
-    int steps{};
-    bool finished{};    ///< Over (DictionaryDatabase::Conversion)
-    QStringList failed; ///< When over: what did not come whole
-    double seconds{};
-    int resumed{}; ///< Moved by an earlier start closed halfway
-};
-
 /**
  * The Dictionaries page's work (Settings › Dictionaries): the installed dictionaries in their
  * lookup order, and what can be done to them, one or many at once. The page
@@ -94,13 +80,6 @@ public:
     /// Reads the list again at the next List() (the names dictionaries a game installed).
     virtual void Refresh() = 0;
     [[nodiscard]] virtual DictionaryWork Work() const = 0;
-    /// The old dictionary file's dictionaries are still being moved into the dictionary engine:
-    /// until then the list is the old file's.
-    [[nodiscard]] virtual bool Converting() const = 0;
-    [[nodiscard]] virtual DictionaryConversion Conversion() const = 0;
-    /// The move given up for imports from the dictionaries' own files: what it had moved taken
-    /// out and the old file deleted (DictionaryDatabase::AbandonConversion). How many it had.
-    virtual int AbandonConversion() = 0;
     /// What went wrong in the last import, one line a file; empty when nothing did.
     [[nodiscard]] virtual QStringList Problems() const = 0;
     /// The last import in a line ("Imported 58 · 12 already installed · 1 problem"), until the

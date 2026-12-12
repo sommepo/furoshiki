@@ -42,6 +42,14 @@ object ReadMode {
     var button: Int = KeyEvent.KEYCODE_BUTTON_SELECT
         private set
 
+    /**
+     * The shoulder buttons pass over a word whose frequency rank is this or lower (1 is the most
+     * common word); 0: no word is passed over for being common ([WordWalk.isNew]).
+     */
+    @Volatile
+    var skipRank: Int = 1000
+        private set
+
     /** Whether to show the top-left reading status badge. */
     @Volatile
     var showMark: Boolean = true
@@ -122,13 +130,14 @@ object ReadMode {
     private val hatDown = BooleanArray(4)
     private val triggerDown = BooleanArray(2)
 
-    fun configure(button: Int, showMark: Boolean = true, showHints: Boolean = true) {
+    fun configure(button: Int, showMark: Boolean = true, showHints: Boolean = true, skipRank: Int = 1000) {
         if (button != this.button) {
             selectPending = false
         }
         this.button = button
         this.showMark = showMark
         this.showHints = showHints
+        this.skipRank = skipRank
         if (button < 0 && active) stop() else notifyHosts()
     }
 

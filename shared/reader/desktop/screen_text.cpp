@@ -406,6 +406,13 @@ QList<Span> Words(const QString& text, const std::function<int(int offset)>& mat
     return words;
 }
 
+bool New(bool not_in_anki, std::optional<qint64> rank, int skip_rank) {
+    if (!not_in_anki) {
+        return false;
+    }
+    return !(skip_rank > 0 && rank && *rank >= 1 && *rank <= skip_rank);
+}
+
 int Landing(const QList<Word>& words, int text) {
     int first = -1;
     for (int i = 0; i < words.size(); ++i) {

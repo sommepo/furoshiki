@@ -93,6 +93,18 @@ object GameNative {
 
     external fun applySetting(key: String, value: String)
 
+    /** The savestates in a console's states folder, as JSON (shared/saves, Saves::StatesJson). */
+    external fun listStates(states: String): ByteArray
+
+    /** The games' own saves of console [key] in its save folder, as JSON (Saves::SavesJson). */
+    external fun listSaves(key: String, savedata: String): ByteArray
+
+    /** What save sync knows of every game it was started for, as a JSON array ("[]" without save sync). */
+    external fun saveSyncNotes(): ByteArray
+
+    /** Puts one of save sync's backups of a game in place, in the background. */
+    external fun restoreBackup(key: String, title: String, backup: String)
+
     /** Starts save sync for console [key] with its save directory, state directory, and device name. */
     external fun startSaveSync(key: String, savedata: String, data: String, device: String)
 

@@ -33,10 +33,10 @@ android {
         applicationId = "io.github.sommepo.furoshiki"
         minSdk = 29
         targetSdk = 35
-        versionCode = 245
+        versionCode = 246
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.150"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.151"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -216,8 +216,9 @@ val readerFront = tasks.register<Sync>("readerFront") {
             from(File(repository, folder)) {
                 into("reader/profiles")
                 // An exported tree's folders also hold the names dictionaries (one title's in two
-                // consoles' folders); they come once, from readerNames, below.
-                exclude("index.json", "README.md", "names-*.zip")
+                // consoles' folders); they come once, from readerNames, below. Recordings
+                // (*.rec) test the scripts and are not read by the app.
+                exclude("index.json", "README.md", "names-*.zip", "*.rec")
             }
         }
         from(readerNames) { into("reader/names") }

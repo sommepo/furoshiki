@@ -9,28 +9,7 @@
 void HomeWindow::SetDictionaries(DictionaryShelf* shelf) {
     dictionaries = shelf;
     delete dictionary_panel;
-    delete conversion_strip;
-    delete conversion_box;
     if (dictionaries != nullptr) {
-        // While legacy dictionary files migrate into the engine, display a progress prompt over
-        // the window and a footer status strip that reopens the prompt when clicked.
-        conversion_strip = new DictionaryConversionStrip(window(), dictionaries);
-        conversion_box = new DictionaryConversionBox(window(), dictionaries);
-        conversion_box->may_show = [this] { return running.isEmpty() && !playing_game; };
-        conversion_box->shown_changed = [this](bool shown) {
-            if (conversion_strip) {
-                conversion_strip->SetSuppressed(shown);
-            }
-        };
-        conversion_box->import_ask = [this] {
-            ShowDictionaries();
-            DictionaryImportAsk();
-        };
-        conversion_strip->clicked = [this] {
-            if (conversion_box) {
-                conversion_box->Reopen();
-            }
-        };
         dictionary_panel = new DictionaryPanel(this, dictionaries);
         dictionary_panel->hide();
         dictionary_panel->ask = [this](const QString& title, const QStringList& said, int now, std::function<void(int)> take) {
@@ -99,7 +78,7 @@ void HomeWindow::ShowSettingsSection(const QString& section) {
     }
     const QList<Item> items = Items();
     for (int i = 0; i < items.size(); ++i) {
-        if (((items[i].kind == Item::Settings || items[i].kind == Item::Dictionaries || items[i].kind == Item::Scripts) &&
+        if (((items[i].kind == Item::Settings || items[i].kind == Item::Dictionaries || items[i].kind == Item::Scripts || items[i].kind == Item::Saves) &&
              items[i].system == section) ||
             (items[i].kind == Item::Consoles && section == QStringLiteral("Consoles")) ||
             (items[i].kind == Item::Cores && section == QStringLiteral("Cores"))) {
@@ -441,7 +420,7 @@ void HomeWindow::FetchMissingArt() {
     QList<ScriptGame> games;
     for (const Game& game : library.games) {
         // The consoles' games; a PC title looks for its box when it is added (FindArtOf), with
-        // what only the wizard knows (its program's path, a module's release).
+        // what only the wizard knows (its program's path).
         const QString key = game.app.startsWith(QStringLiteral("reader-home-")) ? game.app.mid(12) : QString();
         if (key.isEmpty() || key == QStringLiteral("lines") || LibrarySystemOf(key).isEmpty() || pending.contains(game.id)) {
             continue;
@@ -500,6 +479,75 @@ void HomeWindow::ShowScripts(const QString& console) {
     update();
 }
 
+SavesPanel* HomeWindow::EnableSaves() {
+    if (saves_panel) {
+        return saves_panel;
+    }
+    saves_panel = new SavesPanel(this);
+    saves_panel->hide();
+    saves_panel->ask = [this](const QString& title, const QStringList& said, int now, std::function<void(int)> take) {
+        OpenChoices(title, said, now, std::move(take));
+    };
+    saves_panel->sound = [this](int which) { PlayPageSound(which); };
+    saves_panel->entered = [this] {
+        if (!pages_rows) {
+            pages_rows = true;
+            update();
+        }
+    };
+    saves_panel->say = [this](const QString& text) { Say(text); };
+    // A state or save names its game by its ID, or (a state of a core made from a libretro build)
+    // by its file's name: the library's game of that console with either.
+    saves_panel->game_of = [this](const QString& console, const QString& name) {
+        SavesPanel::GameRef out;
+        const QString app = QStringLiteral("reader-home-") + console;
+        for (const Game& game : library.games) {
+            const bool by_id = !game.id.isEmpty() && game.id.compare(name, Qt::CaseInsensitive) == 0;
+            const bool by_file = !game.path.isEmpty() && QFileInfo(game.path).fileName() == name;
+            if ((by_id || by_file) && (game.app == app || out.title.isEmpty())) {
+                out = {ShelfName(game.title), game.id, game.path, game.app};
+            }
+        }
+        if (out.title.isEmpty()) {
+            // Not in the library: the title record of that ID, where there is one.
+            const TitleRecord record = RecordOf(name.toUpper());
+            out.title = !record.japanese.isEmpty() ? record.japanese : record.english;
+        }
+        return out;
+    };
+    saves_panel->reveal = [](const QString& path) {
+        const QFileInfo info(path);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(info.isDir() ? info.absoluteFilePath() : info.absolutePath()));
+    };
+    Changed();
+    return saves_panel;
+}
+
+void HomeWindow::ShowSaves(int tab) {
+    if (!shelf_pages) {
+        OpenPages();
+    }
+    const QList<Item> items = Items();
+    for (int i = 0; i < items.size(); ++i) {
+        if (items[i].kind == Item::Saves) {
+            axis_choice = i;
+            pages_rows = true;
+        }
+    }
+    if (saves_panel) {
+        saves_panel->ChooseTab(tab);
+    }
+    update();
+}
+
+bool HomeWindow::SavesShown() const {
+    if (!shelf_on || !shelf_pages || !saves_panel || !find_text.isNull()) {
+        return false;
+    }
+    const QList<Item> items = Items();
+    return axis_choice >= 0 && axis_choice < items.size() && items[axis_choice].kind == Item::Saves;
+}
+
 bool HomeWindow::ScriptsShown() const {
     if (!shelf_on || !shelf_pages || scripts == nullptr || !find_text.isNull()) {
         return false;
@@ -554,7 +602,7 @@ DictionaryPanel::Style HomeWindow::PageStyle() const {
 
 void HomeWindow::PlaceDictionaries(bool there) {
     // Over the page's place for rows, once the page is at rest; dressed in the page's look.
-    if (!dictionary_panel && !scripts_panel && !cores_panel) {
+    if (!dictionary_panel && !scripts_panel && !cores_panel && !saves_panel) {
         return;
     }
     if (shelf_look) {
@@ -574,11 +622,8 @@ void HomeWindow::PlaceDictionaries(bool there) {
             if (cores_panel) {
                 cores_panel->SetStyle(style);
             }
-            if (conversion_strip) {
-                conversion_strip->SetStyle(style);
-            }
-            if (conversion_box) {
-                conversion_box->SetStyle(style);
+            if (saves_panel) {
+                saves_panel->SetStyle(style);
             }
             if (box_art) {
                 box_art->SetStyle(style);
@@ -586,12 +631,6 @@ void HomeWindow::PlaceDictionaries(bool there) {
             if (page_dressed) {
                 page_dressed(style);
             }
-        }
-        if (conversion_strip) {
-            conversion_strip->Watch();
-        }
-        if (conversion_box) {
-            conversion_box->Watch();
         }
     }
     {
@@ -615,6 +654,30 @@ void HomeWindow::PlaceDictionaries(bool there) {
             if (!scripts_panel->isVisible()) {
                 scripts_panel->Reload();
                 scripts_panel->show();
+            }
+        }
+    }
+    {
+        // The Saves page's list, placed as the others.
+        const bool saves_there = there && saves_panel && SavesShown() && pages_at > 0.98 && !wizard_on;
+        if (saves_panel && !saves_there && saves_panel->isVisible()) {
+            if (saves_panel->isAncestorOf(QApplication::focusWidget())) {
+                setFocus();
+            }
+            saves_panel->hide();
+        } else if (saves_there) {
+            const double scale = std::min(width() / SheetW, height() / SheetH);
+            const QRectF area(440, 92, ShelfRight + 12 - 440, 552);
+            const QRect place = QRectF((width() - SheetW * scale) / 2 + area.x() * scale, (height() - SheetH * scale) / 2 + area.y() * scale,
+                                       area.width() * scale, area.height() * scale)
+                                    .toRect();
+            if (saves_panel->geometry() != place) {
+                saves_panel->setGeometry(place);
+            }
+            saves_panel->SetActive(pages_rows);
+            if (!saves_panel->isVisible()) {
+                saves_panel->Reload();
+                saves_panel->show();
             }
         }
     }

@@ -52,7 +52,5 @@ internal object DictionaryNative {
     @JvmStatic external fun findKanjiMeta(handle: Long, character: String): String
     @JvmStatic external fun media(handle: Long, dictionary: Long, path: String): ByteArray?
     @JvmStatic external fun styles(handle: Long): String
-    /** Moves dictionary [id] of an earlier version's SQLite file at [path] into the library; as importZip's result. */
-    @JvmStatic external fun importSqlite(handle: Long, path: String, id: Long, progress: Progress?, threads: Int): String
     @JvmStatic external fun importZip(handle: Long, path: String, progress: Progress?, threads: Int, aheadMb: Int, replaceId: Long): String
 }

@@ -1395,15 +1395,19 @@ void ReaderController::ReadRebuild() {
             newest = id;
             newest_text = t;
         }
-        // Which words are not in Anki: asked of this computer's copy of the deck, now and then
-        // (it fills in the background, and a card just made changes it).
+        // Which words are new (not in Anki, and not passed over as common): asked of this
+        // computer's copy of the deck, now and then (it fills in the background, and a card just
+        // made or the setting changes it).
         if (line->unknown.size() != line->spans.size() || now - line->known_at > 2000) {
             line->unknown.clear();
+            const int skip_rank = ReaderSession::Instance().Settings().ReadSkipRank();
             for (int i = 0; i < line->spans.size(); ++i) {
                 const ReaderApp::LookupResult& head = line->heads.at(i);
-                line->unknown.append(!head.expression.isEmpty() &&
-                                     lookups->NotInAnki(text.presented, head, line->spans.at(i).first,
-                                                        line->spans.at(i).last) == 1);
+                const bool not_in_anki = !head.expression.isEmpty() &&
+                                         lookups->NotInAnki(text.presented, head, line->spans.at(i).first,
+                                                            line->spans.at(i).last) == 1;
+                line->unknown.append(ReaderApp::WordWalk::New(
+                    not_in_anki, ReaderApp::DictionaryLookup::HarmonicRank(head.frequencies), skip_rank));
             }
             line->known_at = now;
         }
@@ -1579,11 +1583,11 @@ QString ReaderController::ReadingSaid() const {
         for (const ReaderApp::WordWalk::Word& each : read_words) {
             unknown += each.unknown ? 1 : 0;
         }
-        said += QStringLiteral(", word %1 of %2 \"%3\"%4, %5 not in Anki, popup %6")
+        said += QStringLiteral(", word %1 of %2 \"%3\"%4, %5 new, popup %6")
                     .arg(read_at + 1)
                     .arg(read_words.size())
                     .arg(placed.at(word.text).presented.line.text.mid(word.span.first, word.span.last - word.span.first + 1),
-                         word.unknown ? QStringLiteral(" (not in Anki)") : QString())
+                         word.unknown ? QStringLiteral(" (new)") : QString())
                     .arg(unknown)
                     .arg(lookups->IsOpen() ? QStringLiteral("open") : QStringLiteral("closed"));
     }

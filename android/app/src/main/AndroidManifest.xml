@@ -650,6 +650,16 @@
             android:theme="@style/Theme.Reader"
             android:label="@string/furoshiki_cores" />
         <activity
+            android:name=".SavesActivity"
+            android:process=":game"
+            android:taskAffinity="${applicationId}.play"
+            android:exported="false"
+            android:screenOrientation="behind"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Reader"
+            android:label="@string/furoshiki_saves" />
+        <activity
             android:name=".GameScriptsActivity"
             android:process=":game"
             android:taskAffinity="${applicationId}.play"

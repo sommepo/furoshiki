@@ -67,7 +67,12 @@ class ScanService : Service() {
         if (index.isEmpty() || missing.isEmpty()) return
         runCatching {
             val folder = ScriptStore.Folder(File(getExternalFilesDir(null), ReaderNative.PROFILE_USER_DIR))
-            for (entry in ScriptStore.parseIndex(ScriptStore.fetcher(index))) {
+            val list = ScriptStore.fetcher(index)
+            // The console's engine scripts first: a game with no script of its own is read by its engine's.
+            for (name in ScriptStore.installEngines(list, index, folder, ReaderNative::bundledScript)) {
+                Log.i("Furoshiki", "Engine script installed: $name")
+            }
+            for (entry in ScriptStore.parseIndex(list)) {
                 if (entry.id !in missing || entry.api > ScriptStore.API) continue
                 runCatching {
                     val files = (listOf(entry.script) + entry.data).associate { it.file to ScriptStore.fetcher(ScriptStore.urlOf(it.file, index)) }.toMutableMap()
@@ -169,8 +174,8 @@ class ScanService : Service() {
                     val entry = JSONObject().put("id", said[0]).put("title", title + disc).put("path", game.path)
                         .put("script", scripted != null)
                         .put("console", key)
-                        .put("system", if (Places.isPcEngine(key)) "PC" else info.getString("system"))
-                        .put("short", if (Places.isPcEngine(key)) "PC" else info.getString("short"))
+                        .put("system", Places.ENGINES[key] ?: info.getString("system"))
+                        .put("short", Places.ENGINES[key] ?: info.getString("short"))
                     Covers.of(this, key, said[0], game)?.let { entry.put("cover", it.path) }
                     Covers.spineOf(this, key, said[0])?.let { entry.put("spine", it.path) }
                     // Where no spine is found, one drawn in its console's look (Spines): the page

@@ -259,9 +259,12 @@ public:
     /// "l3", "r3", two buttons together ("select+a", "l3+r3", "lb+rb"), or "always" (whenever a
     /// line is on screen and no choice is up).
     [[nodiscard]] QString ReadStart() const;
-    /// The state mark ("READING") and the hint bar over the game while reading that way.
+    /// The state mark ("LOOKUP MODE") and the hint bar over the game while reading that way.
     [[nodiscard]] bool ReadMark() const;
     [[nodiscard]] bool ReadHints() const;
+    /// The shoulder buttons pass over a word whose frequency rank is this or lower (1 is the
+    /// most common word); 0: no word is passed over for being common.
+    [[nodiscard]] int ReadSkipRank() const;
     /// How fast the cursor moves, in percent.
     [[nodiscard]] int CursorSpeed() const;
     /// On a character of the game's text the cursor is a frame around that character.
@@ -330,6 +333,11 @@ public:
     [[nodiscard]] QString ExplainModel() const;
     [[nodiscard]] int ScreenshotCacheLines() const;
     [[nodiscard]] int ScreenshotMaxWidth() const;
+    /// A card picture's file type: "jpeg" or "webp".
+    [[nodiscard]] QString PictureFormat() const;
+    /// What is cut off a card picture: "bars" (only black bars) or a ratio such as "16:9", whose
+    /// middle is kept after the bars are cut.
+    [[nodiscard]] QString PictureCrop() const;
 
     // ---- Anki ----
     /// "none" or "ankiconnect".
@@ -451,6 +459,7 @@ public:
     static const QString KeyCursorToggle;
     static const QString KeyReadStart;
     static const QString KeyReadHints;
+    static const QString KeyReadSkipRank;
     static const QString KeyReadMark;
     static const QString KeyCursorSpeed;
     static const QString KeyCursorFrame;
@@ -479,6 +488,8 @@ public:
     static const QString KeyExplainModel;
     static const QString KeyScreenshotCache;
     static const QString KeyScreenshotWidth;
+    static const QString KeyPictureFormat;
+    static const QString KeyPictureCrop;
     static const QString KeyCardAudio;
     /// Followed by a game's key: that game's own choice.
     static const QString KeyCardAudioGame;

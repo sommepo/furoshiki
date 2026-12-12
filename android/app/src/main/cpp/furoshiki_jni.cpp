@@ -36,6 +36,7 @@
 #include "reader/core/engine.h"
 #include "reader/core/input_filter.h"
 
+#include "saves_index.h"
 #ifndef READER_NO_SAVE_SYNC
 #include <filesystem>
 #include "reader/save_sync/host.h"
@@ -186,7 +187,8 @@ Sound g_sound;
 
 jclass g_bridge = nullptr;
 jmethodID g_on_text_event, g_on_layout, g_on_log, g_on_profile_status, g_find_profile, g_profile_source,
-    g_load_profile_data, g_on_game_started, g_on_game_stopped;
+    g_load_profile_data, g_on_game_started, g_on_game_stopped, g_user_script, g_bundled_script,
+    g_user_script_names, g_bundled_script_names, g_script_chosen;
 
 jbyteArray ToBytes(JNIEnv* env, const std::string& text) {
     const jbyteArray array = env->NewByteArray(static_cast<jsize>(text.size()));
@@ -339,20 +341,51 @@ std::optional<std::string> AskForFile(jmethodID method, const char* what, const 
     return result;
 }
 
+/// Where scripts are kept, in order of precedence, for Reader::ChooseScript: the app's folder,
+/// then its assets. The same order as the desktop's (reader_session.cpp, PlainPlaces).
+std::vector<Reader::ScriptPlace> ScriptPlaces() {
+    const auto place = [](jmethodID file, const char* file_name, jmethodID names, const char* names_name) {
+        Reader::ScriptPlace out;
+        out.read = [file, file_name](const std::string& name) { return AskForFile(file, file_name, name); };
+        out.names = [names, names_name] {
+            std::vector<std::string> list;
+            const auto text = AskForFile(names, names_name, "");
+            std::size_t begin = 0;
+            while (text && begin < text->size()) {
+                const std::size_t end = std::min(text->find('\n', begin), text->size());
+                if (end > begin) {
+                    list.push_back(text->substr(begin, end - begin));
+                }
+                begin = end + 1;
+            }
+            return list;
+        };
+        return out;
+    };
+    return {place(g_user_script, "userScript", g_user_script_names, "userScriptNames"),
+            place(g_bundled_script, "bundledScript", g_bundled_script_names, "bundledScriptNames")};
+}
+
+/// The game's script: its own, or its engine's (Reader::ChooseScript).
+std::optional<Reader::ScriptChoice> ChosenScript(const std::string& game_id) {
+    return Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), ScriptPlaces());
+}
+
 /// Loads the running game's profile, on the core's thread, before any of the game's code runs.
 void LoadProfile(const std::string& game_id) {
     auto& engine = Reader::Engine::Instance();
     if (g_bridge == nullptr || game_id.empty()) {
         return;
     }
-    const auto source = AskForFile(g_find_profile, "findProfile", game_id);
+    const auto source = ChosenScript(game_id);
+    AskForFile(g_script_chosen, "scriptChosen", game_id + "\n" + (source ? source->name : std::string{}));
     if (!source) {
         engine.UnloadProfile();
         ReportStatus(false, 0, "");
         return;
     }
     t_loading_profile = true;
-    const bool loaded = engine.LoadProfile(game_id + ".lua", *source);
+    const bool loaded = engine.LoadProfile(*source);
     t_loading_profile = false;
     if (loaded) {
         ReportStatus(true, engine.HookCount(), "");
@@ -382,90 +415,49 @@ void InstallEngineCallbacks() {
         return t_loading_profile ? AskForFile(g_load_profile_data, "loadProfileData", name) : std::nullopt;
     });
     engine.SetHookPredicate([](const std::string& game_id) {
-        const auto source = AskForFile(g_profile_source, "profileSource", game_id);
-        return source && Reader::Engine::ProfileWantsHooks(*source);
+        const auto choice = ChosenScript(game_id);
+        return choice && choice->WantsHooks();
     });
 }
 
 #ifndef READER_NO_SAVE_SYNC
-/// The System 4 games that are also PC games of a game module (../pc/): their saves are the PC
-/// game's, synced as console "pc" under the module's key, so a save goes between this device and
-/// the computers that play the game itself. The files kept here are the module's @saveskept.
-struct System4Game {
-    const char* id;   ///< The core's game ID
-    const char* ain;  ///< The core's save folder: the .ain file's name
-    const char* key;  ///< The game module's key, which names the game on the service
-    const char* name; ///< The module's @title
-    std::vector<std::string> kept;
-};
+/// The PC engine cores' saves folders (the core's key and its saves folder), for the "pc" naming:
+/// their games are synced as PC games, named by their title records (SaveSync::Pc::EngineGames).
+std::vector<std::pair<std::string, std::filesystem::path>> g_engine_saves;
 
-const std::vector<System4Game>& System4Games() {
-    static const std::vector<System4Game> games{
-        {"RANCE10", "Rance10", "rance-x", "ランス１０ -決戦-",
-         {"WindowSetting.sav", "MouseCursorSetting.sav", "Volume.sav", "3DConfig.vsf"}},
-        {"RANCE01", "Rance01", "rance-01", "ランス01 光をもとめて",
-         {"WindowSetting.sav", "MouseCursorSetting.sav", "Volume.sav"}},
-    };
-    return games;
+/// Tells the "pc" naming where each PC engine core's game keeps its saves, and where a running
+/// game's are when its core says so.
+void SetEngineGames(std::string_view running_core = {}, std::string_view running_id = {},
+                    const std::string& running_folder = {}) {
+    SaveSync::Pc::SetGames(SaveSync::Pc::EngineGameSaves(g_engine_saves, running_core, running_id,
+                                                         std::filesystem::path(running_folder)));
 }
-
-const System4Game* System4GameOf(const std::string& id) {
-    for (const System4Game& game : System4Games()) {
-        if (id == game.id) {
-            return &game;
-        }
-    }
-    return nullptr;
-}
-
-/// Tells the "pc" naming where each System 4 game keeps its saves under `saves` (the core's save
-/// folder, one folder a game), and where a running game's are when the core says so.
-void SetSystem4Games(const std::string& saves, const std::string& running_id = {},
-                     const std::string& running_folder = {}) {
-    std::vector<SaveSync::Pc::GameSaves> list;
-    for (const System4Game& game : System4Games()) {
-        SaveSync::Pc::GameSaves saves_of;
-        saves_of.key = game.key;
-        saves_of.name = game.name;
-        saves_of.folder = running_id == game.id && !running_folder.empty()
-                              ? std::filesystem::path(running_folder)
-                              : std::filesystem::path(saves) / game.ain;
-        saves_of.kept_here = game.kept;
-        // The core writes GSAVE version 7 with the AIN's member names, the Windows games version 8
-        // with their serialization names: until the PC games are known to read the core's saves,
-        // this device takes the PC's saves and sends none of its own.
-        saves_of.receive_only = true;
-        std::error_code error;
-        saves_of.wanted = std::filesystem::is_directory(saves_of.folder, error);
-        list.push_back(std::move(saves_of));
-    }
-    SaveSync::Pc::SetGames(std::move(list));
-}
-
-std::string g_system4_saves;
 
 /// The core's moments for save sync, as the desktop program's (MainWindow::StartSaveSync).
 void TieSaveSync(Home::CoreSession& session) {
     const std::string console = session.Info().key;
-    // A System 4 game's saves are its PC game's: the "pc" console's, named by its module.
-    const bool system4 = console == "system4";
-    const std::string key = system4 ? "pc" : console;
+    // A PC engine core's game (System 4, BGI) is synced as the PC game it is: the "pc" console's,
+    // named by its title record.
+    const bool engine = SaveSync::Pc::IsEngineCore(console);
+    const std::string key = engine ? "pc" : console;
     if ((session.Features() & READER_CORE_HAS_SAVE_SYNC) == 0 || !SaveSync::Host::HasNaming(key)) {
         return;
     }
-    session.SetSavesOpeningCallback([key, system4](const Home::CoreSession::SavesOpening& opening) {
+    session.SetSavesOpeningCallback([key, engine, console](const Home::CoreSession::SavesOpening& opening) {
         std::string game = opening.game_id;
-        if (system4) {
-            const System4Game* known = System4GameOf(opening.game_id);
+        std::string title = opening.title;
+        if (engine) {
+            const SaveSync::Pc::EngineGame* known = SaveSync::Pc::EngineGameOf(console, opening.game_id);
             if (known == nullptr) {
-                return 0; // a System 4 game with no PC module: its saves stay here
+                return 0; // a game no title record names for sync: its saves stay here
             }
             const std::string folder = opening.locations.empty() ? std::string{} : opening.locations.front().path;
-            SetSystem4Games(g_system4_saves, opening.game_id, folder);
+            SetEngineGames(console, opening.game_id, folder);
             game = known->key;
+            title = known->name;
         }
         if (SaveSync::ConsoleHost* host = SaveSync::Host::Of(key)) {
-            host->GameStarting(game, opening.title);
+            host->GameStarting(game, title);
         }
         return 0;
     });
@@ -738,10 +730,16 @@ JNIEXPORT void JNICALL GAME(startSaveSync)(JNIEnv* env, jobject self, jstring ke
     static jmethodID on_say = env->GetStaticMethodID(game_class, "onSay", "([B)V");
     g_courier.Start();
     std::string console = FromJava(env, key);
-    if (console == "system4") {
-        // System 4 games are synced as the PC games they are (TieSaveSync).
-        g_system4_saves = FromJava(env, savedata);
-        SetSystem4Games(g_system4_saves);
+    if (SaveSync::Pc::IsEngineCore(console)) {
+        // A PC engine core's games are synced as the PC games they are (TieSaveSync), all of them
+        // through the one "pc" console, started once.
+        g_engine_saves.emplace_back(console, std::filesystem::path(FromJava(env, savedata)));
+        SetEngineGames();
+        static bool pc_started = false;
+        if (pc_started) {
+            return;
+        }
+        pc_started = true;
         console = "pc";
     }
     SaveSync::Host::StartConsole(console, FromJava(env, savedata), FromJava(env, data), {},
@@ -760,6 +758,48 @@ JNIEXPORT void JNICALL GAME(startSaveSync)(JNIEnv* env, jobject self, jstring ke
 // ---- What the menu over a game offers besides: savestate slots, discs, as the core has them ----
 
 /// The core's features (READER_CORE_HAS_*), 0 without a core.
+// ---- The Saves screen (SavesActivity.kt): what the consoles' folders hold, and save sync's notes ----
+
+/// The savestates in a console's states folder, as JSON (Saves::StatesJson).
+JNIEXPORT jbyteArray JNICALL GAME(listStates)(JNIEnv* env, jobject, jstring states) {
+    return ToBytes(env, Saves::StatesJson(Saves::ListStates(std::filesystem::path(FromJava(env, states)))));
+}
+
+/// The games' own saves of the console `key` in its save folder, as JSON (Saves::SavesJson).
+JNIEXPORT jbyteArray JNICALL GAME(listSaves)(JNIEnv* env, jobject, jstring key, jstring savedata) {
+    return ToBytes(env, Saves::SavesJson(Saves::ListSaves(FromJava(env, key), std::filesystem::path(FromJava(env, savedata)))));
+}
+
+/// What save sync knows of every game of every console started here, as JSON: an array of
+/// {console, title, disc, name, here, base, backups}. "[]" in a build without save sync.
+JNIEXPORT jbyteArray JNICALL GAME(saveSyncNotes)(JNIEnv* env, jobject) {
+    std::string out = "[";
+#ifndef READER_NO_SAVE_SYNC
+    bool first = true;
+    for (const auto& [key, note] : SaveSync::Host::Notes()) {
+        out += first ? "" : ",";
+        first = false;
+        out += "{\"console\":" + JsonText(key.c_str()) + ",\"title\":" + JsonText(note.title.c_str()) +
+               ",\"disc\":" + JsonText(note.disc.c_str()) + ",\"name\":" + JsonText(note.name.c_str()) +
+               ",\"here\":" + (note.here ? "true" : "false") + ",\"base\":" + std::to_string(note.base) + ",\"backups\":[";
+        for (size_t i = 0; i < note.backups.size(); ++i) {
+            out += (i > 0 ? "," : "") + JsonText(note.backups[i].c_str());
+        }
+        out += "]}";
+    }
+#endif
+    return ToBytes(env, out + "]");
+}
+
+/// Puts one of save sync's backups of a game in place (ConsoleHost::RestoreBackup), in the background.
+JNIEXPORT void JNICALL GAME(restoreBackup)(JNIEnv* env, jobject, jstring key, jstring title, jstring backup) {
+#ifndef READER_NO_SAVE_SYNC
+    SaveSync::Host::RestoreBackup(FromJava(env, key), FromJava(env, title), FromJava(env, backup));
+#else
+    (void)env, (void)key, (void)title, (void)backup;
+#endif
+}
+
 JNIEXPORT jint JNICALL GAME(features)(JNIEnv*, jobject) {
     return g_session ? static_cast<jint>(g_session->Features()) : 0;
 }
@@ -837,6 +877,11 @@ JNIEXPORT void JNICALL READER(attach)(JNIEnv* env, jobject self) {
     g_find_profile = env->GetStaticMethodID(g_bridge, "findProfile", "(Ljava/lang/String;)[B");
     g_profile_source = env->GetStaticMethodID(g_bridge, "profileSource", "(Ljava/lang/String;)[B");
     g_load_profile_data = env->GetStaticMethodID(g_bridge, "loadProfileData", "(Ljava/lang/String;)[B");
+    g_user_script = env->GetStaticMethodID(g_bridge, "userScript", "(Ljava/lang/String;)[B");
+    g_bundled_script = env->GetStaticMethodID(g_bridge, "bundledScript", "(Ljava/lang/String;)[B");
+    g_user_script_names = env->GetStaticMethodID(g_bridge, "userScriptNames", "(Ljava/lang/String;)[B");
+    g_bundled_script_names = env->GetStaticMethodID(g_bridge, "bundledScriptNames", "(Ljava/lang/String;)[B");
+    g_script_chosen = env->GetStaticMethodID(g_bridge, "scriptChosen", "(Ljava/lang/String;)[B");
     g_on_game_started = env->GetStaticMethodID(g_bridge, "onGameStarted", "(Ljava/lang/String;[B)V");
     g_on_game_stopped = env->GetStaticMethodID(g_bridge, "onGameStopped", "()V");
     env->DeleteLocalRef(bridge);

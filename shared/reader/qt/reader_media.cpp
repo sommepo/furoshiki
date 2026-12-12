@@ -53,7 +53,6 @@ using ReaderApp::PresentedLine;
 namespace {
 
 constexpr int LineSettleMs = 1500;
-constexpr int JpegQuality = 88;
 constexpr int Channels = 2;
 constexpr int SilenceThreshold = 180;
 /// Pre-start lookback when voice trimming is on (catches speech that started before the text settled).
@@ -65,30 +64,28 @@ qint64 Now() {
     return QDateTime::currentMSecsSinceEpoch();
 }
 
-/// The picture without the black bars around it, as a JPEG (a PNG where this Qt cannot write
-/// JPEG). Empty when it cannot be written at all.
-QByteArray EncodePicture(const QImage& image) {
-    const QImage trimmed = ReaderApp::Letterbox::Trim(image);
-    QByteArray bytes;
-    {
-        QBuffer buffer(&bytes);
-        buffer.open(QIODevice::WriteOnly);
-        if (trimmed.save(&buffer, "JPG", JpegQuality) && !bytes.isEmpty()) {
-            return bytes;
-        }
-    }
-    bytes.clear();
-    QBuffer buffer(&bytes);
-    buffer.open(QIODevice::WriteOnly);
-    if (!trimmed.save(&buffer, "PNG")) {
+/// What a card picture is cut to and written as, read from the settings on the caller's thread.
+struct PictureChoice {
+    QString format;
+    QString crop;
+};
+
+PictureChoice ChoiceOf(const ReaderApp::ReaderSettings& settings) {
+    return {settings.PictureFormat(), settings.PictureCrop()};
+}
+
+/// The card picture as the settings say (ReaderApp::EncodeCardPicture); empty, with the error
+/// in the log, when it cannot be written at all.
+QByteArray EncodePicture(const QImage& image, const PictureChoice& choice) {
+    QByteArray bytes = ReaderApp::EncodeCardPicture(image, choice.format, choice.crop);
+    if (bytes.isEmpty()) {
         LOG_ERROR(Frontend, "[Reader] A screenshot could not be encoded");
-        return {};
     }
     return bytes;
 }
 
 QString PictureExtension(const QByteArray& bytes) {
-    return bytes.startsWith("\x89PNG") ? QStringLiteral("png") : QStringLiteral("jpg");
+    return ReaderApp::PictureExtension(bytes);
 }
 
 } // namespace
@@ -162,8 +159,8 @@ void MediaCapture::CaptureInto(qint64 backlog_id) {
         while (captured.size() > settings.ScreenshotCacheLines()) {
             evicted.append(FileFor(captured.takeFirst()));
         }
-        background.start([image, file = FileFor(backlog_id), evicted] {
-            const QByteArray bytes = EncodePicture(image);
+        background.start([image, file = FileFor(backlog_id), evicted, choice = ChoiceOf(settings)] {
+            const QByteArray bytes = EncodePicture(image, choice);
             if (!bytes.isEmpty()) {
                 // Written under another name first: a card may ask for it at any moment.
                 QSaveFile out(file);
@@ -201,8 +198,8 @@ void MediaCapture::CaptureNow(std::function<void(const QByteArray&)> callback) {
                          callback({});
                          return;
                      }
-                     background.start([this, image, callback] {
-                         const QByteArray bytes = EncodePicture(image);
+                     background.start([this, image, callback, choice = ChoiceOf(settings)] {
+                         const QByteArray bytes = EncodePicture(image, choice);
                          QMetaObject::invokeMethod(this, [callback, bytes] { callback(bytes); },
                                                    Qt::QueuedConnection);
                      });

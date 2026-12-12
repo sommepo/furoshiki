@@ -88,7 +88,8 @@ class CursorModeTest {
     private val both = ScreenGeometry(1920, 1080, listOf(topArea), listOf(bottomArea))
 
     // The emulator's numbers for buttons and sticks.
-    private val zl = HoverCursor.BUTTON_DEFAULT
+    // The pointer has no button by default; these tests put it on L2 (Android's number).
+    private val zl = 104
     private val buttonA = 0
     private val buttonR = 103 // R1, as Android numbers it
     private val leftStick = 0
@@ -165,10 +166,12 @@ class CursorModeTest {
         HoverCursor.armed = { true }
         HoverCursor.holdSticks = { held -> told.add(held) }
         HoverCursor.watchButton = {}
+        HoverCursor.configure(zl, 100)
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         // Disable touch play here; touch play is covered separately in ScreenTextOverlayTest.
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(activity).edit()
             .putBoolean(ReaderSettings.KEY_TOUCH_PLAY, false)
+            .putString(ReaderSettings.KEY_CURSOR_BUTTON, zl.toString())
             // Explicitly enable character framing, auto-home on new lines, and sticky popups
             // (all opposite to the current defaults) for the behavior tested below.
             .putBoolean(ReaderSettings.KEY_CURSOR_FRAME, true)
@@ -962,7 +965,9 @@ class CursorModeTest {
     @Test
     fun theButtonAndItsSpeedAreSettingsAndTheButtonIsTheGamesWhenThereIsNothingToRead() {
         val settings = ReaderSettings(activity)
-        assertEquals("L2 unless chosen otherwise", zl, settings.cursorButton)
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .remove(ReaderSettings.KEY_CURSOR_BUTTON).commit()
+        assertEquals("no button unless chosen", HoverCursor.BUTTON_NONE, settings.cursorButton)
         assertEquals(100, settings.cursorSpeed)
 
         // Another button, and a faster cursor.

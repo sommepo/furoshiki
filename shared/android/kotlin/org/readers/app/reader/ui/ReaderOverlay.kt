@@ -1483,8 +1483,10 @@ class ReaderOverlay(
                 for (span in spans) {
                     val mark = placed.marks(span.first..span.last).firstOrNull()
                     val first = resultsByOffset[span.first]
-                    val unknown = first != null &&
+                    val notInAnki = first != null &&
                         miner.knownNow(placed.presented, first, span.first..span.last).answer == AnkiIndex.Answer.ABSENT
+                    val rank = first?.let { org.readers.app.reader.dict.DictionaryLookup.harmonicRank(it.frequencies) }
+                    val unknown = WordWalk.isNew(notInAnki, rank, ReadMode.skipRank)
                     built.add(WordWalk.Word(ti, span, mark, unknown))
                 }
             }
@@ -1541,7 +1543,7 @@ class ReaderOverlay(
         }
         // Top-left status badge.
         if (ReadMode.showMark) {
-            val label = if (choices) "GAME · CHOICE" else if (ReadMode.inPopup) "READING · POPUP" else "READING"
+            val label = if (choices) "GAME · CHOICE" else if (ReadMode.inPopup) "LOOKUP MODE · POPUP" else "LOOKUP MODE"
             val tw = readHudText.measureText(label)
             val padX = dp(10f).toFloat()
             val padY = dp(6f).toFloat()
@@ -1555,7 +1557,7 @@ class ReaderOverlay(
         // Bottom controller hints.
         if (ReadMode.showHints && !choices) {
             val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  L1/R1 TAB  ·  R3 BACK TO TEXT  ·  SOUTH CLOSE"
-            else "D-PAD WORD  ·  L1/R1 UNKNOWN  ·  L2/R2 TAB  ·  R-STICK RESIZE/SCROLL  ·  R3 POPUP"
+            else "D-PAD WORD  ·  L1/R1 NEXT NEW WORD  ·  L2/R2 TAB  ·  R-STICK RESIZE/SCROLL  ·  R3 POPUP"
             val tw = readHudText.measureText(hint)
             val padX = dp(12f).toFloat()
             val padY = dp(6f).toFloat()

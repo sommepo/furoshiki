@@ -38,10 +38,9 @@
 #include "box_art_box.h"
 
 namespace Home {
-class DictionaryConversionStrip;
-class DictionaryConversionBox;
 class ScriptsPanel;
 class CoresPanel;
+class SavesPanel;
 class CoreShelf;
 namespace Art {
 class Finder;
@@ -124,6 +123,11 @@ public:
             console_game = 0;
         }
         console_games[console] = std::move(games);
+        Changed();
+    }
+    /// The folders the last games search found by themselves (Settings › Library › Find game folders).
+    void SetFoundFolders(const QStringList& folders) {
+        found_folders = folders;
         Changed();
     }
     /// Required console system files (BIOS, firmware, keys) and their target directory
@@ -262,8 +266,19 @@ public:
         struct Line {
             QString speaker, text;
             qint64 time{};
+            bool counted{}; ///< Counted in the statistics (false: read while they were paused)
         };
-        QList<Line> lines;
+        QList<Line> lines; ///< Oldest first
+        /// The line the shelf shows as the last one read: the newest counted line, else the newest.
+        /// Call only when `lines` is not empty.
+        [[nodiscard]] const Line& LastRead() const {
+            for (auto it = lines.crbegin(); it != lines.crend(); ++it) {
+                if (it->counted) {
+                    return *it;
+                }
+            }
+            return lines.last();
+        }
         qint64 line_count{};
         QList<QPair<QString, qint64>> days; ///< Newest first: the day, its characters
     };
@@ -321,6 +336,11 @@ public:
     void ShowCores(const QString& id = {});
     /// The settings pages at Game scripts, one console's games (its key) or every console's.
     void ShowScripts(const QString& console = {});
+    /// The Saves page (saves_panel.h), made at the first call with the page's own callbacks; the
+    /// caller gives it the consoles and save sync. Without it there is no such page.
+    SavesPanel* EnableSaves();
+    /// The settings pages at Saves, at one of its tabs (SavesPanel::Tab).
+    void ShowSaves(int tab = 0);
     /// Characters to read in a day (0: no goal), kept in QSettings (stats/goal).
     [[nodiscard]] int DailyGoal() const;
     void SetDailyGoal(int characters);
@@ -475,7 +495,7 @@ protected:
 private:
     /// What stands along the horizontal line: a console that has games, or one of three pages.
     struct Item {
-        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts, Cores } kind;
+        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts, Cores, Saves } kind;
         QString label;
         QString system;
     };
@@ -621,6 +641,8 @@ private:
     /// that something reads (HowRead).
     [[nodiscard]] bool ShelfShows(const Game& game) const;
     bool all_games{true}; ///< Settings › Library › Show games (`library/all_games`)
+    bool find_folders{true};  ///< Settings › Library › Find game folders (`library/find_folders`)
+    QStringList found_folders; ///< The places for games found by themselves at the last search
     void PaintShelf();
     void PaintShelfBody(QPainter& p);
     /// The stage: the title in hand as a page of its own (down from the shelf, up to go back).
@@ -708,6 +730,11 @@ private:
     void OpenBoxArt(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved);
     /// The button on the game page's box that opens its box art window.
     void PaintBoxArtKey(QPainter& p, const QRectF& box, const Game& game);
+    /// BACKLOG, GAME SETTINGS and REMOVE FROM LIBRARY under a game page's play key, from (x, y),
+    /// going on to a second line past `right`; hits only when `live`. Returns the bottom.
+    /// `opened`: on a game's own page, which also has RESUME FROM LAST STATE; false on the panel
+    /// beside a shelf, where the game is only in hand.
+    double PaintGameKeys(QPainter& p, double x, double y, double right, int index, const Game& game, bool live, bool opened = true);
     /// The box art window over the library, for one game or a run through several.
     void ShowBoxArt(const BoxArtBox::Game& game);
     [[nodiscard]] BoxArtBox::Game BoxArtGameOf(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved);
@@ -761,19 +788,12 @@ private:
     void WizardArea(const QRectF& area);
     /// The chosen window is read by OCR: the helper's settings first where it has none.
     void WizardOcr();
-#ifndef HOME_PUBLIC
-    /// A PC game's built-in game module (ModuleGames' `index`) is added as a title, with its name
-    /// and box art.
-    void WizardModule(int index);
-#endif
-    /// Door A's list of PC games a Furoshiki script reads: a PC core's games, then (dev builds)
-    /// those with a built-in game module that no core plays.
+    /// Door A's list of PC games a Furoshiki script reads: a PC core's games.
     struct PcGame {
         QString name;
-        QString side;   ///< Its core ("XSYSTEM4"), or "STANDALONE" for a built-in game module
+        QString side; ///< Its core ("XSYSTEM4 · RANCE X"), else "PC"
         QString console;
         bool in_library{};
-        int module{-1}; ///< Its index in ModuleGames(), for a game module
     };
     [[nodiscard]] QList<PcGame> PcGames();
     /// Door A: a folder of `console`'s games ("all": every console's) chosen and added, then
@@ -1182,6 +1202,9 @@ private:
     [[nodiscard]] QString LayerGame() const;
     /// Enter (or Backspace, `remove`) on one of the head rows.
     void ConsoleHeadAction(int row, bool remove);
+    /// The game folders of a console, or of every console ("all"): Add folder… and each one to
+    /// forget (Backspace, `remove`: the last one). `full` is the console's name for the chooser.
+    void GameFolders(const QString& console, const QString& full, bool remove);
 
     QStringList script;
     std::function<bool(const QString&, const QString&)> core_player;
@@ -1192,6 +1215,10 @@ private:
     QSet<QString> ocr_games;
     /// The resume notes found at the last Reload: a game's ID and file (cleaned) to when it was quit.
     QHash<QString, qint64> resume_notes;
+    /// The game files with a resume state on the disk (SavesPanel::ResumeStates), read at the
+    /// first asking after each reload of the library.
+    mutable std::optional<QSet<QString>> resume_states;
+    [[nodiscard]] bool ResumeStateKept(const Game& game) const;
     std::function<void()> lines_changed;
     std::function<void(const QString&, const QString&)> hook_stop;
     std::function<bool(const QString&, const QString&)> script_commands;
@@ -1213,10 +1240,10 @@ private:
     }
     /// From a core's options back to the Cores list.
     void BackToCores();
-    /// What a loaded core plays, as the Cores list says it: "PlayStation 2", "PC".
+    /// What a loaded core plays, as the Cores list says it: "PlayStation 2", "System 4".
     [[nodiscard]] QString CoreSystem(int place) const {
         const PlayConsole& one = consoles[place - 1];
-        return IsPcEngine(one.key) ? QStringLiteral("PC") : ConsoleFull(one.key, one.name);
+        return IsPcEngine(one.key) ? PcEngineSystem(one.key) : ConsoleFull(one.key, one.name);
     }
     int console_game{};  ///< 0 every game of that console, else the game's place plus one
     QString console_group; ///< The group open on a console's page (cores/setting_groups.json), or none
@@ -1263,8 +1290,6 @@ private:
     void PlaceDictionaries(bool there);
     DictionaryShelf* dictionaries{};
     QPointer<DictionaryPanel> dictionary_panel;
-    QPointer<DictionaryConversionStrip> conversion_strip; ///< At the foot of the program's window
-    QPointer<DictionaryConversionBox> conversion_box;     ///< Over it, the first start that moves dictionaries
     /// The Game scripts page (home_dictionaries.inc), placed and dressed as the Dictionaries one.
     [[nodiscard]] bool ScriptsShown() const;
     void ScriptArtNext();
@@ -1275,6 +1300,9 @@ private:
     QPointer<ScriptsPanel> scripts_panel;
     CoreShelf* cores{};
     QPointer<CoresPanel> cores_panel;
+    /// The Saves page (home_dictionaries.inc), placed and dressed as the Game scripts one.
+    [[nodiscard]] bool SavesShown() const;
+    QPointer<SavesPanel> saves_panel;
     bool licences_program_only{}; ///< OpenLicences: the program's own, without asking which
     [[nodiscard]] bool CoresShown() const;
     Art::Finder* script_art{}; ///< Box art the Game scripts page asked for, one game after another

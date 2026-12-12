@@ -171,6 +171,171 @@ void Engine::SetHookPredicate(HookPredicate predicate) {
     hook_predicate = std::move(predicate);
 }
 
+namespace {
+std::string_view StripBlanks(std::string_view text) {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+std::vector<std::string> Words(std::string_view text) {
+    std::vector<std::string> words;
+    while (!(text = StripBlanks(text)).empty()) {
+        const std::size_t end = text.find_first_of(" \t");
+        words.emplace_back(text.substr(0, end));
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end);
+    }
+    return words;
+}
+
+std::string Lower(std::string_view text) {
+    std::string out{text};
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+} // namespace
+
+std::string ScriptHeader(std::string_view source, std::string_view key) {
+    // Only the comments the file begins with are looked at.
+    while (!source.empty()) {
+        const std::size_t end = source.find('\n');
+        std::string_view line = StripBlanks(source.substr(0, end));
+        source = end == std::string_view::npos ? std::string_view{} : source.substr(end + 1);
+        if (line.empty()) {
+            continue;
+        }
+        if (!line.starts_with("--")) {
+            break;
+        }
+        line = StripBlanks(line.substr(2));
+        if (!line.starts_with("reader:")) {
+            continue;
+        }
+        line = StripBlanks(line.substr(7));
+        if (line.starts_with(key) &&
+            (line.size() == key.size() || line[key.size()] == ' ' || line[key.size()] == '\t')) {
+            return std::string{StripBlanks(line.substr(key.size()))};
+        }
+    }
+    return {};
+}
+
+bool IsEngineScriptName(std::string_view name) {
+    return name.size() > 11 && name.starts_with("engine-") && name.ends_with(".lua");
+}
+
+bool ScriptChoice::WantsHooks() const {
+    return Engine::ProfileWantsHooks(source) || (!game_name.empty() && Engine::ProfileWantsHooks(game_source));
+}
+
+int ScriptApiOf(std::string_view source) {
+    const std::string value = ScriptHeader(source, "script_api");
+    int out = 0;
+    for (const char c : value) {
+        if (c < '0' || c > '9' || out > 100000) {
+            return 1;
+        }
+        out = out * 10 + (c - '0');
+    }
+    return out > 0 ? out : 1;
+}
+
+std::optional<ScriptChoice> ChooseScript(const std::string& game_id, const std::vector<std::string>& modules,
+                                         const std::vector<ScriptPlace>& places, int script_api,
+                                         std::optional<ScriptPassedOver>* passed_over) {
+    if (game_id.empty()) {
+        return std::nullopt;
+    }
+    // Whether a script was written for the running core's interface; the first one that was
+    // not is noted for the app to say.
+    const auto fits_api = [&](const std::string& name, const std::string& source) {
+        const int wants = ScriptApiOf(source);
+        if (wants == script_api) {
+            return true;
+        }
+        if (passed_over != nullptr && !passed_over->has_value()) {
+            *passed_over = ScriptPassedOver{name, wants};
+        }
+        return false;
+    };
+    const auto read = [&](const std::string& name) -> std::optional<std::string> {
+        for (const ScriptPlace& place : places) {
+            if (place.read) {
+                if (auto source = place.read(name)) {
+                    return source;
+                }
+            }
+        }
+        return std::nullopt;
+    };
+    const std::string own_name = game_id + ".lua";
+    if (auto own = read(own_name); own && fits_api(own_name, *own)) {
+        const std::string uses = ScriptHeader(*own, "uses");
+        if (uses.empty()) {
+            return ScriptChoice{own_name, std::move(*own), {}, {}, {}};
+        }
+        const std::string engine_name = "engine-" + uses + ".lua";
+        bool engine_fits = true;
+        if (IsEngineScriptName(engine_name) && uses.find_first_of("/\\.") == std::string::npos) {
+            if (auto engine = read(engine_name)) {
+                if (fits_api(engine_name, *engine)) {
+                    return ScriptChoice{engine_name, std::move(*engine), uses, own_name, std::move(*own)};
+                }
+                engine_fits = false; // the game's file cannot read without it: both are passed over
+            }
+        }
+        if (engine_fits) {
+            // The engine script it asks for is missing: the game's file alone, which says so
+            // itself when it cannot read without it.
+            return ScriptChoice{own_name, std::move(*own), {}, {}, {}};
+        }
+    }
+    std::unordered_set<std::string> have;
+    for (const std::string& module : modules) {
+        have.insert(Lower(module));
+    }
+    for (const ScriptPlace& place : places) {
+        if (!place.names || !place.read) {
+            continue;
+        }
+        std::vector<std::string> names = place.names();
+        std::sort(names.begin(), names.end());
+        for (const std::string& name : names) {
+            if (!IsEngineScriptName(name)) {
+                continue;
+            }
+            auto source = place.read(name);
+            if (!source) {
+                continue;
+            }
+            const std::string engine = ScriptHeader(*source, "engine");
+            if (engine.empty()) {
+                continue;
+            }
+            const std::vector<std::string> games = Words(ScriptHeader(*source, "games"));
+            bool fits = std::find(games.begin(), games.end(), game_id) != games.end();
+            if (!fits) {
+                const std::vector<std::string> wanted = Words(ScriptHeader(*source, "modules"));
+                fits = !wanted.empty() && std::all_of(wanted.begin(), wanted.end(), [&](const std::string& module) {
+                    return have.contains(Lower(module));
+                });
+            }
+            if (fits && fits_api(name, *source)) {
+                return ScriptChoice{name, std::move(*source), engine, {}, {}};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool Engine::ProfileWantsHooks(std::string_view source) {
     // Only the comments the file begins with are looked at.
     while (!source.empty()) {
@@ -272,6 +437,9 @@ void Engine::OnStateLoaded() {
     if (!lua) {
         return;
     }
+    if (trace && !state_callbacks.empty()) {
+        trace->StateLoaded(frame);
+    }
     for (std::size_t i = 0; i < state_callbacks.size(); ++i) {
         lua_rawgeti(lua, LUA_REGISTRYINDEX, state_callbacks[i]);
         CallTop(0, "on_state_loaded");
@@ -292,6 +460,9 @@ void Engine::OnFrame() {
 
     if (!lua || frame_callbacks.empty()) {
         return;
+    }
+    if (trace) {
+        trace->Frame(frame);
     }
     // By index: a callback may register further callbacks.
     for (std::size_t i = 0; i < frame_callbacks.size(); ++i) {
@@ -347,6 +518,21 @@ bool Engine::LoadProfile(const std::string& chunk_name, const std::string& sourc
     return LoadProfileLocked(chunk_name, source);
 }
 
+bool Engine::LoadProfile(const ScriptChoice& choice) {
+    std::scoped_lock lock{mutex};
+    return LoadProfileLocked(choice.name, choice.source, choice.game_name, choice.game_source);
+}
+
+std::vector<std::string> Engine::ModuleNames() const {
+    std::scoped_lock lock{mutex};
+    std::vector<std::string> names;
+    names.reserve(modules.size());
+    for (const Module& module : modules) {
+        names.push_back(module.name);
+    }
+    return names;
+}
+
 namespace {
 /// The error on top of the Lua stack as text, without asking Lua to make it text: turning a
 /// number into a string allocates, and an allocation outside a protected call that fails (a
@@ -367,7 +553,8 @@ std::string ErrorText(lua_State* lua) {
 }
 } // namespace
 
-bool Engine::LoadProfileLocked(const std::string& chunk_name, const std::string& source) {
+bool Engine::LoadProfileLocked(const std::string& chunk_name, const std::string& source,
+                               const std::string& second_name, const std::string& second_source) {
     UnloadProfileLocked();
     last_error.clear();
     if (!detached_memory && !host) {
@@ -380,14 +567,25 @@ bool Engine::LoadProfileLocked(const std::string& chunk_name, const std::string&
         last_error = "out of memory creating the Lua state";
         return false;
     }
-    hooks_allowed = ProfileWantsHooks(source);
+    hooks_allowed = ProfileWantsHooks(source) || (!second_name.empty() && ProfileWantsHooks(second_source));
 
-    const std::string name = "@" + chunk_name;
-    bool ok = luaL_loadbufferx(lua, source.data(), source.size(), name.c_str(), "t") == LUA_OK;
-    if (ok) {
+    const auto run = [this](const std::string& file, const std::string& text) {
+        const std::string name = "@" + file;
+        if (luaL_loadbufferx(lua, text.data(), text.size(), name.c_str(), "t") != LUA_OK) {
+            return false;
+        }
         LuaApi::ResetBudget(lua, LuaApi::Budget::Load);
-        ok = lua_pcall(lua, 0, 0, 0) == LUA_OK;
+        ++in_script;
+        const bool ran = lua_pcall(lua, 0, 0, 0) == LUA_OK;
+        --in_script;
+        return ran;
+    };
+    if (trace) {
+        trace->Loaded(frame);
     }
+    // An engine script first, then the game's own file in the same state: what the engine
+    // script made global, the game's file can use or replace.
+    const bool ok = run(chunk_name, source) && (second_name.empty() || run(second_name, second_source));
     if (!ok) {
         last_error = ErrorText(lua);
         Log(LogLevel::Error, std::format("profile {} failed to load: {}", chunk_name, last_error));
@@ -497,6 +695,9 @@ void Engine::Dispatch(const GuestRegisters& regs) {
         if (!lua || hook.failures >= MaxConsecutiveFailures) {
             continue;
         }
+        if (trace) {
+            trace->Hook(pc, frame);
+        }
         lua_pushcfunction(lua, LuaApi::CallHook);
         lua_rawgeti(lua, LUA_REGISTRYINDEX, hook.lua_ref);
         lua_pushlightuserdata(lua, const_cast<GuestRegisters*>(&regs));
@@ -519,7 +720,9 @@ bool Engine::CallTop(int arg_count, const char* what) {
     const int base = lua_gettop(lua) - arg_count;
     lua_pushcfunction(lua, LuaApi::Traceback);
     lua_insert(lua, base);
+    ++in_script;
     const int status = lua_pcall(lua, arg_count, 0, base);
+    --in_script;
     if (status != LUA_OK) {
         const char* message = lua_tostring(lua, -1);
         last_error = message ? message : "unknown Lua error";
@@ -545,13 +748,26 @@ std::string Engine::ReadMemory(u64 address, std::size_t size) const {
     }
     size = std::min(size, MaxReadSize);
     std::scoped_lock lock{mutex};
-    if (detached_memory) {
-        return detached_memory(address, size);
-    }
-    if (!host) {
+    if (!detached_memory && !host) {
         return {};
     }
-    return host->ReadMemory(address, size);
+    std::string bytes = detached_memory ? detached_memory(address, size) : host->ReadMemory(address, size);
+    if (trace && in_script > 0) {
+        trace->Read(address, size, bytes);
+    }
+    return bytes;
+}
+
+void Engine::SetTrace(std::shared_ptr<ScriptTrace> trace_) {
+    std::scoped_lock lock{mutex};
+    trace = std::move(trace_);
+}
+
+void Engine::SetFrame(u64 frame_) {
+    std::scoped_lock lock{mutex};
+    if (detached_memory) {
+        frame = frame_;
+    }
 }
 
 std::vector<MemoryRegion> Engine::MemoryRegions() const {
@@ -838,6 +1054,9 @@ void Engine::Emit(TextEvent event) {
     const u64 now_audio = AudioTap::Instance().Position();
     event.audio_position = now_audio;
     event.window = SanitizeUtf8(event.window);
+    if (trace) {
+        trace->Text(event);
+    }
     const bool choice = event.channel == "choice";
     const bool kept = quiet && !choice;
     if (!choice && !kept && !event.window.empty() && AudioTap::Instance().IsEnabled()) {
@@ -902,6 +1121,9 @@ bool Engine::ShowLayout(TextLayout layout) {
             glyph.reset();
         }
     }
+    if (trace) {
+        trace->Layout(layout);
+    }
     known.shown = true;
     known.has_closed_audio = false;
     if (known.quiet) {
@@ -929,6 +1151,9 @@ void Engine::CloseLayout(const std::string& window_) {
         return;
     }
     it->second.shown = false;
+    if (trace) {
+        trace->Closed(window);
+    }
     if (!it->second.choice && !it->second.quiet && AudioTap::Instance().IsEnabled()) {
         it->second.closed_audio_position = AudioTap::Instance().Position();
         it->second.has_closed_audio = true;

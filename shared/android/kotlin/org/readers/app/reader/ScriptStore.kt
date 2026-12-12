@@ -42,6 +42,7 @@ object ScriptStore {
     private const val DATA_MAX = 16L shl 20
     private const val RECORD = ".installed.json"
     private val FILE_REST = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*")
+    private val ENGINE_ID = Regex("engine-[a-z0-9][a-z0-9-]*")
     private val NAMES_FILE = Regex("names-[a-z0-9][a-z0-9-]*\\.zip")
     private val API_LINE = Regex("^--\\s*reader:\\s*api\\s+(\\d+)\\s*$")
 
@@ -69,12 +70,15 @@ object ScriptStore {
     /** Whether [name] is a names dictionary's file: "names-<title>.zip", the title in lower case. */
     fun isNamesFile(name: String): Boolean = NAMES_FILE.matches(name)
 
+    /** Whether [id] is an engine script's: "engine-<name>", lower-case letters, digits and hyphens. */
+    fun isEngineId(id: String): Boolean = ENGINE_ID.matches(id)
+
     /** The game a file of this name belongs to ("<ID>.lua", "<ID>.<name>"), or null. */
     fun idOfFile(name: String): String? {
         val dot = name.indexOf('.')
         if (dot <= 0 || !FILE_REST.matches(name.substring(dot + 1))) return null
         val id = name.substring(0, dot)
-        return id.takeIf { ReaderCatalog.titleIdOf("$it.lua") == it }
+        return id.takeIf { isEngineId(it) || ReaderCatalog.titleIdOf("$it.lua") == it }
     }
 
     fun sha256(bytes: ByteArray): String =
@@ -135,6 +139,45 @@ object ScriptStore {
             ))
         }
         return out
+    }
+
+    /**
+     * A list's engine scripts (its "engines"), each as an [Entry] whose id is its file's name
+     * without ".lua" ("engine-<name>"): compared, installed and recorded as a game's script is.
+     * They are not games. Empty for a list that has none or cannot be read.
+     */
+    fun parseEngines(json: ByteArray): List<Entry> {
+        val engines = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull()
+            ?.takeIf { it.optInt("format", 0) in 1..INDEX_FORMAT }?.optJSONArray("engines") ?: return emptyList()
+        val out = ArrayList<Entry>()
+        for (i in 0 until engines.length()) {
+            val o = engines.optJSONObject(i) ?: continue
+            val name = o.optString("engine").trim()
+            val id = "engine-$name"
+            val script = fileOf(o) ?: continue
+            if (!isEngineId(id) || script.file != "$id.lua") continue
+            out.add(Entry(id, name, o.optString("reads").trim(), "", o.optInt("api", 1), script, emptyList()))
+        }
+        return out
+    }
+
+    /**
+     * Fetches and installs the engine scripts of the list [json] (read from [index]) that the
+     * app has not got as the list has them. One the user wrote or changed is left alone, as is
+     * one that needs a newer app. [bundled] reads a script the app comes with, by file name.
+     * The names of the ones installed; a script that cannot be fetched is passed over.
+     */
+    fun installEngines(json: ByteArray, index: String, folder: Folder, bundled: (String) -> ByteArray?): List<String> {
+        val installed = ArrayList<String>()
+        for (entry in parseEngines(json)) {
+            val state = stateOf(entry, folder.script(entry.id), bundled(entry.script.file), folder.recorded(entry.id))
+            if (state != State.NOT_INSTALLED && state != State.UPDATE) continue
+            runCatching {
+                folder.install(entry, mapOf(entry.script.file to fetcher(urlOf(entry.script.file, index))))
+                installed.add(entry.title)
+            }
+        }
+        return installed
     }
 
     private fun namesOf(o: JSONObject): FileEntry? {

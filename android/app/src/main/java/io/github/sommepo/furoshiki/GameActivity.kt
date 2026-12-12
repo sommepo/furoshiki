@@ -5,7 +5,6 @@ package io.github.sommepo.furoshiki
 
 import android.app.Activity
 import android.content.Intent
-import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
@@ -59,8 +58,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         LogReport.startGameLog(this)
         // On a device with two displays the game never turns with the sensor: the second display
         // cannot, and a game held like a book (Wish Room) turns its own picture (nds.rotation).
-        if (getSystemService(DisplayManager::class.java)
-                .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isNotEmpty()) {
+        if (ReaderSettings.hasSecondDisplay(this)) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         path = intent.getStringExtra(EXTRA_PATH).orEmpty()
@@ -180,6 +178,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             needsBios = true
             return problem
         }
+        // A chosen save folder that is gone or cannot be written to: the game would show no saves
+        // and keep none. Said in the same box.
+        if (!Places.savesUsable(this, key)) {
+            needsBios = true
+            return getString(R.string.game_save_folder_unusable, Bios.shown(Places.chosenSaves(this, key).orEmpty()))
+        }
         // A core's own files. The Dreamcast has none: Flycast plays without a BIOS, on its stand-in.
         CoreAssets.forConsole(this, key)
         // This game's add-ons (Games/Addons): their scripts and settings, before the game's script is read.
@@ -228,14 +232,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // The game's other discs, for the menu's "Change disc".
             for (other in discPaths.drop(1)) GameNative.addDisc(other)
             ocr?.start()
-            loadResume()
+            val chosen = intent.getIntExtra(EXTRA_STATE, 0)
+            if (chosen > 0) loadChosenState(chosen, 0) else loadResume()
         }
     }
 
     // ---- Resume reading: the game goes on where it was quit (home/AGENTS.md, "Resume reading") ----
 
     /** Not for the Switch (Eden has no savestates) nor a core that says it has no slots. */
-    private fun resumes(): Boolean = started && Console.KEY != "switch" && GameNative.stateSlots() > 0
+    private fun resumes(): Boolean = started && hasStates()
+
+    /**
+     * The core can put a game back from a savestate: not Eden's, and not a PC game engine's
+     * (System 4, BGI), whose states do not put the game back.
+     */
+    private fun hasStates(): Boolean =
+        Console.KEY != "switch" && !Places.isPcEngine(Console.KEY) && GameNative.stateSlots() > 0
 
     /** What was noted as the game was quit: its file, and the newest time of the console's saves. */
     private fun resumeNote(): File = ResumeNotes.file(this, Console.KEY, gameId, path)
@@ -311,13 +323,40 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // Prompt before loading the resume state; if declined, keep it until the next exit.
             val ask = menu(R.string.game_resume_ask)
             if (saved > 0) {
-                ask.message(getString(R.string.game_resume_saved,
-                    android.text.format.DateUtils.formatDateTime(this, saved,
-                        android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME)))
+                // In the device's language: the process's default locale is Japanese (FuroshikiApp),
+                // and DateUtils follows that one.
+                val at = java.util.Date(saved)
+                val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM,
+                    java.util.Locale.getDefault(java.util.Locale.Category.FORMAT)).format(at)
+                val time = android.text.format.DateFormat.getTimeFormat(this).format(at)
+                ask.message(getString(R.string.game_resume_saved, "$day, $time"))
             }
             ask.row(getString(R.string.game_resume_yes)) { takeResume() }
                 .row(getString(R.string.game_menu_start_over)) { Log.i("Furoshiki", "resume: the saved state was not taken") }
                 .overGame(at = 0)
+        }, RESUME_LOAD_AFTER_MS)
+    }
+
+    /**
+     * A state chosen on the Saves screen (SavesActivity): loaded once the core finds it, as the
+     * resume state is (offerResume), without asking.
+     */
+    private fun loadChosenState(slot: Int, tries: Int) {
+        if (leaving || !started || isFinishing || isDestroyed) return
+        if (GameNative.stateSaved(slot) == 0L) {
+            if (tries < RESUME_FIND_TRIES) {
+                window.decorView.postDelayed({ loadChosenState(slot, tries + 1) }, RESUME_FIND_EVERY_MS)
+            } else {
+                Log.i("Furoshiki", "saves: state $slot not found")
+                Toast.makeText(this, if (slot == RESUME_SLOT) "Couldn't load the resume state" else "Couldn't load slot $slot", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        window.decorView.postDelayed({
+            if (leaving || !started || isFinishing || isDestroyed) return@postDelayed
+            if (slot == RESUME_SLOT) resumeNote().delete()
+            val asked = GameNative.loadState(slot)
+            Log.i("Furoshiki", "saves: state $slot ${if (asked) "asked for" else "refused"}")
         }, RESUME_LOAD_AFTER_MS)
     }
 
@@ -361,8 +400,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * Resolution stays at 1× unless overridden in settings to avoid audio stutter.
      */
     private fun chooseScreens(set: List<String>) {
-        val twoDisplays = ReaderSettings(this).secondScreen && getSystemService(DisplayManager::class.java)
-            .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isNotEmpty()
+        val twoDisplays = ReaderSettings(this).secondScreen && ReaderSettings.hasSecondDisplay(this)
         val wide = surface.width > surface.height
         // Dual-display mode requires stacked screens; on a single display, respect any explicit setting.
         if (twoDisplays || "3ds.layout" !in set) {
@@ -630,7 +668,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * where the keys are switched off (the game's menu).
      */
     private fun addDrawer(frame: FrameLayout) {
-        val second = getSystemService(DisplayManager::class.java).getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isNotEmpty()
+        val second = ReaderSettings.hasSecondDisplay(this)
         if (second || !LowerKeys.wanted(this)) return
         val density = resources.displayMetrics.density
         val handle = android.widget.TextView(this).apply {
@@ -886,7 +924,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun showMenu(returnTo: String? = null) {
         if (inMenu || leaving) return
         // Eden has no savestates.
-        val states = started && Console.KEY != "switch" && GameNative.stateSlots() > 0
+        val states = started && hasStates()
         val features = if (started) GameNative.features() else 0
         val discs = if (started && features and 2 != 0) GameNative.discCount() else 0
         val host = ReaderGlue.readerHost
@@ -1780,6 +1818,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_PATH = "path"
         const val EXTRA_CONSOLE = "console"
         const val EXTRA_GAME = "game"
+        /** A savestate slot to load once the game runs (SavesActivity); 99 is the resume state. */
+        const val EXTRA_STATE = "state"
         private const val DEAD_ZONE = 0.12f
 
         private const val KEY_PAD_MAP = "pad_map"

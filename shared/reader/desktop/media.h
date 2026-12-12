@@ -64,7 +64,26 @@ namespace Letterbox {
 [[nodiscard]] QRect Bounds(const QImage& image);
 /// `image` cropped to Bounds; the same picture when there is nothing to remove.
 [[nodiscard]] QImage Trim(const QImage& image);
+/**
+ * The largest rectangle of the shape `across`:`down` in the middle of `bounds`: the sides cut
+ * off a picture wider than that shape, the top and bottom off one taller. `bounds` itself when
+ * the shape is not a ratio (0 or less) or already fits within a pixel.
+ */
+[[nodiscard]] QRect CropTo(const QRect& bounds, int across, int down);
+/// A ratio as the settings write it ("16:9"); false for anything else ("bars", "").
+[[nodiscard]] bool ParseRatio(const QString& text, int& across, int& down);
+/// Trim, then CropTo the ratio in `crop` where it is one.
+[[nodiscard]] QImage ForCard(const QImage& image, const QString& crop);
 } // namespace Letterbox
+
+/**
+ * A card's picture: the black bars cut off (and cut to `crop`'s ratio, Letterbox::ForCard),
+ * written as a WebP where `format` is "webp" and Qt has its WebP plugin, else as a JPEG, else
+ * as a PNG. Empty when it cannot be written at all.
+ */
+[[nodiscard]] QByteArray EncodeCardPicture(const QImage& image, const QString& format, const QString& crop);
+/// "webp", "png" or "jpg": the file type of a picture by its first bytes.
+[[nodiscard]] QString PictureExtension(const QByteArray& bytes);
 
 /**
  * Encodes interleaved 16-bit stereo or mono PCM at 48 kHz as an Ogg Opus file: what Anki on a

@@ -70,4 +70,20 @@
         app:showSeekBarValue="true"
         app:title="@string/reader_pref_screenshot_width"
         app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_picture_format"
+        app:defaultValue="jpeg"
+        app:entries="@array/reader_picture_format_entries"
+        app:entryValues="@array/reader_picture_format_values"
+        app:title="@string/reader_pref_picture_format"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+    <ListPreference
+        app:key="reader_picture_crop"
+        app:defaultValue="bars"
+        app:entries="@array/reader_picture_crop_entries"
+        app:entryValues="@array/reader_picture_crop_values"
+        app:title="@string/reader_pref_picture_crop"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
 </PreferenceScreen>

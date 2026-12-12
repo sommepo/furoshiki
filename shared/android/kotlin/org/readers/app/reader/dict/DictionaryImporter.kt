@@ -671,7 +671,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
         }
 
     companion object {
-        /** Parses an unsuccessful JNI importZip/importSqlite record into an [ImportException]. */
+        /** Parses an unsuccessful JNI importZip record into an [ImportException]. */
         internal fun engineImportError(fields: List<String>): ImportException {
             val error = fields.getOrNull(3).orEmpty().ifEmpty { "Couldn't read this dictionary. Try importing it again." }
             return ImportException(

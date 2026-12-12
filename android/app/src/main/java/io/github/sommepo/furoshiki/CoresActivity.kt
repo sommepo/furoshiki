@@ -360,8 +360,8 @@ class CoresActivity : ReaderScreen() {
             Row(
                 id = id,
                 key = key,
-                // A PC engine's games are PC games: PC is the system, the engine goes with the core's name.
-                system = if (Places.isPcEngine(key)) "PC" else listed?.system?.takeIf { it.isNotEmpty() }
+                // A PC engine core is named by its engine ("System 4"), as a console's core by its console.
+                system = Places.ENGINES[key] ?: listed?.system?.takeIf { it.isNotEmpty() }
                     ?: about?.system?.takeIf { it.isNotEmpty() } ?: described?.optString("system")?.takeIf { it.isNotEmpty() }
                     ?: Places.fullName(key),
                 name = (listed?.name?.takeIf { it.isNotEmpty() } ?: about?.name?.takeIf { it.isNotEmpty() }

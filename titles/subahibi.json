@@ -1,7 +1,9 @@
 {
  "title": "素晴らしき日々～不連続存在～",
  "english": "Subarashiki Hibi ~Furenzoku Sonzai~",
- "ids": [],
+ "ids": [
+  "SUBARASHIKIHIBI10TH"
+ ],
  "furochibi": [],
  "jellyfin": [],
  "vndb": "v3144",

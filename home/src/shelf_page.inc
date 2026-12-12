@@ -840,6 +840,8 @@ QImage MadeSpine(const SpineStyle& style, const QString& title, const QString& s
 /// The art code of a console as the library names it (a title read from lines has no ID that says).
 QString PlatformOfSystem(const QString& system) {
     static const QHash<QString, QString> known{{QStringLiteral("PC"), QStringLiteral("pc")},
+                                               {QStringLiteral("System 4"), QStringLiteral("pc")},
+                                               {QStringLiteral("BGI"), QStringLiteral("pc")},
                                                {QStringLiteral("Nintendo Switch"), QStringLiteral("swi")},
                                                {QStringLiteral("Nintendo 3DS"), QStringLiteral("n3d")},
                                                {QStringLiteral("Nintendo DS"), QStringLiteral("nds")},
@@ -1037,6 +1039,7 @@ void HomeWindow::ShelfLoad() {
     shelf_layout = std::clamp(settings.value(QStringLiteral("shelf/layout"), 3).toInt(), 0, 5);
     SetJapaneseTitles(settings.value(QStringLiteral("library/titles")).toString() == QStringLiteral("japanese"));
     all_games = settings.value(QStringLiteral("library/all_games"), true).toBool();
+    find_folders = settings.value(QStringLiteral("library/find_folders"), true).toBool();
     dots_mode = static_cast<int>((QDateTime::currentMSecsSinceEpoch() ^ reinterpret_cast<quintptr>(this)) % 3);
     if (dots_mode < 0) {
         dots_mode = -dots_mode;
@@ -1999,6 +2002,52 @@ void HomeWindow::AskRemoveTitle() {
                 });
 }
 
+double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, int index, const Game& game, bool live, bool opened) {
+    // Under a game page's play key, as Furoshiki for Android's game card has them: the backlog
+    // (when lines were read here), the game's own settings on its core's options (a core's game)
+    // and the way off the shelf (Delete does the same). Returns the bottom of the row.
+    const ShelfLook& l = *shelf_look;
+    const QFont face = ShelfFont(l.display, 11, 0.16);
+    const double tall = 36;
+    struct Key {
+        QString said;
+        int kind;
+    };
+    QList<Key> keys;
+    if (!ReadingOf(game.id).lines.isEmpty()) {
+        keys.append({QStringLiteral("BACKLOG"), 36});
+    }
+    if (!ConsoleKeyOfGame(game.id).isEmpty()) {
+        keys.append({QStringLiteral("GAME SETTINGS"), 34});
+    }
+    // A resume state the play key does not offer (the game was quit without saving since, or
+    // its saves changed): the way to it all the same.
+    if (opened && ResumeSaved(game) == 0 && ResumeStateKept(game)) {
+        keys.append({QStringLiteral("RESUME FROM LAST STATE"), 38});
+    }
+    keys.append({QStringLiteral("REMOVE FROM LIBRARY"), 37});
+    const double left = x;
+    for (const Key& key : keys) {
+        const double wide = QFontMetricsF(face).horizontalAdvance(key.said) + 40;
+        if (x > left && x + wide > right) {
+            // No room left on this line: the next key under the first.
+            x = left;
+            y += tall + 10;
+        }
+        const QRectF box(x, y, wide, tall);
+        const bool over = ShelfHovered(key.kind, index);
+        p.setPen(QPen(over ? l.ink : l.rule, 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+        Put(p, face, box.center().x(), box.center().y() + 4, key.said, over || key.kind != 37 ? l.ink : l.muted, 2);
+        if (live) {
+            shelf_hits.append({box, key.kind, index});
+        }
+        x = box.right() + 10;
+    }
+    return y + tall;
+}
+
 void HomeWindow::PaintBoxArtKey(QPainter& p, const QRectF& box, const Game& game) {
     // The game page's box is the way to its box art: a button on it where it has no cover, and
     // where it has one, the same button while the pointer is over it.
@@ -2149,7 +2198,7 @@ Art::Want HomeWindow::WantOf(const QString& id, const QString& title, const QStr
     want.game_id = id;
     want.title = title;
     want.english = RecordOf(id).english;
-    want.system = system;
+    want.system = IsPcSystem(system) ? QStringLiteral("PC") : system; // an engine's games are looked for as PC games
     want.vndb = RecordOf(id).vndb;
     want.gametdb = RecordOf(id).gametdb.value(ArtPlatform(id));
     want.path = path;
@@ -2159,20 +2208,6 @@ Art::Want HomeWindow::WantOf(const QString& id, const QString& title, const QStr
         if (known.id == id) {
             want.exe_name = known.process;
             want.exe_path = known.path;
-#ifndef HOME_PUBLIC
-            // A game module's own edition, whose box it is (its @release).
-            if (Hooks::Agent::IsModule(known.script)) {
-                for (const Hooks::Agent::Script& module : Hooks::Agent::Modules()) {
-                    if (module.file == known.script) {
-                        want.release = module.release;
-                        // Added under another name than its record's: the module's record still says which game.
-                        const TitleRecord record = RecordOf(Lines::GameId(QString(), known.script.mid(Hooks::Agent::ModulePrefix.size())));
-                        want.vndb = want.vndb.isEmpty() ? record.vndb : want.vndb;
-                        want.english = want.english.isEmpty() ? record.english : want.english;
-                    }
-                }
-            }
-#endif
         }
     }
     if (want.exe_path.isEmpty() && !want.exe_name.isEmpty()) {
@@ -2539,10 +2574,14 @@ bool HomeWindow::ShelfKey(int key) {
         return true;
     }
     if (shelf_pages && pages_rows &&
-        ((DictionariesShown() && dictionary_panel) || (ScriptsShown() && scripts_panel) || (CoresShown() && cores_panel))) {
+        ((DictionariesShown() && dictionary_panel) || (ScriptsShown() && scripts_panel) || (CoresShown() && cores_panel) ||
+         (SavesShown() && saves_panel))) {
         // The dictionaries', game scripts' or cores' list has the keys: what it does not take is
         // the page's (along the sections, F2, F5); back with nothing marked goes out to the sections.
-        if (DictionariesShown() ? dictionary_panel->Key(key) : ScriptsShown() ? scripts_panel->Key(key) : cores_panel->Key(key)) {
+        if (DictionariesShown() ? dictionary_panel->Key(key)
+            : ScriptsShown()    ? scripts_panel->Key(key)
+            : SavesShown()      ? saves_panel->Key(key)
+                                : cores_panel->Key(key)) {
             update();
             return true;
         }
@@ -2881,7 +2920,7 @@ bool HomeWindow::ShelfKey(int key) {
         }
         if (renaming && (key == Qt::Key_Return || key == Qt::Key_Enter) && page_row < page_rows.size() &&
             !(page.kind == Item::Settings && page.system == QStringLiteral("Developer"))) {
-            Rename(page.kind == Item::Settings || page.kind == Item::Dictionaries || page.kind == Item::Scripts || page.kind == Item::Cores ? page.system : page.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics"),
+            Rename(page.kind == Item::Settings || page.kind == Item::Dictionaries || page.kind == Item::Scripts || page.kind == Item::Cores || page.kind == Item::Saves ? page.system : page.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics"),
                    page_rows[page_row].title);
             return true;
         }
@@ -3280,6 +3319,26 @@ bool HomeWindow::ShelfClick(const QPointF& at) {
             } else if (hit.kind == 29) {
                 shelf_choice = hit.index;
                 SetStage(true);
+            } else if (hit.kind == 36 || hit.kind == 37) {
+                // The keys under a game page's play key (PaintGameKeys): its backlog, or off the shelf.
+                if (hit.index >= 0 && hit.index < ShelfTitles().size()) {
+                    shelf_choice = hit.index;
+                }
+                if (hit.kind == 36) {
+                    SetLog(true);
+                } else {
+                    AskRemoveTitle();
+                }
+            } else if (hit.kind == 38) {
+                // The game page's RESUME FROM LAST STATE: the game started from its resume state.
+                const QList<ShelfTitle>& titles = ShelfTitles();
+                if (hit.index >= 0 && hit.index < titles.size() && saves_panel != nullptr) {
+                    shelf_choice = hit.index;
+                    sounds.Play(Sound::Select);
+                    if (!saves_panel->PlayResume(titles[hit.index].game.path)) {
+                        Say(QStringLiteral("Couldn't find the resume state"));
+                    }
+                }
             } else if (hit.kind == 35) {
                 // The game page's REMOVE: the same question as Delete.
                 AskRemoveTitle();
@@ -3672,6 +3731,14 @@ void HomeWindow::PaintShelf() {
         p.setOpacity(wizard_at);
         p.translate(0, 18 * (1 - wizard_at));
         PaintWizard(p);
+        p.restore();
+    }
+    // The program's version, small in the corner under everything's foot: never a hit.
+    {
+        const QFont face = ShelfFont(shelf_look->mono, 8.5, 0.14);
+        p.save();
+        p.setOpacity(p.opacity() * 0.7);
+        Put(p, face, SheetW - 14, SheetH - 10, QStringLiteral(FUROSHIKI_VERSION).toUpper(), shelf_look->muted, 1);
         p.restore();
     }
 }
@@ -4818,7 +4885,7 @@ void HomeWindow::PaintPages(QPainter& p) {
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
     const QFont value = ShelfFont(l.mono, 12.5, 0.05);
     // What the page's rows are called under: a settings page's own name, else its label.
-    const QString page_name = item.kind == Item::Settings || item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores ? item.system
+    const QString page_name = item.kind == Item::Settings || item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves ? item.system
                               : item.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics");
     const auto page_label = [&](const Item& one) { return Labelled(QStringLiteral("Page"), one.label).toUpper(); };
 
@@ -4920,7 +4987,7 @@ void HomeWindow::PaintPages(QPainter& p) {
                  {QStringLiteral("ESC BACK"), Qt::Key_Escape}});
         return;
     }
-    if (item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores) {
+    if (item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves) {
         // A list of its own stands here (dictionary_panel.h, placed by PlaceDictionaries): only
         // the foot is the page's.
         p.restore();
@@ -4934,10 +5001,12 @@ void HomeWindow::PaintPages(QPainter& p) {
                      {pages_back ? QStringLiteral("ESC BACK TO GAME") : QStringLiteral("ESC LIBRARY"), Qt::Key_Escape}});
         } else if (item.kind == Item::Dictionaries ? static_cast<bool>(dictionary_panel)
                    : item.kind == Item::Scripts    ? static_cast<bool>(scripts_panel)
+                   : item.kind == Item::Saves      ? static_cast<bool>(saves_panel)
                                                    : static_cast<bool>(cores_panel)) {
             PutKeys(p, tiny, ShelfRight, 674,
                     item.kind == Item::Dictionaries ? dictionary_panel->KeyHints()
                     : item.kind == Item::Scripts    ? scripts_panel->KeyHints()
+                    : item.kind == Item::Saves      ? saves_panel->KeyHints()
                                                     : cores_panel->KeyHints());
         }
         return;
@@ -4975,9 +5044,6 @@ void HomeWindow::PaintPages(QPainter& p) {
         if (!core.name.isEmpty()) {
             const QString version = PlainVersion(core.version, core.name.isEmpty() ? core.id : core.name);
             facts.append(version.isEmpty() ? core.name : core.name + QLatin1Char(' ') + version);
-        }
-        if (!core.engine.isEmpty()) {
-            facts.append(core.engine);
         }
         if (core.built_in) {
             facts.append(QStringLiteral("built in"));
@@ -5274,6 +5340,7 @@ void HomeWindow::PaintStage(QPainter& p) {
     Put(p, ShelfFont(l.display, 13, 0.16), key.center().x(), key.center().y() + 4.8, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"),
         l.ground, 2);
     shelf_hits.append({key, 3, 0});
+    const double keys_bottom = PaintGameKeys(p, ShelfLeft, key.bottom() + 12, ShelfLeft + column, shelf_choice, game, true);
     // Beside it, the last day read, and where it starts when it was quit with its place kept.
     const qint64 resume = ResumeSaved(game);
     Put(p, small, key.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4,
@@ -5283,7 +5350,7 @@ void HomeWindow::PaintStage(QPainter& p) {
     }
     if (tracked != nullptr && tracked->total > 0) {
         // How far through it: a hairline, filled to what was read.
-        const QRectF bar(ShelfLeft, key.bottom() + 16, column, 2);
+        const QRectF bar(ShelfLeft, keys_bottom + 16, column, 2);
         p.fillRect(bar, l.rule);
         p.fillRect(QRectF(bar.left(), bar.top(), bar.width() * std::clamp(static_cast<double>(read) / tracked->total, 0.0, 1.0), bar.height()), l.ink);
     }
@@ -5355,9 +5422,9 @@ void HomeWindow::PaintStage(QPainter& p) {
         facts.append({QStringLiteral("30 DAYS"), QString()});
     }
     if (reading.line_count > 0) {
-        facts.append({QStringLiteral("BACKLOG"), QStringLiteral("%1 LINES ON THIS DEVICE · ↓ OPEN").arg(CountText(reading.line_count))});
+        facts.append({QStringLiteral("BACKLOG"), QStringLiteral("%1 LINES ON THIS DEVICE").arg(CountText(reading.line_count))});
     }
-    double y = ShelfTop + 312;
+    double y = std::max(ShelfTop + 312, keys_bottom + 54);
     for (const auto& fact : facts) {
         p.fillRect(QRectF(ShelfLeft, y - 19, column, 1), l.rule);
         Put(p, tiny, ShelfLeft, y, fact.first, l.muted);
@@ -5725,7 +5792,7 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 bm_bg.setColorAt(1.0, Faded(l.accent, 0.0));
                 p.fillRect(QRectF(tx, bm_top, tw, bm_h), bm_bg);
                 p.fillRect(QRectF(tx, bm_top, 2.5, bm_h), l.accent);
-                const auto& last_line = reading.lines.last();
+                const auto& last_line = reading.LastRead();
                 const QString who = last_line.speaker.isEmpty() ? QStringLiteral("LAST LINE")
                                                                 : QStringLiteral("LAST LINE · ") + last_line.speaker;
                 Put(p, tiny, tx + 12, bm_top + 16, Paint::Fit(who, tiny, tw - 90), l.muted);

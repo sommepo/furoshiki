@@ -39,6 +39,9 @@ struct Game {
     /// False for games without a text-reading script that Furoshiki still lists (serialized as
     /// "script": false).
     bool script{true};
+    /// The core that plays it, where an app has several for its console (serialized as "core"
+    /// when set; shared/cores/core_manager.h).
+    QString core;
 };
 
 /// Returns the shared Reader Home directory: READER_HOME_DIR if set (for tests), otherwise

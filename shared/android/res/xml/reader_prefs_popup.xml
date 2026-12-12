@@ -18,7 +18,7 @@
         app:iconSpaceReserved="false" />
     <ListPreference
         app:key="reader_popup_radius"
-        app:defaultValue="0"
+        app:defaultValue="12"
         app:entries="@array/reader_popup_radius_entries"
         app:entryValues="@array/reader_popup_radius_values"
         app:title="@string/reader_pref_popup_radius"
@@ -26,7 +26,7 @@
         app:iconSpaceReserved="false" />
     <ListPreference
         app:key="reader_popup_opacity"
-        app:defaultValue="100"
+        app:defaultValue="80"
         app:entries="@array/reader_popup_opacity_entries"
         app:entryValues="@array/reader_popup_opacity_values"
         app:title="@string/reader_pref_popup_opacity"

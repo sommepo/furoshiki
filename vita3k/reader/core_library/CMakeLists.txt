@@ -18,6 +18,9 @@ target_include_directories(reader_core_vita3k PRIVATE ${READER_VITA3K} ${CMAKE_S
 target_link_libraries(reader_core_vita3k PRIVATE app audio compat config ctrl dialog display gdbstub
 	gxm ime io kernel lang mem miniz modules motion packages patch renderer shader touch util
 	psvpfsparser pugixml::pugixml stb SDL3::SDL3 ${CMAKE_THREAD_LIBS_INIT} ${CMAKE_DL_LIBS})
+if(WIN32)
+	target_link_libraries(reader_core_vita3k PRIVATE winmm) # timeBeginPeriod
+endif()
 
 # What Vita3K reads as it runs, beside the module: cores/vita3k in a package.
 if(NOT ANDROID)

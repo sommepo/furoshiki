@@ -95,6 +95,7 @@ PROFILE_FOLDERS = {
     "eden/src/android/app/src/main/assets/reader/profiles": "switch",
     "xsystem4-upstream/reader/profiles": "system4",
     "xsystem4/reader/profiles": "system4",
+    "openbgi/reader/profiles": "bgi",
 }
 KINDS = ("person", "place", "thing")
 ROLES = ("main", "primary", "side", "appears")
@@ -109,6 +110,8 @@ def profiles() -> dict[str, dict]:
     out: dict[str, dict] = {}
     for folder, console in PROFILE_FOLDERS.items():
         for lua in sorted((ROOT / folder).glob("*.lua")):
+            if lua.name.startswith("engine-"):
+                continue  # an engine script reads many games and has no title of its own
             title = ""
             for line in lua.read_text(encoding="utf-8", errors="replace").splitlines()[:12]:
                 m = re.match(r"--\s*reader:\s*title\s+(.*)", line)

@@ -13,6 +13,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include "core_manager.h"
 #include "play_settings.h"
 
 namespace Home {
@@ -39,6 +40,7 @@ struct InstalledCore {
 struct CoreManifest {
     QString id, key, name, version, system, short_name, app, app_name, game_id, script_index_url;
     int api_version{};
+    int script_api{1}; ///< The script interface version the core offers (core_manager.h)
     uint32_t features{};
     bool identifies{}; ///< It can tell a game's ID from its file (reader_core_api.identify)
     uint32_t ports{1};
@@ -51,6 +53,12 @@ struct CoreManifest {
 /// Reads core.json's text. False, with `error`, when it is not one or is of a newer format.
 [[nodiscard]] bool ParseCoreJson(const QByteArray& text, CoreManifest& manifest, QString& error);
 
+/// The shared manifest (shared/cores/core_manager.h) in the program's own types.
+[[nodiscard]] CoreManifest FromShared(const ::Cores::CoreManifest& shared);
+
+/// The fields the core manager chooses a game's core by, back in its plain types.
+[[nodiscard]] ::Cores::CoreManifest ToShared(const CoreManifest& manifest);
+
 /// The console as the settings' pages and layers have it.
 [[nodiscard]] PlayConsole ConsoleOf(const CoreManifest& manifest);
 
@@ -62,5 +70,9 @@ struct CoreManifest {
 /// Keeps `json` in `cache` for a core that has no core.json of its own (one packaged before
 /// there was core.json), with its file's size and time, so that the next start need not load it.
 void KeepCoreJson(const InstalledCore& core, const QString& cache, const std::string& json);
+
+/// The folders looked in for games without being added (::Cores::FoundGameFolders on this
+/// computer): "Games" in the home folder and on each drive, and other front ends' game folders.
+[[nodiscard]] QStringList FoundGameFolders();
 
 } // namespace Home

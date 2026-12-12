@@ -183,6 +183,12 @@ bool CoreSession::LoadGame(const std::string& game, std::string& error) {
     }
     Stop();
     ApplyConsole(*core.info);
+    {
+        std::scoped_lock lock{mutex};
+        last_error.clear();
+        loaded_since_start = false;
+        start_failed = false;
+    }
     ended = false;
     if (core.api->load_game(game.c_str()) != 0) {
         ended = true;
@@ -190,6 +196,15 @@ bool CoreSession::LoadGame(const std::string& game, std::string& error) {
         return false;
     }
     return true;
+}
+
+std::string CoreSession::TakeStartProblem() {
+    std::scoped_lock lock{mutex};
+    if (!start_failed) {
+        return {};
+    }
+    start_failed = false;
+    return last_error.empty() ? std::string("The game stopped before it began") : last_error;
 }
 
 std::string CoreSession::MissingGame(const std::string& game) {
@@ -292,7 +307,14 @@ bool CoreSession::Grab(uint32_t what, GrabDone done) {
 }
 
 uint32_t CoreSession::Features() const {
-    return Home::Features(*core.info);
+    uint32_t features = Home::Features(*core.info);
+    // A PC game engine's core (System 4, BGI) cannot put a game back from a savestate: the
+    // menus offer none, and a game is never resumed from one.
+    const std::string_view key = core.info->key != nullptr ? core.info->key : "";
+    if (key == "system4" || key == "bgi") {
+        features &= ~static_cast<uint32_t>(READER_CORE_HAS_STATES);
+    }
+    return features;
 }
 
 std::vector<CoreSession::SaveLocation> CoreSession::SaveLocations(const std::string& game_id) const {
@@ -393,8 +415,13 @@ std::string CoreSession::Title() const {
     return title;
 }
 
-void CoreSession::OnLog(void*, uint32_t level, const char* message) {
+void CoreSession::OnLog(void* user, uint32_t level, const char* message) {
     CoreLog(level, std::string("core: ") + Or(message, ""));
+    if (level == READER_CORE_LOG_ERROR && user != nullptr) {
+        CoreSession& session = *From(user);
+        std::scoped_lock lock{session.mutex};
+        session.last_error = Or(message, "");
+    }
 }
 
 void CoreSession::OnGameLoading(void* user) {
@@ -415,6 +442,7 @@ void CoreSession::OnGameLoaded(void* user, const char* game_id, const char* titl
     {
         std::scoped_lock lock{session.mutex};
         session.title = Or(title, "");
+        session.loaded_since_start = true;
     }
     Reader::Engine& engine = Reader::Engine::Instance();
     engine.OnGameLoaded(id);
@@ -441,6 +469,10 @@ void CoreSession::OnGameLoaded(void* user, const char* game_id, const char* titl
 
 void CoreSession::OnGameStopped(void* user) {
     CoreSession& session = *From(user);
+    {
+        std::scoped_lock lock{session.mutex};
+        session.start_failed = !session.loaded_since_start;
+    }
     session.running = false;
     session.ended = true;
     if (SessionHooks::game_gone != nullptr) {
@@ -466,6 +498,7 @@ void CoreSession::OnFrame(void* user, uint32_t width, uint32_t height) {
     {
         std::scoped_lock lock{session.mutex};
         session.picture_size = Rect{0, 0, static_cast<int>(width), static_cast<int>(height)};
+        session.loaded_since_start = true;
     }
     Reader::Engine& engine = Reader::Engine::Instance();
     engine.OnPicture(width, height);

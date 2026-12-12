@@ -72,8 +72,9 @@ std::optional<QString> IdOfFile(const QString& name) {
     static const QRegularExpression rest(
         QRegularExpression::anchoredPattern(QStringLiteral("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*")));
     const QString id = name.left(dot);
+    // A game's ID as the console writes it, or an engine script's name.
     if (!rest.match(name.mid(dot + 1)).hasMatch() ||
-        Catalog::TitleIdOf(id + QStringLiteral(".lua")) != id) {
+        (!IsEngineId(id) && Catalog::TitleIdOf(id + QStringLiteral(".lua")) != id)) {
         return std::nullopt;
     }
     return id;
@@ -131,7 +132,26 @@ std::optional<Index> ParseIndex(const QByteArray& json, QString* error) {
         }
         index.entries.append(entry);
     }
+    for (const QJsonValue& value : root.value(QStringLiteral("engines")).toArray()) {
+        const QJsonObject object = value.toObject();
+        Entry entry;
+        entry.id = QStringLiteral("engine-") + Text(object, "engine");
+        entry.title = Text(object, "engine");
+        entry.reads = Text(object, "reads");
+        entry.api = object.value(QStringLiteral("api")).toInt(1);
+        const auto script = FileOf(object);
+        if (!IsEngineId(entry.id) || !script || script->file != entry.id + QStringLiteral(".lua")) {
+            continue;
+        }
+        entry.script = *script;
+        index.engines.append(entry);
+    }
     return index;
+}
+
+bool IsEngineId(const QString& id) {
+    static const QRegularExpression engine(QStringLiteral("^engine-[a-z0-9][a-z0-9-]*$"));
+    return engine.match(id).hasMatch();
 }
 
 QString Sha256(const QByteArray& bytes) {

@@ -289,6 +289,7 @@ Library Load(const QString& folder) {
             }
             game.cover = entry.value(QStringLiteral("cover")).toString();
             game.script = entry.value(QStringLiteral("script")).toBool(true);
+            game.core = entry.value(QStringLiteral("core")).toString();
             if (game.id.isEmpty() || (game.path.isEmpty() && NeedsFile(app))) {
                 continue;
             }

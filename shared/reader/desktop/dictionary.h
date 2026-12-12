@@ -95,8 +95,10 @@ struct TermMeta {
 
 /**
  * Dictionaries imported from Yomitan-format archives, stored for lookup by expression or
- * reading. The file has the Android app's tables and the same packing of glossaries, so a
- * reader_dict.db made by either works in the other.
+ * reading: in the dictionary engine's library where it is built (READER_DICT_ENGINE, Furoshiki),
+ * else in a SQLite file (Furochibi's service, the older emulator apps). The SQLite file has the
+ * Android app's tables and the same packing of glossaries, so a reader_dict.db made by either
+ * works in the other.
  */
 class DictionaryDatabase {
 public:
@@ -104,45 +106,15 @@ public:
 
     /// Opens (and creates) the database file, or ":memory:". "engine:FOLDER" opens the
     /// dictionary engine's library in FOLDER instead (docs/dictionary-engine.md), where it is
-    /// built (READER_DICT_ENGINE; phase 1: the tests only).
+    /// built (READER_DICT_ENGINE).
     explicit DictionaryDatabase(const QString& path);
     /**
-     * The dictionary engine's library in `library_folder` (docs/dictionary-engine.md, phase 2),
-     * where the engine is built. Dictionaries of the SQLite file at `sqlite_path` not in it yet
-     * are converted into it on a thread of their own; until that is done, lookups and the list
-     * are the SQLite file's, and a stamp in the library says it is done. Without the engine,
-     * the SQLite file as before.
+     * The dictionary engine's library in `library_folder` where the engine is built
+     * (READER_DICT_ENGINE; docs/dictionary-engine.md): `sqlite_path` is not read. Without the
+     * engine, the SQLite file at `sqlite_path`.
      */
     DictionaryDatabase(const QString& sqlite_path, const QString& library_folder);
     ~DictionaryDatabase();
-    /// Whether dictionaries are still being converted into the engine's library.
-    [[nodiscard]] bool Converting() const {
-        return converting.load();
-    }
-    /// Progress snapshot for an ongoing SQLite-to-engine dictionary migration.
-    struct Conversion {
-        int done{};
-        int total{};
-        QString title;
-        /// Progress within the currently migrating dictionary (banks and media items).
-        int step{};
-        int steps{};
-        /// True once migration finishes. Non-empty `failed` indicates incomplete dictionaries
-        /// (the old SQLite file stays active and retries on next startup).
-        bool finished{};
-        QStringList failed;
-        double seconds{};
-        /// Number of dictionaries already migrated in an earlier interrupted run.
-        int resumed{};
-    };
-    [[nodiscard]] Conversion ConversionProgress() const;
-    /**
-     * Cancels an in-progress SQLite-to-engine migration, removes any partially migrated
-     * dictionaries from the engine library, and deletes the old SQLite database so dictionaries
-     * can be re-imported fresh. Returns the titles that were in the old database, or an empty
-     * list if no migration is in progress.
-     */
-    QStringList AbandonConversion();
     /// After a batch of imports: the engine's index of the whole library made again.
     void Compact();
     /// The engine's library when it is active, else nullptr.
@@ -215,33 +187,17 @@ private:
     /// The pictures a glossary names ("path"), read from the media table; the lock is held.
     [[nodiscard]] QHash<QString, QString> MediaOf(qint64 dictionary_id, const QString& glossary_json);
 
-    /// The engine answers (it exists, and nothing is being converted into it).
+    /// The engine answers: this is the engine's library, not a SQLite file.
     [[nodiscard]] bool UseEngine() const {
-        return engine && !converting.load() && !sqlite_only.load();
+        return engine != nullptr;
     }
-    void Convert(QString sqlite_path, QString stamp);
     /// Opens (and makes, or brings up to date) the SQLite file.
     void Open(const QString& path);
 
     SqliteDb db;
     std::unique_ptr<Dict::Library> engine;
-    std::atomic<bool> converting{false};
-    /// A conversion that did not bring every dictionary: the SQLite file answers for this run.
-    std::atomic<bool> sqlite_only{false};
-    std::atomic<int> conversion_done{0};
-    std::atomic<int> conversion_total{0};
-    std::atomic<int> conversion_step{0};
-    std::atomic<int> conversion_steps{0};
-    std::atomic<int> conversion_resumed{0};
-    std::atomic<bool> conversion_finished{false};
-    double conversion_seconds{};
-    QStringList conversion_failed;
-    mutable QMutex conversion_mutex;
-    QString conversion_title;
-    std::atomic<bool> stopping{false};
-    QString old_path;   ///< The SQLite file being moved (AbandonConversion)
-    QString stamp_path; ///< The library's stamp that says the move is over
-    std::thread converter;
+    /// Rebuilds the engine's index at the start when dictionaries are not in it yet.
+    std::thread compactor;
     QMutex mutex;
     bool styles_known{};
     std::atomic<quint64> change_count{};

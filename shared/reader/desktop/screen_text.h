@@ -197,7 +197,7 @@ struct Word {
     Span span;
     /// Where it is drawn (its part on the line it begins on); null while it is not drawn.
     QRectF place;
-    /// Not in Anki yet.
+    /// A word the shoulder buttons stop at (New): not in Anki yet, and not passed over as common.
     bool unknown{};
 };
 
@@ -211,12 +211,19 @@ enum class Way { Left, Right, Up, Down };
  */
 [[nodiscard]] QList<Span> Words(const QString& text, const std::function<int(int offset)>& match,
                                 int from = 0);
-/// Where the cursor waits when a line comes: its first word not in Anki, else its first word,
+/**
+ * True for a word the shoulder buttons stop at: one that is not in Anki (`not_in_anki`) and is
+ * not passed over as common. A word is common when its `rank` in the frequency dictionaries is
+ * `skip_rank` or lower (1 is the most common word). A word without a rank is never common, and
+ * `skip_rank` 0 passes no word over.
+ */
+[[nodiscard]] bool New(bool not_in_anki, std::optional<qint64> rank, int skip_rank);
+/// Where the cursor waits when a line comes: its first new word (New), else its first word,
 /// among those of the text `text` (every text for -1). -1: no word.
 [[nodiscard]] int Landing(const QList<Word>& words, int text = -1);
 /// The next (by 1) or previous (-1) word that is drawn; `at` where there is none.
 [[nodiscard]] int Step(const QList<Word>& words, int at, int by);
-/// The same among the words not in Anki.
+/// The same among the new words (New).
 [[nodiscard]] int StepUnknown(const QList<Word>& words, int at, int by);
 /// The drawn word nearest to `at` in the picture that way: in the nearest line that way, the
 /// one closest across. `at` where there is none.

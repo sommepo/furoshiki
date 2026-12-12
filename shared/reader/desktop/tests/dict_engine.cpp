@@ -8,9 +8,7 @@
 
 #include <cstdio>
 #include <catch2/catch_test_macros.hpp>
-#include <QElapsedTimer>
 #include <QFile>
-#include <QThread>
 #include "dict/library.h"
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/sqlite_db.h"
@@ -183,22 +181,4 @@ TEST_CASE("Dictionary engine: every row and every lookup as SQLite has them", "[
     std::printf("lookups: %ld compared\n", lookups);
     std::printf("differences: %ld\n", differences.count);
     CHECK(differences.count == 0);
-}
-
-// Converting a real SQLite file into the engine's library, timed (the file is not changed).
-//   READER_CONVERT_DB=reader_dict.db READER_CONVERT_LIBRARY=folder reader_desktop_tests "[.convert]"
-TEST_CASE("Dictionary engine: converting a SQLite file", "[.convert]") {
-    const QString old = qEnvironmentVariable("READER_CONVERT_DB");
-    const QString library = qEnvironmentVariable("READER_CONVERT_LIBRARY");
-    if (old.isEmpty() || library.isEmpty()) {
-        SKIP("READER_CONVERT_DB and READER_CONVERT_LIBRARY name nothing");
-    }
-    QElapsedTimer clock;
-    clock.start();
-    DictionaryDatabase converted(old, library);
-    while (converted.Converting()) {
-        QThread::msleep(100);
-    }
-    std::printf("converted %lld dictionaries in %.1f s\n", static_cast<long long>(converted.Dictionaries().size()),
-                clock.elapsed() / 1000.0);
 }

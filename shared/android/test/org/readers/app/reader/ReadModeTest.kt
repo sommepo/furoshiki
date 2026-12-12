@@ -64,6 +64,15 @@ class ReadModeTest {
             WordWalk.Word(0, spans[2], Area(0f, 30f, 40f, 50f), unknown = true),
             WordWalk.Word(0, spans[3], Area(42f, 30f, 82f, 50f), unknown = false),
         )
+        // A new word: not in Anki, and not passed over as common (rank 1 to the limit).
+        assertTrue(WordWalk.isNew(true, null, 1000))
+        assertFalse(WordWalk.isNew(false, null, 1000))
+        assertFalse(WordWalk.isNew(true, 1, 1000))
+        assertFalse(WordWalk.isNew(true, 1000, 1000))
+        assertTrue(WordWalk.isNew(true, 1001, 1000))
+        assertTrue(WordWalk.isNew(true, 1, 0))
+        assertFalse(WordWalk.isNew(false, 5000, 0))
+        assertTrue(WordWalk.isNew(true, 0, 1000))
         // Lands on first unknown word.
         assertEquals(2, WordWalk.landing(words))
         // Step right/left and move up/down between rows.

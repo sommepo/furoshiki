@@ -48,13 +48,49 @@ object Letterbox {
         return if (keepsEnough) trimmed else full
     }
 
-    /** [bitmap] cropped to [bounds]; the same object when there is nothing to remove. */
-    fun trim(bitmap: Bitmap): Bitmap {
+    /**
+     * The largest rectangle of the shape [across]:[down] in the middle of [bounds]: the sides cut
+     * off a picture wider than that shape, the top and bottom off one taller. [bounds] itself when
+     * the shape is not a ratio or already fits within a pixel.
+     */
+    fun cropTo(bounds: Bounds, across: Int, down: Int): Bounds {
+        if (across <= 0 || down <= 0 || bounds.width <= 0 || bounds.height <= 0) return bounds
+        val width = bounds.width.toLong()
+        val height = bounds.height.toLong()
+        return if (width * down > height * across) {
+            val cut = (height * across / down).toInt()
+            if (width - cut <= 1) bounds
+            else (bounds.left + ((width - cut) / 2).toInt()).let { Bounds(it, bounds.top, it + cut, bounds.bottom) }
+        } else {
+            val cut = (width * down / across).toInt()
+            if (height - cut <= 1) bounds
+            else (bounds.top + ((height - cut) / 2).toInt()).let { Bounds(bounds.left, it, bounds.right, it + cut) }
+        }
+    }
+
+    /** A ratio as the settings write it ("16:9") as its two numbers; null for anything else. */
+    fun parseRatio(text: String): Pair<Int, Int>? {
+        val parts = text.split(':')
+        if (parts.size != 2) return null
+        val across = parts[0].trim().toIntOrNull() ?: return null
+        val down = parts[1].trim().toIntOrNull() ?: return null
+        return if (across in 1..100 && down in 1..100) Pair(across, down) else null
+    }
+
+    /** The black bars cut off, then the middle of the ratio in [crop] kept where it is one. */
+    fun forCard(pixels: IntArray, width: Int, height: Int, crop: String): Bounds {
+        val trimmed = bounds(pixels, width, height)
+        val ratio = parseRatio(crop) ?: return trimmed
+        return cropTo(trimmed, ratio.first, ratio.second)
+    }
+
+    /** [bitmap] cropped as [forCard] says; the same object when there is nothing to remove. */
+    fun trim(bitmap: Bitmap, crop: String = "bars"): Bitmap {
         val width = bitmap.width
         val height = bitmap.height
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val b = bounds(pixels, width, height)
+        val b = forCard(pixels, width, height, crop)
         if (b.width == width && b.height == height) return bitmap
         return Bitmap.createBitmap(bitmap, b.left, b.top, b.width, b.height)
     }

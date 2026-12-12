@@ -37,7 +37,8 @@ if [ -z "${READER_HOME_CORES:-}" ]; then
                "$root/../eden/build-core/bin/reader_core_eden.so" \
                "$root/../vita3k/build-core/bin/reader_core_vita3k.so" \
                "$root/../xsystem4-upstream/build-core/out/reader_core_xsystem4.so" \
-               "$root/../xsystem4/build-core/out/reader_core_xsystem4_rancex.so"; do
+               "$root/../xsystem4/build-core/out/reader_core_xsystem4_rancex.so" \
+               "$root/../openbgi/build-core/out/reader_core_openbgi.so"; do
     [ -f "$built" ] && ln -sfn "$(realpath "$built")" "$cores/$(basename "$built")"
   done
   # PPSSPP's assets beside its core, where it looks when the console's system folder has none.

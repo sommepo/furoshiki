@@ -45,6 +45,42 @@ class ScriptStoreTest {
     private fun folder() = ScriptStore.Folder(File(Files.createTempDirectory("scripts").toFile(), "profiles"))
 
     @Test
+    fun engineScriptsOfAListAreInstalledAsScriptsAre() {
+        val source = "-- reader: no hooks\n-- reader: engine made-up\n-- reader: modules A B\nlocal x = 1\n".toByteArray()
+        val engine = { name: String, fileName: String -> file(fileName, source).put("engine", name).put("reads", "Dialogue").put("api", 1) }
+        val root = JSONObject(String(list(older)))
+        // One whose file is not named after it, and one whose name is not an engine's, are passed over.
+        root.put("engines", JSONArray().put(engine("made-up", "engine-made-up.lua")).put(engine("made-up", "engine-other.lua"))
+            .put(engine("Made_Up", "engine-Made_Up.lua")))
+        val json = root.toString().toByteArray()
+        assertEquals(1, ScriptStore.parseIndex(json).size)
+        val engines = ScriptStore.parseEngines(json)
+        assertEquals(listOf("engine-made-up"), engines.map { it.id })
+        assertTrue(ScriptStore.isEngineId("engine-made-up"))
+        assertFalse(ScriptStore.isEngineId("engine-"))
+
+        val dir = Files.createTempDirectory("engines").toFile()
+        val folder = ScriptStore.Folder(dir)
+        val kept = ScriptStore.fetcher
+        try {
+            ScriptStore.fetcher = { address -> if (address.endsWith("/engine-made-up.lua")) source else throw IllegalStateException(address) }
+            // The app comes with it: nothing to fetch.
+            assertEquals(emptyList<String>(), ScriptStore.installEngines(json, "https://example.invalid/x/index.json", folder) { source })
+            assertFalse(File(dir, "engine-made-up.lua").exists())
+            // It does not: fetched and installed, once.
+            assertEquals(listOf("made-up"), ScriptStore.installEngines(json, "https://example.invalid/x/index.json", folder) { null })
+            assertTrue(File(dir, "engine-made-up.lua").readBytes().contentEquals(source))
+            assertEquals(emptyList<String>(), ScriptStore.installEngines(json, "https://example.invalid/x/index.json", folder) { null })
+            // One the user changed is left alone.
+            File(dir, "engine-made-up.lua").writeText("-- mine\n")
+            assertEquals(emptyList<String>(), ScriptStore.installEngines(json, "https://example.invalid/x/index.json", folder) { null })
+        } finally {
+            ScriptStore.fetcher = kept
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun thePublishedListIsRead() {
         val entry = entryOf(list(older, withTable = true))
         assertEquals(Console.Test.SCRIPT_GAME, entry.id)

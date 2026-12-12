@@ -83,7 +83,7 @@ struct Want {
     QString system;         ///< The console, as the library names it
     QString exe_path, exe_name;
     QString vndb;           ///< Its record's VNDB ID ("v12345"), where it has one
-    QString release;        ///< The VNDB release whose box is wanted ("r73212"; a PC game module's), else the best one
+    QString release;        ///< The VNDB release whose box is wanted ("r73212"), else the best one
     QString path;           ///< The game's file, where the library has it (a 3DS game's product code)
     QString gametdb;        ///< Its record's GameTDB ID of this console, where it has one
 };
@@ -94,7 +94,7 @@ struct Candidate {
     QString label;  ///< Which box: a release's name, "By disc ID", a region
     QString meta;   ///< Its languages, year and size, said briefly
     QString url;
-    int rank{};     ///< Higher first within its source (the edition a module names, a Japanese release)
+    int rank{};     ///< Higher first within its source (the edition named, a Japanese release)
     QImage picture; ///< As downloaded, at most 1400 high
 };
 

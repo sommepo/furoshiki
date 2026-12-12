@@ -15,7 +15,7 @@
 # quits; then the program is started again with the title (--lines ID) and must start it again.
 # FUROCHIBI_BUILT names the Furochibi checkout whose .venv, dist/reader-bridge and build/state/hf
 # (the OCR model) are used: by default the one beside this folder; in a worktree, the main
-# checkout's. READER_OCR_DICT names a reader_dict.db for the lookup (a copy is used).
+# checkout's. READER_OCR_DICT names a dictionary engine library (a Furoshiki data folder's dictionaries folder) for the lookup (a copy is used).
 # READER_OCR_THEME names the shelf's theme for the pictures (mono, paper, kon, solarized).
 # The stand-in window is given a place on the stand-in screen (READER_HOME_FAKE_WINDOW_PLACE),
 # so that the layer over the window is made too and a word is looked up through it.
@@ -45,7 +45,7 @@ home="$root/private/ocr-test$([ "$local_helper" = 1 ] && echo -helper || true)$(
 rm -rf "$home"
 mkdir -p "$home/data/program" "$home/config" "$home/state"
 if [ -n "${READER_OCR_DICT:-}" ]; then
-  cp "$READER_OCR_DICT" "$home/data/reader_dict.db"
+  cp -r "$READER_OCR_DICT" "$home/data/dictionaries"
 fi
 # A Unix socket's path is short: the engine's is in a folder of its own.
 sockets="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/furoshiki-ocr.XXXXXX")"
@@ -280,7 +280,7 @@ print(f"the helper kept {len(helper)} lines; characters in the page's file: {cha
 for line in log.splitlines():
     if "strip:" in line or "ocr:" in line:
         print(line.strip())
-if (home / "data/reader_dict.db").exists():
+if (home / "data/dictionaries").exists():
     if not any("strip:" in line and "popup open" in line for line in log.splitlines()):
         problems.append("the strip's lookup did not open its popup")
     # The line stands on the screen some 3.6 s of every 5.3: one of the four tries finds it there.

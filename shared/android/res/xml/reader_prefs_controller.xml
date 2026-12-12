@@ -53,6 +53,12 @@
         app:showSeekBarValue="true"
         app:title="@string/reader_pref_cursor_speed"
         app:iconSpaceReserved="false" />
+    <!-- In lookup mode the shoulder buttons pass over a word this common (WordWalk.isNew). -->
+    <EditTextPreference
+        app:key="reader_read_skip_rank"
+        app:defaultValue="1000"
+        app:title="@string/reader_pref_read_skip_rank"
+        app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat
         app:key="reader_cursor_frame"
         app:defaultValue="false"

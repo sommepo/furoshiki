@@ -61,6 +61,7 @@ const QString ReaderSettings::KeyStatsInstall = QStringLiteral("reader_stats_ins
 const QString ReaderSettings::KeyCursorToggle = QStringLiteral("reader_cursor_toggle");
 const QString ReaderSettings::KeyReadStart = QStringLiteral("reader_read_start");
 const QString ReaderSettings::KeyReadHints = QStringLiteral("reader_read_hints");
+const QString ReaderSettings::KeyReadSkipRank = QStringLiteral("reader_read_skip_rank");
 const QString ReaderSettings::KeyReadMark = QStringLiteral("reader_read_mark");
 const QString ReaderSettings::KeyCursorSpeed = QStringLiteral("reader_cursor_speed");
 const QString ReaderSettings::KeyCursorFrame = QStringLiteral("reader_cursor_frame");
@@ -88,6 +89,8 @@ const QString ReaderSettings::KeyExplainCommand = QStringLiteral("reader_explain
 const QString ReaderSettings::KeyExplainModel = QStringLiteral("reader_explain_model");
 const QString ReaderSettings::KeyScreenshotCache = QStringLiteral("reader_screenshot_cache");
 const QString ReaderSettings::KeyScreenshotWidth = QStringLiteral("reader_screenshot_width");
+const QString ReaderSettings::KeyPictureFormat = QStringLiteral("reader_picture_format");
+const QString ReaderSettings::KeyPictureCrop = QStringLiteral("reader_picture_crop");
 const QString ReaderSettings::KeyCardAudio = QStringLiteral("reader_card_audio");
 const QString ReaderSettings::KeyCardAudioGame = QStringLiteral("reader_card_audio_game_");
 const QString ReaderSettings::KeyAnkiTransport = QStringLiteral("reader_anki_transport");
@@ -453,11 +456,11 @@ void ReaderSettings::CarryDictionarySettings(const QString& from, const QString&
     Sync();
 }
 int ReaderSettings::PopupOpacity() const {
-    const int value = Int(KeyPopupOpacity, 90, 0, 100);
+    const int value = Int(KeyPopupOpacity, 80, 0, 100);
     return value == 0 ? 0 : std::max(20, value);
 }
 int ReaderSettings::PopupRadius() const {
-    return Int(KeyPopupRadius, -1, -1, 28);
+    return Int(KeyPopupRadius, 12, -1, 28);
 }
 int ReaderSettings::PopupCompact() const {
     return Int(KeyPopupCompact, 0, 0, 9);
@@ -567,6 +570,9 @@ bool ReaderSettings::ReadMark() const {
 }
 bool ReaderSettings::ReadHints() const {
     return Bool(KeyReadHints, true);
+}
+int ReaderSettings::ReadSkipRank() const {
+    return Int(KeyReadSkipRank, 1000, 0, 100000);
 }
 int ReaderSettings::CursorSpeed() const {
     return Int(KeyCursorSpeed, 100, 25, 300);
@@ -709,6 +715,19 @@ int ReaderSettings::ScreenshotCacheLines() const {
 }
 int ReaderSettings::ScreenshotMaxWidth() const {
     return Int(KeyScreenshotWidth, 1280, 320, 3840);
+}
+QString ReaderSettings::PictureFormat() const {
+    return String(KeyPictureFormat, {}).trimmed().toLower() == QStringLiteral("webp") ? QStringLiteral("webp")
+                                                                                     : QStringLiteral("jpeg");
+}
+QString ReaderSettings::PictureCrop() const {
+    const QString value = String(KeyPictureCrop, {}).trimmed();
+    for (const char* ratio : {"16:9", "16:10", "4:3", "3:2"}) {
+        if (value == QLatin1String(ratio)) {
+            return value;
+        }
+    }
+    return QStringLiteral("bars");
 }
 
 ReaderSettings::SaveSyncMethod ReaderSettings::SaveSyncMode() const {

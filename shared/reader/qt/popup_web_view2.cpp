@@ -5,7 +5,7 @@
 // tells the popup what it has to say with chrome.webview.postMessage. WebView2Loader.dll, which
 // finds the installed engine, ships beside the program (Microsoft's WebView2 SDK, BSD licence)
 // and is loaded when the first popup is made: without it, or without the engine, there is no
-// web popup and the popup draws itself.
+// web popup and the popup draws itself (the log says why).
 
 #if defined(_WIN32)
 
@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QTimer>
 #include <windows.h>
 #include "WebView2.h"
 #include "reader/qt/popup_web.h"
@@ -120,7 +121,7 @@ public:
                 return S_OK;
             }
             if (FAILED(result) || !environment) {
-                self->Received(QStringLiteral("{\"type\":\"failed\"}"));
+                self->Fail(QStringLiteral("no WebView2 engine (0x%1)").arg(static_cast<quint32>(result), 8, 16, QLatin1Char('0')));
                 return result;
             }
             auto* ctrl_done = new ControllerDone([self](HRESULT made, ICoreWebView2Controller* made_controller) {
@@ -133,7 +134,7 @@ public:
                 if (SUCCEEDED(made) && made_controller) {
                     self->Start(made_controller);
                 } else {
-                    self->Received(QStringLiteral("{\"type\":\"failed\"}"));
+                    self->Fail(QStringLiteral("WebView2 could not make its view (0x%1)").arg(static_cast<quint32>(made), 8, 16, QLatin1Char('0')));
                 }
                 return made;
             });
@@ -146,8 +147,28 @@ public:
         if (qEnvironmentVariableIsEmpty("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")) {
             qputenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required");
         }
-        Loader()(nullptr, folder.c_str(), nullptr, env_done);
+        // Without the WebView2 runtime the loader is there but the call fails at once, and its
+        // handler is not called: the popup would stay an empty box.
+        const HRESULT started = Loader()(nullptr, folder.c_str(), nullptr, env_done);
         env_done->Release();
+        if (FAILED(started)) {
+            QMetaObject::invokeMethod(
+                this,
+                [self, started] {
+                    if (self) {
+                        self->Fail(QStringLiteral("the WebView2 runtime is not installed or could not start (0x%1)")
+                                       .arg(static_cast<quint32>(started), 8, 16, QLatin1Char('0')));
+                    }
+                },
+                Qt::QueuedConnection);
+            return;
+        }
+        // An engine that neither starts nor fails would leave the box empty too.
+        QTimer::singleShot(StartLimitMs, this, [self] {
+            if (self && !self->controller) {
+                self->Fail(QStringLiteral("WebView2 did not start within %1 s").arg(StartLimitMs / 1000));
+            }
+        });
     }
 
     ~WebView2Popup() override {
@@ -178,7 +199,23 @@ protected:
     }
 
 private:
+    static constexpr int StartLimitMs = 15000;
+
+    /// Gives up on the engine: the popup draws itself from now on, and the log says why.
+    void Fail(const QString& why) {
+        if (failed) {
+            return;
+        }
+        failed = true;
+        qWarning("popup: %s; the popup uses the simple look", qUtf8Printable(why));
+        Received(QStringLiteral("{\"type\":\"failed\"}"));
+    }
+
     void Start(ICoreWebView2Controller* made) {
+        if (failed) {
+            made->Close();
+            return;
+        }
         controller = made;
         controller->AddRef();
         controller->get_CoreWebView2(&webview);
@@ -259,6 +296,7 @@ private:
     EventRegistrationToken message_token{};
     bool has_focus_token{};
     bool has_message_token{};
+    bool failed{};
 };
 
 } // namespace

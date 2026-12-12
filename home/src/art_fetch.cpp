@@ -771,7 +771,7 @@ void Finder::Releases(const QString& vn) {
             if (!platforms.contains(platform)) {
                 continue; // only this console's boxes, never another's
             }
-            // The edition a game module names (its @release) before any other.
+            // The edition named (Want::release) before any other.
             const bool named = !want.release.isEmpty() && release.value(QStringLiteral("id")).toString() == want.release;
             const int rank = (named ? 4 : 0) + (japanese ? 2 : 0) + (platforms.size() == 1 ? 1 : 0);
             for (const QJsonValue& picture : release.value(QStringLiteral("images")).toArray()) {

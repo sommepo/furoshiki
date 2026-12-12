@@ -74,6 +74,8 @@ TEXTS = [
     ("titles/LICENSE", "Names-data-ODbL-DbCL.txt", ("windows", "android", "linux")),
     ("home/publish/licenses/GCC-Runtime-Library-Exception-3.1.txt", "GCC-Runtime-Library-Exception-3.1.txt", ("windows",)),
     ("home/publish/licenses/winpthreads-COPYING.txt", "winpthreads-COPYING.txt", ("windows",)),
+    # libwebp, built into Qt's WebP plugin (imageformats/qwebp), which writes WebP card pictures.
+    ("home/publish/licenses/libwebp-COPYING.txt", "libwebp-COPYING.txt", ("windows", "linux")),
     ("home/publish/licenses/ONNXRuntime-LICENSE.txt", "ONNXRuntime-LICENSE.txt", ("android",)),
     # The game ID reader's libchdr (shared/identify) and the zstd and LZMA code it bundles.
     ("shared/identify/libchdr/LICENSE.txt", "libchdr-LICENSE.txt", ("windows", "android", "linux")),

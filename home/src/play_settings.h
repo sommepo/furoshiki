@@ -61,10 +61,24 @@ struct PlaySetting {
 };
 
 /// A console the program has a core for, and what that core understands.
-/// A core that plays a PC game engine's games (xsystem4's System 4), not a console's: its
-/// games are PC games, shown under PC; the engine is a detail of the core and of each game.
+/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI), not a
+/// console's: its games are PC games, shown under PC; the engine is a detail of the core and of
+/// each game.
 [[nodiscard]] inline bool IsPcEngine(const QString& key) {
-    return key == QLatin1String("system4");
+    return key == QLatin1String("system4") || key == QLatin1String("bgi");
+}
+
+/// The system a PC engine core's games are listed under: each engine has its own place in the
+/// game lists ("System 4", "BGI"); empty for a console.
+[[nodiscard]] inline QString PcEngineSystem(const QString& key) {
+    return key == QLatin1String("system4") ? QStringLiteral("System 4")
+           : key == QLatin1String("bgi")   ? QStringLiteral("BGI")
+                                           : QString();
+}
+
+/// A system whose games are PC games, for box art and the case's shape: "PC" or an engine's.
+[[nodiscard]] inline bool IsPcSystem(const QString& system) {
+    return system == QLatin1String("PC") || system == QLatin1String("System 4") || system == QLatin1String("BGI");
 }
 
 struct PlayConsole {

@@ -450,20 +450,10 @@ class HomeActivity : AppCompatActivity() {
      * with one display, on this one, over the game.
      */
     private fun startCompanion(path: String, game: String) {
-        // Require a visible, active, non-private presentation display distinct from the main screen
-        // (matching SecondScreen). Virtual displays (casting, desktop mode, screen recorders) would
-        // otherwise receive the companion off-screen, making Launch appear unresponsive.
-        val manager = getSystemService(android.hardware.display.DisplayManager::class.java)
-        val main = manager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        // The second display by the app's one rule (ReaderSettings.secondDisplayOf): a virtual
+        // display (casting, desktop mode, a screen recorder) would show the companion off-screen.
         val lower = LowerActivity.live?.display?.displayId
-            ?: manager.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-                .firstOrNull {
-                    it.displayId != android.view.Display.DEFAULT_DISPLAY && it.isValid &&
-                        it.state == android.view.Display.STATE_ON &&
-                        it.flags and android.view.Display.FLAG_PRIVATE == 0 &&
-                        it.flags and android.view.Display.FLAG_PRESENTATION != 0 &&
-                        it.name != main?.name
-                }?.displayId
+            ?: io.github.sommepo.furoshiki.reader.ReaderSettings.secondDisplayOf(this)?.displayId
         val list = io.github.sommepo.furoshiki.companion.AppTitles.list(this)
         val title = (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optString("id") == game }?.optString("title").orEmpty()
         val intent = Intent(this, io.github.sommepo.furoshiki.companion.CompanionActivity::class.java)
@@ -580,12 +570,8 @@ class HomeActivity : AppCompatActivity() {
         if (hasFocus) AudioFocus.take(this, game = false, again = true)
     }
 
-    /** The dictionaries' move into the engine, said and shown on this screen (ConversionPrompt). */
-    private val conversion by lazy { ConversionPrompt(this) }
-
     override fun onResume() {
         super.onResume()
-        conversion.resume()
         AudioFocus.take(this, game = false)
         steam.start()
         window.insetsController?.let {
@@ -709,7 +695,6 @@ class HomeActivity : AppCompatActivity() {
         getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays)
         hideLower()
         LowerActivity.live?.tell()
-        conversion.pause()
         super.onPause()
     }
 
@@ -825,17 +810,8 @@ class HomeActivity : AppCompatActivity() {
     /** What the first page last said the second shows: a page shown later starts with it. */
     private var lowerShown = ""
 
-    private fun secondDisplay(): android.view.Display? {
-        val manager = getSystemService(android.hardware.display.DisplayManager::class.java)
-        val main = manager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        return manager.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { d ->
-                d.displayId != android.view.Display.DEFAULT_DISPLAY && d.displayId != display?.displayId && d.isValid &&
-                    d.state == android.view.Display.STATE_ON &&
-                    (d.flags and android.view.Display.FLAG_PRIVATE) == 0 &&
-                    d.name != main?.name
-            }
-    }
+    private fun secondDisplay(): android.view.Display? =
+        io.github.sommepo.furoshiki.reader.ReaderSettings.secondDisplayOf(this, display?.displayId)
 
     @SuppressLint("SetJavaScriptEnabled")
     private inner class LowerPage(display: android.view.Display) : android.app.Presentation(this@HomeActivity, display) {
@@ -1771,8 +1747,9 @@ class HomeActivity : AppCompatActivity() {
         fun reading(game: String): String {
             val days = JSONArray()
             for ((day, c) in database.dailyHistory(game, 30)) days.put(JSONObject().put("day", day).put("chars", c.characters))
-            // Include the most recent read line for the secondary display's selected-title view.
-            val last = runCatching { database.recentLines(game, 1).firstOrNull()?.line?.text }.getOrNull().orEmpty()
+            // The last line read, for the secondary display's selected-title view: a line read while
+            // the statistics were paused is not where the reading stands.
+            val last = runCatching { database.lastReadLine(game)?.line?.text }.getOrNull().orEmpty()
             return JSONObject().put("days", days).put("lines", database.lineCount(game)).put("last", last).toString()
         }
 
@@ -2335,6 +2312,7 @@ class HomeActivity : AppCompatActivity() {
                     GameScriptsActivity::class.java
                 }
                 "statistics" -> ReaderStatsActivity::class.java
+                "saves" -> SavesActivity::class.java
                 "licences" -> LicencesActivity::class.java
                 "cores" -> {
                     // Back from it, the games are looked for again where a core came, went or changed.
@@ -2343,6 +2321,12 @@ class HomeActivity : AppCompatActivity() {
                     CoresActivity::class.java
                 }
                 else -> return
+            }
+            // Saves lays itself out over both screens (its list here, the game in hand on the
+            // second display), so it opens on this display like a page of one screen.
+            if (screen == "saves") {
+                runOnUiThread { startActivity(HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, activity))) }
+                return
             }
             startOnLower(HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, activity)))
         }

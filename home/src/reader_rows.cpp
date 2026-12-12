@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <QLocale>
 #include <QList>
 #include "reader/desktop/settings.h"
 #include "reader_rows.h"
@@ -125,6 +126,14 @@ const QList<Entry>& Entries() {
             Number("Start the clip earlier by", Settings::KeyAudioLead, &Settings::AudioLeadMs, 0, 2000, 50, "MS"),
             Number("Pictures kept", Settings::KeyScreenshotCache, &Settings::ScreenshotCacheLines, 0, 200, 10, "LINES"),
             Number("Picture width, at most", Settings::KeyScreenshotWidth, &Settings::ScreenshotMaxWidth, 320, 3840, 160, "PX"),
+            Chosen("Picture format", Settings::KeyPictureFormat, text(&Settings::PictureFormat),
+                   {{QStringLiteral("JPEG"), QStringLiteral("jpeg")}, {QStringLiteral("WebP"), QStringLiteral("webp")}}),
+            Chosen("Crop pictures to", Settings::KeyPictureCrop, text(&Settings::PictureCrop),
+                   {{QStringLiteral("Black bars only"), QStringLiteral("bars")},
+                    {QStringLiteral("16:9"), QStringLiteral("16:9")},
+                    {QStringLiteral("16:10"), QStringLiteral("16:10")},
+                    {QStringLiteral("4:3"), QStringLiteral("4:3")},
+                    {QStringLiteral("3:2"), QStringLiteral("3:2")}}),
             // Sources
             Switch("Copy each line to the clipboard", Settings::KeyClipboardAuto, &Settings::ClipboardAuto),
 #ifndef READER_NO_TEXT_SERVER
@@ -148,8 +157,11 @@ const QList<Entry>& Entries() {
                     {QStringLiteral("L3 + R3"), QStringLiteral("l3+r3")},
                     {QStringLiteral("LB + RB"), QStringLiteral("lb+rb")},
                     {QStringLiteral("Always during dialogue"), QStringLiteral("always")}}),
-            Switch("Reading mark", Settings::KeyReadMark, &Settings::ReadMark),
-            Switch("Reading hints", Settings::KeyReadHints, &Settings::ReadHints),
+            Switch("Lookup mode mark", Settings::KeyReadMark, &Settings::ReadMark),
+            Switch("Lookup mode hints", Settings::KeyReadHints, &Settings::ReadHints),
+            // The shoulder buttons pass over a word this common (WordWalk::New). Typed, or
+            // changed by a hundred with the arrows; 0 passes no word over.
+            Number("Frequency threshold for Lookup mode", Settings::KeyReadSkipRank, &Settings::ReadSkipRank, 0, 100000, 100, ""),
             Number("Pointer speed", Settings::KeyCursorSpeed, &Settings::CursorSpeed, 25, 300, 5, "%"),
             Switch("Frame the character pointed at", Settings::KeyCursorFrame, &Settings::CursorFrame),
             Switch("Pointer jumps to each new line", Settings::KeyCursorHome, &Settings::CursorHome),
@@ -201,6 +213,10 @@ QString Value(const Settings& settings, const QString& name) {
         // Nothing after so many seconds is "never", not "0 s".
         if (now == QStringLiteral("0") && entry->name == QStringLiteral("Close after")) {
             return QStringLiteral("NEVER");
+        }
+        if (entry->key == Settings::KeyReadSkipRank) {
+            // A rank: "1,000", and no rank at all is off.
+            return now == QStringLiteral("0") ? QStringLiteral("OFF") : QLocale(QLocale::English).toString(now.toInt());
         }
         return entry->unit.isEmpty() ? now : entry->unit == QStringLiteral("%") ? now + entry->unit : now + QLatin1Char(' ') + entry->unit;
     case Entry::Chosen:
@@ -294,6 +310,20 @@ bool Reset(Settings& settings, const QString& name) {
     settings.Remove(entry->key);
     settings.Sync();
     return true;
+}
+
+bool SetNumber(Settings& settings, const QString& name, int value) {
+    const Entry* entry = Find(name);
+    if (entry == nullptr || entry->kind != Entry::Number) {
+        return false;
+    }
+    settings.SetValue(entry->key, std::clamp(value, entry->low, entry->high));
+    return true;
+}
+
+bool IsTyped(const QString& name) {
+    const Entry* entry = Find(name);
+    return entry != nullptr && entry->kind == Entry::Number && entry->key == Settings::KeyReadSkipRank;
 }
 
 bool IsNumber(const QString& name) {

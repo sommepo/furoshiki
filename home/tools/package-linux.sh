@@ -57,10 +57,11 @@ fi
 forks="${READER_HOME_FORKS:-$root/..}"
 # Eden's core is dev-only and must never be included in a published package. Nor, for now, is
 # the System 4 cores (PC games): xsystem4 is published once every Rance title it plays is
-# supported; xsystem4_rancex (the Rance X fork) is dev only.
+# supported. xsystem4_rancex (the Rance X fork) is never packaged: name it in
+# READER_HOME_PACKAGE_CORES to have it.
 eden=""
 { [ "$public" != 1 ] || [ "$edenbuild" = 1 ]; } && [ -d "$forks/eden" ] && eden=" eden"
-cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ] && echo " xsystem4_rancex" || true)}"
+cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)}"
 if [ "$public" = 1 ] && [ "$edenbuild" != 1 ] && [[ " $cores_wanted " == *" eden "* ]]; then
   echo "package-linux: Eden's core is never in a published package" >&2
   exit 1
@@ -116,6 +117,12 @@ copy_deps() {
 }
 
 install -m 755 "$build/reader-home" "$out/reader-home.bin"
+# The program that replays script recordings with no game, for people who write game scripts
+# (the scripts repository's tools/replay.py finds it here; shared/reader/core/recording.h).
+if [ -x "$build/reader-replay" ]; then
+  install -m 755 "$build/reader-replay" "$out/furoshiki-replay"
+  "$strip" --strip-unneeded "$out/furoshiki-replay"
+fi
 # Frida's frida-inject, which runs Agent's scripts (docs/hooks.md; tools/fetch-hooks.sh linux
 # fetches it into the build folder). Without it the program fetches it at first use.
 if [ -f "$build/hooks/frida-inject" ]; then
@@ -137,7 +144,7 @@ fi
 # the picture formats of covers, and TLS for the network.
 for plugin in platforms/libqxcb.so platforms/libqoffscreen.so \
               xcbglintegrations/libqxcb-glx-integration.so xcbglintegrations/libqxcb-egl-integration.so \
-              imageformats/libqjpeg.so imageformats/libqgif.so imageformats/libqico.so imageformats/libqsvg.so \
+              imageformats/libqjpeg.so imageformats/libqgif.so imageformats/libqico.so imageformats/libqsvg.so imageformats/libqwebp.so \
               tls/libqopensslbackend.so tls/libqcertonlybackend.so; do
   [ -f "$READER_QT_LINUX/plugins/$plugin" ] || continue
   mkdir -p "$out/plugins/$(dirname "$plugin")"

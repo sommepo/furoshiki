@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
                                      return QString();
                                  }).value(QStringLiteral("look")).toObject();
         CHECK(look.value(QStringLiteral("opacity")).toInt() == 70);
-        CHECK(look.value(QStringLiteral("radius")).toInt() == -1);
+        CHECK(look.value(QStringLiteral("radius")).toInt() == 12);
         CHECK(look.value(QStringLiteral("portrait")).toString() == QStringLiteral("large"));
         CHECK(!look.value(QStringLiteral("hideTags")).toBool());
         const QJsonObject styled{{QStringLiteral("format"), 1},
@@ -1499,60 +1499,13 @@ server.serve_forever()
         event = ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_storage\",\"which\":\"sessionStorage\",\"op\":\"setItem\",\"args\":[\"k\",\"v\"]}}");
         CHECK(event && event->kind == Event::Storage && event->which == QStringLiteral("sessionStorage") && event->args == QStringList({QStringLiteral("k"), QStringLiteral("v")}));
         CHECK(!ReadInjectLine("") && !ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"loadHtml\"}}"));
-#ifndef HOME_PUBLIC
-        // A game module's own messages (../pc/rance-x/hook.js): a page with its speaker and a box a
-        // code point, a page whose boxes do not match its text, the screen cleared, the module hooked.
-        event = ReadInjectLine(QByteArray(reinterpret_cast<const char*>(
-            u8"{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_line\",\"text\":\"「はい」\",\"speaker\":\"シィル\",\"boxes\":"
-            u8"[[0.1,0.7,0.02,0.04],[0.12,0.7,0.02,0.04],[0.14,0.7,0.02,0.04],[0.16,0.7,0.02,0.04]],\"view\":[1280,720],\"grows\":true}}")));
-        CHECK(event && event->kind == Event::Placed && event->text == U(u8"「はい」") && event->speaker == U(u8"シィル") && event->grows);
-        CHECK(event && event->boxes.size() == 4 && qAbs(event->boxes[1].x() - 0.12) < 1e-9 && event->view == QSize(1280, 720));
-        event = ReadInjectLine(QByteArray(reinterpret_cast<const char*>(
-            u8"{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_line\",\"text\":\"「はい」\",\"speaker\":\"\",\"boxes\":[[0.1,0.7,0.02,0.04]],\"view\":[1280,720]}}")));
-        CHECK(event && event->kind == Event::Placed && event->boxes.isEmpty() && event->speaker.isEmpty() && !event->grows);
-        event = ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_screen\",\"on\":false}}");
-        CHECK(event && event->kind == Event::Cleared);
-        CHECK(!ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_screen\",\"on\":true}}"));
-        event = ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_ready\",\"module\":\"rance-x\",\"program\":\"Rance10.exe 1.04\"}}");
-        CHECK(event && event->kind == Event::Attached && event->text.contains(QStringLiteral("rance-x")));
-        // Its boxes on the game's window: unchanged at the view's own shape, between bars where
-        // the window is taller (a 16:10 screen in full screen) or wider.
-        const QList<QRectF> one{QRectF(0.5, 0.5, 0.1, 0.1)};
-        CHECK(FitView(one, QSize(1280, 720), QSize(640, 360)) == one && FitView(one, QSize(), QSize(640, 360)) == one);
-        const QList<QRectF> tall = FitView(one, QSize(1280, 720), QSize(1920, 1200));
-        CHECK(qAbs(tall[0].x() - 0.5) < 1e-9 && qAbs(tall[0].y() - (0.05 + 0.5 * 0.9)) < 1e-9 && qAbs(tall[0].width() - 0.1) < 1e-9 && qAbs(tall[0].height() - 0.09) < 1e-9);
-        const QList<QRectF> wide = FitView(one, QSize(1280, 720), QSize(2560, 1080));
-        CHECK(qAbs(wide[0].x() - (0.125 + 0.5 * 0.75)) < 1e-9 && qAbs(wide[0].y() - 0.5) < 1e-9 && qAbs(wide[0].width() - 0.075) < 1e-9);
-        // The modules: the built-in one, and one from READER_HOME_MODULES, each suggested first for
-        // its own program, bundled with Furoshiki's host and no Agent runtime.
-        {
-            QTemporaryDir folder;
-            QDir(folder.path()).mkpath(QStringLiteral("test-game"));
-            QFile file(folder.filePath(QStringLiteral("test-game/hook.js")));
-            CHECK(file.open(QIODevice::WriteOnly));
-            file.write("// ==UserScript==\n// @name         [TESTGAME] Test Game\n// @version      1.0\n// @program      TestGame.exe\n// ==/UserScript==\nsend({cmd: 'furoshiki_ready'});\n");
-            file.close();
-            const QByteArray before = qgetenv("READER_HOME_MODULES");
-            qputenv("READER_HOME_MODULES", folder.path().toUtf8());
-            const QList<Agent::Script> modules = Agent::Modules();
-            const auto named = [&](const QString& file) {
-                return std::find_if(modules.begin(), modules.end(), [&](const Agent::Script& s) { return s.file == file; });
-            };
-            CHECK(named(QStringLiteral("module:test-game")) != modules.end() && named(QStringLiteral("module:test-game"))->module &&
-                  named(QStringLiteral("module:test-game"))->program == QStringLiteral("TestGame.exe"));
-            CHECK(named(QStringLiteral("module:rance-x")) != modules.end() && named(QStringLiteral("module:rance-x"))->program == QStringLiteral("Rance10.exe"));
-            const QList<Agent::Script> suggested = Agent::Suggest(modules, QStringLiteral("Rance10.exe"), QStringLiteral("D:/Games/ランス１０/Rance10.exe"), QStringLiteral("ランス１０"));
-            CHECK(!suggested.isEmpty() && suggested[0].file == QStringLiteral("module:rance-x"));
-            const QList<Agent::Script> other = Agent::Suggest(modules, QStringLiteral("Other.exe"), QStringLiteral("C:/Other/Other.exe"), QStringLiteral("Other"));
-            CHECK(std::none_of(other.begin(), other.end(), [](const Agent::Script& s) { return s.module; }));
-            QString error;
-            const QString bundle = Agent::ModuleBundle(QStringLiteral("module:test-game"), QStringLiteral("/* the host */"), error);
-            CHECK(bundle.contains(QStringLiteral("/* the host */")) && bundle.contains(QStringLiteral("furoshiki_ready")) && bundle.contains(QStringLiteral("const STORAGE")) && error.isEmpty());
-            CHECK(Agent::ModuleBundle(QStringLiteral("module:../test-game"), QString(), error).isEmpty() && !error.isEmpty());
-            CHECK(Agent::IsModule(QStringLiteral("module:rance-x")) && !Agent::IsModule(QStringLiteral("PC_x.js")));
-            before.isEmpty() ? qunsetenv("READER_HOME_MODULES") : qputenv("READER_HOME_MODULES", before);
-        }
-#endif
+        // The placed pages the removed PC game modules sent are no longer read: nothing for them.
+        CHECK(!ReadInjectLine(QByteArray(reinterpret_cast<const char*>(
+            u8"{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_line\",\"text\":\"「はい」\",\"boxes\":[[0.1,0.7,0.02,0.04]],\"view\":[1280,720]}}"))));
+        CHECK(!ReadInjectLine("{\"type\":\"send\",\"payload\":{\"cmd\":\"furoshiki_screen\",\"on\":false}}"));
+        // A title added with one of them ("module:<slug>") is refused with what to do, and an
+        // Agent script is not.
+        CHECK(Agent::RemovedModule(QStringLiteral("module:rance-x")).contains(QStringLiteral("Add game")) && Agent::RemovedModule(QStringLiteral("PC_x.js")).isEmpty());
 
         // Textractor's CLI: UTF-16LE, in pieces that cut a character and a line in two; a
         // sentence over two lines; its Console and Clipboard threads.
@@ -1896,14 +1849,12 @@ server.serve_forever()
             CHECK(!runner.Start(plan, error) && error.contains(QStringLiteral("frida-inject")));
         }
         qunsetenv("READER_HOME_FRIDA_INJECT");
-#ifndef HOME_PUBLIC
         // The runner against a game under Wine, with stand-ins: a real process whose program file
         // is named as Wine's loader is and whose command line starts with a Windows path, and a
         // "wine64" beside it that writes down what it was started with and says a line.
         if (QFileInfo::exists(QStringLiteral("/bin/bash"))) {
             const QString bin = made.path() + QStringLiteral("/standin-wine/bin"), asked = made.path() + QStringLiteral("/standin-wine/asked.txt");
             QDir().mkpath(bin);
-            QDir().mkpath(made.path() + QStringLiteral("/standin-wine/modules/wine-game"));
             // The shell itself under the loader's name, waiting for input that never comes.
             QFile::copy(QStringLiteral("/bin/bash"), bin + QStringLiteral("/wine64-preloader"));
             Write(bin + QStringLiteral("/wine64"), QStringLiteral("#!/bin/sh\nprintf '%s\\n' \"$@\" > '%1'\necho \"prefix=$WINEPREFIX debug=$WINEDEBUG pid=$FUROSHIKI_GAME_PID preload=$LD_PRELOAD\" >> '%1'\necho 'the engine under wine'\ncat '%1.says'\nsleep 0.3\n").arg(asked).toUtf8());
@@ -1921,7 +1872,6 @@ server.serve_forever()
             }
             QFile::setPermissions(bin + QStringLiteral("/wine64"), QFile::permissions(bin + QStringLiteral("/wine64")) | QFileDevice::ExeOwner);
             Write(made.path() + QStringLiteral("/standin-wine/frida-inject.exe"), "MZ");
-            Write(made.path() + QStringLiteral("/standin-wine/modules/wine-game/hook.js"), "// a module\n");
             QProcess game;
             QProcessEnvironment its = QProcessEnvironment::systemEnvironment();
             its.insert(QStringLiteral("WINEPREFIX"), QStringLiteral("/made/up/pfx"));
@@ -1936,10 +1886,8 @@ server.serve_forever()
             }
             const auto found = ProgramNamed(QStringLiteral("winegame.exe"));
             CHECK(found && found->pid == game.processId() && found->wine);
-            const QByteArray modules = qgetenv("READER_HOME_MODULES");
-            qputenv("READER_HOME_MODULES", (made.path() + QStringLiteral("/standin-wine/modules")).toUtf8());
             qputenv("READER_HOME_FRIDA_INJECT_EXE", (made.path() + QStringLiteral("/standin-wine/frida-inject.exe")).toUtf8());
-            plan.script = QStringLiteral("module:wine-game");
+            plan.script = scripts[1].file; // the made-up PC script, with the runtime written above
             plan.pid = game.processId();
             plan.title = QStringLiteral("wine-game");
             ended.clear();
@@ -1968,11 +1916,12 @@ server.serve_forever()
                 CHECK(!runner.Start(plan, error) && error.contains(QStringLiteral("Wine or Proton")) && error.contains(QStringLiteral("frida-inject.exe")));
             }
             qunsetenv("READER_HOME_FRIDA_INJECT_EXE");
-            modules.isEmpty() ? qunsetenv("READER_HOME_MODULES") : qputenv("READER_HOME_MODULES", modules);
             game.kill();
             game.waitForFinished(2000);
+            // A title added with a removed PC game module: refused before anything is started.
+            plan.script = QStringLiteral("module:wine-game");
+            CHECK(!runner.Start(plan, error) && error == Agent::RemovedModule(plan.script));
         }
-#endif
 #endif
         CHECK(KitOf(QStringLiteral("scripts")).from.contains(QStringLiteral("0xDC00/scripts")) && KitOf(QStringLiteral("luna")).from.contains(LunaVersion) && CanFetch(QStringLiteral("scripts")));
     }
@@ -2425,6 +2374,26 @@ function handler(regs, index) {
         CHECK(Home::LogReport::HideHome(QStringLiteral("/srv/games"), QStringLiteral("/")) == QStringLiteral("/srv/games"));
         CHECK(Home::LogReport::LastLines(QStringLiteral("a\nb\nc\n"), 2) == QStringLiteral("(the first 1 lines left out)\nb\nc"));
         CHECK(Home::LogReport::LastLines(QStringLiteral("a\nb\n"), 5) == QStringLiteral("a\nb"));
+        // Of a line that keeps coming the last two are kept; a note stands for the earlier ones,
+        // which are counted at the end.
+        const QString folded = Home::LogReport::Folded(QStringLiteral(
+            "10:00:00.001 info start\n"
+            "10:00:00.002 warning core: frame late\n"
+            "10:00:00.003 warning core: frame late\n"
+            "10:00:00.004 info a key\n"
+            "10:00:00.005 warning core: frame late\n"
+            "10:00:00.006 warning core: frame late\n"
+            "10:00:00.007 info end\n"), 2);
+        CHECK(folded == QStringLiteral(
+            "10:00:00.001 info start\n"
+            "(this line keeps coming; the earlier ones are left out and counted at the end: warning core: frame late)\n"
+            "10:00:00.004 info a key\n"
+            "10:00:00.005 warning core: frame late\n"
+            "10:00:00.006 warning core: frame late\n"
+            "10:00:00.007 info end\n"
+            "(lines left out because they repeat)\n"
+            "  2 more: warning core: frame late"));
+        CHECK(Home::LogReport::Folded(QStringLiteral("a\nb\n")) == QStringLiteral("a\nb"));
     }
 
     {

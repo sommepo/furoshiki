@@ -33,6 +33,10 @@ bool Step(ReaderApp::ReaderSettings& settings, const QString& name, int step);
 bool Reset(ReaderApp::ReaderSettings& settings, const QString& name);
 /// True if the row is numeric (adjusted with arrow keys rather than Enter).
 [[nodiscard]] bool IsNumber(const QString& name);
+/// A number row whose value can also be typed (Enter asks for it).
+[[nodiscard]] bool IsTyped(const QString& name);
+/// Sets a number row to `value`, kept within the row's ends.
+bool SetNumber(ReaderApp::ReaderSettings& settings, const QString& name, int value);
 /// All supported row names, for tests.
 [[nodiscard]] QStringList Names();
 

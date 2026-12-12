@@ -16,7 +16,10 @@ object WordWalk {
     /** A slice of a line's text by inclusive UTF-16 start and end offsets. */
     data class Span(val first: Int, val last: Int)
 
-    /** One word on screen, with its source text index, span, drawn bounds, and Anki status. */
+    /**
+     * One word on screen, with its source text index, span and drawn bounds. [unknown] is true
+     * for a word the shoulder buttons stop at ([isNew]).
+     */
     data class Word(
         val text: Int,
         val span: Span,
@@ -58,7 +61,18 @@ object WordWalk {
     }
 
     /**
-     * Initial word index when a line appears: the first unknown (not in Anki) word, else the first
+     * True for a word the shoulder buttons stop at: one that is not in Anki ([notInAnki]) and is
+     * not passed over as common. A word is common when its [rank] in the frequency dictionaries
+     * is [skipRank] or lower (1 is the most common word). A word without a rank is never common,
+     * and [skipRank] 0 passes no word over.
+     */
+    fun isNew(notInAnki: Boolean, rank: Long?, skipRank: Int): Boolean {
+        if (!notInAnki) return false
+        return !(skipRank > 0 && rank != null && rank >= 1 && rank <= skipRank)
+    }
+
+    /**
+     * Initial word index when a line appears: the first new word ([isNew]), else the first
      * word, restricted to [text] when non-negative. Returns -1 if there is no word.
      */
     fun landing(words: List<Word>, text: Int = -1): Int {
@@ -82,7 +96,7 @@ object WordWalk {
         return at
     }
 
-    /** Next or previous drawn word that is not in Anki; returns [at] if none exists. */
+    /** Next or previous drawn word that is new ([isNew]); returns [at] if none exists. */
     fun stepUnknown(words: List<Word>, at: Int, by: Int): Int {
         if (by == 0) return at
         var i = at + by

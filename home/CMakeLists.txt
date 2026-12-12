@@ -112,15 +112,6 @@ qt_add_resources(home_core "icon" PREFIX "/icon" BASE "${CMAKE_CURRENT_SOURCE_DI
 # Agent host shim (hooks/agent_host.js) prepended to bundled hook scripts.
 qt_add_resources(home_core "setting_groups" PREFIX "/cores" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../cores" FILES ../cores/setting_groups.json)
 qt_add_resources(home_core "hooks" PREFIX "/hooks" BASE "${CMAKE_CURRENT_SOURCE_DIR}/hooks" FILES hooks/agent_host.js)
-# Dev-only PC game hook modules (../pc/<game>/hook.js, ../pc/AGENTS.md), embedded as
-# :/hooks/games/<game>/hook.js; excluded from published builds and the public tree.
-if(NOT HOME_PUBLIC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../pc")
-	file(GLOB home_game_modules RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../pc" CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../pc/*/hook.js")
-	if(home_game_modules)
-		list(TRANSFORM home_game_modules PREPEND "../pc/" OUTPUT_VARIABLE home_game_module_files)
-		qt_add_resources(home_core "games" PREFIX "/hooks/games" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../pc" FILES ${home_game_module_files})
-	endif()
-endif()
 if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/pairing.cpp src/pairing.h)
 endif()
@@ -128,11 +119,14 @@ endif()
 # Use standard main() directly rather than Qt's Windows entry point (which previously hung on
 # startup); -mwindows suppresses the console window on Windows.
 add_executable(reader-home src/main.cpp src/home_window.cpp src/home_window.h
-	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/conversion_box.cpp src/conversion_box.h src/scripts_panel.cpp src/scripts_panel.h
-	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h
+	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/scripts_panel.cpp src/scripts_panel.h
+	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h
 	src/look_paint.cpp src/look_paint.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
+# Settings › Saves reads the consoles' folders through the shared index (saves_panel.cpp).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../shared/saves/saves.cmake")
+target_link_libraries(reader-home PRIVATE reader_saves)
 # Embed all UI themes (themes/*.json) and bundled fonts (SIL Open Font License; fonts/OFL-*.txt)
 # automatically so new themes require no CMake changes.
 file(GLOB HOME_FONTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" fonts/*.ttf fonts/*.otf)
@@ -266,6 +260,7 @@ if(HOME_CORES)
 		${HOME_READER}/core/input_filter.cpp
 		${HOME_READER}/core/lua_api.cpp
 		${HOME_READER}/core/next_choice.cpp
+		${HOME_READER}/core/recording.cpp
 		${HOME_READER}/core/text_codec.cpp
 		engine/reader/core/console.h
 		engine/reader/core/registers.h)
@@ -322,6 +317,13 @@ if(HOME_CORES)
 		endif()
 	endif()
 	target_link_libraries(home_cores PUBLIC reader_identify)
+	# The core manager (shared/cores): the installed cores, core.json, a game's core, the
+	# identified-games cache and the script interface version, without Qt.
+	include("${READER_SHARED}/cores/cores.cmake")
+	target_link_libraries(home_cores PUBLIC reader_cores)
+	add_executable(reader-cores-tests ${READER_SHARED}/cores/tests/core_manager_test.cpp)
+	target_link_libraries(reader-cores-tests PRIVATE reader_cores)
+	set_target_properties(reader-cores-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 	# Unpack zipped hook script bundles (src/hook_fetch.cpp) using QuaZip, since Windows tar
 	# fails on non-ASCII filenames.
 	target_link_libraries(home_core PRIVATE QuaZip::QuaZip)
@@ -434,14 +436,14 @@ if(HOME_CORES)
 		set(HOME_BUNDLED_PROFILES station/reader/profiles flycast/reader/profiles ppsspp/assets/reader/profiles
 			azahar/src/android/app/src/main/assets/reader/profiles pcsx2/reader/profiles
 			eden/src/android/app/src/main/assets/reader/profiles vita3k/reader/profiles
-			xsystem4-upstream/reader/profiles xsystem4/reader/profiles)
+			xsystem4-upstream/reader/profiles xsystem4/reader/profiles openbgi/reader/profiles)
 	endif()
 	foreach(fork_profiles IN LISTS HOME_BUNDLED_PROFILES)
 		string(REGEX REPLACE "/.*" "" fork "${fork_profiles}")
 		string(MAKE_C_IDENTIFIER "${fork}" fork)
 		set(HOME_PROFILE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../${fork_profiles}")
 		file(GLOB HOME_PROFILE_FILES CONFIGURE_DEPENDS "${HOME_PROFILE_DIR}/*")
-		list(FILTER HOME_PROFILE_FILES EXCLUDE REGEX "/(README[^/]*|index\\.json|names-[^/]*\\.zip)$")
+		list(FILTER HOME_PROFILE_FILES EXCLUDE REGEX "/(README[^/]*|index\\.json|names-[^/]*\\.zip|[^/]*\\.rec)$")
 		if(HOME_PROFILE_FILES)
 			qt_add_resources(home_reader "profiles_${fork}" PREFIX "/reader/profiles" BASE "${HOME_PROFILE_DIR}"
 				FILES ${HOME_PROFILE_FILES})
@@ -491,8 +493,7 @@ if(HOME_CORES)
 	# Feedback submission dialog and paired playthrough guide viewer; dev-only and omitted
 	# from published builds.
 	if(NOT HOME_PUBLIC)
-		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h
-			src/save_sync_watch.cpp src/save_sync_watch.h)
+		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
 		set_source_files_properties(src/feedback_dialog.cpp PROPERTIES COMPILE_DEFINITIONS HOME_BUILD="${PROJECT_VERSION}")
 	endif()
 
@@ -513,6 +514,9 @@ if(HOME_CORES)
 	# The shared ID reader against each core's identify on real games (not run by the tests).
 	add_executable(identify-compare tests/identify_compare.cpp)
 	target_link_libraries(identify-compare PRIVATE home_cores)
+	# Replays recordings through their scripts with no game (reader/core/recording.h).
+	add_executable(reader-replay tests/replay_tool.cpp)
+	target_link_libraries(reader-replay PRIVATE home_engine)
 	# A core's core.json, for its zip (tools/core-zip.py).
 	add_executable(core-json tests/core_json_tool.cpp)
 	target_link_libraries(core-json PRIVATE home_cores)

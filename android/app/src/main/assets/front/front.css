@@ -1252,6 +1252,8 @@ body.lowpage.away #lowpage { display: none; }
 .lkeys { display: flex; gap: calc(8 * var(--s)); }
 .lkeys button { flex: 1 1 0; min-height: calc(44 * var(--s)); border: 1px solid var(--rule); font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .lkeys .lgo { flex: 2 1 0; background: var(--accent); border-color: var(--accent); color: var(--ground); font-size: max(13px, calc(12 * var(--s))); }
+/* A game's other keys take their label's width on one line, and its play key takes the rest. */
+.lkeys [data-r="backlog"], .lkeys [data-r="also"] { flex: 0 1 auto; padding: 0 calc(14 * var(--s)); white-space: nowrap; }
 /* The game page's button in the controller's hand (the first display's Neo game page). */
 .lkeys button.focus { outline: 2px solid var(--ink); outline-offset: calc(3 * var(--s)); }
 .lshelves { display: flex; align-items: center; gap: calc(10 * var(--s)); border-top: 1px solid var(--rule); padding-top: calc(8 * var(--s)); font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .06em; text-transform: uppercase; }
@@ -1326,9 +1328,12 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 #boxart { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center;
   background: color-mix(in srgb, var(--ground) 82%, transparent); }
 #boxart[hidden] { display: none; }
+/* One column that never grows past the window: the foot's buttons wrap instead of widening it.
+   The narrow layout follows the window's own width (a container query), so it suits any screen. */
 #boxart-panel { width: min(94vw, calc(1120 * var(--s))); height: min(92vh, calc(660 * var(--s))); display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr); container: boxart / inline-size; box-sizing: border-box;
   background: var(--ground); border: 1px solid var(--rule); border-top: 3px solid var(--accent); animation: come .16s ease-out; }
-#boxart button { min-height: calc(40 * var(--s)); padding: 0 calc(16 * var(--s)); border: 1px solid var(--rule); color: var(--ink);
+#boxart button { min-height: max(40px, calc(40 * var(--s))); padding: 0 calc(16 * var(--s)); border: 1px solid var(--rule); color: var(--ink);
   font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
 #boxart button[hidden] { display: none; }
 #boxart button:active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
@@ -1340,7 +1345,7 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 #boxart-title { margin: 0; font: 600 max(15px, calc(21 * var(--s))) / 1.2 var(--text); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #boxart-where { font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
 .boxart-keys { display: flex; gap: calc(10 * var(--s)); flex: 0 0 auto; }
-#boxart-sources, #boxart-web { display: grid; grid-template-columns: calc(250 * var(--s)) minmax(0, 1fr); min-height: 0; }
+#boxart-sources, #boxart-web { display: grid; grid-template-columns: clamp(210px, calc(250 * var(--s)), 32%) minmax(0, 1fr); min-height: 0; }
 #boxart-sources[hidden], #boxart-web[hidden] { display: none; }
 #boxart aside { display: flex; flex-direction: column; gap: calc(10 * var(--s)); padding: calc(16 * var(--s)) calc(24 * var(--s)); border-right: 1px solid var(--rule);
   background: var(--raised); overflow-y: auto; min-height: 0; }
@@ -1359,8 +1364,8 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 #boxart-states b { font-weight: normal; color: var(--muted); margin-left: auto; }
 #boxart-found { overflow-y: auto; min-height: 0; padding: calc(12 * var(--s)) calc(24 * var(--s)); }
 #boxart-found h3 { margin: calc(8 * var(--s)) 0 calc(10 * var(--s)); font: max(12px, calc(9.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: normal; }
-.boxart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(112 * var(--s)), 1fr)); gap: calc(16 * var(--s)); }
-#boxart .boxart-cell { display: grid; gap: calc(4 * var(--s)); min-height: 0; padding: calc(4 * var(--s)); border: 2px solid transparent; text-align: left; text-transform: none; letter-spacing: 0; }
+.boxart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(96px, calc(112 * var(--s)))), 1fr)); gap: calc(16 * var(--s)); }
+#boxart .boxart-cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(4 * var(--s)); min-height: 0; min-width: 0; padding: calc(4 * var(--s)); border: 2px solid transparent; text-align: left; text-transform: none; letter-spacing: 0; }
 #boxart .boxart-cell.on { border-color: var(--ink); }
 .boxart-thumb { aspect-ratio: 112 / 158; display: grid; place-items: center; overflow: hidden; }
 .boxart-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -1377,13 +1382,49 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 #boxart-frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ground) 62%, transparent); cursor: move; }
 #boxart-part { display: grid; grid-template-columns: 1fr 1fr; gap: calc(6 * var(--s)); }
 #boxart-part button.on { background: var(--ink); color: var(--ground); border-color: var(--ink); }
-#boxart-foot { display: flex; align-items: center; gap: calc(12 * var(--s)); padding: calc(12 * var(--s)) calc(24 * var(--s)); border-top: 1px solid var(--rule); }
+#boxart-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: calc(10 * var(--s)) calc(12 * var(--s));
+  padding: calc(12 * var(--s)) calc(24 * var(--s)); border-top: 1px solid var(--rule); }
 #boxart-staged { flex: none; white-space: nowrap; font: 500 max(12px, calc(13 * var(--s))) var(--text); color: var(--accent); }
-#boxart-chosen { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 max(12px, calc(13 * var(--s))) var(--text); color: var(--ink); }
-@media (orientation: portrait) {
+#boxart-pick { flex: 1 1 calc(200 * var(--s)); min-width: 0; display: flex; align-items: baseline; gap: calc(12 * var(--s)); }
+#boxart-chosen { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 max(12px, calc(13 * var(--s))) var(--text); color: var(--ink); }
+/* Where the buttons would share a line with what is chosen and not fit, what is chosen takes a line of its own. */
+@container boxart (max-width: 1000px) {
+  #boxart-pick { flex-basis: 100%; }
+  #boxart-foot button { flex: 1 1 auto; padding: 0 calc(12 * var(--s)); }
+}
+/* A screen held upright: the window takes its height, as there is room for more covers. */
+@media (max-aspect-ratio: 4/5) { #boxart-panel { height: 92vh; height: 92dvh; } }
+@container boxart (max-width: 720px) {
+  #boxart-head, #boxart-foot { padding-left: calc(14 * var(--s)); padding-right: calc(14 * var(--s)); }
+  #boxart-found { padding-left: calc(14 * var(--s)); padding-right: calc(14 * var(--s)); }
   #boxart-sources, #boxart-web { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  #boxart aside { border-right: 0; border-bottom: 1px solid var(--rule); max-height: 34vh; }
-  #boxart-now { display: none; }
+  /* One scroll for the band and the covers, so the band goes up out of the way on a short window. */
+  #boxart-sources { display: block; overflow-y: auto; }
+  #boxart-sources #boxart-found { overflow: visible; }
+  #boxart-web { grid-template-rows: auto minmax(calc(220 * var(--s)), 1fr); overflow-y: auto; }
+  /* Above the covers: one band, the search beside its label and the sources on one line. */
+  #boxart aside { flex-direction: row; flex-wrap: wrap; align-items: center; gap: calc(8 * var(--s)) calc(12 * var(--s));
+    padding: calc(10 * var(--s)) calc(14 * var(--s)); border-right: 0; border-bottom: 1px solid var(--rule); max-height: none; }
+  #boxart-now, #boxart-sources aside > .boxart-caption:first-child { display: none; }
+  #boxart-sources aside > .boxart-caption:nth-of-type(2) { display: none; }
+  #boxart aside input[type=search] { flex: 1 1 calc(220 * var(--s)); width: auto; min-width: 0; }
+  #boxart-states { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: calc(4 * var(--s)) calc(16 * var(--s)); }
+  #boxart-states li { gap: calc(6 * var(--s)); }
+  #boxart-states b { margin-left: 0; }
+  #boxart-part { flex: 1 1 100%; }
+  #boxart-how { flex: 1 1 100%; margin: 0; }
+  #boxart aside > button { flex: 1 1 auto; }
+  #boxart-picture { margin: calc(10 * var(--s)) calc(14 * var(--s)); }
+  /* The foot: what is chosen on its own line, the buttons sharing the lines under it. */
+  #boxart-foot { gap: calc(8 * var(--s)); padding-top: calc(10 * var(--s)); padding-bottom: calc(10 * var(--s)); }
+  #boxart-foot button { flex: 1 1 calc(50% - 8 * var(--s)); white-space: normal; line-height: 1.25; padding: calc(6 * var(--s)) calc(8 * var(--s)); }
+}
+/* A short screen (a phone on its side): the foot's buttons on one line and a tighter head, to leave the covers room. */
+@media (max-height: 480px) {
+  #boxart-head { padding-top: calc(10 * var(--s)); padding-bottom: calc(10 * var(--s)); }
+  #boxart-step { display: none; }
+  #boxart-foot { flex-wrap: wrap; row-gap: calc(6 * var(--s)); padding-top: calc(8 * var(--s)); padding-bottom: calc(8 * var(--s)); }
+  #boxart-foot button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.2; padding: calc(4 * var(--s)) calc(6 * var(--s)); }
 }
 
 /* Settings' sections, as the desktop lists them: each name alone in Michroma capitals, muted,
@@ -1403,3 +1444,8 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
   transform: translateX(calc(4 * var(--s)));
   text-shadow: 0 0 1px var(--accent), 0 0 calc(8 * var(--s)) color-mix(in srgb, var(--accent) 75%, transparent);
 }
+
+/* The app's version in the lower right corner: small and muted, never in the way of a tap. */
+#build-version { position: fixed; right: calc(10 * var(--s)); bottom: calc(6 * var(--s)); z-index: 5; pointer-events: none;
+  font: max(9px, calc(8.5 * var(--s))) var(--mono); letter-spacing: .14em; color: var(--muted); opacity: .55; }
+body.lower #build-version, #build-version:empty { display: none; }

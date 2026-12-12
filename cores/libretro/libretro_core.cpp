@@ -970,6 +970,23 @@ int16_t InputState(unsigned port, unsigned device, unsigned index, unsigned id) 
             return 0;
         }
     }
+    case RETRO_DEVICE_MOUSE: {
+        if (!g_glue->pointer_is_mouse || index > 0) {
+            return 0;
+        }
+        uint32_t flags = 0;
+        {
+            std::scoped_lock lock{g_pointer_mutex};
+            flags = g_pointer.struct_size != 0 ? g_pointer.flags : 0;
+        }
+        if (id == RETRO_DEVICE_ID_MOUSE_LEFT) {
+            return (flags & READER_CORE_POINTER_PRESSED) != 0 ? 1 : 0;
+        }
+        if (id == RETRO_DEVICE_ID_MOUSE_RIGHT) {
+            return (flags & READER_CORE_POINTER_SECONDARY) != 0 ? 1 : 0;
+        }
+        return 0;
+    }
     case RETRO_DEVICE_JOYPAD:
         if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
             return static_cast<int16_t>(pad.buttons & 0xFFFF);
@@ -2063,7 +2080,8 @@ void Present() {
                 }
             }
             gl.ActiveTexture(static_cast<GLenum>(active));
-        } else if (g_frame_in_fbo) {
+        } else {
+            // The core's framebuffer, or the texture a software frame was put in (BlitPart reads either).
             const float whole[4] = {0.0f, 0.0f, 1.0f, 1.0f};
             BlitPart(whole, rect, g_window.height);
         }
@@ -2077,14 +2095,29 @@ void Present() {
         HdrLinearise(hdr[1] / 80.0f);
     }
 #endif
-    // The pictures asked for: the game's (from its framebuffer), the window's (as drawn).
+    // The pictures asked for: the game's (from its framebuffer, or the texture a software
+    // frame was put in), the window's (as drawn).
     if (const std::vector<Grab> grabs = TakeGrabs(READER_CORE_GRAB_PICTURE); !grabs.empty()) {
         std::vector<uint8_t> pixels;
-        if (g_have_frame && g_frame_in_fbo) {
-            gl.BindFramebuffer(GL_READ_FRAMEBUFFER, g_fbo);
+        if (g_have_frame && (g_frame_in_fbo || g_soft_texture != 0)) {
+            if (g_frame_in_fbo) {
+                gl.BindFramebuffer(GL_READ_FRAMEBUFFER, g_fbo);
+            } else {
+                if (g_soft_read == 0) {
+                    gl.GenFramebuffers(1, &g_soft_read);
+                }
+                gl.BindFramebuffer(GL_READ_FRAMEBUFFER, g_soft_read);
+                if (g_soft_read_texture != g_soft_texture) {
+                    gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_soft_texture,
+                                            0);
+                    g_soft_read_texture = g_soft_texture;
+                }
+            }
             gl.ReadBuffer(GL_COLOR_ATTACHMENT0);
             pixels = ReadRows(0, 0, g_frame_width, g_frame_height);
-            if (!g_hw.bottom_left_origin) { // ReadRows turned it; it was the right way already
+            // ReadRows turned it; a software frame's texture, and a framebuffer whose first row
+            // is at the top, were the right way already.
+            if (!g_frame_in_fbo || !g_hw.bottom_left_origin) {
                 std::vector<uint8_t> back(pixels.size());
                 for (int row = 0; row < g_frame_height; ++row) {
                     std::memcpy(back.data() + static_cast<std::size_t>(row) * g_frame_width * 4,

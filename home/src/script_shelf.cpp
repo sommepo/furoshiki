@@ -185,6 +185,7 @@ public:
         Finally([this] {
             if (!cancelled) {
                 fetched = true;
+                engines_due = true;
             }
             const int failed = static_cast<int>(problems.size());
             if (cancelled) {
@@ -574,6 +575,15 @@ private:
             Say(last);
         }
         Changed();
+        if (std::exchange(engines_due, false)) {
+            // The lists are here: their engine scripts first, so that a game found without a
+            // script of its own is read by its engine's.
+            QTimer::singleShot(0, &context, [this] {
+                if (!work.busy) {
+                    InstallEngines();
+                }
+            });
+        }
         if (!found_waiting.isEmpty()) {
             // The games found in the folders, now that the lists are here or the work has ended.
             QTimer::singleShot(0, &context, [this] {
@@ -627,6 +637,58 @@ private:
             }
         }
         Finish();
+    }
+
+    /// Fetches and installs the lists' engine scripts this program has not got as the lists
+    /// have them. One the user wrote or changed is left alone, as is one that needs a newer
+    /// program. Says nothing unless something goes wrong. Whether work was started.
+    bool InstallEngines() {
+        Scripts::Folder folder(ReaderUi::ReaderBridge::UserProfileDirectory());
+        QList<std::pair<Scripts::Entry, QUrl>> wanted;
+        for (auto list = lists.cbegin(); list != lists.cend(); ++list) {
+            for (const Scripts::Entry& entry : list->index.engines) {
+                const auto bundled = ReadFile(Bundled + u'/' + entry.script.file);
+                const Scripts::State state = Scripts::StateOf(entry, folder.Script(entry.id), bundled, folder.Recorded(entry.id));
+                if (state == Scripts::State::NotInstalled || state == Scripts::State::Update) {
+                    wanted.append({entry, list->url});
+                }
+            }
+        }
+        if (wanted.isEmpty()) {
+            return false;
+        }
+        Begin(QStringLiteral("Installing engine scripts"), static_cast<int>(wanted.size()));
+        auto installed = std::make_shared<int>(0);
+        for (const auto& [entry, url] : wanted) {
+            auto bytes_got = std::make_shared<std::optional<QByteArray>>();
+            auto failed = std::make_shared<QString>();
+            queue.push_back({url.resolved(QUrl(entry.script.file)), [bytes_got, failed](const std::optional<QByteArray>& bytes, const QString& error) {
+                                 *bytes_got = bytes;
+                                 *failed = error;
+                             }});
+            queue.push_back({{}, [this, entry, bytes_got, failed, installed](const std::optional<QByteArray>&, const QString&) {
+                                 QString error = *failed;
+                                 if (*bytes_got) {
+                                     Scripts::Folder folder(ReaderUi::ReaderBridge::UserProfileDirectory());
+                                     if (folder.Install(entry, {{entry.script.file, **bytes_got}}, &error)) {
+                                         ++*installed;
+                                         error.clear();
+                                     }
+                                 }
+                                 if (!error.isEmpty()) {
+                                     problems.append(QStringLiteral("Engine script %1: %2").arg(entry.title, error));
+                                 }
+                                 Step();
+                             }});
+        }
+        Finally([this, installed] {
+            ReaderUi::Games::Forget();
+            if (*installed > 0 && scripts_changed) {
+                scripts_changed();
+            }
+        });
+        Next();
+        return true;
     }
 
     std::optional<std::pair<Scripts::Entry, QUrl>> EntryOf(const QString& id) const {
@@ -780,6 +842,7 @@ private:
     QString last;
     bool stale{true};
     bool fetched{};
+    bool engines_due{}; ///< The lists were fetched and their engine scripts not yet looked at
 };
 
 } // namespace

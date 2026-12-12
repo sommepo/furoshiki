@@ -95,6 +95,18 @@ int CpuIndex(lua_State* L) {
     }
     // The registers by the names the console's own disassembler gives them (registers.h).
     const auto value = Registers::Read(view->regs, std::string_view{key, length});
+    if (value) {
+        lua_rawgetp(L, LUA_REGISTRYINDEX, &EngineKey);
+        const auto* engine = static_cast<const Engine*>(lua_touserdata(L, -1));
+        lua_pop(L, 1);
+        if (ScriptTrace* trace = engine ? engine->RunningTrace() : nullptr) {
+            u64 bits = value->integer;
+            if (value->is_float) {
+                std::memcpy(&bits, &value->number, sizeof(bits));
+            }
+            trace->Register(std::string_view{key, length}, value->is_float, bits);
+        }
+    }
     if (!value) {
         lua_pushnil(L);
     } else if (value->is_float) {
@@ -500,6 +512,9 @@ int ReaderFrame(lua_State* L) {
 /// before it has shown one.
 int ReaderPicture(lua_State* L) {
     const auto [width, height] = GetEngine(L).Picture();
+    if (ScriptTrace* trace = GetEngine(L).RunningTrace()) {
+        trace->Picture(width, height);
+    }
     if (width == 0 || height == 0) {
         return 0;
     }

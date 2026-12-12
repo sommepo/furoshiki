@@ -5,7 +5,7 @@
 # it, looks a word up in the text strip, then a title read from the clipboard; the reader's
 # database must hold the lines, and the pictures show the shelf, the strip, the stage and the Log.
 #   tools/test-lines.sh [PORT]            (default 8431; never a deployed service's port)
-# READER_LINES_DICT names a reader_dict.db for the lookup (a copy is used); without one the
+# READER_LINES_DICT names a dictionary engine library (a Furoshiki data folder's dictionaries folder) for the lookup (a copy is used); without one the
 # lookup finds nothing and only the lines are checked. Pictures: private/lines-test/*.png.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,17 +19,10 @@ home="$root/private/lines-test"
 rm -rf "$home"
 mkdir -p "$home/data/program" "$home/config"
 if [ -n "${READER_LINES_DICT:-}" ]; then
-  cp "$READER_LINES_DICT" "$home/data/reader_dict.db"
-fi
-# A reader_dict.db is moved to the dictionary engine as the program starts, and the box that says
-# so takes the keys while it is up: the script waits for the move and puts the box away first.
-moved="wait 1"
-if [ -n "${READER_LINES_DICT:-}" ]; then
-  moved=$'wait 5000\ndictionaries-moved-hide\nwait 300'
+  cp -r "$READER_LINES_DICT" "$home/data/dictionaries"
 fi
 cat > "$home/lines.script" <<X
 wait 400
-$moved
 lines-address ws://127.0.0.1:$port
 lines-add websocket 雨の山道
 wait 300
@@ -108,7 +101,7 @@ print(f"lines by WebSocket: {len(got.get('websocket', []))}, from the clipboard:
 for line in log.splitlines():
     if "strip:" in line:
         print(line.strip())
-if (home / "data/reader_dict.db").exists() and "popup open" not in log:
+if (home / "data/dictionaries").exists() and "popup open" not in log:
     problems.append("the lookup's popup did not open")
 for problem in problems:
     print("FAILED", problem)

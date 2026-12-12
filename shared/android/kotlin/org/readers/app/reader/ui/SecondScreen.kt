@@ -108,17 +108,7 @@ class SecondScreen(
     /** The display to use: one that is not the game's, is switched on and can take a window. */
     private fun choose(): Display? {
         if (!settings.secondScreen) return null
-        val own = activity.display?.displayId ?: Display.DEFAULT_DISPLAY
-        val presentable = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-        val candidates = displays.displays.filter { display ->
-            display.displayId != own && display.isValid && display.state != Display.STATE_OFF &&
-                (display.displayId != Display.DEFAULT_DISPLAY || presentable.any { it.displayId == display.displayId }) &&
-                display.flags and Display.FLAG_PRIVATE == 0
-        }
-        // Some devices keep a virtual display named like the built-in one: a real second
-        // display, named differently, goes first.
-        val main = displays.getDisplay(Display.DEFAULT_DISPLAY)
-        return candidates.firstOrNull { it.name != main?.name } ?: candidates.firstOrNull()
+        return ReaderSettings.secondDisplayOf(activity, activity.display?.displayId)
     }
 
     private fun update() {

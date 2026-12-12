@@ -17,7 +17,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Collects diagnostic logs for bug reports (Settings › Sync & About › Share log).
+ * Collects diagnostic logs for bug reports (Settings › About › Share log).
  *
  * The `:game` process writes its own logcat stream to `files/logs/game.log` because Android's
  * system log buffer rolls over quickly and often drops core startup output before settings are
@@ -94,11 +94,11 @@ object LogReport {
             if (!file.isFile) continue
             out.appendLine()
             out.appendLine("== $title: $name ==")
-            out.appendLine(lastLines(runCatching { file.readText() }.getOrDefault(""), MAX_LINES))
+            out.appendLine(lastLines(folded(runCatching { file.readText() }.getOrDefault("")), MAX_LINES))
         }
         out.appendLine()
         out.appendLine("== This app's recent lines in Android's log ==")
-        out.appendLine(lastLines(appLogcat(), MAX_LINES))
+        out.appendLine(lastLines(folded(appLogcat()), MAX_LINES))
         return redact(out.toString(), secrets)
     }
 
@@ -187,6 +187,46 @@ object LogReport {
         logcat.waitFor()
         text
     }.getOrDefault("(Android's log could not be read)")
+
+    /** The time at a line's start, with logcat's date and process and thread numbers. */
+    private val LINE_TIME = Regex("""^(\d\d-\d\d )?\d\d:\d\d:\d\d\.\d+\s+(\d+\s+\d+\s+)?""")
+
+    /**
+     * The text with a line that keeps coming (the same words after the time) kept [keep] times,
+     * its last ones, so that the newest session's lines stay: where it first came a note says the
+     * earlier ones are left out, and the end lists how many of each. One core line repeated
+     * thousands of times would otherwise fill the report.
+     */
+    internal fun folded(text: String, keep: Int = 5): String {
+        val lines = text.lines()
+        val words = lines.map { LINE_TIME.replaceFirst(it, "").trim() }
+        val seen = HashMap<String, Int>()
+        for (one in words) if (one.isNotEmpty()) seen[one] = (seen[one] ?: 0) + 1
+        val passed = HashMap<String, Int>()
+        val repeated = ArrayList<String>()
+        val out = ArrayList<String>()
+        for ((at, line) in lines.withIndex()) {
+            val one = words[at]
+            val total = seen[one] ?: 0
+            if (total <= keep) {
+                out.add(line)
+                continue
+            }
+            val count = (passed[one] ?: 0) + 1
+            passed[one] = count
+            if (count == 1) {
+                repeated.add(one)
+                out.add("(this line keeps coming; the earlier ones are left out and counted at the end: ${one.take(160)})")
+            }
+            if (count > total - keep) out.add(line)
+        }
+        while (out.isNotEmpty() && out.last().isBlank()) out.removeAt(out.size - 1)
+        if (repeated.isNotEmpty()) {
+            out.add("(lines left out because they repeat)")
+            repeated.sortedByDescending { seen[it] ?: 0 }.take(20).forEach { out.add("  ${(seen[it] ?: 0) - keep} more: ${it.take(160)}") }
+        }
+        return out.joinToString("\n")
+    }
 
     internal fun lastLines(text: String, count: Int): String {
         val lines = text.lines()

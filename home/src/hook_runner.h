@@ -91,9 +91,6 @@ public:
 
 signals:
     void Line(const Home::Hooks::Thread& thread, const QString& text);
-    /// A game module's page with its places (Event::Placed), and its leaving the screen.
-    void Placed(const Home::Hooks::Event& event);
-    void Cleared();
     void Changed();
     /// Emitted when the hook engine process exits (game closed or engine error), with a UI-ready reason.
     void Ended(const QString& why);

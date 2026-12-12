@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -344,6 +345,10 @@ void OnGameStarted();
 void OnGameStopped();
 /// Reloads the running game's profile at the next emulated frame.
 void ReloadProfile();
+/// The files the running game is read with: the one loaded first (its own, or an engine
+/// script) and, after an engine script the game's own file uses, that file. Empty when the
+/// game is not read.
+[[nodiscard]] std::pair<std::string, std::string> ScriptFiles();
 /// The profile the game `title_id` is read with: a file in the app's folder under
 /// reader/profiles wins over the one bundled with the app. Nothing when there is none.
 [[nodiscard]] std::optional<QByteArray> ProfileSource(const QString& title_id);
@@ -351,6 +356,13 @@ void ReloadProfile();
 [[nodiscard]] bool HasBundledProfile(const QString& title_id);
 /// The folder a profile of the user's own goes in.
 [[nodiscard]] QString UserProfileDirectory();
+/// The script interface version of the core that plays next (its core.json's script_api, 1 when
+/// it says none). A script written for another version is passed over (Reader::ChooseScript).
+void SetScriptApi(int script_api);
+/// The script the game `title_id` would be read with but is passed over for its interface
+/// version: its file name and the version it was written for. Nothing when none is. Reads the
+/// files as PrepareFiles does, so it may be asked before a game is loaded.
+[[nodiscard]] std::optional<std::pair<QString, int>> PassedOver(const QString& title_id);
 } // namespace ReaderBridge
 
 } // namespace ReaderUi

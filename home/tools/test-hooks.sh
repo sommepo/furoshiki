@@ -11,7 +11,7 @@
 # Neither Textractor nor LunaHook is run: they are Windows programs.
 #   tools/test-hooks.sh
 # Fetched once into private/hooks-cache (not in Git): frida-inject for Linux (18.5 MB) and
-# 0xDC00's scripts (1.5 MB). READER_HOOKS_DICT names a reader_dict.db for the strip's lookup;
+# 0xDC00's scripts (1.5 MB). READER_HOOKS_DICT names a dictionary engine library (a Furoshiki data folder's dictionaries folder) for the strip's lookup;
 # (the stand-in game goes on by itself, four lines and then four seconds of none: the word is
 # looked up three times two seconds apart, and once at least while the line stands);
 # READER_HOOKS_THEME another shelf theme (paper, kon, solarized). Pictures: private/hooks-test.
@@ -47,18 +47,11 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
             z.write(os.path.join(top, f))' "$home/scripts.zip")
 rm -rf "$home/scripts"
 if [ -n "${READER_HOOKS_DICT:-}" ]; then
-  cp "$READER_HOOKS_DICT" "$home/data/reader_dict.db"
-fi
-# A reader_dict.db is moved to the dictionary engine as the program starts, and the box that says
-# so takes the keys while it is up: the script waits for the move and puts the box away first.
-moved="wait 1"
-if [ -n "${READER_HOOKS_DICT:-}" ]; then
-  moved=$'wait 5000\ndictionaries-moved-hide\nwait 300'
+  cp -r "$READER_HOOKS_DICT" "$home/data/dictionaries"
 fi
 theme="${READER_HOOKS_THEME:-mono}"
 cat > "$home/hooks.script" <<X
 wait 400
-$moved
 shelf-theme $theme
 wizard
 key Right

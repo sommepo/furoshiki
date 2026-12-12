@@ -67,10 +67,9 @@
           <div id="boxart-picture"><div id="boxart-empty">No picture yet</div><img alt=""><i id="boxart-frame"></i></div>
         </div>
         <footer id="boxart-foot">
-          <span id="boxart-chosen"></span>
-          <span id="boxart-staged"></span>
+          <span id="boxart-pick"><span id="boxart-chosen"></span><span id="boxart-staged"></span></span>
           <button type="button" id="boxart-back" hidden>‹ Sources</button>
-          <button type="button" id="boxart-spinefrom">Spine from this</button>
+          <button type="button" id="boxart-spinefrom">Spine</button>
           <button type="button" id="boxart-toweb">Search the web</button>
           <button type="button" id="boxart-keep">Use this cover</button>
           <button type="button" id="boxart-save" class="primary">Save</button>
@@ -115,6 +114,30 @@
     $b('boxart').hidden = false;
     document.body.classList.add('boxart-open');
     load(game);
+    quietFields();
+  }
+
+  /** The search fields stay read-only until the user goes into one (a tap, or Enter from a controller), so a
+      field the WebView focuses by itself as the window opens brings up no keyboard over it. */
+  function quietFields() {
+    for (const id of ['boxart-name', 'boxart-query']) {
+      const field = $b(id);
+      field.readOnly = true;
+      if (!field.dataset.quiet) {
+        field.dataset.quiet = '1';
+        const wake = () => { field.readOnly = false; };
+        field.addEventListener('pointerdown', wake);
+        field.addEventListener('keydown', event => {
+          if (!field.readOnly || event.key !== 'Enter') return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          wake();
+          field.blur();
+          field.focus();
+        }, true);
+      }
+    }
+    if (document.activeElement && $b('boxart').contains(document.activeElement)) document.activeElement.blur();
   }
 
   function load(game) {

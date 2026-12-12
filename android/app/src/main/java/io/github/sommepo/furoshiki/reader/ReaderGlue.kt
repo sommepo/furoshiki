@@ -93,11 +93,13 @@ object ReaderGlue : ReaderNative.Frontend {
             secondScreen.corner = { context -> lowerCorner?.invoke(context) }
             ScreenTextLayer.geometryOf = { secondary, width, height -> twoScreens(secondary, width, height) }
             surface.setOnTouchListener { _, event -> second?.active != true && fingerOnLower(event) }
-        } else if (Console.KEY == "psvita" || Console.KEY == "switch" || Console.KEY == "system4") {
+        } else if (Console.KEY == "psvita" || Console.KEY == "switch" || Console.KEY == "system4" ||
+            Console.KEY == "bgi"
+        ) {
             surface.setOnTouchListener { view, event -> fingerOnPicture(view, event) }
         }
         // A PC game is played with a mouse: the reader's cursor is that mouse too.
-        if (Console.KEY == "system4") HoverCursor.gameMouse = GameMouse(surface)
+        if (Console.KEY == "system4" || Console.KEY == "bgi") HoverCursor.gameMouse = GameMouse(surface)
         val layer = ReaderOverlay(activity, readerHost, secondary = false)
         layer.gameSurface = surface
         layer.visibility = View.GONE

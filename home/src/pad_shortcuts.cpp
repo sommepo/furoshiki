@@ -16,16 +16,16 @@ QStringList Rows() {
 QString Conflict(const QString& input) {
     // As PollPads has them while reading with the d-pad and in the popup (main_window.cpp).
     static const QHash<QString, QString> uses{
-        {QStringLiteral("up"), QStringLiteral("moves the reading cursor")},
-        {QStringLiteral("down"), QStringLiteral("moves the reading cursor")},
-        {QStringLiteral("left"), QStringLiteral("moves the reading cursor")},
-        {QStringLiteral("right"), QStringLiteral("moves the reading cursor")},
-        {QStringLiteral("l1"), QStringLiteral("goes to the next word not in Anki while reading")},
-        {QStringLiteral("r1"), QStringLiteral("goes to the next word not in Anki while reading")},
-        {QStringLiteral("north"), QStringLiteral("makes a card while reading")},
-        {QStringLiteral("west"), QStringLiteral("makes a card with audio while reading")},
-        {QStringLiteral("east"), QStringLiteral("opens or closes \"more\" while reading")},
-        {QStringLiteral("south"), QStringLiteral("goes on in the game while reading")},
+        {QStringLiteral("up"), QStringLiteral("goes from word to word in Lookup mode")},
+        {QStringLiteral("down"), QStringLiteral("goes from word to word in Lookup mode")},
+        {QStringLiteral("left"), QStringLiteral("goes from word to word in Lookup mode")},
+        {QStringLiteral("right"), QStringLiteral("goes from word to word in Lookup mode")},
+        {QStringLiteral("l1"), QStringLiteral("goes to the next new word in Lookup mode")},
+        {QStringLiteral("r1"), QStringLiteral("goes to the next new word in Lookup mode")},
+        {QStringLiteral("north"), QStringLiteral("makes a card in Lookup mode")},
+        {QStringLiteral("west"), QStringLiteral("makes a card with audio in Lookup mode")},
+        {QStringLiteral("east"), QStringLiteral("opens or closes \"more\" in Lookup mode")},
+        {QStringLiteral("south"), QStringLiteral("goes on in the game in Lookup mode")},
         {QStringLiteral("start"), QStringLiteral("is the game's Start")},
     };
     return input.contains(QLatin1Char('+')) ? QString() : uses.value(input);

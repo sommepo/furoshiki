@@ -58,7 +58,7 @@ body:
     attributes:
       label: Log
       description: |
-        Right after the problem, open Settings > Sync & About > Share log and drag the file here (on the
+        Right after the problem, open Settings > About > Share log and drag the file here (on the
         desktop it is saved to Downloads and copied, so you can paste it; on Android, share it or save it).
         Passwords, tokens and keys are taken out of it. An older version has no Share log: on Windows the log is
         %LOCALAPPDATA%\Furoshiki\program\furoshiki.log, on Linux ~/.local/share/Furoshiki/program/furoshiki.log.

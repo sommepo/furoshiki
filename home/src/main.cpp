@@ -17,10 +17,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QSettings>
 #include "app_icon.h"
 #include "home_window.h"
 #include "library.h"
+#include "reader/qt/reader_overlay.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
 #endif
@@ -160,6 +162,22 @@ int Run(int argc, char** argv) {
         if (!families.isEmpty()) {
             QApplication::setFont(QFont(families.first()));
         }
+    }
+    // Kanji in a widget that names no font of its own take a Japanese font's forms. Japanese and
+    // Chinese share these characters but draw some differently, and the system's own fallback on a
+    // computer set to another language can pick Chinese forms. The interface font stays first for
+    // the rest of the text, unless it has kanji of its own (a Chinese or Korean font), which would
+    // then be used for them.
+    {
+        QFont app_font = QApplication::font();
+        const QString used = QFontInfo(app_font).family();
+        const QStringList japanese = ReaderUi::Style::JapaneseFamilies();
+        const QList<QFontDatabase::WritingSystem> systems = QFontDatabase::writingSystems(used);
+        const bool own_kanji = systems.contains(QFontDatabase::SimplifiedChinese) ||
+                               systems.contains(QFontDatabase::TraditionalChinese) ||
+                               systems.contains(QFontDatabase::Korean);
+        app_font.setFamilies(own_kanji && !japanese.contains(used) ? japanese : QStringList{used} + japanese);
+        QApplication::setFont(app_font);
     }
     const QStringList arguments = app.arguments();
 #ifdef HOME_CORES

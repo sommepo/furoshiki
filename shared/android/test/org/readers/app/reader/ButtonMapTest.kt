@@ -48,7 +48,9 @@ class ButtonMapTest {
     @Test
     fun anActionIsOnOneButtonAndAButtonDoesOneThing() {
         val values = HashMap<String, Any?>()
-        // The pointer is on L2 until chosen otherwise.
+        // The pointer is on no button until chosen; here it is put on L2.
+        assertEquals(-1, ButtonMap.binding(values, "pointer", null).button)
+        assertTrue(ButtonMap.assign(values, "pointer", l2, null))
         assertEquals(ButtonMap.Binding(l2, true), ButtonMap.binding(values, "pointer", null))
 
         assertTrue(ButtonMap.assign(values, "reader_backlog", l3, null))
@@ -115,7 +117,7 @@ class ButtonMapTest {
         assertEquals(r3, ButtonMap.setting(values, ReaderSettings.KEY_CURSOR_BUTTON, "psp"))
         assertEquals(-1, ButtonMap.setting(values, ReaderSettings.KEY_STATS_BUTTON, "psp"))
         assertEquals(r3, ButtonMap.setting(values, ReaderSettings.KEY_STATS_BUTTON, null))
-        assertEquals(l2, ButtonMap.setting(values, ReaderSettings.KEY_CURSOR_BUTTON, null))
+        assertEquals("no button for all consoles", -1, ButtonMap.setting(values, ReaderSettings.KEY_CURSOR_BUTTON, null))
 
         // Cleared on the PSP only.
         ButtonMap.clear(values, "reader_backlog", "psp")
@@ -141,7 +143,7 @@ class ButtonMapTest {
         ButtonMap.assign(preferences, "reader_word_card", north, "ps2")
 
         val settings = ReaderSettings(context)
-        assertEquals(l2, settings.cursorButton)
+        assertEquals("no button unless chosen", -1, settings.cursorButton)
         assertEquals(r1, settings.statsButton)
         assertEquals(l1, settings.menuButton)
         assertEquals(-1, settings.nextChoiceButton)
@@ -157,7 +159,7 @@ class ButtonMapTest {
         assertEquals("reader_backlog", settings.buttonAction(l3))
 
         ReaderSettings.console = "psp"
-        assertEquals(l2, settings.cursorButton)
+        assertEquals(-1, settings.cursorButton)
         assertEquals(l1, settings.menuButton)
 
         // Written as strings, as the settings' lists always kept them; only the map's own keys are touched.

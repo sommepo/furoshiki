@@ -35,26 +35,27 @@ Plug in or pair an Xbox, PlayStation, Switch, 8BitDo, or Steam Controller. On fi
 
 For pointer control on a gamepad, the Steam Controller trackpad works automatically; on other controllers, bind any button to *Pointer (hold)* under Settings › Controls › Button mapping so the analog sticks move the cursor while held.
 
-On the desktop (Windows and Linux), you can also read without a pointer at all. Tap `Select` in-game to drop a cursor onto the first word in the current line that isn't already in Anki (or the first word of the line) and open its popup:
+On the desktop (Windows and Linux), you can also read without a pointer at all, in Lookup mode. Tap `Select` in-game to drop a cursor onto the first new word in the current line (or the first word of the line) and open its popup:
 
 | Button | Action |
 | --- | --- |
 | D-pad Left / Right | Previous / next word (hold to repeat) |
 | D-pad Up / Down | Line above / below (swapped in vertical text) |
-| `LB` / `RB` | Previous / next word not in Anki |
+| `LB` / `RB` | Previous / next new word: one that is not in Anki and is not among the most common words (Settings › Controls › More › *Frequency threshold for Lookup mode*, 1,000 by default) |
 | Right stick Left / Right | Shorten / lengthen word selection by one character |
 | Right stick Up / Down | Scroll popup |
 | `LT` / `RT` | Previous / next popup tab (*Words*, *Grammar*, *Kanji*, *Names*) |
 | `A` | Advance dialogue (sends console confirm; cursor moves to the new line) |
-| `Y` | Add card for the word |
-| `B` | Add card with line audio |
-| `X` | Focus popup to pick another entry, tab, or kanji (`X` or `A` returns to text) |
-| `Select` | Exit controller reading |
+| `X` | Add card with line audio |
+| `Y` | Add card without audio |
+| `B` | Open or close an entry's "more" |
+| `R3` | Focus popup to pick another entry, tab, or kanji (`R3` returns to the text) |
+| `Select` | Exit Lookup mode |
 
 *Button labels above use Xbox layout by position (`A` bottom, `B` right, `X` left, `Y` top); on PlayStation or Nintendo pads, on-screen prompts match your controller.*
 
-When you switch to the *Kanji* tab with `RT` and focus the popup with `X`, D-pad Left and Right step through each kanji in the selected word. Per-character kanji entries require an imported dictionary with a kanji bank (such as KANJIDIC).
+When you switch to the *Kanji* tab with `RT` and focus the popup with `R3`, D-pad Left and Right step through each kanji in the selected word. Per-character kanji entries require an imported dictionary with a kanji bank (such as KANJIDIC).
 
-`Start` and the left stick always stay mapped to the game. When a game presents a choice, all buttons pass through to the game until the next dialogue line. Moving or clicking the mouse exits controller reading mode immediately. This works in scripted console games as well as OCR-read console games (though OCR cannot auto-detect choices).
+`Start` and the left stick always stay mapped to the game. When a game presents a choice, all buttons pass through to the game until the next dialogue line. Moving or clicking the mouse exits Lookup mode immediately. This works in scripted console games as well as OCR-read console games (though OCR cannot auto-detect choices).
 
-Customize the activation trigger in Settings › Controls › *Lookup mode with* (`Select`, `L3`, `R3`, chorded combos like `Select + A` / `L3 + R3` / `LB + RB`, or *Always during dialogue*). You can also toggle the on-screen *Reading mark* and *Reading hints* there.
+Customize the activation trigger in Settings › Controls › *Lookup mode with* (`Select`, `L3`, `R3`, chorded combos like `Select + A` / `L3 + R3` / `LB + RB`, or *Always during dialogue*). You can also toggle the on-screen *Lookup mode mark* and *Lookup mode hints* there.

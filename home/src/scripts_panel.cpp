@@ -67,7 +67,7 @@ QString ScriptSaid(Script script) {
 QString ShortConsole(const QString& key, const QString& name) {
     static const QHash<QString, QString> short_names{
         {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")},
-        {QStringLiteral("system4"), QStringLiteral("PC")}};
+        {QStringLiteral("system4"), QStringLiteral("SYSTEM 4")}, {QStringLiteral("bgi"), QStringLiteral("BGI")}};
     return short_names.value(key, name.isEmpty() ? (key.isEmpty() ? QStringLiteral("OTHER") : key.toUpper()) : name.toUpper());
 }
 

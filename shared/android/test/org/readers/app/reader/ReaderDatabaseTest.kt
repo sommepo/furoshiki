@@ -85,6 +85,19 @@ class ReaderDatabaseTest {
     }
 
     @Test
+    fun theLastLineReadIsTheNewestCountedOne() {
+        assertNull(db.lastReadLine(game))
+        // Read while the statistics were paused: in the backlog, and the only line there is.
+        db.insertLine(game, line("一時停止中", "p0", 1), LineAccounting(5, false, false, null))
+        assertEquals("一時停止中", db.lastReadLine(game)?.line?.text)
+        val session = db.createSession(game, 2)
+        db.insertLine(game, line("数えた行", "c", 2), LineAccounting(4, false, true, session))
+        db.insertLine(game, line("止めて読んだ行", "p1", 3), LineAccounting(7, false, false, null))
+        assertEquals("数えた行", db.lastReadLine(game)?.line?.text)
+        assertEquals("止めて読んだ行", db.recentLines(game, 1).single().line.text)
+    }
+
+    @Test
     fun searchMatchesTextAndSpeakerLiterally() {
         db.insertLine(game, line("私の名前は　まだない…", "a", 1, speaker = "少年"), LineAccounting(9, false, true, null))
         db.insertLine(game, line("100%だ", "b", 2, speaker = "タロウ"), LineAccounting(5, false, true, null))

@@ -31,6 +31,13 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
      */
     var frameSource: ((maxWidth: Int, callback: (Bitmap?) -> Unit) -> Unit)? = null
 
+    /**
+     * Where a frame source captures the whole screen, the picture for a card made now: the same,
+     * with the app's own windows over the game taken out of sight while it is copied. Null where
+     * [frameSource] already copies the game's picture alone.
+     */
+    var cleanFrameSource: ((maxWidth: Int, callback: (Bitmap?) -> Unit) -> Unit)? = null
+
     private val main = Handler(Looper.getMainLooper())
     private val background = Executors.newSingleThreadExecutor { r -> Thread(r, "ReaderMedia") }
 
@@ -87,18 +94,19 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
 
     /** Takes a screenshot of the current frame into a new file. */
     override fun captureNow(callback: (File?) -> Unit) {
-        val source = frameSource
+        val source = cleanFrameSource ?: frameSource
         if (source == null) {
             callback(null)
             return
         }
+        val choice = choice()
         source(settings.screenshotMaxWidth) { bitmap ->
             if (bitmap == null) {
                 callback(null)
             } else {
-                val file = File(directory, "now-${System.currentTimeMillis()}.jpg")
+                val file = File(directory, "now-${System.currentTimeMillis()}.${choice.extension}")
                 background.execute {
-                    val ok = writeJpeg(bitmap, file)
+                    val ok = writePicture(bitmap, file, choice)
                     main.post { callback(if (ok) file else null) }
                 }
             }
@@ -154,22 +162,28 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         end: Long?,
         floor: Long?,
         callback: (File?) -> Unit
+    ) = clip(backlogId, start, end, floor, keptFirst = false, callback)
+
+    /**
+     * Line [backlogId]'s audio as a new .m4a file. A card ([keptFirst] false) takes it from the
+     * history at a card's quality while the history still holds the line, and the kept clip
+     * (one channel at [KEPT_BIT_RATE]) only after that. A replay ([keptFirst] true) takes the
+     * kept clip at once, as it is ready.
+     */
+    private fun clip(
+        backlogId: Long,
+        start: Long,
+        end: Long?,
+        floor: Long?,
+        keptFirst: Boolean,
+        callback: (File?) -> Unit
     ) {
-        if (settings.captureAudio && backlogId in keptClips) {
-            // Kept as the line gave way to the next: a copy, as a card's clip is deleted once
-            // sent. A line counts as kept only once its file is written.
-            background.execute {
-                val copy = try {
-                    File(directory, "clip-${System.currentTimeMillis()}.m4a").also { clipFileFor(backlogId).copyTo(it, overwrite = true) }
-                } catch (e: Exception) {
-                    Log.error("[Reader] Could not read a kept clip: ${e.message}")
-                    null
-                }
-                main.post { callback(copy) }
-            }
+        if (!settings.captureAudio) {
+            callback(null)
             return
         }
-        if (!settings.captureAudio || start < 0) {
+        val kept = backlogId in keptClips
+        if (!kept && start < 0) {
             callback(null)
             return
         }
@@ -182,10 +196,27 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         val voice = settings.audioVoiceTrim
         val trimStart = settings.audioLeadMs == 0
         background.execute {
-            val file = encodeClip(
-                backlogId, from, to, anchor, rate, voice, trimStart, boundedEnd, CHANNELS, CARD_BIT_RATE,
-                File(directory, "clip-${System.currentTimeMillis()}.m4a")
-            )
+            val fresh = if (start >= 0 && !(kept && keptFirst)) {
+                encodeClip(
+                    backlogId, from, to, anchor, rate, voice, trimStart, boundedEnd, CHANNELS, CARD_BIT_RATE,
+                    File(directory, "clip-${System.currentTimeMillis()}.m4a"),
+                    keptWhole = kept
+                )
+            } else {
+                null
+            }
+            // The kept clip is copied, as a card's clip is deleted once sent. A line counts as
+            // kept only once its file is written.
+            val file = fresh ?: if (kept) {
+                try {
+                    File(directory, "clip-${System.currentTimeMillis()}.m4a").also { clipFileFor(backlogId).copyTo(it, overwrite = true) }
+                } catch (e: Exception) {
+                    Log.error("[Reader] Could not read a kept clip: ${e.message}")
+                    null
+                }
+            } else {
+                null
+            }
             main.post { callback(file) }
         }
     }
@@ -193,7 +224,9 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
     /**
      * Reads line [backlogId]'s audio from history position [from] to [to] (or what was kept of it),
      * cuts it and encodes it into [output] with [channels] channels (1 or the history's 2) at
-     * [bitRate]. Null when there is nothing audible or the audio is gone. Runs on a worker thread.
+     * [bitRate]. Null when there is nothing audible or the audio is gone, and with [keptWhole]
+     * (the line's whole clip is kept as a file) also when the history begins after the line's
+     * start: the caller then takes the kept clip. Runs on a worker thread.
      */
     private fun encodeClip(
         backlogId: Long,
@@ -206,7 +239,8 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         boundedEnd: Boolean,
         channels: Int,
         bitRate: Int,
-        output: File
+        output: File,
+        keptWhole: Boolean = false
     ): File? = try {
         val actual = LongArray(1)
         var samples = ReaderNative.readAudio(from, to, actual)
@@ -218,6 +252,9 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
                 val avail = (kept.samples.size - skip).coerceAtLeast(0)
                 val wanted = ((to - from) * CHANNELS).coerceIn(0L, avail.toLong()).toInt()
                 samples = if (wanted > 0) kept.samples.copyOfRange(skip, skip + wanted) else null
+            } else if (keptWhole && actual[0] > from + anchor) {
+                // What the history still has would be a clip with its start cut off.
+                samples = null
             }
         }
         if (samples == null || samples.size < rate / 5 * CHANNELS) {
@@ -352,15 +389,15 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
             callback(false)
             return
         }
-        audioClip(backlogId, start, end, floor) { clip ->
+        clip(backlogId, start, end, floor, keptFirst = true) { clip ->
             if (generation != playGeneration) {
                 // Another play or a stop came while this clip was made.
                 clip?.delete()
-                return@audioClip
+                return@clip
             }
             if (clip == null) {
                 callback(false)
-                return@audioClip
+                return@clip
             }
             val played = try {
                 MediaPlayer().apply {
@@ -407,12 +444,14 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         for (task in pending.values) main.removeCallbacks(task)
         pending.clear()
         frameSource = null
+        cleanFrameSource = null
         background.shutdown()
         keeping.shutdown()
     }
 
     private fun captureInto(backlogId: Long) {
         val source = frameSource ?: return
+        val choice = choice()
         source(settings.screenshotMaxWidth) { bitmap ->
             if (bitmap != null && backlogId !in captured) {
                 captured.add(backlogId)
@@ -423,18 +462,35 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
                     evicted.add(oldest)
                 }
                 background.execute {
-                    writeJpeg(bitmap, fileFor(backlogId))
-                    for (id in evicted) fileFor(id).delete()
+                    // A line has one picture: one of the other type, from before the setting
+                    // changed, would be found first.
+                    for (type in PICTURE_EXTENSIONS) if (type != choice.extension) fileFor(backlogId, type).delete()
+                    writePicture(bitmap, fileFor(backlogId, choice.extension), choice)
+                    for (id in evicted) for (type in PICTURE_EXTENSIONS) fileFor(id, type).delete()
                 }
             }
         }
     }
 
-    private fun fileFor(backlogId: Long) = File(directory, "line-$backlogId.jpg")
+    private fun fileFor(backlogId: Long, extension: String) = File(directory, "line-$backlogId.$extension")
 
-    private fun writeJpeg(bitmap: Bitmap, file: File): Boolean = try {
-        val cropped = Letterbox.trim(bitmap)
-        file.outputStream().use { cropped.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+    /** The kept picture of a line, of whichever type it was written as. */
+    private fun fileFor(backlogId: Long): File =
+        PICTURE_EXTENSIONS.map { fileFor(backlogId, it) }.firstOrNull { it.exists() } ?: fileFor(backlogId, "jpg")
+
+    /** What a card picture is cut to and written as, read when it is asked for. */
+    private class PictureChoice(val webp: Boolean, val crop: String) {
+        val extension get() = if (webp) "webp" else "jpg"
+    }
+
+    private fun choice() = PictureChoice(settings.pictureFormat == "webp", settings.pictureCrop)
+
+    private fun writePicture(bitmap: Bitmap, file: File, choice: PictureChoice): Boolean = try {
+        val cropped = Letterbox.trim(bitmap, choice.crop)
+        file.outputStream().use {
+            if (choice.webp) cropped.compress(webpFormat(), WEBP_QUALITY, it)
+            else cropped.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
+        }
         if (cropped !== bitmap) cropped.recycle()
         bitmap.recycle()
         true
@@ -453,6 +509,13 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
 
         private const val LINE_SETTLE_MS = 1500L
         private const val JPEG_QUALITY = 88
+        /** About the size of a JPEG at 60 for the look of one at 88. */
+        private const val WEBP_QUALITY = 80
+        private val PICTURE_EXTENSIONS = listOf("jpg", "webp")
+
+        @Suppress("DEPRECATION")
+        private fun webpFormat(): Bitmap.CompressFormat =
+            if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
         private const val CHANNELS = 2
         private const val OUTPUT_RATE = 48_000
         private const val SILENCE_THRESHOLD = 180

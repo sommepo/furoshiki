@@ -361,7 +361,7 @@ void CompanionWindow::AddLine(const ReaderApp::PresentedLine& presented) {
     if (text.trimmed().isEmpty()) {
         return;
     }
-    // A page that grew (a game module sends it again with more text) stands where it stood.
+    // A page that grew (a hook sends it again with more text) stands where it stood.
     if (!lines.isEmpty() && lines.first().speaker == presented.line.speaker && text.startsWith(lines.first().text) &&
         lines.first().text.size() < text.size()) {
         characters -= lines.first().characters; // counted once, as the longer page
@@ -707,15 +707,24 @@ void CompanionWindow::paintEvent(QPaintEvent*) {
         p.restore();
     }
     PaintBar(p);
-    // The window's edge.
-    p.setPen(QPen(Edge(look.rule, 1.45), 1));
+    // The window's edge, amber with the rest while the reading is paused.
+    const bool paused = info.paused && info.active_ms >= 0;
+    p.setPen(QPen(paused ? Faint(Amber, 0.45) : Edge(look.rule, 1.45), 1));
     p.setBrush(Qt::NoBrush);
     p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
 }
 
 void CompanionWindow::PaintBar(QPainter& p) {
-    p.fillRect(QRect(0, 0, width(), Bar()), look.raised);
-    p.fillRect(QRect(0, Bar() - 1, width(), 1), look.rule);
+    // Paused, the bar takes the figures' amber, so the whole window says so, folded or not.
+    const bool paused = info.paused && info.active_ms >= 0;
+    if (paused) {
+        p.fillRect(QRect(0, 0, width(), Bar()), look.ground);
+        p.fillRect(QRect(0, 0, width(), Bar()), Faint(Amber, 0.1));
+        p.fillRect(QRect(0, Bar() - 1, width(), 1), Faint(Amber, 0.25));
+    } else {
+        p.fillRect(QRect(0, 0, width(), Bar()), look.raised);
+        p.fillRect(QRect(0, Bar() - 1, width(), 1), look.rule);
+    }
 
     // The cover, else the title on the accent's dark.
     const QRectF art(Pad, Pad, CoverW, CoverH);

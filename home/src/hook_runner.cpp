@@ -181,6 +181,10 @@ bool Runner::Start(const Plan& plan_, QString& error) {
     QString folder;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     if (plan.engine == Engine::Agent) {
+        if (const QString removed = Agent::RemovedModule(plan.script); !removed.isEmpty()) {
+            error = removed;
+            return false;
+        }
         // A Windows game on Linux (Wine, Proton) is met from inside its Wine, by Windows' engine.
         const std::optional<WineProcess> wine = WineOf(plan.pid);
         const QString inject = wine ? FridaInjectForWine(plan.shared) : FridaInject(plan.shared);
@@ -213,11 +217,7 @@ bool Runner::Start(const Plan& plan_, QString& error) {
             host_text += QStringLiteral("const FUROSHIKI_PAD_FILE = %1[0];\n").arg(quoted);
         }
         host_text += QString::fromUtf8(host.readAll());
-#ifndef HOME_PUBLIC
-        const QString bundle = Agent::IsModule(plan.script) ? Agent::ModuleBundle(plan.script, host_text, error) : Agent::Bundle(ScriptsFolder(plan.shared), plan.script, host_text, storage, error);
-#else
         const QString bundle = Agent::Bundle(ScriptsFolder(plan.shared), plan.script, host_text, storage, error);
-#endif
         if (bundle.isEmpty()) {
             return false;
         }
@@ -233,7 +233,7 @@ bool Runner::Start(const Plan& plan_, QString& error) {
         }
         // QuickJS, as Agent runs its scripts.
         if (wine) {
-            // A hook of this game left by a Furoshiki that was ended at once: never two modules.
+            // A hook of this game left by a Furoshiki that was ended at once: never two copies of a script.
             if (const int left = EndMarkedHooks(plan.pid)) {
                 qInfo("hook: ended %d process(es) of a hook of this game left from before", left);
             }
@@ -459,14 +459,6 @@ void Runner::Take(const Event& event) {
     case Event::Storage:
         Agent::ApplyStorage(storage, event.which, event.op, event.args);
         storage_dirty = true;
-        return;
-    case Event::Placed:
-        attached = true;
-        threads.Note(event);
-        emit Placed(event);
-        break;
-    case Event::Cleared:
-        emit Cleared();
         return;
     }
     emit Changed();

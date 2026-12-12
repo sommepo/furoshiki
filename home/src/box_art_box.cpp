@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "box_art_box.h"
+#include "play_settings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -328,7 +329,7 @@ double BoxArtBox::CaseAspect() const {
     if (s == QStringLiteral("PlayStation") || s == QStringLiteral("Dreamcast")) {
         return 1.0; // a jewel case's front
     }
-    if (s == QStringLiteral("PC")) {
+    if (IsPcSystem(s)) {
         return 2.0 / 3;
     }
     return 135.0 / 190;
@@ -951,7 +952,7 @@ void BoxArtBox::paintEvent(QPaintEvent*) {
             const Art::Candidate& c = shown[chosen].candidate;
             Put(p, style.row, Edge, FootTop + (pending_cover.isNull() && pending_spine.isNull() ? 38 : 30), Fit(c.label + QStringLiteral(" from ") + c.source, style.row, BoxW - 2 * Edge - 830), style.ink);
         }
-        button(QRectF(BoxW - Edge - 690, FootTop + 14, 180, 38), QStringLiteral("SPINE FROM THIS"), false, [this] { SpineFromChosen(); });
+        button(QRectF(BoxW - Edge - 690, FootTop + 14, 180, 38), QStringLiteral("SPINE"), false, [this] { SpineFromChosen(); });
         if (chosen < 0) {
             hits.last().act = nullptr;
             p.fillRect(hits.last().area, Faded(style.ground, 0.55));

@@ -87,6 +87,10 @@ struct Glue {
     /// Each retro_run is one of the console's frames, whatever sound it gave (PPSSPP's: its
     /// sound comes from a thread of its own, unevenly over the runs): paced by the frame alone.
     bool one_frame_a_run = false;
+    /// The pointer's buttons are also the mouse's (RETRO_DEVICE_MOUSE): its press the left
+    /// button, its second button the right. For a core that takes the pointer's place and the
+    /// mouse's buttons, as a PC game engine's does. The mouse's own moves stay 0.
+    bool pointer_is_mouse = false;
     /// Optional callbacks corresponding to reader_core_api (advertised via info.features).
     /// Savestates (READER_CORE_HAS_STATES), disc control, rumble, multi-port input, pointer, and
     /// cheats are handled directly by the host; the glue reports save locations (and notifies

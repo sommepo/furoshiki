@@ -79,9 +79,9 @@ QJsonObject LookOf(const std::function<QString(const QString&)>& value) {
     const int fold = text("reader_popup_fold").toInt(&has_fold);
     const QString recall = text("reader_popup_recall");
     const QString audio = text("reader_popup_audio");
-    // Default to 90% opacity when unset (matching ReaderSettings::PopupOpacity).
-    return QJsonObject{{QStringLiteral("opacity"), has_opacity ? std::clamp(opacity, 0, 100) : 90},
-                       {QStringLiteral("radius"), has_radius ? std::clamp(radius, -1, 28) : -1},
+    // Unset values take ReaderSettings::PopupOpacity and PopupRadius defaults: 80% and 12 px.
+    return QJsonObject{{QStringLiteral("opacity"), has_opacity ? std::clamp(opacity, 0, 100) : 80},
+                       {QStringLiteral("radius"), has_radius ? std::clamp(radius, -1, 28) : 12},
                        {QStringLiteral("compact"), has_compact ? std::clamp(compact, 0, 9) : 0},
                        {QStringLiteral("hideTags"), hide == QStringLiteral("true") || hide == QStringLiteral("1")},
                        {QStringLiteral("portrait"), portrait == QStringLiteral("large") || portrait == QStringLiteral("off")
@@ -240,8 +240,8 @@ QList<PlaySetting> Settings(const QString& folder) {
             design,
             mark,
             lookups,
-            number("popup.opacity", "Opacity", 0, 100, 5, "90"),
-            number("popup.radius", "Corners", -1, 28, 1, "-1"),
+            number("popup.opacity", "Opacity", 0, 100, 5, "80"),
+            number("popup.radius", "Corners", -1, 28, 1, "12"),
             number("popup.width", "Maximum width", 0, 1000, 20, "0"),
             glossary,
             number("popup.compact", "Meanings before \"more\"", 0, 9, 1, "0"),

@@ -291,6 +291,12 @@ body.pad .neo-key { display: inline; }
   color: var(--ink);
   background: linear-gradient(155deg, var(--raised), var(--ground));
 }
+/* An empty box in hand: its name over the FIND BOX ART button, not under it. */
+#neo-hero-stage.findable .neo-cover-fallback {
+  align-items: flex-start;
+  padding: 22% 16px 0;
+  font-size: 17px;
+}
 .neo-refl-clip {
   position: absolute;
   left: -8px;

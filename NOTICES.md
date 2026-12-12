@@ -14,6 +14,7 @@ Furoshiki (the program, `Furoshiki.exe`) and its cores are distributed together 
 | PS Vita core: Vita3K with the reader, with OpenSSL's two DLLs | `vita3k/` | GPL-2.0-or-later (OpenSSL: Apache-2.0) | `licenses/Vita3K-COPYING.txt`, `licenses/OpenSSL-LICENSE.txt` |
 | FFmpeg, built into the PS Vita core (Vita3K's prebuilt libraries, `vita3k/external/ffmpeg`, from `https://github.com/Vita3K/ffmpeg-core`) | in the core | LGPL-2.1-or-later | `licenses/FFmpeg-LGPL-2.1.txt` |
 | Qt 6 (Core, Gui, Widgets, Multimedia, Network), as its own DLLs | the package's `Qt6*.dll` and plugins | LGPL-3.0 | `licenses/LGPL-3.0.txt` with `COPYING` |
+| Qt's WebP picture plugin, with libwebp built into it | `imageformats/qwebp.dll` | LGPL-3.0 (Qt), BSD-3-Clause (libwebp) | `licenses/LGPL-3.0.txt`, `licenses/libwebp-COPYING.txt` |
 | SDL 2, as its own DLL | `SDL2.dll` | zlib | `licenses/SDL2-LICENSE.txt` |
 | SDL_GameControllerDB (controller mappings) | `gamecontrollerdb.txt` | zlib | below |
 | The compiler's runtime (GCC) | `libstdc++-6.dll`, `libgcc_s_seh-1.dll`, `libssp-0.dll` | GPL-3.0 with the GCC Runtime Library Exception 3.1 | `COPYING`, `licenses/GCC-Runtime-Library-Exception-3.1.txt` |

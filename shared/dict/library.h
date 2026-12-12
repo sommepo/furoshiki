@@ -118,9 +118,9 @@ struct Meta {
 };
 
 /**
- * Where an import takes a dictionary from: a Yomitan zip (Library::Import makes one), or the
- * rows of another store (the SQLite file a library is converted from). Read is called from
- * several threads at once.
+ * Where an import takes a dictionary from: a Yomitan zip (Library::Import makes one), or
+ * anything else that can give its index, banks and pictures. Read is called from several
+ * threads at once.
  */
 class Source {
 public:

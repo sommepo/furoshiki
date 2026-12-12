@@ -7,22 +7,25 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
-import android.view.KeyEvent
-import android.view.MotionEvent
+import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.HorizontalScrollView
-import android.widget.ImageButton
-import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -45,6 +48,7 @@ import org.readers.app.reader.anki.CardBuilder
 import org.readers.app.reader.dict.DictionaryImporter
 import org.readers.app.reader.dict.DictionaryInfo
 import org.readers.app.reader.dict.DictionaryCategories
+import org.readers.app.reader.dict.DictionaryDatabase
 import org.readers.app.reader.dict.DictionaryKinds
 import org.readers.app.reader.ReaderSettings
 import org.readers.app.reader.dict.DictionaryStore
@@ -53,11 +57,20 @@ import org.readers.app.reader.dict.DictionarySetup
 import org.readers.app.reader.dict.SharedDictionaries
 
 /**
- * Installed dictionaries: import Yomitan archives, choose their order (the first is shown first
- * in lookups), switch them on and off, delete them, and say which tab of the popup their entries
- * are in (a tap on the name: words, grammar, kanji, names; automatic by [DictionaryKinds]'s rule). A folder of the device's own storage can be
- * the Readers folder that every reader app is given: what is put in it is imported here (and
- * in each other reader app) when this screen opens, each file once.
+ * Installed dictionaries, laid out for a phone held upright. The list is grouped under the tab
+ * each dictionary shows on in the popup (Words, Grammar, Kanji, Names), then the frequency and
+ * pitch lists; each heading folds its section and says how many are on. The order that matters
+ * is the order inside a section, so the order is always written section after section.
+ *
+ * A row is its title, its entries and a switch; a tap opens its sheet. A long press marks it, and
+ * holding on and moving drags it, into another section too (which sets its popup category). With
+ * rows marked the foot offers On, Off, Move…, Delete… and the rest under ⋮. Move… takes the marked
+ * rows out and the list scrolls under a fixed line that says where they will land. ADVANCED (the
+ * menu) adds each row's popup category, language category and collapsible as cells. Imports,
+ * downloads and updates show in a strip under the header, with what came of them at the end.
+ *
+ * A folder of the device's own storage can be the Readers folder that every reader app is given:
+ * what is put in it is imported here when this screen opens, each file once.
  */
 class DictionaryManagerActivity : ReaderScreen() {
     override val titleRes = R.string.reader_dictionaries
@@ -67,11 +80,9 @@ class DictionaryManagerActivity : ReaderScreen() {
     private lateinit var store: DictionaryStore
     private lateinit var settings: ReaderSettings
     private lateinit var status: TextView
-    private lateinit var importButton: Button
-    private lateinit var updatesButton: Button
-    private lateinit var cancelButton: Button
     private val numbers = NumberFormat.getIntegerInstance()
     private var importing = false
+    private var checking = false
 
     private val pickFiles =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -100,115 +111,122 @@ class DictionaryManagerActivity : ReaderScreen() {
             if (uri != null) importSetup(uri)
         }
 
-    // Dictionary list and reordering state (matching desktop Settings > Dictionaries): supports
-    // live drag via handle or long press, multi-select batch toggle/move/delete, d-pad move mode,
-    // sort by kind, and single-step undo for order changes.
+    /** A line of the list: a section's heading, or a dictionary. */
+    private sealed class Item {
+        data class Head(val section: String) : Item()
+        data class Dict(val info: DictionaryInfo) : Item()
+    }
+
     private lateinit var recycler: RecyclerView
     private lateinit var touch: ItemTouchHelper
-    private lateinit var barText: TextView
-    private lateinit var bar: LinearLayout
+    private lateinit var foot: ListParts.Foot
+    private lateinit var search: ListParts.Search
+    private lateinit var line: View
+    private lateinit var lineLabel: TextView
+    /** Every dictionary in the lookup order. */
     private val rows = ArrayList<DictionaryInfo>()
+    /** What the list shows: headings and the rows of open sections that the search lets through. */
+    private val items = ArrayList<Item>()
+    /** Each dictionary's section, worked out once per redraw. */
+    private var sections: Map<Long, String> = emptyMap()
     private val marked = LinkedHashSet<Long>()
+    private var query = ""
     private var undoOrder: List<Long>? = null
+    private var undoKinds: String? = null
     private var undone = false
-    private var dragFrom: List<Long>? = null
     private var moving = false
     private var movingFrom: List<Long> = emptyList()
+    private var landing: Landing? = null
+    private var doneButton: Button? = null
+    /** The row a long press took, marked on release unless it was dragged. */
+    private var pressed: Long? = null
+    private var dragged = false
 
-    // Import status card displaying progress bar, active dictionary name, and completion summary
-    // until dismissed with OK. Newly imported dictionaries appear in the list marked "New" until then.
-    private lateinit var importCard: LinearLayout
+    // The strip under the header for an import, a download or an update: which file of how many,
+    // the dictionary coming in, a bar for the whole job; then what came of it until OK. Each
+    // dictionary that comes in shows in the list at once, marked New until then.
+    private lateinit var importCard: ListParts.Strip
     private lateinit var importHead: TextView
     private lateinit var importName: TextView
     private lateinit var importBar: LinearProgressIndicator
     private lateinit var importDetail: TextView
     private lateinit var importOk: Button
+    private lateinit var cancelButton: Button
     private var beforeImport: Set<Long> = emptySet()
     private val arrived = HashSet<Long>()
 
     // Recommended dictionaries banner (RecommendedDictionaries): shown while any starter
     // dictionary is missing, downloading missing packs to cache, importing them, and cleaning up.
-    // Reuses the import card above for download progress and retry on failure.
+    // Reuses the strip above for download progress and retry on failure.
     private lateinit var recommendedBox: LinearLayout
     private lateinit var recommendedButton: Button
     private lateinit var recommendedNote: TextView
     private lateinit var importRetry: Button
-    /** A download that failed after others came: said on the card once those are imported. */
+    /** A download that failed after others came: said on the strip once those are imported. */
     private var downloadProblem: String? = null
     /** The list the last download was asked with: Try again asks with it again. */
     private var offered: List<RecommendedDictionaries.Entry> = RecommendedDictionaries.ALL
 
+    private val advanced: Boolean
+        get() = settings.preferences.getBoolean(
+            KEY_ADVANCED,
+            // On by itself for someone who already set a category, a collapse, a name or CSS of a dictionary's own.
+            settings.dictionaryCategories.isNotEmpty() || settings.dictionaryFolds.length() > 0 ||
+                settings.dictionaryNames.length() > 0 || settings.dictionaryCss.length() > 0
+        )
+
+    private val folded: MutableSet<String>
+        get() = HashSet(settings.preferences.getStringSet(KEY_FOLDED, null) ?: setOf(DictionaryKinds.NAME))
+
+    private fun setFolded(section: String, fold: Boolean) {
+        val now = folded
+        if (fold) now.add(section) else now.remove(section)
+        settings.preferences.edit().putStringSet(KEY_FOLDED, now).apply()
+    }
+
+    /**
+     * The empty list's line. Where the dictionaries are in the engine's library and an earlier
+     * version's SQLite file is still there, it also says that those are not read.
+     */
+    private fun noneSaid(): String {
+        val old = store.database.onEngine && getDatabasePath(DictionaryDatabase.DATABASE_NAME).isFile
+        return getString(R.string.reader_dict_none) + if (old) "\n" + getString(R.string.reader_dict_old_file) else ""
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // A foldable opened or shut, or a second display that came or went.
+        ListParts.uprightOnPhone(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ListParts.uprightOnPhone(this)
         store = DictionaryStore.get(this)
         settings = ReaderSettings(this)
-        // The header stands still and the list scrolls under it (the list drags its rows).
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(8f), dp(16f), 0)
-        }
-        content.addView(column, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        importButton = Button(this).apply {
-            setText(R.string.reader_dict_import)
-            isAllCaps = false
-            // Offers a two-way choice between importing files or choosing a watched folder (matching
-            // desktop). Contents of the chosen folder are auto-imported whenever this screen opens.
-            setOnClickListener {
-                showDialog(
-                    MaterialAlertDialogBuilder(this@DictionaryManagerActivity)
-                        .setTitle(R.string.reader_dict_import)
-                        .setItems(arrayOf(getString(R.string.reader_dict_import_files), getString(R.string.reader_dict_import_folders))) { _, which ->
-                            if (which == 0) {
-                                pickFiles.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                            } else {
-                                pickFolder.launch(SharedDictionaries.folder(this@DictionaryManagerActivity))
-                            }
-                        }
-                )
-            }
-        }
-        cancelButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            setText(R.string.reader_dict_cancel)
-            isAllCaps = false
-            visibility = View.GONE
-            setOnClickListener { cancelled.set(true) }
-        }
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        // Newer revisions of the dictionaries that say where theirs are (DictionaryUpdates).
-        updatesButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            setText(R.string.reader_dict_updates)
-            isAllCaps = false
-            setOnClickListener { checkUpdates() }
-        }
-        val setupButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            setText(R.string.reader_dict_setup)
-            isAllCaps = false
-            setOnClickListener {
-                showDialog(
-                    MaterialAlertDialogBuilder(this@DictionaryManagerActivity)
-                        .setTitle(R.string.reader_dict_setup)
-                        .setItems(arrayOf(getString(R.string.reader_dict_setup_export), getString(R.string.reader_dict_setup_import))) { _, which ->
-                            if (which == 0) setupSave.launch("furoshiki-dictionaries.json")
-                            else setupOpen.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-                        }
-                )
-            }
-        }
-        buttons.addView(importButton)
-        buttons.addView(setupButton)
-        buttons.addView(updatesButton)
-        buttons.addView(cancelButton)
-        column.addView(
-            HorizontalScrollView(this).apply {
-                isFillViewport = true
-                isHorizontalScrollBarEnabled = false
-                addView(buttons)
-            },
-            LinearLayout.LayoutParams(MATCH, WRAP)
-        )
-        folderNote = note("")
-        column.addView(folderNote)
+        search = ListParts.Search(this, getString(R.string.reader_dict_search), { text ->
+            query = text.trim()
+            refresh()
+        }) { closeSearch() }
+        content.addView(search, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        importCard = ListParts.Strip(this)
+        importHead = importCard.head
+        importName = importCard.name
+        importBar = importCard.bar
+        importDetail = importCard.detail
+        cancelButton = ListParts.flat(this, getString(R.string.reader_dict_cancel)) { cancelled.set(true) }.apply { visibility = View.GONE }
+        importRetry = ListParts.flat(this, getString(R.string.reader_dict_download_retry)) {
+            closeImportCard()
+            downloadRecommended(offered)
+        }.apply { visibility = View.GONE }
+        importOk = ListParts.flat(this, getString(R.string.reader_dict_import_ok)) { closeImportCard() }.apply { visibility = View.GONE }
+        importCard.buttons.addView(cancelButton)
+        importCard.buttons.addView(importRetry)
+        importCard.buttons.addView(importOk)
+        content.addView(importCard, LinearLayout.LayoutParams(MATCH, WRAP))
+
         recommendedButton = Button(this).apply {
             isAllCaps = false
             setOnClickListener { downloadRecommended() }
@@ -217,78 +235,75 @@ class DictionaryManagerActivity : ReaderScreen() {
         recommendedBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            setPadding(dp(16f), dp(8f), dp(16f), dp(4f))
             addView(recommendedButton, LinearLayout.LayoutParams(WRAP, WRAP))
             addView(recommendedNote)
         }
-        column.addView(recommendedBox)
+        content.addView(recommendedBox, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        status = note("").apply { setPadding(0, dp(8f), 0, dp(8f)) }
-        column.addView(status)
-        importCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(12f).toFloat()
-                setColor(MaterialColors.getColor(column, com.google.android.material.R.attr.colorSurfaceVariant))
-            }
+        status = note("").apply {
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
             visibility = View.GONE
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                }
+            })
         }
-        importHead = note("").apply { setTextColor(MaterialColors.getColor(column, com.google.android.material.R.attr.colorPrimary)) }
-        importName = body("").apply { textSize = 17f }
-        importBar = LinearProgressIndicator(this).apply {
-            max = 1000
-            setPadding(0, dp(8f), 0, dp(4f))
-        }
-        importDetail = note("").apply { visibility = View.GONE }
-        importOk = Button(this).apply {
-            setText(R.string.reader_dict_import_ok)
-            isAllCaps = false
-            visibility = View.GONE
-            setOnClickListener { closeImportCard() }
-        }
-        importRetry = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            setText(R.string.reader_dict_download_retry)
-            isAllCaps = false
-            visibility = View.GONE
-            setOnClickListener {
-                closeImportCard()
-                downloadRecommended(offered)
-            }
-        }
-        importCard.addView(importHead)
-        importCard.addView(importName)
-        importCard.addView(importBar, LinearLayout.LayoutParams(MATCH, WRAP))
-        importCard.addView(importDetail)
-        importCard.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            addView(importRetry)
-            addView(importOk)
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
-        column.addView(importCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8f) })
+        content.addView(status, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(flat(getString(R.string.reader_dict_sort)) { sortByKind() })
-        tools.addView(flat(getString(R.string.reader_dict_mark_all)) { markAll() })
-        column.addView(tools)
-
+        // The list, and over it the line a move lands on (shown only while moving).
+        val box = FrameLayout(this)
         recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@DictionaryManagerActivity)
             adapter = this@DictionaryManagerActivity.adapter
-            setPadding(dp(8f), 0, dp(8f), 0)
             clipToPadding = false
+            itemAnimator = null
+            addItemDecoration(hairlines)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+                    if (moving) showLanding()
+                }
+            })
         }
-        content.addView(recycler, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        box.addView(recycler, FrameLayout.LayoutParams(MATCH, MATCH))
+        line = View(this).apply {
+            setBackgroundColor(ListParts.accent(this))
+            visibility = View.GONE
+        }
+        box.addView(line, FrameLayout.LayoutParams(MATCH, dp(2f)))
+        lineLabel = ListParts.caps(this, "", 10.5f).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(4f).toFloat()
+                setColor(ListParts.accent(recycler))
+            }
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            visibility = View.GONE
+        }
+        box.addView(lineLabel, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.TOP).apply { marginEnd = dp(12f) })
+        // The label stays clear of the left of the rows, where their titles start.
+        box.post { lineLabel.maxWidth = (box.width * 0.62f).toInt() }
+        content.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
         touch = ItemTouchHelper(dragging).also { it.attachToRecyclerView(recycler) }
 
-        bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16f), dp(4f), dp(16f), dp(8f))
-        }
-        barText = note("").apply { setPadding(0, 0, dp(8f), 0) }
-        content.addView(HorizontalScrollView(this).apply { addView(bar) }, LinearLayout.LayoutParams(MATCH, WRAP))
-        renderBar()
+        foot = ListParts.Foot(this)
+        content.addView(foot, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    moving -> endMove(false)
+                    marked.isNotEmpty() -> unmarkAll()
+                    search.isOpen -> closeSearch()
+                    else -> finish()
+                }
+            }
+        })
+
+        renderChrome()
         reload()
         showFolder()
         // Asked for by the app's setup ("Download recommended dictionaries"): started at once, the
@@ -297,14 +312,133 @@ class DictionaryManagerActivity : ReaderScreen() {
         importFromFolder()
     }
 
-    private lateinit var folderNote: TextView
+    /** The hairline under each row and heading, in the page's rule colour. */
+    private val hairlines = object : RecyclerView.ItemDecoration() {
+        private val paint = Paint()
+        override fun onDraw(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            paint.color = (ListParts.ink(parent) and 0x00FFFFFF) or 0x1E000000
+            for (i in 0 until parent.childCount) {
+                val child = parent.getChildAt(i)
+                val y = child.bottom + child.translationY
+                canvas.drawRect(child.left.toFloat(), y - 1, child.right.toFloat(), y, paint)
+            }
+        }
+    }
+
+    /** Where the Readers folder is, said in the menu. */
+    private var folderSaid = ""
 
     private fun showFolder() {
         val plain = SharedDictionaries.plainName(this)
         val folder = SharedDictionaries.folder(this)
         val names = SharedDictionaries.names(this)
-        folderNote.text = if (plain == null && folder == null) getString(R.string.reader_dict_folder_none)
+        folderSaid = if (plain == null && folder == null) getString(R.string.reader_dict_folder_none)
         else getString(R.string.reader_dict_folder_set, names.joinToString(", "))
+        renderChrome()
+    }
+
+    /** Import…: files, or a folder whose dictionaries are imported now and whenever this screen opens. */
+    internal fun offerImport() {
+        if (importing) return
+        showDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.reader_dict_import)
+                .setItems(arrayOf(getString(R.string.reader_dict_import_files), getString(R.string.reader_dict_import_folders))) { _, which ->
+                    if (which == 0) {
+                        pickFiles.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    } else {
+                        pickFolder.launch(SharedDictionaries.folder(this@DictionaryManagerActivity))
+                    }
+                }
+        )
+    }
+
+    /** Setup…: the setup written to a file, or read from one. */
+    internal fun offerSetup() {
+        showDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.reader_dict_setup)
+                .setItems(arrayOf(getString(R.string.reader_dict_setup_export), getString(R.string.reader_dict_setup_import))) { _, which ->
+                    if (which == 0) setupSave.launch("furoshiki-dictionaries.json")
+                    else setupOpen.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                }
+        )
+    }
+
+    private fun closeSearch() {
+        search.close()
+        query = ""
+        refresh()
+    }
+
+    /**
+     * The header for what the screen is doing: the page's own with search, Import… and the menu;
+     * while rows are marked, how many and an X that unmarks them; while moving, how many and an X
+     * that puts them back.
+     */
+    private fun renderChrome() {
+        val menu = toolbar.menu
+        menu.clear()
+        toolbar.setOnMenuItemClickListener(null)
+        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.muted(toolbar)) }
+        when {
+            moving -> {
+                toolbar.navigationIcon = icon(R.drawable.ic_reader_x_close)
+                toolbar.setNavigationContentDescription(R.string.reader_dict_put_back)
+                toolbar.setNavigationOnClickListener { endMove(false) }
+                toolbar.subtitle = resources.getQuantityString(R.plurals.reader_dict_moving, marked.size, marked.size)
+            }
+            marked.isNotEmpty() -> {
+                toolbar.navigationIcon = icon(R.drawable.ic_reader_x_close)
+                toolbar.setNavigationContentDescription(R.string.reader_dict_unmark)
+                toolbar.setNavigationOnClickListener { unmarkAll() }
+                val hidden = marked.size - items.count { it is Item.Dict && it.info.id in marked }
+                toolbar.subtitle = if (hidden > 0) getString(R.string.reader_dict_marked_hidden, marked.size, hidden)
+                else getString(R.string.reader_dict_marked, marked.size)
+                menu.add(Menu.NONE, MENU_ALL, Menu.NONE, R.string.reader_dict_mark_all).apply {
+                    setIcon(icon(R.drawable.ic_reader_x_select_all))
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+            }
+            else -> {
+                toolbar.navigationIcon = icon(R.drawable.ic_reader_x_back)
+                toolbar.setNavigationContentDescription(R.string.reader_back)
+                toolbar.setNavigationOnClickListener { finish() }
+                toolbar.subtitle = null
+                menu.add(Menu.NONE, MENU_SEARCH, Menu.NONE, R.string.reader_dict_search).apply {
+                    setIcon(icon(R.drawable.ic_reader_x_search))
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+                menu.add(Menu.NONE, MENU_IMPORT, Menu.NONE, R.string.reader_dict_import).apply {
+                    setIcon(icon(R.drawable.ic_reader_x_add))
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                    isEnabled = !importing
+                }
+                menu.add(Menu.NONE, MENU_SETUP, Menu.NONE, R.string.reader_dict_setup)
+                menu.add(Menu.NONE, MENU_UPDATES, Menu.NONE, R.string.reader_dict_updates).isEnabled = !importing && !checking
+                menu.add(Menu.NONE, MENU_ADVANCED, Menu.NONE, R.string.reader_dict_advanced).apply {
+                    isCheckable = true
+                    isChecked = advanced
+                }
+                if (folderSaid.isNotEmpty()) menu.add(Menu.NONE, MENU_FOLDER, Menu.NONE, folderSaid).isEnabled = !importing
+            }
+        }
+        toolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_ALL -> markAllShown()
+                MENU_SEARCH -> search.open()
+                MENU_IMPORT -> offerImport()
+                MENU_SETUP -> offerSetup()
+                MENU_UPDATES -> checkUpdates()
+                MENU_ADVANCED -> {
+                    settings.preferences.edit().putBoolean(KEY_ADVANCED, !advanced).apply()
+                    renderChrome()
+                    refresh()
+                }
+                MENU_FOLDER -> pickFolder.launch(SharedDictionaries.folder(this))
+            }
+            true
+        }
     }
 
     /**
@@ -374,20 +508,378 @@ class DictionaryManagerActivity : ReaderScreen() {
         val nextIds = dictionaries.map { it.id }.toSet()
         if (prevIds != nextIds) {
             undoOrder = null
+            undoKinds = null
             undone = false
-            moving = false
+            if (moving) {
+                moving = false
+                hideLanding()
+            }
         }
         rows.clear()
         rows.addAll(dictionaries)
         marked.retainAll(nextIds)
-        adapter.notifyDataSetChanged()
+        refresh()
         if (dictionaries.isEmpty()) {
-            status.text = getString(R.string.reader_dict_none)
-        } else if (status.text == getString(R.string.reader_dict_none)) {
+            status.text = noneSaid()
+        } else if (status.text.toString() == noneSaid()) {
             status.text = ""
         }
         showRecommended()
-        renderBar()
+    }
+
+    // ---- The sections ----
+
+    private fun sectionName(section: String): String =
+        if (section == EXTRA) getString(R.string.reader_dict_section_extra) else kindName(section)
+
+    /** The section a dictionary is listed under: its popup tab, or the frequency and pitch lists. */
+    private fun sectionOf(info: DictionaryInfo, kinds: Map<String, String> = settings.dictionaryKinds): String =
+        if (info.termCount == 0L && info.kanjiCount == 0L) EXTRA else kinds[info.title] ?: automaticKind(info)
+
+    private fun matches(info: DictionaryInfo, section: String): Boolean {
+        if (query.isEmpty()) return true
+        val said = listOf(info.title, info.author, info.revision, info.description, sectionName(section),
+            settings.dictionaryNames.optString(info.title))
+        return query.split(' ').filter { it.isNotEmpty() }.all { word -> said.any { it.contains(word, ignoreCase = true) } }
+    }
+
+    /** The list's lines again from [rows], the marks, the search and the folds; then the header and foot. */
+    private fun refresh() {
+        val kinds = settings.dictionaryKinds
+        sections = rows.associate { it.id to sectionOf(it, kinds) }
+        val shut = folded
+        items.clear()
+        for (section in SECTIONS) {
+            val all = rows.filter { sections[it.id] == section }
+            if (all.isEmpty()) continue
+            val shown = all.filter { !(moving && it.id in marked) && matches(it, section) }
+            if (query.isNotEmpty() && shown.isEmpty()) continue
+            items += Item.Head(section)
+            if (moving || query.isNotEmpty() || section !in shut) shown.forEach { items += Item.Dict(it) }
+        }
+        adapter.notifyDataSetChanged()
+        renderChrome()
+        renderFoot()
+    }
+
+    /** The foot: what the marked rows can have done to them, a move's two ways out, or undo. */
+    private fun renderFoot() {
+        doneButton = null
+        when {
+            moving -> {
+                val titles = rows.filter { it.id in marked }.joinToString(" · ") { it.title }
+                doneButton = foot.show(titles, listOf(
+                    Triple(getString(R.string.reader_dict_put_back), false) { endMove(false) },
+                    Triple(getString(R.string.reader_dict_done), false) { endMove(true) },
+                )).last()
+                landing?.let { doneButton?.isEnabled = it.fits }
+            }
+            marked.isNotEmpty() -> foot.show(null, listOf(
+                Triple(getString(R.string.reader_dict_on), false) { switchMarked(true) },
+                Triple(getString(R.string.reader_dict_off), false) { switchMarked(false) },
+                Triple(getString(R.string.reader_dict_move), false) { beginMove() },
+                Triple(getString(R.string.reader_dict_delete_many), true) { deleteMarked() },
+            )) { moreForMarked() }
+            undoOrder != null -> foot.show(getString(R.string.reader_dict_order_changed), listOf(
+                Triple(getString(if (undone) R.string.reader_dict_redo else R.string.reader_dict_undo), false) { undo() },
+            ))
+            else -> foot.hide()
+        }
+    }
+
+    /** The rest for the marked rows: to the top or bottom of their sections, and their settings. */
+    private fun moreForMarked() {
+        val terms = rows.filter { it.id in marked && it.termCount > 0L }
+        val one = terms.singleOrNull()
+        val said = ArrayList<Pair<String, () -> Unit>>()
+        said += getString(R.string.reader_dict_top) to { toEnd(true) }
+        said += getString(R.string.reader_dict_bottom) to { toEnd(false) }
+        if (terms.isNotEmpty()) {
+            said += getString(R.string.reader_dict_kind_many) to { chooseKind(terms.map { it.title }) }
+            said += getString(R.string.reader_dict_cards_many) to { chooseCategory(terms.map { it.title }) }
+            said += getString(R.string.reader_dict_fold_many) to { chooseFold(terms.map { it.title }) }
+        }
+        if (one != null) {
+            said += getString(R.string.reader_dict_rename) to { askOwn(one.title, ReaderSettings.KEY_DICTIONARY_NAMES, R.string.reader_dict_rename, false) }
+            said += getString(R.string.reader_dict_css) to { askOwn(one.title, ReaderSettings.KEY_DICTIONARY_CSS, R.string.reader_dict_css, true) }
+        }
+        showDialog(MaterialAlertDialogBuilder(this).setItems(said.map { it.first }.toTypedArray()) { _, which -> said[which].second() })
+    }
+
+    private class Holder(view: View) : RecyclerView.ViewHolder(view)
+
+    /** One dictionary's row: its mark while marking, title and entries, ADVANCED's cells, its switch. */
+    private inner class DictRow(context: Context) : LinearLayout(context) {
+        val check = CheckBox(context).apply { isClickable = false; isFocusable = false }
+        val title = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val meta = ListParts.caps(context, "", 11f)
+        val cells = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(0, dp(6f), 0, 0) }
+        val use = MaterialSwitch(context)
+
+        init {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64f)
+            setPadding(dp(16f), dp(8f), dp(12f), dp(8f))
+            isClickable = true
+            isFocusable = true
+            layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+            addView(check, LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8f) })
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(title)
+                addView(meta, LayoutParams(MATCH, WRAP).apply { topMargin = dp(3f) })
+                addView(cells)
+            }, LayoutParams(0, WRAP, 1f))
+            addView(use, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
+        }
+    }
+
+    private val adapter = object : RecyclerView.Adapter<Holder>() {
+        override fun getItemCount() = items.size
+        override fun getItemViewType(position: Int) = if (items[position] is Item.Head) 0 else 1
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            // A line made while the list scrolls gets the page's look at the next layout pass,
+            // which a scroll alone does not start: one is asked for.
+            recycler.post { content.requestLayout() }
+            return Holder(if (viewType == 0) ListParts.Heading(this@DictionaryManagerActivity) else DictRow(this@DictionaryManagerActivity))
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            when (val item = items[position]) {
+                is Item.Head -> bindHead(holder.itemView as ListParts.Heading, item.section)
+                is Item.Dict -> bindRow(holder, holder.itemView as DictRow, item.info)
+            }
+        }
+    }
+
+    private fun bindHead(head: ListParts.Heading, section: String) {
+        val all = rows.filter { sections[it.id] == section }
+        val open = moving || query.isNotEmpty() || section !in folded
+        head.open(open)
+        head.name.text = sectionName(section)
+        head.contentDescription = getString(R.string.reader_dict_fold_section, sectionName(section))
+        head.count.text = if (query.isNotEmpty()) getString(R.string.reader_dict_section_found, items.count { it is Item.Dict && sections[it.info.id] == section })
+        else getString(R.string.reader_dict_section_on, all.count { it.enabled }, all.size)
+        // While marking: Mark all for the section's rows that are shown.
+        val marking = marked.isNotEmpty() && !moving
+        head.action.visibility = if (marking && open) View.VISIBLE else View.GONE
+        head.action.text = getString(R.string.reader_dict_mark_all)
+        head.action.setOnClickListener {
+            val ids = items.filterIsInstance<Item.Dict>().filter { sections[it.info.id] == section }.map { it.info.id }
+            if (ids.all { it in marked }) marked.removeAll(ids.toSet()) else marked.addAll(ids)
+            refresh()
+        }
+        head.setOnClickListener {
+            if (moving || query.isNotEmpty()) return@setOnClickListener
+            setFolded(section, open)
+            refresh()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindRow(holder: Holder, row: DictRow, info: DictionaryInfo) {
+        val marking = marked.isNotEmpty() && !moving
+        row.check.visibility = if (marking) View.VISIBLE else View.GONE
+        row.check.isChecked = info.id in marked
+        row.title.text = if (info.id in arrived) newTitle(info.title) else info.title
+        row.title.setTextColor(if (info.enabled) ListParts.ink(row) else ListParts.muted(row))
+        val own = settings.dictionaryNames.optString(info.title).takeIf { it.isNotEmpty() }
+        row.meta.text = listOfNotNull(own?.let { "“$it”" }, getString(R.string.reader_dict_entries, count(info.termCount + info.metaCount + info.kanjiCount)))
+            .joinToString(" · ")
+        bindCells(row, info)
+        row.setBackgroundColor(if (info.id in marked) ListParts.raised(row) else 0)
+        row.use.setOnCheckedChangeListener(null)
+        row.use.isChecked = info.enabled
+        row.use.contentDescription = getString(R.string.reader_dict_enabled, info.title)
+        val id = info.id
+        row.use.setOnCheckedChangeListener { _, checked ->
+            // A marked row's switch turns every marked one, as the desktop's does.
+            val ids = if (id in marked) marked.toList() else listOf(id)
+            for (one in ids) {
+                val at = rows.indexOfFirst { it.id == one }
+                if (at >= 0) rows[at] = rows[at].copy(enabled = checked)
+            }
+            submit { store.database.setEnabled(ids, checked) }
+            recycler.post { refresh() }
+        }
+        row.setOnClickListener {
+            if (moving) return@setOnClickListener
+            if (marked.isNotEmpty()) toggleMark(id) else chooseWhat(info)
+        }
+        row.setOnLongClickListener {
+            if (moving || importing) return@setOnLongClickListener false
+            // Marked on release; held on and moved, it is dragged instead (not while searching:
+            // the rows in between are not all shown).
+            pressed = id
+            dragged = false
+            if (query.isEmpty()) touch.startDrag(holder) else {
+                pressed = null
+                toggleMark(id)
+            }
+            true
+        }
+    }
+
+    /** ADVANCED's cells: popup category, language category and collapsible, muted where automatic. */
+    private fun bindCells(row: DictRow, info: DictionaryInfo) {
+        row.cells.removeAllViews()
+        if (!advanced || info.termCount == 0L) {
+            row.cells.visibility = View.GONE
+            return
+        }
+        row.cells.visibility = View.VISIBLE
+        val kind = settings.dictionaryKinds[info.title]
+        val chosenCategory = settings.dictionaryCategories[info.title]
+        val fold = settings.dictionaryFolds.optString(info.title)
+        fun cell(said: String, auto: Boolean, choose: (List<String>) -> Unit) {
+            row.cells.addView(ListParts.caps(this, said, 10f).apply {
+                setTextColor(if (auto) ListParts.muted(this) else ListParts.ink(this))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(4f).toFloat()
+                    setStroke(1, (ListParts.ink(row) and 0x00FFFFFF) or 0x40000000)
+                }
+                setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+                setOnClickListener {
+                    // A marked row's cell sets every marked row with definitions, as the desktop's does.
+                    val titles = if (info.id in marked) rows.filter { it.id in marked && it.termCount > 0L }.map { it.title } else listOf(info.title)
+                    choose(titles)
+                }
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6f) })
+        }
+        cell(kindName(kind ?: automaticKind(info)), kind == null) { chooseKind(it) }
+        cell(categoryName(categoryOf(info)), chosenCategory == null) { chooseCategory(it) }
+        cell(getString(when (fold) {
+            "open" -> R.string.reader_dict_cell_expanded
+            "folded" -> R.string.reader_dict_cell_collapsed
+            else -> R.string.reader_dict_cell_auto
+        }), fold.isEmpty()) { chooseFold(it) }
+    }
+
+    private fun toggleMark(id: Long) {
+        if (!marked.remove(id)) marked.add(id)
+        refresh()
+    }
+
+    internal fun unmarkAll() {
+        marked.clear()
+        refresh()
+    }
+
+    /** Every row the list shows, or none if all of them are marked already. */
+    private fun markAllShown() {
+        val shown = items.filterIsInstance<Item.Dict>().map { it.info.id }
+        if (shown.all { it in marked }) marked.removeAll(shown.toSet()) else marked.addAll(shown)
+        refresh()
+    }
+
+    /**
+     * Dragging a row (started by a long press): it follows the finger and the others make room,
+     * past a heading too. Let go, it is placed there; into another section, it takes that
+     * section's popup category. Not moved, the long press marks it.
+     */
+    private val dragging = object : ItemTouchHelper.Callback() {
+        override fun isLongPressDragEnabled() = false
+
+        override fun getMovementFlags(view: RecyclerView, holder: RecyclerView.ViewHolder): Int =
+            if (holder.itemView is DictRow) makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) else 0
+
+        override fun canDropOver(view: RecyclerView, current: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder) =
+            target.bindingAdapterPosition > 0
+
+        override fun onMove(view: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
+            val a = from.bindingAdapterPosition
+            val b = to.bindingAdapterPosition
+            if (a < 0 || b < 1) return false
+            dragged = true
+            items.add(b, items.removeAt(a))
+            adapter.notifyItemMoved(a, b)
+            return true
+        }
+
+        override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) {}
+
+        override fun onSelectedChanged(holder: RecyclerView.ViewHolder?, actionState: Int) {
+            super.onSelectedChanged(holder, actionState)
+            if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) holder?.itemView?.apply {
+                elevation = dp(6f).toFloat()
+                setBackgroundColor(ListParts.raised(this))
+            }
+        }
+
+        override fun clearView(view: RecyclerView, holder: RecyclerView.ViewHolder) {
+            super.clearView(view, holder)
+            holder.itemView.elevation = 0f
+            val id = pressed ?: return
+            pressed = null
+            recycler.post {
+                if (dragged) dropped(id) else toggleMark(id)
+                dragged = false
+            }
+        }
+    }
+
+    /** A dragged row let go: its section and the row before it, from the list as it now is. */
+    private fun dropped(id: Long) {
+        val at = items.indexOfFirst { it is Item.Dict && it.info.id == id }
+        val info = rows.firstOrNull { it.id == id }
+        if (at < 0 || info == null) return refresh()
+        var section: String? = null
+        var after: Long? = null
+        for (i in at - 1 downTo 0) {
+            when (val one = items[i]) {
+                is Item.Head -> { section = one.section; break }
+                is Item.Dict -> if (after == null) after = one.info.id
+            }
+        }
+        var before: Long? = null
+        if (after == null) for (i in at + 1 until items.size) {
+            when (val one = items[i]) {
+                is Item.Head -> break
+                is Item.Dict -> { before = one.info.id; break }
+            }
+        }
+        // A frequency or pitch list stays in its section, and a dictionary with entries stays out of it.
+        if (section == null || (section == EXTRA) != (sections[id] == EXTRA)) return refresh()
+        place(listOf(id), section, after, before)
+    }
+
+    /**
+     * [ids] into [section], after [after] (else before [before], else first): a dictionary that
+     * comes from another section takes this one's popup category. The order is written section
+     * after section, as the list shows it; the order before, and the categories, kept for undo.
+     */
+    private fun place(ids: List<Long>, section: String, after: Long?, before: Long?) {
+        val order = rows.map { it.id }
+        val kindsBefore = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
+        var kinds = kindsBefore
+        if (section != EXTRA) for (info in rows.filter { it.id in ids && sections[it.id] != section }) {
+            kinds = DictionaryKinds.with(DictionaryKinds.parse(kinds), info.title, section.takeIf { it != automaticKind(info) })
+        }
+        if (kinds != kindsBefore) settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, kinds).apply()
+        val moved = rows.filter { it.id in ids }
+        val rest = rows.filter { it.id !in ids }
+        val bySection = SECTIONS.associateWith { s -> rest.filter { sections[it.id] == s }.toMutableList() }
+        val into = bySection.getValue(section)
+        val index = when {
+            after != null -> into.indexOfFirst { it.id == after } + 1
+            before != null -> into.indexOfFirst { it.id == before }.coerceAtLeast(0)
+            else -> 0
+        }
+        into.addAll(index.coerceIn(0, into.size), moved)
+        val next = SECTIONS.flatMap { bySection.getValue(it) }.map { it.id }
+        setFolded(section, false)
+        applyOrder(next)
+        if (next != order || kinds != kindsBefore) saveOrder(next, order, kindsBefore) else refresh()
+    }
+
+    private fun setupInstalled() = rows.map {
+        DictionarySetup.Installed(it.id, it.title, it.revision, it.enabled, it.scope.isNotEmpty())
     }
 
     /** The recommended dictionaries' button: there while either is not installed, with what it downloads and how much. */
@@ -529,200 +1021,6 @@ class DictionaryManagerActivity : ReaderScreen() {
         importCard.announceForAccessibility(listOf(said, detail).filter { it.isNotEmpty() }.joinToString(". "))
     }
 
-    private fun flat(text: String, action: () -> Unit) =
-        Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            this.text = text
-            isAllCaps = false
-            setOnClickListener { action() }
-        }
-
-    /** The foot: what the marked rows can have done to them, a move's two ways out, and undo. */
-    private fun renderBar() {
-        bar.removeAllViews()
-        bar.addView(barText)
-        if (moving) {
-            barText.text = resources.getQuantityString(R.plurals.reader_dict_moving, marked.size, marked.size)
-            bar.addView(flat(getString(R.string.reader_dict_done)) { endMove(true) })
-            bar.addView(flat(getString(R.string.reader_dict_put_back)) { endMove(false) })
-            return
-        }
-        barText.text = if (marked.isEmpty()) "" else getString(R.string.reader_dict_marked, marked.size)
-        if (marked.isNotEmpty()) {
-            bar.addView(flat(getString(R.string.reader_dict_on)) { switchMarked(true) })
-            bar.addView(flat(getString(R.string.reader_dict_off)) { switchMarked(false) })
-            bar.addView(flat(getString(R.string.reader_dict_move)) { beginMove() })
-            bar.addView(flat(getString(R.string.reader_dict_top)) { toEnd(true) })
-            bar.addView(flat(getString(R.string.reader_dict_bottom)) { toEnd(false) })
-            // The popup tab and the card category for all of them at once, where they have definitions.
-            // Behind More…: few users need them.
-            if (rows.any { it.id in marked && it.termCount > 0L }) {
-                bar.addView(flat(getString(R.string.reader_dict_more)) {
-                    // A name and CSS of its own are one dictionary's: offered with one marked.
-                    val one = rows.singleOrNull { it.id in marked && it.termCount > 0L }
-                    showDialog(
-                        MaterialAlertDialogBuilder(this)
-                            .setItems(
-                                listOfNotNull(
-                                    getString(R.string.reader_dict_kind_many), getString(R.string.reader_dict_cards_many),
-                                    getString(R.string.reader_dict_fold_many),
-                                    one?.let { getString(R.string.reader_dict_rename) }, one?.let { getString(R.string.reader_dict_css) }
-                                ).toTypedArray()
-                            ) { _, which ->
-                                when (which) {
-                                    0 -> chooseKindOfMarked()
-                                    1 -> chooseCategoryOfMarked()
-                                    2 -> chooseFoldOfMarked()
-                                    3 -> one?.let { askOwn(it.title, ReaderSettings.KEY_DICTIONARY_NAMES, R.string.reader_dict_rename, false) }
-                                    else -> one?.let { askOwn(it.title, ReaderSettings.KEY_DICTIONARY_CSS, R.string.reader_dict_css, true) }
-                                }
-                            }
-                    )
-                })
-            }
-            bar.addView(flat(getString(R.string.reader_dict_delete_many)) { deleteMarked() })
-        }
-        if (undoOrder != null) {
-            bar.addView(flat(getString(if (undone) R.string.reader_dict_redo else R.string.reader_dict_undo)) { undo() })
-        }
-    }
-
-    private class Row(view: LinearLayout) : RecyclerView.ViewHolder(view)
-
-    private val adapter = object : RecyclerView.Adapter<Row>() {
-        override fun getItemCount() = rows.size
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Row {
-            val row = LinearLayout(this@DictionaryManagerActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4f), 0, dp(4f))
-                isFocusable = true
-                layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
-            }
-            val holder = Row(row)
-            // The handle: a finger on it drags the row at once.
-            row.addView(ImageView(this@DictionaryManagerActivity).apply {
-                setImageResource(R.drawable.ic_reader_drag)
-                imageTintList = android.content.res.ColorStateList.valueOf(
-                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
-                )
-                contentDescription = getString(R.string.reader_dict_drag)
-                setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
-                setOnTouchListener { _, event ->
-                    if (!moving && !importing && event.actionMasked == MotionEvent.ACTION_DOWN) touch.startDrag(holder)
-                    false
-                }
-            }, LinearLayout.LayoutParams(dp(40f), dp(44f)))
-            row.addView(CheckBox(this@DictionaryManagerActivity))
-            row.addView(LinearLayout(this@DictionaryManagerActivity).apply { orientation = LinearLayout.VERTICAL },
-                LinearLayout.LayoutParams(0, WRAP, 1f))
-            // Visible overflow button opening the same per-dictionary options sheet (popup tab,
-            // Anki card category, card marker) as tapping the dictionary title.
-            row.addView(ImageButton(this@DictionaryManagerActivity, null, android.R.attr.borderlessButtonStyle).apply {
-                setImageResource(R.drawable.ic_reader_x_more_vert)
-                imageTintList = android.content.res.ColorStateList.valueOf(
-                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
-                )
-            }, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-            row.addView(ImageButton(this@DictionaryManagerActivity, null, android.R.attr.borderlessButtonStyle).apply {
-                setImageResource(R.drawable.ic_reader_x_delete)
-                imageTintList = android.content.res.ColorStateList.valueOf(
-                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
-                )
-                contentDescription = getString(R.string.reader_dict_delete)
-            }, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-            row.addView(MaterialSwitch(this@DictionaryManagerActivity))
-            return holder
-        }
-
-        override fun onBindViewHolder(holder: Row, position: Int) {
-            val info = rows[position]
-            val row = holder.itemView as LinearLayout
-            val check = row.getChildAt(1) as CheckBox
-            val text = row.getChildAt(2) as LinearLayout
-            val options = row.getChildAt(3) as ImageButton
-            val delete = row.getChildAt(4) as ImageButton
-            val use = row.getChildAt(5) as MaterialSwitch
-            check.setOnCheckedChangeListener(null)
-            check.isChecked = info.id in marked
-            check.setOnCheckedChangeListener { _, on -> if (on) marked.add(info.id) else marked.remove(info.id); renderBar() }
-            text.removeAllViews()
-            text.addView(body(if (info.id in arrived) newTitle(position, info.title) else "${position + 1}. ${info.title}"))
-            // Keep the row subtitle concise: type, total entry count, and any explicit overrides
-            // (custom display name, tab, fold state, or Anki category). Revision, broken-down
-            // counts, and inferred defaults stay inside the options sheet.
-            val chosenCategory = settings.dictionaryCategories[info.title]
-            text.addView(
-                note(
-                    (settings.dictionaryNames.optString(info.title).takeIf { it.isNotEmpty() }?.let { "“$it” · " } ?: "") +
-                        typeName(info) + " · " + getString(R.string.reader_dict_entries, count(info.termCount + info.metaCount + info.kanjiCount)) +
-                        (settings.dictionaryKinds[info.title]?.let { " · " + getString(R.string.reader_dict_kind_tab, kindName(it)) } ?: "") +
-                        (
-                            when (settings.dictionaryFolds.optString(info.title)) {
-                                "open" -> " · " + getString(R.string.reader_dict_fold_open)
-                                "folded" -> " · " + getString(R.string.reader_dict_fold_folded)
-                                else -> ""
-                            }
-                            ) +
-                        (chosenCategory?.let { " · " + getString(R.string.reader_dict_cards_is, categoryName(it.takeIf { c -> c != DictionaryCategories.NONE })) } ?: "")
-                )
-            )
-            text.setOnClickListener { chooseWhat(info) }
-            options.contentDescription = getString(R.string.reader_dict_options, info.title)
-            options.setOnClickListener { chooseWhat(info) }
-            delete.setOnClickListener { confirmDelete(info) }
-            use.setOnCheckedChangeListener(null)
-            use.isChecked = info.enabled
-            use.contentDescription = getString(R.string.reader_dict_enabled, info.title)
-            val id = info.id
-            use.setOnCheckedChangeListener { _, checked ->
-                val idx = rows.indexOfFirst { it.id == id }
-                if (idx >= 0) rows[idx] = rows[idx].copy(enabled = checked)
-                submit { store.database.setEnabled(id, checked) }
-            }
-            // Being moved: lifted, in the accent's tint.
-            row.setBackgroundColor(
-                if (moving && info.id in marked)
-                    (MaterialColors.getColor(row, com.google.android.material.R.attr.colorPrimary) and 0x00FFFFFF) or 0x30000000
-                else 0
-            )
-            // A controller's confirm on a row marks it, as a finger on its box does.
-            row.setOnClickListener { if (!moving) check.isChecked = !check.isChecked }
-        }
-    }
-
-    /** Dragging a row: it follows the finger, the others make room; the order is written on letting go. */
-    private val dragging = object : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
-        override fun isLongPressDragEnabled() = !moving && !importing
-
-        override fun onMove(view: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
-            if (dragFrom == null) dragFrom = rows.map { it.id }
-            val a = from.bindingAdapterPosition
-            val b = to.bindingAdapterPosition
-            if (a < 0 || b < 0) return false
-            rows.add(b, rows.removeAt(a))
-            adapter.notifyItemMoved(a, b)
-            return true
-        }
-
-        override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) {}
-
-        override fun clearView(view: RecyclerView, holder: RecyclerView.ViewHolder) {
-            super.clearView(view, holder)
-            val before = dragFrom ?: return
-            dragFrom = null
-            val after = rows.map { it.id }
-            if (after != before) saveOrder(after, before)
-            // The numbers in front of the titles again.
-            recycler.post { adapter.notifyDataSetChanged() }
-        }
-    }
-
-    private fun setupInstalled() = rows.map {
-        DictionarySetup.Installed(it.id, it.title, it.revision, it.enabled, it.scope.isNotEmpty())
-    }
-
     private fun exportSetup(uri: Uri) {
         val installed = setupInstalled()
         val kinds = settings.dictionaryKinds
@@ -805,19 +1103,20 @@ class DictionaryManagerActivity : ReaderScreen() {
                 if (plan.order != before) {
                     undoOrder = before
                     undone = false
-                    renderBar()
+                    renderFoot()
                 }
                 status.text = said
             }
         }
     }
 
-    /** Writes [order], keeping [before] for undo. */
-    private fun saveOrder(order: List<Long>, before: List<Long>) {
+    /** Writes [order], keeping [before] (and the popup categories [kindsBefore]) for undo. */
+    private fun saveOrder(order: List<Long>, before: List<Long>, kindsBefore: String? = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)) {
         undoOrder = before
+        undoKinds = kindsBefore
         undone = false
         submit { store.database.setOrder(order) }
-        renderBar()
+        refresh()
     }
 
     private fun applyOrder(order: List<Long>) {
@@ -825,22 +1124,18 @@ class DictionaryManagerActivity : ReaderScreen() {
         val next = order.mapNotNull { byId[it] }
         rows.clear()
         rows.addAll(next)
-        adapter.notifyDataSetChanged()
+        refresh()
     }
 
     private fun undo() {
         val back = undoOrder ?: return
+        val kindsNow = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
         undoOrder = rows.map { it.id }
+        settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, undoKinds).apply()
+        undoKinds = kindsNow
         undone = !undone
         applyOrder(back)
         submit { store.database.setOrder(back) }
-        renderBar()
-    }
-
-    private fun markAll() {
-        if (rows.all { it.id in marked }) marked.clear() else rows.forEach { marked.add(it.id) }
-        adapter.notifyDataSetChanged()
-        renderBar()
     }
 
     private fun switchMarked(on: Boolean) {
@@ -851,12 +1146,17 @@ class DictionaryManagerActivity : ReaderScreen() {
         }
     }
 
+    /** The marked rows to the top or the bottom of their own sections. */
     private fun toEnd(top: Boolean) {
         val before = rows.map { it.id }
-        val them = before.filter { it in marked }
-        val rest = before.filter { it !in marked }
-        val order = if (top) them + rest else rest + them
-        if (order == before) return
+        val order = SECTIONS.flatMap { s ->
+            val all = rows.filter { sections[it.id] == s }
+            val them = all.filter { it.id in marked }
+            val rest = all.filter { it.id !in marked }
+            if (top) them + rest else rest + them
+        }.map { it.id }
+        marked.clear()
+        if (order == before) return refresh()
         applyOrder(order)
         saveOrder(order, before)
     }
@@ -877,9 +1177,8 @@ class DictionaryManagerActivity : ReaderScreen() {
         )
     }
 
-    /** The popup tab of every marked dictionary that has definitions: automatic, or one kind. */
-    private fun chooseKindOfMarked() {
-        val titles = rows.filter { it.id in marked && it.termCount > 0L }.map { it.title }
+    /** The popup category of [titles]: automatic, or one kind. */
+    private fun chooseKind(titles: List<String>) {
         val values = listOf<String?>(null) + DictionaryKinds.ALL
         val names = values.map { if (it == null) getString(R.string.reader_dict_auto) else kindName(it) }
         showDialog(
@@ -895,7 +1194,6 @@ class DictionaryManagerActivity : ReaderScreen() {
         )
     }
 
-    /** Whether every marked dictionary that has definitions is open in the popup: automatic, always, never. */
     /** One dictionary's own name in the popup, or its own CSS: typed, and nothing typed takes it away. */
     private fun askOwn(title: String, key: String, heading: Int, css: Boolean) {
         val all = runCatching { org.json.JSONObject(settings.preferences.getString(key, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
@@ -928,8 +1226,8 @@ class DictionaryManagerActivity : ReaderScreen() {
         )
     }
 
-    private fun chooseFoldOfMarked() {
-        val titles = rows.filter { it.id in marked && it.termCount > 0L }.map { it.title }
+    /** Whether [titles] are open in the popup: automatic, always, never. */
+    private fun chooseFold(titles: List<String>) {
         val values = listOf<String?>(null, "open", "folded")
         val names = arrayOf(
             getString(R.string.reader_dict_auto), getString(R.string.reader_dict_fold_open), getString(R.string.reader_dict_fold_folded)
@@ -947,9 +1245,8 @@ class DictionaryManagerActivity : ReaderScreen() {
         )
     }
 
-    /** What every marked dictionary that has definitions is on Anki cards: automatic, or one category. */
-    private fun chooseCategoryOfMarked() {
-        val titles = rows.filter { it.id in marked && it.termCount > 0L }.map { it.title }
+    /** What [titles] are on Anki cards: automatic, or one category. */
+    private fun chooseCategory(titles: List<String>) {
         val values = listOf<String?>(null) + DictionaryCategories.ALL
         val names = values.map { if (it == null) getString(R.string.reader_dict_auto) else categoryName(it) }
         showDialog(
@@ -965,92 +1262,104 @@ class DictionaryManagerActivity : ReaderScreen() {
         )
     }
 
-    /** Words, grammar, kanji, names, then frequency and pitch lists: each kind's own order kept. */
-    private fun sortByKind() {
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reader_dict_sort)
-                .setItems(arrayOf(getString(R.string.reader_dict_sort_words_first))) { _, _ ->
-                    val rank = { info: DictionaryInfo ->
-                        if (info.termCount == 0L && info.kanjiCount == 0L && info.metaCount > 0L) 9 else when (kindOf(info)) {
-                            DictionaryKinds.WORD -> 0
-                            DictionaryKinds.GRAMMAR -> 1
-                            DictionaryKinds.KANJI -> 2
-                            DictionaryKinds.NAME -> 3
-                            else -> 4
-                        }
-                    }
-                    val before = rows.map { it.id }
-                    val order = rows.sortedBy(rank).map { it.id }
-                    if (order == before) return@setItems
-                    applyOrder(order)
-                    saveOrder(order, before)
-                    status.text = getString(R.string.reader_dict_sort_done)
-                }
-        )
-    }
+    // ---- Move…: the landing line ----
 
-    /** A controller's way: the marked rows carried by the d-pad, set down by A, put back by B. */
-    private fun beginMove() {
-        if (marked.isEmpty()) {
-            status.text = getString(R.string.reader_dict_mark_first)
-            return
+    /** Where a move would put the rows: a section, the row before them (null: first), and whether they may go there. */
+    private data class Landing(val section: String, val after: Long?, val fits: Boolean)
+
+    /**
+     * Move…: the marked rows leave the list for the foot, every section opens, and the list scrolls
+     * under a line across it that says where they will land. Done places them there; the X or
+     * Back puts everything back.
+     */
+    internal fun beginMove() {
+        if (marked.isEmpty() || importing) return
+        if (search.isOpen) {
+            search.close()
+            query = ""
         }
         moving = true
         movingFrom = rows.map { it.id }
-        adapter.notifyDataSetChanged()
-        renderBar()
+        refresh()
+        line.visibility = View.VISIBLE
+        lineLabel.visibility = View.VISIBLE
+        recycler.post {
+            val at = lineAt()
+            recycler.setPadding(0, at, 0, (recycler.height - at).coerceAtLeast(0))
+            // Start where the first of them was.
+            val first = rows.firstOrNull { it.id in marked }?.let { sections[it.id] }
+            val start = items.indexOfFirst { it is Item.Head && it.section == first }.coerceAtLeast(0)
+            (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(start + 1, 0)
+            recycler.post { showLanding() }
+        }
     }
 
-    private fun endMove(keep: Boolean) {
+    private fun lineAt() = (recycler.height * 0.4f).toInt()
+
+    /** The gap nearest the line, said on its label; Done only where the rows may go. */
+    private fun showLanding() {
+        val at = lineAt()
+        line.translationY = at.toFloat() - dp(1f)
+        var best = -1
+        var distance = Int.MAX_VALUE
+        for (i in 0 until recycler.childCount) {
+            val child = recycler.getChildAt(i)
+            val position = recycler.getChildAdapterPosition(child)
+            if (position < 0) continue
+            val top = kotlin.math.abs(child.top - at)
+            if (top < distance) { best = position; distance = top }
+            if (position == items.size - 1) {
+                val bottom = kotlin.math.abs(child.bottom - at)
+                if (bottom < distance) { best = items.size; distance = bottom }
+            }
+        }
+        if (best < 0 || items.isEmpty()) return
+        val gap = best.coerceIn(1, items.size)
+        val section: String
+        val after: Long?
+        when (val before = items[gap - 1]) {
+            is Item.Head -> { section = before.section; after = null }
+            is Item.Dict -> { section = sections.getValue(before.info.id); after = before.info.id }
+        }
+        val movingExtra = rows.filter { it.id in marked }.map { sections[it.id] == EXTRA }.distinct()
+        val fits = movingExtra.size == 1 && movingExtra[0] == (section == EXTRA)
+        landing = Landing(section, after, fits)
+        lineLabel.text = when {
+            !fits -> getString(R.string.reader_dict_lands_not, sectionName(section))
+            after != null -> getString(R.string.reader_dict_lands_after, rows.first { it.id == after }.title)
+            // First in its section: before the row there, or only the section's name where it has none.
+            else -> (items.getOrNull(gap) as? Item.Dict)?.let { getString(R.string.reader_dict_lands_before, it.info.title) }
+                ?: getString(R.string.reader_dict_lands_in, sectionName(section))
+        }
+        lineLabel.post { lineLabel.translationY = at.toFloat() - lineLabel.height - dp(2f) }
+        doneButton?.isEnabled = fits
+    }
+
+    private fun hideLanding() {
+        line.visibility = View.GONE
+        lineLabel.visibility = View.GONE
+        landing = null
+        recycler.setPadding(0, 0, 0, 0)
+    }
+
+    internal fun endMove(keep: Boolean) {
         if (!moving) return
+        val target = landing
         moving = false
-        val now = rows.map { it.id }
-        if (!keep) {
-            applyOrder(movingFrom)
-        } else if (now != movingFrom) {
-            saveOrder(now, movingFrom)
-        }
-        adapter.notifyDataSetChanged()
-        renderBar()
-    }
-
-    private fun step(up: Boolean) {
-        val ids = rows.map { it.id }.toMutableList()
-        if (up) {
-            for (i in 1 until ids.size) if (ids[i] in marked && ids[i - 1] !in marked) ids[i] = ids[i - 1].also { ids[i - 1] = ids[i] }
+        hideLanding()
+        if (keep && target != null && target.fits) {
+            val ids = rows.filter { it.id in marked }.map { it.id }
+            marked.clear()
+            place(ids, target.section, target.after, null)
         } else {
-            for (i in ids.size - 2 downTo 0) if (ids[i] in marked && ids[i + 1] !in marked) ids[i] = ids[i + 1].also { ids[i + 1] = ids[i] }
+            refresh()
         }
-        applyOrder(ids)
-        rows.indexOfFirst { it.id in marked }.takeIf { it >= 0 }?.let { recycler.scrollToPosition(it) }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (moving) {
-            val handled = when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_BUTTON_L1,
-                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_BUTTON_R1,
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> true
-                else -> false
-            }
-            if (handled) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    when (event.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_UP -> step(true)
-                        KeyEvent.KEYCODE_DPAD_DOWN -> step(false)
-                        KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_BUTTON_L1 -> repeat(10) { step(true) }
-                        KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_BUTTON_R1 -> repeat(10) { step(false) }
-                        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> endMove(true)
-                        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> endMove(false)
-                    }
-                }
-                return true
-            }
-        }
-        return super.dispatchKeyEvent(event)
+    /** For a test: the move's landing line put on the gap after [after] in [section] (null: first). */
+    internal fun landAt(section: String, after: Long?) {
+        landing = Landing(section, after, true)
+        doneButton?.isEnabled = true
     }
 
     private fun kindName(kind: String): String = getString(
@@ -1146,8 +1455,8 @@ class DictionaryManagerActivity : ReaderScreen() {
                 .apply()
         }
 
-        // What it is on cards and its marker: only a dictionary with definitions has them.
-        if (info.termCount > 0L) {
+        // What it is on cards and its marker: with ADVANCED, for a dictionary with definitions.
+        if (info.termCount > 0L && advanced) {
         val categories = settings.dictionaryCategories
         val byTitle = if (info.scope.isEmpty()) DictionaryCategories.ofTitle(info.title) else null
         val categoryValues = listOf<String?>(null) + DictionaryCategories.ALL
@@ -1179,6 +1488,38 @@ class DictionaryManagerActivity : ReaderScreen() {
             })
         }
         }
+        if (info.termCount > 0L && advanced) {
+            val foldValues = listOf<String?>(null, "open", "folded")
+            choices(
+                R.string.reader_dict_fold,
+                listOf(getString(R.string.reader_dict_auto), getString(R.string.reader_dict_fold_open), getString(R.string.reader_dict_fold_folded)),
+                foldValues.indexOf(settings.dictionaryFolds.optString(info.title).takeIf { it.isNotEmpty() })
+            ) { which ->
+                val folds = settings.dictionaryFolds
+                if (foldValues[which] == null) folds.remove(info.title) else folds.put(info.title, foldValues[which])
+                settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_FOLDS, folds.toString()).apply()
+            }
+        }
+        // Its own name and CSS (with ADVANCED), and Delete…, at the sheet's foot.
+        column.addView(spacer(10f))
+        if (info.termCount > 0L && advanced) {
+            column.addView(ListParts.flat(this, getString(R.string.reader_dict_rename)) {
+                sheet.dismiss()
+                askOwn(info.title, ReaderSettings.KEY_DICTIONARY_NAMES, R.string.reader_dict_rename, false)
+            }, LinearLayout.LayoutParams(WRAP, dp(44f)))
+            column.addView(ListParts.flat(this, getString(R.string.reader_dict_css)) {
+                sheet.dismiss()
+                askOwn(info.title, ReaderSettings.KEY_DICTIONARY_CSS, R.string.reader_dict_css, true)
+            }, LinearLayout.LayoutParams(WRAP, dp(44f)))
+        }
+        column.addView(ListParts.flat(this, getString(if (info.id in marked) R.string.reader_dict_unmark_one else R.string.reader_dict_mark_one)) {
+            sheet.dismiss()
+            toggleMark(info.id)
+        }, LinearLayout.LayoutParams(WRAP, dp(44f)))
+        column.addView(ListParts.flat(this, getString(R.string.reader_dict_delete_many)) {
+            sheet.dismiss()
+            confirmDelete(info)
+        }.apply { setTextColor(ListParts.accent(this)) }, LinearLayout.LayoutParams(WRAP, dp(44f)))
         sheet.setContentView(android.widget.ScrollView(this).apply { addView(column) })
         // Open in full on a wide screen in landscape, where a half sheet would hide the choices.
         sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -1380,17 +1721,22 @@ class DictionaryManagerActivity : ReaderScreen() {
         importRetry.visibility = View.GONE
         showRecommended()
         arrived.clear()
-        adapter.notifyDataSetChanged()
+        refresh()
     }
 
     /** The list as it now is, what came in since the import began marked New, the newest in sight. */
     private fun arrive(dictionaries: List<DictionaryInfo>) {
-        var newest = -1
-        for ((at, info) in dictionaries.withIndex()) {
-            if (info.id !in beforeImport && arrived.add(info.id)) newest = at
+        var newest: DictionaryInfo? = null
+        val kinds = settings.dictionaryKinds
+        for (info in dictionaries) {
+            if (info.id !in beforeImport && arrived.add(info.id)) {
+                newest = info
+                setFolded(sectionOf(info, kinds), false)
+            }
         }
         render(dictionaries)
-        if (newest >= 0) recycler.scrollToPosition(newest)
+        val at = newest?.let { one -> items.indexOfFirst { it is Item.Dict && it.info.id == one.id } } ?: -1
+        if (at >= 0) recycler.scrollToPosition(at)
     }
 
     // ---- Updates (DictionaryUpdates) ----
@@ -1411,13 +1757,14 @@ class DictionaryManagerActivity : ReaderScreen() {
                 MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.reader_dict_updates_reimport_title)
                     .setMessage(R.string.reader_dict_updates_reimport)
-                    .setPositiveButton(R.string.reader_dict_import) { _, _ -> importButton.performClick() }
+                    .setPositiveButton(R.string.reader_dict_import) { _, _ -> offerImport() }
                     .setNegativeButton(R.string.reader_dict_not_now, null)
             )
             return
         }
         status.text = getString(R.string.reader_dict_updates_checking)
-        updatesButton.isEnabled = false
+        checking = true
+        renderChrome()
         kotlin.concurrent.thread(name = "DictionaryUpdates") {
             val result = runCatching { org.readers.app.reader.dict.DictionaryUpdates.check(installed) }.getOrElse {
                 val updatableCount = installed.count { org.readers.app.reader.dict.DictionaryUpdates.updatable(it) }
@@ -1425,7 +1772,8 @@ class DictionaryManagerActivity : ReaderScreen() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                updatesButton.isEnabled = !importing
+                checking = false
+                renderChrome()
                 val failedText = if (result.failed > 0) {
                     resources.getQuantityString(R.plurals.reader_dict_updates_failed, result.failed, result.failed)
                 } else ""
@@ -1497,9 +1845,9 @@ class DictionaryManagerActivity : ReaderScreen() {
         }
     }
 
-    private fun newTitle(position: Int, title: String): CharSequence {
+    private fun newTitle(title: String): CharSequence {
         val mark = getString(R.string.reader_dict_new)
-        val text = android.text.SpannableString("${position + 1}. $title  $mark")
+        val text = android.text.SpannableString("$title  $mark")
         val colour = MaterialColors.getColor(recycler, com.google.android.material.R.attr.colorPrimary)
         text.setSpan(android.text.style.ForegroundColorSpan(colour), text.length - mark.length, text.length, 0)
         text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), text.length - mark.length, text.length, 0)
@@ -1509,6 +1857,19 @@ class DictionaryManagerActivity : ReaderScreen() {
     companion object {
         /** In the intent: the recommended dictionaries are downloaded as the screen opens (the app's setup asked). */
         const val EXTRA_RECOMMENDED = "recommended"
+        private const val KEY_ADVANCED = "reader_dict_advanced"
+        private const val KEY_FOLDED = "reader_dict_folded"
+        /** The frequency and pitch lists' section: they are on no tab of the popup. */
+        internal const val EXTRA = "extra"
+        /** The sections in the popup's order of tabs, then the lists. */
+        private val SECTIONS = listOf(DictionaryKinds.WORD, DictionaryKinds.GRAMMAR, DictionaryKinds.KANJI, DictionaryKinds.NAME, EXTRA)
+        private const val MENU_ALL = 1
+        private const val MENU_SEARCH = 2
+        private const val MENU_IMPORT = 3
+        private const val MENU_SETUP = 4
+        private const val MENU_UPDATES = 5
+        private const val MENU_ADVANCED = 6
+        private const val MENU_FOLDER = 7
     }
 
     private fun setImporting(importing: Boolean) {
@@ -1517,10 +1878,9 @@ class DictionaryManagerActivity : ReaderScreen() {
             pendingFolder = null
             window.decorView.post { importChosenFolder(tree) }
         }
-        importButton.isEnabled = !importing
-        updatesButton.isEnabled = !importing
         recommendedButton.isEnabled = !importing
         cancelButton.visibility = if (importing) View.VISIBLE else View.GONE
+        renderChrome()
         if (importing) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {

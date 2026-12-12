@@ -48,6 +48,12 @@ mkdir -p "$out"
 # Its name in the package is the program's own; reader-home.exe is the build's (its CMake target).
 install -m 755 "$exe" "$out/Furoshiki.exe"
 "$strip" --strip-unneeded "$out/Furoshiki.exe"
+# The program that replays script recordings with no game, for people who write game scripts
+# (the scripts repository's tools/replay.py finds it here; shared/reader/core/recording.h).
+if [ -f "$build/reader-replay.exe" ]; then
+  install -m 755 "$build/reader-replay.exe" "$out/furoshiki-replay.exe"
+  "$strip" --strip-unneeded "$out/furoshiki-replay.exe"
+fi
 # The compiler's runtime libraries must be the ones of the compiler the program was built
 # with: Qt ships older copies of the same names.
 gcc_dir="$(find "$READER_MINGW/lib/gcc/x86_64-w64-mingw32" -maxdepth 1 -name '*-posix' | sort -V | tail -1)"
@@ -94,7 +100,7 @@ fi
 install -m 644 "$build/WebView2Loader.dll" "$out/WebView2Loader.dll"
 # tls/: Windows' own TLS for HTTPS (dictionary audio, updates); without it every HTTPS request fails.
 for plugin in platforms/qwindows.dll styles/qmodernwindowsstyle.dll \
-              imageformats/qjpeg.dll imageformats/qgif.dll imageformats/qico.dll tls/qschannelbackend.dll; do
+              imageformats/qjpeg.dll imageformats/qgif.dll imageformats/qico.dll imageformats/qwebp.dll tls/qschannelbackend.dll; do
   mkdir -p "$out/$(dirname "$plugin")"
   install -m 644 "$READER_QT_WINDOWS/plugins/$plugin" "$out/$plugin"
   copy_with_deps "$READER_QT_WINDOWS/plugins/$plugin"

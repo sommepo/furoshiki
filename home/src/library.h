@@ -33,6 +33,7 @@ struct Game {
     /// False for a game the program found that no game script reads ("script": false in its
     /// file): shown all the same, with a mark, unless it is read by OCR.
     bool script{true};
+    QString core;     ///< The core that plays it, where its console has several ("core" in its file)
 };
 
 struct Day {

@@ -52,21 +52,21 @@ class PopupStyleTest {
     fun theLooksSettingsTravelWithTheStyle() {
         val settings = ReaderSettings(context)
         // Verify default popup and pointer settings before any overrides are applied.
-        assertEquals(100, settings.popupOpacity)
+        assertEquals(80, settings.popupOpacity)
         // Pointer defaults: free cursor over text, keep position across lines, close popup on cursor exit.
         assertFalse(settings.cursorFrame)
         assertFalse(settings.cursorHome)
         assertTrue(settings.popupHideOnCursorExit)
-        assertEquals(0, settings.popupRadius) // Sharp corners (default preset)
+        assertEquals(12, settings.popupRadius) // Rounded corners (default preset)
         assertEquals("small", settings.popupPortrait)
         val style = JSONObject(
             """{"format":1,"kind":"reader-popup-style","theme":"glass","css":"",
-               "look":{"opacity":70,"radius":12,"compact":2,"hideTags":true,"portrait":"large"}}"""
+               "look":{"opacity":70,"radius":24,"compact":2,"hideTags":true,"portrait":"large"}}"""
         )
         assertNull(PopupStyle.import(style, preferences))
         assertEquals("glass", settings.popupTheme)
         assertEquals(70, settings.popupOpacity)
-        assertEquals(12, settings.popupRadius)
+        assertEquals(24, settings.popupRadius)
         assertEquals(2, settings.popupCompact)
         assertTrue(settings.popupHideTags)
         assertEquals("large", settings.popupPortrait)

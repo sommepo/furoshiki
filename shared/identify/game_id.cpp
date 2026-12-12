@@ -1089,6 +1089,24 @@ std::optional<Bytes> WholeFile(const std::filesystem::path& path, uint32_t most)
     return data;
 }
 
+/// A BGI (Ethornell) game's program: an .exe with the engine's sysprg.arc beside it and
+/// "Ethornell" in its version information (UTF-16, as the resources keep it). Its ID is read by
+/// the OpenBGI core from the game's archives; the other programs beside it (a movie player, an
+/// uninstaller) are not games.
+bool IsBgiProgram(const std::string& path) {
+    const std::filesystem::path file = PathOf(path);
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(file.parent_path() / "sysprg.arc", error)) {
+        return false;
+    }
+    const std::optional<Bytes> data = WholeFile(file, 16u << 20);
+    if (!data) {
+        return false;
+    }
+    static constexpr uint8_t Name[] = {'E', 0, 't', 0, 'h', 0, 'o', 0, 'r', 0, 'n', 0, 'e', 0, 'l', 0, 'l', 0};
+    return std::search(data->begin(), data->end(), std::begin(Name), std::end(Name)) != data->end();
+}
+
 Result VitaFolder(const std::filesystem::path& folder, Game& game) {
     const std::optional<Bytes> sfo = WholeFile(folder / "sce_sys" / "param.sfo", 1 << 16);
     return sfo ? VitaOfSfo(*sfo, game) : Result::NotAGame;
@@ -1188,6 +1206,9 @@ Result IdentifyPath(const std::string& path, Game& game, int depth) {
         bool is_zip = false;
         const std::optional<Bytes> sfo = ZipEntry(path, "sce_sys/param.sfo", 1 << 16, is_zip);
         return sfo ? VitaOfSfo(*sfo, game) : Result::NotAGame;
+    }
+    if (extension == "exe" && IsBgiProgram(path)) {
+        return Result::Unknown; // the OpenBGI core's to identify
     }
     // Programs and homebrew: no core gives them an ID a script could be for.
     if (extension == "elf" || extension == "prx" || extension == "exe" || extension == "psexe" ||

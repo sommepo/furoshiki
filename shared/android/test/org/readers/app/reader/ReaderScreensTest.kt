@@ -164,12 +164,26 @@ class ReaderScreensTest {
         val activity = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
         TestSupport.await("dictionary list") { text(activity).contains("Second Dict") }
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-dictionaries")
-        assertTrue(text(activity), text(activity).contains("Words · 2 entries"))
-        // Revision and term breakdown live in the dictionary's options sheet.
-        TestSupport.find(root(activity), TextView::class.java) { it.text.toString().contains("Test Dict") }!!.let {
-            (it.parent as View).performClick()
+        // Grouped under the popup's tabs: the Words heading says how many are on, each row its entries.
+        assertTrue(text(activity), text(activity).contains("2 of 2 on"))
+        assertTrue(text(activity), text(activity).contains("2 entries"))
+        // Revision and term breakdown live in the dictionary's sheet, opened by a tap on its row.
+        fun openSheet(title: String) {
+            TestSupport.find(root(activity), TextView::class.java) { it.text.toString() == title }!!.let {
+                var row: View = it
+                while (!row.isClickable && row.parent is View) row = row.parent as View
+                row.performClick()
+            }
+            TestSupport.idle()
         }
-        TestSupport.idle()
+        fun pick(label: String) {
+            val dialog = ShadowDialog.getLatestDialog()!!
+            val view = TestSupport.find(dialog.window!!.decorView, TextView::class.java) { it.text.toString() == label }
+                ?: throw AssertionError("no \"$label\" in:\n${TestSupport.allText(dialog.window!!.decorView)}")
+            view.performClick()
+            TestSupport.idle()
+        }
+        openSheet("Test Dict")
         val sheet = ShadowDialog.getLatestDialog()!!
         val sheetText = TestSupport.allText(sheet.window!!.decorView)
         assertTrue(sheetText, sheetText.contains("2 terms"))
@@ -183,32 +197,45 @@ class ReaderScreensTest {
         assertEquals(1, DictionaryImporter.sideBySide(context))
         settings.edit().remove(DictionaryImporter.KEY_FASTER_IMPORTS).commit()
 
-        // Switch the first one off (a row's switch has no words of its own).
+        // Switch the first one off (a row's switch has no words of its own); its heading counts it.
         TestSupport.find(root(activity), MaterialSwitch::class.java) { it.text.isNullOrEmpty() }!!.performClick()
         TestSupport.await("switch stored") { !store.database.dictionaries().first { it.title == "Test Dict" }.enabled }
+        TestSupport.await("heading recounted") { text(activity).contains("1 of 2 on") }
 
-        // Mark the second and send it to the top; undo it, and redo it.
-        val boxes = ArrayList<android.widget.CheckBox>()
-        fun collect(v: View) {
-            if (v is android.widget.CheckBox) boxes.add(v)
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
-        }
-        collect(root(activity))
-        boxes[1].performClick()
-        fun button(text: String) = TestSupport.find(root(activity), android.widget.Button::class.java) { it.text == text }!!
+        // Mark the second (from its sheet, as a long press does) and send it to the top under ⋮; undo it, and redo it.
+        openSheet("Second Dict")
+        pick("Mark")
         TestSupport.await("the marked one's foot") { text(activity).contains("1 marked") }
-        button("Top").performClick()
+        TestSupport.find(root(activity), View::class.java) { it.contentDescription == "More…" }!!.performClick()
+        TestSupport.idle()
+        (ShadowDialog.getLatestDialog() as AlertDialog).listView.let { list ->
+            list.performItemClick(list.adapter.getView(0, null, list), 0, 0)
+        }
+        TestSupport.idle()
         TestSupport.await("new order") { store.database.dictionaries().map { it.title } == listOf("Second Dict", "Test Dict") }
+        fun button(text: String) = TestSupport.find(root(activity), android.widget.Button::class.java) { it.text == text }
+            ?: throw AssertionError("no \"$text\" on screen:\n${text(activity)}")
         button("Undo").performClick()
         TestSupport.await("order put back") { store.database.dictionaries().map { it.title } == listOf("Test Dict", "Second Dict") }
         button("Redo").performClick()
         TestSupport.await("order again") { store.database.dictionaries().map { it.title } == listOf("Second Dict", "Test Dict") }
+        TestSupport.await("list redrawn") { text(activity).indexOf("Second Dict") < text(activity).indexOf("Test Dict") }
+
+        // A row moved into another section takes that tab: Test Dict to Kanji, after the move's landing line.
+        openSheet("Test Dict")
+        pick("Mark")
+        button("Move…").performClick()
+        TestSupport.idle()
+        activity.landAt(org.readers.app.reader.dict.DictionaryKinds.KANJI, null)
+        button("Done").performClick()
+        TestSupport.await("kind stored") { ReaderSettings(context).dictionaryKinds["Test Dict"] == "kanji" }
+        TestSupport.await("under Kanji") { text(activity).contains("Kanji") }
+        button("Undo").performClick()
+        TestSupport.await("kind put back") { ReaderSettings(context).dictionaryKinds["Test Dict"] == null }
 
         // Delete asks first.
-        TestSupport.await("list redrawn") {
-            TestSupport.find(root(activity), TextView::class.java)?.let { text(activity).indexOf("Second Dict") < text(activity).indexOf("Test Dict") } == true
-        }
-        TestSupport.find(root(activity), View::class.java) { it.contentDescription == "Delete" }!!.performClick()
+        openSheet("Second Dict")
+        pick("Delete…")
         confirmDialog()
         TestSupport.await("deletion") { store.database.dictionaries().map { it.title } == listOf("Test Dict") }
     }
@@ -611,7 +638,7 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_PANEL_POSITION, ReaderSettings.KEY_PANEL_HEIGHT,
                 ReaderSettings.KEY_PANEL_OPACITY, ReaderSettings.KEY_SHOW_CHOICES, ReaderSettings.KEY_REREAD_COLOUR,
                 ReaderSettings.KEY_SESSION_HUD, ReaderSettings.KEY_STATS_STYLE, ReaderSettings.KEY_STATS_PAUSED,
-                ReaderSettings.KEY_IDLE_MINUTES, ReaderSettings.KEY_CLIPBOARD_AUTO, ReaderSettings.KEY_SCAN_REPLACEMENTS,
+                ReaderSettings.KEY_IDLE_SECONDS, ReaderSettings.KEY_CLIPBOARD_AUTO, ReaderSettings.KEY_SCAN_REPLACEMENTS,
                 // Popup
                 // Corners and opacity appear immediately after theme.
                 ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
@@ -630,6 +657,7 @@ class ReaderScreensTest {
                 "reader_open_anki", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
                 ReaderSettings.KEY_CARD_CONTEXT_LINES, ReaderSettings.KEY_CAPTURE_AUDIO, ReaderSettings.KEY_AUDIO_MAX,
                 ReaderSettings.KEY_AUDIO_LEAD, ReaderSettings.KEY_SCREENSHOT_CACHE, ReaderSettings.KEY_SCREENSHOT_WIDTH,
+                ReaderSettings.KEY_PICTURE_FORMAT, ReaderSettings.KEY_PICTURE_CROP,
                 // Sources (the dev line's page: a published build has none, and the clipboard's row is on Reading)
                 // Controller
                 ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_TOUCH_PLAY, ReaderSettings.KEY_VOLUME_ADVANCE,
@@ -815,7 +843,7 @@ class ReaderScreensTest {
         val dictController = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup()
         val dictActivity = dictController.get()
         TestSupport.await("dictionaries screen ready") { text(dictActivity).contains("No dictionaries yet") }
-        button(dictActivity, "Setup…").performClick()
+        dictActivity.offerSetup()
         TestSupport.idle()
         val dictDialog = ShadowDialog.getLatestDialog()
         assertNotNull("setup dialog should open", dictDialog)

@@ -213,9 +213,11 @@ class UpdateReceiver : BroadcastReceiver() {
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 Log.w("Updater", "install failed ($status): $message")
+                // The section's title, as the settings page has it (front.js, ABOUT_TITLE).
+                var section = "About"
                 val said = if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
                     "Couldn't install the update: this copy of Furoshiki was signed differently. Install the new version by hand."
-                else "Couldn't install the update. Try again from Settings › Sync & About."
+                else "Couldn't install the update. Try again from Settings › $section."
                 Toast.makeText(context, said, Toast.LENGTH_LONG).show()
             }
         }

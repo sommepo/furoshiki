@@ -297,8 +297,11 @@ object Console {
 
     fun log(priority: Int, message: String): Boolean = false
 
-    /** The button that holds the reader's cursor at first: L2, by Android's number for it. */
-    const val CURSOR_BUTTON_DEFAULT = 104
+    /**
+     * The button that holds the reader's cursor at first: none (-1). A second display is the
+     * trackpad without a button, and a player can put the pointer on a button in Controls.
+     */
+    const val CURSOR_BUTTON_DEFAULT = -1
 
     val GAME_ID get() = chosen?.gameId ?: ANY_GAME_ID
     const val GAME_ID_UPPER = true

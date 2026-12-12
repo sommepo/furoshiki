@@ -224,6 +224,9 @@ public:
     }
     /// The game's title as the core gave it.
     [[nodiscard]] std::string Title() const;
+    /// Why the game LoadGame started never got going: the core's last error before it stopped,
+    /// when it stopped without saying the game was loaded. Empty otherwise, and once read.
+    [[nodiscard]] std::string TakeStartProblem();
 
 private:
     class EngineHost;
@@ -277,6 +280,9 @@ private:
     std::function<void(int32_t, int32_t)> disc_changed;
     std::function<void(uint32_t, int32_t, int32_t, const std::string&)> state_done;
     std::function<void(const std::string&, const std::string&)> notify;
+    std::string last_error;       ///< The core's last error since LoadGame
+    std::atomic<bool> loaded_since_start{false}; ///< game_loaded or a frame came since LoadGame
+    bool start_failed = false;    ///< game_stopped came before game_loaded
     PlaySink play_sink;
     std::string title;
     Rect picture_rect;

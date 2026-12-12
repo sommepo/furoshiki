@@ -291,6 +291,15 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         return queryLines(where, args, limit)
     }
 
+    /**
+     * The line the shelf shows as the last one read of [game]: the newest line counted in the
+     * statistics, else (none counted) the newest line. A line read while the statistics were
+     * paused is in the backlog but is not where the reading stands.
+     */
+    fun lastReadLine(game: String): BacklogEntry? =
+        queryLines("game = ? AND session_id IS NOT NULL AND chars > 0", arrayOf(game), 1).firstOrNull()
+            ?: recentLines(game, 1).firstOrNull()
+
     /** Lines of [game] whose text or speaker contains [query], newest first. */
     fun searchLines(game: String, query: String, limit: Int): List<BacklogEntry> {
         val pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

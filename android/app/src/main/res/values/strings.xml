@@ -78,6 +78,7 @@
     <string name="game_start_failed">Couldn\'t start the game: %1$s</string>
     <string name="game_stopped">The game stopped: %1$s</string>
     <string name="game_no_emulator">Couldn\'t start the game: this console isn\'t supported in this version</string>
+    <string name="game_save_folder_unusable">Couldn\'t use the save folder %1$s. Choose another in Settings › Saves.</string>
     <string name="game_no_bios">Couldn\'t start the game: a BIOS is needed. Put it in Games/BIOS/%1$s.</string>
     <!-- A console's BIOS looked for before a game starts (Bios.kt): the folder, and the kind of file its emulator takes. -->
     <string name="bios_missing_ps1">No PlayStation BIOS found. Put your BIOS file (512 KB, for example scph5500.bin) in %1$s.</string>
@@ -146,44 +147,7 @@
     <string name="add_title_name">Game name</string>
     <string name="add_title_add">Add</string>
     <string name="add_title_cancel">Cancel</string>
-    <!-- Moving dictionaries into the dictionary engine (ConversionPrompt) on first start after an update. -->
-    <string name="conversion_title">Updating your dictionaries</string>
-    <plurals name="conversion_body">
-        <item quantity="one">Updating your dictionary. You can keep reading. If you close Furoshiki, it continues next time.</item>
-        <item quantity="other">Updating your %1$d dictionaries. You can keep reading. If you close Furoshiki, it continues next time.</item>
-    </plurals>
-    <string name="conversion_which">Dictionary %1$d of %2$d</string>
-    <string name="conversion_percent">%1$d%%</string>
-    <plurals name="conversion_resumed">
-        <item quantity="one">%1$d%% · 1 already updated</item>
-        <item quantity="other">%1$d%% · %2$d already updated</item>
-    </plurals>
-    <string name="conversion_hide">Hide</string>
-    <string name="conversion_ok">OK</string>
-    <string name="conversion_done_title">Dictionaries updated</string>
-    <plurals name="conversion_done_body">
-        <item quantity="one">Your dictionary is updated.</item>
-        <item quantity="other">Your %1$d dictionaries are updated.</item>
-    </plurals>
-    <string name="conversion_already_done_body">Your dictionaries finished updating, so nothing was removed.</string>
-    <string name="conversion_failed_title">Some dictionaries couldn\'t be updated</string>
-    <string name="conversion_failed_body">Your dictionaries still work, and Furoshiki will try again next time you open it. If this keeps happening, remove these in Settings › Dictionaries and import them again:\n\n%1$s</string>
-    <string name="conversion_error_body">Couldn\'t remove the old dictionaries: %1$s</string>
-    <string name="conversion_start_over">Remove &amp; re-import…</string>
-    <string name="conversion_confirm_title">Remove dictionaries and re-import?</string>
-    <plurals name="conversion_confirm_body">
-        <item quantity="one">This removes your dictionary from Furoshiki. You will need to import it again from its .zip file. Only continue if you still have that file.</item>
-        <item quantity="other">This removes all %1$d dictionaries from Furoshiki. You will need to import them again from their .zip files (choose their folder to import them all at once). Only continue if you still have those files.</item>
-    </plurals>
-    <string name="conversion_cancel">Cancel</string>
-    <string name="conversion_remove">Remove</string>
-    <string name="conversion_removed_title">Dictionaries removed</string>
-    <plurals name="conversion_removed_body">
-        <item quantity="one">1 dictionary was removed. You can import it again now, or later in Settings › Dictionaries.</item>
-        <item quantity="other">%1$d dictionaries were removed. You can import them again now, or later in Settings › Dictionaries.</item>
-    </plurals>
-    <string name="conversion_import">Import</string>
-    <string name="conversion_strip">Updating dictionaries · %1$d of %2$d · %3$s</string>
     <!-- Settings › Cores (CoresActivity). -->
     <string name="furoshiki_cores">Cores</string>
+    <string name="furoshiki_saves">Saves</string>
 </resources>

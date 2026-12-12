@@ -269,6 +269,7 @@ object ReaderSession {
             prefs.readButton.takeIf { it != prefs.cursorButton } ?: -1,
             prefs.readMark,
             prefs.readHints,
+            prefs.readSkipRank,
         )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
         CrtSettings.switchOffOnce(app)
@@ -291,8 +292,10 @@ object ReaderSession {
             if (!isActive || current != null) return@post
             val keepReading = reading
             val keepFrames = media?.frameSource
+            val keepClean = media?.cleanFrameSource
             start(context, key, title)
             media?.frameSource = keepFrames
+            media?.cleanFrameSource = keepClean
             setReading(keepReading)
         }
     }
@@ -378,6 +381,7 @@ object ReaderSession {
             prefs.readButton.takeIf { it != prefs.cursorButton } ?: -1,
             prefs.readMark,
             prefs.readHints,
+            prefs.readSkipRank,
         )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
         applyTextHookSettings()

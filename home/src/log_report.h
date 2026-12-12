@@ -35,4 +35,9 @@ namespace Home::LogReport {
 /// The last `count` lines of the text, with a line saying how many were left out before them.
 [[nodiscard]] QString LastLines(const QString& text, int count);
 
+/// The text with a line that keeps coming (the same words after the time) kept `keep` times,
+/// the last ones: a note stands where the first earlier one was, and the end lists how many
+/// of each were left out.
+[[nodiscard]] QString Folded(const QString& text, int keep = 5);
+
 } // namespace Home::LogReport

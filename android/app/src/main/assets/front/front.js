@@ -19,6 +19,8 @@ const LOOKS = {
   'PlayStation 2': ['PS2', '#2f4f7a'],
   'Dreamcast': ['Dreamcast', '#d9752b'],
   'PC': ['PC', '#3a4466'],
+  'System 4': ['System 4', '#3a4466'],
+  'BGI': ['BGI', '#3a4466'],
   // External app titles (launched via companion OCR): system key remains "Another app"
   // (AppTitles.SYSTEM); the third element is the display label shown in the UI.
   'Another app': ['Other apps', '#5d6b5a', 'Other apps'],
@@ -34,15 +36,15 @@ const LOOKS = {
 const CONSOLE_NAMES = {
   psp: ['PSP', 'PSP'], dc: ['Dreamcast', 'Dreamcast'], '3ds': ['3DS', 'Nintendo 3DS'], nds: ['DS', 'Nintendo DS'],
   ps1: ['PS1', 'PlayStation'], ps2: ['PS2', 'PlayStation 2'], psvita: ['PS Vita', 'PS Vita'], switch: ['Switch', 'Nintendo Switch'],
-  system4: ['PC', 'PC'],
+  system4: ['System 4', 'System 4'], bgi: ['BGI', 'BGI'],
 };
 /**
- * The cores that play a PC game engine's games (Places.ENGINES in Kotlin): their games are PC
- * games, on the PC shelf; the engine is a detail of each game ("PC · System 4").
+ * The cores that play a PC game engine's games (Places.ENGINES in Kotlin): each engine has its
+ * own place in the game lists ("System 4", "BGI").
  */
-const ENGINES = {system4: 'System 4'};
+const ENGINES = {system4: 'System 4', bgi: 'BGI'};
 /** The core that plays each PC engine's games, as its line and case say it. */
-const CORES = {system4: 'xsystem4'};
+const CORES = {system4: 'xsystem4', bgi: 'openbgi'};
 /** A console's name on a tab: by its key, else by its system's name, else what its emulator calls it. */
 const tabName = (key, system, short) => CONSOLE_NAMES[key]?.[0] || LOOKS[system]?.[0] || short || system || '';
 /** A console's name in a sentence or a header. */
@@ -309,9 +311,14 @@ function tick() {
   const now = new Date();
   const time = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0');
   $('clock').textContent = time;
+  const version = $('build-version');
+  if (version && !version.textContent) version.textContent = appVersion();
   if (LOWER) {
     $('away-clock').textContent = time;
     $('away-date').textContent = ymd(now);
+    // The shown page's own clock: its markup is made again only when the choice changes.
+    const shown = document.querySelector('#lowpage .lclock');
+    if (shown) shown.textContent = time;
   }
 }
 
@@ -672,10 +679,12 @@ function gameRows(games) {
  * (a Furoshiki script, then OCR), then where it is.
  */
 function addGame() {
-  const ways = [['Furoshiki script · Console and PC', addScripted]];
+  let pc = false;
+  try { pc = JSON.parse(host.consoles()).some(core => ENGINES[core.key]); } catch (e) { /* none */ }
+  const ways = [[pc ? 'Furoshiki script · Console and PC' : 'Furoshiki script · Console', addScripted]];
   if (host.addTitle) ways.push(['OCR · Another app or unscripted game', addByOcr]);
   ways.push(['Scan for games', () => scanForGames()]);
-  pick('How is the game read?', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
+  pick('Add game', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
 }
 
 /** Door A: a folder of games, or one of the PC games a Furoshiki script reads (its folder). */
@@ -685,7 +694,10 @@ function addScripted() {
   let pc = [];
   try { pc = JSON.parse(host.pcGames?.() || '[]'); } catch (error) { console.error(error); }
   const name = game => recordOf({id: game.id, title: game.title})?.english || game.title;
-  const labels = ['Game folder · Consoles and PC'];
+  // PC games are named only where a PC core's scripts are offered, as in addGame.
+  let pcCore = false;
+  try { pcCore = JSON.parse(host.consoles()).some(core => ENGINES[core.key]); } catch (e) { /* none */ }
+  const labels = [pcCore ? 'Game folder · Consoles and PC' : 'Game folder · Consoles'];
   if (pc.length) labels.push({head: 'Supported PC games'}, ...pc.map(game => name(game) + (game.inLibrary ? ' · In library' : '')));
   pick('Where are the games?', labels, 0, at => {
     const game = pc[at - 2];
@@ -1132,9 +1144,9 @@ function drawStats() {
         <div class="sfoot">${goalKey('daily', 'Daily goal', 2)}<span></span></div>`}
       </div>
       <div class="stile narrow">
-        <div class="shead"><span>Streak</span><span>${number(f.daysRead)} days</span></div>
-        <div class="snum">${number(f.streak)}<small>Days</small></div>
-        <div class="sfoot bottom"><span>${number(f.titles)} titles</span></div>
+        <div class="shead"><span>Streak</span><span>${number(f.daysRead)} ${f.daysRead === 1 ? 'day' : 'days'}</span></div>
+        <div class="snum">${number(f.streak)}<small>${f.streak === 1 ? 'Day' : 'Days'}</small></div>
+        <div class="sfoot bottom"><span>${number(f.titles)} ${f.titles === 1 ? 'title' : 'titles'}</span></div>
       </div>
       <div class="stile">
         <div class="shead"><span>Pace</span><span>Speed</span></div>
@@ -1260,9 +1272,9 @@ function coreOf(console) {
   return one ? {core: console, system: coreSystem(one), short: tabName(one.key, one.system, one.short)} : {};
 }
 
-/** What a core plays, as the Cores screen says it: "PlayStation 2", "PC". */
+/** What a core plays, as the Cores screen says it: "PlayStation 2", "System 4". */
 function coreSystem(one) {
-  return ENGINES[one.key] ? 'PC' : (CONSOLE_NAMES[one.key]?.[1] || one.system || one.short || one.key);
+  return ENGINES[one.key] || (CONSOLE_NAMES[one.key]?.[1] || one.system || one.short || one.key);
 }
 
 function pickScope() {
@@ -2054,6 +2066,8 @@ function settingsPage() {
       // desktop's page.
       act() { host.openScripts(''); },
     },
+    // Save states, the games' saves and save sync (SavesActivity), as the desktop's Saves page.
+    {title: 'Saves', about: '', go: 'Open', id: 'saves', act() { host.open('saves'); }},
     // Every core built in, installed or offered for download (CoresActivity), as the desktop's page.
     {title: 'Cores', about: '', go: 'Open', id: 'cores', act() { host.open('cores'); }},
     ...artRows(),
@@ -2198,6 +2212,7 @@ const SETTING_GROUPS = [
   {key: 'dictionaries', title: 'Dictionaries', ids: ['dictionaries']},
   {key: 'scripts', title: 'Game scripts', ids: ['scripts']},
   {key: 'cores', title: 'Cores', ids: ['cores']},
+  {key: 'saves', title: 'Saves', ids: ['saves']},
   {key: 'popup', title: 'Popup', ids: ['settings:POPUP']},
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
   {key: 'controls', title: 'Controls', ids: ['controller', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
@@ -2738,7 +2753,7 @@ function drawStage() {
   facts.textContent = '';
   // A console's game says its console; another app's game its app.
   if (game.console === 'app') facts.append(fact('App', game.via || 'Another app'));
-  else if (game.engine) facts.append(fact('System', 'PC'), fact('Core', game.core || game.engine));
+  else if (game.engine) facts.append(fact('System', game.system), fact('Core', game.core || game.engine));
   else facts.append(fact('Console', fullName(game.console, game.system)));
   facts.append(fact('Read by', READ_BY[row.read] || READ_BY.unset));
   if (game.state > 0) facts.append(fact('Saved state', stateText(game.state)));
@@ -2991,8 +3006,8 @@ const Front = {
       state.gamesText = host.games();
       state.games = JSON.parse(state.gamesText);
       for (const game of state.games) if (game.console === 'app' && /gamenative/i.test(game.path + ' ' + (game.via || ''))) game.system = 'GameNative';
-      // A PC engine's games (a scan before they were PC games named the engine as the system).
-      for (const game of state.games) if (ENGINES[game.console]) { game.system = 'PC'; game.engine = ENGINES[game.console]; game.core = CORES[game.console]; }
+      // A PC engine's games are listed under their engine (a scan before this listed them as PC).
+      for (const game of state.games) if (ENGINES[game.console]) { game.system = ENGINES[game.console]; game.engine = ENGINES[game.console]; game.core = CORES[game.console]; }
       state.stats = JSON.parse(host.stats());
       if (!Object.keys(state.titles).length) state.titles = JSON.parse(host.titles?.() || '{}');
       state.tracker = JSON.parse(host.tracker?.() || 'null');
@@ -3432,7 +3447,7 @@ const Lower = {
     const head = `<header class="lhead"><span>${place.kind === 'library' ? esc(place.file) : place.kind === 'stats' ? 'Statistics' : 'Settings'}</span><span class="lclock">${esc($('clock').textContent)}</span></header>`;
     if (place.kind === 'library') {
       const most = Math.max(1, ...place.days);
-      const days = place.days.length ? `<div class="ldays"><span>${place.days.length} days</span>${place.days.map(n => `<i class="${n <= 0 ? '' : n >= most ? 'hot' : 'on'}"></i>`).join('')}</div>` : '';
+      const days = place.days.length ? `<div class="ldays"><span>${place.days.length} ${place.days.length === 1 ? 'day' : 'days'}</span>${place.days.map(n => `<i class="${n <= 0 ? '' : n >= most ? 'hot' : 'on'}"></i>`).join('')}</div>` : '';
       box.innerHTML = `${head}
         <div class="lgame">
           ${place.cover ? `<img class="lcover" src="${esc(pictureSource(place.cover))}" alt="">` : ''}
@@ -3491,9 +3506,12 @@ window.Lower = Lower;
 
 if (LOWER) {
   fit();
-  tick();
   addEventListener('resize', fit);
-  setInterval(tick, 5000);
+  // On the second, as the first display's clock turns, so that both change together.
+  (function onTheSecond() {
+    tick();
+    setTimeout(onTheSecond, 1000 - Date.now() % 1000 + 5);
+  })();
   setInterval(Lower.status, 15000);
   $('away-home').onclick = () => host.home();
   for (const key of document.querySelectorAll('#away [data-dial]')) {

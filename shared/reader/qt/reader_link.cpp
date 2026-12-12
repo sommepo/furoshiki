@@ -86,6 +86,9 @@ bool Write(const About& about, const QList<Game>* games, const QJsonObject* stat
             if (!game.script) {
                 entry.insert(QStringLiteral("script"), false);
             }
+            if (!game.core.isEmpty()) {
+                entry.insert(QStringLiteral("core"), game.core);
+            }
             list.append(entry);
         }
         root.insert(QStringLiteral("games"), list);

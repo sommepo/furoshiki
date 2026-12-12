@@ -38,9 +38,13 @@ class PopupPreviewActivity : Activity(), SharedPreferences.OnSharedPreferenceCha
             letterSpacing = .16f
             textSize = 12f
             setTextColor(0xFFECE5D3.toInt())
+            // Its own dark ground, so the shelf's header under the veil does not show through it.
+            setBackgroundColor(0xF0000000.toInt())
+            val pad = (10 * density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
         }
         root.addView(caption, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
-            setMargins((40 * density).toInt(), (24 * density).toInt(), 0, 0)
+            setMargins((30 * density).toInt(), (14 * density).toInt(), 0, 0)
         })
         page = PopupPage(this) { message ->
             if (message.optString("type") == "size") {

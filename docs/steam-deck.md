@@ -65,7 +65,7 @@ You can rebind any grip under **Settings › Controls › Button mapping**.
 
 ### Pointer-free controller reading
 
-In-game, tap `View` (`Select`) to enter controller reading mode, step word by word with the D-pad, jump between unknown words with `LB`/`RB`, switch popup tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, make a card with `X` (with the line's audio) or `Y` (without), open or close an entry's "more" with `B`, and advance dialogue with `A`. See [Reading, popups, and controller controls](reading.md) for the full control reference.
+In-game, tap `View` (`Select`) to enter Lookup mode, step word by word with the D-pad, jump to the next new word with `LB`/`RB`, switch popup tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, make a card with `X` (with the line's audio) or `Y` (without), open or close an entry's "more" with `B`, and advance dialogue with `A`. See [Reading, popups, and controller controls](reading.md) for the full control reference.
 
 ## 4. Anki & AnkiConnect in Game Mode
 
@@ -91,5 +91,5 @@ Set any of these under Furoshiki's **Properties › General › Launch Options**
 
 ## 7. Cross-device statistics & troubleshooting
 
-- **Share stats with your PC or Android handheld:** Install Syncthing from Discover (or use any synced folder) and point **Settings › Sync & About › Statistics folder** to it. See [Sharing statistics across devices](setup.md#sharing-statistics-across-devices).
+- **Share stats with your PC or Android handheld:** Install Syncthing from Discover (or use any synced folder) and point **Settings › About › Statistics folder** to it. See [Sharing statistics across devices](setup.md#sharing-statistics-across-devices).
 - **Logs:** If something behaves unexpectedly in Game Mode, check `~/.local/share/Furoshiki/program/furoshiki-deck.log` when filing an issue.

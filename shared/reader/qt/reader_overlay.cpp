@@ -184,6 +184,16 @@ QRectF DrawSessionLine(QPainter& painter, const QString& line, bool paused, cons
     }
     return box;
 }
+
+/// Where a message's text is drawn in its box: as wide as the text was measured at, so it breaks
+/// into the same lines. In an area cut to the measured width, a rounding difference wraps the last
+/// word onto a line past the box's height, which Qt does not draw.
+QRectF MessageTextArea(const QRectF& box, qreal width, qreal height) {
+    QRectF area(0, 0, width, height + 1);
+    area.moveCenter(box.center());
+    return area;
+}
+
 } // namespace
 
 QStringList Style::JapaneseFamilies() {
@@ -513,7 +523,7 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
         quiet.setLetterSpacing(QFont::AbsoluteSpacing, size * 0.14);
         quiet.setHintingPreference(QFont::PreferNoHinting);
         painter.setFont(quiet);
-        const QFontMetricsF metrics(quiet);
+        const QFontMetricsF metrics(quiet, this);
         const QString text = message.toUpper();
         const qreal pad_x = size * 0.9;
         const qreal pad_y = size * 0.5;
@@ -529,11 +539,11 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
         painter.setBrush(ground);
         painter.drawRoundedRect(box, size * 0.3, size * 0.3);
         painter.setPen(theme.ink);
-        painter.drawText(box.adjusted(pad_x, pad_y, -pad_x, -pad_y), Qt::AlignCenter | Qt::TextWordWrap, text);
+        painter.drawText(MessageTextArea(box, widest, text_bounds.height()), Qt::AlignCenter | Qt::TextWordWrap, text);
     } else if (!message.isEmpty() && message_picture.isValid()) {
         font.setPixelSize(std::clamp(static_cast<int>(message_picture.height() / 36.0), 13, 26));
         painter.setFont(font);
-        const QFontMetricsF metrics(font);
+        const QFontMetricsF metrics(font, this);
         const qreal pad = metrics.height() * 0.5;
         const qreal widest = message_picture.width() * 0.9 - 2 * pad;
         const QRectF text_bounds = metrics.boundingRect(QRectF(0, 0, widest, 10000),
@@ -548,7 +558,7 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
         painter.setBrush(background);
         painter.drawRoundedRect(box, 6, 6);
         painter.setPen(Style::Text);
-        painter.drawText(box.adjusted(pad, pad, -pad, -pad), Qt::AlignCenter | Qt::TextWordWrap,
+        painter.drawText(MessageTextArea(box, widest, text_bounds.height()), Qt::AlignCenter | Qt::TextWordWrap,
                          message);
     }
 
@@ -600,9 +610,15 @@ qreal Style::PointerSize(const QWidget* over) {
 }
 
 void ReaderOverlay::showEvent(QShowEvent* event) {
-    // The game's picture is under this window, in the main window: its pointer is the console's.
+    // The game's picture is under this window, in the main window: its pointer is the console's,
+    // unless the window keeps the system's (its "readerSystemPointer" property: a PC game's,
+    // whose pointer is the game's mouse).
     if (QWidget* host = parentWidget()) {
-        host->setCursor(Style::PointerCursor(Style::PointerSize(this), devicePixelRatioF()));
+        if (host->window()->property("readerSystemPointer").toBool()) {
+            host->unsetCursor();
+        } else {
+            host->setCursor(Style::PointerCursor(Style::PointerSize(this), devicePixelRatioF()));
+        }
     }
     QWidget::showEvent(event);
 }

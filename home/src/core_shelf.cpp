@@ -142,12 +142,10 @@ public:
             if (row.system.isEmpty()) {
                 row.system = row.id;
             }
+            // A PC engine core is named by its engine here ("AliceSoft System 4"), as a console's
+            // core is by its console: its games are PC games on the shelf, and the list's PC
+            // filter finds it.
             row.pc_engine = row.pc_engine || IsPcEngine(row.console);
-            if (row.pc_engine && row.system != QStringLiteral("PC")) {
-                // Its games are PC games: the system is PC, the engine a detail of the core.
-                row.engine = row.system;
-                row.system = QStringLiteral("PC");
-            }
             row.pending = C::PendingOf(cores_folder, row.id);
             row.crashed = C::CrashedLoading(cores_folder, row.id);
         }

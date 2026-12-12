@@ -182,6 +182,8 @@
     <!-- Import source choices, matching desktop ("Files" or "Folders"). -->
     <string name="reader_dict_import_files">Files</string>
     <string name="reader_dict_import_folders">Folders</string>
+    <!-- Added to the empty list's line where an earlier version's dictionary file is still on the device. -->
+    <string name="reader_dict_old_file">Dictionaries from an older version need importing again.</string>
     <string name="reader_dict_none">No dictionaries yet. Download the recommended dictionaries, or import Yomitan dictionaries (.zip).</string>
     <!-- Recommended starter dictionaries (RecommendedDictionaries.kt), downloaded and imported when none are installed. -->
     <string name="reader_dict_recommended">Download recommended dictionaries (about %1$d MB)</string>
@@ -265,6 +267,25 @@
     <string name="reader_dict_sort_words_first">Words, grammar, kanji, names, frequency and pitch</string>
     <string name="reader_dict_sort_done">Sorted by popup category</string>
     <string name="reader_dict_mark_all">Mark all</string>
+    <string name="reader_dict_section_extra">Frequency and pitch</string>
+    <string name="reader_dict_section_on">%1$d of %2$d on</string>
+    <string name="reader_dict_section_found">%1$d found</string>
+    <string name="reader_dict_search">Search dictionaries</string>
+    <string name="reader_dict_search_clear">Close search</string>
+    <string name="reader_dict_advanced">Advanced</string>
+    <string name="reader_dict_unmark">Unmark all</string>
+    <string name="reader_dict_mark_one">Mark</string>
+    <string name="reader_dict_unmark_one">Unmark</string>
+    <string name="reader_dict_marked_hidden">%1$d marked · %2$d not shown</string>
+    <string name="reader_dict_lands_after">After %1$s</string>
+    <string name="reader_dict_lands_before">Before %1$s</string>
+    <string name="reader_dict_lands_in">In %1$s</string>
+    <string name="reader_dict_lands_not">Can\'t go in %1$s</string>
+    <string name="reader_dict_order_changed">Order changed</string>
+    <string name="reader_dict_cell_auto">Auto</string>
+    <string name="reader_dict_cell_expanded">Expanded</string>
+    <string name="reader_dict_cell_collapsed">Collapsed</string>
+    <string name="reader_dict_fold_section">Fold or open %1$s</string>
     <string name="reader_dict_on">On</string>
     <string name="reader_dict_off">Off</string>
     <string name="reader_dict_move">Move…</string>
@@ -278,8 +299,8 @@
     <string name="reader_dict_marked">%1$d marked</string>
     <string name="reader_dict_mark_first">Mark dictionaries first, or drag one by its handle</string>
     <plurals name="reader_dict_moving">
-        <item quantity="one">Moving 1 · Up/Down to move · Done or A to place · Cancel or B to cancel</item>
-        <item quantity="other">Moving %1$d · Up/Down to move · Done or A to place · Cancel or B to cancel</item>
+        <item quantity="one">Moving 1</item>
+        <item quantity="other">Moving %1$d</item>
     </plurals>
     <plurals name="reader_dict_delete_many_confirm">
         <item quantity="one">Delete 1 dictionary?</item>
@@ -356,8 +377,10 @@
     <string name="reader_pref_second_screen">Use second display</string>
     <string name="reader_pad_active">Trackpad</string>
     <string name="reader_pref_cursor_toggle">Toggle instead of hold</string>
-    <string name="reader_pref_read_mark">Reading mark</string>
-    <string name="reader_pref_read_hints">Reading hints</string>
+    <string name="reader_pref_read_mark">Lookup mode mark</string>
+    <string name="reader_pref_read_hints">Lookup mode hints</string>
+    <string name="reader_pref_read_skip_rank">Frequency threshold for Lookup mode</string>
+    <string name="reader_pref_read_skip_rank_off">Off</string>
     <string name="reader_pref_cursor_speed">Pointer speed</string>
     <string name="reader_pref_hover_delay">Popup delay</string>
     <string name="reader_pref_cursor_frame">Snap to characters</string>
@@ -378,7 +401,7 @@
     <string name="reader_pref_reread_colour">Highlight lines read before</string>
     <string name="reader_pref_stats_paused">Pause stats</string>
     <string name="reader_pref_stats_paused_summary"></string>
-    <string name="reader_pref_idle_minutes">Idle timeout</string>
+    <string name="reader_pref_idle_minutes">Idle after</string>
     <string name="reader_pref_session_hud">Statistics in game</string>
     <string name="reader_pref_session_hud_summary"></string>
     <string name="reader_pref_stats_style">Reading stats style</string>
@@ -442,6 +465,30 @@
     <string name="reader_pref_screenshot_cache">Screenshots kept</string>
     <string name="reader_pref_screenshot_cache_summary"></string>
     <string name="reader_pref_screenshot_width">Screenshot width</string>
+    <string name="reader_pref_picture_format">Screenshot format</string>
+    <string-array name="reader_picture_format_entries">
+        <item>JPEG</item>
+        <item>WebP</item>
+    </string-array>
+    <string-array name="reader_picture_format_values" translatable="false">
+        <item>jpeg</item>
+        <item>webp</item>
+    </string-array>
+    <string name="reader_pref_picture_crop">Crop screenshots to</string>
+    <string-array name="reader_picture_crop_entries">
+        <item>Black bars only</item>
+        <item>16:9</item>
+        <item>16:10</item>
+        <item>4:3</item>
+        <item>3:2</item>
+    </string-array>
+    <string-array name="reader_picture_crop_values" translatable="false">
+        <item>bars</item>
+        <item>16:9</item>
+        <item>16:10</item>
+        <item>4:3</item>
+        <item>3:2</item>
+    </string-array>
 
     <string-array name="reader_card_audio_entries">
         <item>Always</item>

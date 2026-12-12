@@ -44,8 +44,7 @@ struct CoreRow {
     QString console; ///< Its console's key, "ps2"
     QString system;  ///< "PlayStation 2"
     QString name;    ///< The emulator's name, "PCSX2"
-    bool pc_engine{}; ///< A PC game engine (System 4), not a console: its system is "PC"
-    QString engine;   ///< A PC engine's own name, "AliceSoft System 4"; empty for a console
+    bool pc_engine{}; ///< A PC game engine (System 4, BGI), not a console: its system is the engine
 
     bool installed{};
     bool built_in{}; ///< The copy packaged with the program, not one in the user-data folder

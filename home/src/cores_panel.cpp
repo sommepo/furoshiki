@@ -203,7 +203,7 @@ void CoresPanel::Filter() {
             continue;
         }
         if (!text.isEmpty() && !row.system.contains(text, Qt::CaseInsensitive) && !row.name.contains(text, Qt::CaseInsensitive) &&
-            !row.id.contains(text, Qt::CaseInsensitive) && !row.engine.contains(text, Qt::CaseInsensitive)) {
+            !row.id.contains(text, Qt::CaseInsensitive)) {
             continue;
         }
         shown.append(i);
@@ -876,9 +876,6 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
         QStringList parts;
         const QString version = VersionOf(row);
         parts.append(row.name.isEmpty() ? row.id : row.name + (version.isEmpty() ? QString() : QLatin1Char(' ') + version));
-        if (!row.engine.isEmpty()) {
-            parts.append(row.engine); // what a PC engine core plays: "AliceSoft System 4"
-        }
         if (const QString size = Size(row.installed ? row.installed_size : row.download_size); !size.isEmpty()) {
             parts.append(size);
         }

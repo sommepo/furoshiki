@@ -56,7 +56,14 @@ struct Entry {
 struct Index {
     QString system; ///< Reader::ConsoleTraits::ScriptSystem
     QList<Entry> entries;
+    /// The console's engine scripts (the list's "engines"): each as an entry whose id is its
+    /// file's name without ".lua" ("engine-<name>"), so that it is compared, installed and
+    /// recorded as a game's script is. They are not games and are not listed as such.
+    QList<Entry> engines;
 };
+
+/// Whether `id` is an engine script's ("engine-<name>", lower-case letters, digits, hyphens).
+[[nodiscard]] bool IsEngineId(const QString& id);
 
 /// Reads a list. Nothing, and `error` set, when it is not one this app understands.
 [[nodiscard]] std::optional<Index> ParseIndex(const QByteArray& json, QString* error = nullptr);

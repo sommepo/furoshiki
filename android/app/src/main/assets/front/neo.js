@@ -1183,6 +1183,8 @@
     }
     const findArt = document.getElementById('neo-hero-findart');
     if (findArt) findArt.hidden = !!cUrl || typeof takesBoxArt !== 'function' || !takesBoxArt(row.game);
+    // With the button on the box, the game's name moves up out of its way.
+    N.heroStageEl?.classList.toggle('findable', !!findArt && !findArt.hidden);
     for (const id of ['nh-spine', 'nhr-spine']) {
       const im = document.getElementById(id);
       if (im) { im.src = sUrl || ''; im.style.display = sUrl ? 'block' : 'none'; }
@@ -1192,7 +1194,7 @@
     const st = statsSummaryOf(row);
     const sys = typeof tabName === 'function' ? tabName(row.game.console, row.game.system) : '';
     const gid = typeof shownId === 'function' ? shownId(row.game) : (row.game.id || '');
-    const engine = row.game.engine ? ' · ' + row.game.engine : '';
+    const engine = row.game.engine && row.game.engine !== row.game.system ? ' · ' + row.game.engine : '';
     const heroId = document.getElementById('neo-hero-id');
     heroId.textContent = `${sys}${engine}${gid ? ' · ' + gid : ''}`;
     heroId.append(readOf(row, true));

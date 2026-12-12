@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 #include "dict/library.h"
-#include "dict/sqlite_source.h"
 
 namespace {
 
@@ -504,48 +503,6 @@ JNIEXPORT jstring JNICALL DICT(styles)(JNIEnv* env, jclass, jlong handle) {
             Add(out, css);
             EndRecord(out);
         }
-        return ToJava(env, out);
-    });
-}
-
-/**
- * Moves the dictionary `id` of an earlier version's SQLite file at `path` into the library, read
- * straight from SQLite (Dict::SqliteSource). The result as importZip's.
- */
-JNIEXPORT jstring JNICALL DICT(importSqlite)(JNIEnv* env, jclass, jlong handle, jstring path, jlong id, jobject progress,
-                                             jint threads) {
-    return Guarded(env, [&]() -> jstring {
-        ProgressBridge bridge(env, progress);
-        Dict::ImportOptions options;
-        options.threads = threads;
-        options.ahead_bytes = 64ll * 1024 * 1024;
-        bridge.Attach(options);
-        std::string out;
-        try {
-            Dict::SqliteSource source(FromJava(env, path), id);
-            const Dict::ImportResult result = Of(handle)->ImportFrom(source, options);
-            Add(out, result.ok ? 1 : 0);
-            Add(out, result.already_there ? 1 : 0);
-            Add(out, result.not_dictionary ? 1 : 0);
-            Add(out, result.error);
-            Add(out, result.title);
-            Add(out, result.id);
-            Add(out, result.terms);
-            Add(out, result.metas);
-            Add(out, result.media);
-            Add(out, result.kanji);
-            Add(out, result.update_address_added ? 1 : 0);
-        } catch (const std::exception& error) {
-            out.clear();
-            Add(out, 0);
-            Add(out, 0);
-            Add(out, 0);
-            Add(out, error.what());
-            for (int i = 0; i < 7; ++i) {
-                Add(out, 0);
-            }
-        }
-        EndRecord(out);
         return ToJava(env, out);
     });
 }

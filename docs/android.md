@@ -40,4 +40,4 @@ To integrate GameNative:
 1. In GameNative, enable **Settings › Interface › Frontend Sync** and pick a folder (for example `Games/GameNative`).
 2. Select that same folder in Furoshiki during Setup or via **Settings › Library › Add GameNative folder**.
 
-To add a game from any other app, use **Add game › Add game from another app**, pick the app, and enter a title.
+To add a game from any other app, use **Add game › OCR · Another app or unscripted game › Game from another app**, pick the app, and enter a title.
