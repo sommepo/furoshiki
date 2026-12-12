@@ -27,8 +27,6 @@ The backlog stores every line read in the session (with speaker names when avail
 
 <p align="center"><img src="../home/publish/media/title-page.png" width="760" alt="428: Shibuya Scramble title page on the desktop showing box art, reading stats, and character names"></p>
 
-<p align="center"><sub>Game detail page on the desktop showing reading stats and character names.</sub></p>
-
 ## Controller setup and reading mode
 
 Plug in or pair an Xbox, PlayStation, Switch, 8BitDo, or Steam Controller. On first use, Furoshiki asks you to press the button marked A so it knows your controller's face-button layout and displays matching prompts everywhere. The same setup flow binds your reading shortcuts (backlog, pause reading timer, pause game, Quick menu, create card), flags conflicts, and suggests free buttons.

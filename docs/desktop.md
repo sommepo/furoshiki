@@ -41,8 +41,6 @@ Press `F4` to cycle through the five built-in themes: **Mono**, **Paper**, **Kon
 
 <p align="center"><img src="../home/publish/media/shelf-nocturne.jpg" width="760" alt="Furoshiki library shelf on the desktop in the Nocturne theme with Higurashi Matsuri: Kakera Asobi (PS2) open alongside PlayStation, PS2, PSP, and 3DS spines"></p>
 
-<p align="center"><sub>The library shelf in the Nocturne theme on the desktop.</sub></p>
-
 <p align="center"><img src="../home/publish/media/themes.png" width="760" alt="Furoshiki shelf in Kon, Paper, Mono, and Solarized themes"></p>
 
 ## Display and video
@@ -51,8 +49,6 @@ Press `F4` to cycle through the five built-in themes: **Mono**, **Paper**, **Kon
 - Resolution scaling and per-core graphics options can be set globally, per console, or per game.
 
 <p align="center"><img src="../home/publish/media/lookup-remember11.gif" width="760" alt="Remember11 on PS2 on Windows with the optional CRT filter enabled while hovering words for dictionary popups"></p>
-
-<p align="center"><sub>Remember11 (PS2) on Windows with the optional CRT filter enabled.</sub></p>
 
 ## Settings
 

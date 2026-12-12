@@ -34,8 +34,6 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 
 <p align="center"><img src="home/publish/media/mouse-lookup-anki.gif" width="760" alt="Looking up 校章 with the mouse in CLANNAD (PS2) on the desktop: the popup opens over the word, a dictionary entry unfolds, and a click on the plus adds an Anki card with the line's audio"></p>
 
-<p align="center"><sub>Looking up 校章 with the mouse in CLANNAD (PS2) on the desktop, then adding it to Anki with the line's audio (all dictionaries are imported by the user).</sub></p>
-
 ## Scoop (Windows)
 
 Furoshiki has its own [Scoop](https://scoop.sh) bucket. Adding a bucket needs Git, so install it first if Scoop does not have it yet:
@@ -65,11 +63,7 @@ Furoshiki reads exact Japanese text and character positions straight from emulat
 
 <p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="Names tab popup for 美佐枝さん in CLANNAD (PS2) on the desktop, showing her portrait, full name 相楽美佐枝, romaji, role, and character description"></p>
 
-<p align="center"><sub>A character name card on the <i>Names</i> tab in CLANNAD (PS2) on the desktop.</sub></p>
-
 <p align="center"><img src="home/publish/media/game-scripts.png" width="760" alt="Settings › Game scripts on the desktop in the Kon theme listing supported games by console with script, names, library, cover, and spine status"></p>
-
-<p align="center"><sub>Settings › Game scripts on the desktop in the Kon theme.</sub></p>
 
 <details>
 <summary><b>Currently supported games (60 games across 7 consoles)</b></summary>
@@ -145,19 +139,13 @@ See [Consoles and supported games](docs/supported-games.md) for emulator details
 
 Furoshiki is built to be used from a sofa or handheld with just a controller, and is now supported and tested on the **Steam Deck** alongside Windows, Linux, and Android. Library browsing, statistics, settings, in-game menus, dictionary popups, and Anki card creation all work without a keyboard or mouse (mouse and keyboard work everywhere too).
 
-<p align="center"><img src="home/publish/media/shelf.gif" width="760" alt="Moving along the Furoshiki library on the desktop in two layouts: game spines that turn to show their covers under the pointer, then a ring of game cases"></p>
-
-<p align="center"><sub>Two of the library's layouts on the desktop, Shelf Neo and Flow Neo.</sub></p>
+<p align="center"><img src="home/publish/media/shelf.gif" width="760" alt="Moving along the Furoshiki library on the desktop in two layouts: game spines that turn to show their covers under the pointer, then a ring of game cases, with a click in each that opens the game's page as its box flies in"></p>
 
 On the desktop, tap `Select` in-game to start Lookup mode, which drops a cursor onto the first new word in the current line. Words already in Anki and the most common words are passed over, and you choose how common with *Frequency threshold for Lookup mode*. Step word by word with the D-pad, jump between new words with `LB`/`RB`, switch tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, send a card with `X` (with the line's audio) or `Y` (without), and advance dialogue with `A`.
 
 <p align="center"><img src="home/publish/media/lookup-mode.gif" width="760" alt="Lookup mode with a controller in CLANNAD (PS2) on the desktop: in each new line the cursor goes straight to a rarer word, 気合いを入れる, 校門, HR, 切り替わる and ヘナヘナ, passing over the common words before it"></p>
 
-<p align="center"><sub>Lookup mode in CLANNAD (PS2) on the desktop, going straight to the less common words in each line.</sub></p>
-
 <p align="center"><img src="home/publish/media/controller-kanji.gif" width="760" alt="Controller reading mode on the desktop in CLANNAD (PS2), opening the Kanji tab for 常習犯 with RT, going into the popup, and stepping through 常, 習, and 犯 with the D-pad"></p>
-
-<p align="center"><sub>Stepping through 常, 習, and 犯 on the <i>Kanji</i> tab with the D-pad (using imported kanji dictionaries including KANJIDIC).</sub></p>
 
 See [Reading, popups, and controller controls](docs/reading.md) for the full button map, keyboard shortcuts, and customisation options.
 
@@ -171,8 +159,6 @@ Furoshiki keeps a searchable session **Backlog** of every line read (from game s
 
 <p align="center"><img src="home/publish/media/backlog.jpg" width="760" alt="Furoshiki Backlog overlay over Danganronpa V3 showing timestamped lines with Counted and Uncounted badges, an inline dictionary popup for 今 with controller prompts, and footer controls for Look up, Replay, Uncount, Clear duplicates, and Close"></p>
 
-<p align="center"><sub>The in-game Backlog overlay showing timestamped lines, Counted/Uncounted badges, and an inline dictionary popup with controller controls.</sub></p>
-
 ## Steam Deck
 
 Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.5-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
@@ -182,11 +168,7 @@ Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedic
 
 <p align="center"><img src="home/publish/media/deck-shelf-stats-settings.gif" width="760" alt="Browsing the Furoshiki library shelf, Statistics dashboard, and Settings on the Steam Deck"></p>
 
-<p align="center"><sub>Browsing the Library shelf (Kanon on PS2), Statistics, and Settings on the Steam Deck.</sub></p>
-
 <p align="center"><img src="home/publish/media/deck-lookup-backlog.gif" width="760" alt="In-game dictionary lookup and Backlog on the Steam Deck while playing Kanon (PS2)"></p>
-
-<p align="center"><sub>In-game word lookup and Backlog in Kanon (PS2) on the Steam Deck.</sub></p>
 
 See the full [Steam Deck setup guide](docs/steam-deck.md) for installation, AnkiConnect in Game Mode, controls, SD card folders, and launch options.
 
@@ -196,11 +178,7 @@ On Android, Furoshiki supports touch, controllers, and dual-screen handhelds suc
 
 <p align="center"><img src="home/publish/media/thor-shelf.jpg" width="620" alt="Furoshiki's library on the AYN Thor: the PS1 games' spines and Twilight Syndrome: Search's case on the top display, its cover, figures and last line on the lower display"></p>
 
-<p align="center"><sub>Library on the AYN Thor: games on the top display, cover, stats, and last line on the lower display (the ふ mark shows games with a script).</sub></p>
-
 <p align="center"><img src="home/publish/media/thor-popup.jpg" width="620" alt="撮影 looked up in STEINS;GATE (PSP) on the AYN Thor: the popup at 80% opacity over the blurred game, the lower display as the trackpad"></p>
-
-<p align="center"><sub>Looking up 撮影 over STEINS;GATE (PSP) on the AYN Thor using the lower display as a trackpad, with <code>L1</code>/<code>R1</code> switching tabs.</sub></p>
 
 <p align="center"><img src="home/publish/media/thor-popup-kanji.jpg" width="620" alt="The Kanji tab for 撮 in STEINS;GATE (PSP) on the AYN Thor, from 旺文社漢字典"></p>
 
@@ -209,10 +187,6 @@ On Android, Furoshiki supports touch, controllers, and dual-screen handhelds suc
 For games without a script, **on-device OCR** (`meikiocr`, plus optional Google Lens) works out of the box on Android with no extra download. Furoshiki also integrates with [GameNative](https://github.com/utkarshdalal/GameNative) (and any other Android app) so you can launch Windows/Steam games on Android and read them with screen-capture OCR.
 
 <p align="center"><img src="home/publish/media/thor-ocr.jpg" width="480" alt="PARANORMASIGHT on the AYN Thor read with on-device OCR: お目にかかります looked up on the Grammar tab over the game, the lower display as the trackpad"></p>
-
-<p align="center"><img src="home/publish/media/thor-gamenative.jpg" width="620" alt="GameNative PC games shelf on the AYN Thor"></p>
-
-<p align="center"><sub>On-device OCR (PARANORMASIGHT) and GameNative PC games on the AYN Thor (glasses mark titles with OCR configured).</sub></p>
 
 See [Android, dual-screen, OCR, and GameNative](docs/android.md) for text panel mode, GameNative setup, and Android controls.
 
@@ -224,15 +198,9 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 
 <p align="center"><img src="home/publish/media/statistics.png" width="760" alt="Furoshiki Statistics tab on the desktop in the Nocturne theme showing yearly and daily character goals, streak, reading pace, milestone ruler, 52-week dot heatmap, characters arc, and peak days"></p>
 
-<p align="center"><sub>The Statistics tab on the desktop in the Nocturne theme (sample reading history).</sub></p>
-
 <p align="center"><img src="home/publish/media/statistics-soroban.gif" width="760" alt="Setting the daily character goal on the inline soroban abacus in the Statistics tab on the desktop in the Kon theme, sliding beads from 10.5K down to 9K"></p>
 
-<p align="center"><sub>Setting a character goal on the inline soroban abacus on the desktop.</sub></p>
-
 <p align="center"><img src="home/publish/media/thor-statistics.jpg" width="620" alt="Furoshiki's Statistics on the AYN Thor: figures and the year of days on the top display, the period and goal keys on the lower display"></p>
-
-<p align="center"><sub>Statistics on the AYN Thor with period and goal controls on the lower display.</sub></p>
 
 ## Documentation
 

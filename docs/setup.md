@@ -29,8 +29,6 @@ No games, BIOS, or firmware files are included. Supply your own dumps along with
 
 <p align="center"><img src="../home/publish/media/dictionaries-import.gif" width="760" alt="Importing a folder of 12 Yomitan dictionaries in Settings › Dictionaries on the desktop in the Nocturne theme, showing live progress and the summary list"></p>
 
-<p align="center"><sub>Importing a folder of Yomitan dictionaries under Settings › Dictionaries on the desktop.</sub></p>
-
 | Console | Required files | Folder in `%LOCALAPPDATA%\Furoshiki` (or `~/.local/share/Furoshiki`) |
 | --- | --- | --- |
 | PlayStation | BIOS (e.g. `SCPH-5500.bin`) | `program/consoles/ps1/system` |

@@ -17,8 +17,6 @@ In-game, the lower display offers two lookup modes:
 
 <p align="center"><img src="../home/publish/media/thor-lookup.jpg" width="620" alt="STEINS;GATE on the AYN Thor with Text panel showing the line and popup on the lower display"></p>
 
-<p align="center"><sub>Text panel mode on the AYN Thor showing the sentence and dictionary popup on the lower display.</sub></p>
-
 Statistics and Settings use the lower display the same way: the top shows the page, and the lower display holds the controls you change with your thumbs (the period and goal keys, or the sections of Settings):
 
 <p align="center"><img src="../home/publish/media/thor-settings.jpg" width="620" alt="Furoshiki's Settings on the AYN Thor: the list on the top display, the sections as keys on the lower display"></p>
