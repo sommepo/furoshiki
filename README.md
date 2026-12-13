@@ -215,3 +215,19 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 Report bugs or ask questions in [Issues](../../issues). Please do not report Furoshiki issues to upstream emulator projects. Furoshiki is not affiliated with them, or with Sony, Sega, or Nintendo.
 
 Furoshiki and its cores are free software under the [GNU General Public License, version 3](COPYING) (also included in `home/`, `cores/`, and `shared/`). Each bundled emulator retains its own licence and notices in its folder; see [NOTICES.md](NOTICES.md) for full attributions, [titles/LICENSE](titles/LICENSE) for VNDB character name data (ODbL), and each script's header for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
+
+## Acknowledgements
+
+Furoshiki takes inspiration from projects across the language learning and emulation communities. Thank you to the people behind them for sharing their work.
+
+- [GameSentenceMiner](https://github.com/bpwhelan/GameSentenceMiner) and [Kimochi](https://github.com/hamstu/kimochi) for their approaches to learning languages and mining sentences while playing games.
+- [Hoshi Reader](https://github.com/Manhhao/Hoshi-Reader), [Hoshi Reader Android](https://github.com/HuangAntimony/Hoshi-Reader-Android) and [Hachidori](https://github.com/bee-san/hachidori) for ideas about reading Japanese, looking up words and tracking reading progress.
+- [Yomitan](https://github.com/yomidevs/yomitan) for its dictionary format and popup lookups, and everyone who creates and maintains dictionaries for it.
+- [Anki](https://github.com/ankitects/anki), [AnkiDroid](https://github.com/ankidroid/Anki-Android) and [AnkiConnect](https://ankiweb.net/shared/info/2055492159) for making it possible to create and review cards across devices.
+- [RetroArch](https://github.com/libretro/RetroArch) for the idea of bringing multiple emulator cores together under one interface.
+- [GameNative](https://github.com/utkarshdalal/GameNative) for making it possible to launch Windows games from Furoshiki on Android and read them with OCR.
+- [Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) for their work on extracting text from games.
+- [meikiocr](https://github.com/rtr46/meikiocr), [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (VOCR6), Microsoft OneOCR, Chrome Screen AI and Google Lens for making games without dedicated scripts readable.
+- [VNDB](https://vndb.org/) for the character data behind Furoshiki's in-game name lookups.
+
+A special thank you to the developers of the emulators Furoshiki builds on. Their years of work make this project possible.
