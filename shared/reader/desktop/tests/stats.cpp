@@ -410,6 +410,8 @@ TEST_CASE("SessionSummary: a session in a few characters", "[reader][stats]") {
     counters.active_ms = 12 * Minute;
     REQUIRE(SessionSummary::Format(counters) == Q(u"1,234字 · 6,170/h · 12m"));
     REQUIRE(SessionSummary::Format(counters, true) == Q(u"paused · 1,234字 · 6,170/h · 12m"));
+    REQUIRE(SessionSummary::Format(counters, false, 5000, -1) == Q(u"1,234/5,000字 · 6,170/h · 12m"));
+    REQUIRE(SessionSummary::Format(counters, false, 5000, 2500) == Q(u"1,234字 · 6,170/h · 12m · 2,500/5,000字"));
     REQUIRE(SessionSummary::Duration(65 * Minute) == QStringLiteral("1h05m"));
     REQUIRE(SessionSummary::Duration(0) == QStringLiteral("<1m"));
 }

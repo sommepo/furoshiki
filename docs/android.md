@@ -21,13 +21,13 @@ Statistics and Settings use the lower display the same way: the top shows the pa
 
 <p align="center"><img src="../home/publish/media/thor-settings.jpg" width="620" alt="Furoshiki's Settings on the AYN Thor: the list on the top display, the sections as keys on the lower display"></p>
 
-Quick buttons along the bottom provide **Pause**, **Pause stats**, **Backlog**, and **Menu**. In the popup, `+` adds a card and the speaker icon adds a card with line audio.
+Quick buttons along the bottom provide **Pause**, **Pause stats**, **Backlog**, and **Menu**. In the popup, the speaker icon plays the word, `+` adds a card, and the `+` with a small speaker adds a card with line audio.
 
 ## OCR on Android
 
-Android OCR works out of the box with no extra download, running [meikiocr](https://github.com/rtr46/meikiocr) locally on-device. `Google Lens` is also available (sends cropped text regions to Google) under **Settings › Reading › OCR engine**.
+Android OCR runs locally on-device with [meikiocr](https://github.com/rtr46/meikiocr) (the default, downloaded on demand from **Settings › OCR › Engines**). [VOCR6](https://github.com/bee-san/vita-vn-ocr) (on-device, horizontal lines, downloaded on demand) and `Google Lens` (sends cropped text regions to Google) are also available under **Settings › OCR › Engines**.
 
-Use **Text area** to crop OCR to the dialogue box if other UI is on screen.
+Use **Set OCR text area** in the in-game menu to crop OCR to the dialogue box (including on games that have a game script, for menus or status screens).
 
 ## GameNative and other apps
 

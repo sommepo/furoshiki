@@ -88,6 +88,22 @@ object GameNative {
 
     external fun loadState(slot: Int): Boolean
 
+    /**
+     * The core's last answer about a savestate written ([what] 0) or loaded (1) in [slot]:
+     * "serial\nresult\nmessage" (result 0: done), or null when it has not answered since it was
+     * opened. The serial grows with every answer.
+     */
+    external fun stateReply(what: Int, slot: Int): String?
+
+    /** Where the running core says [gameId] keeps its own saves: lines of "kind\tlabel\tpath". */
+    external fun saveSpots(gameId: String): String
+
+    /** The newest time a file of the saves in [spots] ([saveSpots]' lines) was written, 0 with none. */
+    external fun newestSave(spots: String): Long
+
+    /** Renames the states in [states] named after the game's [file] alone to the names with its [id]. */
+    external fun adoptStates(states: String, file: String, id: String): Int
+
     /** Pushes updated CRT shader parameters to the core. */
     external fun sendCrt()
 

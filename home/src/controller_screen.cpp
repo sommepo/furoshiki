@@ -624,8 +624,8 @@ void ControllerScreen::Key(int key) {
         }
         // Lookup mode keeps its own button (Lookup mode with), which this row cannot take away.
         Say(ActionAt(row).id == QStringLiteral("furoshiki_read") && read_start && !read_start().isEmpty()
-                ? QStringLiteral("%1 is on %2 only now").arg(ActionAt(row).label, HandName(read_start()))
-                : QStringLiteral("%1 has no button now").arg(ActionAt(row).label));
+                ? QStringLiteral("%1 is still bound to %2").arg(ActionAt(row).label, HandName(read_start()))
+                : QStringLiteral("Cleared binding for %1").arg(ActionAt(row).label));
         break;
     case Qt::Key_W:
         StartWizard();
@@ -637,7 +637,7 @@ void ControllerScreen::Key(int key) {
         if (!ConsoleKey().isEmpty()) {
             ControllerMap::Reset(store, ConsoleKey());
             Build();
-            Say(QStringLiteral("%1 uses the buttons of all consoles again").arg(consoles.value(tab).name));
+            Say(QStringLiteral("Reset %1 buttons to default").arg(consoles.value(tab).name));
         }
         break;
     case Qt::Key_Escape:
@@ -1041,7 +1041,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         p.setPen(QPen(over_learn ? look.accent : on ? look.ink : Faded(look.ink, 0.35), over_learn ? 1.5 : 1));
         p.drawRoundedRect(learn, 4, 4);
         p.setPen(on ? look.ground : (over_learn ? look.ink : look.muted));
-        p.drawText(learn, Qt::AlignCenter, QStringLiteral("LEARN"));
+        p.drawText(learn, Qt::AlignCenter, QStringLiteral("BIND"));
         p.setBrush(Qt::NoBrush);
         double chip_right = learn.left() - 12;
         QRectF combo;

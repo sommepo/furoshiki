@@ -73,14 +73,29 @@ std::string ReadFile(const fs::path& path) {
     return text.str();
 }
 
-/// Writes `text` to a new file beside `path` and puts it in its place, so that `path` is
-/// never half written.
-bool WriteWhole(const fs::path& path, const std::string& text) {
+struct Part {
+    const void* data;
+    std::size_t size;
+};
+
+/// Writes `parts` one after the other to a new file beside `path` and puts it in its place, so
+/// that `path` is never half written.
+bool WriteParts(const fs::path& path, std::initializer_list<Part> parts) {
     fs::path temporary = path;
     temporary += ".new";
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        for (const Part& part : parts) {
+            // A stream counts in a signed size: a large part goes through in pieces.
+            constexpr std::size_t Piece = std::size_t{1} << 30;
+            const char* at = static_cast<const char*>(part.data);
+            for (std::size_t left = part.size; left > 0 && out;) {
+                const std::size_t now = std::min(left, Piece);
+                out.write(at, static_cast<std::streamsize>(now));
+                at += now;
+                left -= now;
+            }
+        }
         out.close();
         if (!out) {
             std::error_code ignored;
@@ -96,6 +111,10 @@ bool WriteWhole(const fs::path& path, const std::string& text) {
         return false;
     }
     return true;
+}
+
+bool WriteWhole(const fs::path& path, const std::string& text) {
+    return WriteParts(path, {Part{text.data(), text.size()}});
 }
 
 bool ValidFolderName(const std::string& name) {
@@ -126,6 +145,22 @@ bool IsDictionaryFolderName(const std::string& name) {
 std::string U8(const fs::path& path) {
     const std::u8string text = path.u8string();
     return std::string(text.begin(), text.end());
+}
+
+void FillInfo(DictionaryInfo& out, const Json::Value& info) {
+    out.title = info.String("title");
+    out.revision = info.String("revision");
+    out.author = info.String("author");
+    out.index_url = info.String("indexUrl");
+    out.download_url = info.String("downloadUrl");
+    out.description = info.String("description");
+    out.frequency_mode = info.String("frequencyMode");
+    out.scope = info.String("scope");
+    out.styles = info.String("styles");
+    out.terms = static_cast<std::int64_t>(info.Number("terms"));
+    out.metas = static_cast<std::int64_t>(info.Number("metas"));
+    out.media = static_cast<std::int64_t>(info.Number("media"));
+    out.kanji = static_cast<std::int64_t>(info.Number("kanji"));
 }
 
 template <typename Record>
@@ -370,20 +405,32 @@ void Library::LoadLocked(bool have_lock) {
     }
     dictionaries.clear();
     listed_folders.clear();
-    library_valid = false;
+    unopened.clear();
+    removing.clear();
     terms_index.reset();
     metas_index.reset();
     const fs::path manifest = root / "library.json";
     std::error_code exists_ec;
     const bool manifest_exists = fs::exists(manifest, exists_ec);
-    if (!exists_ec && !manifest_exists) {
-        library_valid = true;
-    } else if (!exists_ec) {
+    // Whether library.json gave a list of dictionaries. A file that is missing, empty, cut short
+    // or without a list says nothing about which dictionaries are installed.
+    bool listed = false;
+    if (!exists_ec && manifest_exists) {
         Json::Value library;
         if (Json::Parse(ReadFile(manifest), library) && library.type == Json::Value::Type::Object) {
-            library_valid = true;
             next_id = static_cast<std::int64_t>(library.Number("nextId", 1));
-            if (const Json::Value* list = library.Get("dictionaries"); list != nullptr) {
+            if (const Json::Value* gone = library.Get("removing");
+                gone != nullptr && gone->type == Json::Value::Type::Array) {
+                for (const Json::Value& item : gone->array) {
+                    if (item.type == Json::Value::Type::String && IsDictionaryFolderName(item.string)) {
+                        removing.insert(item.string);
+                    }
+                }
+            }
+            if (const Json::Value* list = library.Get("dictionaries");
+                list != nullptr && list->type == Json::Value::Type::Array) {
+                listed = true;
+                std::size_t position = 0;
                 for (const Json::Value& item : list->array) {
                     auto loaded = std::make_unique<Loaded>();
                     loaded->info.id = static_cast<std::int64_t>(item.Number("id"));
@@ -393,7 +440,9 @@ void Library::LoadLocked(bool have_lock) {
                         continue;
                     }
                     listed_folders.insert(loaded->info.folder);
+                    removing.erase(loaded->info.folder);
                     next_id = std::max(next_id, loaded->info.id + 1);
+                    const std::size_t place = position++;
                     if (const auto kept = open.find(loaded->info.folder); kept != open.end() && kept->second) {
                         std::unique_ptr<Loaded> same = std::move(kept->second);
                         same->info.id = loaded->info.id;
@@ -411,25 +460,24 @@ void Library::LoadLocked(bool have_lock) {
                     Json::Value info;
                     const fs::path path = root / PathOf(loaded->info.folder);
                     if (!Json::Parse(ReadFile(path / "info.json"), info) || !loaded->Open(path)) {
-                        continue; // damaged: left out (and its folder kept, for whoever looks)
+                        // Its files cannot be read now. It is not shown, and it stays listed
+                        // (SaveLocked writes it back), so that its folder is never taken for a
+                        // removed dictionary's.
+                        unopened.push_back(Unopened{place, loaded->info.id, loaded->info.folder, loaded->info.enabled,
+                                                    item.String("title")});
+                        continue;
                     }
-                    loaded->info.title = info.String("title");
-                    loaded->info.revision = info.String("revision");
-                    loaded->info.author = info.String("author");
-                    loaded->info.index_url = info.String("indexUrl");
-                    loaded->info.download_url = info.String("downloadUrl");
-                    loaded->info.description = info.String("description");
-                    loaded->info.frequency_mode = info.String("frequencyMode");
-                    loaded->info.scope = info.String("scope");
-                    loaded->info.styles = info.String("styles");
-                    loaded->info.terms = static_cast<std::int64_t>(info.Number("terms"));
-                    loaded->info.metas = static_cast<std::int64_t>(info.Number("metas"));
-                    loaded->info.media = static_cast<std::int64_t>(info.Number("media"));
-                    loaded->info.kanji = static_cast<std::int64_t>(info.Number("kanji"));
+                    FillInfo(loaded->info, info);
                     dictionaries.push_back(std::move(loaded));
                 }
             }
         }
+    }
+    manifest_damaged = !listed && (exists_ec || manifest_exists);
+    if (!listed) {
+        // Nothing is known to have been removed either.
+        removing.clear();
+        AdoptFoldersLocked();
     }
     for (std::size_t i = 0; i < dictionaries.size(); ++i) {
         dictionaries[i]->info.priority = static_cast<int>(i);
@@ -437,9 +485,40 @@ void Library::LoadLocked(bool have_lock) {
     OpenIndexLocked();
 }
 
+void Library::AdoptFoldersLocked() {
+    const fs::path root = PathOf(folder);
+    std::vector<std::pair<std::int64_t, std::string>> found;
+    std::error_code error;
+    for (const fs::directory_entry& entry : fs::directory_iterator(root, error)) {
+        const std::string name = U8(entry.path().filename());
+        std::error_code dir_ec;
+        if (IsDictionaryFolderName(name) && name.size() <= 19 && entry.is_directory(dir_ec) && !dir_ec) {
+            found.emplace_back(std::atoll(name.c_str() + 1), name);
+        }
+    }
+    // In the order they were imported: the order the user gave them is not known any more.
+    std::sort(found.begin(), found.end());
+    for (const auto& [id, name] : found) {
+        next_id = std::max(next_id, id + 1);
+        auto loaded = std::make_unique<Loaded>();
+        Json::Value info;
+        const fs::path path = root / PathOf(name);
+        if (id <= 0 || !Json::Parse(ReadFile(path / "info.json"), info) || !loaded->Open(path)) {
+            continue; // not a whole dictionary: its folder stays where it is
+        }
+        loaded->info.id = id;
+        loaded->info.folder = name;
+        loaded->info.enabled = true;
+        FillInfo(loaded->info, info);
+        listed_folders.insert(name);
+        dictionaries.push_back(std::move(loaded));
+    }
+}
+
 void Library::RemoveLeftoversLocked() {
     const fs::path root = PathOf(folder);
     std::error_code error;
+    const std::size_t recorded = removing.size();
     for (const fs::directory_entry& entry : fs::directory_iterator(root, error)) {
         const std::string name = U8(entry.path().filename());
         std::error_code dir_ec;
@@ -453,10 +532,35 @@ void Library::RemoveLeftoversLocked() {
             if (!ignored && age > std::chrono::hours(24)) {
                 fs::remove_all(entry.path(), ignored);
             }
-        } else if (library_valid && IsDictionaryFolderName(name)) {
-            // A dictionary joins the library under the lock held here: unlisted, it was removed.
+        } else if (removing.contains(name)) {
+            // library.json recorded this removal in the save that stopped listing the folder.
+            // Any other unlisted folder is kept: it may be a dictionary restored from a backup,
+            // or one whose listing was lost.
             fs::remove_all(entry.path(), ignored);
+            if (!ignored) {
+                removing.erase(name);
+            }
         }
+    }
+    if (removing.size() != recorded && !manifest_damaged) {
+        SaveLocked(); // the finished removals are no longer recorded
+    }
+}
+
+void Library::RemoveFoldersLocked(const std::vector<std::string>& folders) {
+    bool finished = false;
+    for (const std::string& name : folders) {
+        std::error_code error;
+        fs::remove_all(PathOf(folder) / PathOf(name), error);
+        if (!error) {
+            finished = removing.erase(name) > 0 || finished;
+        }
+    }
+    if (finished) {
+        // The record of a finished removal is taken out of library.json, so that a folder of
+        // that name put there later (from a backup) is not removed. Nothing depends on this
+        // save succeeding: SaveLocked leaves out the record of any folder that is gone.
+        SaveLocked();
     }
 }
 
@@ -489,24 +593,64 @@ void Library::OpenIndexLocked() {
 }
 
 bool Library::SaveLocked() {
-    std::string out = "{\n  \"format\": " + std::to_string(Version) + ",\n  \"nextId\": " + std::to_string(next_id) +
-                      ",\n  \"dictionaries\": [";
+    const fs::path root = PathOf(folder);
+    const auto line = [](std::int64_t id, const std::string& name, bool enabled, const std::string& title) {
+        return "    {\"id\": " + std::to_string(id) + ", \"folder\": " + Json::Quote(name) + ", \"enabled\": " +
+               (enabled ? "true" : "false") + ", \"title\": " + Json::Quote(title) + "}";
+    };
+    std::vector<std::string> lines;
     for (std::size_t i = 0; i < dictionaries.size(); ++i) {
         const DictionaryInfo& info = dictionaries[i]->info;
-        out += i == 0 ? "\n" : ",\n";
-        out += "    {\"id\": " + std::to_string(info.id) + ", \"folder\": " + Json::Quote(info.folder) +
-               ", \"enabled\": " + (info.enabled ? "true" : "false") + ", \"title\": " + Json::Quote(info.title) + "}";
+        lines.push_back(line(info.id, info.folder, info.enabled, info.title));
         dictionaries[i]->info.priority = static_cast<int>(i);
     }
-    out += "\n  ]\n}\n";
-    if (!WriteWhole(PathOf(folder) / "library.json", out)) {
+    // The dictionaries that could not be opened go back where they were (they are in the order
+    // of their places).
+    for (const Unopened& kept : unopened) {
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(std::min(kept.position, lines.size())),
+                     line(kept.id, kept.folder, kept.enabled, kept.title));
+    }
+    std::string out = "{\n  \"format\": " + std::to_string(Version) + ",\n  \"nextId\": " + std::to_string(next_id) +
+                      ",\n  \"dictionaries\": [";
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        out += i == 0 ? "\n" : ",\n";
+        out += lines[i];
+    }
+    out += "\n  ]";
+    // The removals still to be finished: a folder that is already gone needs no record.
+    std::string gone;
+    for (const std::string& name : removing) {
+        std::error_code exists_ec;
+        if (fs::exists(root / PathOf(name), exists_ec) || exists_ec) {
+            gone += gone.empty() ? "" : ", ";
+            gone += Json::Quote(name);
+        }
+    }
+    if (!gone.empty()) {
+        out += ",\n  \"removing\": [" + gone + "]";
+    }
+    out += "\n}\n";
+    if (manifest_damaged) {
+        // The file there could not be read as a library. It is kept beside the new one, for
+        // whoever wants the order and switches it held.
+        std::error_code copy_ec;
+        fs::copy_file(root / "library.json", root / "library.json.damaged", fs::copy_options::overwrite_existing,
+                      copy_ec);
+        if (copy_ec) {
+            return false;
+        }
+    }
+    if (!WriteWhole(root / "library.json", out)) {
         return false;
     }
+    manifest_damaged = false;
     listed_folders.clear();
     for (const auto& loaded : dictionaries) {
         listed_folders.insert(loaded->info.folder);
     }
-    library_valid = true;
+    for (const Unopened& kept : unopened) {
+        listed_folders.insert(kept.folder);
+    }
     seen_state = StateOf(PathOf(folder)); // this process's own change is not read again
     return true;
 }
@@ -578,14 +722,11 @@ void Library::BuildIndexLocked() {
         header.version = Version;
         header.buckets = buckets;
         header.postings = postings.size();
-        std::string bytes(sizeof header + table.size() * sizeof(IndexBucket) + postings.size() * sizeof(Posting), '\0');
-        std::memcpy(bytes.data(), &header, sizeof header);
-        std::memcpy(bytes.data() + sizeof header, table.data(), table.size() * sizeof(IndexBucket));
-        if (!postings.empty()) {
-            std::memcpy(bytes.data() + sizeof header + table.size() * sizeof(IndexBucket), postings.data(),
-                        postings.size() * sizeof(Posting));
-        }
-        return WriteWhole(root / name, bytes);
+        // The header, the buckets and the postings go to the file one after the other, with no
+        // copy of them in between.
+        return WriteParts(root / name, {Part{&header, sizeof header},
+                                        Part{table.data(), table.size() * sizeof(IndexBucket)},
+                                        Part{postings.data(), postings.size() * sizeof(Posting)}});
     };
     if (!build("terms.idx", &Loaded::keys) || !build("metas.idx", &Loaded::meta_keys)) {
         return; // each dictionary is then asked on its own
@@ -640,17 +781,11 @@ bool Library::HasEnabled() {
                        [](const auto& loaded) { return loaded->info.enabled; });
 }
 
-void Library::SetEnabled(std::int64_t id, bool enabled) {
-    std::lock_guard lock(mutex);
-    ProcessLock shared(folder);
-    RefreshLocked(true);
-    if (Loaded* loaded = FindLocked(id)) {
-        loaded->info.enabled = enabled;
-        SaveLocked();
-    }
+bool Library::SetEnabled(std::int64_t id, bool enabled) {
+    return SetEnabled(std::vector<std::int64_t>{id}, enabled);
 }
 
-void Library::SetOrder(const std::vector<std::int64_t>& ids) {
+bool Library::SetOrder(const std::vector<std::int64_t>& ids) {
     std::lock_guard lock(mutex);
     ProcessLock shared(folder);
     RefreshLocked(true);
@@ -668,59 +803,61 @@ void Library::SetOrder(const std::vector<std::int64_t>& ids) {
         }
     }
     dictionaries = std::move(ordered);
-    SaveLocked();
-}
-
-void Library::Delete(std::int64_t id) {
-    std::lock_guard lock(mutex);
-    ProcessLock shared(folder);
-    RefreshLocked(true);
-    const auto found = std::find_if(dictionaries.begin(), dictionaries.end(),
-                                    [id](const auto& loaded) { return loaded->info.id == id; });
-    if (found == dictionaries.end()) {
-        return;
+    if (!SaveLocked()) {
+        LoadLocked(true); // as last saved
+        return false;
     }
-    const fs::path path = PathOf(folder) / PathOf((*found)->info.folder);
-    dictionaries.erase(found);
-    SaveLocked();
-    std::error_code error;
-    fs::remove_all(path, error);
+    return true;
 }
 
-void Library::SetEnabled(const std::vector<std::int64_t>& ids, bool enabled) {
+bool Library::Delete(std::int64_t id) {
+    return Delete(std::vector<std::int64_t>{id});
+}
+
+bool Library::SetEnabled(const std::vector<std::int64_t>& ids, bool enabled) {
     std::lock_guard lock(mutex);
     ProcessLock shared(folder);
     RefreshLocked(true);
+    bool any = false;
     for (const std::int64_t id : ids) {
         if (Loaded* loaded = FindLocked(id)) {
+            any = any || loaded->info.enabled != enabled;
             loaded->info.enabled = enabled;
         }
     }
-    SaveLocked();
+    if (any && !SaveLocked()) {
+        LoadLocked(true); // as last saved
+        return false;
+    }
+    return true;
 }
 
-void Library::Delete(const std::vector<std::int64_t>& ids) {
-    std::vector<fs::path> gone;
-    {
-        std::lock_guard lock(mutex);
-        ProcessLock shared(folder);
-        RefreshLocked(true);
-        for (const std::int64_t id : ids) {
-            const auto found = std::find_if(dictionaries.begin(), dictionaries.end(),
-                                            [id](const auto& loaded) { return loaded->info.id == id; });
-            if (found != dictionaries.end()) {
-                gone.push_back(PathOf(folder) / PathOf((*found)->info.folder));
-                dictionaries.erase(found);
-            }
+bool Library::Delete(const std::vector<std::int64_t>& ids) {
+    std::lock_guard lock(mutex);
+    ProcessLock shared(folder);
+    RefreshLocked(true);
+    std::vector<std::string> gone;
+    for (const std::int64_t id : ids) {
+        const auto found = std::find_if(dictionaries.begin(), dictionaries.end(),
+                                        [id](const auto& loaded) { return loaded->info.id == id; });
+        if (found != dictionaries.end()) {
+            gone.push_back((*found)->info.folder);
+            dictionaries.erase(found); // its files are unmapped before the folder goes
         }
-        SaveLocked();
     }
-    // The folders go after the library no longer lists them (a crash meanwhile leaves folders
-    // that the next opening removes).
-    for (const fs::path& path : gone) {
-        std::error_code error;
-        fs::remove_all(path, error);
+    if (gone.empty()) {
+        return true;
     }
+    removing.insert(gone.begin(), gone.end());
+    if (!SaveLocked()) {
+        // Nothing is removed from disk while library.json still lists it.
+        LoadLocked(true);
+        return false;
+    }
+    // A crash from here on leaves folders that library.json records as being removed: the next
+    // opening removes them.
+    RemoveFoldersLocked(gone);
+    return true;
 }
 
 bool Library::AddUpdateAddressesLocked(const std::string& title, const std::string& index_url, const std::string& download_url) {
@@ -848,7 +985,10 @@ ImportResult Library::ImportWith(
             return result;
         }
     }
-    const std::int64_t id = next_id;
+    // A folder of that number may be there without being listed (kept by an earlier opening).
+    std::int64_t id = next_id;
+    for (std::error_code exists_ec; fs::exists(root / ("d" + std::to_string(id)), exists_ec); ++id) {
+    }
     if (!WriteWhole(work / "info.json", Detail::InfoJson(written, id))) {
         fs::remove_all(work, error);
         result.error = "Couldn't save dictionary files (is the disk full?)";
@@ -883,15 +1023,25 @@ ImportResult Library::ImportWith(
     loaded->info.media = written.media;
     loaded->info.kanji = written.kanji;
     std::unique_ptr<Loaded> replaced;
-    fs::path replaced_folder;
+    std::vector<std::string> gone;
     if (old_it != dictionaries.end()) {
         loaded->info.enabled = (*old_it)->info.enabled;
-        replaced_folder = root / PathOf((*old_it)->info.folder);
+        gone.push_back((*old_it)->info.folder);
         replaced = std::move(*old_it);
         *old_it = std::move(loaded);
     } else {
         dictionaries.push_back(std::move(loaded));
     }
+    // A listed dictionary of this title whose files could not be opened is replaced by this import.
+    const std::vector<Unopened> unopened_before = unopened;
+    std::erase_if(unopened, [&](const Unopened& kept) {
+        if (kept.title != written.title) {
+            return false;
+        }
+        gone.push_back(kept.folder);
+        return true;
+    });
+    removing.insert(gone.begin(), gone.end());
     const std::int64_t saved_next_id = next_id;
     next_id = id + 1;
     if (!SaveLocked()) {
@@ -900,15 +1050,17 @@ ImportResult Library::ImportWith(
         } else {
             dictionaries.pop_back();
         }
+        unopened = unopened_before;
+        for (const std::string& kept : gone) {
+            removing.erase(kept);
+        }
         next_id = saved_next_id;
         fs::remove_all(root / name, error);
         result.error = "Couldn't save the dictionary list (is the disk full?)";
         return result;
     }
-    if (replaced) {
-        replaced.reset(); // unmap the old files before removing their folder
-        fs::remove_all(replaced_folder, error);
-    }
+    replaced.reset(); // unmap the old files before removing their folder
+    RemoveFoldersLocked(gone);
     result.ok = true;
     result.id = id;
     result.terms = written.terms;

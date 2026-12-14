@@ -659,6 +659,17 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Reader"
             android:label="@string/furoshiki_saves" />
+        <!-- Settings › OCR: the games set up for OCR and the engines, with meikiocr's download (ocr/OcrModels). -->
+        <activity
+            android:name=".ocr.OcrActivity"
+            android:process=":game"
+            android:taskAffinity="${applicationId}.play"
+            android:exported="false"
+            android:screenOrientation="behind"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Reader"
+            android:label="@string/furoshiki_ocr" />
         <activity
             android:name=".GameScriptsActivity"
             android:process=":game"

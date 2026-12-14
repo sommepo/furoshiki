@@ -23,6 +23,7 @@ import org.readers.app.reader.screen.ScreenTexts
 import org.readers.app.reader.stats.ActivityTracker
 import org.readers.app.reader.stats.LineAccounting
 import org.readers.app.reader.stats.ReadingCounters
+import org.readers.app.reader.stats.ReadingRules
 import org.readers.app.reader.store.ReaderDatabase
 import org.readers.app.reader.ReaderLog as Log
 import org.readers.app.reader.ui.PopupKeys
@@ -144,7 +145,11 @@ object ReaderSession {
      */
     var sessionActivity: ReadingCounters? = null
         private set
+    /** Totals for the current reading day (4am rollover) across all games, including unsaved activity. */
+    var todayActivity: ReadingCounters? = null
+        private set
     private var publishedActivity: ReadingCounters? = null // worker thread only
+    private var publishedToday: ReadingCounters? = null // worker thread only
 
     /** Recent narrative lines, oldest first, to find where a line's audio ends. Main thread. */
     private val recent = ArrayDeque<PresentedLine>()
@@ -229,6 +234,7 @@ object ReaderSession {
         current = null
         currentChoices = null
         sessionActivity = null
+        todayActivity = null
         recent.clear()
         clearScreenTexts()
         profileStatus = ProfileStatus(key, false, 0, "")
@@ -245,7 +251,9 @@ object ReaderSession {
             lastLine = null
             lastPresented = null
             publishedActivity = null
+            publishedToday = null
             lastFlush = System.currentTimeMillis()
+            publishActivity()
         }
         // Install or update the game's names dictionary (docs/titles.md) from the profiles folder
         // or bundled assets. Scoped names dictionaries are active only while their game runs.
@@ -342,6 +350,7 @@ object ReaderSession {
         clearScreenTexts()
         if (sessionActivity != null) {
             sessionActivity = null
+        todayActivity = null
             listeners.forEach { it.onSessionActivity(null) }
         }
     }
@@ -680,15 +689,25 @@ object ReaderSession {
         main.post { present(presented) }
     }
 
-    /** Passes the session's counters on when they changed. */
+    /** Passes the session and reading-day counters on when either changed. */
     private fun publishActivity() {
         val counters = tracker?.session
-        if (counters == publishedActivity) return
+        val db = database
+        val today = if (db != null) {
+            runCatching {
+                val day = ReadingRules.readingDay(System.currentTimeMillis())
+                val total = db.dayTotals(day) + (tracker?.pendingFor(day) ?: ReadingCounters())
+                if (!total.isEmpty || counters != null) total else null
+            }.getOrDefault(counters)
+        } else counters
+        if (counters == publishedActivity && today == publishedToday) return
         publishedActivity = counters
+        publishedToday = today
         val key = titleId
         main.post {
             if (titleId != key || !isActive) return@post
             sessionActivity = counters
+            todayActivity = today
             listeners.forEach { it.onSessionActivity(counters) }
         }
     }

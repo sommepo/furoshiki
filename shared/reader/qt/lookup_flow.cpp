@@ -256,7 +256,9 @@ int LookupFlow::NotInAnki(const PresentedLine& presented, const LookupResult& wo
     if (!known.set_up) {
         return -1;
     }
-    return known.answer == ReaderApp::AnkiIndex::Answer::Absent ? 1 : 0;
+    // With the reviews threshold on, a card not reviewed that often is still to learn.
+    const bool weak = known.answer == ReaderApp::AnkiIndex::Answer::Present && known.reviewed == false;
+    return known.answer == ReaderApp::AnkiIndex::Answer::Absent || weak ? 1 : 0;
 }
 
 void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor& beside,
@@ -272,19 +274,16 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
     auto& session = ReaderSession::Instance();
     session.NoteInteraction();
     const int request = ++asked;
-    // The settings' text replacements change what is looked up, never the line (scan_text.h).
-    std::optional<ReaderApp::ScanText::Replaced> replaced;
+    // The line's breaks and the settings' text replacements change what is looked up, never the
+    // line (scan_text.h): a word wrapped onto the next row is found whole.
     const QString rules_text = session.Settings().ScanReplacements();
-    if (!rules_text.trimmed().isEmpty()) {
-        if (rules_text != scan_rules_text) {
-            scan_rules_text = rules_text;
-            scan_rules = ReaderApp::ScanText::Parse(rules_text);
-        }
-        if (!scan_rules.isEmpty()) {
-            replaced = ReaderApp::ScanText::Apply(longest > 0 ? text.mid(offset, longest) : text.mid(offset), scan_rules);
-        }
+    if (rules_text != scan_rules_text) {
+        scan_rules_text = rules_text;
+        scan_rules = rules_text.trimmed().isEmpty() ? QList<ReaderApp::ScanText::Rule>{} : ReaderApp::ScanText::Parse(rules_text);
     }
-    const QString rest = replaced ? replaced->text : longest > 0 ? text.mid(offset, longest) : text.mid(offset);
+    const std::optional<ReaderApp::ScanText::Replaced> replaced =
+        ReaderApp::ScanText::ForLookup(longest > 0 ? text.mid(offset, longest) : text.mid(offset), scan_rules);
+    const QString rest = replaced->text;
     anchor = beside;
     ReaderApp::DictionaryDatabase* dictionaries = &session.Dictionaries();
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
@@ -400,11 +399,8 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     // A step back to the game's own word looks its line up again, restoring pinned->replaced.
     QString rest;
     if (text.isNull()) {
-        const QString raw = pinned->presented.line.text.mid(pinned->offset);
-        if (!scan_rules.isEmpty()) {
-            replaced = ReaderApp::ScanText::Apply(raw, scan_rules);
-        }
-        rest = replaced ? replaced->text : raw;
+        replaced = ReaderApp::ScanText::ForLookup(pinned->presented.line.text.mid(pinned->offset), scan_rules);
+        rest = replaced->text;
     } else {
         rest = !scan_rules.isEmpty() ? ReaderApp::ScanText::Apply(text, scan_rules).text : text;
     }

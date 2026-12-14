@@ -561,6 +561,14 @@ bool CheckCoreFolder(const QString& folder, const QString& want_id, int api_vers
     return true;
 }
 
+bool HoldsCore(const QString& folder, const QString& id) {
+    QFile file(folder + QStringLiteral("/core.json"));
+    Installed installed;
+    QString why;
+    return file.open(QIODevice::ReadOnly) && ParseInstalled(file.readAll(), installed, why) && installed.id == id &&
+           QFileInfo(folder + QLatin1Char('/') + CoreFileName(id)).isFile();
+}
+
 void MarkLocal(const QString& folder) {
     QFile file(folder + QStringLiteral("/core.json"));
     if (!file.open(QIODevice::ReadOnly)) {
@@ -630,14 +638,29 @@ bool Remove(const QString& cores, const QString& id, bool loaded, bool& later, Q
         }
         return true;
     }
+    // The marker is written first: a removal that stops half way is finished at the next start
+    // (ApplyPending), and the revision before is never taken for one to put back.
+    const QString marker = At(cores, id + QStringLiteral(".remove"));
+    const bool asked_before = QFileInfo::exists(marker);
+    if (!asked_before && !Touch(marker)) {
+        error = QStringLiteral("couldn't write in %1").arg(QDir::toNativeSeparators(cores));
+        return false;
+    }
     RemoveAll(At(cores, id + QStringLiteral(".staged")));
+    RemoveAll(At(cores, id + QStringLiteral(".new")));
     RemoveAll(At(cores, id + QStringLiteral(".prev")));
     if (!RemoveAll(At(cores, id))) {
+        // Still installed. A removal asked for now is given up; one that waited for this start
+        // keeps its marker (ApplyPending decides).
+        if (!asked_before) {
+            QFile::remove(marker);
+        }
         error = QStringLiteral("couldn't remove %1. Close anything using it and try again")
                     .arg(QDir::toNativeSeparators(At(cores, id)));
         return false;
     }
     QFile::remove(At(cores, id + QStringLiteral(".loading")));
+    QFile::remove(marker);
     return true;
 }
 
@@ -754,6 +777,23 @@ QStringList ApplyPending(const QString& cores) {
             }
         }
     }
+    // An update or a roll back that stopped between its two renames left no `<id>`, only the
+    // revision before as `<id>.prev`: that one goes back in place, before anything is cleared.
+    // (A removal deletes `<id>.prev` first and was finished above, so this never undoes one.)
+    for (const QString& name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        if (!name.endsWith(QStringLiteral(".prev"))) {
+            continue;
+        }
+        const QString id = name.chopped(5);
+        if (!UsableId(id) || QFileInfo::exists(dir.filePath(id)) || !HoldsCore(dir.filePath(name), id)) {
+            continue;
+        }
+        if (QDir().rename(dir.filePath(name), dir.filePath(id))) {
+            done.append(QStringLiteral("restored previous %1 core after an incomplete update").arg(id));
+        } else {
+            done.append(QStringLiteral("couldn't restore previous %1 core").arg(id));
+        }
+    }
     for (const QString& name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         const QString path = dir.filePath(name);
         if (name.endsWith(QStringLiteral(".staged"))) {
@@ -775,7 +815,8 @@ QStringList ApplyPending(const QString& cores) {
                 QDir().rename(fresh, path);
                 done.append(QStringLiteral("couldn't update the %1 core: %2").arg(id, error));
             }
-        } else if (name.endsWith(QStringLiteral(".new")) || name.endsWith(QStringLiteral(".drop"))) {
+        } else if (name.endsWith(QStringLiteral(".new")) || name.endsWith(QStringLiteral(".drop")) ||
+                   name.endsWith(QStringLiteral(".dropped"))) {
             RemoveAll(path); // an install or a roll back stopped half way
         }
     }

@@ -78,7 +78,7 @@ void HomeWindow::ShowSettingsSection(const QString& section) {
     }
     const QList<Item> items = Items();
     for (int i = 0; i < items.size(); ++i) {
-        if (((items[i].kind == Item::Settings || items[i].kind == Item::Dictionaries || items[i].kind == Item::Scripts || items[i].kind == Item::Saves) &&
+        if (((items[i].kind == Item::Settings || items[i].kind == Item::Dictionaries || items[i].kind == Item::Scripts || items[i].kind == Item::Saves || items[i].kind == Item::Ocr) &&
              items[i].system == section) ||
             (items[i].kind == Item::Consoles && section == QStringLiteral("Consoles")) ||
             (items[i].kind == Item::Cores && section == QStringLiteral("Cores"))) {
@@ -496,24 +496,22 @@ SavesPanel* HomeWindow::EnableSaves() {
         }
     };
     saves_panel->say = [this](const QString& text) { Say(text); };
-    // A state or save names its game by its ID, or (a state of a core made from a libretro build)
-    // by its file's name: the library's game of that console with either.
-    saves_panel->game_of = [this](const QString& console, const QString& name) {
-        SavesPanel::GameRef out;
-        const QString app = QStringLiteral("reader-home-") + console;
+    // A state or save names its game by its ID, or (an older state of a core made from a libretro
+    // build) by its file's name: the page matches each to the library's games of its own
+    // console, the ones the program itself lists ("reader-home-<console>").
+    saves_panel->games = [this] {
+        QList<SavesPanel::LibraryGame> out;
+        const QString own = QStringLiteral("reader-home-");
         for (const Game& game : library.games) {
-            const bool by_id = !game.id.isEmpty() && game.id.compare(name, Qt::CaseInsensitive) == 0;
-            const bool by_file = !game.path.isEmpty() && QFileInfo(game.path).fileName() == name;
-            if ((by_id || by_file) && (game.app == app || out.title.isEmpty())) {
-                out = {ShelfName(game.title), game.id, game.path, game.app};
+            if (game.app.startsWith(own)) {
+                out.append({game.app.mid(own.size()), ShelfName(game.title), game.id, game.path, game.app});
             }
         }
-        if (out.title.isEmpty()) {
-            // Not in the library: the title record of that ID, where there is one.
-            const TitleRecord record = RecordOf(name.toUpper());
-            out.title = !record.japanese.isEmpty() ? record.japanese : record.english;
-        }
         return out;
+    };
+    saves_panel->title_of = [](const QString& id) {
+        const TitleRecord record = RecordOf(id.toUpper());
+        return !record.japanese.isEmpty() ? record.japanese : record.english;
     };
     saves_panel->reveal = [](const QString& path) {
         const QFileInfo info(path);
@@ -538,6 +536,97 @@ void HomeWindow::ShowSaves(int tab) {
         saves_panel->ChooseTab(tab);
     }
     update();
+}
+
+OcrPanel* HomeWindow::EnableOcr() {
+    if (ocr_panel) {
+        return ocr_panel;
+    }
+    ocr_panel = new OcrPanel(this);
+    ocr_panel->hide();
+    ocr_panel->ask = [this](const QString& title, const QStringList& said, int now, std::function<void(int)> take, const QString& note) {
+        OpenChoices(title, said, now, std::move(take), {}, false, note);
+    };
+    ocr_panel->sound = [this](int which) { PlayPageSound(which); };
+    ocr_panel->entered = [this] {
+        if (!pages_rows) {
+            pages_rows = true;
+            update();
+        }
+    };
+    ocr_panel->say = [this](const QString& text) { Say(text); };
+    // A game's box as the shelf draws it: the library's game of that ID, else a window's picture
+    // as it was when it was added.
+    ocr_panel->cover = [this](const QString& id) {
+        for (const Game& game : library.games) {
+            if (game.id == id) {
+                return TitleCover(game);
+            }
+        }
+        return TitleCoverOf(id, Lines::CoverOf(SharedFolder(), id));
+    };
+    ocr_panel->system_of = [this](const QString& console) {
+        const QString system = LibrarySystemOf(console);
+        if (system.isEmpty()) {
+            return console == Lines::System ? Lines::System : console.toUpper();
+        }
+        return ShortSystem(library, system);
+    };
+    ocr_panel->name_of = [this](const QString& id, const QString& title) { return ShelfNameOf(id, title); };
+    // The wizard's step with the helper's or the service's address, source and token.
+    ocr_panel->open_settings = [this](int which) {
+        if (!shelf_on) {
+            SetShelf(true, false);
+        }
+        OpenWizard(which == 2 ? 2 : 1);
+    };
+    ocr_panel->changed = [this](bool titles) {
+        const QString folder = SharedFolder();
+        const Lines::Sources sources = Lines::Load(folder);
+        QSet<QString> ids;
+        for (const Lines::CoreGame& game : sources.games) {
+            ids.insert(game.id);
+        }
+        SetOcrGames(ids);
+        if (titles) {
+            // A window read by OCR left the list: the library's file of those titles follows.
+            if (lines_changed) {
+                lines_changed();
+            } else {
+                Lines::WriteApp(folder, sources, QCoreApplication::applicationFilePath(), nullptr);
+            }
+            ReloadKeepingChoice();
+        }
+        Changed();
+    };
+    Changed();
+    return ocr_panel;
+}
+
+void HomeWindow::ShowOcr(int tab) {
+    if (!shelf_pages) {
+        OpenPages();
+    }
+    const QList<Item> items = Items();
+    for (int i = 0; i < items.size(); ++i) {
+        if (items[i].kind == Item::Ocr) {
+            axis_choice = i;
+            pages_rows = true;
+        }
+    }
+    if (ocr_panel) {
+        ocr_panel->Reload();
+        ocr_panel->ChooseTab(tab);
+    }
+    update();
+}
+
+bool HomeWindow::OcrShown() const {
+    if (!shelf_on || !shelf_pages || !ocr_panel || !find_text.isNull()) {
+        return false;
+    }
+    const QList<Item> items = Items();
+    return axis_choice >= 0 && axis_choice < items.size() && items[axis_choice].kind == Item::Ocr;
 }
 
 bool HomeWindow::SavesShown() const {
@@ -602,7 +691,7 @@ DictionaryPanel::Style HomeWindow::PageStyle() const {
 
 void HomeWindow::PlaceDictionaries(bool there) {
     // Over the page's place for rows, once the page is at rest; dressed in the page's look.
-    if (!dictionary_panel && !scripts_panel && !cores_panel && !saves_panel) {
+    if (!dictionary_panel && !scripts_panel && !cores_panel && !saves_panel && !ocr_panel) {
         return;
     }
     if (shelf_look) {
@@ -624,6 +713,9 @@ void HomeWindow::PlaceDictionaries(bool there) {
             }
             if (saves_panel) {
                 saves_panel->SetStyle(style);
+            }
+            if (ocr_panel) {
+                ocr_panel->SetStyle(style);
             }
             if (box_art) {
                 box_art->SetStyle(style);
@@ -678,6 +770,30 @@ void HomeWindow::PlaceDictionaries(bool there) {
             if (!saves_panel->isVisible()) {
                 saves_panel->Reload();
                 saves_panel->show();
+            }
+        }
+    }
+    {
+        // The OCR page's list, placed as the others.
+        const bool ocr_there = there && ocr_panel && OcrShown() && pages_at > 0.98 && !wizard_on;
+        if (ocr_panel && !ocr_there && ocr_panel->isVisible()) {
+            if (ocr_panel->isAncestorOf(QApplication::focusWidget())) {
+                setFocus();
+            }
+            ocr_panel->hide();
+        } else if (ocr_there) {
+            const double scale = std::min(width() / SheetW, height() / SheetH);
+            const QRectF area(440, 92, ShelfRight + 12 - 440, 552);
+            const QRect place = QRectF((width() - SheetW * scale) / 2 + area.x() * scale, (height() - SheetH * scale) / 2 + area.y() * scale,
+                                       area.width() * scale, area.height() * scale)
+                                    .toRect();
+            if (ocr_panel->geometry() != place) {
+                ocr_panel->setGeometry(place);
+            }
+            ocr_panel->SetActive(pages_rows);
+            if (!ocr_panel->isVisible()) {
+                ocr_panel->Reload();
+                ocr_panel->show();
             }
         }
     }

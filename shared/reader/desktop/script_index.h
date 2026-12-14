@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <QByteArray>
 #include <QHash>
@@ -99,6 +100,7 @@ enum class State {
  */
 class Folder {
 public:
+    /// An install that an earlier run left unfinished is undone here.
     explicit Folder(QString path);
 
     [[nodiscard]] const QString& Path() const {
@@ -113,7 +115,8 @@ public:
      * Installs the list's script of `entry` and its data files: `files` has the bytes of each,
      * by file name. Every file is checked against the list (name, size, SHA-256) and the
      * script against this app's API before anything is written. False, and `error` set, when a
-     * check fails or a file cannot be written.
+     * check fails or a file cannot be written. The script, its data files and the record
+     * change together or not at all: after a failure the folder is as it was.
      */
     bool Install(const Entry& entry, const QHash<QString, QByteArray>& files, QString* error);
     /// Whether the folder lacks `entry`'s names dictionary as the list has it (none, or another).
@@ -135,10 +138,17 @@ public:
     /// when there was no script.
     bool Remove(const QString& id);
 
+    /// For tests: asked before each step of Install's switch ("switch:<file>", "record"); true
+    /// makes that step fail as a file that cannot be written would.
+    static inline std::function<bool(const QString&)> test_fault;
+
 private:
     QHash<QString, QString> ReadRecord() const;
     bool WriteRecord(const QHash<QString, QString>& record) const;
     bool WriteFile(const QString& name, const QByteArray& bytes, QString* error) const;
+    /// Undoes an install that did not finish (in this run or an earlier one) and removes its
+    /// work folder. Called with the install lock held.
+    void Recover() const;
 
     QString path;
 };

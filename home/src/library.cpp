@@ -19,6 +19,7 @@
 #include <QDate>
 #include <QSet>
 #include "library.h"
+#include "line_titles.h"
 
 namespace Home {
 
@@ -278,7 +279,7 @@ Library Load(const QString& folder) {
             // A game may stand on another console's shelf than its app's (a title read from a
             // hook in an emulator: line_titles.cpp).
             game.system = entry.value(QStringLiteral("system")).toString();
-            if (game.system.isEmpty()) {
+            if (game.system.isEmpty() || (app.app == Lines::AppKey && !Lines::ConsoleOffered(game.system))) {
                 game.system = app.system;
             }
             game.id = entry.value(QStringLiteral("id")).toString();

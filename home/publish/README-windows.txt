@@ -7,7 +7,7 @@ To start
      Yomitan dictionaries. Lookups need one.
   3. Choose "Add game" and pick a disc image, a folder of games, or a game window.
   4. For Anki cards: open Anki with the AnkiConnect add-on (code 2055492159), then
-     Settings > Cards > Anki setup.
+     Settings > Anki > Anki setup.
 
 It needs Windows 10 or 11 (64-bit) and the Microsoft Visual C++ Redistributable:
   https://aka.ms/vs/17/release/vc_redist.x64.exe

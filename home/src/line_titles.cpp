@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QUrl>
 #include "line_feed.h"
@@ -91,8 +92,22 @@ Sources Load(const QString& folder) {
     if (const QString source = helper.value(QStringLiteral("source")).toString().trimmed(); !source.isEmpty()) {
         sources.ocr.source = source;
     }
-    if (const QString where = helper.value(QStringLiteral("where")).toString(); where == OcrOnComputer || where == OcrOnService) {
+    if (const QString where = helper.value(QStringLiteral("where")).toString(); where == OcrOnService || where == OcrBuiltIn) {
         sources.ocr.where = where;
+    }
+    sources.ocr.auto_games = helper.value(QStringLiteral("auto")).toBool(true);
+    if (const QString builtin = helper.value(QStringLiteral("builtin")).toString();
+        builtin == BuiltInVocr || builtin == BuiltInMeikiOcr || builtin == BuiltInScreenAi || builtin == BuiltInOneOcr || builtin == BuiltInLens) {
+        sources.ocr.builtin_engine = builtin;
+    }
+    // The OCR helper is no longer used: a device that read with it reads with the same engine
+    // built into the program (meikiocr, Screen AI, OneOCR or Google Lens).
+    const QString old_where = helper.value(QStringLiteral("where")).toString();
+    if (old_where == OcrOnComputer || (old_where.isEmpty() && (!sources.ocr.address.isEmpty() || !sources.ocr.program.isEmpty()))) {
+        sources.ocr.where = OcrBuiltIn;
+        if (sources.ocr.builtin_engine.isEmpty() && sources.ocr.engine != QStringLiteral("meikiocr")) {
+            sources.ocr.builtin_engine = sources.ocr.engine;
+        }
     }
     const QJsonObject service = helper.value(QStringLiteral("service")).toObject();
     sources.ocr.service_address = CleanHelperAddress(service.value(QStringLiteral("address")).toString());
@@ -198,6 +213,12 @@ bool Save(const QString& folder, const Sources& sources) {
     if (!sources.ocr.where.isEmpty()) {
         helper.insert(QStringLiteral("where"), sources.ocr.where);
     }
+    if (!sources.ocr.auto_games) {
+        helper.insert(QStringLiteral("auto"), false);
+    }
+    if (!sources.ocr.builtin_engine.isEmpty()) {
+        helper.insert(QStringLiteral("builtin"), sources.ocr.builtin_engine);
+    }
     if (!sources.ocr.service_address.isEmpty() || !sources.ocr.service_token.isEmpty() || sources.ocr.service_source != QStringLiteral("furoshiki")) {
         helper.insert(QStringLiteral("service"), QJsonObject{{QStringLiteral("address"), sources.ocr.service_address},
                                                              {QStringLiteral("source"), sources.ocr.service_source},
@@ -223,15 +244,22 @@ bool Save(const QString& folder, const Sources& sources) {
 }
 
 QString OcrWhere(const Helper& helper, const QString& known_service) {
-    if (helper.where == OcrOnComputer || helper.where == OcrOnService) {
+    if (helper.where == OcrOnService || helper.where == OcrBuiltIn) {
         return helper.where;
     }
-    return !CleanHelperAddress(known_service).isEmpty() && helper.address.isEmpty() ? OcrOnService : OcrOnComputer;
+    return !CleanHelperAddress(known_service).isEmpty() ? OcrOnService : OcrBuiltIn;
 }
 
 Helper InUse(const Helper& helper, const QString& known_service) {
     Helper use = helper;
-    if (OcrWhere(helper, known_service) != OcrOnService) {
+    const QString where = OcrWhere(helper, known_service);
+    if (where == OcrBuiltIn) {
+        use.address = BuiltInAddress;
+        use.program.clear();
+        use.token.clear();
+        return use;
+    }
+    if (where != OcrOnService) {
         return use;
     }
     use.address = helper.service_address.isEmpty() ? CleanHelperAddress(known_service) : helper.service_address;
@@ -270,6 +298,27 @@ bool SetGame(Sources& sources, const CoreGame& game) {
     }
     sources.games.append(clean);
     return true;
+}
+
+QList<Box> AreasOf(const CoreGame& game) {
+    QList<Box> out;
+    if (game.area.isValid()) {
+        out.append({game.area, false});
+    }
+    out.append(game.more);
+    return out;
+}
+
+void SetAreas(CoreGame& game, const QList<Box>& drawn) {
+    game.area = QRectF();
+    game.more.clear();
+    for (const Box& box : drawn) {
+        if (!game.area.isValid() && !box.ask && box.rect.isValid()) {
+            game.area = box.rect;
+        } else {
+            game.more.append(box);
+        }
+    }
 }
 
 bool RemoveGame(Sources& sources, const QString& id) {
@@ -405,20 +454,38 @@ QString ReadByOf(const QString& path) {
     return way == QStringLiteral("WEBSOCKET") ? QStringLiteral("TEXTHOOKER") : way;
 }
 
-QString EmulatorConsole(const QString& name) {
+bool ConsoleOffered(const QString& console) {
+#ifdef HOME_PUBLIC
+    // A published build does not play it, so nothing read from a window or a hook is a game of it.
+    return console != QStringLiteral("Nintendo Switch");
+#else
+    Q_UNUSED(console);
+    return true;
+#endif
+}
+
+QString EmulatorConsole(const QString& name, bool window) {
     static const QList<QPair<QString, QString>> known{
+#ifndef HOME_PUBLIC
         {QStringLiteral("yuzu"), QStringLiteral("Nintendo Switch")},     {QStringLiteral("suyu"), QStringLiteral("Nintendo Switch")},
         {QStringLiteral("sudachi"), QStringLiteral("Nintendo Switch")},  {QStringLiteral("citron"), QStringLiteral("Nintendo Switch")},
         {QStringLiteral("ryujinx"), QStringLiteral("Nintendo Switch")},  {QStringLiteral("eden"), QStringLiteral("Nintendo Switch")},
+#endif
         {QStringLiteral("ppsspp"), QStringLiteral("PlayStation Portable")}, {QStringLiteral("pcsx2"), QStringLiteral("PlayStation 2")},
         {QStringLiteral("vita3k"), QStringLiteral("PlayStation Vita")},  {QStringLiteral("rpcs3"), QStringLiteral("PlayStation 3")},
         {QStringLiteral("citra"), QStringLiteral("Nintendo 3DS")},       {QStringLiteral("azahar"), QStringLiteral("Nintendo 3DS")},
         {QStringLiteral("lime3ds"), QStringLiteral("Nintendo 3DS")},     {QStringLiteral("duckstation"), QStringLiteral("PlayStation")},
         {QStringLiteral("flycast"), QStringLiteral("Dreamcast")},        {QStringLiteral("redream"), QStringLiteral("Dreamcast")},
     };
+    // What may follow the emulator's name. In a window's title: nothing, its version or kind of
+    // build, or a separator with spaces around it and the game ("Eden's Garden" is a game). In a
+    // program's name: nothing, or the rest of its file name ("pcsx2-qtx64.exe", "PPSSPPWindows64.exe").
+    static const QRegularExpression after_title(
+        QStringLiteral("^(?:$|\\s*\\||\\s+[-\u2013\u2014(\\[]|\\s+v?\\d|\\s+(?:nightly|canary|mainline|early access|emulator)\\b)"));
+    static const QRegularExpression after_program(QStringLiteral("^(?:$|[^a-z]|(?:windows|qt|sdl|x64|x86)(?:$|[^a-z]))"));
     const QString lower = name.trimmed().toLower();
     for (const auto& [head, console] : known) {
-        if (lower.startsWith(head)) {
+        if (lower.startsWith(head) && (window ? after_title : after_program).match(lower.mid(head.size())).hasMatch()) {
             return console;
         }
     }
@@ -426,10 +493,12 @@ QString EmulatorConsole(const QString& name) {
 }
 
 QString ConsoleOf(const Title& title) {
-    if (!title.console.isEmpty()) {
+    if (!title.console.isEmpty() && ConsoleOffered(title.console)) {
         return title.console;
     }
-    const QString emulator = EmulatorConsole(title.by == QStringLiteral("hook") ? title.process : title.by == QStringLiteral("ocr") ? title.window : QString());
+    const QString emulator = title.by == QStringLiteral("hook")  ? EmulatorConsole(title.process, false)
+                             : title.by == QStringLiteral("ocr") ? EmulatorConsole(title.window, true)
+                                                                 : QString();
     return emulator.isEmpty() ? System : emulator;
 }
 

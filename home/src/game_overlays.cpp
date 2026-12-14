@@ -689,7 +689,7 @@ void GameBacklogOverlay::Replay() {
         return;
     }
     if (!session.Settings().CaptureAudio()) {
-        Notify(QStringLiteral("Turn on Record game audio in the Reader settings to replay lines"));
+        Notify(QStringLiteral("Turn on Record game audio in Settings › Anki to replay lines"));
         return;
     }
     const ReaderApp::PresentedLine presented = PresentedFor(chosen);

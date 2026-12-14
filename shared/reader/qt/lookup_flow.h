@@ -75,7 +75,9 @@ public:
     /**
      * Whether `word`, found at [first, last] of `presented`, is in Anki, as this computer's copy
      * of the deck says at once (the popup's "not in Anki" mark asks the same): 1 it is not, 0 it
-     * is or the copy cannot tell yet, -1 no card can be made (Anki is not set up). Main thread.
+     * is or the copy cannot tell yet, -1 no card can be made (Anki is not set up). With Lookup
+     * mode's reviews threshold on (ReadMinReviews), a word whose cards were reviewed fewer times
+     * is 1 too. Main thread.
      */
     [[nodiscard]] int NotInAnki(const ReaderApp::PresentedLine& presented,
                                 const ReaderApp::LookupResult& word, int first, int last);

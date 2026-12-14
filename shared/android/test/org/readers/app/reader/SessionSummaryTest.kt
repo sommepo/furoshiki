@@ -37,6 +37,13 @@ class SessionSummaryTest {
     }
 
     @Test
+    fun includesDailyGoalWhenRequested() {
+        val counters = ReadingCounters(activeMs = 12 * minute, characters = 1234)
+        assertEquals("1,234/5,000字 · 6,170/h · 12m", SessionSummary.format(counters, false, numbers, dailyGoal = 5000, todayCharacters = -1L))
+        assertEquals("1,234字 · 6,170/h · 12m · 2,500/5,000字", SessionSummary.format(counters, false, numbers, dailyGoal = 5000, todayCharacters = 2500L))
+    }
+
+    @Test
     fun theTimeDoesNotTick() {
         assertEquals("<1m", SessionSummary.duration(59_999))
         assertEquals("1m", SessionSummary.duration(60_000))

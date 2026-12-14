@@ -157,6 +157,13 @@ void AnkiIndex::Add(const Source& source, const QString& value, qint64 note) {
     }
 }
 
+void AnkiIndex::Remove(const Source& source, qint64 note) {
+    QMutexLocker lock(&mutex);
+    if (ready && held == source) {
+        Drop(note);
+    }
+}
+
 void AnkiIndex::Put(qint64 id, const QString& value) {
     Drop(id);
     value_of.insert(id, value);
@@ -233,6 +240,33 @@ bool AnkiIndex::Load(const QString& path) {
     return true;
 }
 
+void AnkiIndex::Review(AnkiConnectClient& client, const Source& source, int min, qint64 now) {
+    if (min <= 0) {
+        return;
+    }
+    const QList<qint64> ids = client.FindNotesWhere(AnkiSearch::HasField(source.scope, source.field) +
+                                                    QStringLiteral(" prop:reps>=%1").arg(min));
+    QMutexLocker lock(&mutex);
+    reviewed_source = source;
+    reviewed_min = min;
+    reviewed_at = now;
+    reviewed = QSet<qint64>(ids.begin(), ids.end());
+}
+
+bool AnkiIndex::ReviewIsDue(const Source& source, int min, qint64 now) const {
+    QMutexLocker lock(&mutex);
+    return min > 0 && (!(reviewed_source == source) || reviewed_min != min || now - reviewed_at >= RefreshAfterMs ||
+                       now < reviewed_at);
+}
+
+std::optional<bool> AnkiIndex::Reviewed(const Source& source, int min, const QList<qint64>& notes) const {
+    QMutexLocker lock(&mutex);
+    if (min <= 0 || !(reviewed_source == source) || reviewed_min != min) {
+        return std::nullopt;
+    }
+    return std::any_of(notes.begin(), notes.end(), [this](qint64 note) { return reviewed.contains(note); });
+}
+
 void AnkiIndex::Clear() {
     QMutexLocker lock(&mutex);
     held = {};
@@ -241,6 +275,10 @@ void AnkiIndex::Clear() {
     refreshed_at = 0;
     by_value.clear();
     value_of.clear();
+    reviewed_source = {};
+    reviewed_min = 0;
+    reviewed_at = 0;
+    reviewed.clear();
 }
 
 qsizetype AnkiIndex::Size() const {

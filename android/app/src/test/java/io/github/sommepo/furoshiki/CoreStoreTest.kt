@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -105,6 +106,64 @@ class CoreStoreTest {
         } finally {
             cores.walkBottomUp().forEach { it.setWritable(true); it.delete() }
         }
+    }
+
+    /**
+     * The folder examples both installers follow (shared/cores/tests/install_examples.json; the
+     * desktop's test reads the same file): update, an update stopped at each rename, roll back,
+     * removal.
+     */
+    @Test
+    fun followsTheSharedFolderExamples() {
+        val examples = JSONObject(File("../../shared/cores/tests/install_examples.json").readText()).getJSONArray("examples")
+        var ran = 0
+        for (i in 0 until examples.length()) {
+            val example = examples.getJSONObject(i)
+            if (example.optString("only", "android") != "android") continue
+            val name = example.getString("name")
+            val cores = Files.createTempDirectory("cores").toFile()
+            try {
+                val before = example.getJSONArray("before")
+                for (n in 0 until before.length()) {
+                    val entry = before.getString(n)
+                    val at = File(cores, entry.substringBefore('='))
+                    when {
+                        !entry.contains('=') -> at.writeText("")
+                        entry.endsWith("=?") -> { at.mkdirs(); File(at, "partial").writeText("x") }
+                        else -> {
+                            val id = entry.substringBefore('.').substringBefore('=')
+                            at.mkdirs()
+                            File(at, "core.json").writeText(
+                                """{"format": 1, "id": "$id", "key": "$id", "app": "$id", "api_version": 1, "revision": ${entry.substringAfter('=')}}""",
+                            )
+                            File(at, CoreStore.coreFile(id)).writeText("library")
+                        }
+                    }
+                }
+                CoreStore.locked(cores) {
+                    when (example.getString("act")) {
+                        "start" -> CoreStore.cleanUp(cores)
+                        "place" -> CoreStore.place(cores, "ps1")
+                        "remove" -> CoreStore.remove(cores, "ps1")
+                        "rollback" -> CoreStore.rollBack(cores, "ps1")
+                        else -> throw AssertionError("$name: an action this installer does not have")
+                    }
+                }
+                val after = cores.listFiles().orEmpty().filter { it.name != ".lock" }.map { entry ->
+                    if (entry.isFile) return@map entry.name
+                    val id = entry.name.substringBefore('.')
+                    val revision = runCatching { CoreStore.parseInstalled(File(entry, "core.json").readText())?.revision }.getOrNull()
+                    if (revision != null && CoreStore.holdsCore(entry, id)) "${entry.name}=$revision" else "${entry.name}=?"
+                }.sorted()
+                val wanted = example.getJSONArray("after").let { list -> List(list.length()) { list.getString(it) } }.sorted()
+                assertEquals(name, wanted, after)
+                assertEquals(name, example.getInt("installed"), CoreStore.installed(cores)["ps1"]?.revision ?: 0)
+                ran++
+            } finally {
+                cores.walkBottomUp().forEach { it.setWritable(true); it.delete() }
+            }
+        }
+        assertTrue("the examples were read", ran >= 18)
     }
 
     @Test

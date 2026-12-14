@@ -417,6 +417,8 @@
       jitenColor = jitenBand(known.difficulty)[1];
     }
     const jpSub = rec?.title && rec.title !== row.title ? rec.title : '';
+    // Its storage is away: said in place of what was read, as it cannot be started.
+    if (game.unavailable) return {pct: -1, readText: UNAVAILABLE, jitenText, jitenColor, jpSub, hoursText: ''};
     return {pct, readText, jitenText, jitenColor, jpSub, hoursText};
   }
 
@@ -1573,7 +1575,7 @@
       const cur = page();
       const gameRows = cur.rows.filter(r => r.game);
       const ja = typeof japaneseTitles === 'function' && japaneseTitles() ? '1' : '0';
-      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}`).join(',')}`;
+      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}:${r.game?.unavailable ? 1 : 0}`).join(',')}`;
       buildConhead();
       if (sig !== N.rowsSig) {
         const reopenId = N.fsOpen ? N.rows[N.fsIdx]?.id : null;

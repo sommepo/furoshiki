@@ -66,6 +66,7 @@ class AnkiSetupActivity : ReaderScreen() {
     private lateinit var modelRow: Row
     private lateinit var fieldsHead: View
     private lateinit var fieldsBox: LinearLayout
+    private lateinit var suggestButton: TextView
     private lateinit var categoriesNote: TextView
     private lateinit var moreRow: Row
     private lateinit var moreBox: LinearLayout
@@ -157,13 +158,14 @@ class AnkiSetupActivity : ReaderScreen() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20f), dp(22f), dp(8f), dp(2f))
             addView(capitals(getString(R.string.reader_anki_fields)), LinearLayout.LayoutParams(0, WRAP, 1f))
-            addView(capitals(getString(R.string.reader_anki_suggest)).apply {
+            suggestButton = capitals(getString(R.string.reader_anki_suggest)).apply {
                 setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
                 isFocusable = true
                 isClickable = true
                 setBackgroundResource(ripple())
                 setOnClickListener { suggest() }
-            })
+            }
+            addView(suggestButton)
         }
         column.addView(fieldsHead)
         fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -544,6 +546,9 @@ class AnkiSetupActivity : ReaderScreen() {
         val known = drafts[model] ?: CardBuilder.suggestMapping(fields)
         templates.clear()
         for (name in fields) templates[name] = known[name] ?: ""
+        // A popular note type is named, as its whole template is filled in.
+        suggestButton.text = CardBuilder.knownNoteType(fields)
+            ?.let { getString(R.string.reader_anki_fill_for, it) } ?: getString(R.string.reader_anki_suggest)
         fieldsBox.removeAllViews()
         fieldValues.clear()
         for (name in fields) {

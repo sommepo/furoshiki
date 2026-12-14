@@ -41,6 +41,7 @@ namespace Home {
 class ScriptsPanel;
 class CoresPanel;
 class SavesPanel;
+class OcrPanel;
 class CoreShelf;
 namespace Art {
 class Finder;
@@ -341,6 +342,8 @@ public:
     SavesPanel* EnableSaves();
     /// The settings pages at Saves, at one of its tabs (SavesPanel::Tab).
     void ShowSaves(int tab = 0);
+    /// The settings pages at OCR, at one of its tabs (OcrPanel::Tab).
+    void ShowOcr(int tab = 0);
     /// Characters to read in a day (0: no goal), kept in QSettings (stats/goal).
     [[nodiscard]] int DailyGoal() const;
     void SetDailyGoal(int characters);
@@ -384,7 +387,6 @@ public:
         return wizard_on;
     }
     /// The OCR helper's settings (line_titles.h, Lines::Helper), as the wizard writes them.
-    void SetOcrHelper(const QString& address, const QString& source, const QString& token);
     /// The OCR service's settings (Lines::Helper's service_*), and OCR runs there from now on.
     void SetOcrService(const QString& address, const QString& source, const QString& token);
     /// Where OCR runs: the OCR service, or this computer.
@@ -419,7 +421,9 @@ public:
     /// Asks where a core game's text is: the wizard's area step over `picture` (the game's own,
     /// as it stands now), starting from `boxes` (none: the usual first box). `done` hears the
     /// boxes taken (the first the text's own), or `taken` false when it was left.
-    void AskCoreArea(const QString& title, const QImage& picture, const QList<Lines::Box>& boxes,
+    /// `scripted`: a game script reads the game too, so any area may be read only on request, the
+    /// first included, and a new first area is.
+    void AskCoreArea(const QString& title, const QImage& picture, const QList<Lines::Box>& boxes, bool scripted,
                      std::function<void(bool taken, const QList<Lines::Box>& boxes)> done);
     /// Where a WebSocket's lines come from (ws://host:port); said on the page when it is no such address.
     void SetLinesAddress(const QString& address);
@@ -448,6 +452,8 @@ public:
     /// and from Settings, About, Setup.
     void OpenWelcome();
     void WelcomeIfFirst();
+    /// The first steps from `step` on.
+    void OpenWelcomeAt(int step);
     /// No welcome by itself in this run (a test's, a picture's).
     void SetWelcomeOff(bool off) {
         dry_welcome_off = off;
@@ -495,7 +501,7 @@ protected:
 private:
     /// What stands along the horizontal line: a console that has games, or one of three pages.
     struct Item {
-        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts, Cores, Saves } kind;
+        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts, Cores, Saves, Ocr } kind;
         QString label;
         QString system;
     };
@@ -673,6 +679,10 @@ private:
     void SetPages(bool on);
     /// The settings a search for `text` finds: rows of the table, by their names and pages.
     [[nodiscard]] QList<int> FoundSettings(const QString& text) const;
+    /// The consoles whose save folder can be chosen: key, and name with the folder as a choice says it.
+    [[nodiscard]] QList<QPair<QString, QString>> SaveFolderConsoles() const;
+    /// The Saves page's Game saves with its choice of a console's save folder open.
+    void ChooseSaveFolders();
     void GoToSetting(int index);
     /// Paints the reading Log overlay for the currently selected title.
     void PaintLog(QPainter& p);
@@ -788,6 +798,13 @@ private:
     void WizardArea(const QRectF& area);
     /// The chosen window is read by OCR: the helper's settings first where it has none.
     void WizardOcr();
+    /// The OCR engines the wizard's engine step offers on this computer (OcrEngines ids).
+    [[nodiscard]] QStringList WizardEngines() const;
+    /// What an engine needs, as the engine step says it: "DOWNLOADED", "DOWNLOAD · 59 MB"...
+    [[nodiscard]] QString WizardEngineState(const QString& id) const;
+    /// The engine in hand chosen, downloaded or copied where it must be, then the wizard goes on.
+    void WizardUseEngine();
+    void WizardNextDownload(std::function<void()> then);
     /// Door A's list of PC games a Furoshiki script reads: a PC core's games.
     struct PcGame {
         QString name;
@@ -1303,6 +1320,10 @@ private:
     /// The Saves page (home_dictionaries.inc), placed and dressed as the Game scripts one.
     [[nodiscard]] bool SavesShown() const;
     QPointer<SavesPanel> saves_panel;
+    /// The OCR page (ocr_panel.h, home_dictionaries.inc), made as the window is.
+    OcrPanel* EnableOcr();
+    [[nodiscard]] bool OcrShown() const;
+    QPointer<OcrPanel> ocr_panel;
     bool licences_program_only{}; ///< OpenLicences: the program's own, without asking which
     [[nodiscard]] bool CoresShown() const;
     Art::Finder* script_art{}; ///< Box art the Game scripts page asked for, one game after another

@@ -203,6 +203,9 @@ public:
         bool set_up{};
         ReaderApp::AnkiIndex::Answer answer{ReaderApp::AnkiIndex::Answer::NotReady};
         QList<qint64> notes;
+        /// With a word in Anki and Lookup mode's reviews threshold on: whether one of its notes
+        /// has a card reviewed that often; nothing until Anki was asked.
+        std::optional<bool> reviewed;
     };
     [[nodiscard]] Known KnownNow(const ReaderApp::PresentedLine& presented,
                                  const ReaderApp::LookupResult& word, int first, int last);
@@ -229,6 +232,27 @@ public:
 
     /// How many cards wait on this computer for an Anki that answers.
     [[nodiscard]] static int Waiting();
+    /**
+     * The waiting cards that are not sent again until the user says what to do with them: Anki
+     * refused the card, or its picture or clip is no longer on this computer.
+     */
+    struct Pending {
+        QString id;
+        /// The word or line the card is about, and the deck it goes to.
+        QString title;
+        QString deck;
+        /// Anki's own words when it refused the card, or empty.
+        QString refused;
+        bool missing_picture{};
+        bool missing_clip{};
+    };
+    [[nodiscard]] static QList<Pending> PendingCards();
+    /// The user's answer for one of them: send it again, send it without the files that are
+    /// gone, or throw it away.
+    enum class Answer { Retry, SendWithoutMissing, Discard };
+    /// Called on the main thread; returns the work, which blocks while Anki is asked and is to
+    /// be run on another thread. The work returns what went wrong, or nothing.
+    [[nodiscard]] static std::function<QString()> AnswerPending(const QString& id, Answer answer);
     /// Forgets what was learned from Anki: after the setup changed.
     static void Forget();
 

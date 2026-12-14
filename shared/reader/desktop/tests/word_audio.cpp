@@ -229,6 +229,48 @@ TEST_CASE("WordAudio: the add-on's android.db is a source on this computer", "[r
     REQUIRE(asked.first().startsWith(QStringLiteral("https://assets.languagepod101.com/")));
 }
 
+TEST_CASE("WordAudio: a local file wins over a recording kept from the network, which is kept per source",
+          "[reader][cards]") {
+    QTemporaryDir folder;
+    const QString path = folder.filePath(QStringLiteral("android.db"));
+    {
+        SqliteDb db;
+        db.Open(path);
+        MakeEntries(db);
+        db.Exec("CREATE TABLE android (id integer PRIMARY KEY NOT NULL, file text NOT NULL, source text NOT NULL, data blob NOT NULL)");
+        SqliteDb::Statement add(db, "INSERT INTO android (file, source, data) VALUES (?1, ?2, ?3)");
+        add.Bind(1, QStringLiteral("ame.opus")).Bind(2, QStringLiteral("nhk16")).BindBlob(3, Sound(5));
+        add.Run();
+        db.Exec("PRAGMA journal_mode=DELETE");
+    }
+    const QByteArray online(4096, 'o');
+    const QByteArray other(4096, 'p');
+    QStringList asked;
+    const WordAudio::Fetcher fetcher = [&](const QString& address) -> QByteArray {
+        asked.append(address);
+        return address.startsWith(QStringLiteral("https://other.example/")) ? other : online;
+    };
+    QTemporaryDir cache;
+    // Played from the network first: kept in the cache.
+    REQUIRE(WordAudio::Recording(QStringLiteral("雨"), QStringLiteral("あめ"), {QStringLiteral("jpod")}, cache.path(), fetcher) == online);
+    REQUIRE(asked.size() == 1);
+    // A local file chosen afterwards answers, not the kept recording, and nothing is asked.
+    asked.clear();
+    REQUIRE(WordAudio::Recording(QStringLiteral("雨"), QStringLiteral("あめ"), WordAudio::SourcesOf(QString(), path), cache.path(),
+                                 fetcher) == Sound(5));
+    REQUIRE(asked.isEmpty());
+    // Another network source is asked itself: the recording kept from the first is not taken for it.
+    REQUIRE(WordAudio::Recording(QStringLiteral("雨"), QStringLiteral("あめ"), {QStringLiteral("https://other.example/{term}")},
+                                 cache.path(), fetcher) == other);
+    REQUIRE(asked.size() == 1);
+    // Each source's own recording comes from the cache the second time.
+    asked.clear();
+    REQUIRE(WordAudio::Recording(QStringLiteral("雨"), QStringLiteral("あめ"), {QStringLiteral("jpod")}, cache.path(), fetcher) == online);
+    REQUIRE(WordAudio::Recording(QStringLiteral("雨"), QStringLiteral("あめ"), {QStringLiteral("https://other.example/{term}")},
+                                 cache.path(), fetcher) == other);
+    REQUIRE(asked.isEmpty());
+}
+
 TEST_CASE("WordAudio: the add-on's entries.db reads the folders beside it", "[reader][cards]") {
     QTemporaryDir folder;
     const QString path = folder.filePath(QStringLiteral("entries.db"));

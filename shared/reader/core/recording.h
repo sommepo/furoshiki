@@ -22,7 +22,8 @@
 //   module BASE SIZE BUILD NAME one line a module of the game (BUILD "-" when it has none)
 //   load FRAME                  the script is loaded; what follows up to the next of
 //   f FRAME                     load, f, h or s happened in it. f: the frame callbacks of FRAME
-//   h PC [xN]                   a hook at PC ran (N times in a row with nothing new read)
+//   h PC [xN]                   the game came to the hooked address PC, once for all its handlers
+//                               (N times in a row with nothing new read)
 //   s                           a savestate was loaded
 //   r ADDRESS SIZE HEX[+N]      a read returned these bytes, then N zero bytes ("-" for none)
 //   g NAME BITS  |  g NAME f BITS    a register read in the hook: an integer, or a float's bits
@@ -30,7 +31,8 @@
 //   t JSON                      a text the script emitted
 //   l HASH COUNT WINDOW         a layout it showed: a hash of its rectangles, how many glyphs
 //   c WINDOW                    a layout it closed
-//   end FRAME                   the last frame of the session
+//   end FRAME                   the last frame of the session: the recording is whole
+//   truncated                   the size limit was reached: the recording stops here, with no end
 // Numbers are hexadecimal except FRAME, SIZE, COUNT, N, WIDTH and HEIGHT.
 
 #include <cstddef>
@@ -129,6 +131,9 @@ struct Recording {
     std::vector<Segment> segments;
     u64 end_frame{};
     bool truncated{};
+    /// The "end" line is there: the session was recorded to its end. A file cut short and a
+    /// truncated one have none.
+    bool complete{};
 
     /// Every output with its frame, "frame N: LINE", in order.
     [[nodiscard]] std::vector<std::string> Outputs() const;
@@ -136,7 +141,8 @@ struct Recording {
     [[nodiscard]] std::size_t TextCount() const;
 };
 
-/// Reads a recording's text. Nothing, and why in `error`, when it is not one.
+/// Reads a recording's text. Nothing, and why in `error`, when it is not one. A last line without
+/// its line break was cut while it was written: it is left out, and the recording is not complete.
 [[nodiscard]] std::optional<Recording> ParseRecording(std::string_view text, std::string& error);
 
 /// What a replay found.
@@ -148,9 +154,13 @@ struct ReplayResult {
     /// Reads the script made of places the recording has nothing for: the script reads other
     /// memory than it did when the recording was made, and the replay cannot answer for it.
     std::size_t unknown_reads{};
+    bool complete{}; ///< Recording::complete
+    /// The whole recording gave the same output.
     [[nodiscard]] bool Same() const {
-        return ran && recorded == replayed;
+        return ran && complete && recorded == replayed;
     }
+    /// The recording is not complete, and gave the same output as far as it goes.
+    [[nodiscard]] bool PartlySame() const;
 };
 
 /**

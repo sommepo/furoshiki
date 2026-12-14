@@ -1,79 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The reader's pointer and the controller. Which button does what (the pointer's, the
-     statistics', the next choice's and the rest) is the controller mapping screen's (the app's
-     page; ButtonMap), no longer rows here. The pointer's rows show only where a controller is in
-     reach (ReaderSettingsActivity). The first 7 are shown; the rest stand behind "More"
-     (initialExpandedChildrenCount), as on Furoshiki's pages on a computer. -->
+<!-- Touch, screen, pointer, and Lookup mode controls. Button bindings live in Button mapping (map.js).
+     Pointer and Lookup mode categories are automatically hidden when no controller is connected. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:initialExpandedChildrenCount="7">
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <!-- The controller on the screen: its buttons small over the game, and playing by touch. -->
-    <SwitchPreferenceCompat
-        app:key="reader_touch_buttons"
-        app:title="@string/reader_pref_touch_buttons"
-        app:summary="@string/reader_pref_touch_buttons_summary"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_touch_play"
-        app:title="@string/reader_pref_touch_play"
-        app:summary="@string/reader_pref_touch_play_summary"
-        app:iconSpaceReserved="false" />
+    <PreferenceCategory
+        app:title="@string/reader_cat_touch"
+        app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat
+            app:key="reader_touch_buttons"
+            app:title="@string/reader_pref_touch_buttons"
+            app:summary="@string/reader_pref_touch_buttons_summary"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_touch_play"
+            app:title="@string/reader_pref_touch_play"
+            app:summary="@string/reader_pref_touch_play_summary"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_screen_text_outline"
+            app:defaultValue="false"
+            app:title="@string/reader_pref_screen_text_outline"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_volume_advance"
+            app:defaultValue="false"
+            app:title="@string/reader_volume_advance"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_second_screen"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_second_screen"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
 
-    <!-- The device's volume buttons go on to the next line, as Tap to advance does by touch
-         (ReaderSettings.volumeAdvance; also a switch in the game menu). Haptics is on the app's
-         Settings page (Controls), once. -->
-    <SwitchPreferenceCompat
-        app:key="reader_volume_advance"
-        app:defaultValue="false"
-        app:title="@string/reader_volume_advance"
-        app:iconSpaceReserved="false" />
+    <PreferenceCategory
+        app:title="@string/reader_cat_pointer"
+        app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat
+            app:key="reader_cursor_toggle"
+            app:defaultValue="false"
+            app:title="@string/reader_pref_cursor_toggle"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_cursor_speed"
+            app:defaultValue="100"
+            app:min="25"
+            android:max="300"
+            app:seekBarIncrement="5"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_cursor_speed"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_cursor_frame"
+            app:defaultValue="false"
+            app:title="@string/reader_pref_cursor_frame"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_cursor_home"
+            app:defaultValue="false"
+            app:title="@string/reader_pref_cursor_home"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
 
-    <SwitchPreferenceCompat
-        app:key="reader_cursor_toggle"
-        app:defaultValue="false"
-        app:title="@string/reader_pref_cursor_toggle"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_read_mark"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_read_mark"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_read_hints"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_read_hints"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_cursor_speed"
-        app:defaultValue="100"
-        app:min="25"
-        android:max="300"
-        app:seekBarIncrement="5"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_cursor_speed"
-        app:iconSpaceReserved="false" />
-    <!-- In lookup mode the shoulder buttons pass over a word this common (WordWalk.isNew). -->
-    <EditTextPreference
-        app:key="reader_read_skip_rank"
-        app:defaultValue="1000"
-        app:title="@string/reader_pref_read_skip_rank"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_cursor_frame"
-        app:defaultValue="false"
-        app:title="@string/reader_pref_cursor_frame"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_cursor_home"
-        app:defaultValue="false"
-        app:title="@string/reader_pref_cursor_home"
-        app:iconSpaceReserved="false" />
-    <!-- Only where a second display exists (ReaderSettingsActivity): the display the game is not
-         on is the pointer's trackpad and holds the text panel, and a 3DS or DS game is split over both. -->
-    <SwitchPreferenceCompat
-        app:key="reader_second_screen"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_second_screen"
-        app:iconSpaceReserved="false" />
+    <PreferenceCategory
+        app:title="@string/reader_cat_lookup_mode"
+        app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat
+            app:key="reader_read_mark"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_read_mark"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_read_hints"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_read_hints"
+            app:iconSpaceReserved="false" />
+        <!-- In lookup mode the shoulder buttons skip words more common than this rank (WordWalk.isNew). -->
+        <EditTextPreference
+            app:key="reader_read_skip_rank"
+            app:defaultValue="1000"
+            app:title="@string/reader_pref_read_skip_rank"
+            app:iconSpaceReserved="false" />
+        <!-- In lookup mode the shoulder buttons stop on words with fewer Anki reviews than this; 0 is off. -->
+        <EditTextPreference
+            app:key="reader_read_min_reviews"
+            app:defaultValue="0"
+            app:title="@string/reader_pref_read_min_reviews"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
 </PreferenceScreen>

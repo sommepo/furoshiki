@@ -133,6 +133,38 @@ class AnkiIndex {
         }
     }
 
+    private var reviewedSource: Source? = null
+    private var reviewedMin = 0
+    private var reviewedAt = 0L
+    private val reviewedNotes = HashSet<Long>()
+
+    /**
+     * Asks Anki which notes of [source] have a card reviewed at least [min] times (Anki's
+     * `prop:reps`), ids only: one search, however large the deck. Lookup mode takes a word whose
+     * notes are not among them as one still to learn. Throws [AnkiException].
+     */
+    fun review(client: AnkiClient, source: Source, min: Int, now: Long) {
+        if (min <= 0) return
+        val ids = client.findNotesWhere(AnkiSearch.hasField(source.scope, source.field) + " prop:reps>=$min")
+        synchronized(this) {
+            reviewedSource = source
+            reviewedMin = min
+            reviewedAt = now
+            reviewedNotes.clear()
+            reviewedNotes.addAll(ids)
+        }
+    }
+
+    /** Whether [review] is to be asked again: another source or count, or a while since. */
+    @Synchronized
+    fun reviewIsDue(source: Source, min: Int, now: Long): Boolean =
+        min > 0 && (reviewedSource != source || reviewedMin != min || now - reviewedAt >= REFRESH_AFTER_MS || now < reviewedAt)
+
+    /** Whether one of [notes] has a card reviewed [min] times; null before Anki was asked. */
+    @Synchronized
+    fun reviewed(source: Source, min: Int, notes: List<Long>): Boolean? =
+        if (min <= 0 || reviewedSource != source || reviewedMin != min) null else notes.any { it in reviewedNotes }
+
     @Synchronized
     fun whatIsDue(source: Source, now: Long): Due = when {
         held != source || now - filledAt >= REFILL_AFTER_MS || now < filledAt -> Due.FILL

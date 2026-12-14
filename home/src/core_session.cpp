@@ -204,7 +204,7 @@ std::string CoreSession::TakeStartProblem() {
         return {};
     }
     start_failed = false;
-    return last_error.empty() ? std::string("The game stopped before it began") : last_error;
+    return last_error.empty() ? std::string("The game failed to start") : last_error;
 }
 
 std::string CoreSession::MissingGame(const std::string& game) {

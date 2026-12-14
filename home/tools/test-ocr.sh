@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A window read by OCR, from end to end, without a display (docs/furoshiki-3.md, "A window read
-# by OCR"): a throwaway copy of Furochibi's service (the OCR helper) on a loopback port, with a
+# by OCR"): a throwaway copy of Furochibi's service (set as the OCR service) on a loopback port, with a
 # pushed picture source and a token made for this run; a stand-in window that shows Furochibi's
 # fake game (tools/fake_window.py); the program, worked by a page script, goes through the
 # wizard (door B: the window, its text's area drawn with the pointer, the test read, its name),
@@ -27,7 +27,12 @@ furochibi="$(cd "$root/../furochibi" && pwd)"
 built="${FUROCHIBI_BUILT:-$furochibi}"
 local_helper=0
 slim=0
-if [ "${1:-}" = "--local-helper" ]; then local_helper=1; shift; fi
+if [ "${1:-}" = "--local-helper" ]; then
+  # The OCR helper was retired on 2026-12-13 (AGENTS.md, "The OCR helper retired"): the program
+  # never starts one now, so this mode has nothing left to test.
+  echo "test-ocr: --local-helper is retired with the OCR helper" >&2
+  exit 2
+fi
 # --slim: against Furoshiki's own helper (ocr-helper/, the one that is published) in place of
 # Furochibi's service; the engine's model is still the built Furochibi checkout's.
 if [ "${1:-}" = "--slim" ]; then slim=1; shift; fi
@@ -119,13 +124,16 @@ done
 cat > "$home/ocr.script" <<X
 wait 400
 ${theme:+shelf-theme $theme}
-$([ "$local_helper" = 1 ] && echo "wait 10" || echo "ocr-helper http://127.0.0.1:$port furoshiki $token")
+$([ "$local_helper" = 1 ] && echo "wait 10" || echo "ocr-service http://127.0.0.1:$port furoshiki $token")
 wizard
 wait 300
 key Right
+key Right
 wait 200
 key Enter
-wait $([ "$local_helper" = 1 ] && echo 17690 || echo 1800)
+wait 600
+key Enter
+wait 1800
 grab $home/1-windows.png
 key Enter
 wait 2500

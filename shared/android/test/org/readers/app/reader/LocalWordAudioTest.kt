@@ -79,6 +79,15 @@ class LocalWordAudioTest {
         assertNull(WordAudio.recording("雪", "ゆき", sources, cache))
         assertEquals(1, asked.size)
         assertTrue(asked[0].startsWith("https://assets.languagepod101.com/"))
+
+        // A recording played from the network before the file was chosen is in the cache; the
+        // file still answers once it is the first source.
+        val online = ByteArray(4096) { 'o'.code.toByte() }
+        WordAudio.fetcher = { asked += it; online }
+        assertArrayEquals(online, WordAudio.recording("雨", "あめ", listOf(WordAudio.JPOD), cache))
+        asked.clear()
+        assertArrayEquals(sound(5), WordAudio.recording("雨", "あめ", sources, cache))
+        assertTrue(asked.isEmpty())
     }
 
     @Test

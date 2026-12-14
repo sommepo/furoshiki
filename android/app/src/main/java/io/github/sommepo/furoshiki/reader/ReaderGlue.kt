@@ -34,6 +34,7 @@ object ReaderGlue : ReaderNative.Frontend {
     private var host: ReaderHost? = null
     private var overlay: ReaderOverlay? = null
     private var second: SecondScreen? = null
+    private var mouse: GameMouse? = null
     private var activity: Activity? = null
     private var resumed = false
     private var inFront = false
@@ -93,13 +94,15 @@ object ReaderGlue : ReaderNative.Frontend {
             secondScreen.corner = { context -> lowerCorner?.invoke(context) }
             ScreenTextLayer.geometryOf = { secondary, width, height -> twoScreens(secondary, width, height) }
             surface.setOnTouchListener { _, event -> second?.active != true && fingerOnLower(event) }
-        } else if (Console.KEY == "psvita" || Console.KEY == "switch" || Console.KEY == "system4" ||
-            Console.KEY == "bgi"
+        } else if (Console.KEY == "psvita" || Console.KEY == "switch" ||
+            io.github.sommepo.furoshiki.Places.isPcEngine(Console.KEY)
         ) {
             surface.setOnTouchListener { view, event -> fingerOnPicture(view, event) }
         }
         // A PC game is played with a mouse: the reader's cursor is that mouse too.
-        if (Console.KEY == "system4" || Console.KEY == "bgi") HoverCursor.gameMouse = GameMouse(surface)
+        if (io.github.sommepo.furoshiki.Places.isPcEngine(Console.KEY)) {
+            mouse = GameMouse(surface).also { HoverCursor.gameMouse = it }
+        }
         val layer = ReaderOverlay(activity, readerHost, secondary = false)
         layer.gameSurface = surface
         layer.visibility = View.GONE
@@ -276,33 +279,54 @@ object ReaderGlue : ReaderNative.Frontend {
         return finger(event, 1, rects[4], rects[5], rects[6], rects[7])
     }
 
+    /** Presses or releases the PC engine game's left mouse button from a controller face button. */
+    fun setPadMouseClick(down: Boolean) {
+        mouse?.padClick(down)
+    }
+
     /**
      * The game's mouse, moved by the reader's cursor (the trackpad, a controller's pad or stick).
      * The cursor's place on the overlay is the same on the game's surface, which fills the same
      * window; it is handed to the core as a place on the game's picture.
      */
     private class GameMouse(private val view: View) : HoverCursor.GameMouse {
+        private var lastX = io.github.sommepo.furoshiki.PcFaceClick.DEFAULT_X
+        private var lastY = io.github.sommepo.furoshiki.PcFaceClick.DEFAULT_Y
         private var left = false
+        private var padLeft = false
         private var right = false
 
-        override fun moveTo(x: Float, y: Float) = send(x, y)
+        override fun moveTo(x: Float, y: Float) {
+            if (updatePoint(x, y)) send()
+        }
 
         override fun button(right: Boolean, down: Boolean, x: Float, y: Float) {
             if (right) this.right = down else left = down
-            send(x, y)
+            if (updatePoint(x, y)) send()
         }
 
-        private fun send(x: Float, y: Float) {
-            val rect = ReaderNative.pictureRect(view.width, view.height) ?: return
+        fun remember(nx: Float, ny: Float) {
+            lastX = nx.coerceIn(0f, 1f)
+            lastY = ny.coerceIn(0f, 1f)
+        }
+
+        fun padClick(down: Boolean) {
+            padLeft = down
+            send()
+        }
+
+        private fun updatePoint(x: Float, y: Float): Boolean {
+            val rect = ReaderNative.pictureRect(view.width, view.height) ?: return false
             val width = rect[4] - rect[2]
             val height = rect[5] - rect[3]
-            if (width <= 0 || height <= 0) return
-            GameNative.mouse(
-                ((x - rect[2]) / width).coerceIn(0f, 1f),
-                ((y - rect[3]) / height).coerceIn(0f, 1f),
-                left,
-                right,
-            )
+            if (width <= 0 || height <= 0) return false
+            lastX = ((x - rect[2]) / width).coerceIn(0f, 1f)
+            lastY = ((y - rect[3]) / height).coerceIn(0f, 1f)
+            return true
+        }
+
+        private fun send() {
+            GameNative.mouse(lastX, lastY, left || padLeft, right)
         }
     }
 
@@ -316,14 +340,22 @@ object ReaderGlue : ReaderNative.Frontend {
         if (width <= 0 || height <= 0) return false
         val x = (event.x - left) / width
         val y = (event.y - top) / height
+        val nx = x.coerceIn(0f, 1f)
+        val ny = y.coerceIn(0f, 1f)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (x !in 0f..1f || y !in 0f..1f) return false
+                if (screen == 0) mouse?.remember(nx, ny)
                 GameNative.pointer(screen, x, y, true)
             }
-            MotionEvent.ACTION_MOVE -> GameNative.pointer(screen, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f), true)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                GameNative.pointer(screen, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f), false)
+            MotionEvent.ACTION_MOVE -> {
+                if (screen == 0) mouse?.remember(nx, ny)
+                GameNative.pointer(screen, nx, ny, true)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (screen == 0) mouse?.remember(nx, ny)
+                GameNative.pointer(screen, nx, ny, false)
+            }
         }
         return true
     }
@@ -342,6 +374,7 @@ object ReaderGlue : ReaderNative.Frontend {
 
     override fun onGameStopped() {
         HoverCursor.gameMouse = null
+        mouse = null
         ReaderSession.stop()
         update()
         stoppedByItself?.invoke()

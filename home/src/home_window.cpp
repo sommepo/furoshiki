@@ -39,6 +39,8 @@
 #include "jiten.h"
 #include "ocr_client.h"
 #include "ocr_helper.h"
+#include "ocr_engines.h"
+#include "ocr_local.h"
 #include "window_list.h"
 #include "reader/qt/reader_overlay.h"
 #include <QGuiApplication>
@@ -68,6 +70,8 @@
 #include "dictionary_panel.h"
 #include "scripts_panel.h"
 #include "saves_panel.h"
+#include "ocr_panel.h"
+#include "resume_note.h"
 #include "cores_panel.h"
 #include "box_art_box.h"
 #include "choice_picker.h"
@@ -96,7 +100,9 @@ QString ResumePathKey(const QString& path) {
 }
 
 /// Every console's resume notes (MainWindow::NoteResume): `program/consoles/<key>/states/resume/<ID>.json`,
-/// each with the file it is of and when it was written. None while resuming is off.
+/// each with the file it is of and when it was written. None while resuming is off. A note whose
+/// game has saved since it was written is left out, by the rule the game's start uses
+/// (Saves::DecideResume): the shelf then promises no place that the start would not offer.
 QHash<QString, qint64> ResumeNotes() {
     QHash<QString, qint64> notes;
     if (!QSettings().value(QStringLiteral("resume/on"), true).toBool()) {
@@ -105,16 +111,20 @@ QHash<QString, qint64> ResumeNotes() {
     const QDir consoles(SharedFolder() + QStringLiteral("/program/consoles"));
     for (const QString& key : consoles.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         const QDir resume(consoles.filePath(key + QStringLiteral("/states/resume")));
-        for (const QFileInfo& note : resume.entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
-            QFile file(note.filePath());
-            if (!file.open(QIODevice::ReadOnly)) {
+        for (const QFileInfo& file : resume.entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
+            const Home::ResumeNote::Note note = Home::ResumeNote::Read(file.filePath());
+            if (!note.found || note.saved_ms <= 0) {
                 continue;
             }
-            const QJsonObject kept = QJsonDocument::fromJson(file.readAll()).object();
-            const QString path = kept.value(QStringLiteral("path")).toString();
-            const qint64 saved = static_cast<qint64>(kept.value(QStringLiteral("saved_ms")).toDouble());
-            if (!path.isEmpty() && saved > 0) {
-                notes.insert(note.completeBaseName() + QLatin1Char('\n') + ResumePathKey(path), saved);
+            Saves::ResumeFacts facts;
+            facts.note = true;
+            facts.note_path = facts.game_path = note.path.toStdString();
+            facts.note_saves_ms = note.saves_ms;
+            // A note written before the notes said where the saves are cannot be checked here.
+            facts.saves_ms = note.has_spots ? Saves::NewestSave(note.spots) : note.saves_ms;
+            facts.state = true; // looked at where a game is asked about (HomeWindow::ResumeSaved)
+            if (Saves::DecideResume(facts) == Saves::Resume::Offer) {
+                notes.insert(file.completeBaseName() + QLatin1Char('\n') + ResumePathKey(note.path), note.saved_ms);
             }
         }
     }
@@ -227,58 +237,21 @@ struct SettingRow {
     /// Stands behind its page's "More" row: what few change.
     bool more;
 };
-#ifdef HOME_PUBLIC
-constexpr const char* AboutSection = "About";
-#else
-constexpr const char* AboutSection = "Sync & About";
-#endif
-
 constexpr SettingRow SettingRows[] = {
-    {"Click words in the game's text", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
-    {"Look up by pointing", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
-    {"Mark the word looked up", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
-    {"Mark colour", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
-    {"Backlog font", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
-#ifndef READER_NO_EXPLAIN
-    {"Explain with", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, false},
-#endif
-    {"OCR runs on", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
-    {"OCR helper", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
-    {"OCR service", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
-    {"OCR engine", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
-    {"More", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, false},
-    {"Lines address", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, true},
-    {"Copy each line to the clipboard", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-#ifndef READER_NO_TEXT_SERVER
-    {"Text server", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-#endif
-#ifndef READER_NO_TEXT_SERVER
-    {"Text server's port", "", nullptr, 0, 0, 0, 0, "Text & OCR", 3, true},
-#endif
-#ifndef READER_NO_TEXT_SERVER
-    {"Other devices may connect", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-#endif
-#ifndef READER_NO_TEXT_SERVER
-    {"Text server's format", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-#endif
-#ifndef READER_NO_TEXT_SERVER
-    {"Speaker's name before the line", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-#endif
-    {"Play by touch", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-    {"Outline what can be clicked", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-    {"Session line over the game", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-    {"Session line's look", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-    {"Pause the reading clock", "", nullptr, 0, 0, 0, 0, "Text & OCR", 1, true},
-    {"Idle after", "", nullptr, 0, 0, 0, 0, "Text & OCR", 3, true},
-    {"Tidy reading time", "", nullptr, 0, 0, 0, 0, "Text & OCR", 2, true},
-    {"Daily goal", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, true},
-    {"Import several dictionaries at once", "", nullptr, 0, 0, 0, 0, "Text & OCR", 0, true},
     {"Popup theme", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Corner radius", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"How solid", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Text size", "", nullptr, 0, 0, 0, 0, "Popup", 3, false},
     {"Fit height to entry", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Customise the popup", "", nullptr, 0, 0, 0, 0, "Popup", 2, false},
+    // What a click or the pointer on the game's text does.
+    {"Click words in the game's text", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+    {"Look up by pointing", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+    {"Mark the word looked up", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+    {"Mark colour", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+#ifndef READER_NO_EXPLAIN
+    {"Explain with", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+#endif
     {"More", "", nullptr, 0, 0, 0, 0, "Popup", 0, false},
     {"Height, at most", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
     {"Maximum width", "", nullptr, 0, 0, 0, 0, "Popup", 3, true},
@@ -312,10 +285,22 @@ constexpr SettingRow SettingRows[] = {
     {"Add a title", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     // Where Find box art and the Game scripts page look (art_fetch.h, Sources).
     {"Sort by", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Library layout", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Game titles", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Show games", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Find game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    // Found by the search only: it opens the Saves page (GoToSetting), which has no rows of this table.
+    {"Save folders", "", nullptr, 0, 0, 0, 0, "Saves", 0, false},
+    // Found by the search only: it opens the Dictionaries page, whose toolbar has the switch.
+    {"Import several dictionaries at once", "parallel several", nullptr, 0, 0, 0, 0, "Dictionaries", 0, false},
+    // Found by the search only: each opens the OCR page (GoToSetting) at its tab.
+    {"Games read by OCR", "", nullptr, 0, 0, 0, 0, "OCR", 0, false},
+    {"Read games without a game script", "", nullptr, 0, 0, 0, 0, "OCR", 0, false},
+    {"OCR engine", "meikiocr VOCR6 OneOCR Screen AI Google Lens download", nullptr, 0, 0, 0, 0, "OCR", 0, false},
+#ifndef HOME_PUBLIC
+    {"OCR service", "", nullptr, 0, 0, 0, 0, "OCR", 0, false},
+#endif
     {"Set box art", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from VNDB", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Box art from public collections", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
@@ -333,8 +318,11 @@ constexpr SettingRow SettingRows[] = {
     {"Lookup mode hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Controls", 0, false},
     {"Frequency threshold for Lookup mode", "", nullptr, 0, 0, 0, 0, "Controls", 3, true},
+    {"Reviews threshold for Lookup mode", "Anki reviews next new word", nullptr, 0, 0, 0, 0, "Controls", 3, true},
     {"Frame the character pointed at", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
     {"Pointer jumps to each new line", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
+    {"Play by touch", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
+    {"Outline what can be clicked", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
     // Trackpad settings via the Steam pad bridge (steam_pad.h): Steam Controller on Windows and
     // Steam Deck on Linux when launched under Steam. Elsewhere trackpads are handled by Steam or
@@ -381,35 +369,63 @@ constexpr SettingRow SettingRows[] = {
     {"Quit Furoshiki", "Ctrl+Q", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     // Display: how the program and the games look and sound.
     {"Look", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
-    {"Library layout", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Animated dots", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
-    {"Show statistics tab", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Translucent overlays", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Icon", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"CRT picture", "", nullptr, 0, 0, 0, 0, "Display", 2, false},
+    {"Backlog font", "", nullptr, 0, 0, 0, 0, "Display", 1, false},
     {"Full screen", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Menu sounds", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
-    // Sync & About (About in public builds): save sync, accounts, updates, and program info.
-#ifndef READER_NO_SAVE_SYNC
-    {"Save sync", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
-#endif
+    // Statistics: reading clock, goals, in-game stats, and storage.
+    {"Pause the reading clock", "", nullptr, 0, 0, 0, 0, "Statistics", 1, false},
+    {"Idle after", "", nullptr, 0, 0, 0, 0, "Statistics", 3, false},
+    {"Tidy reading time", "", nullptr, 0, 0, 0, 0, "Statistics", 2, false},
+    {"Daily goal", "", nullptr, 0, 0, 0, 0, "Statistics", 0, false},
+    {"Show statistics tab", "", nullptr, 0, 0, 0, 0, "Statistics", 0, false},
+    {"Session line over the game", "", nullptr, 0, 0, 0, 0, "Statistics", 1, false},
+    {"Session line's look", "", nullptr, 0, 0, 0, 0, "Statistics", 1, false},
+    {"Reading stats period", "", nullptr, 0, 0, 0, 0, "Statistics", 1, false},
+    {"Show daily goal", "", nullptr, 0, 0, 0, 0, "Statistics", 1, false},
+    {"Reading stats size", "", nullptr, 0, 0, 0, 0, "Statistics", 3, false},
+    {"Statistics folder", "", nullptr, 0, 0, 0, 0, "Statistics", 2, false},
 #ifdef HOME_TRACKER // the study tracker is the dev line's (CMakeLists.txt): no row where nothing asks it
-    {"Study tracker", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
+    {"Study tracker", "", nullptr, 0, 0, 0, 0, "Statistics", 2, false},
+#endif
+    // Integrations: sync, external services, and text input/output.
+#ifndef READER_NO_SAVE_SYNC
+    {"Save sync", "", nullptr, 0, 0, 0, 0, "Integrations", 0, false},
 #endif
 #ifndef HOME_PUBLIC
-    {"Home server's services", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
+    {"Home server's services", "", nullptr, 0, 0, 0, 0, "Integrations", 2, false},
 #endif
-    {"Statistics folder", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
-    {"RetroAchievements", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
-    {"Discord status", "", nullptr, 0, 0, 0, 0, AboutSection, 1, false},
+    {"RetroAchievements", "", nullptr, 0, 0, 0, 0, "Integrations", 0, false},
+    {"Discord status", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
+    {"Lines address", "", nullptr, 0, 0, 0, 0, "Integrations", 0, false},
+    {"Copy each line to the clipboard", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
+#ifndef READER_NO_TEXT_SERVER
+    {"Text server", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
+#endif
+#ifndef READER_NO_TEXT_SERVER
+    {"Text server's port", "", nullptr, 0, 0, 0, 0, "Integrations", 3, false},
+#endif
+#ifndef READER_NO_TEXT_SERVER
+    {"Other devices may connect", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
+#endif
+#ifndef READER_NO_TEXT_SERVER
+    {"Text server's format", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
+#endif
+#ifndef READER_NO_TEXT_SERVER
+    {"Speaker's name before the line", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
+#endif
+    // About: updates, diagnostics, licences, setup, and quit.
 #ifndef HOME_PUBLIC
-    {"Update", "", nullptr, 0, 0, 0, 0, AboutSection, 2, false},
+    {"Update", "", nullptr, 0, 0, 0, 0, "About", 2, false},
 #endif
-    {"Version", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
-    {"Share log", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
-    {"Open-source licences", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
-    {"Setup", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
-    {"Exit", "", nullptr, 0, 0, 0, 0, AboutSection, 0, false},
+    {"Version", "", nullptr, 0, 0, 0, 0, "About", 0, false},
+    {"Share log", "", nullptr, 0, 0, 0, 0, "About", 0, false},
+    {"Open-source licences", "", nullptr, 0, 0, 0, 0, "About", 0, false},
+    {"Setup", "", nullptr, 0, 0, 0, 0, "About", 0, false},
+    {"Exit", "", nullptr, 0, 0, 0, 0, "About", 0, false},
     {"Fuzz", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
     {"Moving cursor", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
     // The Developer label-renaming page has been removed from all builds, though existing custom
@@ -425,7 +441,7 @@ bool IsSetting(int row, const char* name) {
 }
 
 /// The shelf's settings pages, in their order.
-constexpr const char* SettingSections[] = {"Library", "Text & OCR", "Popup", "Anki", "Controls", "Keys", "Display", AboutSection};
+constexpr const char* SettingSections[] = {"Library", "Popup", "Anki", "Controls", "Keys", "Display", "Statistics", "Integrations", "About"};
 
 /// Display labels for settings rows where the UI text differs from the internal table key.
 /// Internal keys remain stable for code, persisted settings, and tests. Ambiguous keys shared
@@ -445,14 +461,16 @@ constexpr RowLabel RowLabels[] = {
     {"Outline what can be clicked", "Outline clickable text"},
     {"Session line over the game", "Reading stats over the game"},
     {"Session line's look", "Reading stats style"},
-    {"Text & OCR/Pause the reading clock", "Pause stats"},
+    {"Pause the reading clock", "Pause stats"},
     {"Idle after", "Idle timeout"},
     {"Tidy reading time", "Recalculate reading time"},
     {"Customise the popup", "Popup editor"},
     {"Corner radius", "Corners"},
     {"How solid", "Opacity"},
     {"Height, at most", "Maximum height"},
+    {"Meanings before \"more\"", "Definitions before \"more\""},
     {"Close after", "Auto-close after"},
+    {"Close when the pointer leaves", "Close when pointer leaves"},
     {"Add button's corner", "Add to Anki button position"},
     {"Anki", "Anki setup"},
     {"Line audio", "Audio on cards"},
@@ -466,7 +484,9 @@ constexpr RowLabel RowLabels[] = {
     {"Picture format", "Screenshot format"},
     {"Crop pictures to", "Crop screenshots to"},
     {"Add a title", "Add game"},
-    {"OCR runs on", "Run OCR on"},
+    {"Import several dictionaries at once", "Faster imports"},
+    {"Games read by OCR", "OCR games"},
+    {"Read games without a game script", "Auto-OCR unscripted games"},
     {"Lines address", "Texthooker address"},
     {"Copy each line to the clipboard", "Copy lines to clipboard"},
     {"Text server's port", "Text server port"},
@@ -475,6 +495,10 @@ constexpr RowLabel RowLabels[] = {
     {"Speaker's name before the line", "Include speaker name"},
     {"Read again what the reader apps say", "Refresh library"},
     {"Map the controller", "Button mapping"},
+    {"Set up this controller again", "Re-run controller setup"},
+    {"Lookup mode with", "Lookup mode trigger"},
+    {"Frequency threshold for Lookup mode", "Lookup frequency limit"},
+    {"Reviews threshold for Lookup mode", "Lookup review limit"},
     {"Pointer button: press once", "Pointer button toggles"},
     {"Frame the character pointed at", "Highlight character under pointer"},
     {"Pointer jumps to each new line", "Move pointer to new lines"},
@@ -484,10 +508,10 @@ constexpr RowLabel RowLabels[] = {
     {"Click strength", "Haptic click strength"},
     {"A card of the sentence", "Add sentence card"},
     {"A card of the word looked up", "Add word card"},
+    {"Go through a word's dictionaries", "Switch dictionaries"},
     {"Take the last card back", "Undo last card"},
     {"Explain the line", "Explain line"},
     {"Pause the game", "Pause game"},
-    {"Keys/Pause the reading clock", "Pause stats"},
     {"Next choice", "Skip to next choice"},
     {"Read the on-request boxes (OCR)", "Read text now"},
     {"Guide's next step over the game", "Show next guide step"},
@@ -546,25 +570,7 @@ bool SettingShown(int index, const QString& section, bool more) {
     if (qstrcmp(row.name, "More") == 0) {
         return false;
     }
-    return section.isEmpty() || section == QLatin1String(row.section);
-}
-
-/// The OCR engines the OCR engine row offers (the helper's own choice first): OneOCR is a part of
-/// Windows, so not where this computer runs OCR and is not Windows (it stays while chosen, so that
-/// the row says what is set).
-QStringList OcrEngineChoices(const Lines::Sources& sources) {
-    QStringList engines = QStringList{QString()} + Lines::OcrEngines;
-#ifndef _WIN32
-    const QString address = sources.ocr.address;
-    const bool here = OcrWhere(sources.ocr) != Lines::OcrOnService &&
-                      (address.isEmpty() || address.contains(QStringLiteral("127.0.0.1")) || address.contains(QStringLiteral("localhost")));
-    if (here && sources.ocr.engine != QStringLiteral("oneocr")) {
-        engines.removeAll(QStringLiteral("oneocr"));
-    }
-#else
-    Q_UNUSED(sources);
-#endif
-    return engines;
+    return section.isEmpty() ? qstrcmp(row.section, "Saves") != 0 && qstrcmp(row.section, "OCR") != 0 : section == QLatin1String(row.section);
 }
 
 /// Which row of the table the page's `row` is, or -1.
@@ -906,6 +912,7 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     Clamp();
     connect(&ticker, &QTimer::timeout, this, &HomeWindow::Step);
     ShelfLoad();
+    EnableOcr();
     ticker.setTimerType(Qt::PreciseTimer); // a coarse timer's frames come unevenly
     ticker.start(16);
     Pace(frame_cost);
@@ -1107,24 +1114,28 @@ QList<HomeWindow::Item> HomeWindow::Items() const {
     for (const char* section : SettingSections) {
         const QString name = QString::fromLatin1(section);
         items.append({Item::Settings, name.toUpper(), name});
-        if (name == QStringLiteral("Text & OCR") && dictionaries != nullptr) {
+        if (name == QStringLiteral("Library") && dictionaries != nullptr) {
             // Dedicated Dictionaries settings page (home_dictionaries.inc).
             items.append({Item::Dictionaries, QStringLiteral("DICTIONARIES"), QStringLiteral("Dictionaries")});
         }
-        if (name == QStringLiteral("Text & OCR") && scripts != nullptr) {
+        if (name == QStringLiteral("Library") && scripts != nullptr) {
             // Dedicated Game scripts settings page covering scripts, names, and box art (home_dictionaries.inc).
             items.append({Item::Scripts, QStringLiteral("GAME SCRIPTS"), QStringLiteral("Game scripts")});
         }
-        if (name == QStringLiteral("Text & OCR") && saves_panel) {
-            // Settings › Saves: save states, the games' saves, and save sync (saves_panel.h).
-            items.append({Item::Saves, QStringLiteral("SAVES"), QStringLiteral("Saves")});
-        }
-        if (name == QStringLiteral("Text & OCR") && cores != nullptr) {
-            // Settings › Cores, before Popup: what plays each system, installed and updated here
+        if (name == QStringLiteral("Library") && cores != nullptr) {
+            // Settings › Cores, before Saves and OCR: what plays each system, installed and updated here
             // (core_shelf.h), and each core's options.
             items.append({Item::Cores, QStringLiteral("CORES"), QStringLiteral("Cores")});
         }
-        if (name == QStringLiteral("Text & OCR") && !consoles.isEmpty() && play != nullptr) {
+        if (name == QStringLiteral("Library") && saves_panel) {
+            // Settings › Saves: save states, the games' saves, and save sync (saves_panel.h).
+            items.append({Item::Saves, QStringLiteral("SAVES"), QStringLiteral("Saves")});
+        }
+        if (name == QStringLiteral("Library") && ocr_panel) {
+            // Settings › OCR: the games read by OCR and where OCR runs (ocr_panel.h).
+            items.append({Item::Ocr, QStringLiteral("OCR"), QStringLiteral("OCR")});
+        }
+        if (name == QStringLiteral("Library") && !consoles.isEmpty() && play != nullptr) {
             items.append({Item::Consoles, QStringLiteral("CONSOLES"), {}});
         }
     }
@@ -1360,7 +1371,8 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
     case Item::Scripts:
     case Item::Cores:
     case Item::Saves:
-        break; // a list of its own (dictionary_panel.h, scripts_panel.h, cores_panel.h, saves_panel.h)
+    case Item::Ocr:
+        break; // a list of its own (dictionary_panel.h, scripts_panel.h, cores_panel.h, saves_panel.h, ocr_panel.h)
     case Item::Settings:
         for (int i = 0; i < SettingCount; ++i) {
             const bool opened = more_open.contains(item.system);
@@ -1426,7 +1438,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             } else if (name == QStringLiteral("Game titles")) {
                 value = JapaneseTitles() ? QStringLiteral("JAPANESE FIRST") : QStringLiteral("ENGLISH FIRST");
             } else if (name == QStringLiteral("Show games")) {
-                value = all_games ? QStringLiteral("ALL GAMES") : QStringLiteral("WITH A GAME SCRIPT ONLY");
+                value = all_games ? QStringLiteral("ALL GAMES") : QStringLiteral("SCRIPTED ONLY");
             } else if (name == QStringLiteral("Game folders")) {
                 // The folders added for games of any console (Core options' Default settings has the same).
                 const qsizetype n = play != nullptr ? play->Folders(QStringLiteral("all")).size() : 0;
@@ -1457,17 +1469,6 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 value = save_sync_state ? save_sync_state() : QStringLiteral("NONE");
             } else if (name == QStringLiteral("Lines address")) {
                 value = Lines::Load(SharedFolder()).address;
-            } else if (name == QStringLiteral("OCR engine")) {
-                value = Lines::OcrEngineName(Lines::Load(SharedFolder()).ocr.engine).toUpper();
-            } else if (name == QStringLiteral("OCR helper")) {
-                const QString address = Lines::Load(SharedFolder()).ocr.address;
-                value = address.isEmpty() ? QStringLiteral("NOT SET") : address;
-            } else if (name == QStringLiteral("OCR runs on")) {
-                value = OcrWhere(Lines::Load(SharedFolder()).ocr) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER");
-            } else if (name == QStringLiteral("OCR service")) {
-                // The one set; else the one the device knows by itself (a pairing named it).
-                const QString set = Lines::Load(SharedFolder()).ocr.service_address;
-                value = !set.isEmpty() ? set : KnownOcrService().isEmpty() ? QStringLiteral("NOT SET") : KnownOcrService();
             } else if (setting_value) {
                 value = setting_value(name);
             }
@@ -1487,7 +1488,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                                 name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") ||
                                 name == QStringLiteral("Find game folders") ||
                                 name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
-                                name == QStringLiteral("Box art from public collections") || name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") ||
+                                name == QStringLiteral("Box art from public collections") ||
                                 name == QStringLiteral("Import several dictionaries at once");
         }
         break;
@@ -1673,7 +1674,9 @@ qint64 HomeWindow::ResumeSaved(const Game& game) const {
     if (game.id.isEmpty() || game.path.isEmpty() || resume_notes.isEmpty()) {
         return 0;
     }
-    return resume_notes.value(game.id + QLatin1Char('\n') + ResumePathKey(game.path), 0);
+    const qint64 saved = resume_notes.value(game.id + QLatin1Char('\n') + ResumePathKey(game.path), 0);
+    // A note whose state is gone (deleted on the Saves page, or by hand) marks nothing.
+    return saved > 0 && ResumeStateKept(game) ? saved : 0;
 }
 
 QString HomeWindow::ReadSaid(const Game& game) const {
@@ -1930,7 +1933,7 @@ void HomeWindow::AskSystemFiles(const QString& console, const QString& title, co
             return;
         }
         sounds.Play(Sound::Select);
-        Say(QStringLiteral("%1 system files: %2. Used from Furoshiki's next start.").arg(full, QDir::toNativeSeparators(folder)));
+        Say(QStringLiteral("%1 system files: %2. If a %1 game has run since Furoshiki started, restart Furoshiki.").arg(full, QDir::toNativeSeparators(folder)));
         Changed();
     };
     OpenChoices(title, choices, 0,
@@ -1946,7 +1949,7 @@ void HomeWindow::AskSystemFiles(const QString& console, const QString& title, co
                         play->Clear(QStringLiteral("system.folder"), console);
                         if (play->Save()) {
                             sounds.Play(Sound::Select);
-                            Say(QStringLiteral("%1 system files: Furoshiki's folder again, from its next start.").arg(full));
+                            Say(QStringLiteral("%1 system files: default folder. If a %1 game has run since Furoshiki started, restart Furoshiki.").arg(full));
                         }
                         Changed();
                     }
@@ -2296,24 +2299,6 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
                 p.setRenderHint(QPainter::SmoothPixmapTransform);
                 p.drawImage(at, IconImage(IconChoices()[index].key, static_cast<int>(std::lround(side * ratio))));
             };
-        } else if (name == QStringLiteral("OCR engine")) {
-            const QStringList engines = OcrEngineChoices(Lines::Load(SharedFolder()));
-            for (const QString& engine : engines) {
-                pick.said.append(Lines::OcrEngineName(engine));
-            }
-            pick.now = static_cast<int>(engines.indexOf(Lines::Load(SharedFolder()).ocr.engine));
-            pick.take = step_to([this, engines](int index) {
-                Lines::Sources sources = Lines::Load(SharedFolder());
-                sources.ocr.engine = engines[index];
-                Lines::Save(SharedFolder(), sources);
-                if (sources.ocr.engine == QStringLiteral("glens")) {
-                    Say(QStringLiteral("Google Lens sends pictures of the text areas to Google"));
-                }
-            });
-        } else if (name == QStringLiteral("OCR runs on")) {
-            pick.said = {QStringLiteral("This computer"), QStringLiteral("OCR service")};
-            pick.now = OcrWhere(Lines::Load(SharedFolder()).ocr) == Lines::OcrOnService ? 1 : 0;
-            pick.take = step_to([this](int index) { SetOcrWhere(index == 1); });
         } else if (name == QStringLiteral("Sort by")) {
             for (const QString& said : SortNames()) {
                 pick.said.append(said.left(1) + said.mid(1).toLower());
@@ -2396,28 +2381,9 @@ void HomeWindow::Key(int key) {
             }
             return;
         }
-        if (IsSetting(srow, "OCR engine")) {
-            // As the helper has it, then each engine; a title read by OCR takes it at its next start.
-            Lines::Sources sources = Lines::Load(SharedFolder());
-            const QStringList choices = OcrEngineChoices(sources);
-            const int count = static_cast<int>(choices.size());
-            sources.ocr.engine = choices[((choices.indexOf(sources.ocr.engine) + (key == Qt::Key_Left ? -1 : 1)) % count + count) % count];
-            Lines::Save(SharedFolder(), sources);
-            sounds.Play(Sound::Move);
-            if (sources.ocr.engine == QStringLiteral("glens")) {
-                Say(QStringLiteral("Google Lens sends pictures of the text areas to Google"));
-            }
-            Changed();
-            return;
-        }
         if (IsSetting(srow, "Box art from VNDB") || IsSetting(srow, "Box art from ScreenScraper") || IsSetting(srow, "Box art from public collections") ||
             IsSetting(srow, "Import several dictionaries at once")) {
             Accept(); // a switch: either arrow flips it
-            return;
-        }
-        if (IsSetting(srow, "OCR runs on")) {
-            SetOcrWhere(OcrWhere(Lines::Load(SharedFolder()).ocr) != Lines::OcrOnService);
-            sounds.Play(Sound::Move);
             return;
         }
         if (IsSetting(srow, "Sort by")) {
@@ -2549,6 +2515,10 @@ void HomeWindow::Key(int key) {
             setting_reset(QString::fromLatin1(SettingRows[srow].name));
             sounds.Play(Sound::Back);
             Changed();
+            return;
+        }
+        if (srow >= 0 && IsSetting(srow, "Game folders")) {
+            GameFolders(QStringLiteral("all"), QString(), true);
             return;
         }
         // On CONSOLES, reset a setting back to the inherited layer (all consoles or core default).
@@ -2683,7 +2653,7 @@ void HomeWindow::Accept() {
                    name == QStringLiteral("Find game folders")) {
             Key(Qt::Key_Right);
             return;
-        } else if (name == QStringLiteral("OCR engine") || name == QStringLiteral("OCR runs on") || name == QStringLiteral("Sort by")) {
+        } else if (name == QStringLiteral("Sort by")) {
             Key(Qt::Key_Right);
             return;
         } else if (name == QStringLiteral("Open-source licences")) {
@@ -2773,12 +2743,12 @@ void HomeWindow::Accept() {
             if (ok && !address.isEmpty()) {
                 SetLinesAddress(address);
             }
-        } else if (name == QStringLiteral("Add a title") || name == QStringLiteral("OCR helper") || name == QStringLiteral("OCR service")) {
+        } else if (name == QStringLiteral("Add a title")) {
             // The shelf's own (wizard_page.inc); from the save menu, the shelf comes with it.
             if (!shelf_on) {
                 SetShelf(true, false);
             }
-            OpenWizard(name == QStringLiteral("OCR helper") ? 1 : name == QStringLiteral("OCR service") ? 2 : 0);
+            OpenWizard(0);
         } else if (name == QStringLiteral("RetroAchievements")) {
             if (open_settings) {
                 sounds.Play(Sound::Select);
@@ -3421,6 +3391,7 @@ HomeWindow::Card HomeWindow::CardOf(const Item& item, const QList<Row>& rows, in
     case Item::Scripts:
     case Item::Cores:
     case Item::Saves:
+    case Item::Ocr:
         card.file = file(n, item.kind == Item::Consoles ? QStringLiteral("CONSOLES") : QStringLiteral("SETTINGS"));
         card.title = row.title;
         card.sub = PageTab(item.kind) + QStringLiteral("  %1／%2").arg(n).arg(total);
@@ -4519,6 +4490,9 @@ void HomeWindow::NextScriptLine() {
         canvas.save(rest);
     } else if (word == QStringLiteral("welcome")) {
         OpenWelcome();
+    } else if (word == QStringLiteral("welcome-first")) {
+        dry_welcome_off = false; // what a first start, or the one after it, shows by itself
+        WelcomeIfFirst();
     } else if (word == QStringLiteral("pad")) {
         // pad xbox|playstation|nintendo|off|auto: the feet as with that controller in hand, for a picture.
         pad_forced = rest == QStringLiteral("xbox") ? 0 : rest == QStringLiteral("playstation") ? 1 : rest == QStringLiteral("nintendo") ? 2
@@ -4601,6 +4575,19 @@ void HomeWindow::NextScriptLine() {
         }
     } else if (word == QStringLiteral("saves-key") && saves_panel) {
         saves_panel->Key(QKeySequence::fromString(rest)[0].key());
+    } else if (word == QStringLiteral("ocr")) {
+        // The settings at OCR: "ocr games" or "ocr engines" (the Games tab without a word).
+        ShowOcr(rest.trimmed() == QStringLiteral("engines") ? OcrPanel::Engines : OcrPanel::Games);
+    } else if (word == QStringLiteral("ocr-search") && ocr_panel) {
+        ocr_panel->Search(rest);
+    } else if (word == QStringLiteral("ocr-click") && ocr_panel) {
+        // ocr-click X Y: in the page's own units, 812 by 552 from its corner.
+        const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            ocr_panel->ClickAt(QPointF(parts[0].toDouble(), parts[1].toDouble()));
+        }
+    } else if (word == QStringLiteral("ocr-key") && ocr_panel) {
+        ocr_panel->Key(QKeySequence::fromString(rest)[0].key());
     } else if (word == QStringLiteral("scripts")) {
         // The settings at Game scripts: every console's games, or one console's (its key).
         ShowScripts(rest);
@@ -4709,7 +4696,7 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("lines-address")) {
         SetLinesAddress(rest);
     } else if (word == QStringLiteral("wizard")) {
-        // The wizard that adds a title ("wizard helper": the OCR helper's settings alone).
+        // The wizard that adds a title ("wizard helper": the OCR engine's choice alone).
         if (!shelf_on) {
             SetShelf(true, false);
         }
@@ -4740,9 +4727,6 @@ void HomeWindow::NextScriptLine() {
             hook.threads = parts[3] == QStringLiteral("-") ? QStringList() : parts[3].split(QLatin1Char(','), Qt::SkipEmptyParts);
             AddHookTitle(rest.section(QLatin1Char(' '), 4), hook);
         }
-    } else if (word == QStringLiteral("ocr-helper")) {
-        // ocr-helper ADDRESS SOURCE TOKEN: the helper's settings, as the wizard writes them.
-        SetOcrHelper(rest.section(QLatin1Char(' '), 0, 0), rest.section(QLatin1Char(' '), 1, 1), rest.section(QLatin1Char(' '), 2, 2));
     } else if (word == QStringLiteral("ocr-service")) {
         // ocr-service ADDRESS SOURCE TOKEN: the OCR service's settings, and OCR runs there.
         SetOcrService(rest.section(QLatin1Char(' '), 0, 0), rest.section(QLatin1Char(' '), 1, 1), rest.section(QLatin1Char(' '), 2, 2));

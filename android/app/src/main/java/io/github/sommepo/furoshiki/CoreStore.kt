@@ -257,7 +257,7 @@ object CoreStore {
             http?.let {
                 // No index published at the address yet: no cores to download, not an error.
                 if (it.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return EMPTY_INDEX
-                if (it.responseCode !in 200..299) throw IOException("the server answered ${it.responseCode}")
+                if (it.responseCode !in 200..299) throw IOException("server returned HTTP ${it.responseCode}")
             }
             return connection.getInputStream().use { readBounded(it, 4 shl 20).toString(Charsets.UTF_8) }
         } finally {
@@ -323,12 +323,49 @@ object CoreStore {
         }
     }
 
-    /** Clears what an install left unfinished: `<id>.new` folders and downloads. Under the lock. */
-    fun cleanUp(cores: File) {
-        for (entry in cores.listFiles().orEmpty()) {
-            if (entry.isDirectory && entry.name.endsWith(".new")) entry.deleteRecursively()
+    /** Whether [folder] holds the core [id] whole: a core.json that names it, and its library. */
+    fun holdsCore(folder: File, id: String): Boolean {
+        val about = runCatching { parseInstalled(File(folder, "core.json").readText()) }.getOrNull() ?: return false
+        return about.id == id && File(folder, coreFile(id)).isFile
+    }
+
+    /**
+     * Puts the cores folder right after a change that did not finish, and clears what an install
+     * left. Under the lock, before any core is looked for. In this order:
+     * - a removal that was marked (`<id>.remove`) is finished;
+     * - where an update or a roll back stopped between its two renames (no `<id>`, the revision
+     *   before whole in `<id>.prev`), that revision goes back in place;
+     * - `<id>.new`, `<id>.drop` (and `<id>.dropped` of older versions) and downloads are deleted.
+     * The rules are the folder examples in shared/cores/tests/install_examples.json, which the
+     * desktop's installer follows too. Returns a line a change, for the log.
+     */
+    fun cleanUp(cores: File): List<String> {
+        val done = ArrayList<String>()
+        val entries = { cores.listFiles().orEmpty().sortedBy { it.name } }
+        for (mark in entries()) {
+            if (!mark.isFile || !mark.name.endsWith(".remove")) continue
+            val id = mark.name.removeSuffix(".remove")
+            if (!usableId(id)) continue
+            done += runCatching { remove(cores, id); "removed the $id core" }
+                .getOrElse { "couldn't remove the $id core: ${it.message}" }
+        }
+        for (before in entries()) {
+            if (!before.isDirectory || !before.name.endsWith(".prev")) continue
+            val id = before.name.removeSuffix(".prev")
+            if (!usableId(id) || File(cores, id).exists() || !holdsCore(before, id)) continue
+            done += if (before.renameTo(File(cores, id))) {
+                "restored previous $id core after an incomplete update"
+            } else {
+                "couldn't restore previous $id core"
+            }
+        }
+        for (entry in entries()) {
+            if (entry.isDirectory && (entry.name.endsWith(".new") || entry.name.endsWith(".drop") || entry.name.endsWith(".dropped"))) {
+                entry.deleteRecursively()
+            }
         }
         File(cores, ".tmp").deleteRecursively()
+        return done
     }
 
     // ---- An install ----
@@ -366,7 +403,7 @@ object CoreStore {
             connection.readTimeout = 30_000
             http?.let {
                 it.instanceFollowRedirects = true
-                if (it.responseCode !in 200..299) throw CoreError("the server answered ${it.responseCode}. Try again later")
+                if (it.responseCode !in 200..299) throw CoreError("server returned HTTP ${it.responseCode}. Try again later")
             }
             connection.getInputStream().use { input ->
                 to.outputStream().use { output ->
@@ -536,7 +573,7 @@ object CoreStore {
         val before = File(cores, "$id.prev")
         if (now.isDirectory) {
             before.deleteRecursively()
-            if (!now.renameTo(before)) throw CoreError("couldn't move the installed core aside")
+            if (!now.renameTo(before)) throw CoreError("couldn't back up the installed core")
         }
         if (!fresh.renameTo(now)) {
             if (before.isDirectory && !now.exists()) before.renameTo(now)
@@ -545,12 +582,25 @@ object CoreStore {
         File(cores, "$id.loading").delete()
     }
 
-    /** Removes the installed copy of a core and its revision before. Under the lock. */
+    /**
+     * Removes the installed copy of a core and its revision before. Under the lock. `<id>.remove`
+     * marks the removal until it is done: one that stops half way is finished by [cleanUp], and
+     * the revision before is never taken for one to put back.
+     */
     fun remove(cores: File, id: String) {
         if (!usableId(id)) throw CoreError("not a usable core id")
+        val mark = File(cores, "$id.remove")
+        val askedBefore = mark.isFile
+        if (!askedBefore && runCatching { mark.writeText("") }.isFailure) throw CoreError("couldn't write in the cores folder")
+        File(cores, "$id.new").deleteRecursively()
         File(cores, "$id.prev").deleteRecursively()
-        if (!File(cores, id).deleteRecursively()) throw CoreError("couldn't remove it. Close any game and try again")
+        if (!File(cores, id).deleteRecursively()) {
+            // Still installed: a removal asked for now is given up.
+            if (!askedBefore) mark.delete()
+            throw CoreError("couldn't remove it. Close any game and try again")
+        }
         File(cores, "$id.loading").delete()
+        mark.delete()
     }
 
     /** Puts the revision before back, the current one dropped. Under the lock. */
@@ -558,13 +608,13 @@ object CoreStore {
         if (!usableId(id)) throw CoreError("not a usable core id")
         val before = File(cores, "$id.prev")
         val now = File(cores, id)
-        if (!before.isDirectory) throw CoreError("there is no earlier revision to go back to")
-        val dropped = File(cores, "$id.dropped")
+        if (!before.isDirectory) throw CoreError("no previous revision available")
+        val dropped = File(cores, "$id.drop")
         dropped.deleteRecursively()
-        if (now.isDirectory && !now.renameTo(dropped)) throw CoreError("couldn't move the installed core aside")
+        if (now.isDirectory && !now.renameTo(dropped)) throw CoreError("couldn't replace the installed core")
         if (!before.renameTo(now)) {
             dropped.renameTo(now)
-            throw CoreError("couldn't put the earlier revision back")
+            throw CoreError("couldn't restore the previous revision")
         }
         dropped.deleteRecursively()
         File(cores, "$id.loading").delete()

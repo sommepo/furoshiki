@@ -70,15 +70,20 @@ object Places {
      * the app may no longer write to).
      */
     fun savesUsable(context: Context, key: String): Boolean {
-        val folder = File(chosenSaves(context, key) ?: return true)
-        val probe = File(folder, ".furoshiki-write-test")
-        return runCatching {
-            folder.mkdirs()
-            probe.writeText("")
-            probe.delete()
-            folder.isDirectory
-        }.getOrDefault(false)
+        return writable(File(chosenSaves(context, key) ?: return true))
     }
+
+    /**
+     * Whether a file can be made in [folder]. The file tried has a name made up for this try
+     * (createTempFile never takes an existing file's), so nothing of the user's is written over
+     * or removed.
+     */
+    fun writable(folder: File): Boolean = runCatching {
+        folder.mkdirs()
+        val probe = File.createTempFile(".furoshiki-write-test-", null, folder)
+        probe.delete()
+        folder.isDirectory
+    }.getOrDefault(false)
 
     /** The app's own saves folder for [key], whatever folder is chosen for it. */
     fun ownSaves(context: Context, key: String): String = File(root(context), "consoles/$key/saves").path
@@ -103,14 +108,17 @@ object Places {
     fun setChosenSaves(context: Context, key: String, path: String?) {
         val all = try { JSONObject(savesChoicesFile(context).readText()) } catch (_: Exception) { JSONObject() }
         if (path.isNullOrEmpty()) all.remove(key) else all.put(key, path)
-        // Written beside the file and renamed over it: a write that is cut off leaves the old
-        // choices as they were.
+        // Written beside the file and moved over it: a write that is cut off leaves the old
+        // choices as they were. There is no writing in place when the move fails: the choices
+        // then stay as they were and the caller is told (an IOException).
         val file = savesChoicesFile(context)
-        val part = File(file.path + ".part")
-        part.writeText(all.toString())
-        if (!part.renameTo(file)) {
+        val part = File.createTempFile("save-folders-", ".part", file.parentFile)
+        try {
+            part.writeText(all.toString())
+            java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
             part.delete()
-            file.writeText(all.toString())
         }
     }
 
@@ -206,26 +214,41 @@ object Places {
     fun biosFolders(context: Context, key: String): List<File> {
         val name = BIOS_FOLDERS[key] ?: return emptyList()
         chosenBios(context, key)?.let { chosen -> return listOf(File(chosen)).filter { it.isDirectory } }
-        val now = System.currentTimeMillis()
-        biosFound[key]?.let { (at, found) -> if (now - at < 5_000) return found }
+        // The game folders are walked once for every console: the walk finds each "BIOS"
+        // folder, and a console's own is then one listing of those.
         val found = ArrayList<Pair<Int, File>>()
+        for (bios in biosRoots(context)) {
+            bios.listFiles()?.filter { it.isDirectory && it.name.equals(name, ignoreCase = true) }?.forEach {
+                found += it.path.count { c -> c == '/' } to it
+            }
+        }
+        return found.sortedBy { it.first }.map { it.second }.distinctBy { it.canonicalPath }
+    }
+
+    /** Every "BIOS" folder in the game folders, as deep as the game scan looks. */
+    private fun biosRoots(context: Context): List<File> {
+        val now = System.currentTimeMillis()
+        biosWalk?.let { (at, found) -> if (now - at < BIOS_WALK_KEPT_MS) return found }
+        val found = ArrayList<File>()
         for (root in gameFolders(context)) {
             root.walkTopDown().maxDepth(3)
                 .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Android") }
                 .filter { it.isDirectory && it.name.equals("BIOS", ignoreCase = true) }
-                .forEach { bios ->
-                    bios.listFiles()?.filter { it.isDirectory && it.name.equals(name, ignoreCase = true) }?.forEach {
-                        found += it.path.count { c -> c == '/' } to it
-                    }
-                }
+                .forEach { found += it }
         }
-        val folders = found.sortedBy { it.first }.map { it.second }.distinctBy { it.canonicalPath }
-        biosFound[key] = now to folders
-        return folders
+        biosWalk = now to found
+        return found
     }
 
-    /** biosFolders' last search for each console and when it was made: cards ask for it often. */
-    private val biosFound = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<File>>>()
+    /** The BIOS folders are looked for again at the next asking: after the game folders changed. */
+    fun forgetBios() {
+        biosWalk = null
+    }
+
+    /** biosRoots' last walk and when it was made: cards ask for it often, for each console. */
+    @Volatile
+    private var biosWalk: Pair<Long, List<File>>? = null
+    private const val BIOS_WALK_KEPT_MS = 30_000L
 
     private fun biosChoicesFile(context: Context) = File(context.filesDir, "bios-folders.json")
 
@@ -241,7 +264,7 @@ object Places {
         val all = try { JSONObject(biosChoicesFile(context).readText()) } catch (_: Exception) { JSONObject() }
         if (path.isNullOrEmpty()) all.remove(key) else all.put(key, path)
         biosChoicesFile(context).writeText(all.toString())
-        biosFound.remove(key)
+        forgetBios()
     }
 
     /**

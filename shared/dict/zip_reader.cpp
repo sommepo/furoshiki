@@ -60,12 +60,14 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
         return false;
     }
     std::uint64_t count = U16(base + end + 10);
+    bool count_is_whole = false; // the 16-bit count of an archive without a ZIP64 record may have wrapped
     std::uint64_t directory_size = U32(base + end + 12);
     std::uint64_t directory = U32(base + end + 16);
     if (end >= 20 && U32(base + end - 20) == End64LocatorSignature) {
         const std::uint64_t end64 = U64(base + end - 20 + 8);
         if (end64 <= size && size - end64 >= 56 && U32(base + end64) == End64Signature) {
             count = U64(base + end64 + 32);
+            count_is_whole = true;
             directory_size = U64(base + end64 + 40);
             directory = U64(base + end64 + 48);
         }
@@ -77,10 +79,12 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
     entries.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, 1u << 22)));
     std::uint64_t at = directory;
     const std::uint64_t stop = directory + directory_size;
+    std::uint64_t records = 0; // every record of the directory, folders too
     while (stop - at >= 46 && U32(base + at) == CentralSignature) {
         const std::uint8_t* h = base + at;
         Entry entry;
         entry.method = U16(h + 10);
+        entry.crc = U32(h + 16);
         entry.compressed_size = U32(h + 20);
         entry.size = U32(h + 24);
         const std::uint16_t name_length = U16(h + 28);
@@ -121,9 +125,12 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
             entries.push_back(std::move(entry));
         }
         at += 46u + header_rest;
+        ++records;
     }
-    if (entries.empty() && count > 0) {
-        error = "This zip file is damaged";
+    // The directory must hold as many records as the end record says. A directory that stops
+    // early (a damaged record, a file cut short) would otherwise pass for a smaller archive.
+    if (count_is_whole ? records != count : (records & 0xFFFF) != count) {
+        error = "This zip file is damaged. Download it again";
         return false;
     }
     by_name.reserve(entries.size());
@@ -136,6 +143,17 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
 const ZipArchive::Entry* ZipArchive::Find(const std::string& name) const {
     const auto found = by_name.find(name);
     return found != by_name.end() ? &entries[found->second] : nullptr;
+}
+
+bool ZipArchive::ChecksumMatches(const Entry& entry, const std::string& bytes) {
+    // zlib counts in 32 bits: a large entry goes through in pieces.
+    uLong crc = crc32(0L, Z_NULL, 0);
+    constexpr std::size_t Piece = std::size_t{1} << 30;
+    for (std::size_t at = 0; at < bytes.size(); at += Piece) {
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(bytes.data() + at),
+                    static_cast<uInt>(std::min(Piece, bytes.size() - at)));
+    }
+    return static_cast<std::uint32_t>(crc) == entry.crc;
 }
 
 bool ZipArchive::Read(const Entry& entry, std::string& out) const {
@@ -163,6 +181,10 @@ bool ZipArchive::Read(const Entry& entry, std::string& out) const {
             return false;
         }
         out.assign(reinterpret_cast<const char*>(data), static_cast<std::size_t>(entry.compressed_size));
+        if (!ChecksumMatches(entry, out)) {
+            out.clear();
+            return false;
+        }
         return true;
     }
     if (entry.method != 8 || entry.size > max_allowed) {
@@ -212,8 +234,8 @@ bool ZipArchive::Read(const Entry& entry, std::string& out) const {
             break;
         }
     }
-    const bool whole = status == Z_STREAM_END && produced == entry.size;
     inflateEnd(&stream);
+    const bool whole = status == Z_STREAM_END && produced == entry.size && ChecksumMatches(entry, out);
     if (!whole) {
         out.clear();
     }

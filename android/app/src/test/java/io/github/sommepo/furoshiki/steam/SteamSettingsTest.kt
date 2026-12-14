@@ -17,7 +17,9 @@ class SteamSettingsTest {
             val line = Regex("""\{"([^"]+)", "", "${row.key}", ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+),""")
                 .find(desktop) ?: throw AssertionError("The desktop has no row ${row.key}")
             val (label, low, high, step, default) = line.destructured
-            assertEquals(row.key, label, row.label)
+            val displayLabel = Regex("""\{"${Regex.escape(label)}", "([^"]+)"\}""")
+                .find(desktop)?.groupValues?.get(1) ?: label
+            assertEquals(row.key, displayLabel, row.label)
             assertEquals(row.key, low.toDouble(), row.low, 0.0)
             assertEquals(row.key, high.toDouble(), row.high, 0.0)
             assertEquals(row.key, step.toDouble(), row.step, 0.0)

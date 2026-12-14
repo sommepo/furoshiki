@@ -600,9 +600,10 @@ class ReaderOverlay(
         sessionView.layoutParams = params
     }
 
-    /** The session so far in the top right corner of the main screen, for those who want it. */
+    /** The session or reading-day stats in the top right corner of the main screen. */
     private fun showSession() {
-        val counters = session
+        val byDay = settings.statsScope == "day"
+        val counters = if (byDay) ReaderSession.todayActivity else session
         val line = settings.sessionHud && counters != null
         // Paused statistics show as a small mark in the corner, with or without the line.
         val paused = settings.statsPaused
@@ -624,8 +625,13 @@ class ReaderOverlay(
         }
         sessionView.colours = SessionFace.colours
         sessionView.face = sessionFace
+        sessionView.textScale = settings.statsScale
         if (wanted) {
-            val text = if (line) SessionSummary.format(counters!!) else ""
+            val text = if (line) {
+                val dailyGoal = if (settings.statsGoal) settings.dailyGoal else 0
+                val todayChars = if (byDay) -1L else (ReaderSession.todayActivity?.characters ?: counters!!.characters)
+                SessionSummary.format(counters!!, dailyGoal = dailyGoal, todayCharacters = todayChars)
+            } else ""
             if (sessionView.text.toString() != text) sessionView.text = text
         }
         sessionView.visibility = if (wanted) VISIBLE else GONE
@@ -1472,19 +1478,23 @@ class ReaderOverlay(
                 val resultsByOffset = HashMap<Int, org.readers.app.reader.dict.LookupResult>()
                 val spans = WordWalk.words(lineText, { offset ->
                     if (!hasDict) 0 else {
-                        val found = store.lookup.lookup(lineText.substring(offset), maxResults = 1, game = game, readFirst = 1)
+                        // Across a line break (ScanText.forLookup): the length is in the line's characters.
+                        val scanned = org.readers.app.reader.dict.ScanText.forLookup(lineText.substring(offset), emptyList())
+                        val found = store.lookup.lookup(scanned.text, maxResults = 1, game = game, readFirst = 1)
                         val first = found.firstOrNull()
                         if (first != null) {
                             resultsByOffset[offset] = first
-                            first.matchedText.length
+                            scanned.sourceLength(first.matchedText.length)
                         } else 0
                     }
                 })
                 for (span in spans) {
                     val mark = placed.marks(span.first..span.last).firstOrNull()
                     val first = resultsByOffset[span.first]
-                    val notInAnki = first != null &&
-                        miner.knownNow(placed.presented, first, span.first..span.last).answer == AnkiIndex.Answer.ABSENT
+                    // Not in Anki, or with the reviews threshold on, not reviewed that often.
+                    val known = if (first != null) miner.knownNow(placed.presented, first, span.first..span.last) else null
+                    val notInAnki = known != null &&
+                        (known.answer == AnkiIndex.Answer.ABSENT || known.answer == AnkiIndex.Answer.PRESENT && known.reviewed == false)
                     val rank = first?.let { org.readers.app.reader.dict.DictionaryLookup.harmonicRank(it.frequencies) }
                     val unknown = WordWalk.isNew(notInAnki, rank, ReadMode.skipRank)
                     built.add(WordWalk.Word(ti, span, mark, unknown))
@@ -1556,7 +1566,12 @@ class ReaderOverlay(
         }
         // Bottom controller hints.
         if (ReadMode.showHints && !choices) {
-            val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  L1/R1 TAB  ·  R3 BACK TO TEXT  ·  SOUTH CLOSE"
+            val closeBtn = when (androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getString("furoshiki_pad_layout", "")) {
+                "nintendo" -> "B"
+                "playstation" -> "✕"
+                else -> "A"
+            }
+            val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  L1/R1 TAB  ·  R3 BACK TO TEXT  ·  $closeBtn CLOSE"
             else "D-PAD WORD  ·  L1/R1 NEXT NEW WORD  ·  L2/R2 TAB  ·  R-STICK RESIZE/SCROLL  ·  R3 POPUP"
             val tw = readHudText.measureText(hint)
             val padX = dp(12f).toFloat()

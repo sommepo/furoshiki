@@ -52,7 +52,7 @@ bool LineSource::Start(const QString& by_, const QString& id_, const QString& ti
     Stop();
     if (by_ == QStringLiteral("websocket")) {
         if (!client.Open(address)) {
-            error = QStringLiteral("\"%1\" isn't a WebSocket address. Enter one such as ws://localhost:6677 in Settings › Text & OCR.").arg(address);
+            error = QStringLiteral("\"%1\" isn't a WebSocket address. Enter one such as ws://localhost:6677 in Settings › Integrations › Texthooker address.").arg(address);
             return false;
         }
     } else if (by_ == QStringLiteral("clipboard")) {

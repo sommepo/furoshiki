@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 #include "core_manager.h"
 #include "game_id.h"
+#include "../reader/core/script_header.h"
 
 namespace Cores {
 
@@ -257,43 +258,7 @@ bool ParseCoreJson(std::string_view text, CoreManifest& manifest, std::string& e
 // ---- The script interface version ----
 
 int ScriptApiOf(std::string_view script) {
-    std::size_t at = 0;
-    while (at < script.size()) {
-        std::size_t end = script.find('\n', at);
-        if (end == std::string_view::npos) {
-            end = script.size();
-        }
-        std::string_view line = script.substr(at, end - at);
-        at = end + 1;
-        while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '\r')) {
-            line.remove_prefix(1);
-        }
-        while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r')) {
-            line.remove_suffix(1);
-        }
-        if (line.empty() || (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF)) {
-            continue; // a blank line, or the byte order mark of an empty first line
-        }
-        if (line.rfind("--", 0) != 0) {
-            break; // the header is the comment lines at the top
-        }
-        constexpr std::string_view Tag = "-- reader: script_api";
-        if (line.rfind(Tag, 0) == 0) {
-            const std::string_view rest = line.substr(Tag.size());
-            int value = 0;
-            bool digits = false;
-            for (const char c : rest) {
-                if (c >= '0' && c <= '9') {
-                    value = value * 10 + (c - '0');
-                    digits = true;
-                } else if (digits || (c != ' ' && c != '\t')) {
-                    break;
-                }
-            }
-            return digits && value > 0 ? value : DefaultScriptApi;
-        }
-    }
-    return DefaultScriptApi;
+    return Reader::Header::ScriptApi(script);
 }
 
 std::string ScriptApiProblem(int script_api, const CoreManifest& core) {

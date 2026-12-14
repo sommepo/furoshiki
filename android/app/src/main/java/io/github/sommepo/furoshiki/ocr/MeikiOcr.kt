@@ -48,8 +48,8 @@ class MeikiOcr(
     read: ByteArray,
     private val readUpright: () -> ByteArray?,
     /** Threads of the processor a read may use: few, as a game is running beside it. */
-    private val threads: Int = 2
-) : AutoCloseable {
+    private val threads: Int = 2,
+) : DeviceOcr {
     /** A character and where it is in the picture, in its pixels. */
     class Glyph(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int, val confidence: Float)
 
@@ -79,14 +79,17 @@ class MeikiOcr(
 
     /** The lines of text in [picture], from the top. */
     @Synchronized
-    fun read(picture: OcrPicture): List<Line> {
+    override fun read(picture: OcrPicture, frameWidth: Int, frameHeight: Int): List<Line> {
         val boxes = detect(picture)
         val out = ArrayList<Line>()
         for (box in boxes) {
             val width = box[2] - box[0]
             val height = box[3] - box[1]
             if (width <= 0 || height <= 0) continue
-            val line = if (height > width) readUprightLine(picture, box) else readLine(picture, box)
+            val line = when {
+                height > width -> readUprightLine(picture, box)
+                else -> readLine(picture, box)
+            }
             if (line != null && line.text.isNotEmpty()) out.add(line)
         }
         return out

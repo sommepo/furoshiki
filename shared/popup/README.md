@@ -420,8 +420,12 @@ motion itself only on a device.
   chain lookups under a stationary cursor.
 - **Word audio.** A speaker icon beside each word posts `{type:"say", index}`; the app replies via
   `Reader.said(index, address)` with a `data:` URI to play, or `""` if no source has a recording
-  (which dims the speaker). The page caches recordings in memory and the app caches them on disk
-  so repeated plays need no network request. `look.audio` can be `"button"` (default), `"auto"`
+  (which dims the speaker). The page keeps the recordings it was given for as long as one result
+  is shown, and forgets them at the next `show`, because an entry's index means another word
+  there. An empty answer is never kept: a click on the speaker always asks the app again, and
+  only the automatic play waits 30 s before asking again for a word that had no recording. The
+  app caches recordings on disk, one file per source and word, so repeated plays need no network
+  request. `look.audio` can be `"button"` (default), `"auto"`
   (plays the first entry 350 ms after the popup opens so passing hovers do not trigger audio), or
   `"off"`. Audio sources come from `WordAudio` (the "Audio sources" setting, one per line in
   priority order: `jpod`, or a URL containing `{term}` and `{reading}` returning audio or a

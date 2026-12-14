@@ -2451,6 +2451,9 @@ QList<int> HomeWindow::FoundSettings(const QString& text) const {
         if (name == QStringLiteral("More") || qstrcmp(row.section, "Save menu") == 0) {
             continue;
         }
+        if (qstrcmp(row.section, "Saves") == 0 && SaveFolderConsoles().isEmpty()) {
+            continue;
+        }
         // Its name's words first, then anywhere in its name, its page's or what is said of it.
         bool word = false;
         // What it is called on the page, and what it is in the table.
@@ -2468,9 +2471,57 @@ QList<int> HomeWindow::FoundSettings(const QString& text) const {
     return starts + holds;
 }
 
+QList<QPair<QString, QString>> HomeWindow::SaveFolderConsoles() const {
+    QList<QPair<QString, QString>> out;
+    if (saves_panel && saves_panel->consoles && saves_panel->choose_folder) {
+        for (const SavesPanel::Console& console : saves_panel->consoles()) {
+            if (console.key != QStringLiteral("psvita")) { // its saves are in the emulator's own storage
+                out.append({console.key, QStringLiteral("%1 · %2").arg(console.name, QDir::toNativeSeparators(console.saves))});
+            }
+        }
+    }
+    return out;
+}
+
+void HomeWindow::ChooseSaveFolders() {
+    ShowSaves(SavesPanel::GameSaves);
+    const QList<QPair<QString, QString>> consoles_here = SaveFolderConsoles();
+    QStringList said;
+    for (const auto& [key, text] : consoles_here) {
+        said.append(text);
+    }
+    OpenChoices(QStringLiteral("SAVE FOLDERS"), said, -1, [this, consoles_here](int index) {
+        if (index >= 0 && index < consoles_here.size()) {
+            QTimer::singleShot(0, this, [this, key = consoles_here[index].first] {
+                if (saves_panel) {
+                    saves_panel->choose_folder(key); // it refuses while a game of that console runs
+                }
+            });
+        }
+    });
+}
+
 void HomeWindow::GoToSetting(int index) {
     pages_rows = true; // a setting found is a row to work
     const QString section = QString::fromLatin1(SettingRows[index].section);
+    if (section == QStringLiteral("Saves")) {
+        find_text = QString();
+        ChooseSaveFolders();
+        return;
+    }
+    if (section == QStringLiteral("Dictionaries")) {
+        // Found by the search only: the switch is on the Dictionaries page's toolbar.
+        find_text = QString();
+        ShowDictionaries();
+        return;
+    }
+    if (section == QStringLiteral("OCR")) {
+        // Rows found by the search only: the OCR page, at the tab that has them.
+        find_text = QString();
+        const QString name = QString::fromLatin1(SettingRows[index].name);
+        ShowOcr(name.startsWith(QStringLiteral("OCR ")) ? OcrPanel::Engines : OcrPanel::Games);
+        return;
+    }
     if (SettingRows[index].more) {
         more_open.insert(section);
     }
@@ -2575,12 +2626,13 @@ bool HomeWindow::ShelfKey(int key) {
     }
     if (shelf_pages && pages_rows &&
         ((DictionariesShown() && dictionary_panel) || (ScriptsShown() && scripts_panel) || (CoresShown() && cores_panel) ||
-         (SavesShown() && saves_panel))) {
+         (SavesShown() && saves_panel) || (OcrShown() && ocr_panel))) {
         // The dictionaries', game scripts' or cores' list has the keys: what it does not take is
         // the page's (along the sections, F2, F5); back with nothing marked goes out to the sections.
         if (DictionariesShown() ? dictionary_panel->Key(key)
             : ScriptsShown()    ? scripts_panel->Key(key)
             : SavesShown()      ? saves_panel->Key(key)
+            : OcrShown()        ? ocr_panel->Key(key)
                                 : cores_panel->Key(key)) {
             update();
             return true;
@@ -2920,7 +2972,7 @@ bool HomeWindow::ShelfKey(int key) {
         }
         if (renaming && (key == Qt::Key_Return || key == Qt::Key_Enter) && page_row < page_rows.size() &&
             !(page.kind == Item::Settings && page.system == QStringLiteral("Developer"))) {
-            Rename(page.kind == Item::Settings || page.kind == Item::Dictionaries || page.kind == Item::Scripts || page.kind == Item::Cores || page.kind == Item::Saves ? page.system : page.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics"),
+            Rename(page.kind == Item::Settings || page.kind == Item::Dictionaries || page.kind == Item::Scripts || page.kind == Item::Cores || page.kind == Item::Saves || page.kind == Item::Ocr ? page.system : page.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics"),
                    page_rows[page_row].title);
             return true;
         }
@@ -4885,7 +4937,7 @@ void HomeWindow::PaintPages(QPainter& p) {
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
     const QFont value = ShelfFont(l.mono, 12.5, 0.05);
     // What the page's rows are called under: a settings page's own name, else its label.
-    const QString page_name = item.kind == Item::Settings || item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves ? item.system
+    const QString page_name = item.kind == Item::Settings || item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves || item.kind == Item::Ocr ? item.system
                               : item.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics");
     const auto page_label = [&](const Item& one) { return Labelled(QStringLiteral("Page"), one.label).toUpper(); };
 
@@ -4987,7 +5039,7 @@ void HomeWindow::PaintPages(QPainter& p) {
                  {QStringLiteral("ESC BACK"), Qt::Key_Escape}});
         return;
     }
-    if (item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves) {
+    if (item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves || item.kind == Item::Ocr) {
         // A list of its own stands here (dictionary_panel.h, placed by PlaceDictionaries): only
         // the foot is the page's.
         p.restore();
@@ -5002,11 +5054,13 @@ void HomeWindow::PaintPages(QPainter& p) {
         } else if (item.kind == Item::Dictionaries ? static_cast<bool>(dictionary_panel)
                    : item.kind == Item::Scripts    ? static_cast<bool>(scripts_panel)
                    : item.kind == Item::Saves      ? static_cast<bool>(saves_panel)
+                   : item.kind == Item::Ocr        ? static_cast<bool>(ocr_panel)
                                                    : static_cast<bool>(cores_panel)) {
             PutKeys(p, tiny, ShelfRight, 674,
                     item.kind == Item::Dictionaries ? dictionary_panel->KeyHints()
                     : item.kind == Item::Scripts    ? scripts_panel->KeyHints()
                     : item.kind == Item::Saves      ? saves_panel->KeyHints()
+                    : item.kind == Item::Ocr        ? ocr_panel->KeyHints()
                                                     : cores_panel->KeyHints());
         }
         return;
@@ -5928,8 +5982,8 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                                                 : QStringLiteral("%1 games found. Getting their game scripts…").arg(unread_games.size());
             } else if (!unread_games.isEmpty()) {
                 hint = unread_games.size() == 1
-                           ? QStringLiteral("1 game in the library has no game script yet. Add game can read it by OCR. New game scripts are listed in Settings › Game scripts.")
-                           : QStringLiteral("%1 games in the library have no game script yet. Add game can read them by OCR. New game scripts are listed in Settings › Game scripts.")
+                           ? QStringLiteral("1 game in the library has no script yet. Use OCR to read it, or check Settings › Game scripts for updates.")
+                           : QStringLiteral("%1 games in the library have no script yet. Use OCR to read them, or check Settings › Game scripts for updates.")
                                  .arg(unread_games.size());
             } else if (count == 0) {
                 hint = QStringLiteral("Press Add to choose a games folder, a single game file, or a PC window. Game scripts for found games install automatically.");

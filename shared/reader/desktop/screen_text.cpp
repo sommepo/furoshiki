@@ -527,8 +527,12 @@ Span Resized(const QString& text, Span span, int by, int longest) {
         return span;
     }
     if (by > 0) {
-        const int next = span.last + 1;
-        if (next >= text.size() || text.at(next) == QLatin1Char('\n')) {
+        // A line break is passed over with the character after it: a word may go on on the next row.
+        int next = span.last + 1;
+        while (next < text.size() && (text.at(next) == QLatin1Char('\n') || text.at(next) == QLatin1Char('\r'))) {
+            ++next;
+        }
+        if (next >= text.size()) {
             return span;
         }
         const int last = next + UnitsAt(text, next) - 1;

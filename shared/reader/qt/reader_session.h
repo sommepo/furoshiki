@@ -221,6 +221,10 @@ public:
     [[nodiscard]] const std::optional<ReaderApp::ReadingCounters>& SessionActivity() const {
         return session_activity;
     }
+    /// Totals for the current reading day (4am rollover) across all games, including unsaved activity.
+    [[nodiscard]] const std::optional<ReaderApp::ReadingCounters>& TodayActivity() const {
+        return today_activity;
+    }
     /// Audio history position where the line after `backlog_id` began, or nothing when that
     /// line is the newest one (its audio runs until now).
     [[nodiscard]] std::optional<qint64> AudioEndFor(qint64 backlog_id) const;
@@ -306,6 +310,7 @@ private:
     std::optional<ReaderApp::TextLine> last_line;
     std::optional<ReaderApp::PresentedLine> last_presented;
     std::optional<ReaderApp::ReadingCounters> published_activity;
+    std::optional<ReaderApp::ReadingCounters> published_today;
     qint64 last_flush{};
     QString worker_title_id;
 
@@ -322,6 +327,7 @@ private:
     std::optional<ReaderApp::PresentedLine> current;
     std::optional<ReaderApp::PresentedLine> current_choices;
     std::optional<ReaderApp::ReadingCounters> session_activity;
+    std::optional<ReaderApp::ReadingCounters> today_activity;
     /// Recent narrative lines, oldest first, to find where a line's audio ends.
     QList<ReaderApp::PresentedLine> recent;
     std::unique_ptr<MediaCapture> media;

@@ -140,6 +140,11 @@ void CoresPanel::Reload() {
         shelf->Refresh();
     }
     all = shelf->Cores();
+#ifdef HOME_PUBLIC
+    // A published build lists the consoles' cores alone, whatever the published list holds. Take
+    // this out in the release that first offers a PC engine's core.
+    all.removeIf([](const CoreRow& row) { return row.pc_engine; });
+#endif
     CountGames();
     Filter();
     update();
@@ -354,7 +359,7 @@ void CoresPanel::AskRemove(const CoreRow& row) {
                 shelf->Remove(id);
             }
         },
-        QStringLiteral("Its games stay in the library and its saves stay in Furoshiki's folder."));
+        QStringLiteral("Games stay in the library and saves stay in the default folder."));
 }
 
 void CoresPanel::AskRollBack(const CoreRow& row) {
@@ -364,8 +369,8 @@ void CoresPanel::AskRollBack(const CoreRow& row) {
     }
     Play(1);
     const QString id = row.id;
-    const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the revision before");
-    ask(QStringLiteral("Roll the %1 core back to %2?").arg(row.system, to), {QStringLiteral("ROLL BACK"), QStringLiteral("CANCEL")}, 0,
+    const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the previous revision");
+    ask(QStringLiteral("Roll back %1 core to %2?").arg(row.system, to), {QStringLiteral("ROLL BACK"), QStringLiteral("CANCEL")}, 0,
         [this, id](int chosen) {
             if (chosen == 0) {
                 shelf->RollBack(id);
@@ -755,9 +760,9 @@ void CoresPanel::PaintList(QPainter& p) {
         p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.5));
     }
     if (shown.isEmpty()) {
-        const QString said = all.isEmpty() ? (shelf->Fetched() ? QStringLiteral("No cores for this computer yet")
-                                                                : QStringLiteral("Loading the list of cores…"))
-                                            : QStringLiteral("No cores match");
+        const QString said = all.isEmpty() ? (shelf->Fetched() ? QStringLiteral("No cores available for this platform")
+                                                                : QStringLiteral("Loading cores…"))
+                                            : QStringLiteral("No matching cores");
         Put(p, style.row, right / 2, list_top + 40, said, style.muted, 2);
     }
     p.restore();
@@ -906,18 +911,18 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
     double y = 104;
     QString notice;
     if (row.crashed) {
-        notice = row.has_previous ? QStringLiteral("Couldn't start this core last time. Roll it back, or start one of its games to try again.")
-                                  : QStringLiteral("Couldn't start this core last time. Start one of its games to try again.");
+        notice = row.has_previous ? QStringLiteral("This core failed to start last time. Roll it back or launch a game to try again.")
+                                  : QStringLiteral("This core failed to start last time. Launch a game to try again.");
     } else if (!row.pending.isEmpty()) {
-        notice = row.pending == QStringLiteral("remove")     ? QStringLiteral("Removed when Furoshiki starts again.")
-                 : row.pending == QStringLiteral("rollback") ? QStringLiteral("Rolled back when Furoshiki starts again.")
-                                                              : QStringLiteral("Updated when Furoshiki starts again.");
+        notice = row.pending == QStringLiteral("remove")     ? QStringLiteral("Will be removed on next restart.")
+                 : row.pending == QStringLiteral("rollback") ? QStringLiteral("Will roll back on next restart.")
+                                                              : QStringLiteral("Will update on next restart.");
     } else if (!row.needs_program.isEmpty() && (row.latest == 0 || !row.installed)) {
-        notice = QStringLiteral("Needs Furoshiki %1 or newer.").arg(row.needs_program);
+        notice = QStringLiteral("Requires Furoshiki %1 or newer.").arg(row.needs_program);
     } else if (row.local) {
-        notice = QStringLiteral("Installed from a file.");
+        notice = QStringLiteral("Installed from file.");
     } else if (row.built_in) {
-        notice = QStringLiteral("Built into this copy of Furoshiki.");
+        notice = QStringLiteral("Bundled with Furoshiki.");
     }
     if (!notice.isEmpty()) {
         Put(p, style.row, 0, y + 14, notice, row.crashed || !row.needs_program.isEmpty() ? style.accent : style.muted);
@@ -977,7 +982,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
         p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.5));
     }
     if (lines.isEmpty()) {
-        Put(p, style.row, 0, y + 22, QStringLiteral("No games of this system in the library or the scripts' lists yet."), style.muted);
+        Put(p, style.row, 0, y + 22, QStringLiteral("No games for this system in your library or script list yet."), style.muted);
     }
     p.restore();
 

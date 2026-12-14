@@ -88,7 +88,7 @@ class GameScriptsActivity : ReaderScreen() {
         val needs = ArrayList<String>()
         when (game.script) {
             Script.UPDATE -> needs += "Update available"
-            Script.TOO_NEW -> needs += "Needs a newer Furoshiki"
+            Script.TOO_NEW -> needs += "Update Furoshiki"
             Script.NONE -> if (game.inLibrary) needs += "No script"
             Script.NOT_INSTALLED -> if (game.inLibrary) needs += "Script not installed"
             else -> {}
@@ -241,10 +241,10 @@ class GameScriptsActivity : ReaderScreen() {
         fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.muted(toolbar)) }
         if (marked.isNotEmpty()) {
             toolbar.navigationIcon = icon(R.drawable.ic_reader_x_close)
-            toolbar.navigationContentDescription = "Unmark all"
+            toolbar.navigationContentDescription = "Deselect all"
             toolbar.setNavigationOnClickListener { marked.clear(); show() }
-            toolbar.subtitle = "${marked.size} marked"
-            menu.add(Menu.NONE, MENU_ALL, Menu.NONE, "Mark all").apply {
+            toolbar.subtitle = "${marked.size} selected"
+            menu.add(Menu.NONE, MENU_ALL, Menu.NONE, "Select all").apply {
                 setIcon(icon(R.drawable.ic_reader_x_select_all))
                 setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             }
@@ -481,7 +481,7 @@ class GameScriptsActivity : ReaderScreen() {
             Triple("Names", false) { names(markedIds()) },
             Triple("Box art", false) { art(markedIds()) },
         )) {
-            val said = listOf("Remove scripts…", "Mark all")
+            val said = listOf("Remove scripts…", "Select all")
             showDialog(MaterialAlertDialogBuilder(this).setItems(said.toTypedArray()) { _, at ->
                 if (at == 0) remove(markedIds()) else markAll()
             })
@@ -578,7 +578,7 @@ class GameScriptsActivity : ReaderScreen() {
             key.isEmpty() -> "Other"
             else -> Places.shortName(key)
         }
-        head.contentDescription = "Fold or open ${head.name.text}"
+        head.contentDescription = "Expand or collapse ${head.name.text}"
         val updates = its.count { it.script == Script.UPDATE }
         val wanting = if (library) its.count { needsOf(it).isNotEmpty() } else 0
         // What wants doing, else how many: the heading's name keeps its room on a phone.
@@ -589,7 +589,7 @@ class GameScriptsActivity : ReaderScreen() {
         head.count.setTextColor(if (updates > 0 || wanting > 0) ListParts.accent(head) else ListParts.muted(head))
         // While marking: Mark all for the section.
         head.action.visibility = if (marked.isNotEmpty() && open) View.VISIBLE else View.GONE
-        head.action.text = "Mark all"
+        head.action.text = "Select all"
         head.action.setOnClickListener {
             val ids = its.map { it.id }
             if (ids.all { it in marked }) marked.removeAll(ids.toSet()) else marked.addAll(ids)
@@ -668,7 +668,7 @@ class GameScriptsActivity : ReaderScreen() {
             game.entry != null && game.script in listOf(Script.NOT_INSTALLED, Script.UPDATE)) { install(ids) }
         act("Install names", game.names == Names.AVAILABLE || game.names == Names.READY) { names(ids) }
         act("Find box art", !game.cover || !game.spine) { art(ids) }
-        act(if (game.id in marked) "Unmark" else "Mark", true) { toggle(game.id) }
+        act(if (game.id in marked) "Deselect" else "Select", true) { toggle(game.id) }
         act("Remove script…", game.script in listOf(Script.INSTALLED, Script.OWN, Script.UPDATE), hot = true) { remove(ids) }
         sheet.setContentView(android.widget.ScrollView(this).apply { addView(column) })
         showDialog(sheet)
@@ -727,7 +727,7 @@ class GameScriptsActivity : ReaderScreen() {
     private fun install(ids: List<String>) {
         val wanted = discsOf(ids).filter { it.entry != null && it.script != Script.TOO_NEW }
         if (wanted.isEmpty()) {
-            say("No downloadable scripts for the marked games")
+            say("No downloadable scripts for the selected games")
             return
         }
         runWork("Installing scripts", wanted) { installOne(it) }
@@ -777,7 +777,7 @@ class GameScriptsActivity : ReaderScreen() {
     private fun names(ids: List<String>) {
         val wanted = discsOf(ids).filter { it.names == Names.AVAILABLE || it.names == Names.READY }
         if (wanted.isEmpty()) {
-            say("No names dictionaries to install for the marked games")
+            say("No names dictionaries to install for the selected games")
             return
         }
         val fetchedNames = HashSet<String>()
@@ -807,7 +807,7 @@ class GameScriptsActivity : ReaderScreen() {
     private fun art(ids: List<String>) {
         val wanted = gamesOf(ids).filter { !it.cover || !it.spine }
         if (wanted.isEmpty()) {
-            say("The marked games have box art")
+            say("Selected games already have box art")
             return
         }
         var found = 0

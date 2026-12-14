@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ocr_client.h"
+#include "ocr_local.h"
 #include "ocr_helper.h"
 
 #include <QBuffer>
@@ -43,8 +44,23 @@ OcrClient::OcrClient(QObject* parent) : QObject(parent), net(new QNetworkAccessM
 void OcrClient::Set(const Lines::Helper& helper_) {
     Unfollow();
     // A helper installed on this computer says where it answers itself (ocr_helper.h).
-    helper = Refreshed(helper_);
-    helper.address = Lines::CleanHelperAddress(helper.address);
+    delete local;
+    local = nullptr;
+    if (helper_.address == Lines::BuiltInAddress) {
+        helper = helper_;
+        LocalOcr::UseReader(helper_.builtin_engine);
+        local = new LocalOcr(this);
+        connect(local, &LocalOcr::Answered, this, &OcrClient::Answered);
+        connect(local, &LocalOcr::Chosen, this, &OcrClient::Chosen);
+        connect(local, &LocalOcr::Tested, this, &OcrClient::Tested);
+        connect(local, &LocalOcr::Placed, this, &OcrClient::Placed);
+        connect(local, &LocalOcr::Line, this, &OcrClient::Line);
+        connect(local, &LocalOcr::OnScreen, this, &OcrClient::OnScreen);
+        connect(local, &LocalOcr::StatusChanged, this, &OcrClient::StatusChanged);
+    } else {
+        helper = Refreshed(helper_);
+        helper.address = Lines::CleanHelperAddress(helper.address);
+    }
     pushing = false;
     waking = false;
     sent = taken = 0;
@@ -65,7 +81,7 @@ QNetworkRequest OcrClient::Request(const QString& path, int timeout_ms) const {
 void OcrClient::Json(const QString& verb, const QString& path, const QJsonObject& body, int timeout_ms,
                      std::function<void(bool, const QJsonObject&, const QString&)> then) {
     if (!Configured()) {
-        then(false, {}, QStringLiteral("the OCR helper's address is not set"));
+        then(false, {}, QStringLiteral("the OCR service's address is not set"));
         return;
     }
     QNetworkRequest request = Request(path, timeout_ms);
@@ -102,13 +118,16 @@ void OcrClient::Say(const QString& state_, const QString& error) {
 }
 
 QString OcrClient::Status() const {
+    if (local) {
+        return local->Status();
+    }
     if (!Configured()) {
         return QStringLiteral("not set up");
     }
     if (waking && OcrHelper::Instance().Starting()) {
-        return QStringLiteral("starting the helper · ") + helper.address;
+        return QStringLiteral("starting · ") + helper.address;
     }
-    QString said = (state.isEmpty() ? QStringLiteral("not asked yet") : state) + QStringLiteral(" · ") + helper.address;
+    QString said = (state.isEmpty() ? QStringLiteral("idle") : state) + QStringLiteral(" · ") + helper.address;
     if (!last_error.isEmpty()) {
         said += QStringLiteral(" · ") + last_error;
     }
@@ -116,29 +135,32 @@ QString OcrClient::Status() const {
 }
 
 QString OcrClient::Said() const {
+    if (local) {
+        return local->Said();
+    }
     if (!Configured()) {
-        return QStringLiteral("The OCR helper isn't set up yet. Enter its address");
+        return QStringLiteral("The OCR service isn't set up yet. Enter its address");
     }
     if (waking && OcrHelper::Instance().Starting()) {
-        return QStringLiteral("Starting the OCR helper…");
+        return QStringLiteral("Starting OCR…");
     }
     if (state.isEmpty()) {
-        return QStringLiteral("Connecting to the OCR helper at %1…").arg(helper.address);
+        return QStringLiteral("Connecting to the OCR service at %1…").arg(helper.address);
     }
     if (state == QStringLiteral("reading")) {
         return QStringLiteral("Reading");
     }
     if (state == QStringLiteral("answers")) {
-        return last_error.isEmpty() ? QStringLiteral("Connected to the OCR helper")
-                                    : QStringLiteral("The OCR helper has no picture source called \"%1\". Check the picture source").arg(helper.source);
+        return last_error.isEmpty() ? QStringLiteral("Connected to the OCR service")
+                                    : QStringLiteral("Picture source \"%1\" wasn't found on the OCR service. Check the source name.").arg(helper.source);
     }
     if (state == QStringLiteral("refused")) {
-        return QStringLiteral("The OCR helper refused the token. Check the token");
+        return QStringLiteral("OCR service token was rejected. Check your token.");
     }
     if (state == QStringLiteral("waiting")) {
-        return QStringLiteral("The OCR helper is reading for another program. Close that one first");
+        return QStringLiteral("The OCR service is busy with another device.");
     }
-    return QStringLiteral("Couldn't reach the OCR helper at %1. Check that it is installed and running%2")
+    return QStringLiteral("Couldn't reach the OCR service at %1. Check its address and that it is running%2")
         .arg(helper.address, last_error.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(last_error));
 }
 
@@ -162,6 +184,10 @@ void OcrClient::Wake(std::function<void(bool, const QString&)> then) {
 }
 
 void OcrClient::Ask() {
+    if (local) {
+        local->Ask();
+        return;
+    }
     Wake([this](bool awake, const QString& why) {
         if (!awake) {
             Say(QStringLiteral("no answer"), why);
@@ -255,6 +281,10 @@ QJsonObject OcrClient::WithGame(const QJsonObject& games, const QString& game, c
 }
 
 void OcrClient::ReadAsked(std::function<void(bool ok, const QString& what)> then) {
+    if (local) {
+        local->ReadAsked(std::move(then));
+        return;
+    }
     Json(QStringLiteral("POST"), QStringLiteral("/api/ocr/now"), QJsonObject{{QStringLiteral("ask"), true}}, 20000,
          [then](bool ok, const QJsonObject& answer, const QString& error) {
              if (then) {
@@ -265,6 +295,10 @@ void OcrClient::ReadAsked(std::function<void(bool ok, const QString& what)> then
 }
 
 void OcrClient::Choose(const QString& game, const QRectF& area, const QList<Lines::Box>& more) {
+    if (local) {
+        local->Choose(area, more);
+        return;
+    }
     Wake([this, game, area, more](bool awake, const QString& why) {
         if (!awake) {
             Say(QStringLiteral("no answer"), why);
@@ -310,6 +344,11 @@ void OcrClient::ChooseNow(const QString& game, const QRectF& area, const QList<L
 }
 
 bool OcrClient::Push(const QImage& picture) {
+    if (local) {
+        ++sent;
+        ++taken;
+        return local->Push(picture);
+    }
     if (!Configured() || picture.isNull() || pushing || waking) {
         return false;
     }
@@ -347,13 +386,17 @@ bool OcrClient::Push(const QImage& picture) {
             Say(QStringLiteral("reading"), QString());
         } else if (!answer.value(QStringLiteral("in_use")).toBool()) {
             // Another device chose another picture there: the helper reads one at a time.
-            Say(QStringLiteral("waiting"), QStringLiteral("the helper reads another picture source now"));
+            Say(QStringLiteral("waiting"), QStringLiteral("busy with another device"));
         }
     });
     return true;
 }
 
 void OcrClient::Test(const QRectF& area) {
+    if (local) {
+        local->Test(area);
+        return;
+    }
     Json(QStringLiteral("POST"), QStringLiteral("/api/ocr/test"),
          helper.engine.isEmpty()
              ? QJsonObject{{QStringLiteral("rect"), QJsonArray{area.x(), area.y(), area.width(), area.height()}}, {QStringLiteral("source"), helper.source}}
@@ -382,6 +425,10 @@ OcrClient::Read OcrClient::ReadOf(const QJsonObject& line) {
 }
 
 void OcrClient::Follow() {
+    if (local) {
+        local->Follow();
+        return;
+    }
     if (following || !Configured()) {
         return;
     }
@@ -393,6 +440,9 @@ void OcrClient::Follow() {
 }
 
 void OcrClient::Unfollow() {
+    if (local) {
+        local->Unfollow();
+    }
     following = false;
     ++generation; // what is still on its way is no longer wanted
     pushing = false;

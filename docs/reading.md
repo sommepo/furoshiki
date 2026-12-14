@@ -8,12 +8,12 @@ Hover or click a word on the desktop (or tap it on Android) to open a dictionary
 
 Supported games also have character names dictionaries built from [VNDB](https://vndb.org), prioritised ahead of general dictionaries. Hovering a character's name opens a card with their portrait, full name, reading, role, and description.
 
-Each Anki card includes the word, full sentence, screenshot, and line audio (optionally trimmed to voice), plus optional [offline word audio](word-audio.md) from Anki's Local Audio Server add-on. On Android, card buttons are inside the popup; on the desktop, you can use the popup buttons or these keyboard shortcuts:
+Your card template (Settings › Anki › Anki setup) controls what Anki receives. Furoshiki fills it in by the names of your note type's fields: a *Word*, *Reading*, *Sentence*, *Meaning*, *Picture*, or *Sentence Audio* field gets the word, its reading, the full sentence, the definition, a screenshot, or the line's recording. Choose *Add to Anki with audio* to include the line recording (optionally trimmed to the voice). [Offline word audio](word-audio.md) from Anki's Local Audio Server add-on can be added too. On Android, card buttons are inside the popup; on the desktop, you can use the popup buttons or these keyboard shortcuts:
 
 | Key | Action |
 | --- | --- |
 | `Ctrl+D` | Add sentence card |
-| `Ctrl+W` | Add word-only card |
+| `Ctrl+W` | Add card for the word looked up |
 | `Ctrl+Z` | Undo last card |
 | `Ctrl+H` | Open backlog |
 | `Ctrl+G` | Pause game |
@@ -39,7 +39,7 @@ On the desktop (Windows and Linux), you can also read without a pointer at all, 
 | --- | --- |
 | D-pad Left / Right | Previous / next word (hold to repeat) |
 | D-pad Up / Down | Line above / below (swapped in vertical text) |
-| `LB` / `RB` | Previous / next new word: one that is not in Anki and is not among the most common words (Settings › Controls › More › *Frequency threshold for Lookup mode*, 1,000 by default) |
+| `LB` / `RB` | Previous / next new word: one that is not in Anki and is not among the most common words (Settings › Controls › *Frequency threshold for Lookup mode*, 1,000 by default) |
 | Right stick Left / Right | Shorten / lengthen word selection by one character |
 | Right stick Up / Down | Scroll popup |
 | `LT` / `RT` | Previous / next popup tab (*Words*, *Grammar*, *Kanji*, *Names*) |

@@ -70,7 +70,7 @@
     <string name="reader_dictionaries">Dictionaries</string>
     <string name="reader_anki_setup">Anki setup</string>
     <string name="reader_reload_profile">Reload game script</string>
-    <string name="reader_no_profile">No game script for this game. Choose Text Area from the Menu Bar to set it up</string>
+    <string name="reader_no_profile">No game script for this game. Open Game menu › Set OCR text area to use OCR</string>
     <string name="reader_profile_error">Couldn\'t load the game script: %1$s</string>
 
     <string name="reader_hotkey_panel">Show/hide text panel</string>
@@ -134,9 +134,9 @@
     <string name="reader_backlog_duplicates_removed_one">Removed 1 duplicate line</string>
     <string name="reader_backlog_duplicates_none">No duplicate lines found</string>
     <string name="reader_backlog_replay">Replay line audio</string>
-    <string name="reader_backlog_replay_none">No audio kept for this line</string>
-    <string name="reader_backlog_replay_no_game">Couldn\'t play the line: no game is running</string>
-    <string name="reader_backlog_replay_audio_off">Turn on Record game audio in Cards settings to replay lines</string>
+    <string name="reader_backlog_replay_none">No audio saved for this line</string>
+    <string name="reader_backlog_replay_no_game">Couldn\'t play audio: no game is running</string>
+    <string name="reader_backlog_replay_audio_off">Turn on Record game audio in Settings › Anki to replay lines</string>
 
     <!-- Statistics -->
     <string name="reader_stats_today">Today</string>
@@ -170,8 +170,8 @@
     <string name="reader_dict_setup">Setup…</string>
     <string name="reader_dict_setup_export">Export setup…</string>
     <string name="reader_dict_setup_import">Import setup…</string>
-    <string name="reader_dict_setup_exported">Exported the setup of %1$d dictionaries</string>
-    <string name="reader_dict_setup_exported_one">Exported the setup of 1 dictionary</string>
+    <string name="reader_dict_setup_exported">Exported setup for %1$d dictionaries</string>
+    <string name="reader_dict_setup_exported_one">Exported setup for 1 dictionary</string>
     <string name="reader_dict_setup_imported">Setup imported for %1$d dictionaries</string>
     <string name="reader_dict_setup_imported_one">Setup imported for 1 dictionary</string>
     <string name="reader_dict_setup_missing">%1$d not installed</string>
@@ -183,7 +183,7 @@
     <string name="reader_dict_import_files">Files</string>
     <string name="reader_dict_import_folders">Folders</string>
     <!-- Added to the empty list's line where an earlier version's dictionary file is still on the device. -->
-    <string name="reader_dict_old_file">Dictionaries from an older version need importing again.</string>
+    <string name="reader_dict_old_file">Dictionaries from an older version must be re-imported.</string>
     <string name="reader_dict_none">No dictionaries yet. Download the recommended dictionaries, or import Yomitan dictionaries (.zip).</string>
     <!-- Recommended starter dictionaries (RecommendedDictionaries.kt), downloaded and imported when none are installed. -->
     <string name="reader_dict_recommended">Download recommended dictionaries (about %1$d MB)</string>
@@ -259,33 +259,33 @@
     <string name="reader_dict_kind_many">Popup categories…</string>
     <string name="reader_dict_cards_many">Language categories…</string>
     <string name="reader_anki_no_category">No dictionary is set to %1$s. Set one in Dictionaries, or that field stays empty.</string>
-    <string name="reader_dict_marker">Card marker (tap to copy)</string>
+    <string name="reader_dict_marker">Field placeholder (tap to copy)</string>
     <string name="reader_dict_marker_copied">Copied</string>
     <string name="reader_dict_enabled">Use %1$s</string>
     <string name="reader_dict_drag">Drag to reorder</string>
     <string name="reader_dict_sort">Sort by popup category…</string>
     <string name="reader_dict_sort_words_first">Words, grammar, kanji, names, frequency and pitch</string>
     <string name="reader_dict_sort_done">Sorted by popup category</string>
-    <string name="reader_dict_mark_all">Mark all</string>
+    <string name="reader_dict_mark_all">Select all</string>
     <string name="reader_dict_section_extra">Frequency and pitch</string>
     <string name="reader_dict_section_on">%1$d of %2$d on</string>
     <string name="reader_dict_section_found">%1$d found</string>
     <string name="reader_dict_search">Search dictionaries</string>
     <string name="reader_dict_search_clear">Close search</string>
     <string name="reader_dict_advanced">Advanced</string>
-    <string name="reader_dict_unmark">Unmark all</string>
-    <string name="reader_dict_mark_one">Mark</string>
-    <string name="reader_dict_unmark_one">Unmark</string>
-    <string name="reader_dict_marked_hidden">%1$d marked · %2$d not shown</string>
+    <string name="reader_dict_unmark">Deselect all</string>
+    <string name="reader_dict_mark_one">Select</string>
+    <string name="reader_dict_unmark_one">Deselect</string>
+    <string name="reader_dict_marked_hidden">%1$d selected · %2$d hidden</string>
     <string name="reader_dict_lands_after">After %1$s</string>
     <string name="reader_dict_lands_before">Before %1$s</string>
     <string name="reader_dict_lands_in">In %1$s</string>
-    <string name="reader_dict_lands_not">Can\'t go in %1$s</string>
-    <string name="reader_dict_order_changed">Order changed</string>
+    <string name="reader_dict_lands_not">Can\'t move into %1$s</string>
+    <string name="reader_dict_order_changed">Order updated</string>
     <string name="reader_dict_cell_auto">Auto</string>
     <string name="reader_dict_cell_expanded">Expanded</string>
     <string name="reader_dict_cell_collapsed">Collapsed</string>
-    <string name="reader_dict_fold_section">Fold or open %1$s</string>
+    <string name="reader_dict_fold_section">Expand or collapse %1$s</string>
     <string name="reader_dict_on">On</string>
     <string name="reader_dict_off">Off</string>
     <string name="reader_dict_move">Move…</string>
@@ -296,8 +296,8 @@
     <string name="reader_dict_redo">Redo</string>
     <string name="reader_dict_done">Done</string>
     <string name="reader_dict_put_back">Cancel</string>
-    <string name="reader_dict_marked">%1$d marked</string>
-    <string name="reader_dict_mark_first">Mark dictionaries first, or drag one by its handle</string>
+    <string name="reader_dict_marked">%1$d selected</string>
+    <string name="reader_dict_mark_first">Select dictionaries first, or drag one by its handle</string>
     <plurals name="reader_dict_moving">
         <item quantity="one">Moving 1</item>
         <item quantity="other">Moving %1$d</item>
@@ -330,6 +330,7 @@
     <string name="reader_anki_model">Note type</string>
     <string name="reader_anki_fields">Fields</string>
     <string name="reader_anki_suggest">Auto-fill fields</string>
+    <string name="reader_anki_fill_for">Fill fields for %1$s</string>
     <string name="reader_anki_tags">Tags</string>
     <string name="reader_anki_allow_duplicates">Allow duplicate cards</string>
     <string name="reader_anki_duplicates_anywhere">Check duplicates in all decks</string>
@@ -337,23 +338,35 @@
     <string name="reader_anki_save">Save</string>
     <string name="reader_anki_saved">Saved</string>
     <!-- Save with every field of the note type empty: nothing is saved, and this says what to do. -->
-    <string name="reader_anki_fields_empty_title">No field is filled in</string>
-    <string name="reader_anki_fields_empty">Cards made now would be empty, so nothing was saved. Choose which field gets the word: tap that field and pick {expression}. Then tap Save.</string>
+    <string name="reader_anki_fields_empty_title">No fields mapped</string>
+    <string name="reader_anki_fields_empty">Map at least one field first. Tap a field and choose {expression}, then tap Save.</string>
     <string name="reader_anki_connected_short">Connected</string>
     <string name="reader_anki_connect_failed">Couldn\'t connect: %1$s</string>
 
     <!-- Preferences: the first page, then one page per section -->
     <string name="reader_pref_category_settings">Settings</string>
     <string name="reader_find_setting">Search settings</string>
-    <string name="reader_section_reading">Reading</string>
-    <string name="reader_section_reading_summary">Text panel, furigana, statistics in game, clipboard</string>
+    <string name="reader_section_text_panel">Text panel</string>
+    <string name="reader_section_text_panel_summary">Furigana, text size, position</string>
+    <string name="reader_section_stats_line">Statistics in game</string>
+    <string name="reader_section_stats_line_summary">Style, period, daily goal, size</string>
+    <string name="reader_section_reading_clock">Reading clock</string>
+    <string name="reader_section_reading_clock_summary">Pause, idle timeout</string>
     <string name="reader_section_popup">Popup</string>
-    <string name="reader_section_popup_summary">Theme, size</string>
-    <string name="reader_section_cards">Cards</string>
-    <string name="reader_section_sources">Sources</string>
-    <string name="reader_section_sources_summary">Text server</string>
-    <string name="reader_section_controller">Controller</string>
-    <string name="reader_section_controller_summary">Pointer, shortcut buttons</string>
+    <string name="reader_section_popup_summary">Tap to look up, theme, size</string>
+    <string name="reader_section_cards">Anki</string>
+    <!-- Where each line goes besides the popup: clipboard, and on the dev line a text server. -->
+    <string name="reader_section_sources">Text output</string>
+    <string name="reader_section_sources_summary">Clipboard</string>
+    <string name="reader_section_controller">Touch &amp; pointer</string>
+    <string name="reader_section_controller_summary">On-screen buttons, pointer, Lookup mode</string>
+    <string name="reader_cat_appearance">Appearance</string>
+    <string name="reader_cat_content">Content</string>
+    <string name="reader_cat_word_audio">Word audio</string>
+    <string name="reader_cat_behaviour">Behaviour</string>
+    <string name="reader_cat_touch">Touch &amp; screen</string>
+    <string name="reader_cat_pointer">Pointer</string>
+    <string name="reader_cat_lookup_mode">Lookup mode</string>
     <!-- The row that opens the rest of a page (androidx.preference's own name for it). -->
     <string name="expand_button_title">More</string>
     <string name="reader_section_dictionaries_summary">Yomitan dictionaries</string>
@@ -379,8 +392,9 @@
     <string name="reader_pref_cursor_toggle">Toggle instead of hold</string>
     <string name="reader_pref_read_mark">Lookup mode mark</string>
     <string name="reader_pref_read_hints">Lookup mode hints</string>
-    <string name="reader_pref_read_skip_rank">Frequency threshold for Lookup mode</string>
+    <string name="reader_pref_read_skip_rank">Lookup frequency limit</string>
     <string name="reader_pref_read_skip_rank_off">Off</string>
+    <string name="reader_pref_read_min_reviews">Lookup review limit</string>
     <string name="reader_pref_cursor_speed">Pointer speed</string>
     <string name="reader_pref_hover_delay">Popup delay</string>
     <string name="reader_pref_cursor_frame">Snap to characters</string>
@@ -390,7 +404,7 @@
     <string name="reader_panel_settings">Text panel settings</string>
     <string name="reader_volume_advance">Volume buttons advance text</string>
     <string name="reader_pref_panel_enabled_summary"></string>
-    <string name="reader_pref_panel_auto_hide">Hide text panel when game text can be tapped</string>
+    <string name="reader_pref_panel_auto_hide">Auto-hide when game text is tappable</string>
     <string name="reader_pref_panel_display">Text panel display</string>
     <string name="reader_pref_panel_position">Text panel position</string>
     <string name="reader_pref_panel_height">Text panel maximum height</string>
@@ -398,13 +412,24 @@
     <string name="reader_pref_font_size">Text panel text size</string>
     <string name="reader_pref_furigana">Furigana</string>
     <string name="reader_pref_show_choices">Show choices</string>
-    <string name="reader_pref_reread_colour">Highlight lines read before</string>
+    <string name="reader_pref_reread_colour">Highlight previously seen lines</string>
     <string name="reader_pref_stats_paused">Pause stats</string>
     <string name="reader_pref_stats_paused_summary"></string>
-    <string name="reader_pref_idle_minutes">Idle after</string>
+    <string name="reader_pref_idle_minutes">Idle timeout</string>
     <string name="reader_pref_session_hud">Statistics in game</string>
     <string name="reader_pref_session_hud_summary"></string>
     <string name="reader_pref_stats_style">Reading stats style</string>
+    <string name="reader_pref_stats_scope">Reading stats period</string>
+    <string-array name="reader_stats_scope_entries">
+        <item>Session</item>
+        <item>Today</item>
+    </string-array>
+    <string-array name="reader_stats_scope_values" translatable="false">
+        <item>session</item>
+        <item>day</item>
+    </string-array>
+    <string name="reader_pref_stats_goal">Show daily goal</string>
+    <string name="reader_pref_stats_scale">Reading stats size</string>
     <string-array name="reader_stats_style_entries">
         <item>Same as popup</item>
         <item>Console colours</item>
@@ -449,12 +474,6 @@
         <item>notebook</item>
         <item>ki</item>
     </string-array>
-    <string name="reader_pref_hook_enabled">Text server</string>
-    <string name="reader_pref_hook_port">Port</string>
-    <string name="reader_pref_hook_lan">Allow network access</string>
-    <string name="reader_pref_hook_lan_summary"></string>
-    <string name="reader_pref_hook_format">Message format</string>
-    <string name="reader_pref_hook_speaker">Include speaker</string>
     <string name="reader_pref_clipboard_auto">Copy lines to clipboard</string>
     <string name="reader_pref_capture_audio">Record game audio</string>
     <string name="reader_pref_card_audio">Card audio</string>
@@ -518,16 +537,6 @@
         <item>bottom</item>
         <item>top</item>
     </string-array>
-    <string-array name="reader_hook_format_entries">
-        <item>Plain text</item>
-        <item>JSON {"sentence": …}</item>
-        <item>JSON event with speaker, furigana and ids</item>
-    </string-array>
-    <string-array name="reader_hook_format_values" translatable="false">
-        <item>plain</item>
-        <item>sentence</item>
-        <item>json</item>
-    </string-array>
 
     <string name="reader_setup_dictionaries_title">Dictionaries</string>
     <string name="reader_setup_dictionaries_description">A dictionary is needed to look up words. Download a Yomitan dictionary (.zip), such as Jitendex, then import the file.</string>
@@ -542,7 +551,7 @@
     <string name="reader_start_step_done">%1$s: Done</string>
     <string name="reader_start_done">Done</string>
     <string name="reader_start_later">You can change these in Settings</string>
-    <string name="reader_pref_word_mark">Looked-up word mark</string>
+    <string name="reader_pref_word_mark">Highlight looked-up word</string>
     <string name="reader_pref_popup_theme">Popup theme</string>
     <string-array name="reader_popup_theme_entries">
         <item>Match home theme</item>
@@ -668,9 +677,9 @@
     <string-array name="reader_popup_fold_entries">
         <item>Automatic</item>
         <item>Never</item>
-        <item>After the first</item>
-        <item>After the first two</item>
-        <item>After the first three</item>
+        <item>After 1st</item>
+        <item>After 2nd</item>
+        <item>After 3rd</item>
     </string-array>
     <string-array name="reader_popup_fold_values" translatable="false">
         <item>-1</item>
@@ -692,7 +701,7 @@
     <string-array name="reader_popup_recall_entries">
         <item>Off</item>
         <item>Words in Anki</item>
-        <item>Words looked up before</item>
+        <item>Previously looked up</item>
     </string-array>
     <string-array name="reader_popup_recall_values" translatable="false">
         <item>off</item>
@@ -702,7 +711,7 @@
     <string name="reader_pref_popup_audio">Word audio</string>
     <string-array name="reader_popup_audio_entries">
         <item>Speaker button</item>
-        <item>Play when the popup opens</item>
+        <item>Auto-play on lookup</item>
         <item>Off</item>
     </string-array>
     <string-array name="reader_popup_audio_values" translatable="false">
@@ -716,8 +725,8 @@
     <string name="reader_word_audio_local_summary">%1$s · %2$s recordings</string>
     <string name="reader_word_audio_local_broken">%1$s · can\'t be read</string>
     <string name="reader_word_audio_local_on">Offline word audio on: %1$s recordings</string>
-    <string name="reader_word_audio_local_unreadable">Couldn\'t read %1$s. Choose the android.db made by the Local Audio Server add-on for Anki.</string>
-    <string name="reader_word_audio_local_nowhere">Couldn\'t open that file where it is. Choose it from the device\'s storage in the file picker, not from Recent.</string>
+    <string name="reader_word_audio_local_unreadable">Couldn\'t read %1$s. Choose the android.db file from the Local Audio Server add-on for Anki.</string>
+    <string name="reader_word_audio_local_nowhere">Couldn\'t open that file. Select it from device storage instead of Recent.</string>
     <string name="reader_word_audio_local_choose">Choose file…</string>
     <string name="reader_word_audio_local_turn_off">Turn off</string>
     <string name="reader_pref_scan_replacements">Text replacements</string>
@@ -735,7 +744,7 @@
     </plurals>
     <string name="reader_dict_not_now">Not now</string>
     <string name="reader_dict_updates_reimport_title">Import again to check for updates</string>
-    <string name="reader_dict_updates_reimport">Dictionaries imported before this version don\'t have update links. Import them again to keep your settings and check for updates. Only dictionaries whose makers publish updates can be checked.</string>
+    <string name="reader_dict_updates_reimport">Dictionaries imported in an earlier version don\'t have update links. Re-import them to enable update checks while keeping your settings.</string>
     <string name="reader_dict_update">Update</string>
     <string name="reader_dict_update_count">Updating %1$d of %2$d</string>
     <plurals name="reader_dict_updates_found">
@@ -746,19 +755,19 @@
         <item quantity="one">Updated %d dictionary</item>
         <item quantity="other">Updated %d dictionaries</item>
     </plurals>
-    <string name="reader_dict_rename">Name in the popup…</string>
+    <string name="reader_dict_rename">Display name…</string>
     <string name="reader_dict_css">Custom CSS…</string>
     <string name="reader_dict_fold">Collapsible dictionary</string>
     <string name="reader_dict_fold_open">Always expanded</string>
     <string name="reader_dict_fold_folded">Always collapsed</string>
     <string name="reader_pref_popup_css">Custom CSS</string>
     <string name="reader_pref_popup_css_summary"></string>
-    <string name="reader_pref_popup_import">Import popup style…</string>
+    <string name="reader_pref_popup_import">Import popup theme…</string>
     <string name="reader_pref_popup_import_summary"></string>
-    <string name="reader_pref_popup_export">Export popup style…</string>
-    <string name="reader_popup_style_imported">Popup style imported</string>
-    <string name="reader_popup_style_exported">Popup style exported</string>
-    <string name="reader_popup_style_failed">Couldn\'t import the popup style: %1$s</string>
+    <string name="reader_pref_popup_export">Export popup theme…</string>
+    <string name="reader_popup_style_imported">Popup theme imported</string>
+    <string name="reader_popup_style_exported">Popup theme exported</string>
+    <string name="reader_popup_style_failed">Couldn\'t import popup theme: %1$s</string>
     <string name="reader_pref_popup_mark_unknown">Highlight words not in Anki</string>
     <string name="reader_pref_popup_lookups">Lookup history</string>
     <string-array name="reader_popup_lookups_entries">
@@ -802,7 +811,7 @@
         <item>marker</item>
         <item>none</item>
     </string-array>
-    <string name="reader_pref_word_mark_colour">Mark colour</string>
+    <string name="reader_pref_word_mark_colour">Highlight colour</string>
     <string-array name="reader_word_mark_colour_entries">
         <item>Theme colour</item>
         <item>Yellow</item>

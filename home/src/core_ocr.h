@@ -3,8 +3,9 @@
 
 #pragma once
 
-// A game a core plays that has no script, read by OCR (docs/furoshiki-3.md, "A core's game read
-// by OCR"). The picture is the core's own (reader_core.h, READER_CORE_GRAB_PICTURE: the frame
+// A game a core plays, read by OCR (docs/furoshiki-3.md, "A core's game read by OCR"): one that no
+// script reads, or text areas drawn beside a game script for what the script does not read (a
+// menu, an item's description), each read by itself or only on request. The picture is the core's own (reader_core.h, READER_CORE_GRAB_PICTURE: the frame
 // cards are made from), not a window of the desktop; it goes to the OCR helper or service
 // (ocr_client.h) with the game's boxes, as a window's does, but only while what stands in the
 // boxes changes (ocr_gate.h): the core copies a frame four times a second on its own thread and

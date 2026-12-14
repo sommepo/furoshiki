@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ocr_source.h"
+#include "ocr_local.h"
 
 #include <QDateTime>
 #include "line_feed.h"
@@ -93,8 +94,13 @@ ReaderUi::ReadingSource::About OcrSource::Describe() const {
 
 bool OcrSource::Start(const Lines::Title& title_, const Lines::Helper& helper, QString& error) {
     Stop();
-    if (Lines::CleanHelperAddress(helper.address).isEmpty()) {
-        error = QStringLiteral("The OCR helper isn't set up yet. Set it up in Settings › Text & OCR.");
+    if (helper.address != Lines::BuiltInAddress && Lines::CleanHelperAddress(helper.address).isEmpty()) {
+        error = QStringLiteral("OCR isn't set up yet. Choose an engine in Settings › OCR.");
+        return false;
+    }
+    QString why;
+    if (helper.address == Lines::BuiltInAddress && !LocalOcr::Ready(&why)) {
+        error = why;
         return false;
     }
     if (title_.window.isEmpty() || !title_.area.isValid()) {

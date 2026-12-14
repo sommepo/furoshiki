@@ -237,7 +237,7 @@ void HomeWindow::HookFetch(const QString& kit) {
     }
     if (!Hooks::CanFetch(kit)) {
         sounds.Play(Sound::Refuse);
-        h.fetch_said = kit == QStringLiteral("frida") ? QStringLiteral("HOOK SCRIPTS NEED frida-inject, WHICH IS MISSING FROM FUROSHIKI'S hooks FOLDER. UNZIP FUROSHIKI AGAIN.")
+        h.fetch_said = kit == QStringLiteral("frida") ? QStringLiteral("HOOK SCRIPTS REQUIRE MISSING HOOK COMPONENTS. REINSTALL FUROSHIKI AND TRY AGAIN.")
                                                       : QStringLiteral("%1 WORKS ON WINDOWS ONLY. USE OCR HERE.").arg(Hooks::KitOf(kit).name.toUpper());
         update();
         return;
@@ -721,7 +721,7 @@ void HomeWindow::PaintHook(QPainter& p) {
         const double after = facts(WizardTop + 27, known);
         double said_at = after;
         if (have_scripts && w.row < h.found.size()) {
-            said_at += Wrapped(p, tiny, QRectF(WizardSide, after, ShelfRight - WizardSide, 40), h.found[w.row].file, l.muted) + 12;
+            said_at += Wrapped(p, tiny, QRectF(WizardSide, after, ShelfRight - WizardSide, 40), Hooks::Agent::ShownText(h.found[w.row].file), l.muted) + 12;
         }
         said_at += Wrapped(p, tiny, QRectF(WizardSide, said_at, ShelfRight - WizardSide, 40), Hooks::Agent::Credit, l.muted) + 12;
         if (!fetching.isEmpty()) {

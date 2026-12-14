@@ -5,10 +5,10 @@ To start
      (from a terminal: ./Furoshiki/reader-home; --window keeps it out of full screen).
   2. Say yes when it offers a dictionary (Jitendex, free, 39 MB), or choose your own
      Yomitan dictionaries. Lookups need one.
-  3. Install the game scripts of your games in Settings > Consoles (they are read from
+  3. Install the game scripts of your games in Settings > Game scripts (they are read from
      the published lists), then choose the folder your games are in, or "Add game".
   4. For Anki cards: open Anki with the AnkiConnect add-on (code 2055492159), then
-     Settings > Cards > Anki setup.
+     Settings > Anki > Anki setup.
 
 It needs an X11 desktop (or Xwayland), glibc 2.38 or newer, working OpenGL and Vulkan
 drivers, PulseAudio or PipeWire for sound, and fontconfig with a Japanese font

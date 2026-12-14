@@ -46,6 +46,13 @@ public:
         : AnkiError(QStringLiteral("AnkiConnect's answer was too large to read"), detail) {}
 };
 
+/// Anki answered and said no: the error text is its own. Other AnkiErrors mean that no usable
+/// answer came (Anki closed, the wrong address, a reply cut short).
+class AnkiRefused : public AnkiError {
+public:
+    explicit AnkiRefused(const QString& message) : AnkiError(message) {}
+};
+
 /// What Anki itself is asked to do about a note whose first field it already has.
 enum class Duplicates { Allow, RefuseInDeck, RefuseAnywhere };
 
@@ -62,6 +69,8 @@ namespace AnkiSearch {
 [[nodiscard]] QString Notes(const QList<qint64>& note_ids);
 /// Notes that have something in `field`, within `deck` and its subdecks unless it is empty.
 [[nodiscard]] QString HasField(const QString& deck, const QString& field);
+/// Notes of the note type `model`, to put after another term.
+[[nodiscard]] QString OfType(const QString& model);
 /// `text` for use inside a quoted term: nothing in it acts as a wildcard or ends the quote.
 [[nodiscard]] QString Escape(const QString& text);
 } // namespace AnkiSearch
@@ -172,6 +181,161 @@ private:
     QString key;
     int connect_timeout_ms;
     int read_timeout_ms;
+};
+
+/**
+ * One card as it is sent to Anki: where it goes, what its fields hold and what is done when Anki
+ * has the word already. A card made while Anki answers and one that waited on this computer are
+ * the same thing, and CardDelivery::Deliver sends both.
+ */
+struct CardJob {
+    QString deck;
+    QString model;
+    /// The tags as sent (CardBuilder::Tags).
+    QStringList tags;
+    Duplicates duplicates{Duplicates::RefuseInDeck};
+    /// Update existing card was on when the card was made.
+    bool update_existing{};
+    /// The deck existing notes are looked for in, or empty for the whole collection.
+    QString scope;
+    /// The note type's first field, when it was known; otherwise Anki is asked.
+    QString key_field;
+    /// Field name to template, for the rules of an update. Empty in a card kept by an older
+    /// version, which is only ever added.
+    QMap<QString, QString> templates;
+    /// The fields as built, with the three names below where the templates ask for them.
+    QMap<QString, QString> fields;
+    /// The names the picture and the line's clip are given in Anki, or empty for none.
+    QString picture;
+    QString clip;
+    /// The name the word's recording is given in Anki, when a field asks for one and the card
+    /// has a word. The recording itself is fetched at delivery.
+    QString word_audio;
+    QString word_expression;
+    QString word_reading;
+    /// The game's page and title, for a card that goes through VN Library's media add-on.
+    QString game_url;
+    QString game_title;
+
+    // What became of earlier tries, for a card that waits.
+    /// An add was sent and its answer never came; `before` are the notes of this note type
+    /// that had the word then.
+    bool sent{};
+    QList<qint64> before;
+    /// Anki's words when it refused the card, or empty.
+    QString refused;
+    /// Which of "picture" and "clip" were not in the queue's folder at the last try.
+    QStringList missing;
+    /// The user chose to send the card without its missing files.
+    bool without_missing{};
+    /// The size of each file as it was kept, to tell a damaged one. 0: not recorded.
+    qint64 picture_size{};
+    qint64 clip_size{};
+
+    [[nodiscard]] QJsonObject ToJson() const;
+    /// Reads a job, also one of the first form (deck, model, tags, duplicates, fields, picture,
+    /// clip), which is added and never updates a note.
+    [[nodiscard]] static CardJob FromJson(const QJsonObject& json);
+    /// The word (or line) the card is about: what its first mapped field holds, without markup.
+    [[nodiscard]] QString Title() const;
+};
+
+namespace CardDelivery {
+
+struct Media {
+    QByteArray picture;
+    QByteArray clip;
+};
+
+struct Options {
+    /// Where the word's recording is asked for (WordAudio::Recording), and its cache folder.
+    QStringList word_sources;
+    QString word_cache;
+    /// The field VN Library's media add-on asked an address for at this Anki, if known.
+    QString address_field;
+    /// For tests: what an address answers, in place of the network.
+    std::function<QByteArray(const QString& address)> fetcher;
+};
+
+struct Delivered {
+    enum class Kind { Added, Exists, Updated };
+    Kind kind{Kind::Added};
+    /// Added: the new note. Updated: the note that was brought up to date.
+    qint64 note{};
+    /// Exists and Updated: the notes Anki has for the word, of any note type.
+    QList<qint64> existing;
+    /// Added: the field the add-on wanted an address in, when one was given for this card.
+    QString address_field;
+    /// The note type's first field and what the card holds in it, when known.
+    QString key_field;
+    QString key_value;
+};
+
+/**
+ * Sends `job` with `media` (empty bytes for a file the card goes without: its place in the
+ * fields is taken out). Looks for the word first when duplicates are refused or an existing
+ * card is to be updated; an update goes only to a note of the job's own note type, the newest,
+ * and keeps the pronunciation that note has when none can be fetched. The names Anki stores the
+ * files under are the ones the fields get.
+ *
+ * `record`, when given, is called with the job right before the note is added, so that a caller
+ * that keeps jobs can save that an add went out. A job whose earlier add got no answer is first
+ * looked for in Anki, and counts as added when a note for it has appeared since.
+ *
+ * Throws AnkiRefused when Anki said no, another AnkiError when it did not answer.
+ */
+Delivered Deliver(AnkiConnectClient& client, CardJob& job, const Media& media, const Options& options,
+                  const std::function<void(const CardJob&)>& record = {});
+
+} // namespace CardDelivery
+
+/**
+ * Cards that wait on this computer for an Anki that answers: a folder with one JSON file a card
+ * and its picture and clip beside it. A card stays until Anki confirms it or the user discards
+ * it. One that Anki refused, or whose files are gone, waits for the user's answer and does not
+ * hold up the others. Safe to use from several threads.
+ */
+class CardQueue {
+public:
+    explicit CardQueue(QString folder_);
+
+    struct Entry {
+        QString id;
+        CardJob job;
+        /// True when the card is not sent again until the user says what to do with it.
+        [[nodiscard]] bool NeedsAnswer() const {
+            return !job.refused.isEmpty() || (!job.missing.isEmpty() && !job.without_missing);
+        }
+    };
+
+    /// Keeps `job` with its files. False when any of it could not be written: nothing is kept.
+    bool Keep(CardJob job, const CardDelivery::Media& media);
+    /// The cards that wait, oldest first.
+    [[nodiscard]] QList<Entry> Jobs() const;
+    [[nodiscard]] int Count() const;
+
+    /// False when Anki stopped answering before the end: the rest wait on.
+    using OnDelivered = std::function<void(const CardJob&, const CardDelivery::Delivered&)>;
+    /// Sends the cards that do not wait for an answer, oldest first.
+    bool Flush(AnkiConnectClient& client, const CardDelivery::Options& options, const OnDelivered& delivered = {});
+    /// The user's answers for one card. Retry sends a refused card again; SendWithoutMissing
+    /// sends it without the files that are gone. Each returns what went wrong, or nothing.
+    QString Retry(const QString& id, AnkiConnectClient& client, const CardDelivery::Options& options,
+                  const OnDelivered& delivered = {});
+    QString SendWithoutMissing(const QString& id, AnkiConnectClient& client, const CardDelivery::Options& options,
+                               const OnDelivered& delivered = {});
+    void Discard(const QString& id);
+
+private:
+    enum class Sent { Gone, Kept, Unreachable };
+    Sent Send(const QString& id, AnkiConnectClient& client, const CardDelivery::Options& options,
+              const OnDelivered& delivered, QString* failure);
+    [[nodiscard]] QString PathOf(const QString& id) const;
+    [[nodiscard]] std::optional<CardJob> Read(const QString& id) const;
+    bool Write(const QString& id, const CardJob& job) const;
+    void Remove(const QString& id, const CardJob& job) const;
+
+    QString folder;
 };
 
 } // namespace ReaderApp

@@ -143,6 +143,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 within(drawerHandle, x, y, 10 * density) || within(drawer, x, y, 0f)
         }
         ocr = io.github.sommepo.furoshiki.ocr.OcrSource(this, io.github.sommepo.furoshiki.ocr.SurfaceFrames(surface), gameId) { resumedNow && !inMenu && !leaving && started }
+        ocr?.onNoEngine = { askForEngine() }
         ReaderSession.ocrActive = ocr != null
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onMenuChord = { showMenu() }
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onGuideChord = { shoulder ->
@@ -228,6 +229,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         if (Console.TWO_SCREENS) chooseScreens(settings.map { it.first })
+        adoptOldStates()
         GameNative.load(path)?.let { fail(getString(R.string.game_start_failed, it.removePrefix("core: "))) } ?: run {
             // The game's other discs, for the menu's "Change disc".
             for (other in discPaths.drop(1)) GameNative.addDisc(other)
@@ -249,40 +251,176 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun hasStates(): Boolean =
         Console.KEY != "switch" && !Places.isPcEngine(Console.KEY) && GameNative.stateSlots() > 0
 
-    /** What was noted as the game was quit: its file, and the newest time of the console's saves. */
+    /** What was noted as the game was quit: its file, and the newest time of the game's saves. */
     private fun resumeNote(): File = ResumeNotes.file(this, Console.KEY, gameId, path)
 
-    /** The newest time any save of this console was written: a save newer than the state forbids the state. */
-    private fun newestSave(): Long = ResumeNotes.newestSave(this, Console.KEY)
+    /** Where the core says this game keeps its own saves (GameNative.saveSpots); empty when it names none. */
+    private fun saveSpots(): String = runCatching { GameNative.saveSpots(gameId) }.getOrDefault("")
+
+    /**
+     * The newest time a save of this game was written: a save newer than the state forbids the
+     * state. Another game's save changes nothing here where the core says which saves are this
+     * game's; with a core that does not, it is the newest of the console's.
+     */
+    private fun newestSave(spots: String = saveSpots()): Long = ResumeNotes.newestSave(this, Console.KEY, spots)
+
+    /**
+     * States written before their names had the game's ID are named after the game's file alone.
+     * They are this game's only when no other game of the console has a file of that name: then
+     * they are renamed, before the core looks for them.
+     */
+    private fun adoptOldStates() {
+        runCatching {
+            val id = gameId.ifEmpty { GameNative.identify(path)?.getOrNull(0).orEmpty() }
+            if (id.isEmpty()) return
+            val name = File(path).name
+            val listed = runCatching { JSONArray(Places.gamesFile(this, Console.KEY).readText()) }.getOrDefault(JSONArray())
+            for (i in 0 until listed.length()) {
+                val other = listed.optJSONObject(i)?.optString("path").orEmpty()
+                if (other.isNotEmpty() && other != path && File(other).name == name) return
+            }
+            val renamed = GameNative.adoptStates(Places.console(this, Console.KEY, "states"), name, id)
+            if (renamed > 0) Log.i("Furoshiki", "states: $renamed of $name renamed to carry its ID $id")
+        }.onFailure { Log.w("Furoshiki", "states: ${it.message}") }
+    }
+
+    /** The serial of the core's last answer about a state in [slot] ([what] 0 saved, 1 loaded), 0 with none. */
+    private fun stateSerial(what: Int, slot: Int): Long =
+        runCatching { GameNative.stateReply(what, slot)?.substringBefore('\n')?.toLongOrNull() }.getOrNull() ?: 0L
+
+    /**
+     * The core's answer about a state asked for after [before] (stateSerial then): true or false
+     * with its reason, or null when it has not answered yet.
+     */
+    private fun stateAnswer(what: Int, slot: Int, before: Long): Pair<Boolean, String>? {
+        val parts = runCatching { GameNative.stateReply(what, slot) }.getOrNull()?.split('\n', limit = 3) ?: return null
+        if ((parts.getOrNull(0)?.toLongOrNull() ?: 0L) == before) return null
+        return (parts.getOrNull(1) == "0") to parts.getOrNull(2).orEmpty()
+    }
+
+    /** Whether the core says how a save or a load went (READER_CORE_HAS_STATES). */
+    private fun statesAnswered(): Boolean = started && (GameNative.features() and 16) != 0
+
+    /**
+     * A slot saved or loaded from the menu, and the player told how it really went: the core's
+     * own answer where it gives one, waited for off the main thread.
+     */
+    private fun askState(save: Boolean, slot: Int) {
+        val what = if (save) 0 else 1
+        val before = stateSerial(what, slot)
+        val asked = if (save) GameNative.saveState(slot) else GameNative.loadState(slot)
+        val failed = if (save) "Couldn't save to slot $slot" else "Couldn't load slot $slot"
+        val done = if (save) "Saved to slot $slot" else "Loaded slot $slot"
+        if (!asked) {
+            Toast.makeText(this, failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!statesAnswered()) {
+            Toast.makeText(this, done, Toast.LENGTH_SHORT).show()
+            return
+        }
+        thread(name = "StateAnswer") {
+            val until = android.os.SystemClock.uptimeMillis() + STATE_ANSWER_AT_MOST_MS
+            var answer: Pair<Boolean, String>? = null
+            while (answer == null && android.os.SystemClock.uptimeMillis() < until && !leaving) {
+                Thread.sleep(50)
+                answer = stateAnswer(what, slot, before)
+            }
+            val said = when {
+                answer == null -> if (save) "Slot $slot may not be saved: timed out" else "Slot $slot may not be loaded: timed out"
+                answer.first -> done
+                answer.second.isEmpty() -> failed
+                else -> "$failed: ${answer.second}"
+            }
+            Log.i("Furoshiki", "saves: $said")
+            runOnUiThread { if (!leaving && !isFinishing && !isDestroyed) Toast.makeText(this, said, Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     /**
      * The state written as the game is quit, waited for (the core writes it on its own thread, and
      * only while the game runs: it is let run for that long). On the thread that ends the game.
      */
-    private fun saveResume(): Boolean {
+    private fun saveResume(atMostMs: Long = RESUME_SAVE_AT_MOST_MS): Boolean {
+        resumeWhy = ""
         if (!resumes() || resumeDropped) return false
         val before = GameNative.stateSaved(RESUME_SLOT)
+        val serial = stateSerial(0, RESUME_SLOT)
         GameNative.pause(false)
-        if (!GameNative.saveState(RESUME_SLOT)) return false
-        val until = android.os.SystemClock.uptimeMillis() + RESUME_SAVE_AT_MOST_MS
+        if (!GameNative.saveState(RESUME_SLOT)) {
+            GameNative.pause(true)
+            resumeWhy = "not supported right now"
+            return false
+        }
+        val start = android.os.SystemClock.uptimeMillis()
+        val until = start + atMostMs
         var written = false
-        while (!written && android.os.SystemClock.uptimeMillis() < until) {
+        var answered = false
+        while (!written && !answered && android.os.SystemClock.uptimeMillis() < until) {
             Thread.sleep(50)
+            // The core's own answer where it gives one: a save that failed is known at once.
+            val answer = stateAnswer(0, RESUME_SLOT, serial)
+            if (answer != null) {
+                answered = true
+                written = answer.first
+                resumeWhy = if (written) "" else answer.second.ifEmpty { "the state was not written" }
+                break
+            }
             val now = GameNative.stateSaved(RESUME_SLOT)
             // A core that does not tell when a state was written is given a fixed time.
-            written = if (now < 0) android.os.SystemClock.uptimeMillis() > until - RESUME_SAVE_AT_MOST_MS + 1500 else now > 1 && now != before
+            written = if (now < 0) android.os.SystemClock.uptimeMillis() > start + 1500 else now > 1 && now != before
         }
         GameNative.pause(true)
-        Log.i("Furoshiki", "resume: the state was ${if (written) "saved" else "not seen saved"}")
+        if (!written && !answered) resumeWhy = "timed out"
+        Log.i("Furoshiki", "resume: the state was ${if (written) "saved" else "not saved ($resumeWhy)"}")
         return written
     }
 
-    /** After the core has stopped and written its saves. */
-    private fun noteResume() {
+    /** Why the last saveResume kept nothing. */
+    @Volatile
+    private var resumeWhy = ""
+
+    /** The resume state is written already (quitKeepingPlace): leave only notes it. */
+    @Volatile
+    private var resumeKept = false
+    private var savingToQuit = false
+
+    /**
+     * "Save and quit": the state is saved first, and the game is closed only once it is written.
+     * When it is not, the game stays open and the player chooses to try again, quit without, or
+     * go on playing. The state and note of the time before stay as they were.
+     */
+    private fun quitKeepingPlace() {
+        if (leaving || savingToQuit) return
+        savingToQuit = true
+        thread(name = "ResumeSave") {
+            val saved = runCatching { saveResume(RESUME_ASKED_AT_MOST_MS) }.getOrDefault(false)
+            runOnUiThread {
+                savingToQuit = false
+                if (leaving || isFinishing || isDestroyed) return@runOnUiThread
+                if (saved) {
+                    resumeKept = true
+                    leave()
+                    return@runOnUiThread
+                }
+                val ask = ShelfMenu(this).title("Couldn't save the state")
+                ask.message(if (resumeWhy.isEmpty()) "The game is still running." else "The game is still running ($resumeWhy).")
+                ask.row("Try again") { quitKeepingPlace() }
+                    .row(getString(R.string.game_quit_no_save)) {
+                        resumeDropped = true
+                        resumeNote().delete()
+                        leave()
+                    }
+                    .row(getString(android.R.string.cancel)) {}
+                    .overGame(at = 0)
+            }
+        }
+    }
+
+    /** After the core has stopped and written its saves; [spots] as the core gave them before it stopped. */
+    private fun noteResume(spots: String) {
         runCatching {
-            val note = resumeNote()
-            note.parentFile?.mkdirs()
-            note.writeText(JSONObject().put("path", path).put("saved_ms", System.currentTimeMillis()).put("saves_ms", newestSave()).toString())
+            ResumeNotes.write(resumeNote(), ResumeNotes.text(path, System.currentTimeMillis(), newestSave(spots), spots))
         }.onFailure { Log.w("Furoshiki", "resume: ${it.message}") }
     }
 
@@ -290,13 +428,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun loadResume() {
         if (!resumes()) return
         val note = runCatching { JSONObject(resumeNote().readText()) }.getOrNull() ?: return
-        val why = when {
-            note.optString("path") != path -> "the note is another file's"
-            note.optLong("saves_ms") != newestSave() -> "the saves changed since"
-            else -> null
-        }
-        if (why != null) {
-            Log.i("Furoshiki", "resume: not loaded, $why")
+        // The one rule (ResumeNotes.decide); whether the state is there is looked at next
+        // (offerResume), as a core may find it only once the game has booted.
+        if (ResumeNotes.decide(true, note.optString("path"), note.optLong("saves_ms"), path, true, newestSave()) != ResumeNotes.Resume.OFFER) {
+            Log.i("Furoshiki", "resume: not offered, ${if (note.optString("path") != path) "the note is another file's" else "the saves changed since"}")
             return
         }
         offerResume(note, 0)
@@ -352,11 +487,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             return
         }
+        // The file the Saves screen listed must be the one the core has in that slot for the game
+        // that is running: another revision of the game (a PS2 disc's other checksum) or another
+        // game of the same file name has its own, and loading it here could hang the game.
+        val listed = intent.getLongExtra(EXTRA_STATE_SAVED, 0L)
+        val here = GameNative.stateSaved(slot)
+        if (listed > 0 && here > 1 && kotlin.math.abs(here - listed) > 2000) {
+            Log.i("Furoshiki", "saves: state $slot is not this game's slot (listed $listed, the core's $here)")
+            Toast.makeText(this, "Couldn't load that state: it belongs to a different game revision", Toast.LENGTH_LONG).show()
+            return
+        }
         window.decorView.postDelayed({
             if (leaving || !started || isFinishing || isDestroyed) return@postDelayed
             if (slot == RESUME_SLOT) resumeNote().delete()
-            val asked = GameNative.loadState(slot)
-            Log.i("Furoshiki", "saves: state $slot ${if (asked) "asked for" else "refused"}")
+            if (slot == RESUME_SLOT) loadResumeState() else askState(false, slot)
         }, RESUME_LOAD_AFTER_MS)
     }
 
@@ -365,9 +509,42 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The note goes before the state is asked for: a state that stops the core is then
         // not asked for again at the next start. The next quit writes a new one.
         resumeNote().delete()
+        loadResumeState()
+    }
+
+    /**
+     * Asks the core for the resume state and says how it went: "Resumed" only once the core has
+     * loaded it, where the core answers; a core that does not is taken at its word.
+     */
+    private fun loadResumeState() {
+        val before = stateSerial(1, RESUME_SLOT)
         val asked = GameNative.loadState(RESUME_SLOT)
         Log.i("Furoshiki", "resume: the state was ${if (asked) "asked for" else "refused"}")
-        if (asked) Toast.makeText(this, R.string.game_resumed, Toast.LENGTH_SHORT).show()
+        if (!asked) {
+            Toast.makeText(this, "Couldn't load the resume state", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!statesAnswered()) {
+            Toast.makeText(this, R.string.game_resumed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        thread(name = "ResumeAnswer") {
+            val until = android.os.SystemClock.uptimeMillis() + STATE_ANSWER_AT_MOST_MS
+            var answer: Pair<Boolean, String>? = null
+            while (answer == null && android.os.SystemClock.uptimeMillis() < until && !leaving) {
+                Thread.sleep(50)
+                answer = stateAnswer(1, RESUME_SLOT, before)
+            }
+            Log.i("Furoshiki", "resume: the state was ${when { answer == null -> "not answered for"; answer.first -> "loaded"; else -> "not loaded: ${answer.second}" }}")
+            runOnUiThread {
+                if (leaving || isFinishing || isDestroyed) return@runOnUiThread
+                when {
+                    answer == null -> Toast.makeText(this, "The resume state may not be loaded: timed out", Toast.LENGTH_SHORT).show()
+                    answer.first -> Toast.makeText(this, R.string.game_resumed, Toast.LENGTH_SHORT).show()
+                    else -> Toast.makeText(this, "Couldn't load the resume state" + if (answer.second.isEmpty()) "" else ": ${answer.second}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     /** The menu's row: the note and so the state are let go, and the game is started anew. */
@@ -486,6 +663,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         chordKept.clear()
         chordWaiting.clear()
         readerWaiting.clear()
+        pcFaceClick.release()
         stickHeld = emptySet()
         stickAtReader.clear()
         if (pointerChord != null) {
@@ -501,6 +679,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     /** The game stands still behind a menu, while the app is not in front, and while it is held for reading. */
     private fun applyPause() {
+        if (!resumedNow || inMenu) pcFaceClick.release()
         if (coreReady) GameNative.pause(!resumedNow || inMenu || held)
         // Keep the secondary display active while paused behind the in-game menu.
         ReaderGlue.held = held || inMenu
@@ -583,7 +762,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             contentDescription = getString(R.string.lower_key_line)
         }
         fun paintLine() {
-            val on = !settings.panelAutoHide
+            val on = settings.panelEnabled && !settings.panelAutoHide
             lineIcon.alpha = if (on) .95f else .6f
             lineIcon.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -592,7 +771,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         paintLine()
         lineIcon.setOnClickListener {
-            settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_AUTO_HIDE, !settings.panelAutoHide).apply()
+            togglePinnedPanel(settings)
             paintLine()
         }
         lineIconShown = lineIcon
@@ -621,6 +800,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    /**
+     * Pins the text panel, or unpins it. The pin only matters while the panel is switched on, so
+     * pinning a panel that is switched off switches it on as well; it would otherwise stay hidden.
+     */
+    private fun togglePinnedPanel(settings: ReaderSettings) {
+        val pinned = settings.panelEnabled && !settings.panelAutoHide
+        settings.preferences.edit().apply {
+            if (!pinned) putBoolean(ReaderSettings.KEY_PANEL_ENABLED, true)
+            putBoolean(ReaderSettings.KEY_PANEL_AUTO_HIDE, pinned)
+        }.apply()
+    }
+
     /** The keys, as the second display has them along its foot and one display in its drawer. */
     private fun keyList(): List<LowerKeys.Key> {
         val settings = ReaderSettings(this)
@@ -638,18 +829,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 ) { act("log") },
                 // The line shown always (on), or only where the game's own text can't be pointed at:
                 // on dual-screen, switching to Line puts the live backlog away.
-                LowerKeys.Key(getString(R.string.lower_key_line), { !ReaderGlue.lowerBacklogShown && !settings.panelAutoHide }) {
+                LowerKeys.Key(getString(R.string.lower_key_line), { !ReaderGlue.lowerBacklogShown && settings.panelEnabled && !settings.panelAutoHide }) {
                     if (ReaderGlue.lowerBacklogShown) {
                         ReaderGlue.setLowerBacklog(false)
-                        if (settings.panelAutoHide) {
-                            settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_AUTO_HIDE, false).apply()
-                        }
+                        settings.preferences.edit()
+                            .putBoolean(ReaderSettings.KEY_PANEL_ENABLED, true)
+                            .putBoolean(ReaderSettings.KEY_PANEL_AUTO_HIDE, false)
+                            .apply()
                     } else {
-                        settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_AUTO_HIDE, !settings.panelAutoHide).apply()
+                        togglePinnedPanel(settings)
                     }
                 },
                 LowerKeys.Key(getString(R.string.lower_key_explain)) { act("explain") }.takeIf { Explain.offered(this) },
-                LowerKeys.Key(getString(R.string.lower_key_area), shown = { ocrOffered() }) { act("ocr_setup") },
+                LowerKeys.Key(getString(R.string.lower_key_area), shown = { ocrInUse() }) { act("ocr_setup") },
                 LowerKeys.Key(getString(R.string.lower_key_read), shown = { ocr?.active == true }) { act("ocr_now") },
                 LowerKeys.Key(getString(R.string.lower_key_guide), { guide?.shown == true }) { act("guide") }.takeIf { guide?.offered() == true },
                 LowerKeys.Key(getString(R.string.lower_key_menu), says = getString(R.string.game_menu_title)) { act("menu") },
@@ -864,7 +1056,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         row(R.string.game_menu_explain, Explain.offered(this)) { explain() }
         row(if (guide?.shown == true) R.string.game_menu_guide_hide else R.string.game_menu_guide, guide?.offered() == true) { guide?.toggle() }
         row(R.string.game_menu_ocr_now, ocr?.active == true) { ocr?.readNow() }
-        row(R.string.game_menu_ocr_setup, ocr != null && started) { setUpOcr() }
+        row(ocrSetupLabel(), ocr != null && started) { setUpOcr() }
         list.keep(getString(R.string.reader_pref_panel_enabled), { onOff(settings.panelEnabled) }) {
             settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, !settings.panelEnabled).apply()
         }
@@ -942,7 +1134,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             row(key, label, shown) { leaveMenuFor(key, open) }
         row(MENU_RESUME, R.string.game_menu_resume) {}
         row(MENU_BACKLOG, R.string.reader_backlog, host != null) { host?.openBacklog() }
-        row(MENU_TEXT_AREA, R.string.game_menu_ocr_setup, ocrOffered()) { setUpOcr() }
+        row(MENU_TEXT_AREA, ocrSetupLabel(), ocrOffered()) { setUpOcr() }
         lastLine()?.let { (id, counted) ->
             row(MENU_COUNT, if (counted) R.string.game_menu_uncount_line else R.string.game_menu_count_line) {
                 setLastLineCounted(id, !counted)
@@ -966,7 +1158,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         if (host != null) {
             away(MENU_POPUP, R.string.reader_section_popup) { host.openPopupSettings() }
-            away(MENU_ANKI, R.string.game_menu_anki) { host.openAnkiSetup() }
+            away(MENU_ANKI, R.string.game_menu_anki) { host.openAnkiSettings() }
             away(MENU_DICTIONARIES, R.string.reader_dictionaries) { host.openDictionaries() }
         }
         // The home screen's pages over the paused game; Back from them brings the game back.
@@ -1070,7 +1262,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (resumes() && !resumeDropped) {
             // Ask whether to save a resume state before exiting.
             menu(R.string.game_quit_ask)
-                .row(getString(R.string.game_quit_save)) { leave() }
+                .row(getString(R.string.game_quit_save)) { quitKeepingPlace() }
                 .row(getString(R.string.game_quit_no_save)) {
                     // Discard both the current position and any previous resume state.
                     resumeDropped = true
@@ -1097,10 +1289,81 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * Whether the game's text area is offered (the menu bar's TEXT AREA, the Game menu's row): the
      * game is read by OCR now, or it has no script, or OCR has been set up for it.
      */
-    private fun ocrOffered(): Boolean {
+    /**
+     * Whether the menu offers the text areas: for every game once it runs, as a game no script
+     * reads is read by OCR and a game a script reads may have areas for what the script does not.
+     */
+    private fun ocrOffered(): Boolean = ocr != null && started && !leaving
+
+    /** Whether OCR reads this game or it has text areas: the second display's key for them. */
+    private fun ocrInUse(): Boolean {
         val source = ocr ?: return false
         if (!started || leaving) return false
         return source.active || source.areaSet || !ReaderSession.profileStatus.loaded
+    }
+
+    /** The row's words: a game a script reads sets OCR text areas beside it. */
+    private fun ocrSetupLabel(): Int =
+        if (ReaderSession.profileStatus.loaded) R.string.game_menu_ocr_setup_script else R.string.game_menu_ocr_setup
+
+    /**
+     * The game is to be read by OCR and no engine can read it: said over the game, with the device
+     * engine's download (ocr/OcrDownload, which goes on in this process while the game plays) or the OCR
+     * screen to choose another engine. Returns whether it was said.
+     */
+    private fun askForEngine(): Boolean {
+        if (!started || leaving || inMenu || isFinishing) return false
+        val download = io.github.sommepo.furoshiki.ocr.OcrDownload
+        if (download.status.running) {
+            watchOcrDownload()
+            val name = io.github.sommepo.furoshiki.ocr.OcrModels.nameOf(download.status.vocr)
+            android.widget.Toast.makeText(this, getString(R.string.ocr_downloading_now, name), android.widget.Toast.LENGTH_LONG).show()
+            return true
+        }
+        // The device's engine as chosen (meikiocr by default), with its download.
+        val models = io.github.sommepo.furoshiki.ocr.OcrModels
+        val vocr = models.chosenReader(this, io.github.sommepo.furoshiki.ocr.OcrSettings.read(this).reader) ==
+            io.github.sommepo.furoshiki.ocr.OcrSettings.VOCR
+        val name = models.nameOf(vocr)
+        val files = if (vocr) models.vocrFiles(this) else models.files(this)
+        val size = models.megabytes(models.size(files))
+        val list = menu(R.string.ocr_engine_needed_title).message(getString(R.string.ocr_engine_needed, name))
+        if (files.isNotEmpty()) list.row(getString(R.string.ocr_download_engine, name, size)) {
+            watchOcrDownload()
+            download.start(this, vocr)
+            android.widget.Toast.makeText(this, getString(R.string.ocr_downloading_now, name), android.widget.Toast.LENGTH_LONG).show()
+        }
+        list.row(getString(R.string.ocr_choose_engine)) {
+            startActivity(
+                android.content.Intent(this, io.github.sommepo.furoshiki.ocr.OcrActivity::class.java)
+                    .putExtra(io.github.sommepo.furoshiki.ocr.OcrActivity.EXTRA_TAB, io.github.sommepo.furoshiki.ocr.OcrActivity.ENGINES)
+            )
+        }
+        list.row(getString(R.string.ocr_not_now)) {}
+        list.overGame()
+        return true
+    }
+
+    /** Says over the game how the OCR engine's download ended, once. */
+    private var ocrDownloadWatch: ((io.github.sommepo.furoshiki.ocr.OcrDownload.Status) -> Unit)? = null
+
+    private fun watchOcrDownload() {
+        if (ocrDownloadWatch != null) return
+        val watch: (io.github.sommepo.furoshiki.ocr.OcrDownload.Status) -> Unit = { now ->
+            if (!now.running) {
+                ocrDownloadWatch?.let { io.github.sommepo.furoshiki.ocr.OcrDownload.unlisten(it) }
+                ocrDownloadWatch = null
+                val name = io.github.sommepo.furoshiki.ocr.OcrModels.nameOf(now.vocr)
+                val said = when (now.result) {
+                    io.github.sommepo.furoshiki.ocr.OcrDownload.DONE -> getString(R.string.ocr_ready_now, name)
+                    io.github.sommepo.furoshiki.ocr.OcrDownload.CANCELLED -> getString(R.string.ocr_download_cancelled)
+                    else -> getString(R.string.ocr_download_failed, name, now.result)
+                }
+                if (!isFinishing && !isDestroyed) android.widget.Toast.makeText(this, said, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        ocrDownloadWatch = watch
+        io.github.sommepo.furoshiki.ocr.OcrDownload.listen(watch)
     }
 
     /** OCR text reader active when no script matches or OCR is enabled (`ocr/OcrSource`). */
@@ -1113,6 +1376,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun setUpOcr() {
         val source = ocr ?: return
         if (!started || leaving) return
+        val scripted = ReaderSession.profileStatus.loaded
         inMenu = true
         applyPause()
         // The picture as it stands, whole, and where the game's own picture is in it.
@@ -1134,12 +1398,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             io.github.sommepo.furoshiki.ocr.OcrSetup(
                 this, bitmap, rect, source.game,
                 read = { areas -> source.read(bitmap, rect, areas) },
-                onSave = { source.setGame(it) },
+                // Beside a script, no area left is no OCR at all (never the lower third).
+                onSave = { if (scripted && it.areas.isEmpty()) source.forget() else source.setGame(it) },
                 onClosed = {
                     inMenu = false
                     applyPause()
                     hideBars()
                 },
+                scripted = scripted,
             ).show()
         }
     }
@@ -1151,7 +1417,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun pickState(save: Boolean) {
         val slots = GameNative.stateSlots().coerceIn(1, 10)
         if (slots == 1) {
-            if (save) GameNative.saveState(1) else GameNative.loadState(1)
+            askState(save, 1)
             return
         }
         val clock = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.ROOT)
@@ -1163,9 +1429,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 saved == 0L -> getString(R.string.game_state_empty)
                 else -> ""
             }
-            list.row(getString(R.string.game_state_slot, slot), said) {
-                if (save) GameNative.saveState(slot) else GameNative.loadState(slot)
-            }
+            list.row(getString(R.string.game_state_slot, slot), said) { askState(save, slot) }
         }
         list.overGame()
     }
@@ -1331,11 +1595,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             Process.killProcess(Process.myPid())
         }
-        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + if (resumes() && !resumeDropped) RESUME_SAVE_AT_MOST_MS else 0L)
+        val kept = resumeKept
+        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + if (resumes() && !resumeDropped && !kept) RESUME_SAVE_AT_MOST_MS else 0L)
         thread(name = "GameEnd") {
-            val resume = runCatching { saveResume() }.getOrDefault(false)
+            // Written already where the player asked for it by name (quitKeepingPlace).
+            val resume = kept || runCatching { saveResume() }.getOrDefault(false)
+            // Where the game's saves are, asked while the core still runs the game.
+            val spots = if (resume) saveSpots() else ""
             if (started) GameNative.stop()
-            if (resume) noteResume()
+            if (resume) noteResume(spots)
             runOnUiThread { ReaderSession.stop() }
             ReaderSession.awaitStopped(3000)
             runOnUiThread(go)
@@ -1345,6 +1613,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** The task closed from the system's list: the game goes with it, not left running unseen. */
     override fun onDestroy() {
         super.onDestroy()
+        ocrDownloadWatch?.let { io.github.sommepo.furoshiki.ocr.OcrDownload.unlisten(it) }
+        ocrDownloadWatch = null
         if (!leaving && isFinishing) {
             HomeScreen.setPlaying(this, null)
             if (started) GameNative.stop()
@@ -1408,6 +1678,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
             else -> null
         }
+    }
+
+    /** Face buttons acting as left mouse clicks for PC engine cores (System 4, BGI, etc.). */
+    private val pcFaceClick by lazy {
+        PcFaceClick(
+            onLeft = { down -> ReaderGlue.setPadMouseClick(down) },
+            nowMs = { android.os.SystemClock.uptimeMillis() },
+            schedule = { delay, task -> window.decorView.postDelayed(task, delay) },
+            cancel = { task -> window.decorView.removeCallbacks(task) },
+        )
     }
 
     /** The controller's buttons held now: by their key events, and by its axes (the d-pad as a hat, the triggers). */
@@ -1573,6 +1853,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         chordWaiting.remove(other)
         readerWaiting.remove(other)
         heldKeys.remove(other)
+        if (PcFaceClick.takes(Console.KEY, other)) pcFaceClick.onButton(other, false)
         mappedKeys.remove(other)
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onChord()
         pressPad()
@@ -1661,31 +1942,48 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val code = event.keyCode
         if (code !in ButtonMap.PAD_INPUTS.values) return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
+        val pcFace = PcFaceClick.takes(Console.KEY, code)
         if (down && code in chordWaiting) return true
-        if (down && event.repeatCount == 0 && code !in heldKeys && inChord(code)) {
+        if (down && event.repeatCount == 0 && code !in heldKeys && !pcFaceClick.isHeld(code) && inChord(code)) {
             // A button of a combo: the game has it a moment late, unless the other one comes.
             chordWaiting.add(code)
             window.decorView.postDelayed({
                 if (chordWaiting.remove(code)) {
-                    heldKeys.add(code)
-                    pressPad()
-                    sendPad()
+                    if (pcFace) {
+                        pcFaceClick.onButton(code, true)
+                    } else {
+                        heldKeys.add(code)
+                        pressPad()
+                        sendPad()
+                    }
                 }
             }, CHORD_WAIT_MS)
             return true
         }
         if (event.action == KeyEvent.ACTION_UP && chordWaiting.remove(code)) {
             // Let go within that moment and no combo: a tap, the game's now, let go after a frame or two.
-            heldKeys.add(code)
-            pressPad()
-            sendPad()
-            window.decorView.postDelayed({
-                if (code !in downKeys) {
-                    heldKeys.remove(code)
-                    pressPad()
-                    sendPad()
-                }
-            }, CHORD_TAP_MS)
+            if (pcFace) {
+                pcFaceClick.tap()
+            } else {
+                heldKeys.add(code)
+                pressPad()
+                sendPad()
+                window.decorView.postDelayed({
+                    if (code !in downKeys) {
+                        heldKeys.remove(code)
+                        pressPad()
+                        sendPad()
+                    }
+                }, CHORD_TAP_MS)
+            }
+            return true
+        }
+        if (pcFace) {
+            if (down) {
+                if (event.repeatCount == 0) pcFaceClick.onButton(code, true)
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                pcFaceClick.onButton(code, false)
+            }
             return true
         }
         if (down) heldKeys.add(code) else if (event.action == KeyEvent.ACTION_UP) heldKeys.remove(code)
@@ -1788,6 +2086,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         /** Beyond the slots the menu shows: the state of the last quit. The desktop's number. */
         private const val RESUME_SLOT = 99
         private const val RESUME_SAVE_AT_MOST_MS = 2500L
+        /** How long a save the player asked for by name is waited for before they are asked again. */
+        private const val RESUME_ASKED_AT_MOST_MS = 8000L
+        private const val STATE_ANSWER_AT_MOST_MS = 6000L
         private const val RESUME_LOAD_AFTER_MS = 600L
         /** How long a core is given to find the state of the last quit: the PS2's knows it once the game has booted. */
         private const val RESUME_FIND_TRIES = 40
@@ -1820,6 +2121,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_GAME = "game"
         /** A savestate slot to load once the game runs (SavesActivity); 99 is the resume state. */
         const val EXTRA_STATE = "state"
+        /** When the state chosen on the Saves screen was written, as that screen listed it. */
+        const val EXTRA_STATE_SAVED = "state_saved"
         private const val DEAD_ZONE = 0.12f
 
         private const val KEY_PAD_MAP = "pad_map"

@@ -380,7 +380,109 @@ class CardBuilderTest {
         assertFalse(updated.containsKey("WrappedWordAudio"))
         assertFalse(updated.containsKey("Picture"))
 
+        // With a pronunciation fetched for the update, the field for it alone is still left as it is.
+        val fetched = CardBuilder.updateFields(
+            templates,
+            context.copy(audioName = "clip.m4a", screenshotName = null, wordAudioName = "reader_word_fedcba9876543210.mp3"),
+            "Expression"
+        )
+        assertEquals("[sound:clip.m4a][sound:reader_word_fedcba9876543210.mp3]", fetched["Audio"])
+        assertFalse(fetched.containsKey("WordAudio"))
+        assertFalse(fetched.containsKey("WrappedWordAudio"))
+
         val noAudio = CardBuilder.updateFields(templates, context.copy(audioName = null, screenshotName = null, wordAudioName = null), "Expression")
         assertFalse(noAudio.containsKey("Audio"))
+    }
+
+    @Test
+    fun updatingAFieldWithTheClipAndThePronunciationKeepsThePronunciation() {
+        val templates = mapOf("Expression" to "{expression}", "Audio" to "{audio}{word-audio}")
+        val card = context.copy(audioName = "flycast_reader_1765500000000.m4a", screenshotName = null, wordAudioName = null)
+
+        // The note plays an older clip and the word's recording: the new clip replaces the old
+        // one and the recording stays, also under the name Anki gave it.
+        var held = mapOf("Audio" to "[sound:flycast_reader_1700000000000.m4a][sound:reader_word_0123456789abcdef.mp3]")
+        assertEquals("reader_word_0123456789abcdef.mp3", CardBuilder.keptWordAudio(templates, held))
+        assertEquals(
+            "[sound:flycast_reader_1765500000000.m4a][sound:reader_word_0123456789abcdef.mp3]",
+            CardBuilder.updateFields(templates, card, "Expression", held)["Audio"]
+        )
+        held = mapOf("Audio" to "[sound:reader_home_1700000000000.ogg][sound:reader_word_0123456789abcdef_1.mp3]")
+        assertEquals(
+            "[sound:flycast_reader_1765500000000.m4a][sound:reader_word_0123456789abcdef_1.mp3]",
+            CardBuilder.updateFields(templates, card, "Expression", held)["Audio"]
+        )
+
+        // A recording fetched for this update is the one written.
+        assertEquals(
+            "[sound:flycast_reader_1765500000000.m4a][sound:reader_word_fedcba9876543210.mp3]",
+            CardBuilder.updateFields(templates, card.copy(wordAudioName = "reader_word_fedcba9876543210.mp3"), "Expression", held)["Audio"]
+        )
+
+        // A sound that is neither a line clip of the app nor its recording may be a
+        // pronunciation from elsewhere: the field is left as it is.
+        held = mapOf("Audio" to "[sound:flycast_reader_1700000000000.m4a][sound:forvo_neko.mp3]")
+        assertEquals(null, CardBuilder.keptWordAudio(templates, held))
+        assertFalse(CardBuilder.updateFields(templates, card, "Expression", held).containsKey("Audio"))
+
+        // Only a line clip, or nothing: the new clip is written.
+        held = mapOf("Audio" to "[sound:flycast_reader_1700000000000_ab12.m4a]")
+        assertEquals("[sound:flycast_reader_1765500000000.m4a]", CardBuilder.updateFields(templates, card, "Expression", held)["Audio"])
+        assertEquals("[sound:flycast_reader_1765500000000.m4a]", CardBuilder.updateFields(templates, card, "Expression")["Audio"])
+    }
+
+    @Test
+    fun theWordAudioMarkerIsNamedWithoutAProvider() {
+        assertEquals("Word pronunciation", CardBuilder.MARKERS.first { it.first == "word-audio" }.second)
+    }
+    @Test
+    fun templatesOfPopularNoteTypes() {
+        val lapis = listOf(
+            "Expression", "ExpressionFurigana", "ExpressionReading", "ExpressionAudio", "SelectionText",
+            "MainDefinition", "DefinitionPicture", "Sentence", "SentenceFurigana", "SentenceAudio", "Picture",
+            "Glossary", "Hint", "IsWordAndSentenceCard", "IsClickCard", "IsSentenceCard", "IsAudioCard",
+            "PitchPosition", "PitchCategories", "Frequency", "FreqSort", "MiscInfo"
+        )
+        assertEquals("Lapis", CardBuilder.knownNoteType(lapis))
+        val made = CardBuilder.suggestMapping(lapis)
+        assertEquals(lapis, made.keys.toList())
+        assertEquals("", made["SelectionText"])
+        assertEquals("", made["SentenceFurigana"])
+        assertEquals("{glossary-first}", made["MainDefinition"])
+        assertEquals("{word-audio}", made["ExpressionAudio"])
+        assertEquals("{frequency-harmonic-rank}", made["FreqSort"])
+        val kiku = lapis + listOf("RelatedExpression", "SentenceTranslation")
+        assertEquals("Kiku", CardBuilder.knownNoteType(kiku))
+        assertEquals("{translation}", CardBuilder.suggestMapping(kiku)["SentenceTranslation"])
+        assertEquals("Senren", CardBuilder.knownNoteType(listOf("word", "definition", "selectionText", "dictionaryPreference")))
+        assertEquals("JPMN", CardBuilder.knownNoteType(listOf("Word", "PrimaryDefinition", "WordReadingHiragana", "PAPositions")))
+        assertEquals(null, CardBuilder.knownNoteType(listOf("Expression", "Sentence")))
+    }
+
+    @Test
+    fun yomitanNamesForMarkers() {
+        assertEquals(fill("{furigana}"), fill("{furigana-plain}"))
+        assertEquals(fill("{sentence-furigana}"), fill("{sentence-furigana-plain}"))
+        assertEquals(fill("{source}"), fill("{document-title}"))
+        assertEquals("", fill("{popup-selection-text}"))
+        assertEquals(
+            "<ol><li><span class=\"pronunciation-downstep-notation\" data-downstep-position=\"2\">[2]</span></li>" +
+                "<li><span class=\"pronunciation-downstep-notation\" data-downstep-position=\"0\">[0]</span></li></ol>",
+            fill("{pitch-accent-positions}")
+        )
+        assertEquals(fill("{frequency-rank}"), fill("{frequency-harmonic-rank}"))
+        assertEquals("9999999", fill("{frequency-harmonic-rank}", context.copy(word = null, wordRange = null)))
+    }
+    @Test
+    fun yomitanAudioInAFieldForTheWord() {
+        val made = CardBuilder.yomitanWordAudio(mapOf(
+            "ExpressionAudio" to "{audio}", "Word Audio" to " {audio} ", "Audio" to "{audio}",
+            "SentenceAudio" to "{audio}", "VocabAudio" to "{audio}{word-audio}"
+        ))
+        assertEquals("{word-audio}", made["ExpressionAudio"])
+        assertEquals("{word-audio}", made["Word Audio"])
+        assertEquals("{audio}", made["Audio"])
+        assertEquals("{audio}", made["SentenceAudio"])
+        assertEquals("{audio}{word-audio}", made["VocabAudio"])
     }
 }

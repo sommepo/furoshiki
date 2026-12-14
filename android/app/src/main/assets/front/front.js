@@ -106,8 +106,6 @@ const made_up = {
   goal: kind => { try { return Number(localStorage.getItem('goal-' + kind) ?? {daily: 9000, yearly: 3000000}[kind] ?? 0); } catch (e) { return 0; } },
   setGoal(kind, value) { try { localStorage.setItem('goal-' + kind, String(value)); } catch (e) { /* this run */ } },
   folders: () => JSON.stringify(location.hash.includes('empty') ? [] : ['/storage/emulated/0/Games', '/storage/1A2B-3C4D/Games/PSP']),
-  ocr: () => JSON.stringify({chosen: '', using: 'device', address: '', named: '', token: false, device: true}),
-  pickOcrEngine() { say('OCR engine'); }, typeOcrService() { say('OCR helper'); },
   allGames: () => true, setAllGames() {},
   // The build's own records where the page was laid out with them, else two made up.
   titles() {
@@ -128,8 +126,11 @@ const made_up = {
   reading: () => JSON.stringify({days: Array.from({length: 30}, (_, i) => ({day: 'd' + i, chars: (i * 7919) % 4000})), lines: 2140}),
   openLog(game) { say('Backlog of ' + game); },
   haptics: () => true, setHaptics() {}, hasVibrator: () => true,
-  settingsIndex: () => JSON.stringify([{section: 'READING', page: 'Reading', key: 'reader_furigana', title: 'Furigana'},
-    {section: 'POPUP', page: 'Popup', key: 'reader_popup_theme', title: 'Popup theme'}, {section: 'CARDS', page: 'Cards', key: 'reader_open_anki', title: 'Anki setup'}]),
+  settingsIndex: () => JSON.stringify([{section: 'TEXT_PANEL', page: 'Text panel', key: 'reader_furigana', title: 'Furigana'},
+    {section: 'POPUP', page: 'Popup', key: 'reader_screen_text', title: 'Tap to look up'},
+    {section: 'POPUP', page: 'Popup', key: 'reader_popup_theme', title: 'Popup theme'}, {section: 'CARDS', page: 'Cards', key: 'reader_open_anki', title: 'Anki setup'},
+    {section: 'READING_CLOCK', page: 'Reading clock', key: 'reader_idle_seconds', title: 'Idle after'},
+    {section: 'SOURCES', page: 'Text output', key: 'reader_clipboard_auto', title: 'Copy lines to clipboard'}]),
   openSetting(section, key) { say('Open ' + section + ' at ' + key); },
   twoScreens: () => location.hash.includes('two'),
   // "#kon,0,home" shows the page as a device's home screen has it.
@@ -346,6 +347,8 @@ function readStatus() {
 // ---- Figures ----
 
 const number = n => (n || 0).toLocaleString('en-US');
+/** A number with what it counts: "1 session", "1,200 characters". */
+const counted = (n, one) => `${number(n)} ${one}${n === 1 ? '' : 's'}`;
 
 function playTime(ms) {
   const minutes = Math.floor((ms || 0) / 60000);
@@ -429,7 +432,7 @@ const otherName = game => {
 const shownId = game => /^APP-/i.test(String(game?.id || '')) ? '' : String(game?.id || '');
 
 /** How a game's text is read, in words: its mark on the spine says the same. */
-const READ_BY = {script: 'Furoshiki script', ocr: 'OCR', unset: 'No script'};
+const READ_BY = {script: 'Game script', ocr: 'OCR', unset: 'No script'};
 const READ_ICONS = {
   // Furoshiki's ふ, its icon's four shards (home/icon/furoshiki.svg).
   script: '<svg viewBox="50 60 418 386" fill="currentColor"><polygon points="170,72 316,96 330,150 184,126"/><polygon points="204,174 272,174 366,272 366,322 264,434 176,434 292,314 292,284"/><polygon points="104,282 168,282 124,412 60,412"/><polygon points="378,252 438,252 458,384 398,384"/></svg>',
@@ -440,7 +443,7 @@ const READ_ICONS = {
 function readMark(read, cls) {
   const mark = document.createElement('i');
   mark.className = (cls || 'mark') + ' ' + read;
-  mark.title = 'Read by: ' + READ_BY[read];
+  mark.title = 'Text source: ' + READ_BY[read];
   mark.setAttribute('aria-label', mark.title);
   mark.innerHTML = READ_ICONS[read] || READ_ICONS.unset;
   return mark;
@@ -473,7 +476,7 @@ function jitenOf(game) {
 const jitenBand = difficulty => JITEN_BANDS[Math.max(0, Math.min(5, Math.floor(Math.max(0, Math.min(5, difficulty)))))];
 /** "Average 2.9", as Jiten's site says it ("Average (2.9/5)"). */
 const jitenBadge = difficulty => jitenBand(difficulty)[0] + ' ' + Math.max(0, Math.min(5, difficulty)).toFixed(1);
-const jitenWords = words => words.toLocaleString('en-US') + ' words';
+const jitenWords = words => counted(words, 'word');
 
 /** The study tracker's figures of a game's title (by its Jiten deck, else the tracker's own title), or null. */
 function trackedOf(game) {
@@ -599,8 +602,11 @@ function setBoxArt() {
   };
   const missing = boxArtRun(false).length;
   if (!missing) { start(true); return; }
-  pick('Set box art', [missing === 1 ? 'The game without box art' : `The ${missing} games without box art`, 'Every game'], 0, at => start(at === 1));
+  pick('Set box art', [missing === 1 ? 'Missing box art (1)' : `Missing box art (${missing})`, 'All games'], 0, at => start(at === 1));
 }
+
+/** Said of a game on storage that is not connected, or not readable yet (ScanService.UNAVAILABLE). */
+const UNAVAILABLE = 'This game\'s storage is not available';
 
 function gameRows(games) {
   const chosen = orderKeys();
@@ -623,8 +629,8 @@ function gameRows(games) {
     title: shelfName(game),
     // A console without its BIOS: said here, before the game is started (host.bios, Bios.kt), in
     // the place of the game's own name under its English one.
-    about: state.bios?.[game.console] || otherName(game),
-    need: !!state.bios?.[game.console],
+    about: (game.unavailable && UNAVAILABLE) || state.bios?.[game.console] || otherName(game),
+    need: !!game.unavailable || !!state.bios?.[game.console],
     side: [lastDay(game) ? dayText(lastDay(game)) : '', timeOf(game) ? playTime(timeOf(game)) : ''].filter(Boolean).join('\n'),
     file: shownId(game),
     // Its box's front where the build has it (its console's own), else what the device found.
@@ -635,7 +641,7 @@ function gameRows(games) {
     spine: (/\.chosen(\.\d+)?\.jpg$/.test(game.spine || '') ? game.spine : '') || recordOf(game)?.spine || game.spine || game.drawn || '',
     band: bandOf(game),
     // How its text is read, in words: the tick, the glasses and the "?" on its spine say no more.
-    figures: [...gameFigures(game), ['Read by', READ_BY[readBy(game)]]],
+    figures: [...gameFigures(game), ['Text source', READ_BY[readBy(game)]]],
     // Whose figures they are, said in the card's first line.
     from: trackedOf(game) ? 'Study tracker' : game.chars ? 'This device' : '',
     far: shareOf(game),
@@ -681,7 +687,7 @@ function gameRows(games) {
 function addGame() {
   let pc = false;
   try { pc = JSON.parse(host.consoles()).some(core => ENGINES[core.key]); } catch (e) { /* none */ }
-  const ways = [[pc ? 'Furoshiki script · Console and PC' : 'Furoshiki script · Console', addScripted]];
+  const ways = [[pc ? 'Game script · Console and PC' : 'Game script · Console', addScripted]];
   if (host.addTitle) ways.push(['OCR · Another app or unscripted game', addByOcr]);
   ways.push(['Scan for games', () => scanForGames()]);
   pick('Add game', ways.map(one => one[0]), 0, at => ways[at]?.[1]());
@@ -793,6 +799,12 @@ function addTitleRows() {
 /** Plays a game. Another in play behind the page (the home screen) is asked about first. */
 function play(game) {
   state.fromGame = false;
+  if (game.unavailable) {
+    // Its card may be back since the page read the list.
+    Front.reload();
+    const now = state.games.find(one => one.path === game.path);
+    if (!now || now.unavailable) { say(UNAVAILABLE); return; }
+  }
   const playing = state.playing;
   if (!playing || playing.path === game.path) {
     host.play(game.path, game.console, game.id);
@@ -1098,7 +1110,7 @@ function tumblerHtml() {
     if ((zeros - i) % 3 === 0) wheels += '<span class="tsep">,</span>';
     wheels += '<span class="tw fixed"><b>0</b></span>';
   }
-  return `<div class="tumbler"><div class="wheels">${wheels}</div><div class="tkeys"><button type="button" data-goal-keep>Keep</button><button type="button" data-goal-cancel>Cancel</button></div></div>`;
+  return `<div class="tumbler"><div class="wheels">${wheels}</div><div class="tkeys"><button type="button" data-goal-keep>Save</button><button type="button" data-goal-cancel>Cancel</button></div></div>`;
 }
 
 function drawStats() {
@@ -1298,7 +1310,7 @@ function settingRow(setting) {
     host.setSetting(setting.key, value, console, game);
     rebuild();
     // A renderer is taken as a game starts: said when it is changed, not in its label.
-    if (setting.key === 'picture.renderer') say('Applies from the next game you start');
+    if (setting.key === 'picture.renderer') say('Takes effect on next launch');
   };
   const steps = setting.kind === 1 ? Math.round((setting.high - setting.low) / (setting.step || 1)) : 0;
   const numbers = Array.from({length: steps + 1}, (_, at) => String(setting.low + at * (setting.step || 1)));
@@ -1705,26 +1717,6 @@ function pickNumber(setting, write) {
   $('pick').hidden = false;
 }
 
-/** The OCR engine and the service's address: what a game without a script is read with. */
-function ocrRows() {
-  if (!host.ocr) return [];
-  const ocr = JSON.parse(host.ocr());
-  const using = {service: 'OCR helper', device: 'On this device', lens: 'Google Lens'}[ocr.using] || 'Not set';
-  const where = ocr.address || ocr.named;
-  return [
-    {
-      title: 'OCR engine', id: 'ocr-engine', go: 'Change', side: using + (ocr.chosen ? '' : ' (default)'), value: using,
-      about: ocr.using === 'service' ? where || '' : '',
-      act() { host.pickOcrEngine(); },
-    },
-    {
-      title: 'OCR helper', id: 'ocr-service', go: 'Edit', side: where || 'Not set', value: where ? 'Set' : 'Not set',
-      about: !ocr.address && ocr.named ? 'From home server' : '',
-      act() { host.typeOcrService(); },
-    },
-  ];
-}
-
 function servicesText() {
   try { return Object.keys(JSON.parse(host.services() || '{}')).join(' · '); } catch (e) { return ''; }
 }
@@ -1825,7 +1817,6 @@ const FORMER_TITLES = {
   'Sort by': 'Shelf order',
   'Show games': 'Games shown',
   'Add games folder': 'Add folder',
-  'Reading settings': 'Reading',
   'OCR helper': 'OCR service',
 };
 
@@ -1946,11 +1937,10 @@ function settingsPage() {
     act() { if (home === 'waiting') host.system('home'); else host.setHomeScreen(home === 'off'); },
     ...(home === 'waiting' ? {also: 'Turn off', alsoAct() { host.setHomeScreen(false); }} : {}),
   }] : [];
-  // The Sources page is the text server's: the dev line's alone ("Copy lines to clipboard" is on Reading).
-  let sources = [];
+  // Where each line goes besides the popup: clipboard, and on the dev line the text server.
+  let sources = [open('Text output', 'Clipboard', 'settings:SOURCES')];
   const user = host.achievementsUser?.() || '';
   const rows = [
-    ...homeRow,
     {title: 'Add games folder', about: '', go: 'Add', act() { host.addFolder(); }, id: 'add'},
     ...addTitleRows(),
     (() => {
@@ -1974,27 +1964,14 @@ function settingsPage() {
       act() { pick('Text size', TEXT_SIZES.map(one => one[0]), textSizeIndex(), at => setTextSize(at)); },
       step(direction) { setTextSize(textSizeIndex() + direction); },
     },
-    ...(window.Neo ? [{
-      title: 'Library layout', id: 'library-layout', go: 'Change',
-      side: window.Neo.label(), value: window.Neo.label(), about: '',
-      act() {
-        const list = window.Neo.layouts;
-        const cur = list.findIndex(one => one.key === window.Neo.layout());
-        pick('Library layout', list.map(one => one.label), cur, at => window.Neo.setLayout(list[at].key));
-      },
-      step(direction) { window.Neo.stepLayout(direction); },
-    }] : []),
-    // The reading layer's settings, by the pages Furoshiki has on a computer; each shows its few most
-    // changed and keeps the rest behind More.
-    open('Reading settings', 'Text panel, furigana, statistics in game, clipboard', 'settings:READING'),
-    open('Popup', 'Popup theme, size', 'settings:POPUP'),
+    // The reading layer's pages (ReaderSettingsActivity), each in the group it belongs to.
+    open('Text panel', 'Furigana, text size, position', 'settings:TEXT_PANEL'),
+    open('Popup', 'Tap to look up, theme, size', 'settings:POPUP'),
     open('Dictionaries', 'Yomitan dictionaries', 'dictionaries'),
-    open('Cards', 'Anki, screenshot, audio', 'settings:CARDS'),
-    ...sources,
-    ...ocrRows(),
-    // What each button does, for all consoles or each (map.js); the pointer's speed and the rest from there.
-    // Game buttons and shortcuts, in the one place a shortcut is given a button.
-    {title: 'Controller', about: 'Game buttons, shortcuts', go: 'Open', act() { openMap(); }, id: 'controller'},
+    open('Anki', 'Anki, screenshot, audio', 'settings:CARDS'),
+    // What each button does, for all consoles or each (map.js), plus touch, pointer, and Lookup mode settings.
+    {title: 'Button mapping', about: 'Game buttons, shortcuts', go: 'Open', act() { openMap(); }, id: 'controller'},
+    open('Touch & pointer', 'On-screen buttons, Lookup mode', 'settings:CONTROLLER'),
     ...(host.haptics && host.hasVibrator?.() ? [{
       title: 'Haptics', id: 'haptics', side: host.haptics() ? 'On' : 'Off', value: host.haptics() ? 'On' : 'Off',
       about: '', go: host.haptics() ? 'Turn off' : 'Turn on',
@@ -2003,9 +1980,12 @@ function settingsPage() {
     ...controlRows(),
     ...wideRow(),
     open('CRT filter', '', 'crt'),
+    ...homeRow,
     // The search itself, not the page it is on: the row does what it says.
     {title: 'Search settings', about: '', go: 'Search', act() { findSetting(); }, id: 'settings'},
-    ...(host.saveSync?.() ? [open('Save sync', '', 'settings:SAVE_SYNC')] : []),
+    // Statistics: reading clock, in-game stats, shared stats folder, and study tracker.
+    open('Reading clock', 'Pause, idle timeout', 'settings:READING_CLOCK'),
+    open('Statistics in game', 'Style, period, daily goal, size', 'settings:STATS_LINE'),
     // The folder each device writes its reading to and reads every other device's from (SharedStats.kt).
     ...(host.statsFolder ? [(() => {
       let folder = {};
@@ -2021,10 +2001,8 @@ function settingsPage() {
         : host.trackerAddress() ? 'Not connected' : '',
       act() { host.askTrackerAddress(); },
     }] : []),
-    {title: 'Version', id: 'version', side: appVersion(), value: appVersion(), about: ''},
-    ...updateRow(),
-    ...(host.shareLog ? [{title: 'Share log', id: 'share-log', go: 'Share', about: '', act() { host.shareLog(); say('Preparing the log…'); }}] : []),
-    {title: 'Open-source licences', id: 'licences', go: 'Open', about: '', act() { host.open('licences'); }},
+    // Integrations: sync, home server, RetroAchievements, and text output.
+    ...(host.saveSync?.() ? [open('Save sync', '', 'settings:SAVE_SYNC')] : []),
     ...(host.services ? [{
       title: 'Home server', id: 'services', go: 'Refresh', side: servicesText(), value: servicesText() ? 'Connected' : 'Not connected',
       about: '',
@@ -2038,6 +2016,12 @@ function settingsPage() {
     },
     // Hardcore mode: no savestates, cheats or slow motion, as RetroAchievements asks (handed to the core at a game's start).
     ...(host.achievementsHardcore ? [switchRow('Hardcore mode', 'hardcore', host.achievementsHardcore(), on => host.setAchievementsHardcore(on))] : []),
+    ...sources,
+    // About: version, updates, logs, licences, and setup.
+    {title: 'Version', id: 'version', side: appVersion(), value: appVersion(), about: ''},
+    ...updateRow(),
+    ...(host.shareLog ? [{title: 'Share log', id: 'share-log', go: 'Share', about: '', act() { host.shareLog(); say('Preparing the log…'); }}] : []),
+    {title: 'Open-source licences', id: 'licences', go: 'Open', about: '', act() { host.open('licences'); }},
     // The first start's steps again (folders, dictionaries, Anki), as the desktop's Setup.
     {title: 'Run setup again', id: 'setup', go: 'Start', about: '', act() { runSetupAgain(); }},
     {
@@ -2049,13 +2033,23 @@ function settingsPage() {
       about: '',
       act: pickOrder,
     },
+    ...(window.Neo ? [{
+      title: 'Library layout', id: 'library-layout', go: 'Change',
+      side: window.Neo.label(), value: window.Neo.label(), about: '',
+      act() {
+        const list = window.Neo.layouts;
+        const cur = list.findIndex(one => one.key === window.Neo.layout());
+        pick('Library layout', list.map(one => one.label), cur, at => window.Neo.setLayout(list[at].key));
+      },
+      step(direction) { window.Neo.stepLayout(direction); },
+    }] : []),
     {
       title: 'Game titles', side: japaneseTitles() ? 'Japanese first' : 'English first', value: japaneseTitles() ? 'Japanese' : 'English',
       about: '', go: 'Change', id: 'titles',
       act() { setJapaneseTitles(!japaneseTitles()); rebuild(); },
     },
     {
-      title: 'Show games', side: host.allGames?.() ? 'All games' : 'With a game script only', value: host.allGames?.() ? 'All' : 'With script',
+      title: 'Show games', side: host.allGames?.() ? 'All games' : 'Scripted only', value: host.allGames?.() ? 'All' : 'Scripted',
       about: '', go: 'Change', id: 'all',
       act() { host.setAllGames?.(!host.allGames?.()); rebuild(); },
     },
@@ -2070,6 +2064,8 @@ function settingsPage() {
     {title: 'Saves', about: '', go: 'Open', id: 'saves', act() { host.open('saves'); }},
     // Every core built in, installed or offered for download (CoresActivity), as the desktop's page.
     {title: 'Cores', about: '', go: 'Open', id: 'cores', act() { host.open('cores'); }},
+    // The games set up for OCR and the OCR engines, with meikiocr's download (OcrActivity).
+    {title: 'OCR', about: '', go: 'Open', id: 'ocr', act() { host.open('ocr'); }},
     ...artRows(),
     // GameNative's Frontend Sync (and Winlator's shortcuts) leave a file a game in a folder: that
     // folder added, each game is in the library and Start plays it at once (companion/FrontendExports).
@@ -2095,7 +2091,7 @@ function settingsPage() {
 /**
  * Search settings: every setting by its name, wherever it is. The page's own rows (each group's,
  * and the Consoles page's), and every row of the reading layer's pages (host.settingsIndex:
- * Reading, Popup, Cards, Controller). A row found is opened where it is: a page's own is done
+ * Popup, Cards, Controller, Text panel, Statistics in game, Reading clock, Lines to other apps). A row found is opened where it is: a page's own is done
  * as its key does, another's opens its page at it.
  */
 function findSetting() {
@@ -2204,21 +2200,21 @@ function appVersion() {
  * group opens its rows (with a Back row or B to return); single-item groups open their target
  * directly without an extra submenu.
  */
-let ABOUT_TITLE = 'About';
-
 const SETTING_GROUPS = [
-  {key: 'library', title: 'Library', ids: ['add', 'add-title', 'find', 'order', 'all', 'add-exports', 'scan', 'art-vndb', 'art-ss', 'art-ss-account']},
-  {key: 'text-ocr', title: 'Text & OCR', ids: ['settings:READING', 'ocr-engine', 'ocr-service', 'settings:SOURCES']},
+  {key: 'library', title: 'Library', ids: ['add', 'add-title', 'find', 'order', 'library-layout', 'titles', 'all', 'add-exports', 'scan', 'art-set', 'art-vndb', 'art-collections', 'art-ss', 'art-ss-account']},
   {key: 'dictionaries', title: 'Dictionaries', ids: ['dictionaries']},
   {key: 'scripts', title: 'Game scripts', ids: ['scripts']},
   {key: 'cores', title: 'Cores', ids: ['cores']},
   {key: 'saves', title: 'Saves', ids: ['saves']},
+  {key: 'ocr', title: 'OCR', ids: ['ocr']},
   {key: 'popup', title: 'Popup', ids: ['settings:POPUP']},
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
-  {key: 'controls', title: 'Controls', ids: ['controller', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
+  {key: 'controls', title: 'Controls', ids: ['controller', 'settings:CONTROLLER', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
-  {key: 'display', title: 'Display', ids: ['look', 'library-layout', 'icon', 'text-size', 'wide', 'crt', 'home']},
-  {key: 'about', title: ABOUT_TITLE, ids: ['settings:SAVE_SYNC', 'stats-folder', 'tracker', 'services', 'achievements', 'hardcore', 'version', 'update', 'share-log', 'licences', 'setup']},
+  {key: 'display', title: 'Display', ids: ['look', 'icon', 'text-size', 'settings:TEXT_PANEL', 'wide', 'crt', 'home']},
+  {key: 'statistics', title: 'Statistics', ids: ['settings:READING_CLOCK', 'settings:STATS_LINE', 'stats-folder', 'tracker']},
+  {key: 'integrations', title: 'Integrations', ids: ['settings:SAVE_SYNC', 'services', 'achievements', 'hardcore', 'settings:SOURCES']},
+  {key: 'about', title: 'About', ids: ['version', 'update', 'share-log', 'licences', 'setup']},
 ];
 
 function groupedSettings(rows) {
@@ -2755,26 +2751,26 @@ function drawStage() {
   if (game.console === 'app') facts.append(fact('App', game.via || 'Another app'));
   else if (game.engine) facts.append(fact('System', game.system), fact('Core', game.core || game.engine));
   else facts.append(fact('Console', fullName(game.console, game.system)));
-  facts.append(fact('Read by', READ_BY[row.read] || READ_BY.unset));
+  facts.append(fact('Text source', READ_BY[row.read] || READ_BY.unset));
   if (game.state > 0) facts.append(fact('Saved state', stateText(game.state)));
   // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
   const known = jitenOf(game);
   const jiten = known?.none ? ['Not on Jiten'] : known ? [jitenBadge(known.difficulty) + '/5', jitenWords(known.words)] : [];
   if (tracked) {
     facts.append(fact('Read', tracked.total > 0
-      ? `${number(tracked.read)} of ${number(tracked.total)} characters · ${Math.round(100 * tracked.read / tracked.total)}%`
-      : `${number(tracked.read)} characters`, 'Study tracker'));
+      ? `${number(tracked.read)} of ${counted(tracked.total, 'character')} · ${Math.round(100 * tracked.read / tracked.total)}%`
+      : counted(tracked.read, 'character'), 'Study tracker'));
     if (tracked.hours > 0) {
       facts.append(fact('Time', [playTime(tracked.hours * 3.6e6), tracked.speed > 0 ? number(tracked.speed) + '/h' : '',
-        tracked.sessions > 0 ? tracked.sessions + ' sessions' : ''].filter(Boolean).join(' · ')));
+        tracked.sessions > 0 ? counted(tracked.sessions, 'session') : ''].filter(Boolean).join(' · ')));
     }
-    jiten.push(...[!known && tracked.difficulty > 0 ? 'Difficulty ' + tracked.difficulty.toFixed(2) : '', tracked.unique > 0 ? number(tracked.unique) + ' unique words' : '',
+    jiten.push(...[!known && tracked.difficulty > 0 ? 'Difficulty ' + tracked.difficulty.toFixed(2) : '', tracked.unique > 0 ? counted(tracked.unique, 'unique word') : '',
       tracked.coverage > 0 ? Math.round(tracked.coverage) + '% known' : ''].filter(Boolean));
   }
   if (jiten.length) facts.append(fact('Jiten', jiten.join(' · ')));
   if (game.chars > 0) {
     const hours = (game.activeMs || 0) / 3.6e6;
-    const here = [number(game.chars) + ' characters', playTime(game.activeMs), hours > .05 ? number(Math.round(game.chars / hours)) + '/h' : ''].filter(Boolean).join(' · ');
+    const here = [counted(game.chars, 'character'), playTime(game.activeMs), hours > .05 ? number(Math.round(game.chars / hours)) + '/h' : ''].filter(Boolean).join(' · ');
     facts.append(fact(tracked ? 'This device' : 'Read', here, tracked ? '' : 'This device'));
   }
   const other = state.elsewhere?.[game.id];
@@ -2796,7 +2792,7 @@ function drawStage() {
     facts.append(fact('30 days', bars, `Best day ${number(most)}`));
   }
   if (reading.lines > 0) {
-    facts.append(fact('Backlog', `${number(reading.lines)} lines`));
+    facts.append(fact('Backlog', counted(reading.lines, 'line')));
     $('stage-log').hidden = false;
   }
   // Its people: as the game writes them, and how they are said.
@@ -3001,9 +2997,10 @@ function swipes() {
 const Front = {
   /** A line from the app, said along the foot. */
   said(text) { say(text); },
-  reload() {
+  /** Reads everything the page shows again; `games` is the game list where it was just read. */
+  reload(games) {
     try {
-      state.gamesText = host.games();
+      state.gamesText = games || host.games();
       state.games = JSON.parse(state.gamesText);
       for (const game of state.games) if (game.console === 'app' && /gamenative/i.test(game.path + ' ' + (game.via || ''))) game.system = 'GameNative';
       // A PC engine's games are listed under their engine (a scan before this listed them as PC).
@@ -3032,7 +3029,7 @@ const Front = {
     let text = '';
     try { text = host.games(); } catch (e) { /* as it was */ }
     if (text === state.gamesText) return;
-    Front.reload();
+    Front.reload(text);
   },
   /** A title just added (Add a title): on its shelf, in hand. */
   added(path) {
@@ -3490,11 +3487,11 @@ const Lower = {
         <div class="lcap">Goal</div>
         <div class="lgrid">${kinds.map(([kind, name]) => `<button type="button" class="${place.goal === kind ? 'on' : ''}" data-r="goal:${kind}">${name}<small>${place.goals[kind] > 0 ? number(place.goals[kind]) : 'Off'}</small></button>`).join('')}</div>
         ${place.goal ? `<div class="lwheels">${wheels}</div>
-        <div class="lkeys"><button type="button" class="lgo" data-r="keep">Keep</button><button type="button" data-r="cancel">Cancel</button></div>` : ''}`;
+        <div class="lkeys"><button type="button" class="lgo" data-r="keep">Save</button><button type="button" data-r="cancel">Cancel</button></div>` : ''}`;
     } else if (place.kind === 'settings') {
       box.innerHTML = `${head}
         <div class="lsections">${place.groups.map(group => `<button type="button" class="${group.on ? 'on' : ''}" data-r="section:${group.key}"><b>${esc(group.title)}</b><span>${esc(group.side)}</span></button>`).join('')}</div>
-        <div class="lkeys"><button type="button" data-r="find">Find a setting</button></div>`;
+        <div class="lkeys"><button type="button" data-r="find">Search settings</button></div>`;
     }
     for (const key of box.querySelectorAll('[data-r]')) {
       const what = key.dataset.r;
@@ -3540,8 +3537,8 @@ if (LOWER) {
         go: 'Continue', also: 'Game settings', backlog: true}
         : location.hash.includes('stats') ? {kind: 'stats', range: 2, periods: ['Week', 'Month', 'Year', 'All time'], goal: 'daily', digits: [0, 9, 0], wheel: 1, step: 100,
           goals: {daily: 9000, weekly: 0, monthly: 0, yearly: 3000000}}
-        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Text & OCR', 'Dictionaries', 'Game scripts', 'Popup', 'Anki', 'Cores', 'Consoles', 'Controls', 'Display', ABOUT_TITLE]
-          .map((title, i) => ({key: title === 'Popup' ? 'popup' : 'g' + i, title, side: ['68 games', 'Game script', '46 · 40 on', '85', 'Kon · 80%', 'AnkiDroid', '8', 'Thor', 'Two screens', '0.7.39'][i], on: title === 'Popup'}))}
+        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Dictionaries', 'Game scripts', 'Cores', 'Saves', 'OCR', 'Popup', 'Anki', 'Controls', 'Display', 'Statistics', 'Integrations', 'About']
+          .map((title, i) => ({key: title === 'Popup' ? 'popup' : 'g' + i, title, side: ['68 games', '46 · 40 on', 'Game script', '8', '', '', 'Kon · 80%', 'AnkiDroid', 'Thor', 'Two screens', '', '', '0.7.39'][i], on: title === 'Popup'}))}
         : null}));
   }
 } else {

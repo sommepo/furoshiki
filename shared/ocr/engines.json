@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "engines": [
+    {
+      "id": "meikiocr",
+      "name": "meikiocr",
+      "version": "0.1 (ONNX Runtime 1.22.0)",
+      "license": "Apache-2.0 (meikiocr), LGPL-3.0 (models), MIT (ONNX Runtime)",
+      "home": "https://github.com/rtr46/meikiocr",
+      "files": [
+        { "name": "detect.onnx", "size": 14503825,
+          "url": "https://huggingface.co/rtr46/meiki.text.detect.v0/resolve/a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6/meiki.text.detect.v0.1.960x544.onnx",
+          "sha256": "40b6a016667745cae7d3055929ae3b8b1e7716aac795f5904cd3c2c7c3b8404b" },
+        { "name": "read.onnx", "size": 18593254,
+          "url": "https://huggingface.co/rtr46/meiki.txt.recognition.v0/resolve/a28cf5874dc2438ebb1c86336be26bcec51e3375/meiki.text.rec.v0.960x32.onnx",
+          "sha256": "3e96bc772fbee9717e536a6353032bb944c3382dd2f6960ef4890decda43b000" },
+        { "name": "read-upright.onnx", "size": 12872961,
+          "url": "https://huggingface.co/rtr46/meiki.txt.recognition.v0/resolve/a28cf5874dc2438ebb1c86336be26bcec51e3375/meiki.text.rec.v0.vertical.32x480.onnx",
+          "sha256": "2c2a83a23bc3b7e6c63962175f507ecc6c5e85cc174f17bdec37d9bbd0bf895a" },
+        { "name": "onnxruntime.dll", "platform": "windows", "size": 12692233,
+          "url": "https://files.pythonhosted.org/packages/36/b4/3f1c71ce1d3d21078a6a74c5483bfa2b07e41a8d2b8fb1e9993e6a26d8d3/onnxruntime-1.22.0-cp312-cp312-win_amd64.whl",
+          "sha256": "c0d534a43d1264d1273c2d4f00a5a588fa98d21117a3345b7104fa0bbcaadb9a",
+          "member": "onnxruntime/capi/onnxruntime.dll" },
+        { "name": "libonnxruntime.so", "platform": "linux", "size": 16406377,
+          "url": "https://files.pythonhosted.org/packages/8c/60/16d219b8868cc8e8e51a68519873bdb9f5f24af080b62e917a13fff9989b/onnxruntime-1.22.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "sha256": "6964a975731afc19dc3418fad8d4e08c48920144ff590149429a5ebe0d15fb3c",
+          "member": "onnxruntime/capi/libonnxruntime.so.1.22.0" }
+      ]
+    },
+    {
+      "id": "vocr",
+      "name": "VOCR6",
+      "version": "6.2 Large with textspot8 (v0.5.1-onnx.2)",
+      "license": "Non-commercial use only (models), GPL-3.0 (vita-vn-ocr), MIT (ONNX Runtime)",
+      "home": "https://github.com/bee-san/vita-vn-ocr",
+      "files": [
+        { "name": "textspot8_exact.onnx", "size": 94490,
+          "url": "https://github.com/bee-san/vita-vn-ocr/releases/download/v0.5.1-onnx.2/textspot8_exact.onnx",
+          "sha256": "d5603e1ff09e0f827353b0b71f543ec0c67b48aa74d9e79e8f665d1d2b0f9429" },
+        { "name": "VOCR6.2_L_fast.onnx", "size": 2525242,
+          "url": "https://github.com/bee-san/vita-vn-ocr/releases/download/v0.5.1-onnx.2/VOCR6.2_L_fast.onnx",
+          "sha256": "3084fb3bd1332832c872009d869d267d5acd1bd69d26c80f742aa2f31a80c938" },
+        { "name": "VOCR6-ATTRIBUTION.md", "size": 4442,
+          "url": "https://github.com/bee-san/vita-vn-ocr/releases/download/v0.5.1-onnx.2/VOCR6-ATTRIBUTION.md",
+          "sha256": "9a5ff2aee4cb8194f41e54f3a2dac88ce3de6ff4aa7b8ddd123dd5b792c9843b" },
+        { "name": "SPOTTER-ATTRIBUTION.md", "size": 4183,
+          "url": "https://github.com/bee-san/vita-vn-ocr/releases/download/v0.5.1-onnx.2/SPOTTER-ATTRIBUTION.md",
+          "sha256": "fd44f500114ca2c8373e02bda1134753619e76de869ddf8ec86c14e008be5b84" },
+        { "name": "onnxruntime.dll", "platform": "windows", "size": 12692233,
+          "url": "https://files.pythonhosted.org/packages/36/b4/3f1c71ce1d3d21078a6a74c5483bfa2b07e41a8d2b8fb1e9993e6a26d8d3/onnxruntime-1.22.0-cp312-cp312-win_amd64.whl",
+          "sha256": "c0d534a43d1264d1273c2d4f00a5a588fa98d21117a3345b7104fa0bbcaadb9a",
+          "member": "onnxruntime/capi/onnxruntime.dll" },
+        { "name": "libonnxruntime.so", "platform": "linux", "size": 16406377,
+          "url": "https://files.pythonhosted.org/packages/8c/60/16d219b8868cc8e8e51a68519873bdb9f5f24af080b62e917a13fff9989b/onnxruntime-1.22.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "sha256": "6964a975731afc19dc3418fad8d4e08c48920144ff590149429a5ebe0d15fb3c",
+          "member": "onnxruntime/capi/libonnxruntime.so.1.22.0" }
+      ]
+    },
+    {
+      "id": "screenai",
+      "name": "Screen AI",
+      "version": "Chrome's build of 2026-12-08",
+      "license": "Google's own terms (Chrome's Screen AI library)",
+      "home": "https://chromium.googlesource.com/chromium/src/+/main/services/screen_ai/README.md",
+      "files": [
+        { "name": "chrome_screen_ai.dll", "platform": "windows", "size": 77139181,
+          "url": "https://chrome-infra-packages.appspot.com/dl/chromium/third_party/screen-ai/windows-amd64/+/0dBaR3HWJbh4m-eOdBfim2PL-dDpdYaI-NxSMCaRlRUC",
+          "sha256": "d1d05a4771d625b8789be78e7417e29b63cbf9d0e9758688f8dc523026919515",
+          "unpack": "resources/" },
+        { "name": "libchromescreenai.so", "platform": "linux", "size": 79572863,
+          "url": "https://chrome-infra-packages.appspot.com/dl/chromium/third_party/screen-ai/linux/+/n9J8xhIk_RdbHOKJ0MA9r8Nr2ZqeIipOBcDKnvRT_6kC",
+          "sha256": "9fd27cc61224fd175b1ce289d0c03dafc36bd99a9e222a4e05c0ca9ef453ffa9",
+          "unpack": "resources/" }
+      ]
+    }
+  ]
+}

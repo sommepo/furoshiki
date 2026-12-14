@@ -265,6 +265,9 @@ public:
     /// The shoulder buttons pass over a word whose frequency rank is this or lower (1 is the
     /// most common word); 0: no word is passed over for being common.
     [[nodiscard]] int ReadSkipRank() const;
+    /// Lookup mode's Next new word stops on a word whose cards have been reviewed fewer times
+    /// than this, as on a word not in Anki (WordWalk::New); 0 for off.
+    [[nodiscard]] int ReadMinReviews() const;
     /// How fast the cursor moves, in percent.
     [[nodiscard]] int CursorSpeed() const;
     /// On a character of the game's text the cursor is a frame around that character.
@@ -281,6 +284,12 @@ public:
     /// The popup look the session line is drawn in: "popup" (the default: the popup's own look
     /// as PopupTheme() has it), "console" or one of PopupThemes().
     [[nodiscard]] QString StatsStyle() const;
+    /// What the corner stats overlay counts: "session" (current session) or "day" (today, 4am rollover).
+    [[nodiscard]] QString StatsScope() const;
+    /// Show daily goal progress on the corner stats overlay when a daily goal is set.
+    [[nodiscard]] bool StatsGoal() const;
+    /// Text size of the corner stats overlay as a percentage (60 to 200, default 100).
+    [[nodiscard]] int StatsScale() const;
     /// Discord Rich Presence (DiscordPresence): disabled by default, and inactive unless a
     /// Discord application ID is configured.
     [[nodiscard]] bool DiscordEnabled() const;
@@ -460,6 +469,7 @@ public:
     static const QString KeyReadStart;
     static const QString KeyReadHints;
     static const QString KeyReadSkipRank;
+    static const QString KeyReadMinReviews;
     static const QString KeyReadMark;
     static const QString KeyCursorSpeed;
     static const QString KeyCursorFrame;
@@ -471,6 +481,9 @@ public:
     static constexpr int IdleSecondsMin = 10;
     static const QString KeySessionHud;
     static const QString KeyStatsStyle;
+    static const QString KeyStatsScope;
+    static const QString KeyStatsGoal;
+    static const QString KeyStatsScale;
     static const QString KeyDiscordEnabled;
     static const QString KeyDiscordApplicationId;
     static const QString KeyHookEnabled;

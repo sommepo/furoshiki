@@ -3,6 +3,7 @@
 
 #include "window_list.h"
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -277,6 +278,38 @@ void GrabLater(const Entry& window, QObject* owner, std::function<void(const QIm
     process->start(program, arguments);
     poll->start();
 #endif
+}
+
+QList<Shot> CarryPictures(const QList<Shot>& before, const QList<Entry>& now, const QList<qint64>& owners) {
+    QList<Shot> out;
+    for (int i = 0; i < now.size(); ++i) {
+        Shot shot{now[i], owners.value(i)};
+        for (const Shot& known : before) {
+            if (known.window.handle == shot.window.handle && known.window.file == shot.window.file && known.owner == shot.owner &&
+                ((shot.owner != 0 && shot.window.handle != 0) || known.window.title == shot.window.title)) {
+                shot.picture = known.picture;
+                shot.at = known.at;
+                break;
+            }
+        }
+        out.append(shot);
+    }
+    return out;
+}
+
+int NextToPicture(const QList<Shot>& shots, int chosen, int first, int end, qint64 now, qint64 every) {
+    const auto due = [&](int i) { return shots[i].at < 0 || now - shots[i].at > every; };
+    end = std::min(end, static_cast<int>(shots.size()));
+    if (chosen >= first && chosen < end && due(chosen)) {
+        return chosen;
+    }
+    int next = -1;
+    for (int i = std::max(0, first); i < end; ++i) {
+        if (due(i) && (next < 0 || shots[i].at < shots[next].at)) {
+            next = i;
+        }
+    }
+    return next;
 }
 
 namespace {

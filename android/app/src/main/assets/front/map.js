@@ -777,8 +777,8 @@ window.MapScreen = {
 };
 Front.pad = (code, down) => mapPad(Number(code), !!down);
 const reloadPage = Front.reload;
-Front.reload = () => {
-  reloadPage();
+Front.reload = games => {
+  reloadPage(games);
   if (map.open && !map.learning) {
     readMap();
     drawMap();

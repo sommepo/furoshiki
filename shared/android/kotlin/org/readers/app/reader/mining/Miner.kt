@@ -20,6 +20,7 @@ import org.readers.app.reader.anki.AnkiConnectClient
 import org.readers.app.reader.anki.AnkiDroidClient
 import org.readers.app.reader.anki.AnkiException
 import org.readers.app.reader.anki.AnkiIndex
+import org.readers.app.reader.anki.AnkiSearch
 import org.readers.app.reader.anki.CardBuilder
 import org.readers.app.reader.anki.CardContext
 import org.readers.app.reader.anki.Duplicates
@@ -222,19 +223,43 @@ class Miner(context: Context) {
                     keyOf(client, model, templates, card)
                 } else null
                 val existing = key?.let { client.findNotes(scope, it.first, it.second) }.orEmpty()
-                if (existing.isNotEmpty() && settings.ankiUpdateExisting) {
+                // Only a note of the chosen note type is written to: another type's fields of the
+                // same names hold something else. Without one, the word counts as there when
+                // duplicates are refused, and gets a note of its own when they are allowed.
+                val ofType = if (existing.isNotEmpty() && settings.ankiUpdateExisting) {
+                    client.findNotesWhere(
+                        AnkiSearch.fieldIs(scope, key!!.first, key.second) + " \"note:" + AnkiSearch.escape(model) + "\""
+                    )
+                } else emptyList()
+                if (ofType.isNotEmpty()) {
                     index.learn(sourceOf(key!!.first, scope), key.second, existing)
                     // The newest of them is brought up to date: what this lookup has something
-                    // for, and never the field Anki tells notes apart by or a field whose only
-                    // marker is {word-audio}. A field this lookup has nothing for keeps what it holds.
+                    // for, and never the field Anki tells notes apart by. A field this lookup
+                    // has nothing for keeps what it holds.
+                    val note = ofType.max()
                     val stamp = System.currentTimeMillis()
                     val pictureName = picture?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.${it.extension.ifEmpty { "jpg" }}") }
                     val audioName = clip?.let { client.storeMedia(it, "${Console.MEDIA_PREFIX}$stamp.m4a") }
-                    val fields = CardBuilder.updateFields(templates, card.copy(screenshotName = pictureName, audioName = audioName), key.first)
-                    val note = existing.max()
+                    // The pronunciation, where a field asks for it: fetched as for a new note.
+                    // When it cannot be had, the one the note already plays is kept, so what
+                    // the note holds in those fields is read first.
+                    val wordFields = templates.filterValues { "word-audio" in CardBuilder.markersIn(listOf(it)) }.keys
+                    val wordAudioName = word?.takeIf { wordFields.isNotEmpty() }?.let {
+                        WordAudio.store(client, it.expression, it.reading, MediaCapture.folder(context),
+                            WordAudio.sourcesOf(settings.wordAudioSources, settings.wordAudioLocal),
+                            java.io.File(context.cacheDir, "word-audio"))
+                    }
+                    val held = if (wordAudioName == null) {
+                        wordFields.mapNotNull { field -> client.fieldOf(listOf(note), field)[note]?.let { field to it } }.toMap()
+                    } else emptyMap()
+                    val fields = CardBuilder.updateFields(
+                        templates,
+                        card.copy(screenshotName = pictureName, audioName = audioName, wordAudioName = wordAudioName),
+                        key.first, held
+                    )
                     client.updateNote(note, fields, CardBuilder.tags(tags, card))
                     Outcome.Updated(note, existing)
-                } else if (existing.isNotEmpty()) {
+                } else if (existing.isNotEmpty() && duplicates != Duplicates.ALLOW) {
                     index.learn(sourceOf(key!!.first, scope), key.second, existing)
                     Outcome.Exists(existing)
                 } else {
@@ -296,7 +321,10 @@ class Miner(context: Context) {
     data class Known(
         val setUp: Boolean,
         val answer: AnkiIndex.Answer = AnkiIndex.Answer.NOT_READY,
-        val notes: List<Long> = emptyList()
+        val notes: List<Long> = emptyList(),
+        /** With a word in Anki and Lookup mode's reviews threshold on: whether one of its notes
+         * has a card reviewed that often; null until Anki was asked. */
+        val reviewed: Boolean? = null,
     )
 
     fun knownNow(presented: PresentedLine, word: LookupResult, wordRange: IntRange?): Known {
@@ -309,11 +337,14 @@ class Miner(context: Context) {
         // Anki is asked for the field first (confirm); the copy is made after that.
         val field = fieldOf(model) ?: return Known(setUp = true)
         val source = sourceOf(field, scopeDeck())
+        val minReviews = settings.readMinReviews
+        reviewMin = minReviews
         keepIndex(client, source)
         val card = cardOf(presented, word, wordRange)
         val value = keyIn(field, templates, card)?.second ?: return Known(setUp = true)
         val found = index.find(source, value)
-        return Known(setUp = true, answer = found.answer, notes = found.notes)
+        val reviewed = if (found.answer == AnkiIndex.Answer.PRESENT) index.reviewed(source, minReviews, found.notes) else null
+        return Known(setUp = true, answer = found.answer, notes = found.notes, reviewed = reviewed)
     }
 
     /**
@@ -393,7 +424,8 @@ class Miner(context: Context) {
         indexLoaded = true
         val now = System.currentTimeMillis()
         if (!load && (now < quietUntil ||
-                index.whatIsDue(source, now) == AnkiIndex.Due.NOTHING && (grading == null || !index.gradingIsDue(source, grading, now)))
+                index.whatIsDue(source, now) == AnkiIndex.Due.NOTHING && (grading == null || !index.gradingIsDue(source, grading, now)) &&
+                !index.reviewIsDue(source, reviewMin, now))
         ) {
             return
         }
@@ -410,6 +442,11 @@ class Miner(context: Context) {
                     val reader = client(quick = false).first ?: client
                     if (due == AnkiIndex.Due.FILL) index.fill(reader, source, now) else index.refresh(reader, source, now)
                     index.save(file)
+                }
+                // Which notes have enough reviews, for Lookup mode (readMinReviews).
+                val min = reviewMin
+                if (index.reviewIsDue(source, min, System.currentTimeMillis()) && System.currentTimeMillis() >= quietUntil) {
+                    index.review(client(quick = false).first ?: client, source, min, System.currentTimeMillis())
                 }
                 if (grading != null && index.gradingIsDue(source, grading, now) && System.currentTimeMillis() >= quietUntil) {
                     try {
@@ -529,6 +566,10 @@ class Miner(context: Context) {
 
         @Volatile
         private var indexLoaded = false
+
+        /** Lookup mode's reviews threshold as last read in [knownNow], for the indexer. */
+        @Volatile
+        private var reviewMin = 0
 
         /** First fields of note types, as Anki named them. */
         private val keyFields = HashMap<String, String>()

@@ -25,6 +25,12 @@ struct State {
     /// What the file is named after: a serial (PS1, PS2) or the game file's name (the cores made
     /// from a libretro build: "SteinsGate.iso").
     std::string game;
+    /// The game's ID where the file's name has it (a state of a core made from a libretro build
+    /// written since states are named "<file>.id-<ID>.<slot>.state"); empty in an older name.
+    std::string id;
+    /// The disc's checksum in a PS2 state's name ("7800DC84"): two revisions of a game share a
+    /// serial and keep their states apart by it. Empty elsewhere.
+    std::string edition;
     int slot = 0;
     int64_t bytes = 0;
     /// When it was written, in milliseconds since 1970.
@@ -40,6 +46,21 @@ std::vector<State> ListStates(const std::filesystem::path& states);
 
 /// What a state file's name says, or false for a file that is no state: the game and the slot.
 bool ReadStateName(std::string_view name, std::string& game, int& slot);
+/// The same with what else the name says: the game's ID and the disc's checksum (State::id,
+/// State::edition).
+bool ReadStateName(std::string_view name, State& state);
+
+/// The name of a state of a core made from a libretro build: "<file>.id-<ID>.<slot>.state", or
+/// "<file>.<slot>.state" without an ID (the name every such state had before). The same as
+/// ReaderCore::StateFile::Name (cores/libretro/state_file.h), which the cores use.
+std::string StateName(std::string_view game_file, std::string_view id, int slot);
+
+/// Gives the states in `states` that are named after `game_file` alone the game's ID, so that
+/// its core finds them: "<file>.<slot>.state" becomes "<file>.id-<ID>.<slot>.state". A slot that
+/// already has a state with the ID keeps it, and the older file is left. Only for a file name
+/// that one game of the console has: with two, the files cannot be told apart. Returns how
+/// many were renamed.
+int AdoptOldStates(const std::filesystem::path& states, std::string_view game_file, std::string_view id);
 
 /// One game's own save: a folder (or file) a core keeps for it.
 struct GameSave {
@@ -60,7 +81,7 @@ struct GameSave {
 /// parent on the SD card, the Vita's savedata). Newest first.
 std::vector<GameSave> ListSaves(std::string_view console, const std::filesystem::path& saves);
 
-/// The states as JSON for Android: [{"file","game","slot","bytes","saved_ms"}].
+/// The states as JSON for Android: [{"file","game","id","edition","slot","bytes","saved_ms"}].
 std::string StatesJson(const std::vector<State>& states);
 
 /// The saves as JSON for Android: [{"game","kind","paths":[...],"files","bytes","saved_ms"}].
@@ -69,5 +90,41 @@ std::string SavesJson(const std::vector<GameSave>& saves);
 /// A game's name for a file named after its file ("SteinsGate.iso" for "/g/SteinsGate.iso"), as the
 /// libretro cores name its states.
 std::string FileName(std::string_view path);
+
+// ---- Whether a game goes on from its resume state ----
+
+/// Where a game keeps a save, as its core says it (reader_core_save_location).
+struct SaveSpot {
+    enum Kind { Folder = 0, File = 1, Prefix = 2 };
+    int kind = Folder;
+    /// For Prefix: the folders in `path` whose names begin with this (a PSP game's save data).
+    std::string label;
+    std::filesystem::path path;
+};
+
+/// The newest time a file of these saves was written (ms since 1970), 0 with none. Only the
+/// game's own: of a PSP's SAVEDATA the folders that begin with the game's ID, so another game's
+/// save changes nothing here.
+int64_t NewestSave(const std::vector<SaveSpot>& spots);
+
+/// What is known of a game's resume state when it is about to start, or as the shelf draws it.
+struct ResumeFacts {
+    bool note = false;         ///< the note written as the game was quit is there
+    std::string note_path;     ///< the game file the note names
+    int64_t note_saves_ms = 0; ///< the newest time of the game's saves as it was quit
+    std::string game_path;     ///< the game file about to start
+    bool state = false;        ///< a state is in the resume slot
+    int64_t saves_ms = 0;      ///< the newest time of the game's saves now
+};
+
+enum class Resume {
+    None,   ///< no state: the game starts as usual
+    Offer,  ///< the state is the place the game was quit at, and nothing was saved since
+    Manual, ///< a state is there but is not offered by itself (no note, another disc's, or the
+            ///< saves changed since): the player may still ask for it
+};
+
+/// The one rule for both: the question at a game's start and the shelf's marks.
+Resume DecideResume(const ResumeFacts& facts);
 
 }  // namespace Saves

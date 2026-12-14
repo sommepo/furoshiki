@@ -139,21 +139,59 @@ class PlaySetting(
  * home/src/play_settings.h): one file of the same form, each setting looked up in layers and the
  * first that has it winning: this game, this console, all consoles, the core's own default. A
  * console's own setting is never taken from all consoles' layer. The page writes the file and
- * GameActivity reads it as a game starts, so no process keeps an old copy.
+ * GameActivity reads it as a game starts.
+ *
+ * An object reads the file once and answers from that. Every write reads the file again under a
+ * lock (one for the app's processes), makes its change on what the file holds now and writes
+ * that: an object made earlier never writes its old copy over a later change.
  */
 class PlaySettings(private val file: File) {
     enum class Layer { GAME, CONSOLE, ALL, DEFAULT }
 
     class Resolved(val value: String, val from: Layer)
 
-    private val root: JSONObject = try {
-        JSONObject(file.readText())
-    } catch (_: Exception) {
-        JSONObject().put("format", 1)
+    /** How the file was found when it was read. */
+    enum class Found {
+        /** No file, or an empty one: nothing set. */
+        MISSING,
+        READ,
+        /** There, but it could not be read. It is never replaced. */
+        UNREADABLE,
+        /** Read, but its text is not a settings object. It is copied aside before it is replaced. */
+        DAMAGED,
     }
 
-    private fun layer(console: String, game: String, make: Boolean = false): JSONObject? {
-        var at: JSONObject = root
+    /** One setting to write: [value] empty takes it out of its layer. */
+    class Change(val key: String, val value: String, val console: String = "", val game: String = "")
+
+    private var root: JSONObject
+    var found: Found
+        private set
+
+    init {
+        val (read, how) = read()
+        root = read
+        found = how
+    }
+
+    private fun read(): Pair<JSONObject, Found> {
+        val empty = { JSONObject().put("format", 1) }
+        if (!file.exists()) return empty() to Found.MISSING
+        val text = try {
+            file.readText()
+        } catch (_: java.io.IOException) {
+            return empty() to Found.UNREADABLE
+        }
+        if (text.isBlank()) return empty() to Found.MISSING
+        return try {
+            JSONObject(text) to Found.READ
+        } catch (_: org.json.JSONException) {
+            empty() to Found.DAMAGED
+        }
+    }
+
+    private fun layer(console: String, game: String, make: Boolean = false, from: JSONObject = root): JSONObject? {
+        var at: JSONObject = from
         val path = when {
             game.isNotEmpty() -> listOf("games", console, game)
             console.isNotEmpty() -> listOf("consoles", console)
@@ -179,14 +217,40 @@ class PlaySettings(private val file: File) {
     /** What that layer alone holds for [key] (a game's codes and patches, the achievements' login). */
     fun raw(key: String, console: String = "", game: String = ""): String = layer(console, game)?.optString(key).orEmpty()
 
-    /** Sets it in that layer, or (an empty value) takes it out so the next layer shows. */
-    fun set(key: String, value: String, console: String = "", game: String = "") {
-        if (value.isEmpty()) {
-            layer(console, game)?.remove(key)
-        } else {
-            layer(console, game, make = true)?.put(key, value)
+    /**
+     * Sets it in that layer, or (an empty value) takes it out so the next layer shows. False when
+     * the file was not written: this object then shows the change, and the file is as it was.
+     */
+    fun set(key: String, value: String, console: String = "", game: String = ""): Boolean =
+        setAll(listOf(Change(key, value, console, game)))
+
+    /** Several settings in one write: all of them are in the file afterwards, or none. */
+    fun setAll(changes: List<Change>): Boolean = locked {
+        val (latest, how) = read()
+        val written = when {
+            how == Found.UNREADABLE -> false
+            how == Found.DAMAGED && !keepDamaged() -> false
+            else -> {
+                changes.forEach { apply(latest, it) }
+                write(latest)
+            }
         }
-        save()
+        if (written) {
+            root = latest
+            found = Found.READ
+        } else {
+            changes.forEach { apply(root, it) }
+            found = how
+        }
+        written
+    }
+
+    private fun apply(to: JSONObject, change: Change) {
+        if (change.value.isEmpty()) {
+            layer(change.console, change.game, from = to)?.remove(change.key)
+        } else {
+            layer(change.console, change.game, make = true, from = to)?.put(change.key, change.value)
+        }
     }
 
     /**
@@ -221,9 +285,43 @@ class PlaySettings(private val file: File) {
         return out
     }
 
-    private fun save() {
+    /** The damaged file copied beside itself, under a name no earlier copy has. */
+    private fun keepDamaged(): Boolean {
+        var copy = File(file.path + ".damaged")
+        var n = 2
+        while (copy.exists()) copy = File(file.path + ".damaged-" + n++)
+        return runCatching { file.copyTo(copy) }.isSuccess
+    }
+
+    private fun write(whole: JSONObject): Boolean {
         val partial = File(file.path + ".new")
-        partial.writeText(root.toString(1))
-        partial.renameTo(file)
+        val done = runCatching {
+            partial.writeText(whole.toString(1))
+            partial.renameTo(file)
+        }.getOrDefault(false)
+        if (!done) partial.delete()
+        return done
+    }
+
+    /**
+     * Runs [block] with the settings file locked: within this process by [LOCK], between the
+     * app's processes (the game plays in its own) by a lock on a file beside the settings.
+     */
+    private fun <T> locked(block: () -> T): T = synchronized(LOCK) {
+        val channel = runCatching {
+            file.parentFile?.mkdirs()
+            java.io.RandomAccessFile(File(file.path + ".lock"), "rw").channel
+        }.getOrNull()
+        val lock = runCatching { channel?.lock() }.getOrNull()
+        try {
+            block()
+        } finally {
+            runCatching { lock?.release() }
+            runCatching { channel?.close() }
+        }
+    }
+
+    private companion object {
+        val LOCK = Any()
     }
 }

@@ -1,0 +1,1 @@
+onnxruntime_c_api.h from ONNX Runtime 1.22.0 (https://github.com/microsoft/onnxruntime, v1.22.0), MIT licence (LICENSE). Only the C API header: the runtime itself is downloaded with the meikiocr engine and loaded at run time.

@@ -132,7 +132,8 @@ class DictionaryManagerActivity : ReaderScreen() {
     private val marked = LinkedHashSet<Long>()
     private var query = ""
     private var undoOrder: List<Long>? = null
-    private var undoKinds: String? = null
+    /** The popup categories the last move changed, by title, as they were before it (null: automatic). */
+    private var undoKinds: Map<String, String?> = emptyMap()
     private var undone = false
     private var moving = false
     private var movingFrom: List<Long> = emptyList()
@@ -503,12 +504,28 @@ class DictionaryManagerActivity : ReaderScreen() {
         submit { loadNow() }
     }
 
+    /**
+     * Makes a change to the library on the worker, then shows the library as it is. A change the
+     * library could not save is not in it: the rows go back to what is saved and the screen says
+     * so. [kept] says whether the library read back has the change.
+     */
+    private fun change(kept: (List<DictionaryInfo>) -> Boolean, work: () -> Unit) = submit {
+        work()
+        val now = store.database.dictionaries()
+        val saved = kept(now)
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            render(now)
+            if (!saved) status.text = NOT_SAVED
+        }
+    }
+
     private fun render(dictionaries: List<DictionaryInfo>) {
         val prevIds = rows.map { it.id }.toSet()
         val nextIds = dictionaries.map { it.id }.toSet()
         if (prevIds != nextIds) {
             undoOrder = null
-            undoKinds = null
+            undoKinds = emptyMap()
             undone = false
             if (moving) {
                 moving = false
@@ -705,7 +722,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                 val at = rows.indexOfFirst { it.id == one }
                 if (at >= 0) rows[at] = rows[at].copy(enabled = checked)
             }
-            submit { store.database.setEnabled(ids, checked) }
+            change({ now -> switched(now, ids, checked) }) { store.database.setEnabled(ids, checked) }
             recycler.post { refresh() }
         }
         row.setOnClickListener {
@@ -875,7 +892,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         val next = SECTIONS.flatMap { bySection.getValue(it) }.map { it.id }
         setFolded(section, false)
         applyOrder(next)
-        if (next != order || kinds != kindsBefore) saveOrder(next, order, kindsBefore) else refresh()
+        if (next != order || kinds != kindsBefore) saveOrder(next, order, kindsChanged(kindsBefore, kinds)) else refresh()
     }
 
     private fun setupInstalled() = rows.map {
@@ -1102,6 +1119,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (plan.order != before) {
                     undoOrder = before
+                    undoKinds = emptyMap()
                     undone = false
                     renderFoot()
                 }
@@ -1110,13 +1128,31 @@ class DictionaryManagerActivity : ReaderScreen() {
         }
     }
 
-    /** Writes [order], keeping [before] (and the popup categories [kindsBefore]) for undo. */
-    private fun saveOrder(order: List<Long>, before: List<Long>, kindsBefore: String? = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)) {
+    /**
+     * Writes [order], keeping [before] for undo, and [kindsBefore]: the popup categories this move
+     * changed, as they were. Undo puts back those and no other dictionary's category.
+     */
+    private fun saveOrder(order: List<Long>, before: List<Long>, kindsBefore: Map<String, String?> = emptyMap()) {
         undoOrder = before
         undoKinds = kindsBefore
         undone = false
-        submit { store.database.setOrder(order) }
+        writeOrder(order)
         refresh()
+    }
+
+    /** Writes [order]. When the library cannot save it, the order shown goes back and undo is forgotten. */
+    private fun writeOrder(order: List<Long>) = submit {
+        store.database.setOrder(order)
+        val now = store.database.dictionaries()
+        if (ordered(now, order)) return@submit
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            undoOrder = null
+            undoKinds = emptyMap()
+            undone = false
+            render(now)
+            status.text = NOT_SAVED
+        }
     }
 
     private fun applyOrder(order: List<Long>) {
@@ -1129,21 +1165,22 @@ class DictionaryManagerActivity : ReaderScreen() {
 
     private fun undo() {
         val back = undoOrder ?: return
+        // Only the categories the move changed go back; one set since for another dictionary stays.
         val kindsNow = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
+        val forRedo = undoKinds.keys.associateWith { DictionaryKinds.parse(kindsNow)[it] }
+        if (undoKinds.isNotEmpty()) {
+            settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, kindsRestored(kindsNow, undoKinds)).apply()
+        }
         undoOrder = rows.map { it.id }
-        settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, undoKinds).apply()
-        undoKinds = kindsNow
+        undoKinds = forRedo
         undone = !undone
         applyOrder(back)
-        submit { store.database.setOrder(back) }
+        writeOrder(back)
     }
 
     private fun switchMarked(on: Boolean) {
         val ids = marked.toList()
-        submit {
-            store.database.setEnabled(ids, on)
-            loadNow()
-        }
+        change({ now -> switched(now, ids, on) }) { store.database.setEnabled(ids, on) }
     }
 
     /** The marked rows to the top or the bottom of their own sections. */
@@ -1169,10 +1206,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.reader_dict_delete) { _, _ ->
                     marked.clear()
-                    submit {
-                        store.database.delete(ids)
-                        loadNow()
-                    }
+                    change({ now -> now.none { it.id in ids } }) { store.database.delete(ids) }
                 }
         )
     }
@@ -1533,10 +1567,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                 .setMessage(getString(R.string.reader_dict_delete_confirm, info.title))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.reader_dict_delete) { _, _ ->
-                    submit {
-                        store.database.delete(info.id)
-                        loadNow()
-                    }
+                    change({ now -> now.none { it.id == info.id } }) { store.database.delete(info.id) }
                 }
         )
     }
@@ -1861,6 +1892,32 @@ class DictionaryManagerActivity : ReaderScreen() {
         private const val KEY_FOLDED = "reader_dict_folded"
         /** The frequency and pitch lists' section: they are on no tab of the popup. */
         internal const val EXTRA = "extra"
+        /** Said when the library could not save a change (its list could not be written). */
+        private const val NOT_SAVED = "Couldn't save that change. Nothing was changed."
+
+        /** The titles whose popup category differs between two texts of the setting, with their kind in [before] (null: automatic). */
+        internal fun kindsChanged(before: String?, after: String?): Map<String, String?> {
+            val was = DictionaryKinds.parse(before)
+            val now = DictionaryKinds.parse(after)
+            return (was.keys + now.keys).filter { was[it] != now[it] }.associateWith { was[it] }
+        }
+
+        /** The setting's [text] with each title of [back] given its kind there (null: automatic); every other title is kept. */
+        internal fun kindsRestored(text: String?, back: Map<String, String?>): String {
+            var out = text
+            for ((title, kind) in back) out = DictionaryKinds.with(DictionaryKinds.parse(out), title, kind)
+            return out ?: DictionaryKinds.with(emptyMap(), "", null)
+        }
+
+        /** Whether the library read back has [ids] switched as asked (those it still has). */
+        internal fun switched(now: List<DictionaryInfo>, ids: List<Long>, on: Boolean): Boolean =
+            now.filter { it.id in ids }.all { it.enabled == on }
+
+        /** Whether the library read back is in [order] (for the dictionaries the order names). */
+        internal fun ordered(now: List<DictionaryInfo>, order: List<Long>): Boolean {
+            val there = now.map { it.id }.toSet()
+            return now.map { it.id }.filter { it in order } == order.filter { it in there }
+        }
         /** The sections in the popup's order of tabs, then the lists. */
         private val SECTIONS = listOf(DictionaryKinds.WORD, DictionaryKinds.GRAMMAR, DictionaryKinds.KANJI, DictionaryKinds.NAME, EXTRA)
         private const val MENU_ALL = 1

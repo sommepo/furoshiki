@@ -407,8 +407,127 @@ TEST_CASE("CardBuilder: updating an existing card finds notes with Allow duplica
     REQUIRE_FALSE(updated.contains(QStringLiteral("WrappedWordAudio")));
     REQUIRE_FALSE(updated.contains(QStringLiteral("Picture")));
 
+    // With a pronunciation fetched for the update, the field for it alone is still left as it is.
+    card.word_audio_name = QStringLiteral("reader_word_fedcba9876543210.mp3");
+    const QMap<QString, QString> fetched = CardBuilder::UpdateFields(templates, card, QStringLiteral("Expression"));
+    REQUIRE(fetched.value(QStringLiteral("Audio")) == QStringLiteral("[sound:clip.ogg][sound:reader_word_fedcba9876543210.mp3]"));
+    REQUIRE_FALSE(fetched.contains(QStringLiteral("WordAudio")));
+    REQUIRE_FALSE(fetched.contains(QStringLiteral("WrappedWordAudio")));
+    card.word_audio_name.clear();
+
     // When neither audio nor word audio is present, the combined field renders blank and is skipped.
     card.audio_name.clear();
     const QMap<QString, QString> no_audio = CardBuilder::UpdateFields(templates, card, QStringLiteral("Expression"));
     REQUIRE_FALSE(no_audio.contains(QStringLiteral("Audio")));
+}
+
+TEST_CASE("CardBuilder: updating a field that holds the line's clip and the pronunciation keeps the pronunciation",
+          "[reader][cards]") {
+    const QMap<QString, QString> templates{
+        {QStringLiteral("Expression"), QStringLiteral("{expression}")},
+        {QStringLiteral("Audio"), QStringLiteral("{audio}{word-audio}")},
+    };
+    CardContext card = WordCard();
+    card.audio_name = QStringLiteral("reader_home_1765500000000.ogg");
+    const QString key = QStringLiteral("Expression");
+    const QString audio = QStringLiteral("Audio");
+
+    // The note plays an older clip and the word's recording: the new clip replaces the old one
+    // and the recording stays, also under the name Anki gave it.
+    QMap<QString, QString> held{{audio, QStringLiteral("[sound:reader_home_1700000000000.ogg][sound:reader_word_0123456789abcdef.mp3]")}};
+    REQUIRE(CardBuilder::KeptWordAudio(templates, held) == QStringLiteral("reader_word_0123456789abcdef.mp3"));
+    REQUIRE(CardBuilder::UpdateFields(templates, card, key, held).value(audio) ==
+            QStringLiteral("[sound:reader_home_1765500000000.ogg][sound:reader_word_0123456789abcdef.mp3]"));
+    held[audio] = QStringLiteral("[sound:flycast_reader_1700000000000_ab12.m4a][sound:reader_word_0123456789abcdef_1.mp3]");
+    REQUIRE(CardBuilder::UpdateFields(templates, card, key, held).value(audio) ==
+            QStringLiteral("[sound:reader_home_1765500000000.ogg][sound:reader_word_0123456789abcdef_1.mp3]"));
+
+    // A recording fetched for this update is the one written.
+    card.word_audio_name = QStringLiteral("reader_word_fedcba9876543210.mp3");
+    REQUIRE(CardBuilder::UpdateFields(templates, card, key, held).value(audio) ==
+            QStringLiteral("[sound:reader_home_1765500000000.ogg][sound:reader_word_fedcba9876543210.mp3]"));
+    card.word_audio_name.clear();
+
+    // A sound that is neither a line clip of the app nor its recording may be a pronunciation
+    // from elsewhere: the field is left as it is.
+    held[audio] = QStringLiteral("[sound:reader_home_1700000000000.ogg][sound:forvo_neko.mp3]");
+    REQUIRE(CardBuilder::KeptWordAudio(templates, held).isEmpty());
+    REQUIRE_FALSE(CardBuilder::UpdateFields(templates, card, key, held).contains(audio));
+
+    // Only a line clip, or nothing: the new clip is written.
+    held[audio] = QStringLiteral("[sound:reader_home_1700000000000.ogg]");
+    REQUIRE(CardBuilder::UpdateFields(templates, card, key, held).value(audio) ==
+            QStringLiteral("[sound:reader_home_1765500000000.ogg]"));
+    REQUIRE(CardBuilder::UpdateFields(templates, card, key, {}).value(audio) ==
+            QStringLiteral("[sound:reader_home_1765500000000.ogg]"));
+
+    // The field picker names the marker without a provider.
+    bool found = false;
+    for (const auto& [marker, description] : CardBuilder::Markers()) {
+        if (marker == QStringLiteral("word-audio")) {
+            found = true;
+            REQUIRE(description == QStringLiteral("Word pronunciation"));
+        }
+    }
+    REQUIRE(found);
+}
+
+TEST_CASE("CardBuilder: templates of popular note types", "[reader][cards]") {
+    const QStringList lapis{QStringLiteral("Expression"), QStringLiteral("ExpressionFurigana"), QStringLiteral("ExpressionReading"),
+                            QStringLiteral("ExpressionAudio"), QStringLiteral("SelectionText"), QStringLiteral("MainDefinition"),
+                            QStringLiteral("DefinitionPicture"), QStringLiteral("Sentence"), QStringLiteral("SentenceFurigana"),
+                            QStringLiteral("SentenceAudio"), QStringLiteral("Picture"), QStringLiteral("Glossary"),
+                            QStringLiteral("Hint"), QStringLiteral("IsWordAndSentenceCard"), QStringLiteral("IsClickCard"),
+                            QStringLiteral("IsSentenceCard"), QStringLiteral("IsAudioCard"), QStringLiteral("PitchPosition"),
+                            QStringLiteral("PitchCategories"), QStringLiteral("Frequency"), QStringLiteral("FreqSort"),
+                            QStringLiteral("MiscInfo")};
+    REQUIRE(CardBuilder::KnownNoteType(lapis) == QStringLiteral("Lapis"));
+    const auto made = CardBuilder::SuggestMapping(lapis);
+    REQUIRE(made.keys().size() == lapis.size());
+    REQUIRE(made.value(QStringLiteral("SelectionText")).isEmpty());
+    REQUIRE(made.value(QStringLiteral("SentenceFurigana")).isEmpty());
+    REQUIRE(made.value(QStringLiteral("MainDefinition")) == QStringLiteral("{glossary-first}"));
+    REQUIRE(made.value(QStringLiteral("ExpressionAudio")) == QStringLiteral("{word-audio}"));
+    REQUIRE(made.value(QStringLiteral("FreqSort")) == QStringLiteral("{frequency-harmonic-rank}"));
+    REQUIRE(made.value(QStringLiteral("IsSentenceCard")).isEmpty());
+
+    QStringList kiku = lapis;
+    kiku << QStringLiteral("RelatedExpression") << QStringLiteral("SentenceTranslation");
+    REQUIRE(CardBuilder::KnownNoteType(kiku) == QStringLiteral("Kiku"));
+    REQUIRE(CardBuilder::SuggestMapping(kiku).value(QStringLiteral("SentenceTranslation")) == QStringLiteral("{translation}"));
+    REQUIRE(CardBuilder::KnownNoteType({QStringLiteral("word"), QStringLiteral("definition"), QStringLiteral("selectionText"),
+                                        QStringLiteral("dictionaryPreference")}) == QStringLiteral("Senren"));
+    REQUIRE(CardBuilder::KnownNoteType({QStringLiteral("Word"), QStringLiteral("PrimaryDefinition"), QStringLiteral("WordReadingHiragana"),
+                                        QStringLiteral("PAPositions")}) == QStringLiteral("JPMN"));
+    REQUIRE(CardBuilder::KnownNoteType({QStringLiteral("Expression"), QStringLiteral("Sentence")}).isEmpty());
+}
+
+TEST_CASE("CardBuilder: Yomitan's names for markers", "[reader][cards]") {
+    const CardContext card = WordCard();
+    REQUIRE(One(QStringLiteral("{furigana-plain}"), card) == One(QStringLiteral("{furigana}"), card));
+    REQUIRE(One(QStringLiteral("{sentence-furigana-plain}"), card) == One(QStringLiteral("{sentence-furigana}"), card));
+    REQUIRE(One(QStringLiteral("{document-title}"), card) == QStringLiteral("Test &amp; Game"));
+    REQUIRE(One(QStringLiteral("{popup-selection-text}"), card).isEmpty());
+    REQUIRE(One(QStringLiteral("{pitch-accent-positions}"), card) ==
+            QStringLiteral("<ol><li><span class=\"pronunciation-downstep-notation\" data-downstep-position=\"2\">[2]</span></li>"
+                           "<li><span class=\"pronunciation-downstep-notation\" data-downstep-position=\"0\">[0]</span></li></ol>"));
+    REQUIRE(One(QStringLiteral("{frequency-harmonic-rank}"), card) == One(QStringLiteral("{frequency-rank}"), card));
+    CardContext sentence = card;
+    sentence.word.reset();
+    REQUIRE(One(QStringLiteral("{frequency-harmonic-rank}"), sentence) == QStringLiteral("9999999"));
+    REQUIRE(One(QStringLiteral("{pitch-accent-positions}"), sentence).isEmpty());
+}
+
+TEST_CASE("CardBuilder: {audio} in a field for the word's sound, as Yomitan's guides have it", "[reader][cards]") {
+    const QMap<QString, QString> set_up{{QStringLiteral("ExpressionAudio"), QStringLiteral("{audio}")},
+                                        {QStringLiteral("Word Audio"), QStringLiteral(" {audio} ")},
+                                        {QStringLiteral("Audio"), QStringLiteral("{audio}")},
+                                        {QStringLiteral("SentenceAudio"), QStringLiteral("{audio}")},
+                                        {QStringLiteral("VocabAudio"), QStringLiteral("{audio}{word-audio}")}};
+    const auto made = CardBuilder::YomitanWordAudio(set_up);
+    REQUIRE(made.value(QStringLiteral("ExpressionAudio")) == QStringLiteral("{word-audio}"));
+    REQUIRE(made.value(QStringLiteral("Word Audio")) == QStringLiteral("{word-audio}"));
+    REQUIRE(made.value(QStringLiteral("Audio")) == QStringLiteral("{audio}"));
+    REQUIRE(made.value(QStringLiteral("SentenceAudio")) == QStringLiteral("{audio}"));
+    REQUIRE(made.value(QStringLiteral("VocabAudio")) == QStringLiteral("{audio}{word-audio}"));
 }

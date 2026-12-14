@@ -153,19 +153,33 @@ object WordAudio {
     }
 
     /**
-     * The recording of the word from the first of [sources] that has one, or null. One had before
-     * comes from [cache] (a folder of this app's, or null for none) without anything being asked.
+     * The recording of the word from the first of [sources] that has one, or null. The sources
+     * are asked in their order, so a local file listed first answers before the network. One had
+     * from a network source before comes from [cache] (a folder of this app's, or null for none)
+     * without that source being asked again; it is kept per source.
      * Blocks for as long as the answers take: not for the main thread.
      */
     fun recording(expression: String, reading: String, sources: List<String>, cache: File?): ByteArray? {
         if (expression.isBlank() && reading.isBlank()) return null
-        val kept = cache?.let { File(it, fileName(expression, reading)) }
-        if (kept != null && kept.isFile && kept.length() >= 256) {
-            runCatching { kept.readBytes() }.getOrNull()?.let {
-                kept.setLastModified(System.currentTimeMillis())
-                return it
+        // First what can be had without the network, in the sources' order. A local file listed
+        // after a network source waits for that source to be asked.
+        var networkBefore = false
+        for (source in sources) {
+            if (source.startsWith(LOCAL)) {
+                if (!networkBefore) fromLocal(source.removePrefix(LOCAL), expression, reading)?.let { return it }
+                continue
+            }
+            if (addressOf(source, expression, reading) == null) continue
+            networkBefore = true
+            val kept = cacheFile(cache, source, expression, reading) ?: continue
+            if (kept.isFile && kept.length() >= 256) {
+                runCatching { kept.readBytes() }.getOrNull()?.let {
+                    kept.setLastModified(System.currentTimeMillis())
+                    return it
+                }
             }
         }
+        // Then every source in its order, the network asked.
         for (source in sources) {
             if (source.startsWith(LOCAL)) {
                 // On this device already: nothing is kept in the cache for it.
@@ -177,6 +191,7 @@ object WordAudio {
             } catch (_: Exception) {
                 null
             } ?: continue
+            val kept = cacheFile(cache, source, expression, reading)
             if (kept != null) runCatching {
                 cache?.mkdirs()
                 kept.writeBytes(bytes)
@@ -187,6 +202,13 @@ object WordAudio {
         }
         return null
     }
+
+    /**
+     * Where a recording fetched from [source] is kept in [cache]: the source is part of the name,
+     * so that one fetched from another source is not taken for it.
+     */
+    private fun cacheFile(cache: File?, source: String, expression: String, reading: String): File? =
+        cache?.let { File(it, sha256(source.toByteArray(Charsets.UTF_8)).take(8) + "-" + fileName(expression, reading)) }
 
     /** What [address] has: the recording itself, or the first that can be had of a list of them. */
     private fun from(address: String): ByteArray? {

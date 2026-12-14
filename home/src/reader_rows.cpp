@@ -97,6 +97,11 @@ const QList<Entry>& Entries() {
                 }
                 return looks;
             }()),
+            Chosen("Reading stats period", Settings::KeyStatsScope, text(&Settings::StatsScope),
+                   {{QStringLiteral("Session"), QStringLiteral("session")},
+                    {QStringLiteral("Today"), QStringLiteral("day")}}),
+            Switch("Show daily goal", Settings::KeyStatsGoal, &Settings::StatsGoal),
+            Number("Reading stats size", Settings::KeyStatsScale, &Settings::StatsScale, 60, 200, 5, "%"),
             Switch("Pause the reading clock", Settings::KeyStatsPaused, &Settings::StatsPaused),
             {QStringLiteral("Idle after"), Settings::KeyIdleSeconds, Entry::Number,
              [](const Settings& s) { return QString::number(s.IdleTimeoutMs() / 1000); }, Settings::IdleSecondsMin, 300, 5,
@@ -162,6 +167,9 @@ const QList<Entry>& Entries() {
             // The shoulder buttons pass over a word this common (WordWalk::New). Typed, or
             // changed by a hundred with the arrows; 0 passes no word over.
             Number("Frequency threshold for Lookup mode", Settings::KeyReadSkipRank, &Settings::ReadSkipRank, 0, 100000, 100, ""),
+            // The shoulder buttons stop on a word whose cards were reviewed fewer times than this,
+            // as on one not in Anki; 0 is off.
+            Number("Reviews threshold for Lookup mode", Settings::KeyReadMinReviews, &Settings::ReadMinReviews, 0, 1000, 1, ""),
             Number("Pointer speed", Settings::KeyCursorSpeed, &Settings::CursorSpeed, 25, 300, 5, "%"),
             Switch("Frame the character pointed at", Settings::KeyCursorFrame, &Settings::CursorFrame),
             Switch("Pointer jumps to each new line", Settings::KeyCursorHome, &Settings::CursorHome),
@@ -213,6 +221,9 @@ QString Value(const Settings& settings, const QString& name) {
         // Nothing after so many seconds is "never", not "0 s".
         if (now == QStringLiteral("0") && entry->name == QStringLiteral("Close after")) {
             return QStringLiteral("NEVER");
+        }
+        if (entry->key == Settings::KeyReadMinReviews && now == QStringLiteral("0")) {
+            return QStringLiteral("OFF");
         }
         if (entry->key == Settings::KeyReadSkipRank) {
             // A rank: "1,000", and no rank at all is off.

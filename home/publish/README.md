@@ -16,7 +16,6 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="../../releases/download/v0.6.5/Furoshiki-0.6.5-windows.zip">Windows 0.6.5</a> ·
 <a href="../../releases/download/v0.6.5/Furoshiki-0.6.5-linux.tar.gz">Linux 0.6.5</a> ·
 <a href="../../releases/download/v0.6.5/Furoshiki-0.6.5-steamdeck.tar.gz">Steam Deck 0.6.5</a> ·
-<a href="../../releases/download/v0.6.5/Furoshiki-ocr-helper.zip">OCR helper (Windows)</a> ·
 <a href="#scoop-windows">Scoop (Windows)</a> ·
 <a href="../../releases">all releases</a></p>
 
@@ -178,7 +177,7 @@ On Android, Furoshiki supports touch, controllers, and dual-screen handhelds suc
 
 <p align="center"><img src="home/publish/media/thor-menu.jpg" width="620" alt="The game menu over STEINS;GATE (PSP) on the AYN Thor, with the lower display's keys"></p>
 
-For games without a script, **on-device OCR** (`meikiocr`, plus optional Google Lens) works out of the box on Android with no extra download. Furoshiki also integrates with [GameNative](https://github.com/utkarshdalal/GameNative) (and any other Android app) so you can launch Windows/Steam games on Android and read them with screen-capture OCR.
+For games without a script, **on-device OCR** ([meikiocr](https://github.com/rtr46/meikiocr) by default, plus optional [VOCR6](https://github.com/bee-san/vita-vn-ocr) and Google Lens) is built into Android and downloaded on demand under **Settings › OCR**. Furoshiki also integrates with [GameNative](https://github.com/utkarshdalal/GameNative) (and any other Android app) so you can launch Windows/Steam games on Android and read them with screen-capture OCR.
 
 <p align="center"><img src="home/publish/media/thor-ocr.jpg" width="480" alt="PARANORMASIGHT on the AYN Thor read with on-device OCR: お目にかかります looked up on the Grammar tab over the game, the lower display as the trackpad"></p>
 
@@ -188,7 +187,7 @@ See [Android, dual-screen, OCR, and GameNative](docs/android.md) for text panel 
 
 The **Statistics** tab tracks your reading history across every title: daily, weekly, monthly, and yearly character goals (set with an inline soroban abacus), reading streaks, pace, a milestone ruler, a 52-week daily dot heatmap, and a per-period breakdown across *Week*, *Month*, *Year*, and *All time*.
 
-Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.json`) in a folder you can point at [Syncthing](https://syncthing.net/), a network share, or a cloud folder under **Settings › About › Statistics folder**. Because each device writes only its own file and reads the others, your Windows, Linux, and Android reading totals combine cleanly with no merge conflicts.
+Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.json`) in a folder you can point at [Syncthing](https://syncthing.net/), a network share, or a cloud folder under **Settings › Statistics › Statistics folder**. Because each device writes only its own file and reads the others, your Windows, Linux, and Android reading totals combine cleanly with no merge conflicts.
 
 <p align="center"><img src="home/publish/media/statistics.png" width="760" alt="Furoshiki Statistics tab on the desktop in the Nocturne theme showing yearly and daily character goals, streak, reading pace, milestone ruler, 52-week dot heatmap, characters arc, and peak days"></p>
 
@@ -205,7 +204,7 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 | [Consoles and supported games](docs/supported-games.md) | Built-in emulator cores and the full list of scripted games by console |
 | [Reading, popups, and controller controls](docs/reading.md) | Dictionary lookups, VNDB character names, Anki cards, backlog, keyboard shortcuts, and full controller reading bindings |
 | [Offline word audio](docs/word-audio.md) | Setting up local Japanese word audio (`android.db` or `entries.db`) from Anki's Local Audio Server add-on on desktop and Android |
-| [Desktop features, OCR, themes, and settings](docs/desktop.md) | Windows PC game hooks, OCR helper (`meikiocr`, OneOCR, Chrome Screen AI, Google Lens), library themes, CRT filter, and Settings |
+| [Desktop features, OCR, themes, and settings](docs/desktop.md) | Windows PC game hooks, OCR built in (meikiocr, VOCR6, Screen AI, OneOCR, Google Lens), library themes, CRT filter, and Settings |
 | [Android, dual-screen, OCR, and GameNative](docs/android.md) | Touch/controller play, AYN Thor trackpad & text panel modes, on-device OCR, and GameNative integration |
 | [Adding a game](docs/adding-a-game.md) | Writing and verifying a new game script with a coding agent via `sommepo/furoshiki-scripts` |
 | [Building from source](docs/building.md) | Repository layout, submodules, and Linux/Windows/Android build scripts |

@@ -220,6 +220,11 @@ int OcrOverlay::OffsetAt(const QPoint& global) const {
     return -1;
 }
 
+QPoint OcrOverlay::PointOf(int offset) const {
+    const QRectF box = BoxOf(offset);
+    return box.isEmpty() ? QPoint() : mapToGlobal(box.center().toPoint());
+}
+
 QString OcrOverlay::Describe() const {
     int placed = 0, first = -1;
     for (int offset = 0; offset < box_of.size(); ++offset) {
@@ -281,7 +286,9 @@ void OcrOverlay::Hover() {
         return;
     }
     const int offset = OffsetAt(at);
-    const bool on_word = offset >= 0 && offset >= mark_first && offset <= mark_last;
+    // The word looked up is marked once it has an entry; a word with none (or with no
+    // dictionaries) is the popup's word all the same, and its message stays while the pointer does.
+    const bool on_word = offset >= 0 && ((offset >= mark_first && offset <= mark_last) || lookups->IsAbout(line.backlog_id, offset));
     lookups->PointerMoved(on_word);
     if (offset != hovered) {
         hovered = offset;

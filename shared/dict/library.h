@@ -151,7 +151,9 @@ public:
 
 class Library {
 public:
-    /// Opens (and makes) the library in `folder`. A dictionary left half imported is removed.
+    /// Opens (and makes) the library in `folder`. A half-written import and the folder of a
+    /// dictionary whose removal library.json records are removed. No other folder is: when
+    /// library.json is missing or cannot be read, the dictionary folders found are listed again.
     explicit Library(std::string folder);
     ~Library();
     Library(const Library&) = delete;
@@ -164,13 +166,15 @@ public:
     /// The dictionaries in their order.
     [[nodiscard]] std::vector<DictionaryInfo> Dictionaries();
     [[nodiscard]] bool HasEnabled();
-    void SetEnabled(std::int64_t id, bool enabled);
+    /// Each change below returns false when library.json could not be saved. The library is
+    /// then as it was last saved, in memory and on disk, and no folder has been removed.
+    bool SetEnabled(std::int64_t id, bool enabled);
     /// Puts the dictionaries in this order (ids it does not name keep theirs, after these).
-    void SetOrder(const std::vector<std::int64_t>& ids);
-    void Delete(std::int64_t id);
+    bool SetOrder(const std::vector<std::int64_t>& ids);
+    bool Delete(std::int64_t id);
     /// Many at once: one save of the library, each removed dictionary's folder gone.
-    void SetEnabled(const std::vector<std::int64_t>& ids, bool enabled);
-    void Delete(const std::vector<std::int64_t>& ids);
+    bool SetEnabled(const std::vector<std::int64_t>& ids, bool enabled);
+    bool Delete(const std::vector<std::int64_t>& ids);
 
     /// Imports a Yomitan dictionary (.zip). It is written to a folder of its own beside the
     /// others and only joins the library once whole.
@@ -235,9 +239,13 @@ private:
     /// The installed dictionary of `title` given update addresses where it has none (info.json
     /// and the loaded record); true when one was.
     bool AddUpdateAddressesLocked(const std::string& title, const std::string& index_url, const std::string& download_url);
-    /// What an import that did not finish left (its folder, never listed), unless it may still
-    /// be going on in another process.
+    /// Removes what an import that did not finish left (its work folder, unless it may still be
+    /// going on in another process) and the folders library.json records as being removed.
     void RemoveLeftoversLocked();
+    /// Lists the dictionary folders on disk again, for a library.json that is missing or unreadable.
+    void AdoptFoldersLocked();
+    /// Removes `folders` from disk after a save that no longer lists them.
+    void RemoveFoldersLocked(const std::vector<std::string>& folders);
     bool SaveLocked();
     void OpenIndexLocked();
     void BuildIndexLocked();
@@ -246,8 +254,22 @@ private:
     std::string folder;
     std::mutex mutex;
     std::vector<std::unique_ptr<Loaded>> dictionaries; // in their order
-    std::set<std::string> listed_folders;              // all folder names present in library.json
-    bool library_valid = false;
+    /// A dictionary library.json lists whose files could not be opened. It is written back at
+    /// its place in every save, so that it returns once its files can be read again.
+    struct Unopened {
+        std::size_t position = 0;
+        std::int64_t id = 0;
+        std::string folder;
+        bool enabled = true;
+        std::string title;
+    };
+    std::vector<Unopened> unopened;
+    std::set<std::string> listed_folders; // all folder names present in library.json
+    /// Folders of removed dictionaries. library.json records them ("removing") in the save that
+    /// stops listing them, so that an opening after a crash can finish the removal.
+    std::set<std::string> removing;
+    /// library.json exists but could not be read as a library: a copy is kept before it is replaced.
+    bool manifest_damaged = false;
     std::int64_t next_id = 1;
     std::unique_ptr<Index> terms_index;
     std::unique_ptr<Index> metas_index;

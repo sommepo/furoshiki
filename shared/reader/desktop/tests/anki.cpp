@@ -1,14 +1,23 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
+#include <functional>
 #include <catch2/catch_test_macros.hpp>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QMutex>
+#include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThread>
 #include "reader/desktop/anki.h"
+#include "reader/desktop/card_builder.h"
 #include "reader/desktop/settings.h"
+#include "reader/desktop/word_audio.h"
 #include "reader/desktop/tests/test_util.h"
 
 using namespace ReaderApp;
@@ -333,4 +342,503 @@ TEST_CASE("AnkiConnectClient: the browser is asked again while Anki is busy", "[
         stand.wait();
         REQUIRE(stand.answered == 1);
     }
+}
+
+// ---- Cards sent and cards that wait, against a pretend AnkiConnect ----
+
+namespace {
+
+/**
+ * A small collection behind a pretend AnkiConnect: it answers every request it is sent, one per
+ * connection, on a thread of its own, and keeps its notes and media. No Anki is involved.
+ */
+class MockAnki : public QThread {
+public:
+    struct Note {
+        qint64 id{};
+        QString deck;
+        QString model;
+        QMap<QString, QString> fields;
+        QStringList tags;
+    };
+
+    MockAnki() {
+        server.listen(QHostAddress::LocalHost, 0);
+        port = server.serverPort();
+        server.moveToThread(this);
+        start();
+    }
+    ~MockAnki() override {
+        stop = true;
+        wait();
+    }
+
+    [[nodiscard]] QString Url() const {
+        return QStringLiteral("127.0.0.1:%1").arg(port);
+    }
+    void Put(const Note& note) {
+        QMutexLocker lock(&mutex);
+        notes.append(note);
+    }
+    [[nodiscard]] QList<Note> Notes() {
+        QMutexLocker lock(&mutex);
+        return notes;
+    }
+    [[nodiscard]] Note NoteOf(qint64 id) {
+        QMutexLocker lock(&mutex);
+        for (const Note& note : std::as_const(notes)) {
+            if (note.id == id) {
+                return note;
+            }
+        }
+        return {};
+    }
+    [[nodiscard]] QStringList Media() {
+        QMutexLocker lock(&mutex);
+        return media;
+    }
+    [[nodiscard]] QStringList Actions() {
+        QMutexLocker lock(&mutex);
+        return actions;
+    }
+
+    /// The decks and note types it has; a note for another is refused as AnkiConnect refuses it.
+    QStringList decks{QStringLiteral("Mining")};
+    QMap<QString, QStringList> models{{QStringLiteral("Game"), {QStringLiteral("Word"), QStringLiteral("Sentence"), QStringLiteral("Audio"), QStringLiteral("Picture")}},
+                                      {QStringLiteral("Class"), {QStringLiteral("Word"), QStringLiteral("Sentence")}}};
+    /// What is put before the name a file is stored under.
+    QString media_prefix;
+    /// The next addNote is carried out and its answer never sent.
+    std::atomic<bool> drop_add_reply{false};
+
+protected:
+    void run() override {
+        while (!stop) {
+            if (!server.waitForNewConnection(20)) {
+                continue;
+            }
+            QTcpSocket* socket = server.nextPendingConnection();
+            QByteArray request;
+            while (!request.contains("\r\n\r\n") && socket->waitForReadyRead(5000)) {
+                request += socket->readAll();
+            }
+            const qsizetype head = request.indexOf("\r\n\r\n") + 4;
+            const qsizetype at = request.toLower().indexOf("content-length:");
+            const qsizetype length = request.mid(at + 15, request.indexOf('\r', at) - at - 15).trimmed().toLongLong();
+            while (request.size() < head + length && socket->waitForReadyRead(5000)) {
+                request += socket->readAll();
+            }
+            bool silent = false;
+            const QJsonObject reply = Answer(QJsonDocument::fromJson(request.mid(head)).object(), silent);
+            if (!silent) {
+                const QByteArray body = QJsonDocument(reply).toJson(QJsonDocument::Compact);
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->waitForBytesWritten(5000);
+            }
+            socket->disconnectFromHost();
+            delete socket;
+        }
+        server.close();
+    }
+
+private:
+    static QJsonObject Result(const QJsonValue& value) {
+        return {{QStringLiteral("result"), value}, {QStringLiteral("error"), QJsonValue()}};
+    }
+    static QJsonObject Error(const QString& text) {
+        return {{QStringLiteral("result"), QJsonValue()}, {QStringLiteral("error"), text}};
+    }
+
+    /// The notes a search of the reader's finds: quoted terms "deck:X", "note:X" and "Field:value".
+    QJsonArray Find(const QString& query) {
+        static const QRegularExpression term{QStringLiteral("\"([^\":]+):([^\"]*)\"")};
+        QJsonArray out;
+        for (const Note& note : std::as_const(notes)) {
+            bool matches = true;
+            auto terms = term.globalMatch(query);
+            while (terms.hasNext()) {
+                const QRegularExpressionMatch one = terms.next();
+                const QString name = one.captured(1);
+                const QString value = one.captured(2);
+                matches = matches && (name == QStringLiteral("deck")   ? note.deck == value
+                                      : name == QStringLiteral("note") ? note.model == value
+                                                                       : note.fields.value(name) == value);
+            }
+            if (matches) {
+                out.append(note.id);
+            }
+        }
+        return out;
+    }
+
+    QJsonObject Answer(const QJsonObject& request, bool& silent) {
+        QMutexLocker lock(&mutex);
+        const QString action = request.value(QStringLiteral("action")).toString();
+        const QJsonObject params = request.value(QStringLiteral("params")).toObject();
+        actions.append(action);
+        if (action == QStringLiteral("version")) {
+            return Result(6);
+        }
+        if (action == QStringLiteral("modelFieldNames")) {
+            const QString model = params.value(QStringLiteral("modelName")).toString();
+            return models.contains(model) ? Result(QJsonArray::fromStringList(models.value(model)))
+                                          : Error(QStringLiteral("model was not found: ") + model);
+        }
+        if (action == QStringLiteral("findNotes")) {
+            return Result(Find(params.value(QStringLiteral("query")).toString()));
+        }
+        if (action == QStringLiteral("storeMediaFile")) {
+            const QString name = media_prefix + params.value(QStringLiteral("filename")).toString();
+            media.append(name);
+            return Result(name);
+        }
+        if (action == QStringLiteral("notesInfo")) {
+            QJsonArray out;
+            for (const QJsonValue& id : params.value(QStringLiteral("notes")).toArray()) {
+                for (const Note& note : std::as_const(notes)) {
+                    if (note.id == id.toInteger()) {
+                        QJsonObject fields;
+                        for (auto it = note.fields.constBegin(); it != note.fields.constEnd(); ++it) {
+                            fields.insert(it.key(), QJsonObject{{QStringLiteral("value"), it.value()}});
+                        }
+                        out.append(QJsonObject{{QStringLiteral("noteId"), note.id},
+                                               {QStringLiteral("modelName"), note.model},
+                                               {QStringLiteral("fields"), fields}});
+                    }
+                }
+            }
+            return Result(out);
+        }
+        if (action == QStringLiteral("addNote")) {
+            const QJsonObject sent = params.value(QStringLiteral("note")).toObject();
+            Note note;
+            note.deck = sent.value(QStringLiteral("deckName")).toString();
+            note.model = sent.value(QStringLiteral("modelName")).toString();
+            if (!decks.contains(note.deck)) {
+                return Error(QStringLiteral("deck was not found: ") + note.deck);
+            }
+            if (!models.contains(note.model)) {
+                return Error(QStringLiteral("model was not found: ") + note.model);
+            }
+            const QJsonObject fields = sent.value(QStringLiteral("fields")).toObject();
+            for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+                note.fields.insert(it.key(), it.value().toString());
+            }
+            for (const QJsonValue& tag : sent.value(QStringLiteral("tags")).toArray()) {
+                note.tags.append(tag.toString());
+            }
+            note.id = next_id++;
+            notes.append(note);
+            silent = drop_add_reply.exchange(false);
+            return Result(note.id);
+        }
+        if (action == QStringLiteral("updateNoteFields")) {
+            const QJsonObject sent = params.value(QStringLiteral("note")).toObject();
+            const QJsonObject fields = sent.value(QStringLiteral("fields")).toObject();
+            for (Note& note : notes) {
+                if (note.id == sent.value(QStringLiteral("id")).toInteger()) {
+                    for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+                        note.fields.insert(it.key(), it.value().toString());
+                    }
+                }
+            }
+            return Result(QJsonValue());
+        }
+        if (action == QStringLiteral("addTags")) {
+            return Result(QJsonValue());
+        }
+        return Error(QStringLiteral("unsupported action"));
+    }
+
+    QTcpServer server;
+    int port{};
+    std::atomic<bool> stop{false};
+    QMutex mutex;
+    QList<Note> notes;
+    QStringList media;
+    QStringList actions;
+    qint64 next_id{1000};
+};
+
+const QString Word = QStringLiteral("Word");
+const QString Sentence = QStringLiteral("Sentence");
+const QString Audio = QStringLiteral("Audio");
+const QString Picture = QStringLiteral("Picture");
+
+/// A card for 猫 with a picture and a clip, as the miner builds one.
+CardJob CatJob(bool update, Duplicates duplicates) {
+    CardJob job;
+    job.deck = QStringLiteral("Mining");
+    job.model = QStringLiteral("Game");
+    job.tags = {QStringLiteral("furoshiki")};
+    job.duplicates = duplicates;
+    job.update_existing = update;
+    job.scope = QStringLiteral("Mining");
+    job.key_field = Word;
+    job.templates = {{Word, QStringLiteral("{expression}")},
+                     {Sentence, QStringLiteral("{sentence}")},
+                     {Audio, QStringLiteral("{audio}{word-audio}")},
+                     {Picture, QStringLiteral("{screenshot}")}};
+    job.picture = QStringLiteral("reader_home_1765500000000.jpg");
+    job.clip = QStringLiteral("reader_home_1765500000000.ogg");
+    job.word_expression = QStringLiteral("猫");
+    job.word_reading = QStringLiteral("ねこ");
+    job.word_audio = WordAudio::FileName(job.word_expression, job.word_reading);
+    job.fields = {{Word, QStringLiteral("猫")},
+                  {Sentence, QStringLiteral("猫がいる。")},
+                  {Audio, CardBuilder::SoundTag(job.clip) + CardBuilder::SoundTag(job.word_audio)},
+                  {Picture, CardBuilder::PictureTag(job.picture)}};
+    return job;
+}
+
+const CardDelivery::Media CatMedia{QByteArray(300, 'p'), QByteArray(500, 'c')};
+
+/// Delivery options whose pronunciation source answers `spoken` (nothing: no recording to be had).
+CardDelivery::Options OptionsWith(const QByteArray& spoken) {
+    CardDelivery::Options options;
+    options.word_sources = {QStringLiteral("jpod")};
+    options.fetcher = [spoken](const QString&) { return spoken; };
+    return options;
+}
+
+const QByteArray Spoken(4096, 's');
+
+} // namespace
+
+TEST_CASE("CardDelivery: a new card gets its files under the names Anki stored them", "[reader][anki][queue]") {
+    MockAnki anki;
+    anki.media_prefix = QStringLiteral("x_");
+    AnkiConnectClient client(anki.Url());
+    CardJob job = CatJob(false, Duplicates::RefuseInDeck);
+    const CardDelivery::Delivered delivered = CardDelivery::Deliver(client, job, CatMedia, OptionsWith(Spoken));
+    REQUIRE(delivered.kind == CardDelivery::Delivered::Kind::Added);
+    const MockAnki::Note note = anki.NoteOf(delivered.note);
+    REQUIRE(note.fields.value(Picture) == QStringLiteral("<img src=\"x_reader_home_1765500000000.jpg\">"));
+    REQUIRE(note.fields.value(Audio) == QStringLiteral("[sound:x_reader_home_1765500000000.ogg][sound:x_") + job.word_audio + u']');
+    REQUIRE(anki.Media().size() == 3);
+
+    // The word is there now: a second card is not added, and nothing is uploaded for it.
+    CardJob again = CatJob(false, Duplicates::RefuseInDeck);
+    REQUIRE(CardDelivery::Deliver(client, again, CatMedia, OptionsWith(Spoken)).kind == CardDelivery::Delivered::Kind::Exists);
+    REQUIRE(anki.Media().size() == 3);
+    REQUIRE(anki.Notes().size() == 1);
+
+    // No recording to be had: the pronunciation's place is left out of a new card.
+    CardJob silent = CatJob(false, Duplicates::Allow);
+    const CardDelivery::Delivered third = CardDelivery::Deliver(client, silent, CatMedia, OptionsWith({}));
+    REQUIRE(anki.NoteOf(third.note).fields.value(Audio) == QStringLiteral("[sound:x_reader_home_1765500000000.ogg]"));
+}
+
+TEST_CASE("CardDelivery: an update never lands on a note of another note type", "[reader][anki][queue]") {
+    MockAnki anki;
+    AnkiConnectClient client(anki.Url());
+    // An older game note and a newer class note for the same word, both with Word and Sentence.
+    anki.Put({10, QStringLiteral("Mining"), QStringLiteral("Game"), {{Word, QStringLiteral("猫")}, {Sentence, QStringLiteral("old game line")}}, {}});
+    anki.Put({20, QStringLiteral("Mining"), QStringLiteral("Class"), {{Word, QStringLiteral("猫")}, {Sentence, QStringLiteral("class sentence")}}, {}});
+
+    CardJob job = CatJob(true, Duplicates::Allow);
+    const CardDelivery::Delivered delivered = CardDelivery::Deliver(client, job, CatMedia, OptionsWith(Spoken));
+    REQUIRE(delivered.kind == CardDelivery::Delivered::Kind::Updated);
+    REQUIRE(delivered.note == 10);
+    REQUIRE(delivered.existing == QList<qint64>{10, 20});
+    REQUIRE(anki.NoteOf(10).fields.value(Sentence) == QStringLiteral("猫がいる。"));
+    REQUIRE(anki.NoteOf(20).fields.value(Sentence) == QStringLiteral("class sentence"));
+    REQUIRE(anki.NoteOf(10).fields.value(Word) == QStringLiteral("猫"));
+
+    // Only the class note has the word. With duplicates refused the word counts as there and
+    // nothing is written; with duplicates allowed the card becomes a note of its own type.
+    MockAnki other;
+    AnkiConnectClient second(other.Url());
+    other.Put({20, QStringLiteral("Mining"), QStringLiteral("Class"), {{Word, QStringLiteral("猫")}, {Sentence, QStringLiteral("class sentence")}}, {}});
+    CardJob refused = CatJob(true, Duplicates::RefuseInDeck);
+    REQUIRE(CardDelivery::Deliver(second, refused, CatMedia, OptionsWith(Spoken)).kind == CardDelivery::Delivered::Kind::Exists);
+    REQUIRE(other.Notes().size() == 1);
+    CardJob allowed = CatJob(true, Duplicates::Allow);
+    const CardDelivery::Delivered added = CardDelivery::Deliver(second, allowed, CatMedia, OptionsWith(Spoken));
+    REQUIRE(added.kind == CardDelivery::Delivered::Kind::Added);
+    REQUIRE(other.NoteOf(added.note).model == QStringLiteral("Game"));
+    REQUIRE(other.NoteOf(20).fields.value(Sentence) == QStringLiteral("class sentence"));
+}
+
+TEST_CASE("CardDelivery: an update of a field with both audio markers keeps the pronunciation", "[reader][anki][queue]") {
+    MockAnki anki;
+    AnkiConnectClient client(anki.Url());
+    const QString word_file = WordAudio::FileName(QStringLiteral("猫"), QStringLiteral("ねこ"));
+    anki.Put({10, QStringLiteral("Mining"), QStringLiteral("Game"),
+              {{Word, QStringLiteral("猫")}, {Audio, QStringLiteral("[sound:reader_home_1700000000000.ogg][sound:") + word_file + u']'}}, {}});
+
+    // No recording can be fetched (offline): the one the note has stays beside the new clip.
+    CardJob job = CatJob(true, Duplicates::RefuseInDeck);
+    REQUIRE(CardDelivery::Deliver(client, job, CatMedia, OptionsWith({})).kind == CardDelivery::Delivered::Kind::Updated);
+    REQUIRE(anki.NoteOf(10).fields.value(Audio) == QStringLiteral("[sound:reader_home_1765500000000.ogg][sound:") + word_file + u']');
+
+    // A sound in the field that the app cannot tell from a pronunciation: the field is left alone,
+    // the rest of the note is updated.
+    MockAnki other;
+    AnkiConnectClient second(other.Url());
+    other.Put({10, QStringLiteral("Mining"), QStringLiteral("Game"),
+               {{Word, QStringLiteral("猫")}, {Audio, QStringLiteral("[sound:old.ogg][sound:forvo_neko.mp3]")}}, {}});
+    CardJob unsure = CatJob(true, Duplicates::RefuseInDeck);
+    REQUIRE(CardDelivery::Deliver(second, unsure, CatMedia, OptionsWith({})).kind == CardDelivery::Delivered::Kind::Updated);
+    REQUIRE(other.NoteOf(10).fields.value(Audio) == QStringLiteral("[sound:old.ogg][sound:forvo_neko.mp3]"));
+    REQUIRE(other.NoteOf(10).fields.value(Sentence) == QStringLiteral("猫がいる。"));
+
+    // With a recording fetched, both sounds are written new.
+    CardJob fetched = CatJob(true, Duplicates::RefuseInDeck);
+    REQUIRE(CardDelivery::Deliver(second, fetched, CatMedia, OptionsWith(Spoken)).kind == CardDelivery::Delivered::Kind::Updated);
+    REQUIRE(other.NoteOf(10).fields.value(Audio) == QStringLiteral("[sound:reader_home_1765500000000.ogg][sound:") + word_file + u']');
+}
+
+TEST_CASE("CardQueue: a card Anki refuses stays until it is sent again or discarded", "[reader][anki][queue]") {
+    QTemporaryDir folder;
+    CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
+    CardJob job = CatJob(false, Duplicates::RefuseInDeck);
+    REQUIRE(queue.Keep(job, CatMedia));
+    CardJob dog = CatJob(false, Duplicates::RefuseInDeck);
+    dog.deck = QStringLiteral("Mining 2");
+    dog.scope = dog.deck;
+    dog.fields[Word] = QStringLiteral("犬");
+    dog.picture.clear();
+    dog.clip.clear();
+    dog.word_audio.clear();
+    dog.fields[Audio].clear();
+    dog.fields[Picture].clear();
+    REQUIRE(queue.Keep(dog, {}));
+    REQUIRE(queue.Count() == 2);
+
+    // The deck was renamed before Anki came back: the first card is refused. The version
+    // request still answers, and the card is neither dropped nor in the way of the second.
+    MockAnki anki;
+    anki.decks = {QStringLiteral("Mining 2")};
+    AnkiConnectClient client(anki.Url());
+    REQUIRE(client.Version() == 6);
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
+    QList<CardQueue::Entry> jobs = queue.Jobs();
+    REQUIRE(jobs.size() == 1);
+    REQUIRE(jobs[0].NeedsAnswer());
+    REQUIRE(jobs[0].job.refused.contains(QStringLiteral("deck was not found")));
+    REQUIRE(jobs[0].job.Title() == QStringLiteral("猫"));
+    REQUIRE(QFile::exists(folder.filePath(QStringLiteral("card-queue/") + job.picture)));
+    REQUIRE(QFile::exists(folder.filePath(QStringLiteral("card-queue/") + job.clip)));
+    REQUIRE(anki.Notes().size() == 1);
+    REQUIRE(anki.Notes()[0].fields.value(Word) == QStringLiteral("犬"));
+
+    // A refused card is not sent again by itself.
+    const qsizetype asked = anki.Actions().count(QStringLiteral("addNote"));
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
+    REQUIRE(anki.Actions().count(QStringLiteral("addNote")) == asked);
+
+    // The deck is back: the user's retry sends the card, and its files leave the queue.
+    anki.decks = {QStringLiteral("Mining"), QStringLiteral("Mining 2")};
+    REQUIRE(queue.Retry(jobs[0].id, client, OptionsWith(Spoken)).isEmpty());
+    REQUIRE(queue.Count() == 0);
+    REQUIRE(anki.Notes().size() == 2);
+    REQUIRE_FALSE(QFile::exists(folder.filePath(QStringLiteral("card-queue/") + job.picture)));
+
+    // A refused card can also be discarded, with its files.
+    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), CatMedia));
+    anki.decks = {};
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
+    jobs = queue.Jobs();
+    REQUIRE(jobs.size() == 1);
+    REQUIRE(jobs[0].NeedsAnswer());
+    queue.Discard(jobs[0].id);
+    REQUIRE(queue.Count() == 0);
+    REQUIRE(QDir(folder.filePath(QStringLiteral("card-queue"))).entryList(QDir::Files).isEmpty());
+}
+
+TEST_CASE("CardQueue: Anki going away keeps every card, and a lost answer does not make two notes", "[reader][anki][queue]") {
+    QTemporaryDir folder;
+    CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
+    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), CatMedia));
+
+    // Nothing listens at the address: the card waits on.
+    AnkiConnectClient nowhere(QStringLiteral("http://127.0.0.1:1"), QString(), 300, 300);
+    REQUIRE_FALSE(queue.Flush(nowhere, OptionsWith(Spoken)));
+    REQUIRE(queue.Count() == 1);
+    REQUIRE_FALSE(queue.Jobs()[0].NeedsAnswer());
+
+    // Anki adds the note and its answer is lost: the card stays, marked as sent.
+    MockAnki anki;
+    anki.drop_add_reply = true;
+    AnkiConnectClient client(anki.Url(), QString(), 2000, 600);
+    REQUIRE_FALSE(queue.Flush(client, OptionsWith(Spoken)));
+    REQUIRE(queue.Count() == 1);
+    REQUIRE(queue.Jobs()[0].job.sent);
+    REQUIRE(anki.Notes().size() == 1);
+
+    // The next try finds the note that arrived and adds no second one.
+    QList<qint64> delivered;
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken), [&](const CardJob&, const CardDelivery::Delivered& result) {
+        delivered.append(result.note);
+    }));
+    REQUIRE(queue.Count() == 0);
+    REQUIRE(anki.Notes().size() == 1);
+    REQUIRE(delivered == QList<qint64>{anki.Notes()[0].id});
+}
+
+TEST_CASE("CardQueue: a waiting card follows Update existing card as a live one does", "[reader][anki][queue]") {
+    QTemporaryDir folder;
+    CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
+    MockAnki anki;
+    AnkiConnectClient client(anki.Url());
+    anki.Put({10, QStringLiteral("Mining"), QStringLiteral("Game"), {{Word, QStringLiteral("猫")}, {Sentence, QStringLiteral("old line")}}, {}});
+
+    // Allow duplicates with Update existing card, mined offline: the note is updated, not doubled.
+    REQUIRE(queue.Keep(CatJob(true, Duplicates::Allow), CatMedia));
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
+    REQUIRE(queue.Count() == 0);
+    REQUIRE(anki.Notes().size() == 1);
+    REQUIRE(anki.NoteOf(10).fields.value(Sentence) == QStringLiteral("猫がいる。"));
+    REQUIRE(anki.NoteOf(10).fields.value(Picture) == QStringLiteral("<img src=\"reader_home_1765500000000.jpg\">"));
+
+    // A card kept by an older version says nothing about updating: it is added only where the
+    // word is new, whatever the settings are today.
+    const QString old_folder = folder.filePath(QStringLiteral("card-queue"));
+    QFile old_job(old_folder + QStringLiteral("/1700000000000.json"));
+    REQUIRE(old_job.open(QIODevice::WriteOnly));
+    old_job.write(R"({"deck":"Mining","model":"Game","tags":["furoshiki"],"duplicates":1,)"
+                  R"("fields":{"Word":"猫","Sentence":"from the old queue"}})");
+    old_job.close();
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
+    REQUIRE(queue.Count() == 0);
+    REQUIRE(anki.Notes().size() == 1);
+    REQUIRE(anki.NoteOf(10).fields.value(Sentence) == QStringLiteral("猫がいる。"));
+}
+
+TEST_CASE("CardQueue: a card is kept only with its files, and one whose file is gone asks first", "[reader][anki][queue]") {
+    QTemporaryDir folder;
+    // The queue's place is taken by a file: nothing can be written, and nothing is kept.
+    QFile blocker(folder.filePath(QStringLiteral("blocked")));
+    REQUIRE(blocker.open(QIODevice::WriteOnly));
+    blocker.close();
+    CardQueue blocked(folder.filePath(QStringLiteral("blocked")));
+    REQUIRE_FALSE(blocked.Keep(CatJob(false, Duplicates::Allow), CatMedia));
+    REQUIRE(blocked.Count() == 0);
+
+    CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
+    const CardJob job = CatJob(false, Duplicates::Allow);
+    REQUIRE(queue.Keep(job, CatMedia));
+    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), {QByteArray(), QByteArray()}) == false);
+    REQUIRE(queue.Count() == 1);
+
+    // The clip is removed before Anki is back: the card is not sent with a field that names a
+    // file Anki does not have, and it waits for an answer without holding up the queue.
+    QFile::remove(folder.filePath(QStringLiteral("card-queue/") + job.clip));
+    MockAnki anki;
+    AnkiConnectClient client(anki.Url());
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
+    QList<CardQueue::Entry> jobs = queue.Jobs();
+    REQUIRE(jobs.size() == 1);
+    REQUIRE(jobs[0].NeedsAnswer());
+    REQUIRE(jobs[0].job.missing == QStringList{QStringLiteral("clip")});
+    REQUIRE(anki.Notes().isEmpty());
+
+    // Sent without it: the clip's place is left out, the picture and the pronunciation are there.
+    REQUIRE(queue.SendWithoutMissing(jobs[0].id, client, OptionsWith(Spoken)).isEmpty());
+    REQUIRE(queue.Count() == 0);
+    REQUIRE(anki.Notes().size() == 1);
+    REQUIRE(anki.Notes()[0].fields.value(Audio) == CardBuilder::SoundTag(job.word_audio));
+    REQUIRE(anki.Notes()[0].fields.value(Picture) == CardBuilder::PictureTag(job.picture));
 }

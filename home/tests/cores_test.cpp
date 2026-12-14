@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -41,6 +43,7 @@
 #include "reader/core/console.h"
 #include "reader/core/engine.h"
 #include "reader/core/recording.h"
+#include "libretro/save_watch.h"
 #include "reader/core/registers.h"
 #include "reader/desktop/catalog.h"
 #include "reader/desktop/screen_text.h"
@@ -149,15 +152,15 @@ void TestWordWalk() {
     CHECK(Words(QStringLiteral("、。 \n"), match).isEmpty());
     CHECK(Words(QStringLiteral("ねこ"), nullptr).size() == 2);
 
-    // Shorter and longer at its end: a character at a time, never empty, not over a line break,
-    // not past the text or the longest stretch looked for.
+    // Shorter and longer at its end: a character at a time, never empty, on over a line break
+    // (a word may wrap onto the next row), not past the text or the longest stretch looked for.
     const Span tired = spans.at(3); // 疲れた
     CHECK(said(Resized(text, tired, -1, 20)) == QStringLiteral("疲れ"));
     CHECK(said(Resized(text, Resized(text, tired, -1, 20), -1, 20)) == QStringLiteral("疲"));
     CHECK(Resized(text, Span{tired.first, tired.first}, -1, 20) == (Span{tired.first, tired.first}));
     CHECK(said(Resized(text, tired, 1, 20)) == QStringLiteral("疲れた」"));
     CHECK(Resized(text, tired, 1, 3) == tired);
-    CHECK(Resized(text, spans.at(4), 1, 20) == spans.at(4)); // と, then the line break
+    CHECK(said(Resized(text, spans.at(4), 1, 20)) == QStringLiteral("と\n言")); // past the line break
     CHECK(Resized(text, spans.at(7), 1, 20) == spans.at(7)); // the text's end
     const Span pair = spans.at(6);                            // 𠮷: two units
     CHECK(pair.last == pair.first + 1 && Resized(text, pair, -1, 20) == pair);
@@ -494,10 +497,107 @@ bool MakeZip(const QString& path, const QList<QPair<QString, QByteArray>>& files
 
 } // namespace
 
+/// The folder examples both installers follow (shared/cores/tests/install_examples.json; Android's
+/// CoreStoreTest reads the same file): update, an update stopped at each rename, roll back, removal.
+void TestCoreStoreExamples() {
+    namespace C = Home::Cores;
+    QFile file(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() +
+               QStringLiteral("/../../shared/cores/tests/install_examples.json"));
+    CHECK(file.open(QIODevice::ReadOnly));
+    const QJsonArray examples = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("examples")).toArray();
+    int ran = 0;
+    for (const QJsonValue& value : examples) {
+        const QJsonObject example = value.toObject();
+        if (example.value(QStringLiteral("only")).toString(QStringLiteral("desktop")) != QStringLiteral("desktop")) {
+            continue;
+        }
+        const QString name = example.value(QStringLiteral("name")).toString();
+        QTemporaryDir place;
+        const QString cores = place.filePath(QStringLiteral("cores"));
+        QDir().mkpath(cores);
+        for (const QJsonValue& before : example.value(QStringLiteral("before")).toArray()) {
+            const QString entry = before.toString();
+            const QString at = cores + QLatin1Char('/') + entry.section(QLatin1Char('='), 0, 0);
+            const auto write = [](const QString& path, const QByteArray& bytes) {
+                QFile out(path);
+                CHECK(out.open(QIODevice::WriteOnly));
+                out.write(bytes);
+            };
+            if (!entry.contains(QLatin1Char('='))) {
+                write(at, {});
+            } else if (entry.endsWith(QStringLiteral("=?"))) {
+                QDir().mkpath(at);
+                write(at + QStringLiteral("/partial"), "x");
+            } else {
+                const QString id = entry.section(QLatin1Char('='), 0, 0).section(QLatin1Char('.'), 0, 0);
+                QDir().mkpath(at);
+                write(at + QStringLiteral("/core.json"),
+                      QStringLiteral(R"({"format": 1, "id": "%1", "key": "%1", "app": "%1", "api_version": 1, "revision": %2})")
+                          .arg(id, entry.section(QLatin1Char('='), 1))
+                          .toUtf8());
+                write(at + QLatin1Char('/') + C::CoreFileName(id), "library");
+            }
+        }
+        const QString act = example.value(QStringLiteral("act")).toString();
+        const bool loaded = act.endsWith(QStringLiteral("-loaded"));
+        const QString id = QStringLiteral("ps1");
+        QString error;
+        bool later = false;
+        if (act == QStringLiteral("start")) {
+            (void)C::ApplyPending(cores);
+        } else if (act.startsWith(QStringLiteral("place"))) {
+            CHECK(C::Place(cores, id, loaded, later, error));
+        } else if (act.startsWith(QStringLiteral("remove"))) {
+            CHECK(C::Remove(cores, id, loaded, later, error));
+        } else if (act.startsWith(QStringLiteral("rollback"))) {
+            CHECK(C::RollBack(cores, id, loaded, later, error));
+        } else {
+            std::printf("FAILED: %s: an action this installer does not have\n", qPrintable(name));
+            ++failures;
+        }
+        const auto revision_of = [](const QString& folder, const QString& core) {
+            QFile json(folder + QStringLiteral("/core.json"));
+            C::Installed installed;
+            QString why;
+            return json.open(QIODevice::ReadOnly) && C::ParseInstalled(json.readAll(), installed, why) &&
+                           C::HoldsCore(folder, core)
+                       ? installed.revision
+                       : -1;
+        };
+        QStringList after;
+        for (const QFileInfo& entry :
+             QDir(cores).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name)) {
+            if (entry.isFile()) {
+                after.append(entry.fileName());
+                continue;
+            }
+            const int revision = revision_of(entry.absoluteFilePath(), entry.fileName().section(QLatin1Char('.'), 0, 0));
+            after.append(entry.fileName() + (revision >= 0 ? QStringLiteral("=%1").arg(revision) : QStringLiteral("=?")));
+        }
+        QStringList wanted;
+        for (const QJsonValue& entry : example.value(QStringLiteral("after")).toArray()) {
+            wanted.append(entry.toString());
+        }
+        after.sort();
+        wanted.sort();
+        const int installed = std::max(0, revision_of(cores + QStringLiteral("/ps1"), id));
+        if (after != wanted || installed != example.value(QStringLiteral("installed")).toInt()) {
+            std::printf("FAILED: core folder example \"%s\": wanted [%s] (installed %d), got [%s] (installed %d)\n",
+                        qPrintable(name), qPrintable(wanted.join(QStringLiteral(", "))),
+                        example.value(QStringLiteral("installed")).toInt(), qPrintable(after.join(QStringLiteral(", "))),
+                        installed);
+            ++failures;
+        }
+        ++ran;
+    }
+    CHECK(ran >= 24);
+}
+
 /// Cores installed from a zip, updated, rolled back and removed, as the Cores page does it
 /// (core_store.h): the index read, the checksum, the safe unpack, the swap and the markers.
 void TestCoreStore(const Home::Core& core, const QString& built) {
     namespace C = Home::Cores;
+    TestCoreStoreExamples();
     // The index: a newer format refused, releases picked by interface, platform and program.
     {
         QList<C::IndexCore> cores;
@@ -975,6 +1075,7 @@ void TestScriptChoice() {
         CHECK(Reader::ScriptApiOf("-- reader: title A\n-- reader: script_api 3\n") == 3);
         CHECK(Reader::ScriptApiOf("-- reader: script_api x\n") == 1);
         CHECK(Reader::ScriptApiOf("local a\n-- reader: script_api 3\n") == 1);
+        CHECK(Reader::ScriptApiOf("\xEF\xBB\xBF-- reader: script_api 3\n") == 3);
     }
     // The user's folder first: its engine script before the program's, its game script before
     // any engine script, and its engine script for a game file of the program's that asks for it.
@@ -1112,6 +1213,137 @@ void TestRecording() {
     Reader::Registers::Cpu = kept;
 }
 
+/// An address with two handlers is one hit of a recording, so a replay calls each handler as
+/// often as the game did.
+void TestRecordingTwoHandlers() {
+    Reader::Engine& engine = Reader::Engine::Instance();
+    const reader_core_register_name names[] = {{"r4", 0, READER_CORE_REGISTER_INTEGER, 32},
+                                               {"r5", 1, READER_CORE_REGISTER_INTEGER, 32}};
+    const reader_core_cpu kept = Reader::Registers::Cpu;
+    Reader::Registers::SetCpu(reader_core_cpu{"test", 1, names, 2, 2, 0, 0xFFFFFFFFULL});
+    const auto hook = [&engine](std::uint64_t r4, std::uint64_t r5) {
+        const std::uint64_t values[] = {r4, r5};
+        const reader_core_registers snapshot{0x8C001000, values, 2};
+        engine.Dispatch(Reader::GuestRegisters{&snapshot});
+    };
+    Reader::ScriptChoice choice;
+    choice.name = "TWO.lua";
+    choice.source = "local calls = 0\n"
+                    "reader.hook(0x8C001000, function(cpu)\n"
+                    "    calls = calls + 1\n"
+                    "    reader.emit({ text = 'first ' .. calls .. ' ' .. cpu.r4 })\n"
+                    "end)\n"
+                    "reader.hook(0x8C001000, function(cpu)\n"
+                    "    calls = calls + 1\n"
+                    "    reader.emit({ text = 'second ' .. calls .. ' ' .. cpu.r5 })\n"
+                    "end)\n";
+    Reader::RecordingHeader header;
+    header.game = "TWO";
+    header.script = choice.name;
+    header.cpu = "2 0 ffffffff";
+    std::string written;
+    const auto recorder =
+        std::make_shared<Reader::Recorder>(header, [&written](std::string_view text) { written += text; });
+    const auto memory = [](std::uint64_t, std::size_t size) { return std::string(size, '\0'); };
+    engine.StartDetached(memory, "TWO");
+    engine.SetTrace(recorder);
+    CHECK(engine.LoadProfile(choice));
+    engine.OnFrame();
+    hook(1, 2);
+    hook(1, 3);
+    engine.OnFrame();
+    recorder->Finish(engine.Frame());
+    engine.SetTrace(nullptr);
+    engine.StopDetached();
+
+    std::string error;
+    const auto recording = Reader::ParseRecording(written, error);
+    CHECK(recording && recording->complete);
+    if (recording) {
+        const auto hits = std::count_if(recording->segments.begin(), recording->segments.end(), [](const auto& segment) {
+            return segment.kind == Reader::Recording::Segment::Kind::Hook;
+        });
+        CHECK(hits == 2);
+        const auto replay = [&](const Reader::Recording& what) {
+            return Reader::Replay(engine, what, choice, nullptr, [&hook](std::uint64_t, const auto& registers) {
+                std::uint64_t r4 = 0;
+                std::uint64_t r5 = 0;
+                for (const auto& value : registers) {
+                    (value.name == "r4" ? r4 : r5) = value.bits;
+                }
+                hook(r4, r5);
+            });
+        };
+        const Reader::ReplayResult result = replay(*recording);
+        CHECK(result.Same() && !result.PartlySame());
+        CHECK(result.replayed.size() == 4);
+
+        // Cut before its end, in the middle of the last line, and stopped at the size limit: each
+        // replays and none of them counts as the same.
+        const std::string no_end = written.substr(0, written.rfind("end "));
+        for (const std::string& cut : {no_end, written.substr(0, written.size() - 1),
+                                       no_end.substr(0, no_end.size() - 5), no_end + "truncated\n"}) {
+            const auto partial = Reader::ParseRecording(cut, error);
+            CHECK(partial && !partial->complete);
+            if (partial) {
+                const Reader::ReplayResult half = replay(*partial);
+                CHECK(!half.Same() && half.PartlySame());
+            }
+        }
+        // One that differs as far as it goes is changed, not partly the same.
+        std::string other = no_end;
+        other.replace(other.find("first 1"), 7, "other 1");
+        const auto changed = Reader::ParseRecording(other, error);
+        CHECK(changed && !replay(*changed).PartlySame());
+        CHECK(!Reader::ParseRecording(no_end + "end soon\n", error));
+    }
+    Reader::Registers::Cpu = kept;
+}
+
+/// The watch of a folder the game writes its saves in (cores/libretro/save_watch.h).
+void TestSaveWatch() {
+    namespace fs = std::filesystem;
+    using Clock = std::chrono::steady_clock;
+    QTemporaryDir made;
+    const fs::path root = made.path().toStdString();
+    const fs::path first = root / "first";
+    const fs::path second = root / "second";
+    const auto write = [](const fs::path& file, const char* text) {
+        fs::create_directories(file.parent_path());
+        std::ofstream{file} << text;
+    };
+    Clock::time_point now = Clock::now();
+    const auto later = [&now] { return now += std::chrono::seconds(3); };
+
+    ReaderLibretro::SaveWatch top{false};
+    CHECK(!top.Changed(first, later())); // not there yet
+    write(first / "a.sav", "1");
+    CHECK(!top.Changed(first, now + std::chrono::seconds(1))); // not looked at again so soon
+    CHECK(top.Changed(first, later()));                        // the game's first save
+    CHECK(!top.Changed(first, later()));
+    write(first / "a.sav", "12");
+    CHECK(top.Changed(first, later()));
+    write(first / "below" / "b.sav", "1");
+    CHECK(!top.Changed(first, later())); // a folder inside is not looked at
+    fs::remove(first / "a.sav");
+    CHECK(top.Changed(first, later()));
+
+    ReaderLibretro::SaveWatch all{true};
+    CHECK(!all.Changed(first, later()));
+    write(first / "below" / "b.sav", "12");
+    CHECK(all.Changed(first, later()));
+
+    // A second game: its saves from before are no write, and nor is what the first one had.
+    write(second / "c.sav", "123");
+    write(first / "below" / "b.sav", "123");
+    all.Reset();
+    CHECK(!all.Changed(second, now)); // looked at once, whenever the last look was
+    CHECK(!all.Changed(second, later()));
+    write(second / "c.sav", "1");
+    CHECK(all.Changed(second, later()));
+    CHECK(!all.Changed({}, later()));
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
@@ -1123,6 +1355,8 @@ int main(int argc, char** argv) {
     TestIdentify();
     TestScriptChoice();
     TestRecording();
+    TestRecordingTwoHandlers();
+    TestSaveWatch();
 
     // Found by its name, loaded, checked.
     const QString built = QStringLiteral(HOME_TEST_CORE);
@@ -1406,6 +1640,52 @@ int main(int argc, char** argv) {
     CHECK(told.WaitFor("state 1 3 0"));
     CHECK(session.LoadState(4));
     CHECK(told.WaitFor("state 1 4 1 nothing in that slot"));
+    // The program's resume slot, and the ways a core may answer (the byte at 0x8000 of the test
+    // core): each in a slot of its own, so that an answer is told from the others'.
+    {
+        const auto answer = [&](char how) { CHECK(session.Api().write_memory(0x8000, &how, 1) == 0); };
+        const auto state_file = [&](int slot) {
+            return QString::fromUtf8(data) + QStringLiteral("/TEST-00001.%1.state").arg(slot);
+        };
+        const auto bytes_of = [&](int slot) {
+            QFile file(state_file(slot));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        CHECK(session.StateInfo(99).has_value() && !session.StateInfo(99)->exists);
+        CHECK(session.SaveState(99));
+        CHECK(told.WaitFor("state 0 99 0"));
+        CHECK(session.StateInfo(99).has_value() && session.StateInfo(99)->exists);
+        CHECK(session.LoadState(99));
+        CHECK(told.WaitFor("state 1 99 0"));
+        CHECK(!session.SaveState(11) && !session.SaveState(98));
+        // A write that fails: the answer says so and the slot's file is the one of before.
+        const QByteArray before = bytes_of(99);
+        CHECK(!before.isEmpty());
+        answer(2);
+        CHECK(session.SaveState(99));
+        CHECK(told.WaitFor("state 0 99 1 the state was not written"));
+        CHECK(bytes_of(99) == before);
+        CHECK(session.SaveState(5));
+        CHECK(told.WaitFor("state 0 5 1 the state was not written"));
+        CHECK(!QFile::exists(state_file(5)));
+        // A late answer: nothing for a while, then the state and its answer.
+        answer(1);
+        CHECK(session.SaveState(6));
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        CHECK(told.Index("state 0 6 0") < 0);
+        CHECK(told.WaitFor("state 0 6 0"));
+        CHECK(QFile::exists(state_file(6)));
+        // No answer at all: the state is written and nothing is told.
+        answer(3);
+        CHECK(session.SaveState(7));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK(told.Index("state 0 7 0") < 0 && QFile::exists(state_file(7)));
+        // A file the core does not take.
+        answer(4);
+        CHECK(session.LoadState(99));
+        CHECK(told.WaitFor("state 1 99 1 the emulator did not take it"));
+        answer(0);
+    }
     // Patches.
     const auto patches = session.Patches("TEST-00001");
     CHECK(patches.size() == 2 && patches[0].name == "widescreen" && patches[0].on_by_default && !patches[1].on_by_default);

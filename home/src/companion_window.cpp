@@ -19,6 +19,11 @@
 #include <QTextLayout>
 #include <QUrl>
 #include <QWheelEvent>
+#include "reader/desktop/text_line.h"
+#include "reader/qt/host.h"
+#include "reader/qt/lookup_flow.h"
+#include "reader/qt/reader_session.h"
+#include "reader/qt/reader_word_mark.h"
 #include "services.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "guide_window.h"
@@ -223,7 +228,30 @@ CompanionWindow::CompanionWindow(QWidget* parent)
     openness = open ? 1 : 0;
     setWindowFlag(Qt::WindowStaysOnTopHint, on_top);
     resize(open_width, open ? open_height : Bar());
+
+    // The line in the bar is read as the game's text is: a word under the pointer is looked up.
+    lookups = std::make_unique<ReaderUi::LookupFlow>(this);
+    lookups->SetHome(this);
+    lookups->mark = [this](qint64 backlog_id, int first, int last) {
+        if (first < 0 || backlog_id == shown_line.backlog_id) {
+            mark_first = first;
+            mark_last = last;
+            update();
+        }
+    };
+    lookups->notify = [this](const QString& text) { Say(text); };
+    lookups->open_dictionaries = [] {};
+    lookups->pointer_inside_now = [this] {
+        const QPoint global = ReaderUi::PointerPosition();
+        if (const auto* popup = lookups->Popup(); popup != nullptr && popup->Covers(global)) {
+            return true;
+        }
+        const int offset = OffsetAt(QPointF(mapFromGlobal(global)));
+        return offset >= 0 && offset >= mark_first && offset <= mark_last;
+    };
 }
+
+CompanionWindow::~CompanionWindow() = default;
 
 void CompanionWindow::SetLook(const Look& look_) {
     look = look_;
@@ -262,6 +290,10 @@ void CompanionWindow::Begin(const QString& name_, const QPixmap& read, const QSt
         guide_said.clear();
         guide_steps.clear();
         since.start();
+        lookups->Close();
+        shown_line = {};
+        mark_first = mark_last = hovered_offset = -1;
+        line_rows = 2;
     }
     if (!Tabs().contains(tab)) {
         tab = Backlog;
@@ -296,7 +328,7 @@ void CompanionWindow::MakeBacklog() {
 
 int CompanionWindow::Bar() const {
     // The line's two rows at the text's size, under the head.
-    return std::max(BarHeight, static_cast<int>(std::lround(Pad + 24 + 6 + 2 * 28 * text + Pad + 2)));
+    return std::max(BarHeight, static_cast<int>(std::lround(Pad + 24 + 6 + line_rows * 28 * text + Pad + 2)));
 }
 
 int CompanionWindow::MinOpenHeight() const {
@@ -313,6 +345,7 @@ void CompanionWindow::StepText(int step) {
         return;
     }
     text = begin[index];
+    line_rows = 2; // the bar is measured again for the line at the new size
     open_height = std::max(open_height, MinOpenHeight());
     Say(QStringLiteral("Text %1%").arg(std::lround(text * 100)));
     MakeBacklog();
@@ -367,7 +400,11 @@ void CompanionWindow::AddLine(const ReaderApp::PresentedLine& presented) {
         characters -= lines.first().characters; // counted once, as the longer page
         lines.first().text = text;
         lines.first().characters = presented.accounting.characters;
+        shown_line = presented;
     } else {
+        lookups->Close();
+        shown_line = presented;
+        mark_first = mark_last = hovered_offset = -1;
         line_before = lines.isEmpty() ? QString() : lines.first().text;
         line_at = clock.elapsed();
         Animate(420);
@@ -516,7 +553,7 @@ void CompanionWindow::SetOnTop(bool on) {
         show(); // a change of flags hides a window
     }
     Keep();
-    Say(on ? QStringLiteral("Kept on top") : QStringLiteral("Not kept on top"));
+    Say(on ? QStringLiteral("Always on top") : QStringLiteral("Always on top off"));
 }
 
 QList<CompanionWindow::Tab> CompanionWindow::Tabs() const {
@@ -856,8 +893,113 @@ void CompanionWindow::PaintBar(QPainter& p) {
         if (t < 1) {
             draw(line_before, -10 * t, 1 - t);
         }
-        draw(text, 12 * (1 - t), t);
+        // The line itself whole, its rows as many as the bar has room for (it grows for a long
+        // line), where words are looked up as over the game's text.
+        const int rows = LayOutLine(text_width);
+        if (std::min(rows, MostLineRows) > line_rows) {
+            line_rows = std::min(rows, MostLineRows);
+            QTimer::singleShot(0, this, [this] { Resize(openness); });
+        }
+        const int shown_rows = std::min(rows, line_rows);
+        line_origin = QPointF(left, top + (bottom - top - step * shown_rows) / 2 + 12 * (1 - t));
+        p.save();
+        p.setClipRect(QRectF(left, top - 2, text_width, bottom - top + 4));
+        p.setOpacity(t);
+        {
+            const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
+            ReaderUi::WordMark::Draw(p, RowsOf(mark_first, mark_last), settings.WordMark(),
+                                     ReaderUi::WordMark::ColourOf(settings.WordMarkColour(), look.accent), false, -3);
+        }
+        p.setPen(look.ink);
+        line_layout->draw(&p, line_origin);
+        p.restore();
     }
+}
+
+int CompanionWindow::LayOutLine(double width) {
+    // The line's breaks become zero-width spaces: its rows wrap as the bar has room, and every
+    // character keeps its place in the session's text, which the lookups count in.
+    QString shown = lines.isEmpty() ? QString() : lines.first().text;
+    shown.replace(QLatin1Char('\n'), QChar(0x200B));
+    QFont font = look.line;
+    font.setPixelSize(static_cast<int>(std::lround(20 * text)));
+    line_layout = std::make_unique<QTextLayout>(shown, font);
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    line_layout->setTextOption(option);
+    const double step = 28 * text;
+    int rows = 0;
+    line_layout->beginLayout();
+    for (;;) {
+        QTextLine row = line_layout->createLine();
+        if (!row.isValid()) {
+            break;
+        }
+        row.setLineWidth(std::max(40.0, width));
+        row.setPosition(QPointF(0, rows * step + (step - row.height()) / 2));
+        ++rows;
+    }
+    line_layout->endLayout();
+    return rows;
+}
+
+int CompanionWindow::OffsetAt(const QPointF& at) const {
+    if (!line_layout || shown_line.line.text.isEmpty() || lines.isEmpty() || Progress(line_at, 380) < 1) {
+        return -1;
+    }
+    const QPointF in = at - line_origin;
+    const int shown_rows = std::min(line_layout->lineCount(), line_rows);
+    for (int i = 0; i < shown_rows; ++i) {
+        const QTextLine row = line_layout->lineAt(i);
+        if (in.y() < row.y() || in.y() >= row.y() + row.height()) {
+            continue;
+        }
+        if (in.x() < 0 || in.x() >= row.naturalTextWidth()) {
+            return -1;
+        }
+        const int offset = row.xToCursor(in.x(), QTextLine::CursorOnCharacter);
+        const bool inside = offset >= row.textStart() && offset < row.textStart() + row.textLength();
+        return inside && offset < shown_line.line.text.size() && shown_line.line.text[offset] != QLatin1Char('\n') ? offset : -1;
+    }
+    return -1;
+}
+
+QList<QRectF> CompanionWindow::RowsOf(int first, int last) const {
+    QList<QRectF> rows;
+    if (!line_layout || first < 0) {
+        return rows;
+    }
+    const int end = std::min<int>(last + 1, line_layout->text().size());
+    for (int i = 0; i < line_layout->lineCount(); ++i) {
+        const QTextLine row = line_layout->lineAt(i);
+        const int from = std::max(first, row.textStart());
+        const int to = std::min(end, row.textStart() + row.textLength());
+        if (from < to) {
+            const qreal x1 = row.cursorToX(from), x2 = row.cursorToX(to);
+            rows.append(QRectF(line_origin.x() + x1, line_origin.y() + row.y(), x2 - x1, row.height()));
+        }
+    }
+    return rows;
+}
+
+bool CompanionWindow::LookUpAt(int offset, bool quiet) {
+    if (offset < 0 || offset >= shown_line.line.text.size()) {
+        return false;
+    }
+    const QList<QRectF> rows = RowsOf(offset, offset + ReaderApp::CharCountAt(shown_line.line.text, offset) - 1);
+    if (rows.isEmpty()) {
+        return false;
+    }
+    // The popup goes above or below the bar, beside the word, anywhere on the screen.
+    const QScreen* on = screen();
+    const QRect area = on != nullptr ? on->availableGeometry() : QRect(mapToGlobal(QPoint(0, 0)), size());
+    ReaderUi::LookupFlow::Anchor anchor;
+    anchor.owner = this;
+    anchor.bounds = QRect(mapFromGlobal(area.topLeft()), area.size());
+    anchor.keep_clear = QRect(0, 0, width(), Bar());
+    anchor.near_x = static_cast<int>(rows.first().left());
+    lookups->Lookup(shown_line, offset, anchor, quiet);
+    return true;
 }
 
 void CompanionWindow::PaintFigures(QPainter& p, const QRectF& area) {
@@ -1224,6 +1366,13 @@ void CompanionWindow::PaintSource(QPainter& p, const QRectF& area) {
         bx -= w;
         Button(p, QRectF(bx, y, w, 34), label, QStringLiteral("restart"), [this] { actions.restart(); });
     }
+    if (actions.source_extra && !actions.source_extra_label.isEmpty()) {
+        const double w = bm.horizontalAdvance(actions.source_extra_label) + 28;
+        const QRectF rect(area.left(), y, w, 34);
+        Button(p, rect, actions.source_extra_label, QStringLiteral("source_extra"), [this, rect] {
+            actions.source_extra(mapToGlobal(rect.bottomLeft().toPoint()));
+        });
+    }
     scroll_max = std::max(0.0, y + 34 + 14 + scroll - area.bottom());
 }
 
@@ -1233,7 +1382,7 @@ void CompanionWindow::PaintGuide(QPainter& p, const QRectF& area) {
     p.setPen(look.muted);
     if (guide_steps.isEmpty()) {
         p.drawText(QRectF(area.left(), y, area.width(), 24), Qt::AlignLeft | Qt::AlignVCenter,
-                   guide_asking || guide_said.isEmpty() ? QStringLiteral("ASKING THE GUIDE") : guide_said.toUpper());
+                   guide_asking || guide_said.isEmpty() ? QStringLiteral("LOADING GUIDE…") : guide_said.toUpper());
         scroll_max = 0;
         return;
     }
@@ -1418,8 +1567,13 @@ void CompanionWindow::mousePressEvent(QMouseEvent* event) {
             return;
         }
     }
-    // Anywhere else on the bar moves the window.
+    // A word of the line is looked up; anywhere else on the bar moves the window.
+    if (const int offset = OffsetAt(event->position()); offset >= 0) {
+        LookUpAt(offset);
+        return;
+    }
     if (at.y() < Bar()) {
+        lookups->Close();
         dragging = true;
         drag_from = event->globalPosition().toPoint();
         drag_origin = pos();
@@ -1474,6 +1628,19 @@ void CompanionWindow::mouseMoveEvent(QMouseEvent* event) {
         hovered = over;
         update();
     }
+    // A word of the line under the pointer is looked up at once, as over a game's text; the open
+    // popup's own word is left alone, and so is where the popup just was.
+    const int offset = over.isEmpty() ? OffsetAt(event->position()) : -1;
+    const bool on_word = offset >= 0 && offset >= mark_first && offset <= mark_last;
+    lookups->PointerMoved(on_word);
+    if (offset != hovered_offset) {
+        hovered_offset = offset;
+        const auto* popup = lookups->Popup();
+        if (offset >= 0 && !on_word && !lookups->IsAbout(shown_line.backlog_id, offset) &&
+            !(popup != nullptr && popup->Covers(ReaderUi::PointerPosition()))) {
+            LookUpAt(offset, true);
+        }
+    }
 }
 
 void CompanionWindow::mouseReleaseEvent(QMouseEvent*) {
@@ -1511,15 +1678,23 @@ void CompanionWindow::wheelEvent(QWheelEvent* event) {
 }
 
 void CompanionWindow::leaveEvent(QEvent*) {
+    hovered_offset = -1;
+    lookups->PointerMoved(false);
     if (!hovered.isEmpty()) {
         hovered.clear();
         update();
     }
 }
 
+void CompanionWindow::hideEvent(QHideEvent* event) {
+    lookups->Close();
+    QWidget::hideEvent(event);
+}
+
 void CompanionWindow::closeEvent(QCloseEvent* event) {
     // Closed by the system (Alt+F4, the task bar): the reading ends and the library comes back.
     event->ignore();
+    lookups->Close();
     if (actions.stop) {
         actions.stop();
     }
@@ -1552,6 +1727,16 @@ QString CompanionWindow::Describe() const {
         .arg(on_top ? QStringLiteral("yes") : QStringLiteral("no"))
         .arg(actions.explain ? QStringLiteral(", explain") : QString())
         .arg(std::lround(text * 100));
+}
+
+bool CompanionWindow::LookUpText(const QString& wanted) {
+    const int at = wanted.isEmpty() ? -1 : static_cast<int>(shown_line.line.text.indexOf(wanted));
+    if (at < 0) {
+        return false;
+    }
+    line_at = -100000; // the line stands where it is drawn at rest
+    (void)grab();      // a paint, which lays the line out
+    return LookUpAt(at);
 }
 
 bool CompanionWindow::Press(const QString& wanted) {

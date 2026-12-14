@@ -14,8 +14,16 @@
 // Applied settings are stored at 0x5000 ("key=value\n" per entry). The mock core also implements
 // save sync (<saves>/TEST-00001, requested before opening, written on frame 3, and flushed on stop),
 // two discs (active index stored at 0x6000), pointer input on either screen (latest state at
-// 0x7000), ten savestate slots (in <states>), and patches. Built as a shared module with only
-// reader_core_get exported, matching real cores.
+// 0x7000), ten savestate slots and the program's resume slot 99 (in <states>), and patches. Built
+// as a shared module with only reader_core_get exported, matching real cores.
+//
+// How a savestate is answered is chosen by the byte at 0x8000, which a test writes (it is kept
+// from one game to the next, so a test puts it back to 0):
+//   0  written and answered at once
+//   1  written and answered 400 ms later, from another thread
+//   2  the write fails half way: the slot's old file is left as it was, and the answer says so
+//   3  written, and never answered
+//   4  a load is refused although the file is there
 
 #include <atomic>
 #include <chrono>
@@ -33,13 +41,16 @@ namespace {
 
 constexpr uint64_t MemorySize = 0x100000;
 constexpr uint64_t Text = 0x1000, Hooked = 0x2000, HookText = 0x3000, Pad = 0x4000, Settings = 0x5000,
-                   Disc = 0x6000, PointerAt = 0x7000;
+                   Disc = 0x6000, PointerAt = 0x7000, StateMode = 0x8000;
+constexpr int32_t ResumeSlot = 99;
+enum : uint8_t { AnswerNow = 0, AnswerLate = 1, WriteFails = 2, NoAnswer = 3, LoadRefused = 4 };
 constexpr const char* GameId = "TEST-00001";
 
 std::vector<uint8_t> memory(MemorySize);
 std::mutex memory_mutex;
 const reader_core_host* host{};
 std::thread game;
+std::thread late_answer;
 std::atomic<bool> stopping{false};
 std::atomic<bool> paused{false};
 std::atomic<int> pressed{-1};
@@ -224,6 +235,10 @@ int32_t Init(const reader_core_host* given, const reader_core_paths* paths) {
 }
 
 void Stop() {
+    // A late answer is given before the game is told to stop, as a real core's is.
+    if (late_answer.joinable()) {
+        late_answer.join();
+    }
     stopping = true;
     if (game.joinable()) {
         game.join();
@@ -268,26 +283,73 @@ std::filesystem::path StateFile(int32_t slot) {
     return states_folder / (std::string(GameId) + "." + std::to_string(slot) + ".state");
 }
 
-int32_t SaveState(int32_t slot) {
-    if (slot < 1 || slot > 10 || !game.joinable()) {
-        return 1;
-    }
-    std::filesystem::create_directories(states_folder);
+bool IsSlot(int32_t slot) {
+    return (slot >= 1 && slot <= 10) || slot == ResumeSlot;
+}
+
+uint8_t StateAnswer() {
+    std::scoped_lock lock{memory_mutex};
+    return memory[StateMode];
+}
+
+/// Writes the slot beside its file and renames it over: a write that fails leaves the old file.
+bool WriteState(int32_t slot, bool fail) {
+    std::error_code error;
+    std::filesystem::create_directories(states_folder, error);
+    const std::filesystem::path file = StateFile(slot), part = file.string() + ".part";
+    bool written = false;
     {
         std::scoped_lock lock{memory_mutex};
-        std::ofstream(StateFile(slot), std::ios::binary).write(reinterpret_cast<const char*>(memory.data()), Settings);
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(memory.data()), fail ? Settings / 2 : Settings);
+        out.close();
+        written = !fail && !out.fail();
     }
-    host->state_done(host->user, 0, slot, 0, "");
+    if (written) {
+        std::filesystem::rename(part, file, error);
+        written = !error;
+    }
+    if (!written) {
+        std::filesystem::remove(part, error);
+    }
+    return written;
+}
+
+int32_t SaveState(int32_t slot) {
+    if (!IsSlot(slot) || !game.joinable()) {
+        return 1;
+    }
+    const uint8_t answer = StateAnswer();
+    if (answer == AnswerLate) {
+        if (late_answer.joinable()) {
+            late_answer.join();
+        }
+        late_answer = std::thread([slot] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            const bool written = WriteState(slot, false);
+            host->state_done(host->user, 0, slot, written ? 0 : 1, written ? "" : "the state was not written");
+        });
+        return 0;
+    }
+    const bool written = WriteState(slot, answer == WriteFails);
+    if (answer != NoAnswer) {
+        host->state_done(host->user, 0, slot, written ? 0 : 1, written ? "" : "the state was not written");
+    }
     return 0;
 }
 
 int32_t LoadState(int32_t slot) {
-    if (slot < 1 || slot > 10 || !game.joinable()) {
+    if (!IsSlot(slot) || !game.joinable()) {
         return 1;
     }
+    const uint8_t answer = StateAnswer();
     std::ifstream in(StateFile(slot), std::ios::binary);
     if (!in) {
         host->state_done(host->user, 1, slot, 1, "nothing in that slot");
+        return 0;
+    }
+    if (answer == LoadRefused) {
+        host->state_done(host->user, 1, slot, 1, "the emulator did not take it");
         return 0;
     }
     {
@@ -295,12 +357,14 @@ int32_t LoadState(int32_t slot) {
         in.read(reinterpret_cast<char*>(memory.data()), Settings);
     }
     host->state_loaded(host->user);
-    host->state_done(host->user, 1, slot, 0, "");
+    if (answer != NoAnswer) {
+        host->state_done(host->user, 1, slot, 0, "");
+    }
     return 0;
 }
 
 int32_t StateInfo(int32_t slot, reader_core_state_info* out) {
-    if (out == nullptr || slot < 1 || slot > 10) {
+    if (out == nullptr || !IsSlot(slot)) {
         return 1;
     }
     std::error_code error;

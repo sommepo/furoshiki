@@ -1,0 +1,573 @@
+// SPDX-FileCopyrightText: Furoshiki contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "ocr_local.h"
+#include "ocr_engines.h"
+
+#include <algorithm>
+#include <memory>
+#include <mutex>
+#include <QCoreApplication>
+#include <QBuffer>
+#include <QDateTime>
+#include <QEventLoop>
+#include <QDir>
+#include <QFileInfo>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPointer>
+#include <QThread>
+
+#include "google_lens.h"
+#include "library.h"
+#include "meiki_ocr.h"
+#include "one_ocr.h"
+#include "screen_ai.h"
+#include "vocr_ocr.h"
+#include "ocr_text.h"
+#include "ocr_watch.h"
+
+namespace Home {
+
+namespace {
+
+/// The engine's own thread: every read is one job there, one at a time, the engine opened at
+/// the first and kept.
+class EngineThread : public QObject {
+public:
+    static EngineThread& Instance() {
+        static EngineThread* one = [] {
+            auto* made = new EngineThread();
+            auto* thread = new QThread();
+            thread->setObjectName(QStringLiteral("ocr-engine"));
+            made->moveToThread(thread);
+            thread->start(QThread::LowPriority);
+            // The thread is left to the process's end: a read may be running in it.
+            return made;
+        }();
+        return *one;
+    }
+
+    /// Runs `job` on the engine's thread with the engine (null with why it could not open).
+    void Run(std::function<void(Ocr::Engine* engine, const QString& error)> job) {
+        QMetaObject::invokeMethod(this, [this, job = std::move(job)] {
+            const QString stored = Reader();
+            {
+                std::lock_guard guard(lock);
+                if (reset) {
+                    engine.reset();
+                    failed.clear();
+                    reset = false;
+                }
+            }
+            if (!engine && failed.isEmpty()) {
+                const QString chosen = OcrEngines::Chosen(stored);
+                QString why;
+                if (!LocalOcr::Ready(&why, chosen)) {
+                    job(nullptr, why);
+                    return;
+                }
+                std::string error;
+                engine = Open(chosen, error);
+                if (!engine) {
+                    failed = QString::fromStdString(error);
+                    qWarning("ocr: %s", error.c_str());
+                }
+            }
+            job(engine.get(), failed);
+        }, Qt::QueuedConnection);
+    }
+
+    void Reset() {
+        std::lock_guard guard(lock);
+        reset = true;
+    }
+
+    /// The engine read with: a Lines::Helper::builtin_engine.
+    void SetReader(const QString& id) {
+        std::lock_guard guard(lock);
+        chosen_once = true;
+        if (id != reader) {
+            reader = id;
+            reset = true;
+        }
+    }
+
+    QString Reader() {
+        std::lock_guard guard(lock);
+        if (!chosen_once) {
+            // Before any client was set up: the engine the settings name.
+            reader = Lines::Load(SharedFolder()).ocr.builtin_engine;
+            chosen_once = true;
+        }
+        return reader;
+    }
+
+private:
+    static QString Native(const QString& id) {
+        return QDir::toNativeSeparators(OcrEngines::Folder(id));
+    }
+
+    static std::unique_ptr<Ocr::Engine> Open(const QString& id, std::string& error) {
+        if (id == OcrEngines::ScreenAi) {
+            auto made = Ocr::ScreenAi::Open(Native(id).toStdString(), &error);
+            if (made) {
+                qInfo("ocr: Screen AI reads the text");
+            }
+            return made;
+        }
+        if (id == OcrEngines::OneOcr) {
+            auto made = Ocr::OneOcr::Open(Native(id).toStdString(), &error);
+            if (made) {
+                qInfo("ocr: OneOCR reads the text");
+            }
+            return made;
+        }
+        if (id == OcrEngines::GoogleLens) {
+            qInfo("ocr: Google Lens reads the text (each text area is sent to Google)");
+            return std::make_unique<Ocr::GoogleLens>(&LensPicture, &LensPost);
+        }
+        if (id == OcrEngines::Vocr) {
+            auto made = Ocr::Vocr::Open(Native(id).toStdString(), &error, 2);
+            if (made) {
+                qInfo("ocr: VOCR6 reads the text");
+            }
+            return made;
+        }
+        auto made = Ocr::MeikiOcr::Open(Native(OcrEngines::MeikiOcr).toStdString(), &error, 2);
+        if (made) {
+            qInfo("ocr: meikiocr reads the text");
+        }
+        return made;
+    }
+
+    /// PNG bytes of a picture, for Google Lens.
+    static std::string LensPicture(const Ocr::Picture& picture) {
+        const QImage image(reinterpret_cast<const uchar*>(picture.pixels), picture.width, picture.height,
+                           static_cast<qsizetype>(picture.stride > 0 ? picture.stride : picture.width) * 4, QImage::Format_RGB32);
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        return png.toStdString();
+    }
+
+    /// Google Lens's request sent and its answer waited for, on the engine's thread.
+    static bool LensPost(const std::string& address, const std::string& body, std::string& answer, std::string& error) {
+        static thread_local QNetworkAccessManager* net = new QNetworkAccessManager();
+        QNetworkRequest request{QUrl(QString::fromStdString(address))};
+        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-protobuf"));
+        request.setRawHeader("X-Goog-Api-Key", Ocr::GoogleLens::Key);
+        request.setTransferTimeout(20000);
+        QNetworkReply* reply = net->post(request, QByteArray::fromStdString(body));
+        QEventLoop wait;
+        QObject::connect(reply, &QNetworkReply::finished, &wait, &QEventLoop::quit);
+        wait.exec();
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError || status != 200) {
+            error = status > 0 ? "Google Lens answered " + std::to_string(status)
+                               : "couldn't reach Google Lens: " + reply->errorString().toStdString();
+            return false;
+        }
+        answer = reply->readAll().toStdString();
+        return true;
+    }
+
+    std::unique_ptr<Ocr::Engine> engine;
+    QString failed;
+    std::mutex lock;
+    bool reset{};
+    bool chosen_once{};
+    QString reader;
+};
+
+Ocr::Picture PictureOf(const QImage& image) {
+    return Ocr::Picture{image.width(), image.height(), reinterpret_cast<const uint32_t*>(image.constBits()),
+                        static_cast<int>(image.bytesPerLine() / 4)};
+}
+
+QRectF Clipped(const QRectF& area) {
+    return area.intersected(QRectF(0, 0, 1, 1));
+}
+
+/// Areas from the top, then from the left: read in that order as one line.
+QList<QRectF> InOrder(QList<QRectF> areas) {
+    std::stable_sort(areas.begin(), areas.end(), [](const QRectF& a, const QRectF& b) {
+        return a.top() != b.top() ? a.top() < b.top() : a.left() < b.left();
+    });
+    return areas;
+}
+
+} // namespace
+
+LocalOcr::LocalOcr(QObject* parent) : QObject(parent), watch(std::make_unique<Ocr::Watch>()) {}
+
+LocalOcr::~LocalOcr() = default;
+
+void LocalOcr::UseReader(const QString& id) {
+    const bool known = id == OcrEngines::Vocr || id == OcrEngines::MeikiOcr || id == OcrEngines::ScreenAi || id == OcrEngines::OneOcr ||
+                       id == OcrEngines::GoogleLens;
+    EngineThread::Instance().SetReader(known ? id : QString());
+}
+
+QString LocalOcr::ChosenEngine() {
+    return EngineThread::Instance().Reader();
+}
+
+QString LocalOcr::EngineName(const QString& stored) {
+    const QString id = OcrEngines::Chosen(stored);
+    if (id == OcrEngines::Vocr) {
+        return QStringLiteral("VOCR6");
+    }
+    if (id == OcrEngines::ScreenAi) {
+        return QStringLiteral("Screen AI");
+    }
+    if (id == OcrEngines::OneOcr) {
+        return QStringLiteral("OneOCR");
+    }
+    if (id == OcrEngines::GoogleLens) {
+        return QStringLiteral("Google Lens");
+    }
+    return QStringLiteral("meikiocr");
+}
+
+bool LocalOcr::Ready(QString* why, const QString& engine) {
+    const QString id = OcrEngines::Chosen(engine == QStringLiteral("?") ? ChosenEngine() : engine);
+    if (id == OcrEngines::GoogleLens) {
+        return true;
+    }
+    if (id == OcrEngines::Vocr || id == OcrEngines::ScreenAi || id == OcrEngines::OneOcr) {
+        if (OcrEngines::Installed(id)) {
+            return true;
+        }
+        if (why) {
+            *why = !OcrEngines::Offered(id) ? QStringLiteral("%1 isn't offered for this system. Choose another engine in Settings › OCR").arg(EngineName(id))
+                   : id == OcrEngines::OneOcr ? QStringLiteral("OneOCR isn't set up yet. Set it up in Settings › OCR")
+                                              : QStringLiteral("%1 isn't downloaded yet. Download it in Settings › OCR").arg(EngineName(id));
+        }
+        return false;
+    }
+    if (OcrEngines::Installed(OcrEngines::MeikiOcr)) {
+        return true;
+    }
+    if (why) {
+        *why = !OcrEngines::Offered(OcrEngines::MeikiOcr) ? QStringLiteral("meikiocr isn't offered for this system. Choose another engine in Settings › OCR")
+                                                          : QStringLiteral("meikiocr isn't downloaded yet. Download it in Settings › OCR");
+    }
+    return false;
+}
+
+void LocalOcr::Reset() {
+    EngineThread::Instance().Reset();
+}
+
+void LocalOcr::ReadNow(QObject* context, const QImage& picture_, const QList<QRectF>& areas,
+                       std::function<void(bool, const QString&, const QList<QRectF>&, const QString&)> then) {
+    const QImage picture = picture_.convertToFormat(QImage::Format_RGB32);
+    QPointer<QObject> back(context);
+    EngineThread::Instance().Run([picture, areas, back, then](Ocr::Engine* engine, const QString& error) {
+        QString text;
+        QList<QRectF> boxes;
+        QString failed = error;
+        if (engine && !picture.isNull()) {
+            for (const QRectF& area : InOrder(areas)) {
+                const QRectF part = Clipped(area);
+                const QRect pixels(qRound(part.left() * picture.width()), qRound(part.top() * picture.height()),
+                                   std::max(1, qRound(part.width() * picture.width())), std::max(1, qRound(part.height() * picture.height())));
+                const QImage cut = picture.copy(pixels.intersected(picture.rect()));
+                if (cut.width() < 4 || cut.height() < 4) {
+                    continue;
+                }
+                std::string why;
+                Ocr::Picture part_picture = PictureOf(cut);
+                part_picture.frame_width = picture.width();
+                part_picture.frame_height = picture.height();
+                const std::vector<Ocr::Line> lines = engine->Read(part_picture, &why);
+                if (!why.empty()) {
+                    failed = QString::fromStdString(why);
+                    break;
+                }
+                const Ocr::Text clean = Ocr::Clean(lines, cut.width(), cut.height());
+                const std::u32string joined = clean.Joined();
+                text += QString::fromStdU32String(joined);
+                const auto places = clean.Boxes();
+                // From the part's fractions to the whole picture's.
+                const double fx = static_cast<double>(cut.width()) / picture.width();
+                const double fy = static_cast<double>(cut.height()) / picture.height();
+                const double ox = static_cast<double>(pixels.intersected(picture.rect()).left()) / picture.width();
+                const double oy = static_cast<double>(pixels.intersected(picture.rect()).top()) / picture.height();
+                for (size_t i = 0; i < joined.size(); ++i) {
+                    if (places.size() == joined.size()) {
+                        const auto& box = places[i];
+                        boxes.append(QRectF(ox + box[0] * fx, oy + box[1] * fy, box[2] * fx, box[3] * fy));
+                    } else {
+                        boxes.append(QRectF());
+                    }
+                }
+            }
+        }
+        const bool ok = engine && failed.isEmpty();
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [back, then, ok, text, boxes, failed] {
+                if (back) {
+                    then(ok, text, boxes, failed);
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void LocalOcr::Say(const QString& state_, const QString& error_) {
+    if (state == state_ && error == error_) {
+        return;
+    }
+    state = state_;
+    error = error_;
+    emit StatusChanged();
+}
+
+QString LocalOcr::Status() const {
+    const QString name = EngineName(OcrEngines::Chosen(ChosenEngine()));
+    return (state.isEmpty() ? QStringLiteral("idle") : state) + QStringLiteral(" · ") + name +
+           (error.isEmpty() ? QString() : QStringLiteral(" · ") + error);
+}
+
+QString LocalOcr::Said() const {
+    QString why;
+    if (!Ready(&why)) {
+        return why;
+    }
+    const QString name = EngineName(OcrEngines::Chosen(ChosenEngine()));
+    if (!error.isEmpty()) {
+        return QStringLiteral("OCR error (%1): %2").arg(name, error);
+    }
+    return state == QStringLiteral("reading") ? QStringLiteral("Reading") : QStringLiteral("Starting %1…").arg(name);
+}
+
+void LocalOcr::Ask() {
+    QPointer<LocalOcr> self(this);
+    EngineThread::Instance().Run([self](Ocr::Engine* engine, const QString& error) {
+        const bool ok = engine != nullptr;
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, ok, error] {
+                if (self) {
+                    self->Say(ok ? QStringLiteral("answers") : QStringLiteral("no engine"), error);
+                    emit self->Answered(ok, ok ? QStringLiteral("meikiocr") : error);
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void LocalOcr::Choose(const QRectF& area_, const QList<Lines::Box>& more_) {
+    area = area_;
+    more = more_;
+    watch->Forget();
+    last_text.clear();
+    shown = false;
+    QPointer<LocalOcr> self(this);
+    EngineThread::Instance().Run([self](Ocr::Engine* engine, const QString& error) {
+        const bool ok = engine != nullptr;
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, ok, error] {
+                if (self) {
+                    self->Say(ok ? QStringLiteral("reading") : QStringLiteral("no engine"), error);
+                    emit self->Chosen(ok, error);
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+QList<QRectF> LocalOcr::Always() const {
+    QList<QRectF> out;
+    if (area.isValid()) {
+        out.append(area);
+    }
+    for (const Lines::Box& box : more) {
+        if (!box.ask && box.rect.isValid()) {
+            out.append(box.rect);
+        }
+    }
+    return out;
+}
+
+QList<QRectF> LocalOcr::Everything() const {
+    QList<QRectF> out = Always();
+    for (const Lines::Box& box : more) {
+        if (box.ask && box.rect.isValid()) {
+            out.append(box.rect);
+        }
+    }
+    return out;
+}
+
+bool LocalOcr::Push(const QImage& picture) {
+    if (picture.isNull()) {
+        return false;
+    }
+    last = picture.convertToFormat(QImage::Format_RGB32);
+    if (!following) {
+        return true;
+    }
+    const QList<QRectF> areas = Always();
+    if (areas.isEmpty()) {
+        return true;
+    }
+    std::vector<Ocr::Signature> parts;
+    const Ocr::Picture whole = PictureOf(last);
+    for (const QRectF& one : InOrder(areas)) {
+        const QRectF part = Clipped(one);
+        parts.push_back(Ocr::Signature::Of(whole, static_cast<float>(part.left()), static_cast<float>(part.top()),
+                                           static_cast<float>(part.right()), static_cast<float>(part.bottom())));
+    }
+    const Ocr::Watch::Verdict verdict = watch->See(Ocr::Signature::Joined(parts), QDateTime::currentMSecsSinceEpoch());
+    if (verdict == Ocr::Watch::Verdict::Changed && shown) {
+        // What was read there is no longer what stands there.
+        shown = false;
+        emit OnScreen(-1);
+    }
+    if (verdict == Ocr::Watch::Verdict::Read) {
+        if (reading) {
+            again = true;
+        } else {
+            Read(last, areas, false, nullptr);
+        }
+    }
+    return true;
+}
+
+void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, bool asked, std::function<void(bool, const QString&)> then) {
+    reading = true;
+    again = false;
+    const int mine = generation;
+    ReadNow(this, picture, areas, [this, mine, asked, then](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& why) {
+        reading = false;
+        if (mine != generation) {
+            return;
+        }
+        if (!ok) {
+            Say(QStringLiteral("no engine"), why);
+            // What was not read is read once the engine answers again.
+            watch->Forget();
+            if (then) {
+                then(false, why);
+            }
+            return;
+        }
+        Say(QStringLiteral("reading"), QString());
+        Present(text, boxes, asked, then);
+        if (again && following) {
+            Read(last, Always(), false, nullptr);
+        }
+    });
+}
+
+void LocalOcr::Present(const QString& text_, const QList<QRectF>& boxes, bool asked, std::function<void(bool, const QString&)> then) {
+    const QString text = text_.trimmed();
+    if (text.isEmpty() || !Ocr::HasJapanese(text.toStdU32String())) {
+        if (shown) {
+            shown = false;
+            last_text.clear();
+            emit OnScreen(-1);
+        }
+        if (then) {
+            then(false, QStringLiteral("no Japanese text there"));
+        }
+        return;
+    }
+    // The same text again (a window shut and opened on it, a character read a little otherwise):
+    // not a new line.
+    if (!asked && Ocr::SameText(text.toStdU32String(), last_text.toStdU32String())) {
+        shown = true;
+        emit OnScreen(last_id);
+        if (then) {
+            then(true, QString());
+        }
+        return;
+    }
+    // A line the game was still writing when it was read last: this one takes its place.
+    QList<qint64> replaced;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (last_id >= 0 && !last_text.isEmpty() && text.startsWith(last_text) && now - last_at < 8000) {
+        replaced.append(last_id);
+    }
+    OcrClient::Read read;
+    read.id = ++next_id;
+    read.text = text;
+    read.boxes = boxes.size() == text.toStdU32String().size() ? boxes : QList<QRectF>();
+    last_id = read.id;
+    last_at = now;
+    last_text = text;
+    shown = true;
+    emit Line(read, replaced);
+    emit OnScreen(read.id);
+    if (then) {
+        then(true, QString());
+    }
+}
+
+void LocalOcr::ReadAsked(std::function<void(bool ok, const QString& what)> then) {
+    if (last.isNull()) {
+        if (then) {
+            then(false, QStringLiteral("no picture yet"));
+        }
+        return;
+    }
+    const QList<QRectF> areas = Everything();
+    if (areas.isEmpty()) {
+        if (then) {
+            then(false, QStringLiteral("no text area"));
+        }
+        return;
+    }
+    // Read once on request: not read again until it changes.
+    std::vector<Ocr::Signature> parts;
+    const Ocr::Picture whole = PictureOf(last);
+    for (const QRectF& one : InOrder(Always())) {
+        const QRectF part = Clipped(one);
+        parts.push_back(Ocr::Signature::Of(whole, static_cast<float>(part.left()), static_cast<float>(part.top()),
+                                           static_cast<float>(part.right()), static_cast<float>(part.bottom())));
+    }
+    if (!parts.empty()) {
+        watch->MarkRead(Ocr::Signature::Joined(parts));
+    }
+    Read(last, areas, true, std::move(then));
+}
+
+void LocalOcr::Test(const QRectF& test_area) {
+    if (last.isNull()) {
+        emit Tested(false, QStringLiteral("no picture yet"));
+        emit Placed(false, QStringLiteral("no picture yet"), {});
+        return;
+    }
+    ReadNow(this, last, {test_area}, [this](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& why) {
+        emit Tested(ok, ok ? text : why);
+        emit Placed(ok, ok ? text : why, boxes);
+    });
+}
+
+void LocalOcr::Follow() {
+    if (following) {
+        return;
+    }
+    following = true;
+    watch->Forget();
+    last_text.clear();
+    last_id = -1;
+    shown = false;
+}
+
+void LocalOcr::Unfollow() {
+    following = false;
+    ++generation;
+    reading = false;
+    again = false;
+}
+
+} // namespace Home

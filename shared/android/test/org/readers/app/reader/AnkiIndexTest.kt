@@ -157,6 +157,41 @@ class AnkiIndexTest {
      * searches, ids only), the best note of a word counting, kept in the file, asked again when due.
      */
     @Test
+    fun asksWhichNotesHaveEnoughReviewsForLookupMode() {
+        set(1, DECK, "住宅")
+        set(2, DECK, "行く")
+        set(3, DECK, "行く")
+        val asked = ArrayList<String>()
+        stub.find = { query ->
+            if (query.contains("prop:reps>=")) {
+                asked.add(query)
+                if (query.endsWith("prop:reps>=5")) listOf(3L) else listOf(2L, 3L)
+            } else find(query)
+        }
+        val client = AnkiConnectClient(stub.url, "")
+        val index = AnkiIndex()
+        index.fill(client, source, 1000)
+        // Nothing is said before Anki is asked, or with the threshold off.
+        assertEquals(null, index.reviewed(source, 5, listOf(1L)))
+        assertTrue(index.reviewIsDue(source, 5, 1000))
+        assertFalse(index.reviewIsDue(source, 0, 1000))
+
+        index.review(client, source, 5, 1000)
+        assertEquals(listOf("\"deck:Mining\" \"Word:_*\" prop:reps>=5"), asked)
+        assertEquals(false, index.reviewed(source, 5, listOf(1L)))
+        // A word is as reviewed as its best note.
+        assertEquals(true, index.reviewed(source, 5, listOf(2L, 3L)))
+        assertEquals(false, index.reviewed(source, 5, listOf(2L)))
+        // Another threshold is asked again; the same one only after a while.
+        assertEquals(null, index.reviewed(source, 1, listOf(2L)))
+        assertTrue(index.reviewIsDue(source, 1, 1000))
+        assertFalse(index.reviewIsDue(source, 5, 2000))
+        assertTrue(index.reviewIsDue(source, 5, 1000 + AnkiIndex.REFRESH_AFTER_MS))
+        index.review(client, source, 1, 2000)
+        assertEquals(true, index.reviewed(source, 1, listOf(2L)))
+    }
+
+    @Test
     fun gradesTheNotesWithAnkisOwnSearches() {
         set(1, DECK, "猫")
         set(2, DECK, "犬")

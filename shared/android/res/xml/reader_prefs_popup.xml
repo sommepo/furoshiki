@@ -1,209 +1,253 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The dictionary popup. The first 5 are shown; the rest stand behind "More"
-     (initialExpandedChildrenCount), as on Furoshiki's pages on a computer.
-     Three sliders have a value that means "Default", "All" or "Never": the value beside the
-     slider says the word there (ReaderSettingsActivity.SectionPage). The pointer's two rows
-     show only where a controller is in reach. -->
+<!-- Dictionary popup settings grouped into Appearance, Content, Word audio, and Behaviour.
+     Three sliders map their minimum value to "Default", "All", or "Never" in ReaderSettingsActivity.
+     Pointer-only options are hidden when no controller is connected. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:initialExpandedChildrenCount="5">
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <ListPreference
-        app:key="reader_popup_theme"
-        app:defaultValue="auto"
-        app:entries="@array/reader_popup_theme_entries"
-        app:entryValues="@array/reader_popup_theme_values"
-        app:title="@string/reader_pref_popup_theme"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_radius"
-        app:defaultValue="12"
-        app:entries="@array/reader_popup_radius_entries"
-        app:entryValues="@array/reader_popup_radius_values"
-        app:title="@string/reader_pref_popup_radius"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_opacity"
-        app:defaultValue="80"
-        app:entries="@array/reader_popup_opacity_entries"
-        app:entryValues="@array/reader_popup_opacity_values"
-        app:title="@string/reader_pref_popup_opacity"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_popup_scale"
-        app:defaultValue="100"
-        app:min="60"
-        android:max="200"
-        app:seekBarIncrement="5"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_popup_scale"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_popup_fit"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_popup_fit"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_hover_delay_ms"
-        app:defaultValue="100"
-        app:min="0"
-        android:max="700"
-        app:seekBarIncrement="50"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_hover_delay"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_popup_height"
-        app:defaultValue="27"
-        app:min="10"
-        android:max="80"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_popup_height"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_popup_mark_unknown"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_popup_mark_unknown"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_popup_autohide"
-        app:defaultValue="15"
-        app:min="0"
-        android:max="120"
-        app:seekBarIncrement="5"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_popup_autohide"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_popup_hide_on_exit"
-        app:defaultValue="true"
-        app:title="@string/reader_pref_popup_hide_on_exit"
-        app:summary="@string/reader_pref_popup_hide_on_exit_summary"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_card_corner"
-        app:defaultValue="top_right"
-        app:entries="@array/reader_card_corner_entries"
-        app:entryValues="@array/reader_card_corner_values"
-        app:title="@string/reader_pref_card_corner"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_popup_width"
-        app:defaultValue="0"
-        app:min="0"
-        android:max="900"
-        app:seekBarIncrement="20"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_popup_width"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_glossary"
-        app:defaultValue="full"
-        app:entries="@array/reader_popup_glossary_entries"
-        app:entryValues="@array/reader_popup_glossary_values"
-        app:title="@string/reader_pref_popup_glossary"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <SeekBarPreference
-        app:key="reader_popup_compact"
-        app:defaultValue="0"
-        app:min="0"
-        android:max="9"
-        app:seekBarIncrement="1"
-        app:showSeekBarValue="true"
-        app:title="@string/reader_pref_popup_compact"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_pitch"
-        app:defaultValue="over"
-        app:entries="@array/reader_popup_pitch_entries"
-        app:entryValues="@array/reader_popup_pitch_values"
-        app:title="@string/reader_pref_popup_pitch"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_fold"
-        app:defaultValue="-1"
-        app:entries="@array/reader_popup_fold_entries"
-        app:entryValues="@array/reader_popup_fold_values"
-        app:title="@string/reader_pref_popup_fold"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_frequency"
-        app:defaultValue="auto"
-        app:entries="@array/reader_popup_frequency_entries"
-        app:entryValues="@array/reader_popup_frequency_values"
-        app:title="@string/reader_pref_popup_frequency"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_recall"
-        app:defaultValue="off"
-        app:entries="@array/reader_popup_recall_entries"
-        app:entryValues="@array/reader_popup_recall_values"
-        app:title="@string/reader_pref_popup_recall"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_audio"
-        app:defaultValue="button"
-        app:entries="@array/reader_popup_audio_entries"
-        app:entryValues="@array/reader_popup_audio_values"
-        app:title="@string/reader_pref_popup_audio"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <EditTextPreference
-        app:key="reader_word_audio_sources"
-        app:defaultValue=""
-        app:title="@string/reader_pref_word_audio_sources"
-        app:iconSpaceReserved="false" />
-    <!-- The Local Audio Server add-on's android.db, chosen with the file picker (ReaderSettingsActivity). -->
-    <Preference
-        app:key="reader_word_audio_local"
-        app:title="@string/reader_pref_word_audio_local"
-        app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
-        app:key="reader_popup_hide_tags"
-        app:defaultValue="false"
-        app:title="@string/reader_pref_popup_hide_tags"
-        app:summary="@string/reader_pref_popup_hide_tags_summary"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_portrait"
-        app:defaultValue="small"
-        app:entries="@array/reader_popup_portrait_entries"
-        app:entryValues="@array/reader_popup_portrait_values"
-        app:title="@string/reader_pref_popup_portrait"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <ListPreference
-        app:key="reader_popup_lookups"
-        app:defaultValue="count"
-        app:entries="@array/reader_popup_lookups_entries"
-        app:entryValues="@array/reader_popup_lookups_values"
-        app:title="@string/reader_pref_popup_lookups"
-        app:useSimpleSummaryProvider="true"
-        app:iconSpaceReserved="false" />
-    <EditTextPreference
-        app:key="reader_popup_css"
-        app:defaultValue=""
-        app:title="@string/reader_pref_popup_css"
-        app:summary="@string/reader_pref_popup_css_summary"
-        app:iconSpaceReserved="false" />
-    <Preference
-        app:key="reader_popup_import"
-        app:persistent="false"
-        app:title="@string/reader_pref_popup_import"
-        app:summary="@string/reader_pref_popup_import_summary"
-        app:iconSpaceReserved="false" />
-    <Preference
-        app:key="reader_popup_export"
-        app:persistent="false"
-        app:title="@string/reader_pref_popup_export"
-        app:iconSpaceReserved="false" />
+    <PreferenceCategory
+        app:title="@string/reader_cat_appearance"
+        app:iconSpaceReserved="false">
+        <ListPreference
+            app:key="reader_popup_theme"
+            app:defaultValue="auto"
+            app:entries="@array/reader_popup_theme_entries"
+            app:entryValues="@array/reader_popup_theme_values"
+            app:title="@string/reader_pref_popup_theme"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_radius"
+            app:defaultValue="12"
+            app:entries="@array/reader_popup_radius_entries"
+            app:entryValues="@array/reader_popup_radius_values"
+            app:title="@string/reader_pref_popup_radius"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_opacity"
+            app:defaultValue="80"
+            app:entries="@array/reader_popup_opacity_entries"
+            app:entryValues="@array/reader_popup_opacity_values"
+            app:title="@string/reader_pref_popup_opacity"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_popup_scale"
+            app:defaultValue="100"
+            app:min="60"
+            android:max="200"
+            app:seekBarIncrement="5"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_popup_scale"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_popup_fit"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_popup_fit"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_popup_height"
+            app:defaultValue="27"
+            app:min="10"
+            android:max="80"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_popup_height"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_popup_width"
+            app:defaultValue="0"
+            app:min="0"
+            android:max="900"
+            app:seekBarIncrement="20"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_popup_width"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_card_corner"
+            app:defaultValue="top_right"
+            app:entries="@array/reader_card_corner_entries"
+            app:entryValues="@array/reader_card_corner_values"
+            app:title="@string/reader_pref_card_corner"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <EditTextPreference
+            app:key="reader_popup_css"
+            app:defaultValue=""
+            app:title="@string/reader_pref_popup_css"
+            app:summary="@string/reader_pref_popup_css_summary"
+            app:iconSpaceReserved="false" />
+        <Preference
+            app:key="reader_popup_import"
+            app:persistent="false"
+            app:title="@string/reader_pref_popup_import"
+            app:summary="@string/reader_pref_popup_import_summary"
+            app:iconSpaceReserved="false" />
+        <Preference
+            app:key="reader_popup_export"
+            app:persistent="false"
+            app:title="@string/reader_pref_popup_export"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/reader_cat_content"
+        app:iconSpaceReserved="false">
+        <ListPreference
+            app:key="reader_popup_glossary"
+            app:defaultValue="full"
+            app:entries="@array/reader_popup_glossary_entries"
+            app:entryValues="@array/reader_popup_glossary_values"
+            app:title="@string/reader_pref_popup_glossary"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_popup_compact"
+            app:defaultValue="0"
+            app:min="0"
+            android:max="9"
+            app:seekBarIncrement="1"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_popup_compact"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_pitch"
+            app:defaultValue="over"
+            app:entries="@array/reader_popup_pitch_entries"
+            app:entryValues="@array/reader_popup_pitch_values"
+            app:title="@string/reader_pref_popup_pitch"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_fold"
+            app:defaultValue="-1"
+            app:entries="@array/reader_popup_fold_entries"
+            app:entryValues="@array/reader_popup_fold_values"
+            app:title="@string/reader_pref_popup_fold"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_frequency"
+            app:defaultValue="auto"
+            app:entries="@array/reader_popup_frequency_entries"
+            app:entryValues="@array/reader_popup_frequency_values"
+            app:title="@string/reader_pref_popup_frequency"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_recall"
+            app:defaultValue="off"
+            app:entries="@array/reader_popup_recall_entries"
+            app:entryValues="@array/reader_popup_recall_values"
+            app:title="@string/reader_pref_popup_recall"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_popup_hide_tags"
+            app:defaultValue="false"
+            app:title="@string/reader_pref_popup_hide_tags"
+            app:summary="@string/reader_pref_popup_hide_tags_summary"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_popup_mark_unknown"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_popup_mark_unknown"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_portrait"
+            app:defaultValue="small"
+            app:entries="@array/reader_popup_portrait_entries"
+            app:entryValues="@array/reader_popup_portrait_values"
+            app:title="@string/reader_pref_popup_portrait"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_popup_lookups"
+            app:defaultValue="count"
+            app:entries="@array/reader_popup_lookups_entries"
+            app:entryValues="@array/reader_popup_lookups_values"
+            app:title="@string/reader_pref_popup_lookups"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <!-- Rules applied to text before a lookup, one rule per line (dict/ScanText). -->
+        <EditTextPreference
+            app:key="reader_scan_replacements"
+            app:defaultValue=""
+            app:title="@string/reader_pref_scan_replacements"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/reader_cat_word_audio"
+        app:iconSpaceReserved="false">
+        <ListPreference
+            app:key="reader_popup_audio"
+            app:defaultValue="button"
+            app:entries="@array/reader_popup_audio_entries"
+            app:entryValues="@array/reader_popup_audio_values"
+            app:title="@string/reader_pref_popup_audio"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <EditTextPreference
+            app:key="reader_word_audio_sources"
+            app:defaultValue=""
+            app:title="@string/reader_pref_word_audio_sources"
+            app:iconSpaceReserved="false" />
+        <!-- Local Audio Server add-on android.db selected with the file picker. -->
+        <Preference
+            app:key="reader_word_audio_local"
+            app:title="@string/reader_pref_word_audio_local"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/reader_cat_behaviour"
+        app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat
+            app:key="reader_screen_text"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_screen_text"
+            app:summary="@string/reader_pref_screen_text_summary"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_word_mark"
+            app:defaultValue="outline"
+            app:entries="@array/reader_word_mark_entries"
+            app:entryValues="@array/reader_word_mark_values"
+            app:title="@string/reader_pref_word_mark"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            app:key="reader_word_mark_colour"
+            app:defaultValue="white"
+            app:entries="@array/reader_word_mark_colour_entries"
+            app:entryValues="@array/reader_word_mark_colour_values"
+            app:title="@string/reader_pref_word_mark_colour"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_hover_delay_ms"
+            app:defaultValue="100"
+            app:min="0"
+            android:max="700"
+            app:seekBarIncrement="50"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_hover_delay"
+            app:iconSpaceReserved="false" />
+        <SeekBarPreference
+            app:key="reader_popup_autohide"
+            app:defaultValue="15"
+            app:min="0"
+            android:max="120"
+            app:seekBarIncrement="5"
+            app:showSeekBarValue="true"
+            app:title="@string/reader_pref_popup_autohide"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="reader_popup_hide_on_exit"
+            app:defaultValue="true"
+            app:title="@string/reader_pref_popup_hide_on_exit"
+            app:summary="@string/reader_pref_popup_hide_on_exit_summary"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
 </PreferenceScreen>

@@ -67,6 +67,9 @@ constexpr Recommended RecommendedDictionaries[] = {
      "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/KANJIDIC_english.zip", 1},
 };
 
+/// Said when the library could not save a change (its list could not be written).
+const QString NotSaved = QStringLiteral("Couldn't save changes.");
+
 class ReaderDictionaryShelf final : public DictionaryShelf {
 public:
     ReaderDictionaryShelf() {
@@ -134,6 +137,14 @@ public:
         }
         try {
             Database().SetEnabled(ids, on);
+            // The library refuses a change it cannot save and stays as it was: read back, a
+            // dictionary that is not switched as asked says so.
+            for (const ReaderApp::DictionaryInfo& info : Database().Dictionaries()) {
+                if (ids.contains(info.id) && info.enabled != on) {
+                    Say(NotSaved);
+                    break;
+                }
+            }
         } catch (const std::exception& error) {
             Say(QStringLiteral("Couldn't change the dictionaries: %1").arg(QString::fromUtf8(error.what())));
         }
@@ -235,6 +246,21 @@ public:
         }
         try {
             Database().SetOrder(order);
+            QList<qint64> now;
+            for (const ReaderApp::DictionaryInfo& info : Database().Dictionaries()) {
+                if (order.contains(info.id)) {
+                    now.append(info.id);
+                }
+            }
+            QList<qint64> asked;
+            for (const qint64 id : order) {
+                if (now.contains(id)) {
+                    asked.append(id);
+                }
+            }
+            if (now != asked) {
+                Say(NotSaved); // the order shown goes back to the saved one (stale, below)
+            }
         } catch (const std::exception& error) {
             Say(QStringLiteral("Couldn't change the order: %1").arg(QString::fromUtf8(error.what())));
         }
@@ -260,6 +286,13 @@ public:
             QString problem;
             try {
                 Database().Delete(ids);
+                // Nothing is deleted when the library's list cannot be saved without it.
+                for (const ReaderApp::DictionaryInfo& info : Database().Dictionaries()) {
+                    if (ids.contains(info.id)) {
+                        problem = QStringLiteral("couldn't update the dictionary list");
+                        break;
+                    }
+                }
             } catch (const std::exception& error) {
                 problem = QString::fromUtf8(error.what());
                 LOG_ERROR(Frontend, "[Reader] Deleting dictionaries failed: {}", error.what());

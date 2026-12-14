@@ -349,8 +349,8 @@ QWidget* SettingsWindow::PopupTab() {
     design_form = new QFormLayout;
     top->addLayout(look_form, 2);
     top->addLayout(design_form, 2);
-    auto* export_style = new QPushButton(QStringLiteral("Export theme…"), page);
-    auto* import_style = new QPushButton(QStringLiteral("Import theme…"), page);
+    auto* export_style = new QPushButton(QStringLiteral("Export popup theme…"), page);
+    auto* import_style = new QPushButton(QStringLiteral("Import popup theme…"), page);
     top->addWidget(export_style);
     top->addWidget(import_style);
     settings_page = new QWidget(page);
@@ -394,20 +394,20 @@ QWidget* SettingsWindow::PopupTab() {
         auto& settings = ReaderUi::ReaderSession::Instance().Settings();
         const QJsonObject style = PopupStyle::Export(play, popup_folder, layer.console, layer.game,
                                                      [&settings](const QString& key) { return settings.Value(key).toString(); });
-        const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Export popup style"),
+        const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Export popup theme"),
                                                           popup_folder + QStringLiteral("/popup-style.json"),
-                                                          QStringLiteral("Popup style (*.json)"));
+                                                          QStringLiteral("Popup theme (*.json)"));
         if (file.isEmpty()) {
             return;
         }
         QSaveFile out(file);
         if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(style).toJson()) < 0 || !out.commit()) {
-            QMessageBox::warning(this, windowTitle(), QStringLiteral("Couldn't save the style."));
+            QMessageBox::warning(this, windowTitle(), QStringLiteral("Couldn't save popup theme."));
         }
     });
     connect(import_style, &QPushButton::clicked, this, [this] {
-        const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Import popup style"), popup_folder,
-                                                          QStringLiteral("Popup style (*.json)"));
+        const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Import popup theme"), popup_folder,
+                                                          QStringLiteral("Popup theme (*.json)"));
         if (file.isEmpty()) {
             return;
         }
@@ -542,7 +542,7 @@ QWidget* SettingsWindow::CustomiserPanel(QWidget* parent) {
     middle->addWidget(inspector_stack, 1);
     layout->addLayout(middle, 1);
     auto* foot = new QHBoxLayout;
-    design_reset_element = new QPushButton(QStringLiteral("Reset this"), box);
+    design_reset_element = new QPushButton(QStringLiteral("Reset"), box);
     design_reset_all = new QPushButton(QStringLiteral("Reset all"), box);
     foot->addWidget(design_reset_element);
     foot->addWidget(design_reset_all);
@@ -792,7 +792,7 @@ void SettingsWindow::FillInspector() {
                     const bool own = value.isUndefined();
                     const QSignalBlocker quiet(slider);
                     slider->setValue(static_cast<int>(std::lround((own ? property.start : value.toDouble()) / step)));
-                    shown->setText(own ? QStringLiteral("default") : QStringLiteral("%1 %2").arg(value.toDouble()).arg(property.unit).trimmed());
+                    shown->setText(own ? QStringLiteral("Default") : QStringLiteral("%1 %2").arg(value.toDouble()).arg(property.unit).trimmed());
                     shown->setEnabled(!own);
                     reset->setEnabled(!own);
                 };

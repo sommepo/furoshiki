@@ -93,8 +93,9 @@ void DrawSoftShadow(QPainter& painter, const QRectF& box, qreal radius, qreal si
 /// else a cream slip. Its figures are set in the theme's family where it has one (Furoshiki's
 /// Michroma). Returns the box it drew in.
 QRectF DrawSessionLine(QPainter& painter, const QString& line, bool paused, const QRectF& picture,
-                       const ReaderOverlay::SessionTheme& theme, const ReaderOverlay::SessionTheme& look) {
-    const qreal size = std::clamp(picture.height() / 45.0, 11.0, 22.0);
+                       const ReaderOverlay::SessionTheme& theme, const ReaderOverlay::SessionTheme& look,
+                       int scale = 100) {
+    const qreal size = std::clamp(picture.height() / 45.0, 11.0, 22.0) * (std::clamp(scale, 60, 200) / 100.0);
     const QList<Figure> figures = Figures(line);
     const qreal margin = size * 0.6;
     const ReaderOverlay::SessionTheme& palette = look.active ? look : theme;
@@ -421,13 +422,14 @@ void ReaderOverlay::PaintSessionSample(QPainter& painter, const SessionTheme& lo
 }
 
 void ReaderOverlay::SetSessionLine(const QString& text, const QRectF& picture, bool paused,
-                                   const QString& style) {
+                                   const QString& style, int scale) {
     if (session_line == text && session_picture == picture && session_paused == paused &&
-        session_style == style) {
+        session_style == style && session_scale == scale) {
         return;
     }
     session_paused = paused;
     session_style = style;
+    session_scale = scale;
     session_line = text;
     session_picture = picture;
     RefreshFrame();
@@ -504,7 +506,7 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing);
         DrawSessionLine(painter, session_line, session_paused, session_picture, HeldSessionTheme(),
-                        HeldSessionPopup());
+                        HeldSessionPopup(), session_scale);
         painter.restore();
     }
 

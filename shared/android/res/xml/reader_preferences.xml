@@ -22,11 +22,6 @@
             app:title="@string/reader_find_setting"
             app:iconSpaceReserved="false" />
         <Preference
-            app:key="reader_section_reading"
-            app:title="@string/reader_section_reading"
-            app:summary="@string/reader_section_reading_summary"
-            app:iconSpaceReserved="false" />
-        <Preference
             app:key="reader_section_popup"
             app:title="@string/reader_section_popup"
             app:summary="@string/reader_section_popup_summary"
@@ -45,6 +40,29 @@
             app:key="reader_section_controller"
             app:title="@string/reader_section_controller"
             app:summary="@string/reader_section_controller_summary"
+            app:iconSpaceReserved="false" />
+        <!-- What the app's Settings page has under Display: the text panel and the statistics line. -->
+        <Preference
+            app:key="reader_section_text_panel"
+            app:title="@string/reader_section_text_panel"
+            app:summary="@string/reader_section_text_panel_summary"
+            app:iconSpaceReserved="false" />
+        <Preference
+            app:key="reader_section_stats_line"
+            app:title="@string/reader_section_stats_line"
+            app:summary="@string/reader_section_stats_line_summary"
+            app:iconSpaceReserved="false" />
+        <!-- Under Library there. -->
+        <Preference
+            app:key="reader_section_reading_clock"
+            app:title="@string/reader_section_reading_clock"
+            app:summary="@string/reader_section_reading_clock_summary"
+            app:iconSpaceReserved="false" />
+        <!-- Under About there. -->
+        <Preference
+            app:key="reader_section_sources"
+            app:title="@string/reader_section_sources"
+            app:summary="@string/reader_section_sources_summary"
             app:iconSpaceReserved="false" />
         <!-- The CRT picture: a page of its own, built from the native side's table
              (reader/ui/CrtSettings.kt). -->

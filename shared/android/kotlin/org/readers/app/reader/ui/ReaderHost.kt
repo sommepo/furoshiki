@@ -42,12 +42,17 @@ class ReaderHost(
 
     override fun openPanelSettings() {
         onLeaving()
-        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.READING, ReaderSettings.KEY_PANEL_ENABLED))
+        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.TEXT_PANEL, ReaderSettings.KEY_PANEL_ENABLED))
     }
 
     fun openPopupSettings() {
         onLeaving()
         activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.POPUP))
+    }
+
+    fun openAnkiSettings() {
+        onLeaving()
+        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.CARDS))
     }
 
     override fun openDictionaries() = open(DictionaryManagerActivity::class.java)

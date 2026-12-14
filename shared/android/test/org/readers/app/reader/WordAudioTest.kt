@@ -123,6 +123,32 @@ class WordAudioTest {
     }
 
     @Test
+    fun aRecordingKeptFromOneSourceIsNotTakenForAnother() {
+        val online = ByteArray(4096) { 'o'.code.toByte() }
+        val other = ByteArray(4096) { 'p'.code.toByte() }
+        val asked = ArrayList<String>()
+        WordAudio.fetcher = { address ->
+            asked += address
+            if (address.startsWith("https://other.example/")) other else online
+        }
+        val cache = java.nio.file.Files.createTempDirectory("word-audio").toFile()
+        try {
+            assertTrue(online.contentEquals(WordAudio.recording("雨", "あめ", listOf(WordAudio.JPOD), cache)))
+            assertEquals(1, asked.size)
+            // Another source is asked itself: what was kept from the first is not its answer.
+            assertTrue(other.contentEquals(WordAudio.recording("雨", "あめ", listOf("https://other.example/{term}"), cache)))
+            assertEquals(2, asked.size)
+            // Each source's own recording comes from the cache the second time.
+            asked.clear()
+            assertTrue(online.contentEquals(WordAudio.recording("雨", "あめ", listOf(WordAudio.JPOD), cache)))
+            assertTrue(other.contentEquals(WordAudio.recording("雨", "あめ", listOf("https://other.example/{term}"), cache)))
+            assertTrue(asked.isEmpty())
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
     fun theSameWordIsKeptUnderTheSameName() {
         val name = WordAudio.fileName("作り話", "つくりばなし")
         assertTrue(name.matches(Regex("reader_word_[0-9a-f]{16}\\.mp3")))

@@ -135,6 +135,8 @@ object SharedStats {
             for (kind in listOf("daily", "weekly", "monthly", "yearly")) putInt("goal_$kind", root.optInt(kind))
             putLong(KEY_GOALS_WRITTEN, written)
         }.apply()
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putInt(io.github.sommepo.furoshiki.reader.ReaderSettings.KEY_DAILY_GOAL, root.optInt("daily").coerceAtLeast(0)).apply()
     }
 
     /**
@@ -152,6 +154,8 @@ object SharedStats {
             for (kind in listOf("daily", "weekly", "monthly", "yearly")) putInt("goal_$kind", root.optInt(kind))
             putLong(KEY_GOALS_WRITTEN, root.optLong("written"))
         }.apply()
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putInt(io.github.sommepo.furoshiki.reader.ReaderSettings.KEY_DAILY_GOAL, root.optInt("daily").coerceAtLeast(0)).apply()
     }
 
     /** Every goal of this device into the folder, so the other devices take them too. */

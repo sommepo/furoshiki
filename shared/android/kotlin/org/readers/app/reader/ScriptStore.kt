@@ -41,6 +41,9 @@ object ScriptStore {
     private const val SCRIPT_MAX = 1L shl 20
     private const val DATA_MAX = 16L shl 20
     private const val RECORD = ".installed.json"
+    /** An install's work folder inside the profiles folder ([Folder.install]). */
+    private const val UPDATE = ".update"
+    private const val JOURNAL = "journal.json"
     private val FILE_REST = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*")
     private val ENGINE_ID = Regex("engine-[a-z0-9][a-z0-9-]*")
     private val NAMES_FILE = Regex("names-[a-z0-9][a-z0-9-]*\\.zip")
@@ -228,8 +231,65 @@ object ScriptStore {
         false
     }
 
-    /** Local profiles directory and its installation manifest (`.installed.json`). */
+    /** One install or recovery at a time in this process, whichever [Folder] object asks. */
+    private val installLock = Any()
+
+    /**
+     * For tests: asked before each step of an install's switch ("switch:<file>", "record"); true
+     * makes that step fail as a file that cannot be written would.
+     */
+    @Volatile
+    var testFault: ((String) -> Boolean)? = null
+
+    /**
+     * Local profiles directory and its installation manifest (`.installed.json`). An install that
+     * an earlier run left unfinished is undone when the object is made.
+     */
     class Folder(val dir: File) {
+        private val work = File(dir, UPDATE)
+
+        init {
+            if (work.exists()) synchronized(installLock) { recover() }
+        }
+
+        /**
+         * Undoes an install that did not finish (in this run or an earlier one) and removes its
+         * work folder. With [installLock] held.
+         */
+        private fun recover() {
+            val journal = runCatching { JSONObject(File(work, JOURNAL).readText()) }.getOrNull()
+            if (journal != null && !journal.optBoolean("done")) {
+                // The switch began and did not finish: every file goes back to what it was.
+                val added = journal.optJSONArray("added") ?: JSONArray()
+                val wasAdded = { name: String -> (0 until added.length()).any { added.optString(it) == name } }
+                val names = journal.optJSONArray("files") ?: JSONArray()
+                for (i in 0 until names.length()) {
+                    val name = names.optString(i)
+                    if (idOfFile(name) == null) continue
+                    val kept = File(work, "old/$name")
+                    if (kept.exists()) {
+                        File(dir, name).delete()
+                        kept.renameTo(File(dir, name))
+                    } else if (!File(work, "new/$name").exists() && wasAdded(name)) {
+                        File(dir, name).delete() // the new file, where there was none before
+                    }
+                }
+                // The record says what it said before, whether or not the new entry was written.
+                val id = journal.optString("id")
+                val root = runCatching { JSONObject(File(dir, RECORD).readText()) }.getOrNull()
+                if (id.isNotEmpty() && root != null) {
+                    val before = journal.optJSONObject("record_before")
+                    val now = root.optJSONObject(id)
+                    if (before?.toString() != now?.toString()) {
+                        if (before != null) root.put(id, before) else root.remove(id)
+                        runCatching { write(RECORD, root.toString(2).toByteArray()) }
+                    }
+                }
+            }
+            // Without a journal nothing was switched; with a finished one everything was.
+            work.deleteRecursively()
+        }
+
         fun script(id: String): ByteArray? = File(dir, "$id.lua").takeIf { it.isFile }?.readBytes()
 
         fun recorded(id: String): String = record().optJSONObject(id)?.optString("sha256").orEmpty()
@@ -253,7 +313,9 @@ object ScriptStore {
         /**
          * Installs the list's script of [entry] and its data files, [files] holding the bytes of
          * each by name, after checking every one against the list and the script against this
-         * app's API. Throws [ScriptException] when a check fails.
+         * app's API. Throws [ScriptException] when a check fails or a file cannot be written. The
+         * script, its data files and the record change together or not at all: after a failure
+         * the folder is as it was.
          */
         fun install(entry: Entry, files: Map<String, ByteArray>) {
             fun check(wanted: FileEntry): ByteArray {
@@ -270,15 +332,57 @@ object ScriptStore {
                 throw ScriptException("${entry.script.file} is not a script this app can run")
             }
             val data = entry.data.map { it.file to check(it) }
-            // The data first: a script whose data is missing says so, data without its script is never asked for.
-            for ((name, bytes) in data) write(name, bytes)
-            write(entry.script.file, source)
+            // A whole revision is staged first, then switched in, so that the folder never holds a
+            // new data file beside the old script (or a record that names another revision than
+            // the files):
+            //   .update/new/<file>   every file of the new revision
+            //   .update/journal.json which files, which of them are new, the record's entry before
+            //   .update/old/<file>   each file as it was, moved there as its new one takes its place
+            // A failure at any step, or a start that finds an unfinished journal (recover), puts
+            // the files and the record back as they were, the user's own changes included.
+            synchronized(installLock) {
+                recover()
+                try {
+                    // The data first, the script last, as they were always written.
+                    val all = data + (entry.script.file to source)
+                    val fresh = File(work, "new")
+                    val old = File(work, "old")
+                    if ((!fresh.isDirectory && !fresh.mkdirs()) || (!old.isDirectory && !old.mkdirs())) {
+                        throw ScriptException("Cannot make the folder $work")
+                    }
+                    for ((name, bytes) in all) File(fresh, name).writeBytes(bytes)
+                    val root = record()
+                    val journal = JSONObject()
+                        .put("id", entry.id)
+                        .put("files", JSONArray(all.map { it.first }))
+                        .put("added", JSONArray(all.map { it.first }.filter { !File(dir, it).exists() }))
+                        .put("done", false)
+                    root.optJSONObject(entry.id)?.let { journal.put("record_before", JSONObject(it.toString())) }
+                    write("$UPDATE/$JOURNAL", journal.toString().toByteArray())
+                    for ((name, _) in all) {
+                        val target = File(dir, name)
+                        if (target.exists() && !target.renameTo(File(old, name))) throw ScriptException("Cannot replace $name")
+                        if (testFault?.invoke("switch:$name") == true || !File(fresh, name).renameTo(target)) {
+                            throw ScriptException("Cannot write $name")
+                        }
+                    }
+                    root.put(entry.id, JSONObject().put("sha256", entry.script.sha256).put("data", JSONArray(data.map { it.first })))
+                    if (testFault?.invoke("record") == true) throw ScriptException("Cannot write $RECORD")
+                    write(RECORD, root.toString(2).toByteArray())
+                    // Everything is in place: the journal says so before the work folder goes, and
+                    // if that cannot be written the journal itself goes first.
+                    if (runCatching { write("$UPDATE/$JOURNAL", journal.put("done", true).toString().toByteArray()) }.isFailure) {
+                        File(work, JOURNAL).delete()
+                    }
+                    work.deleteRecursively()
+                } catch (e: Exception) {
+                    recover()
+                    throw if (e is ScriptException) e else ScriptException("Cannot write the script's files (${e.message ?: e.javaClass.simpleName})")
+                }
+            }
             // The names come along where they were fetched as the list has them; without them the
             // script is installed all the same (they are fetched again with the list).
             files[entry.names?.file]?.let { runCatching { installNames(entry, it) } }
-            val root = record()
-            root.put(entry.id, JSONObject().put("sha256", entry.script.sha256).put("data", JSONArray(data.map { it.first })))
-            write(RECORD, root.toString(2).toByteArray())
         }
 
         /** Whether the folder lacks [entry]'s names dictionary as the list has it (none, or another). */

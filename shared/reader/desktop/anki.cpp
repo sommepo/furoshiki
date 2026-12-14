@@ -1,9 +1,16 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <memory>
 #include <utility>
+#include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QMutex>
+#include <QSaveFile>
 #include <QThread>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,6 +19,8 @@
 #include <QUrl>
 #include <QRegularExpression>
 #include "reader/desktop/anki.h"
+#include "reader/desktop/card_builder.h"
+#include "reader/desktop/word_audio.h"
 #include "reader/desktop/text_line.h"
 #include "reader/core/console.h"
 
@@ -78,6 +87,10 @@ QString AnkiSearch::FieldIs(const QString& deck, const QString& field, const QSt
     name.replace(u':', QStringLiteral("\\:"));
     out += u'"' + name + u':' + Escape(value) + u'"';
     return out;
+}
+
+QString AnkiSearch::OfType(const QString& model) {
+    return QStringLiteral("\"note:") + Escape(model) + u'"';
 }
 
 QString AnkiSearch::HasField(const QString& deck, const QString& field) {
@@ -230,7 +243,7 @@ qint64 AnkiConnectClient::AddNote(const QString& deck, const QString& model,
     const QJsonObject params{{QStringLiteral("note"), note}};
     const QJsonValue result = Invoke(QStringLiteral("addNote"), &params);
     if (!result.isDouble()) {
-        throw AnkiError(QStringLiteral("Anki didn't add the card. Check the deck and note type in Anki setup"));
+        throw AnkiRefused(QStringLiteral("Anki didn't add the card. Check the deck and note type in Anki setup"));
     }
     return result.toInteger();
 }
@@ -312,7 +325,7 @@ QList<QList<qint64>> AnkiConnectClient::FindNotesEach(const QString& deck, const
             const QJsonObject reply = item.toObject();
             const QJsonValue error = reply.value(QStringLiteral("error"));
             if (!error.isNull() && !error.isUndefined()) {
-                throw AnkiError(error.isString() ? error.toString()
+                throw AnkiRefused(error.isString() ? error.toString()
                                                  : QStringLiteral("AnkiConnect reported an error"));
             }
             unique_out.append(Ids(reply.value(QStringLiteral("result"))));
@@ -435,7 +448,7 @@ QJsonValue AnkiConnectClient::Invoke(const QString& action, const QJsonObject* p
     const QJsonObject object = reply.object();
     const QJsonValue error = object.value(QStringLiteral("error"));
     if (!error.isNull() && !error.isUndefined()) {
-        throw AnkiError(error.isString() ? error.toString()
+        throw AnkiRefused(error.isString() ? error.toString()
                                          : QStringLiteral("AnkiConnect reported an error"));
     }
     return object.value(QStringLiteral("result"));
@@ -634,6 +647,487 @@ QByteArray AnkiConnectClient::Post(const QByteArray& body, const QString& action
     }
     socket->disconnectFromHost();
     return reply;
+}
+
+// ---- A card as it is sent, and the cards that wait ----
+
+QJsonObject CardJob::ToJson() const {
+    const auto object = [](const QMap<QString, QString>& map) {
+        QJsonObject out;
+        for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+            out.insert(it.key(), it.value());
+        }
+        return out;
+    };
+    QJsonArray notes_before;
+    for (const qint64 id : before) {
+        notes_before.append(id);
+    }
+    return QJsonObject{
+        {QStringLiteral("version"), 2},
+        {QStringLiteral("deck"), deck},
+        {QStringLiteral("model"), model},
+        {QStringLiteral("tags"), QJsonArray::fromStringList(tags)},
+        {QStringLiteral("duplicates"), static_cast<int>(duplicates)},
+        {QStringLiteral("update"), update_existing},
+        {QStringLiteral("scope"), scope},
+        {QStringLiteral("key_field"), key_field},
+        {QStringLiteral("templates"), object(templates)},
+        {QStringLiteral("fields"), object(fields)},
+        {QStringLiteral("picture"), picture},
+        {QStringLiteral("picture_size"), picture_size},
+        {QStringLiteral("clip"), clip},
+        {QStringLiteral("clip_size"), clip_size},
+        {QStringLiteral("word_audio"), word_audio},
+        {QStringLiteral("word_expression"), word_expression},
+        {QStringLiteral("word_reading"), word_reading},
+        {QStringLiteral("url"), game_url},
+        {QStringLiteral("title"), game_title},
+        {QStringLiteral("sent"), sent},
+        {QStringLiteral("before"), notes_before},
+        {QStringLiteral("refused"), refused},
+        {QStringLiteral("missing"), QJsonArray::fromStringList(missing)},
+        {QStringLiteral("without_missing"), without_missing},
+    };
+}
+
+CardJob CardJob::FromJson(const QJsonObject& json) {
+    const auto map = [&](const char* key) {
+        QMap<QString, QString> out;
+        const QJsonObject object = json.value(QLatin1String(key)).toObject();
+        for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
+            out.insert(it.key(), it.value().toString());
+        }
+        return out;
+    };
+    const auto strings = [&](const char* key) {
+        QStringList out;
+        for (const QJsonValue& item : json.value(QLatin1String(key)).toArray()) {
+            out.append(item.toString());
+        }
+        return out;
+    };
+    const auto text = [&](const char* key) { return json.value(QLatin1String(key)).toString(); };
+    CardJob job;
+    job.deck = text("deck");
+    job.model = text("model");
+    job.tags = strings("tags");
+    const int duplicates = json.value(QStringLiteral("duplicates")).toInt(static_cast<int>(Duplicates::RefuseInDeck));
+    job.duplicates = duplicates >= 0 && duplicates <= static_cast<int>(Duplicates::RefuseAnywhere)
+                         ? static_cast<Duplicates>(duplicates)
+                         : Duplicates::RefuseInDeck;
+    job.fields = map("fields");
+    job.picture = text("picture");
+    job.clip = text("clip");
+    if (json.value(QStringLiteral("version")).toInt() < 2) {
+        // The first form says nothing about updating a note: the card is added, and looked for
+        // where its own duplicates setting says.
+        job.scope = job.duplicates == Duplicates::RefuseInDeck ? job.deck : QString();
+        return job;
+    }
+    job.update_existing = json.value(QStringLiteral("update")).toBool();
+    job.scope = text("scope");
+    job.key_field = text("key_field");
+    job.templates = map("templates");
+    job.picture_size = json.value(QStringLiteral("picture_size")).toInteger();
+    job.clip_size = json.value(QStringLiteral("clip_size")).toInteger();
+    job.word_audio = text("word_audio");
+    job.word_expression = text("word_expression");
+    job.word_reading = text("word_reading");
+    job.game_url = text("url");
+    job.game_title = text("title");
+    job.sent = json.value(QStringLiteral("sent")).toBool();
+    for (const QJsonValue& id : json.value(QStringLiteral("before")).toArray()) {
+        job.before.append(id.toInteger());
+    }
+    job.refused = text("refused");
+    job.missing = strings("missing");
+    job.without_missing = json.value(QStringLiteral("without_missing")).toBool();
+    return job;
+}
+
+QString CardJob::Title() const {
+    static const QRegularExpression markup{QStringLiteral("<[^>]*>")};
+    const auto plain = [&](const QString& value) {
+        QString out = value;
+        out.remove(markup);
+        return out.simplified();
+    };
+    QString title = plain(fields.value(key_field));
+    for (auto it = fields.constBegin(); title.isEmpty() && it != fields.constEnd(); ++it) {
+        title = plain(it.value());
+    }
+    return title.size() > 40 ? title.left(40) + QStringLiteral("...") : title;
+}
+
+namespace CardDelivery {
+
+Delivered Deliver(AnkiConnectClient& client, CardJob& job, const Media& media, const Options& options,
+                  const std::function<void(const CardJob&)>& record) {
+    const bool look = ShouldFindExisting(job.duplicates, job.update_existing);
+    if (job.key_field.isEmpty() && (look || record)) {
+        job.key_field = client.FieldNames(job.model).value(0);
+    }
+    const QString field = job.key_field;
+    const QString value = job.fields.value(field);
+    const bool has_key = !field.isEmpty() && !value.trimmed().isEmpty();
+    Delivered delivered;
+    if (has_key) {
+        delivered.key_field = field;
+        delivered.key_value = value;
+    }
+
+    // Not every Anki refuses a duplicate when asked to, so look before sending anything, and
+    // always look when an existing card is to be updated, even with duplicates allowed.
+    qint64 target = 0;
+    if (look && has_key) {
+        delivered.existing = client.FindNotes(job.scope, field, value);
+        if (!delivered.existing.isEmpty()) {
+            // Only a note of the card's own note type is written to: another type's fields of
+            // the same names hold something else. Without one, the word counts as there when
+            // duplicates are refused, and gets a note of its own when they are allowed.
+            const QList<qint64> of_type =
+                job.update_existing && !job.templates.isEmpty()
+                    ? client.FindNotesWhere(AnkiSearch::FieldIs(job.scope, field, value) + u' ' +
+                                            AnkiSearch::OfType(job.model))
+                    : QList<qint64>();
+            if (!of_type.isEmpty()) {
+                target = *std::max_element(of_type.cbegin(), of_type.cend());
+            } else if (job.duplicates != Duplicates::Allow || (job.update_existing && job.templates.isEmpty())) {
+                delivered.kind = Delivered::Kind::Exists;
+                return delivered;
+            }
+        }
+    }
+
+    // The files, under the names Anki gives them.
+    QMap<QString, QString> fields = job.fields;
+    const auto rename = [&](const QString& from, const QString& to) {
+        if (from == to) {
+            return;
+        }
+        for (auto it = fields.begin(); it != fields.end(); ++it) {
+            it.value().replace(from, to);
+        }
+    };
+    if (!job.picture.isEmpty()) {
+        rename(CardBuilder::PictureTag(job.picture),
+               media.picture.isEmpty() ? QString()
+                                       : CardBuilder::PictureTag(client.StoreMedia(media.picture, job.picture)));
+    }
+    if (!job.clip.isEmpty()) {
+        rename(CardBuilder::SoundTag(job.clip),
+               media.clip.isEmpty() ? QString() : CardBuilder::SoundTag(client.StoreMedia(media.clip, job.clip)));
+    }
+    // The word as somebody says it, when a field asks for it: fetched now. A note that is
+    // updated keeps the recording it has when none can be had; otherwise it is left out.
+    bool has_word_audio = false;
+    QMap<QString, QString> held;
+    if (target != 0) {
+        for (const AnkiConnectClient::NoteFields& note : client.NotesInfo({target})) {
+            held = note.fields;
+        }
+    }
+    if (!job.word_audio.isEmpty()) {
+        const QByteArray spoken = WordAudio::Recording(job.word_expression, job.word_reading, options.word_sources,
+                                                       options.word_cache, options.fetcher);
+        QString name;
+        if (!spoken.isEmpty()) {
+            name = client.StoreMedia(spoken, job.word_audio);
+        } else if (target != 0) {
+            name = CardBuilder::KeptWordAudio(job.templates, held);
+        }
+        has_word_audio = !name.isEmpty();
+        rename(CardBuilder::SoundTag(job.word_audio), has_word_audio ? CardBuilder::SoundTag(name) : QString());
+    }
+
+    if (target != 0) {
+        client.UpdateNote(target, CardBuilder::Updatable(job.templates, fields, field, has_word_audio, held),
+                          job.tags);
+        delivered.kind = Delivered::Kind::Updated;
+        delivered.note = target;
+        return delivered;
+    }
+
+    if (record) {
+        // A card whose add got no answer may be in Anki all the same: a note of its type with
+        // its word that was not there before the add went out is taken to be it.
+        QList<qint64> now;
+        if (has_key) {
+            now = client.FindNotesWhere(AnkiSearch::FieldIs({}, field, value) + u' ' + AnkiSearch::OfType(job.model));
+        }
+        if (job.sent) {
+            qint64 arrived = 0;
+            for (const qint64 id : std::as_const(now)) {
+                if (!job.before.contains(id)) {
+                    arrived = std::max(arrived, id);
+                }
+            }
+            if (arrived != 0) {
+                delivered.kind = Delivered::Kind::Added;
+                delivered.note = arrived;
+                return delivered;
+            }
+        }
+        job.before = now;
+        job.sent = true;
+        record(job);
+    }
+    try {
+        const SourceAddress::Added added = SourceAddress::AddNote(
+            [&](const QMap<QString, QString>& with) {
+                return client.AddNote(job.deck, job.model, with, job.tags, job.duplicates);
+            },
+            fields, job.game_url, job.game_title, options.address_field);
+        delivered.kind = Delivered::Kind::Added;
+        delivered.note = added.id;
+        if (added.field != options.address_field) {
+            delivered.address_field = added.field;
+        }
+        return delivered;
+    } catch (const AnkiRefused&) {
+        job.sent = false; // Anki answered: the note is not in
+        throw;
+    }
+}
+
+} // namespace CardDelivery
+
+namespace {
+/// Guards the queue's files; held for file work only, never while Anki is asked.
+QMutex queue_files;
+/// One sender at a time: a card is never sent by two threads.
+QMutex queue_sending;
+
+QByteArray FileBytes(const QString& path, qint64 expected, bool& ok) {
+    QFile file(path);
+    ok = file.open(QIODevice::ReadOnly);
+    if (!ok) {
+        return {};
+    }
+    const QByteArray bytes = file.readAll();
+    ok = !bytes.isEmpty() && (expected <= 0 || bytes.size() == expected);
+    return ok ? bytes : QByteArray();
+}
+
+bool WriteWhole(const QString& path, const QByteArray& bytes) {
+    QSaveFile out(path);
+    return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit() &&
+           QFileInfo(path).size() == bytes.size();
+}
+} // namespace
+
+CardQueue::CardQueue(QString folder_) : folder{std::move(folder_)} {}
+
+QString CardQueue::PathOf(const QString& id) const {
+    return folder + u'/' + id + QStringLiteral(".json");
+}
+
+std::optional<CardJob> CardQueue::Read(const QString& id) const {
+    QFile in(PathOf(id));
+    if (!in.open(QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(in.readAll());
+    if (!document.isObject()) {
+        return std::nullopt;
+    }
+    return CardJob::FromJson(document.object());
+}
+
+bool CardQueue::Write(const QString& id, const CardJob& job) const {
+    return WriteWhole(PathOf(id), QJsonDocument(job.ToJson()).toJson(QJsonDocument::Compact));
+}
+
+void CardQueue::Remove(const QString& id, const CardJob& job) const {
+    QFile::remove(PathOf(id));
+    for (const QString& name : {job.picture, job.clip}) {
+        if (!name.isEmpty()) {
+            QFile::remove(folder + u'/' + name);
+        }
+    }
+}
+
+bool CardQueue::Keep(CardJob job, const CardDelivery::Media& media) {
+    QMutexLocker lock(&queue_files);
+    if (!QDir().mkpath(folder)) {
+        return false;
+    }
+    qint64 stamp = QDateTime::currentMSecsSinceEpoch();
+    while (QFile::exists(PathOf(QString::number(stamp)))) {
+        ++stamp;
+    }
+    const QString id = QString::number(stamp);
+    // The files first: the card is only kept once everything it refers to is on the disk.
+    job.picture_size = media.picture.size();
+    job.clip_size = media.clip.size();
+    // On a failure only the files written here are removed: a file of that name already in the
+    // folder belongs to another waiting card.
+    QStringList written;
+    const auto store = [&](const QString& name, const QByteArray& bytes) {
+        if (name.isEmpty()) {
+            return true;
+        }
+        const QString path = folder + u'/' + name;
+        if (bytes.isEmpty() || QFile::exists(path)) {
+            return !bytes.isEmpty() && QFileInfo(path).size() == bytes.size();
+        }
+        written.append(path);
+        return WriteWhole(path, bytes);
+    };
+    const bool kept = store(job.picture, media.picture) && store(job.clip, media.clip) && Write(id, job);
+    if (!kept) {
+        for (const QString& path : written) {
+            QFile::remove(path);
+        }
+        QFile::remove(PathOf(id));
+    }
+    return kept;
+}
+
+QList<CardQueue::Entry> CardQueue::Jobs() const {
+    QMutexLocker lock(&queue_files);
+    QList<Entry> out;
+    for (const QString& name : QDir(folder).entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
+        const QString id = name.chopped(5);
+        if (const std::optional<CardJob> job = Read(id)) {
+            out.append(Entry{id, *job});
+        }
+    }
+    return out;
+}
+
+int CardQueue::Count() const {
+    QMutexLocker lock(&queue_files);
+    return static_cast<int>(QDir(folder).entryList({QStringLiteral("*.json")}, QDir::Files).size());
+}
+
+CardQueue::Sent CardQueue::Send(const QString& id, AnkiConnectClient& client, const CardDelivery::Options& options,
+                                const OnDelivered& delivered, QString* failure) {
+    std::optional<CardJob> read;
+    CardDelivery::Media media;
+    QStringList missing;
+    {
+        QMutexLocker lock(&queue_files);
+        read = Read(id);
+        if (!read) {
+            return Sent::Gone;
+        }
+        bool ok = true;
+        if (!read->picture.isEmpty()) {
+            media.picture = FileBytes(folder + u'/' + read->picture, read->picture_size, ok);
+            if (!ok) {
+                missing.append(QStringLiteral("picture"));
+            }
+        }
+        if (!read->clip.isEmpty()) {
+            media.clip = FileBytes(folder + u'/' + read->clip, read->clip_size, ok);
+            if (!ok) {
+                missing.append(QStringLiteral("clip"));
+            }
+        }
+        if (read->missing != missing) {
+            read->missing = missing;
+            Write(id, *read);
+        }
+    }
+    CardJob job = *read;
+    if (!missing.isEmpty() && !job.without_missing) {
+        if (failure) {
+            *failure = QStringLiteral("The card's picture or sound is no longer on this computer");
+        }
+        return Sent::Kept;
+    }
+    // Saved only while the card is still in the queue: one discarded meanwhile stays discarded.
+    const auto save = [&](const CardJob& changed) {
+        QMutexLocker lock(&queue_files);
+        if (QFile::exists(PathOf(id))) {
+            Write(id, changed);
+        }
+    };
+    try {
+        const CardDelivery::Delivered result = CardDelivery::Deliver(client, job, media, options, save);
+        {
+            QMutexLocker lock(&queue_files);
+            Remove(id, job);
+        }
+        if (delivered) {
+            delivered(job, result);
+        }
+        return Sent::Gone;
+    } catch (const AnkiRefused& error) {
+        // Anki has the word by now: the card is let go, as one made while Anki answered is.
+        if (error.Message().contains(QStringLiteral("duplicate"), Qt::CaseInsensitive)) {
+            QMutexLocker lock(&queue_files);
+            Remove(id, job);
+            return Sent::Gone;
+        }
+        job.refused = error.Message();
+        job.sent = false;
+        save(job);
+        if (failure) {
+            *failure = error.Message();
+        }
+        return Sent::Kept;
+    } catch (const AnkiError& error) {
+        if (failure) {
+            *failure = error.Message();
+        }
+        return Sent::Unreachable;
+    }
+}
+
+bool CardQueue::Flush(AnkiConnectClient& client, const CardDelivery::Options& options, const OnDelivered& delivered) {
+    QMutexLocker sending(&queue_sending);
+    for (const Entry& entry : Jobs()) {
+        if (!entry.job.refused.isEmpty()) {
+            continue; // waits for the user's answer
+        }
+        if (Send(entry.id, client, options, delivered, nullptr) == Sent::Unreachable) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString CardQueue::Retry(const QString& id, AnkiConnectClient& client, const CardDelivery::Options& options,
+                         const OnDelivered& delivered) {
+    QMutexLocker sending(&queue_sending);
+    {
+        QMutexLocker lock(&queue_files);
+        if (std::optional<CardJob> job = Read(id); job && !job->refused.isEmpty()) {
+            job->refused.clear();
+            Write(id, *job);
+        }
+    }
+    QString failure;
+    Send(id, client, options, delivered, &failure);
+    return failure;
+}
+
+QString CardQueue::SendWithoutMissing(const QString& id, AnkiConnectClient& client,
+                                      const CardDelivery::Options& options, const OnDelivered& delivered) {
+    QMutexLocker sending(&queue_sending);
+    {
+        QMutexLocker lock(&queue_files);
+        if (std::optional<CardJob> job = Read(id)) {
+            job->without_missing = true;
+            job->refused.clear();
+            Write(id, *job);
+        }
+    }
+    QString failure;
+    Send(id, client, options, delivered, &failure);
+    return failure;
+}
+
+void CardQueue::Discard(const QString& id) {
+    QMutexLocker lock(&queue_files);
+    if (const std::optional<CardJob> job = Read(id)) {
+        Remove(id, *job);
+    } else {
+        QFile::remove(PathOf(id));
+    }
 }
 
 } // namespace ReaderApp

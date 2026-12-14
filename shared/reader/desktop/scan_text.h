@@ -39,4 +39,9 @@ struct Replaced {
 
 [[nodiscard]] Replaced Apply(const QString& text, const QList<Rule>& rules);
 
+/// What a lookup scans from a place in a line: the text without its line breaks, so a word the game
+/// wraps onto the next row is found whole, then the rules. The ends map back to the line, breaks
+/// included.
+[[nodiscard]] Replaced ForLookup(const QString& text, const QList<Rule>& rules);
+
 } // namespace ReaderApp::ScanText

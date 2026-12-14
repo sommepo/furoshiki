@@ -107,13 +107,17 @@ class GuideCard(private val activity: Activity, private val gameId: String) {
         foot.text = ""
     }
 
+    /** Said where no guide service is known. A published build asks for no guide ([offered]). */
+    private fun noGuide(): Int =
+        R.string.guide_no_answer
+
     private fun ask() {
         if (asking) return
         asking = true
         thread(name = "Guide") {
             val answer = runCatching {
                 val at = service ?: (Services.of(activity, "furochibi").ifEmpty { null } ?: findService()).also { service = it }
-                    ?: return@runCatching null to activity.getString(R.string.guide_no_service)
+                    ?: return@runCatching null to activity.getString(noGuide())
                 val json = JSONObject(get("$at/api/guide?game_id=" + URLEncoder.encode(gameId, "UTF-8")))
                 json to ""
             }.getOrElse {

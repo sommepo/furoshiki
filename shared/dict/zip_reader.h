@@ -12,7 +12,8 @@
 namespace Dict {
 
 /**
- * A zip archive read from a mapped file: its directory, and any entry's bytes. Reading is
+ * A zip archive read from a mapped file: its directory, and any entry's bytes. Opening fails
+ * unless the directory holds the number of records its end record gives. Reading is
  * safe from several threads at once (each read inflates on its own). Stored and deflated
  * entries are read, and ZIP64 archives; nothing else a dictionary is made with.
  */
@@ -24,6 +25,7 @@ public:
         std::uint64_t compressed_size = 0;
         std::uint64_t size = 0;
         std::uint16_t method = 0;
+        std::uint32_t crc = 0; ///< CRC-32 of the entry's bytes, as the directory gives it
     };
 
     /// Opens `path` and reads its directory. On failure, `error` says why.
@@ -34,10 +36,13 @@ public:
     }
     /// The entry called `name`, or nullptr.
     [[nodiscard]] const Entry* Find(const std::string& name) const;
-    /// The bytes of `entry` into `out`. False when they cannot be read (a damaged archive).
+    /// The bytes of `entry` into `out`. False when they cannot be read or do not have the
+    /// checksum the directory gives (a damaged archive).
     bool Read(const Entry& entry, std::string& out) const;
 
 private:
+    static bool ChecksumMatches(const Entry& entry, const std::string& bytes);
+
     MappedFile file;
     std::vector<Entry> entries;
     std::unordered_map<std::string, std::size_t> by_name;

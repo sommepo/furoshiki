@@ -59,6 +59,16 @@ class OcrAreas(private val file: File) {
             areas.put(item)
         }
         all.put(key(gameId), JSONObject().put("on", game.on).put("areas", areas))
+        write(all)
+    }
+
+    /** Takes [gameId]'s record away: the game is then read by OCR only when it has no script. */
+    fun remove(gameId: String) {
+        val all = parse(text())
+        if (all.remove(key(gameId)) != null) write(all)
+    }
+
+    private fun write(all: JSONObject) {
         val next = File(file.path + ".new")
         next.writeText(all.toString())
         if (!next.renameTo(file)) {

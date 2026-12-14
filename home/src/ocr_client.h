@@ -35,6 +35,8 @@ class QNetworkRequest;
 
 namespace Home {
 
+class LocalOcr;
+
 class OcrClient : public QObject {
     Q_OBJECT
 
@@ -50,9 +52,15 @@ public:
 
     explicit OcrClient(QObject* parent = nullptr);
 
+    /// Lines::BuiltInAddress as the helper's address: the program reads itself (ocr_local.h),
+    /// with the same signals.
     void Set(const Lines::Helper& helper);
     [[nodiscard]] bool Configured() const {
         return !helper.address.isEmpty();
+    }
+    /// Reading with the built-in engine.
+    [[nodiscard]] bool BuiltIn() const {
+        return local != nullptr;
     }
     [[nodiscard]] const Lines::Helper& Helper() const {
         return helper;
@@ -120,6 +128,7 @@ private:
     void Say(const QString& state, const QString& error);
 
     Lines::Helper helper;
+    LocalOcr* local{}; ///< The built-in engine's reading, while it is the one set
     QNetworkAccessManager* net{};
     bool pushing{};
     bool waking{}; ///< The helper is asked for, perhaps started: no picture goes meanwhile

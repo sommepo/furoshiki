@@ -40,6 +40,8 @@
 #include "line_feed.h"
 #include "line_titles.h"
 #include "ocr_client.h"
+#include "ocr_engines.h"
+#include "ocr_local.h"
 #include "ocr_helper.h"
 #include "ocr_gate.h"
 #include "window_list.h"
@@ -67,6 +69,7 @@
 #include "jiten.h"
 #include "dictionary_setup.h"
 #include "pc_launch.h"
+#include "pc_face_click.h"
 #include "shelf_time.h"
 
 namespace {
@@ -292,6 +295,65 @@ int main(int argc, char** argv) {
         CHECK(settings.Value(resolution, QStringLiteral("ps1")).value == QStringLiteral("2"));
         // Kept in its file and read back.
         CHECK(settings.Save());
+        CHECK(settings.FileFound() == Home::PlaySettings::Found::Read);
+        {
+            // A file that is there but could not be read is not replaced by the next change.
+            // (A folder of the file's name: it exists and cannot be opened, whoever runs the test.)
+            QTemporaryDir unread;
+            const QString path = unread.filePath(QStringLiteral("settings.json"));
+            const QByteArray kept = R"({"all":{"picture.resolution":"2","sound.volume":"70"},"format":1})";
+            CHECK(QDir().mkpath(path));
+            Home::PlaySettings blocked(path);
+            CHECK(blocked.FileFound() == Home::PlaySettings::Found::Unreadable);
+            blocked.Set(QStringLiteral("picture.aspect"), QStringLiteral("16:9"));
+            blocked.SetFolders(QStringLiteral("ps1"), {QStringLiteral("/games/ps1")});
+            CHECK(!blocked.Save()); // nothing written while it cannot be read
+            CHECK(QFileInfo(path).isDir());
+            CHECK(blocked.Raw(QStringLiteral("picture.aspect")) == QStringLiteral("16:9")); // shown meanwhile
+            // Readable again: the changes go on top of what the file holds.
+            CHECK(QDir().rmdir(path));
+            {
+                QFile out(path);
+                CHECK(out.open(QIODevice::WriteOnly));
+                out.write(kept);
+            }
+            CHECK(blocked.Save());
+            const Home::PlaySettings merged(path);
+            CHECK(merged.Raw(QStringLiteral("picture.resolution")) == QStringLiteral("2"));
+            CHECK(merged.Raw(QStringLiteral("sound.volume")) == QStringLiteral("70"));
+            CHECK(merged.Raw(QStringLiteral("picture.aspect")) == QStringLiteral("16:9"));
+            CHECK(merged.Folders(QStringLiteral("ps1")) == QStringList{QStringLiteral("/games/ps1")});
+
+            // A file cut short: the original is kept beside the new one before it is replaced.
+            const QByteArray cut = kept.left(30);
+            for (int round = 1; round <= 2; ++round) {
+                {
+                    QFile out(path);
+                    CHECK(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                    out.write(cut + QByteArray::number(round));
+                }
+                Home::PlaySettings damaged(path);
+                CHECK(damaged.FileFound() == Home::PlaySettings::Found::Damaged);
+                damaged.Set(QStringLiteral("sound.volume"), QStringLiteral("40"));
+                CHECK(damaged.Save());
+                QFile copy(path + (round == 1 ? QStringLiteral(".damaged") : QStringLiteral(".damaged-2")));
+                CHECK(copy.open(QIODevice::ReadOnly));
+                CHECK(copy.readAll() == cut + QByteArray::number(round));
+                CHECK(Home::PlaySettings(path).Raw(QStringLiteral("sound.volume")) == QStringLiteral("40"));
+            }
+            // No file and an empty file are both nothing set, with nothing to keep.
+            CHECK(QFile::remove(path));
+            CHECK(Home::PlaySettings(path).FileFound() == Home::PlaySettings::Found::Missing);
+            {
+                QFile out(path);
+                CHECK(out.open(QIODevice::WriteOnly));
+            }
+            Home::PlaySettings empty(path);
+            CHECK(empty.FileFound() == Home::PlaySettings::Found::Missing);
+            empty.Set(QStringLiteral("sound.volume"), QStringLiteral("55"));
+            CHECK(empty.Save());
+            CHECK(!QFileInfo::exists(path + QStringLiteral(".damaged-3")));
+        }
         const Home::PlaySettings again(file);
         CHECK(again.Value(true_color, QStringLiteral("ps1")).value == QStringLiteral("1"));
         CHECK(again.Value(resolution, QStringLiteral("ps1"), QStringLiteral("SLPS-01645")).value == QStringLiteral("3"));
@@ -931,6 +993,74 @@ int main(int argc, char** argv) {
         CHECK(Home::ShortSystem(shelf, Lines::System) == QStringLiteral("PC"));
     }
 
+    // The console a window or a hooked program is an emulator of: by the emulator's whole name.
+    {
+        namespace Lines = Home::Lines;
+        const QString psp = QStringLiteral("PlayStation Portable"), ps2 = QStringLiteral("PlayStation 2"), ds3 = QStringLiteral("Nintendo 3DS");
+        CHECK(Lines::EmulatorConsole(QStringLiteral("PPSSPP v1.17.1 - ULJM05887"), true) == psp);
+        CHECK(Lines::EmulatorConsole(QStringLiteral("PPSSPPWindows64.exe"), false) == psp && Lines::EmulatorConsole(QStringLiteral("PPSSPPSDL"), false) == psp);
+        CHECK(Lines::EmulatorConsole(QStringLiteral("pcsx2-qtx64-avx2.exe"), false) == ps2 && Lines::EmulatorConsole(QStringLiteral("pcsx2x64.exe"), false) == ps2);
+        CHECK(Lines::EmulatorConsole(QStringLiteral("Azahar 2120.1 | Game"), true) == ds3 && Lines::EmulatorConsole(QStringLiteral("Citra Nightly 2104"), true) == ds3);
+        CHECK(Lines::EmulatorConsole(QStringLiteral("Flycast - Shenmue"), true) == QStringLiteral("Dreamcast"));
+        CHECK(Lines::EmulatorConsole(QStringLiteral("Citra's Diary"), true).isEmpty() && Lines::EmulatorConsole(QStringLiteral("citrate.exe"), false).isEmpty());
+        CHECK(Lines::EmulatorConsole(QStringLiteral("Eden's Garden"), true).isEmpty() && Lines::EmulatorConsole(QStringLiteral("Eden Garden"), true).isEmpty());
+        CHECK(Lines::EmulatorConsole(QStringLiteral("edenproject.exe"), false).isEmpty());
+        const QString nx = QStringLiteral("Nintendo Switch");
+#ifdef HOME_PUBLIC
+        const QString given;
+        const QString shown = Lines::System;
+#else
+        const QString given = nx;
+        const QString shown = nx;
+#endif
+        for (const char* title : {"Eden", "Eden | v0.0.3", "Eden v0.0.4-rc1 | Game", "yuzu Early Access 4176", "Ryujinx 1.1.1403 - Game"}) {
+            CHECK(Lines::EmulatorConsole(QString::fromLatin1(title), true) == given);
+        }
+        CHECK(Lines::EmulatorConsole(QStringLiteral("eden.exe"), false) == given && Lines::EmulatorConsole(QStringLiteral("suyu-cmd"), false) == given);
+
+        // A label kept from before, in the sources and in the shelf's file, follows the same rule.
+        QTemporaryDir root;
+        Lines::Sources sources;
+        Lines::Title title{QStringLiteral("LINES-EDENS-GARDEN"), QStringLiteral("Eden's Garden"), QStringLiteral("ocr"), QStringLiteral("Eden's Garden"), QRectF(0.1, 0.7, 0.8, 0.2)};
+        CHECK(Lines::ConsoleOf(title) == Lines::System);
+        title.console = nx;
+        CHECK(Lines::ConsoleOf(title) == shown);
+        QDir().mkpath(root.filePath(QStringLiteral("apps")));
+        QFile kept(root.filePath(QStringLiteral("apps/reader-home-lines.json")));
+        CHECK(kept.open(QIODevice::WriteOnly));
+        kept.write(R"({"format":1,"app":"reader-home-lines","name":"Furoshiki","system":"PC","short":"PC","program":"/nowhere","games":[
+            {"id":"LINES-EDENS-GARDEN","title":"Eden's Garden","path":"lines://ocr/LINES-EDENS-GARDEN","system":"Nintendo Switch"}]})");
+        kept.close();
+        const Home::Library shelf = Home::Load(root.path());
+        CHECK(shelf.games.size() == 1 && shelf.games.value(0).system == shown);
+    }
+
+    // The window picker's pictures: kept for the same window, dropped when its handle is another
+    // program's, and taken for the windows in view alone.
+    {
+        namespace Windows = Home::Windows;
+        QImage red(4, 4, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        const QList<Windows::Shot> before{{{QStringLiteral("Game - 60 fps"), 11, {}}, 100, red, 5000}, {{QStringLiteral("Notes"), 12, {}}, 0, red, 5000}};
+        const auto carried = [&](const QString& title, quintptr handle, qint64 owner) {
+            return !Windows::CarryPictures(before, {{title, handle, {}}}, {owner}).value(0).picture.isNull();
+        };
+        CHECK(carried(QStringLiteral("Game - 59 fps"), 11, 100)); // the same program's window, its title changed
+        CHECK(!carried(QStringLiteral("Game - 60 fps"), 11, 101)); // another program has the handle now
+        CHECK(!carried(QStringLiteral("Game - 60 fps"), 13, 100)); // another window of the program
+        CHECK(carried(QStringLiteral("Notes"), 12, 0) && !carried(QStringLiteral("Mail"), 12, 0)); // its program not known: by its title too
+        QList<Windows::Shot> shots(12);
+        CHECK(Windows::NextToPicture(shots, 5, 4, 12, 10000, 800) == 5); // the one in hand first
+        shots[5].at = 10000;
+        CHECK(Windows::NextToPicture(shots, 5, 4, 12, 10010, 800) == 4);
+        for (int i = 4; i < 12; ++i) {
+            shots[i].at = 10000 + i;
+        }
+        CHECK(Windows::NextToPicture(shots, 5, 4, 12, 10100, 800) == -1); // 0 to 3 were never pictured, and are out of view
+        CHECK(Windows::NextToPicture(shots, 5, 4, 12, 10807, 800) == 5 && Windows::NextToPicture(shots, 0, 4, 12, 10807, 800) == 4);
+        CHECK(Windows::NextToPicture({}, 0, 0, 8, 10000, 800) == -1);
+    }
+
     // A window read by OCR (docs/furoshiki-3.md, 8): its title's window and area kept, the
     // helper's settings, the stand-in window list, and the helper's client against a stand-in
     // helper made here on a loopback port of the system's choosing.
@@ -973,14 +1103,15 @@ int main(int argc, char** argv) {
         Lines::Sources fewer = again;
         CHECK(Lines::Remove(fewer, id) && fewer.titles.size() == 1 && !Lines::Remove(fewer, id));
 
-        // Where OCR runs: this computer's helper, or the OCR service; both kept, one in use.
+        // Where OCR runs: an engine built in, or the OCR service; both kept, one in use.
         {
             Lines::Helper helper;
-            CHECK(Lines::OcrWhere(helper, QString()) == Lines::OcrOnComputer);
+            CHECK(Lines::OcrWhere(helper, QString()) == Lines::OcrBuiltIn); // nothing set: the program reads itself
+            CHECK(Lines::InUse(helper, QString()).address == Lines::BuiltInAddress);
             CHECK(Lines::OcrWhere(helper, QStringLiteral("https://ocr.example:8794")) == Lines::OcrOnService); // nothing set: the known service
             helper.address = QStringLiteral("http://127.0.0.1:8794");
             helper.program = QStringLiteral("C:/Readers/FurochibiHelper");
-            CHECK(Lines::OcrWhere(helper, QStringLiteral("https://ocr.example:8794")) == Lines::OcrOnComputer); // a helper set: it
+            CHECK(Lines::OcrWhere(helper, QStringLiteral("https://ocr.example:8794")) == Lines::OcrOnService); // the helper is no longer a choice
             helper.where = Lines::OcrOnService;
             helper.service_token = QStringLiteral("the-service-token-0123");
             Lines::Helper use = Lines::InUse(helper, QStringLiteral("https://ocr.example:8794/"));
@@ -990,10 +1121,49 @@ int main(int argc, char** argv) {
             helper.service_source = QStringLiteral("desk");
             use = Lines::InUse(helper, QStringLiteral("https://ocr.example:8794"));
             CHECK(use.address == QStringLiteral("http://10.0.0.2:8794") && use.source == QStringLiteral("desk")); // the one typed first
-            helper.where = Lines::OcrOnComputer;
+            helper.where = Lines::OcrBuiltIn;
             use = Lines::InUse(helper, QStringLiteral("https://ocr.example:8794"));
-            CHECK(use.address == QStringLiteral("http://127.0.0.1:8794") && use.program == helper.program && use.token.isEmpty());
-            CHECK(Lines::InUse({}, QString()).address.isEmpty()); // a published build with nothing set: nowhere
+            CHECK(use.address == Lines::BuiltInAddress && use.program.isEmpty() && use.token.isEmpty()); // chosen: whatever else is set
+            // A device that read with the helper reads with the same engine built in.
+            {
+                QTemporaryDir old;
+                QDir(old.path()).mkpath(QStringLiteral("program"));
+                QFile file(old.path() + QStringLiteral("/program/sources.json"));
+                CHECK(file.open(QIODevice::WriteOnly));
+                file.write(R"({"ocr": {"address": "http://127.0.0.1:18435", "program": "C:/Readers/FurochibiHelper", "engine": "glens", "where": "computer"}})");
+                file.close();
+                Lines::Helper moved = Lines::Load(old.path()).ocr;
+                CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine == Lines::BuiltInLens);
+                CHECK(Lines::InUse(moved, QStringLiteral("https://ocr.example:8794")).address == Lines::BuiltInAddress);
+                CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                file.write(R"({"ocr": {"address": "http://127.0.0.1:18435", "engine": "meikiocr"}})");
+                file.close();
+                moved = Lines::Load(old.path()).ocr;
+                CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine.isEmpty()); // the helper's meikiocr: the default
+                CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                file.write(R"({"ocr": {"engine": "oneocr", "where": "service", "builtin": "screenai"}})");
+                file.close();
+                moved = Lines::Load(old.path()).ocr;
+                CHECK(moved.where == Lines::OcrOnService && moved.builtin_engine == Lines::BuiltInScreenAi); // a choice made since stays
+            }
+            // Drawn text areas: the first read by itself is the game's area; beside a game script
+            // every area may be read on request, and the game then has no area of its own.
+            {
+                Lines::CoreGame drawn;
+                Lines::SetAreas(drawn, {{QRectF(0.5, 0.2, 0.4, 0.5), true}, {QRectF(0.1, 0.7, 0.8, 0.2), false}});
+                CHECK(drawn.area == QRectF(0.1, 0.7, 0.8, 0.2) && drawn.more.size() == 1 && drawn.more[0].ask);
+                CHECK(Lines::AreasOf(drawn).size() == 2 && !Lines::AreasOf(drawn)[0].ask && Lines::AreasOf(drawn)[1].ask);
+                Lines::SetAreas(drawn, {{QRectF(0.5, 0.2, 0.4, 0.5), true}});
+                CHECK(!drawn.area.isValid() && drawn.more.size() == 1 && Lines::HasAreas(drawn));
+                drawn.id = QStringLiteral("SLPM-66302");
+                QTemporaryDir asked;
+                Lines::Sources only;
+                CHECK(Lines::SetGame(only, drawn) && Lines::Save(asked.path(), only));
+                const Lines::CoreGame* back = Lines::GameOf(Lines::Load(asked.path()), QStringLiteral("SLPM-66302"));
+                CHECK(back != nullptr && !back->area.isValid() && back->more.size() == 1 && back->more[0].ask);
+                Lines::SetAreas(drawn, {});
+                CHECK(!Lines::HasAreas(drawn));
+            }
             QTemporaryDir kept;
             Lines::Sources with;
             with.ocr = helper;
@@ -1006,6 +1176,20 @@ int main(int argc, char** argv) {
             const Lines::Sources read = Lines::Load(kept.path());
             CHECK(read.ocr.where == Lines::OcrOnService && read.ocr.service_address == helper.service_address && read.ocr.service_source == QStringLiteral("desk") &&
                   read.ocr.service_token == helper.service_token && read.ocr.address == helper.address);
+            CHECK(read.ocr.auto_games); // on unless turned off
+            with.ocr.auto_games = false;
+            with.ocr.where = Lines::OcrBuiltIn;
+            CHECK(Lines::Save(kept.path(), with));
+            CHECK(!Lines::Load(kept.path()).ocr.auto_games && Lines::Load(kept.path()).ocr.where == Lines::OcrBuiltIn);
+            CHECK(Lines::Load(kept.path()).ocr.builtin_engine.isEmpty());
+            with.ocr.builtin_engine = Lines::BuiltInVocr;
+            CHECK(Lines::Save(kept.path(), with));
+            CHECK(Lines::Load(kept.path()).ocr.builtin_engine == Lines::BuiltInVocr);
+            CHECK(Lines::InUse(Lines::Load(kept.path()).ocr, QString()).builtin_engine == Lines::BuiltInVocr);
+            with.ocr.builtin_engine.clear();
+            with.ocr.auto_games = true;
+            with.ocr.where = Lines::OcrOnService;
+            CHECK(Lines::Save(kept.path(), with));
             CHECK(read.games.size() == 2);
             const Lines::CoreGame* one = Lines::GameOf(read, QStringLiteral("SLPM-65123"));
             CHECK(one != nullptr && one->console == QStringLiteral("ps2") && one->title == Q(u8"ある") && one->area == QRectF(0.1, 0.7, 0.8, 0.25) && one->on);
@@ -1565,11 +1749,29 @@ server.serve_forever()
         Write(folder + QStringLiteral("/notes.js"), "// no header\n");
         const QList<Agent::Script> scripts = Agent::List(folder);
         CHECK(scripts.size() == 2);
+#ifdef HOME_PUBLIC
+        const QString switch_platform = QStringLiteral("CONSOLE");
+#else
+        const QString switch_platform = QStringLiteral("SWITCH");
+#endif
+        // A published build names neither the console nor an emulator it once had.
+        {
+            const Agent::Script named = Agent::ReadHeader(QStringLiteral("NS_0100A1E00BFEA000_AMNESIA_for_Nintendo_Switch.js"),
+                QStringLiteral("// @name  [0100A1E00BFEA000] AMNESIA for Nintendo Switch (アムネシア for Nintendo Switch)\n// @description  Eden\n"));
+            const Agent::Script pc = Agent::ReadHeader(QStringLiteral("PC_Switch.js"), QStringLiteral("// @name  Switch\n"));
+            CHECK(pc.name == QStringLiteral("Switch"));
+#ifdef HOME_PUBLIC
+            CHECK(named.name == QStringLiteral("AMNESIA (アムネシア)") && named.runs_on.isEmpty());
+            CHECK(Agent::ShownText(named.file) == QStringLiteral("NS_0100A1E00BFEA000_AMNESIA.js"));
+#else
+            CHECK(named.name.endsWith(QStringLiteral("for Nintendo Switch)")) && named.runs_on == QStringLiteral("Eden") && Agent::ShownText(named.file) == named.file);
+#endif
+        }
         CHECK(scripts.size() == 2 && scripts[0].name == QStringLiteral("Ame no Yamamichi") && scripts[0].id == QStringLiteral("0100AAAA00000000") &&
-              scripts[0].platform == QStringLiteral("SWITCH") && scripts[0].version == QStringLiteral("1.0.1") && scripts[0].author == QStringLiteral("Someone") &&
+              scripts[0].platform == switch_platform && scripts[0].version == QStringLiteral("1.0.1") && scripts[0].author == QStringLiteral("Someone") &&
               scripts[0].runs_on == QStringLiteral("Yuzu, Ryujinx"));
         CHECK(scripts.size() == 2 && scripts[1].name == QStringLiteral("Kaitou no Yoru") && scripts[1].id.isEmpty() && scripts[1].platform == QStringLiteral("PC"));
-        CHECK(Agent::Search(scripts, QStringLiteral("switch yama")).size() == 1 && Agent::Search(scripts, QStringLiteral("0100aaaa")).size() == 1 &&
+        CHECK(Agent::Search(scripts, switch_platform + QStringLiteral(" yama")).size() == 1 && Agent::Search(scripts, QStringLiteral("0100aaaa")).size() == 1 &&
               Agent::Search(scripts, QStringLiteral("kaitou switch")).isEmpty() && Agent::Search(scripts, QString()).size() == 2);
         // Suggested for the program a game window is of: by its file, folder and title; by the ID
         // an emulator's window shows; nothing for a program no script is like.
@@ -2145,11 +2347,17 @@ function handler(regs, index) {
         CHECK(ConfirmName(shapes) == QStringLiteral("×") && BackName(shapes) == QStringLiteral("○"));
         // The Check step's table: what each place is on each console, as the cores take it.
         const QList<ConsoleFaces> faces = FacesOnConsoles();
-        CHECK(faces.size() == 5);
+#ifdef HOME_PUBLIC
+        const int lettered = 2; // no row for the Switch, which a published build does not play
+        CHECK(std::none_of(faces.begin(), faces.end(), [](const ConsoleFaces& row) { return row.console == QStringLiteral("Switch"); }));
+#else
+        const int lettered = 3;
+#endif
+        CHECK(faces.size() == 2 + lettered);
         CHECK(faces.value(0).south == QStringLiteral("Confirm") && faces.value(0).east == QStringLiteral("Back"));
         CHECK(faces.value(1).console.startsWith(QStringLiteral("PS1")) && faces.value(1).south == QStringLiteral("×") &&
               faces.value(1).east == QStringLiteral("○") && faces.value(1).west == QStringLiteral("□") && faces.value(1).north == QStringLiteral("△"));
-        for (int i = 2; i < 5; ++i) { // Switch, 3DS and DS, Dreamcast: the bottom button is their A
+        for (int i = 2; i < 2 + lettered; ++i) { // Switch, 3DS and DS, Dreamcast: the bottom button is their A
             CHECK(faces.value(i).south == QStringLiteral("A") && faces.value(i).east == QStringLiteral("B") &&
                   faces.value(i).west == QStringLiteral("X") && faces.value(i).north == QStringLiteral("Y"));
         }
@@ -2687,6 +2895,172 @@ function handler(regs, index) {
         });
         CHECK(preview == QStringList({QStringLiteral("Jitendex: 2026-11-05 → 2026-12-05"),
                                       QStringLiteral("KANJIDIC: 2026-12-01")}));
+    }
+
+    // The built-in OCR engine (ocr_local.h, ocr_engines.h): the list built in, and with
+    // READER_OCR_ENGINE_DIR naming a folder with meikiocr, a game's picture read through the
+    // client as the helper's lines come, from the lower third, once it stands still.
+    {
+        namespace Lines = Home::Lines;
+        const auto Q = [](const char8_t* text) { return QString::fromUtf8(reinterpret_cast<const char*>(text)); };
+        const QList<Home::OcrEngines::Engine> engines = Home::OcrEngines::List();
+        const Home::OcrEngines::Engine* meiki = Home::OcrEngines::Find(engines, Home::OcrEngines::MeikiOcr);
+        CHECK(meiki != nullptr && meiki->files.size() == 4 && meiki->Size() > 50'000'000);
+        for (const Home::OcrEngines::File& file : meiki ? meiki->files : QList<Home::OcrEngines::File>()) {
+            CHECK(file.sha256.size() == 64 && file.url.startsWith(QStringLiteral("https://")));
+        }
+        // VOCR6 is an engine of its own: its spotter and reader from its release, and the same
+        // ONNX Runtime as meikiocr's (copied from meikiocr's folder where that is downloaded).
+        const Home::OcrEngines::Engine* vocr = Home::OcrEngines::Find(engines, Home::OcrEngines::Vocr);
+        CHECK(vocr != nullptr && vocr->needs.isEmpty() && engines.first().id == Home::OcrEngines::MeikiOcr);
+        for (const char* name : {"VOCR6.2_L_fast.onnx", "textspot8_exact.onnx"}) {
+            CHECK(vocr != nullptr && std::any_of(vocr->files.begin(), vocr->files.end(), [name](const Home::OcrEngines::File& file) {
+                      return file.name == QLatin1String(name) && file.sha256.size() == 64 &&
+                             file.url.startsWith(QStringLiteral("https://github.com/bee-san/vita-vn-ocr/releases/"));
+                  }));
+        }
+        CHECK(vocr != nullptr && meiki != nullptr && std::any_of(vocr->files.begin(), vocr->files.end(), [meiki](const Home::OcrEngines::File& file) {
+                  return !file.member.isEmpty() && std::any_of(meiki->files.begin(), meiki->files.end(), [&](const Home::OcrEngines::File& same) {
+                             return same.name == file.name && same.url == file.url && same.sha256 == file.sha256;
+                         });
+              }));
+        // Never chosen: meikiocr, or VOCR6 where only VOCR6 is downloaded.
+        CHECK(Home::OcrEngines::Chosen(Lines::BuiltInScreenAi) == Home::OcrEngines::ScreenAi);
+        CHECK(Home::OcrEngines::Chosen(QString()) == (Home::OcrEngines::Installed(Home::OcrEngines::Vocr) && !Home::OcrEngines::Installed(Home::OcrEngines::MeikiOcr)
+                                                          ? Home::OcrEngines::Vocr
+                                                          : Home::OcrEngines::MeikiOcr));
+        QString clip;
+        for (QDir dir(QCoreApplication::applicationDirPath()); clip.isEmpty();) {
+            if (QFileInfo::exists(dir.filePath(QStringLiteral("home/publish/media/lookup-remember11.gif")))) {
+                clip = dir.filePath(QStringLiteral("home/publish/media/lookup-remember11.gif"));
+            } else if (!dir.cdUp()) {
+                break;
+            }
+        }
+        if (!qEnvironmentVariableIsEmpty("READER_OCR_ENGINE_DIR") && !clip.isEmpty()) {
+            CHECK(Home::OcrEngines::Installed(Home::OcrEngines::MeikiOcr) && Home::LocalOcr::Ready());
+            const QImage frame(clip);
+            Home::OcrClient client;
+            Lines::Helper helper;
+            helper.where = Lines::OcrBuiltIn;
+            helper.builtin_engine = Lines::BuiltInMeikiOcr;
+            Home::LocalOcr::UseReader(helper.builtin_engine);
+            client.Set(Lines::InUse(helper, QString()));
+            CHECK(client.BuiltIn());
+            QList<Home::OcrClient::Read> lines;
+            bool chosen = false;
+            QObject::connect(&client, &Home::OcrClient::Chosen, [&](bool ok, const QString&) { chosen = ok; });
+            QObject::connect(&client, &Home::OcrClient::Line, [&](const Home::OcrClient::Read& read, const QList<qint64>&) { lines.append(read); });
+            client.Choose(QStringLiteral("Remember11"), Lines::LowerThird);
+            client.Follow();
+            QElapsedTimer waited;
+            waited.start();
+            while (waited.elapsed() < 6000 && lines.isEmpty()) {
+                client.Push(frame);
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                QThread::msleep(100);
+            }
+            CHECK(chosen);
+            CHECK(lines.size() == 1);
+            if (!lines.isEmpty()) {
+                std::printf("built-in OCR read %s in %lld ms\n", qPrintable(lines[0].text), static_cast<long long>(waited.elapsed()));
+                CHECK(lines[0].text == Q(u8"私は視線をそらし、彼の肩越しへと目を向けた。"));
+                CHECK(lines[0].boxes.size() == lines[0].text.toStdU32String().size());
+                CHECK(!lines[0].boxes.isEmpty() && lines[0].boxes[0].top() > 0.6 && lines[0].boxes[0].left() < lines[0].boxes.last().left());
+            }
+            // The same picture again is no new line.
+            for (int i = 0; i < 10; ++i) {
+                client.Push(frame);
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                QThread::msleep(100);
+            }
+            CHECK(lines.size() == 1);
+            // The wizard's test read.
+            QString tested;
+            QObject::connect(&client, &Home::OcrClient::Tested, [&](bool ok, const QString& text) { tested = ok ? text : QStringLiteral("!") + text; });
+            client.Test(Lines::LowerThird);
+            for (int i = 0; i < 50 && tested.isEmpty(); ++i) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                QThread::msleep(50);
+            }
+            CHECK(tested == Q(u8"私は視線をそらし、彼の肩越しへと目を向けた。"));
+
+            // With VOCR6 chosen (READER_OCR_VOCR_DIR naming a folder with it), the same line read by it.
+            if (!qEnvironmentVariableIsEmpty("READER_OCR_VOCR_DIR")) {
+                CHECK(Home::OcrEngines::Installed(Home::OcrEngines::Vocr));
+                helper.builtin_engine = Lines::BuiltInVocr;
+                client.Set(Lines::InUse(helper, QString()));
+                QString vocr_read;
+                QObject::connect(&client, &Home::OcrClient::Tested, [&](bool ok, const QString& text) { vocr_read = ok ? text : QStringLiteral("!") + text; });
+                client.Choose(QStringLiteral("Remember11"), Lines::LowerThird);
+                client.Push(frame);
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                client.Test(Lines::LowerThird);
+                for (int i = 0; i < 60 && vocr_read.isEmpty(); ++i) {
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                    QThread::msleep(50);
+                }
+                std::printf("built-in OCR with VOCR6 read %s\n", qPrintable(vocr_read));
+                CHECK(vocr_read == Q(u8"私は視線をそらし、彼の肩越しへと目を向けた。"));
+                Home::LocalOcr::UseReader(QString());
+            }
+        }
+    }
+
+    // PC engine face-button mouse click (pc_face_click.h).
+    {
+        Home::PcFaceClick click;
+        CHECK(!click.Active());
+        CHECK(std::abs(click.X() - 0.5f) < 0.01f);
+        CHECK(std::abs(click.Y() - 0.5f) < 0.01f);
+        // Default position must not map to (0, 0) in libretro's signed pointer space so OpenBGI
+        // updates its pointer position on the very first click.
+        const int lr_x = static_cast<int>((click.X() * 2.0f - 1.0f) * 0x7FFF);
+        const int lr_y = static_cast<int>((click.Y() * 2.0f - 1.0f) * 0x7FFF);
+        CHECK(lr_x != 0 || lr_y != 0);
+
+        // Quick tap: stays pressed for MinHoldMs so games polling once a frame do not miss it.
+        const auto down = click.Update(true, 100);
+        CHECK(down.has_value() && *down == Home::PcFaceClick::LeftPressed);
+        CHECK(click.Active());
+        CHECK(!click.Update(false, 120).has_value());
+        CHECK(click.Active());
+        CHECK(!click.Update(false, 179).has_value());
+        CHECK(click.Active());
+        const auto up = click.Update(false, 180);
+        CHECK(up.has_value() && *up == 0u);
+        CHECK(!click.Active());
+
+        // Long hold: stays pressed while held, releases immediately once let go past MinHoldMs.
+        CHECK(click.Update(true, 1000).value_or(0) == Home::PcFaceClick::LeftPressed);
+        CHECK(!click.Update(true, 1500).has_value());
+        CHECK(click.Active());
+        const auto long_up = click.Update(false, 1600);
+        CHECK(long_up.has_value() && *long_up == 0u);
+        CHECK(!click.Active());
+
+        // Mouse movement updates click position and keeps left pressed while a face click is active.
+        CHECK(click.OnPointer(0.25f, 0.75f, 0) == 0u);
+        CHECK(std::abs(click.X() - 0.25f) < 0.0001f);
+        CHECK(std::abs(click.Y() - 0.75f) < 0.0001f);
+        CHECK(click.Update(true, 2000).value_or(0) == Home::PcFaceClick::LeftPressed);
+        CHECK(click.OnPointer(0.3f, 0.7f, 0) == Home::PcFaceClick::LeftPressed);
+        // Real mouse button held too: ending face click leaves the real mouse button pressed.
+        CHECK(click.OnPointer(0.3f, 0.7f, Home::PcFaceClick::LeftPressed) == Home::PcFaceClick::LeftPressed);
+        const auto kept_real = click.Update(false, 2200);
+        CHECK(kept_real.has_value() && *kept_real == Home::PcFaceClick::LeftPressed);
+        CHECK(!click.Active());
+
+        // Immediate release (e.g. menu opened while held) and Reset.
+        CHECK(click.OnPointer(0.4f, 0.6f, 0) == 0u);
+        CHECK(click.Update(true, 3000).value_or(0) == Home::PcFaceClick::LeftPressed);
+        const auto forced = click.Release();
+        CHECK(forced.has_value() && *forced == 0u);
+        CHECK(!click.Active());
+        CHECK(!click.Release().has_value());
+        click.Reset();
+        CHECK(std::abs(click.X() - Home::PcFaceClick::DefaultX) < 0.0001f);
+        CHECK(std::abs(click.Y() - Home::PcFaceClick::DefaultY) < 0.0001f);
     }
 
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);

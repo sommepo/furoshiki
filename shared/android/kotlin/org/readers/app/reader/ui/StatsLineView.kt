@@ -77,8 +77,19 @@ class StatsLineView(context: Context) : TextView(context) {
     private val serif = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     private val box = RectF()
 
-    /** The size the line is set at, in pixels: that of 11sp, as before. */
-    private val size get() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics)
+    /** Text size percentage (60 to 200, default 100). */
+    var textScale = 100
+        set(value) {
+            val clamped = value.coerceIn(60, 200)
+            if (field != clamped) {
+                field = clamped
+                requestLayout()
+                invalidate()
+            }
+        }
+
+    /** The size the line is set at, in pixels: 11sp scaled by [textScale]. */
+    private val size get() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11f * (textScale / 100f), resources.displayMetrics)
 
     private fun figures(): List<Figure> = text.toString().split(" · ").filter { it.isNotEmpty() }.map { part ->
         val at = part.indexOfLast { it.isDigit() } + 1

@@ -75,6 +75,8 @@ public:
     /// Looks up the word at `offset` (UTF-16) of the line: what the pointer over that character
     /// does. False when that character has no place.
     bool LookUpAt(int offset, bool quiet = false);
+    /// The middle of the character at `offset` on the screen, or a null point where it has no place.
+    [[nodiscard]] QPoint PointOf(int offset) const;
     /// The character under a point of the screen: its offset in the line, or -1.
     [[nodiscard]] int OffsetAt(const QPoint& global) const;
     /// What the layer holds, for a test to read in the log: its place, where the first placed

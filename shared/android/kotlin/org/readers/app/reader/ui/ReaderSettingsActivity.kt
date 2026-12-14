@@ -24,20 +24,27 @@ import org.readers.app.reader.stats.SessionSummary
 
 /**
  * The reader's own page of the app: statistics and the supported games first, then one entry
- * per page of settings, the pages Furoshiki has on a computer (Reading, Popup, Cards, Sources,
- * Controller). A page shows its few most changed settings and keeps the rest behind "More";
- * "Find a setting" on the first page finds any of them by its name. Back returns to the first.
+ * per page of settings (Popup, Cards, Controller, Text panel, Statistics in game, Reading clock,
+ * Lines to other apps). The app's Settings page opens each from the group it belongs to there.
+ * A page shows its few most changed settings and keeps the rest behind "More"; "Find a setting"
+ * on the first page finds any of them by its name. Back returns to the first.
  */
 class ReaderSettingsActivity : ReaderScreen() {
     override val titleRes = R.string.reader_title
 
     /** A page of settings: the entry of the first page that opens it, its heading, its content. */
     enum class Section(val key: String, val title: Int, val preferences: Int) {
-        READING("reader_section_reading", R.string.reader_section_reading, R.xml.reader_prefs_reading),
+        /** Tapping the game's text, the mark on the word looked up, and the popup itself. */
         POPUP("reader_section_popup", R.string.reader_section_popup, R.xml.reader_prefs_popup),
         CARDS("reader_section_cards", R.string.reader_section_cards, R.xml.reader_prefs_cards),
-        SOURCES("reader_section_sources", R.string.reader_section_sources, R.xml.reader_prefs_sources),
+        /** The on-screen controller, playing by touch, the pointer. */
         CONTROLLER("reader_section_controller", R.string.reader_section_controller, R.xml.reader_prefs_controller),
+        TEXT_PANEL("reader_section_text_panel", R.string.reader_section_text_panel, R.xml.reader_prefs_text_panel),
+        /** The line of reading statistics over the game. */
+        STATS_LINE("reader_section_stats_line", R.string.reader_section_stats_line, R.xml.reader_prefs_stats_line),
+        READING_CLOCK("reader_section_reading_clock", R.string.reader_section_reading_clock, R.xml.reader_prefs_reading_clock),
+        /** The clipboard, and on the dev line the text server. */
+        SOURCES("reader_section_sources", R.string.reader_section_sources, R.xml.reader_prefs_sources),
 
         /** The app's own page, where it has one (Console.CONSOLE_PAGE; reader_prefs_console.xml). */
         CONSOLE("reader_section_console", R.string.reader_pref_category_console, R.xml.reader_prefs_console)
@@ -304,6 +311,7 @@ class ReaderSettingsActivity : ReaderScreen() {
         /** The unit beside a slider's value, where the value is not a plain count. */
         private val valueUnits = mapOf(
             ReaderSettings.KEY_POPUP_SCALE to "%",
+            ReaderSettings.KEY_STATS_SCALE to "%",
             ReaderSettings.KEY_POPUP_AUTOHIDE to " s",
             ReaderSettings.KEY_POPUP_HEIGHT to "%",
             ReaderSettings.KEY_HOVER_DELAY to " ms",
@@ -489,7 +497,7 @@ class ReaderSettingsActivity : ReaderScreen() {
         }
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            val section = section(requireArguments().getString(SECTION)) ?: Section.READING
+            val section = section(requireArguments().getString(SECTION)) ?: Section.POPUP
             if (section == Section.POPUP) {
                 // Migrate legacy SeekBarPreference Int values to ListPreference preset Strings.
                 val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
@@ -514,6 +522,14 @@ class ReaderSettingsActivity : ReaderScreen() {
             // devices, second-display options on single-screen devices, and pointer options
             // without a controller.
             for (key in hiddenHere(requireContext())) findPreference<Preference>(key)?.isVisible = false
+            for (i in 0 until preferenceScreen.preferenceCount) {
+                val category = preferenceScreen.getPreference(i) as? androidx.preference.PreferenceCategory ?: continue
+                category.isVisible = (0 until category.preferenceCount).any { category.getPreference(it).isVisible }
+            }
+            // The outline of what can be tapped means nothing while tapping is off; that switch is
+            // on the Popup page, out of reach of an XML dependency.
+            findPreference<Preference>(ReaderSettings.KEY_SCREEN_TEXT_OUTLINE)?.isEnabled =
+                preferenceManager.sharedPreferences?.getBoolean(ReaderSettings.KEY_SCREEN_TEXT, true) != false
             // The settings behind "More" as a group that opens and closes in place; come to from
             // "Find a setting", the whole page, at that setting.
             val focus = requireArguments().getString(FOCUS)
@@ -602,6 +618,20 @@ class ReaderSettingsActivity : ReaderScreen() {
                     if (rank == 0) getString(R.string.reader_pref_read_skip_rank_off) else rank.toString()
                 }
             }
+            // A number of reviews, typed: 0 is off.
+            findPreference<EditTextPreference>(ReaderSettings.KEY_READ_MIN_REVIEWS)?.apply {
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_NUMBER
+                    it.selectAll()
+                }
+                setOnPreferenceChangeListener { _, value ->
+                    (value as? String)?.toIntOrNull()?.let { it in 0..1000 } == true
+                }
+                summaryProvider = androidx.preference.Preference.SummaryProvider<EditTextPreference> { preference ->
+                    val reviews = preference.text?.toIntOrNull() ?: 0
+                    if (reviews == 0) getString(R.string.reader_pref_read_skip_rank_off) else reviews.toString()
+                }
+            }
             findPreference<EditTextPreference>("reader_texthook_port")?.apply {
                 setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_NUMBER }
                 setOnPreferenceChangeListener { _, value ->
@@ -665,19 +695,29 @@ class ReaderSettingsActivity : ReaderScreen() {
 
         /** Every setting of every page, in the pages' order, those the app does not show left out. */
         fun all(context: Context): List<Found> {
-            val manager = androidx.preference.PreferenceManager(context)
+            // Inflating a page stores each row's default value. The rows are only read for their
+            // names here, so that goes to a file of its own: in the app's own settings it would
+            // look like a choice and outlive a changed default.
+            val manager = androidx.preference.PreferenceManager(context).apply { sharedPreferencesName = "reader_settings_search" }
             val every = ArrayList<Found>()
             val hidden = hiddenHere(context)
             for (section in Section.values()) {
                 if (section == Section.CONSOLE && !org.readers.app.reader.Console.CONSOLE_PAGE) continue
                 val screen = manager.inflateFromResource(context, section.preferences, null)
-                for (index in 0 until screen.preferenceCount) {
-                    val preference = screen.getPreference(index)
-                    val key = preference.key ?: continue
-                    val title = preference.title?.toString().orEmpty()
-                    if (key in hidden) continue
-                    if (title.isNotEmpty()) every += Found(section, key, title)
+                fun collect(group: androidx.preference.PreferenceGroup) {
+                    for (index in 0 until group.preferenceCount) {
+                        val preference = group.getPreference(index)
+                        if (preference is androidx.preference.PreferenceGroup) {
+                            collect(preference)
+                            continue
+                        }
+                        val key = preference.key ?: continue
+                        val title = preference.title?.toString().orEmpty()
+                        if (key in hidden) continue
+                        if (title.isNotEmpty()) every += Found(section, key, title)
+                    }
                 }
+                collect(screen)
             }
             return every
         }
@@ -699,7 +739,7 @@ class ReaderSettingsActivity : ReaderScreen() {
             if (!ReaderSettings.hasController(context)) {
                 hidden += listOf(
                     ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_READ_MARK, ReaderSettings.KEY_READ_HINTS,
-                    ReaderSettings.KEY_READ_SKIP_RANK,
+                    ReaderSettings.KEY_READ_SKIP_RANK, ReaderSettings.KEY_READ_MIN_REVIEWS,
                     ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
                     ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,
                 )

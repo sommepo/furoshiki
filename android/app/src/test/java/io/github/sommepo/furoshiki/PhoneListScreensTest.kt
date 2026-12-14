@@ -101,9 +101,9 @@ class PhoneListScreensTest {
         TestSupport.idle()
         val sheet = ShadowDialog.getLatestDialog()!!
         TestSupport.snapshot(sheet.window!!.decorView, width, height, "phone-dictionaries-sheet")
-        TestSupport.find(sheet.window!!.decorView, TextView::class.java) { it.text.toString() == "Mark" }!!.performClick()
+        TestSupport.find(sheet.window!!.decorView, TextView::class.java) { it.text.toString() == "Select" }!!.performClick()
         TestSupport.idle()
-        TestSupport.await("marked") { text(activity).contains("1 marked") }
+        TestSupport.await("selected") { text(activity).contains("1 selected") }
         assertTrue(text(activity), text(activity).contains("Move…"))
         TestSupport.snapshot(root(activity), width, height, "phone-dictionaries-marked")
 

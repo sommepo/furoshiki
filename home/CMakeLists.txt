@@ -60,7 +60,7 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	# Desktop window OCR: window enumeration, capture, and client for the configured Furochibi OCR service.
 	src/window_list.cpp src/window_list.h
 	src/x11_windows.cpp src/x11_windows.h
-	src/ocr_client.cpp src/ocr_client.h
+	src/ocr_client.cpp src/ocr_client.h src/ocr_local.cpp src/ocr_local.h src/ocr_engines.cpp src/ocr_engines.h
 	# Core frame OCR gating: frame-change detection and per-screen text region selection.
 	src/ocr_gate.cpp src/ocr_gate.h
 	# Multi-disc game grouping by locating sibling disc images alongside the primary entry.
@@ -89,6 +89,11 @@ if(NOT HOME_PUBLIC)
 endif()
 target_include_directories(home_core PUBLIC src)
 target_link_libraries(home_core PUBLIC Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
+# OCR on this computer (shared/ocr): meikiocr over ONNX Runtime loaded at run time, the cleaner and
+# the change detector; the engines a user can download are listed in shared/ocr/engines.json.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../shared/ocr/ocr.cmake")
+target_link_libraries(home_core PUBLIC reader_ocr)
+qt_add_resources(home_core "ocr_engines" PREFIX "/ocr" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/ocr" FILES ../shared/ocr/engines.json)
 # X11 window tracking on Linux (src/x11_windows.*) for Wine/Proton game windows; optional
 # when libxcb is unavailable.
 if(UNIX AND NOT APPLE AND NOT ANDROID)
@@ -120,7 +125,7 @@ endif()
 # startup); -mwindows suppresses the console window on Windows.
 add_executable(reader-home src/main.cpp src/home_window.cpp src/home_window.h
 	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/scripts_panel.cpp src/scripts_panel.h
-	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h
+	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h src/ocr_panel.cpp src/ocr_panel.h
 	src/look_paint.cpp src/look_paint.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)

@@ -70,4 +70,12 @@ class ReaderDefaultsTest {
         preferences.edit().putInt(ReaderSettings.KEY_IDLE_MINUTES, 20).commit()
         assertEquals(300_000L, ReaderSettings(context).idleTimeoutMs)
     }
+
+    /** The search inflates every page for its rows' names, which must not store their defaults as choices. */
+    @Test
+    fun searchingTheSettingsStoresNothing() {
+        val found = org.readers.app.reader.ui.ReaderSettingsActivity.find(context, "idle")
+        assertEquals(listOf(ReaderSettings.KEY_IDLE_SECONDS), found.map { it.key })
+        assertEquals(emptySet<String>(), preferences.all.keys)
+    }
 }

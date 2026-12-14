@@ -16,6 +16,14 @@
 namespace Home::Hooks::Agent {
 
 namespace {
+// What the platform of a Switch script is called. A published build does not name that console; its
+// scripts and emulators still have a platform of their own, so that they are matched as before.
+#ifdef HOME_PUBLIC
+const QString SwitchPlatform = QStringLiteral("CONSOLE");
+#else
+const QString SwitchPlatform = QStringLiteral("SWITCH");
+#endif
+
 QString ReadText(const QString& file, qint64 most = -1) {
     QFile in(file);
     if (!in.open(QIODevice::ReadOnly)) {
@@ -26,7 +34,7 @@ QString ReadText(const QString& file, qint64 most = -1) {
 
 QString PlatformOf(const QString& file) {
     static const QList<QPair<QString, QString>> known{
-        {QStringLiteral("NS_"), QStringLiteral("SWITCH")},   {QStringLiteral("PSVita_"), QStringLiteral("PS VITA")}, {QStringLiteral("PSP_"), QStringLiteral("PSP")},
+        {QStringLiteral("NS_"), SwitchPlatform},   {QStringLiteral("PSVita_"), QStringLiteral("PS VITA")}, {QStringLiteral("PSP_"), QStringLiteral("PSP")},
         {QStringLiteral("PS2_"), QStringLiteral("PS2")},     {QStringLiteral("PS3_"), QStringLiteral("PS3")},        {QStringLiteral("3DS_"), QStringLiteral("3DS")},
         {QStringLiteral("PC98_"), QStringLiteral("PC-98")},  {QStringLiteral("PC_"), QStringLiteral("PC")},          {QStringLiteral("Android_"), QStringLiteral("ANDROID")},
     };
@@ -42,6 +50,17 @@ QString StorageFile(const QString& shared) {
     return shared + QStringLiteral("/program/hooks/storage.json");
 }
 } // namespace
+
+QString ShownText(const QString& text) {
+#ifdef HOME_PUBLIC
+    // "AMNESIA for Nintendo Switch", "NS_0100A1E00BFEA000_AMNESIA_for_Nintendo_Switch.js".
+    static const QRegularExpression console(QStringLiteral("[\\s_]*(?:for[\\s_]+)?Nintendo[\\s_]+Switch(?![a-z])"),
+                                            QRegularExpression::CaseInsensitiveOption);
+    return QString(text).remove(console).trimmed();
+#else
+    return text;
+#endif
+}
 
 Script ReadHeader(const QString& file, const QString& source) {
     Script script;
@@ -69,6 +88,15 @@ Script ReadHeader(const QString& file, const QString& source) {
             script.program = value;
         }
     }
+#ifdef HOME_PUBLIC
+    if (script.platform == SwitchPlatform) {
+        script.name = ShownText(script.name);
+        static const QRegularExpression unnamed(QStringLiteral("\\b(?:eden|switch)\\b"), QRegularExpression::CaseInsensitiveOption);
+        if (script.runs_on.contains(unnamed)) {
+            script.runs_on.clear(); // its platform is shown instead
+        }
+    }
+#endif
     return script;
 }
 
@@ -146,8 +174,8 @@ QSet<QString> WordsOf(const QString& text) {
 /// The console an emulator plays, as the scripts' platforms are named; empty for a PC game.
 QString EmulatorPlatform(const QString& program) {
     static const QList<QPair<QString, QString>> known{
-        {QStringLiteral("yuzu"), QStringLiteral("SWITCH")},   {QStringLiteral("suyu"), QStringLiteral("SWITCH")},     {QStringLiteral("sudachi"), QStringLiteral("SWITCH")},
-        {QStringLiteral("citron"), QStringLiteral("SWITCH")}, {QStringLiteral("ryujinx"), QStringLiteral("SWITCH")},  {QStringLiteral("eden"), QStringLiteral("SWITCH")},
+        {QStringLiteral("yuzu"), SwitchPlatform},   {QStringLiteral("suyu"), SwitchPlatform},     {QStringLiteral("sudachi"), SwitchPlatform},
+        {QStringLiteral("citron"), SwitchPlatform}, {QStringLiteral("ryujinx"), SwitchPlatform},  {QStringLiteral("eden"), SwitchPlatform},
         {QStringLiteral("ppsspp"), QStringLiteral("PSP")},    {QStringLiteral("pcsx2"), QStringLiteral("PS2")},       {QStringLiteral("vita3k"), QStringLiteral("PS VITA")},
         {QStringLiteral("rpcs3"), QStringLiteral("PS3")},     {QStringLiteral("citra"), QStringLiteral("3DS")},       {QStringLiteral("azahar"), QStringLiteral("3DS")},
         {QStringLiteral("lime3ds"), QStringLiteral("3DS")},
@@ -235,7 +263,7 @@ QString RemovedModule(const QString& script) {
     if (!script.startsWith(QStringLiteral("module:"))) {
         return {};
     }
-    return QStringLiteral("Couldn't read this game: Furoshiki no longer has its own PC game modules. Remove it from the library and add it again with Add game");
+    return QStringLiteral("This game uses an older PC setup that is no longer supported. Remove it from the library and add it again with Add game.");
 }
 
 bool HasRuntime(const QString& folder) {

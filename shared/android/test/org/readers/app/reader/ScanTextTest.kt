@@ -38,4 +38,26 @@ class ScanTextTest {
         val money = ScanText.parse("円 => \$\$\$0")
         assertEquals("百\$円", ScanText.apply("百円", money).text)
     }
+
+    @Test
+    fun aLookupReadsAcrossTheLinesBreaks() {
+        // 住宅 drawn as 住, a line break, 宅 is looked up whole and stands for three characters.
+        val wrapped = ScanText.forLookup("住\n宅が増えてくる。", emptyList())
+        assertEquals("住宅が増えてくる。", wrapped.text)
+        assertEquals(1, wrapped.sourceLength(1))
+        assertEquals(3, wrapped.sourceLength(2))
+        assertEquals("あい", ScanText.forLookup("あ\r\nい", emptyList()).text)
+        val ruled = ScanText.forLookup("ああり\nがとう", ScanText.parse("(.)\\1+ => \$1"))
+        assertEquals("ありがとう", ruled.text)
+        assertEquals(7, ruled.sourceLength(5))
+    }
+
+    @Test
+    fun aWrappedWordIsMadeLongerOverTheBreak() {
+        val text = "なり……住\n宅が"
+        val at = text.indexOf('住')
+        val longer = org.readers.app.reader.screen.WordWalk.resized(text, org.readers.app.reader.screen.WordWalk.Span(at, at), 1, 16)
+        assertEquals(at, longer.first)
+        assertEquals(at + 2, longer.last)
+    }
 }

@@ -116,11 +116,14 @@ void HomeWindow::CoreHookAccept() {
         update();
         return;
     }
-    const QString console = c.console, title = game.title.isEmpty() ? game.id : game.title;
+    const QString console = c.console, title = game.title.isEmpty() ? game.id : game.title, path = game.path;
     CloseWizard();
     SetPages(false);
     if (console_folders_changed) {
         console_folders_changed(console); // looked for again: it is listed now
+    }
+    if (!path.isEmpty() && game_player && game_player(path)) {
+        return;
     }
     Say(QStringLiteral("Added %1 to the library").arg(title));
 }

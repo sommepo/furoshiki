@@ -15,6 +15,7 @@
 
 #include <climits>
 #include <functional>
+#include <memory>
 #include <vector>
 #include <QColor>
 #include <QElapsedTimer>
@@ -24,6 +25,11 @@
 #include <QVariantAnimation>
 #include <QWidget>
 #include "reader/desktop/screen_text.h"
+
+class QTextLayout;
+namespace ReaderUi {
+class LookupFlow;
+}
 
 namespace Home {
 
@@ -54,6 +60,8 @@ public:
         std::function<void()> card, undo, library, stop;
         std::function<void()> restart;                 ///< None: the source cannot be started again
         QString restart_label, stop_label;             ///< "RELOAD SCRIPT", "STOP HOOK"
+        std::function<void(const QPoint& global)> source_extra; ///< Optional extra button on the Source tab
+        QString source_extra_label;                    ///< "CHANGE OCR"
         std::function<void()> explain;                 ///< None in a published build
         QString guide_service, game_id;                ///< No service: no guide tab
         QString game_title;                            ///< The title as its record has it, which the guide service also knows
@@ -81,6 +89,12 @@ public:
     enum Tab { Backlog, Cards, Source, Guide, Menu };
 
     explicit CompanionWindow(QWidget* parent = nullptr);
+    ~CompanionWindow() override;
+
+    /// The lookups of the line in the bar: a word under the pointer or clicked opens the popup.
+    [[nodiscard]] ReaderUi::LookupFlow& Lookups() {
+        return *lookups;
+    }
 
     void SetLook(const Look& look);
     /// A title begins to be read: its name as the shelf calls it, its cover, what reads it
@@ -115,6 +129,8 @@ public:
     /// "stop", "restart", "explain", "pin", "close", "toggle"), as a click on it, with the
     /// window unfolded where it must be. False when it has none of that name.
     bool Press(const QString& name);
+    /// Looks `wanted` up where the line in the bar has it first, as a click on it; false when it is not there.
+    bool LookUpText(const QString& wanted);
 
     // Sizes at the usual text size: the window is resized by its edges, and the bar grows
     // with the text.
@@ -125,6 +141,8 @@ public:
     static constexpr int FiguresHeight = 70;
     static constexpr int OpenHeight = 680;
     static constexpr int MinWidth = 520;
+    /// The bar grows to show a long line whole, up to this many rows.
+    static constexpr int MostLineRows = 6;
     /// The text sizes offered, as times the usual.
     static constexpr double TextSizes[] = {0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0};
     /// The text one size larger (`step` 1) or smaller (-1).
@@ -139,6 +157,7 @@ protected:
     void leaveEvent(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     struct Line {
@@ -173,6 +192,12 @@ private:
                     const QColor& ink = QColor());
     void Tick();
     void AskGuide();
+    /// Lays out the bar's line `width` wide at the text's size (line_layout); its rows.
+    int LayOutLine(double width);
+    /// The place in the bar's line under `at`, or -1.
+    [[nodiscard]] int OffsetAt(const QPointF& at) const;
+    [[nodiscard]] QList<QRectF> RowsOf(int first, int last) const;
+    bool LookUpAt(int offset, bool quiet = false);
     void TickStep(int index);
     void Resize(double openness_);
     /// The bar's height for the text size.
@@ -246,6 +271,13 @@ private:
     qint64 mark_at{-100000};
     qint64 count_from{}, count_to{}, count_at{-100000};
     qint64 card_at{-100000};
+    std::unique_ptr<ReaderUi::LookupFlow> lookups;
+    ReaderApp::PresentedLine shown_line; ///< The line in the bar, as the session presented it
+    std::unique_ptr<QTextLayout> line_layout;
+    QPointF line_origin;          ///< Where line_layout was drawn last
+    int line_rows{2};             ///< Rows the bar has room for: it grows for a long line, never shrinks while a reading lasts
+    int mark_first{-1}, mark_last{-1}; ///< The word the popup is about, in shown_line
+    int hovered_offset{-1};
 };
 
 } // namespace Home

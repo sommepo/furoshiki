@@ -50,18 +50,18 @@ Controls: the right trackpad moves the pointer and a firm press clicks; the left
 
 1. Install the APK, open Furoshiki, and grant *Allow file access* so it can scan your games.
 2. Choose *Add games folder* during Setup (a top-level `Games` folder on internal storage or SD card is detected automatically).
-3. Place BIOS/firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita` (other consoles don't need them). A `BIOS` folder a few levels inside a games folder is found too, such as `Furoshiki/Games/BIOS/PS1`. To use another folder, open Settings › Cores › the core › *BIOS folder* and choose it.
+3. Place BIOS/firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita` (other consoles don't need them). A `BIOS` folder a few levels inside a games folder is found too, such as `Furoshiki/Games/BIOS/PS1`. To use another folder, open Settings › Cores › the core › *BIOS folder* (*Firmware folder* for the Vita) and choose it.
 4. Place Yomitan `.zip` dictionaries in `Games/Dictionaries`; they're imported on the next launch.
 5. Install [AnkiDroid](https://github.com/ankidroid/Anki-Android) for Anki mining. Furoshiki requests permission once and auto-configures your mining deck and note type just like Windows.
 
-Supported game scripts and box art are downloaded automatically once games are found. You can inspect each console's scripts under Settings › Library › Game scripts.
+Supported game scripts and box art are downloaded automatically once games are found. You can see each game's script, names, and box art under Settings › Game scripts.
 
 ## Sharing statistics across devices
 
 Furoshiki can combine your reading history across Windows, Linux, and Android through any folder you keep in sync yourself (such as [Syncthing](https://syncthing.net/), a network share, or a cloud folder):
 
 1. Create a synced folder (for example `Furoshiki-Stats`) with Syncthing or your preferred sync tool across your devices.
-2. On each device, point Furoshiki to that folder under **Settings › About › Statistics folder** (or place it at `<shared folder>/stats`).
+2. On each device, point Furoshiki to that folder under **Settings › Statistics › Statistics folder** (or place it at `<shared folder>/stats`).
 
 Each device writes only its own JSON file (`<device-id>.json`) and reads every other device's file to merge totals, streaks, and daily activity, so sync tools never hit file-merge conflicts. Your daily, weekly, monthly, and yearly goals are shared in `goals.json` (newest written wins).
 

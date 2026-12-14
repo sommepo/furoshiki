@@ -28,9 +28,42 @@ object CoreAssets {
     private fun copyBios(context: Context, key: String, system: File) {
         Places.bios(context, key)?.listFiles()?.filter { it.isFile && it.extension != "zip" }?.forEach { file ->
             val copy = File(system, file.name)
-            if (!copy.isFile || copy.length() != file.length()) file.copyTo(copy, overwrite = true)
+            // Which file the copy was made from (its place, size and time): another BIOS of the
+            // same name and size, from another folder or put in its place, is copied again. A
+            // copy made before these notes were kept is compared byte for byte once.
+            val note = File(system, ".from-${file.name}")
+            val from = "${file.path}\n${file.length()}\n${file.lastModified()}"
+            val noted = runCatching { note.readText() }.getOrNull()
+            val same = copy.isFile && copy.length() == file.length() && (noted == from || (noted == null && sameBytes(copy, file)))
+            if (!same) {
+                // Beside the copy first, then over it: a copy cut off leaves the old file whole.
+                val part = File.createTempFile(".bios-", ".part", system)
+                try {
+                    file.copyTo(part, overwrite = true)
+                    java.nio.file.Files.move(part.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    part.delete()
+                }
+            }
+            if (noted != from) runCatching { note.writeText(from) }
         }
     }
+
+    private fun sameBytes(a: File, b: File): Boolean = runCatching {
+        a.inputStream().buffered().use { one ->
+            b.inputStream().buffered().use { other ->
+                val x = ByteArray(1 shl 16)
+                val y = ByteArray(1 shl 16)
+                var same = true
+                while (same) {
+                    val read = one.readNBytes(x, 0, x.size)
+                    same = read == other.readNBytes(y, 0, y.size) && x.copyOf(read).contentEquals(y.copyOf(read))
+                    if (read == 0) break
+                }
+                same
+            }
+        }
+    }.getOrDefault(false)
 
     fun unpack(context: Context, asset: String, to: File) {
         val done = File(to, ".unpacked")

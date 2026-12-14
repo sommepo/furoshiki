@@ -90,9 +90,9 @@ public:
     void SetOutlines(const QList<ReaderApp::PlacedText>& texts);
     /// The session so far, shown in the top right corner of `picture`. Empty for none.
     /// `paused`: a mark for paused statistics before the line, or alone when there is none.
-    /// `style`: its look (ReaderSettings::StatsStyle).
+    /// `style`: its look (ReaderSettings::StatsStyle); `scale`: text size percent (60-200).
     void SetSessionLine(const QString& text, const QRectF& picture, bool paused = false,
-                        const QString& style = QStringLiteral("popup"));
+                        const QString& style = QStringLiteral("popup"), int scale = 100);
     /// Theme colours for the upper-right playing screen stats badge (rounded, 80% opacity, blurred).
     struct SessionTheme {
         bool active{};
@@ -168,6 +168,7 @@ private:
     QString session_line;
     bool session_paused{};
     QString session_style;
+    int session_scale{100};
     QRectF session_picture;
     bool cursor_visible{};
     QPointF cursor_position;

@@ -7,9 +7,19 @@
 // The ordinary dictionary tests run on the engine too: READER_DICT_BACKEND=engine.
 
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <queue>
+#include <sstream>
 #include <catch2/catch_test_macros.hpp>
 #include <QFile>
+#include <QTemporaryDir>
+#include <quazip.h>
+#include <quazipfile.h>
+#include "dict/format.h"
 #include "dict/library.h"
+#include "dict/zip_reader.h"
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/sqlite_db.h"
 
@@ -181,4 +191,419 @@ TEST_CASE("Dictionary engine: every row and every lookup as SQLite has them", "[
     std::printf("lookups: %ld compared\n", lookups);
     std::printf("differences: %ld\n", differences.count);
     CHECK(differences.count == 0);
+}
+
+// The library's own files: what an opening may remove, what a failed save leaves, a damaged zip,
+// and the bytes of the index. Small dictionaries written for the test.
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct ZipFile {
+    QString name;
+    QByteArray bytes;
+    bool stored = false;
+};
+
+/// A zip at `path`. A name ending in '/' makes a folder record.
+void WriteZip(const QString& path, const QList<ZipFile>& files, bool zip64 = false) {
+    QFile::remove(path);
+    QuaZip zip(path);
+    zip.setZip64Enabled(zip64);
+    REQUIRE(zip.open(QuaZip::mdCreate));
+    for (const ZipFile& entry : files) {
+        QuaZipFile file(&zip);
+        REQUIRE(file.open(QIODevice::WriteOnly, QuaZipNewInfo(entry.name), nullptr, 0, entry.stored ? 0 : Z_DEFLATED,
+                          entry.stored ? 0 : Z_DEFAULT_COMPRESSION));
+        file.write(entry.bytes);
+        file.close();
+    }
+    zip.close();
+    REQUIRE(zip.getZipError() == 0);
+}
+
+QByteArray IndexJson(const char* title, const char* revision = "r1") {
+    return QByteArray("{\"title\":\"") + title + "\",\"format\":3,\"revision\":\"" + revision + "\"}";
+}
+
+/// A dictionary of one term bank (or two), its words made from `word`.
+QString SmallDictionary(const QTemporaryDir& folder, const char* title, const char* word, bool two_banks = false,
+                        const char* revision = "r1") {
+    const QString path = folder.filePath(QString::fromUtf8(title) + QStringLiteral("-") + QString::fromUtf8(revision) +
+                                         QStringLiteral(".zip"));
+    QList<ZipFile> files{{QStringLiteral("index.json"), IndexJson(title, revision)},
+                         {QStringLiteral("term_bank_1.json"),
+                          QByteArray("[[\"") + word + "\",\"よみ\",\"n\",\"\",5,[\"first of " + title + "\"],1,\"\"]]"}};
+    if (two_banks) {
+        files.append({QStringLiteral("term_bank_2.json"),
+                      QByteArray("[[\"") + word + "二\",\"よみに\",\"n\",\"\",5,[\"second of " + title + "\"],2,\"\"]]"});
+    }
+    WriteZip(path, files);
+    return path;
+}
+
+std::string LibraryFolder(const QTemporaryDir& folder) {
+    return folder.filePath(QStringLiteral("library")).toStdString();
+}
+
+std::string ReadAll(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+void WriteAll(const fs::path& path, const std::string& text) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << text;
+}
+
+std::vector<std::string> Titles(Dict::Library& library) {
+    std::vector<std::string> titles;
+    for (const Dict::DictionaryInfo& info : library.Dictionaries()) {
+        titles.push_back(info.title);
+    }
+    return titles;
+}
+
+/// Three dictionaries (d1 "One", d2 "Two", d3 "Three"), the second switched off, in the order
+/// Three, One, Two.
+void MakeLibraryOfThree(const QTemporaryDir& folder) {
+    Dict::Library library(LibraryFolder(folder));
+    REQUIRE(library.Import(SmallDictionary(folder, "One", "一語").toStdString()).ok);
+    REQUIRE(library.Import(SmallDictionary(folder, "Two", "二語").toStdString()).ok);
+    REQUIRE(library.Import(SmallDictionary(folder, "Three", "三語").toStdString()).ok);
+    REQUIRE(library.SetEnabled(2, false));
+    REQUIRE(library.SetOrder({3, 1, 2}));
+}
+
+} // namespace
+
+TEST_CASE("Dictionary library: no dictionary folder is removed when library.json is missing or unreadable",
+          "[reader][dictionary][library-files]") {
+    // What library.json is before the library opens: gone, empty, an object without a list, cut short.
+    const char* const cases[] = {nullptr, "", "{}", "{\n  \"format\": 1,\n  \"nextId\": 4,\n  \"dictionaries\": [\n    {\"id\": 3"};
+    for (const char* content : cases) {
+        QTemporaryDir folder;
+        MakeLibraryOfThree(folder);
+        const fs::path root = LibraryFolder(folder);
+        if (content == nullptr) {
+            REQUIRE(fs::remove(root / "library.json"));
+        } else {
+            WriteAll(root / "library.json", content);
+        }
+        {
+            Dict::Library library(root.string());
+            // Every folder is still there and its dictionary listed again, in the order imported.
+            CHECK(fs::exists(root / "d1" / "info.json"));
+            CHECK(fs::exists(root / "d2" / "info.json"));
+            CHECK(fs::exists(root / "d3" / "info.json"));
+            CHECK(Titles(library) == std::vector<std::string>{"One", "Two", "Three"});
+            CHECK(library.FindTerms({"二語"}).size() == 1);
+            // The next import takes a number no folder has.
+            const Dict::ImportResult four = library.Import(SmallDictionary(folder, "Four", "四語").toStdString());
+            REQUIRE(four.ok);
+            CHECK(four.id == 4);
+        }
+        // The unreadable file was kept beside the new one.
+        if (content != nullptr) {
+            CHECK(ReadAll(root / "library.json.damaged") == content);
+        }
+        Dict::Library again(root.string());
+        CHECK(Titles(again) == std::vector<std::string>{"One", "Two", "Three", "Four"});
+    }
+}
+
+TEST_CASE("Dictionary library: a dictionary whose files cannot be read stays listed and returns",
+          "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    MakeLibraryOfThree(folder);
+    const fs::path root = LibraryFolder(folder);
+    fs::rename(root / "d1" / "info.json", root / "d1" / "info.json.away");
+    {
+        Dict::Library library(root.string());
+        CHECK(Titles(library) == std::vector<std::string>{"Three", "Two"});
+        // Another change is saved meanwhile.
+        REQUIRE(library.SetEnabled(2, true));
+        CHECK(ReadAll(root / "library.json").find("\"d1\"") != std::string::npos);
+    }
+    {
+        Dict::Library library(root.string()); // an opening after that save
+        CHECK(fs::exists(root / "d1" / "info.json.away"));
+        CHECK(Titles(library) == std::vector<std::string>{"Three", "Two"});
+    }
+    fs::rename(root / "d1" / "info.json.away", root / "d1" / "info.json");
+    Dict::Library library(root.string());
+    CHECK(Titles(library) == std::vector<std::string>{"Three", "One", "Two"}); // back at its place
+    CHECK(library.FindTerms({"一語"}).size() == 1);
+}
+
+TEST_CASE("Dictionary library: an unlisted folder is kept, a recorded removal is finished",
+          "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    MakeLibraryOfThree(folder);
+    const fs::path root = LibraryFolder(folder);
+    // library.json as a save that stopped listing d2 wrote it, the program stopped before the
+    // folder was removed; and d3 unlisted with no record of a removal.
+    WriteAll(root / "library.json",
+             "{\n  \"format\": 1,\n  \"nextId\": 4,\n  \"dictionaries\": [\n"
+             "    {\"id\": 1, \"folder\": \"d1\", \"enabled\": true, \"title\": \"One\"}\n  ],\n"
+             "  \"removing\": [\"d2\", \"../outside\", \"notes\"]\n}\n");
+    fs::create_directories(root / "notes");
+    {
+        Dict::Library library(root.string());
+        CHECK(Titles(library) == std::vector<std::string>{"One"});
+        CHECK_FALSE(fs::exists(root / "d2"));
+        CHECK(ReadAll(root / "library.json").find("removing") == std::string::npos); // finished: no longer recorded
+        CHECK(fs::exists(root / "d3" / "info.json"));
+        CHECK(fs::exists(root / "notes"));
+        // The number of the kept folder is passed over.
+        WriteAll(root / "library.json",
+                 "{\n  \"format\": 1,\n  \"nextId\": 3,\n  \"dictionaries\": [\n"
+                 "    {\"id\": 1, \"folder\": \"d1\", \"enabled\": true, \"title\": \"One\"}\n  ]\n}\n");
+    }
+    Dict::Library library(root.string());
+    const Dict::ImportResult five = library.Import(SmallDictionary(folder, "Five", "五語").toStdString());
+    REQUIRE(five.ok);
+    CHECK(five.id == 4);
+    CHECK(fs::exists(root / "d3" / "info.json"));
+}
+
+TEST_CASE("Dictionary library: a change that cannot be saved is refused and nothing is removed",
+          "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    MakeLibraryOfThree(folder);
+    const fs::path root = LibraryFolder(folder);
+    const std::string saved = ReadAll(root / "library.json");
+    Dict::Library library(root.string());
+    // A folder where the new list is first written: no save can succeed.
+    fs::create_directories(root / "library.json.new" / "in the way");
+
+    CHECK_FALSE(library.SetEnabled(1, false));
+    CHECK_FALSE(library.SetEnabled(std::vector<std::int64_t>{1, 3}, false));
+    CHECK_FALSE(library.SetOrder({1, 2, 3}));
+    CHECK_FALSE(library.Delete(3));
+    CHECK_FALSE(library.Delete(std::vector<std::int64_t>{1, 2}));
+    const Dict::ImportResult added = library.Import(SmallDictionary(folder, "Six", "六語").toStdString());
+    CHECK_FALSE(added.ok);
+    const Dict::ImportOptions replace{.replace_id = 1};
+    CHECK_FALSE(library.Import(SmallDictionary(folder, "One", "一語新", false, "r2").toStdString(), replace).ok);
+
+    // In memory and on disk as last saved.
+    CHECK(ReadAll(root / "library.json") == saved);
+    const std::vector<Dict::DictionaryInfo> now = library.Dictionaries();
+    REQUIRE(now.size() == 3);
+    CHECK(Titles(library) == std::vector<std::string>{"Three", "One", "Two"});
+    CHECK(now[0].enabled);
+    CHECK(now[1].enabled);
+    CHECK_FALSE(now[2].enabled);
+    CHECK(now[1].revision == "r1");
+    for (const char* name : {"d1", "d2", "d3"}) {
+        CHECK(fs::exists(root / name / "info.json"));
+    }
+    CHECK_FALSE(fs::exists(root / "d4"));
+    CHECK(library.FindTerms({"一語"}).size() == 1);
+    CHECK(library.FindTerms({"三語"}).size() == 1);
+
+    // Once the list can be written, the same changes are made and the folder goes.
+    fs::remove_all(root / "library.json.new");
+    CHECK(library.SetEnabled(1, false));
+    CHECK(library.Delete(3));
+    CHECK_FALSE(fs::exists(root / "d3"));
+    CHECK(Titles(library) == std::vector<std::string>{"One", "Two"});
+    CHECK(ReadAll(root / "library.json").find("removing") == std::string::npos);
+    Dict::Library again(root.string());
+    CHECK(Titles(again) == std::vector<std::string>{"One", "Two"});
+    CHECK_FALSE(again.Dictionaries()[0].enabled);
+}
+
+TEST_CASE("Zip: a directory cut short and a wrong checksum are refused", "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    const QByteArray bank1 = "[[\"古語\",\"こご\",\"n\",\"\",5,[\"old word\"],1,\"\"]]";
+    const QByteArray bank2 = "[[\"新語\",\"しんご\",\"n\",\"\",5,[\"new word\"],2,\"\"]]";
+    const QString whole = folder.filePath(QStringLiteral("whole.zip"));
+    WriteZip(whole, {{QStringLiteral("index.json"), IndexJson("Zipped", "r2")},
+                     {QStringLiteral("term_bank_1.json"), bank1},
+                     {QStringLiteral("term_bank_2.json"), bank2, true}});
+    const auto bytes_of = [](const QString& path) {
+        QFile file(path);
+        REQUIRE(file.open(QIODevice::ReadOnly));
+        return file.readAll();
+    };
+    const auto write = [](const QString& path, const QByteArray& bytes) {
+        QFile file(path);
+        REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(bytes);
+    };
+    const QByteArray good = bytes_of(whole);
+    std::string error;
+    {
+        Dict::ZipArchive zip;
+        REQUIRE(zip.Open(whole.toStdString(), error));
+        CHECK(zip.Entries().size() == 3);
+    }
+
+    // The third directory record's signature damaged: the directory then reads as two records.
+    QByteArray cut = good;
+    const QByteArray central("PK\x01\x02", 4);
+    int at = -1;
+    for (int n = 0; n < 3; ++n) {
+        at = cut.indexOf(central, at + 1);
+        REQUIRE(at > 0);
+    }
+    cut[at] = 'X';
+    const QString cut_path = folder.filePath(QStringLiteral("cut.zip"));
+    write(cut_path, cut);
+    {
+        Dict::ZipArchive zip;
+        CHECK_FALSE(zip.Open(cut_path.toStdString(), error));
+    }
+
+    // One byte of the stored bank changed: the directory is whole, the bank's checksum is not.
+    QByteArray flipped = good;
+    const int data_at = flipped.indexOf(bank2);
+    REQUIRE(data_at > 0);
+    flipped[data_at + 4] = flipped[data_at + 4] ^ 1;
+    const QString flipped_path = folder.filePath(QStringLiteral("flipped.zip"));
+    write(flipped_path, flipped);
+    {
+        Dict::ZipArchive zip;
+        REQUIRE(zip.Open(flipped_path.toStdString(), error));
+        std::string out;
+        CHECK(zip.Read(*zip.Find("term_bank_1.json"), out));
+        CHECK_FALSE(zip.Read(*zip.Find("term_bank_2.json"), out));
+        CHECK(out.empty());
+    }
+
+    // Neither replaces the installed revision.
+    const fs::path root = LibraryFolder(folder);
+    Dict::Library library(root.string());
+    REQUIRE(library.Import(SmallDictionary(folder, "Zipped", "旧語", true).toStdString()).ok);
+    const Dict::ImportOptions replace{.replace_id = 1};
+    for (const QString& damaged : {cut_path, flipped_path}) {
+        const Dict::ImportResult result = library.Import(damaged.toStdString(), replace);
+        CHECK_FALSE(result.ok);
+        CHECK_FALSE(result.error.empty());
+        const std::vector<Dict::DictionaryInfo> now = library.Dictionaries();
+        REQUIRE(now.size() == 1);
+        CHECK(now[0].revision == "r1");
+        CHECK(now[0].terms == 2);
+        CHECK(library.FindTerms({"旧語二"}).size() == 1);
+        CHECK(fs::exists(root / "d1" / "info.json"));
+    }
+    // The whole file does.
+    REQUIRE(library.Import(whole.toStdString(), replace).ok);
+    CHECK(library.Dictionaries()[0].revision == "r2");
+    CHECK(library.FindTerms({"新語"}).size() == 1);
+}
+
+TEST_CASE("Zip: folder records and ZIP64 archives are read", "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    const QList<ZipFile> files{{QStringLiteral("Foldered/"), {}},
+                               {QStringLiteral("Foldered/index.json"), IndexJson("Foldered")},
+                               {QStringLiteral("Foldered/img/"), {}},
+                               {QStringLiteral("Foldered/term_bank_1.json"),
+                                "[[\"畳語\",\"じょうご\",\"n\",\"\",5,[\"in a folder\"],1,\"\"]]"}};
+    for (const bool zip64 : {false, true}) {
+        const QString path = folder.filePath(zip64 ? QStringLiteral("folders64.zip") : QStringLiteral("folders.zip"));
+        WriteZip(path, files, zip64);
+        std::string error;
+        Dict::ZipArchive zip;
+        REQUIRE(zip.Open(path.toStdString(), error));
+        CHECK(zip.Entries().size() == 2); // the files; the folder records are counted and passed by
+        std::string out;
+        REQUIRE(zip.Read(*zip.Find("Foldered/index.json"), out));
+        CHECK(out == IndexJson("Foldered").toStdString());
+        QTemporaryDir home;
+        Dict::Library library(LibraryFolder(home));
+        const Dict::ImportResult result = library.Import(path.toStdString());
+        CHECK(result.ok);
+        CHECK(result.terms == 1);
+    }
+}
+
+TEST_CASE("Dictionary library: the index files have the bytes they always had", "[reader][dictionary][library-files]") {
+    using namespace Dict::Format;
+    QTemporaryDir folder;
+    MakeLibraryOfThree(folder);
+    const fs::path root = LibraryFolder(folder);
+    Dict::Library library(root.string());
+    library.Compact();
+    // The index as it was built before it was written in sequence: the header, the buckets and
+    // the postings copied into one block.
+    const auto expected = [&](const char* keys_file) {
+        struct Cursor {
+            const KeyRecord* at;
+            const KeyRecord* end;
+            std::uint32_t dictionary;
+        };
+        const auto later = [](const Cursor& a, const Cursor& b) {
+            return a.at->hash != b.at->hash ? a.at->hash > b.at->hash : a.dictionary > b.dictionary;
+        };
+        std::priority_queue<Cursor, std::vector<Cursor>, decltype(later)> queue(later);
+        std::vector<std::string> files;
+        const std::vector<Dict::DictionaryInfo> dictionaries = library.Dictionaries();
+        files.reserve(dictionaries.size());
+        for (const Dict::DictionaryInfo& info : dictionaries) {
+            files.push_back(ReadAll(root / info.folder / keys_file));
+            const std::string& file = files.back();
+            Header header{};
+            REQUIRE(file.size() >= sizeof header);
+            std::memcpy(&header, file.data(), sizeof header);
+            REQUIRE(file.size() >= sizeof header + header.count * sizeof(KeyRecord));
+            const auto* records = reinterpret_cast<const KeyRecord*>(file.data() + sizeof header);
+            if (header.count > 0) {
+                queue.push(Cursor{records, records + header.count, static_cast<std::uint32_t>(info.id)});
+            }
+        }
+        std::vector<Posting> postings;
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> groups;
+        while (!queue.empty()) {
+            Cursor cursor = queue.top();
+            queue.pop();
+            if (groups.empty() || groups.back().first != cursor.at->hash) {
+                groups.emplace_back(cursor.at->hash, static_cast<std::uint32_t>(postings.size()));
+            }
+            postings.push_back(Posting{cursor.dictionary, cursor.at->item});
+            if (++cursor.at < cursor.end) {
+                queue.push(cursor);
+            }
+        }
+        std::uint32_t buckets = 16;
+        while (buckets < groups.size() + groups.size() / 2) {
+            buckets <<= 1;
+        }
+        std::vector<IndexBucket> table(buckets, IndexBucket{0, 0, 0});
+        for (std::size_t g = 0; g < groups.size(); ++g) {
+            const std::uint32_t start = groups[g].second;
+            const std::uint32_t stop =
+                g + 1 < groups.size() ? groups[g + 1].second : static_cast<std::uint32_t>(postings.size());
+            std::uint32_t at = static_cast<std::uint32_t>(groups[g].first) & (buckets - 1);
+            while (table[at].count != 0) {
+                at = (at + 1) & (buckets - 1);
+            }
+            table[at] = IndexBucket{groups[g].first, start, stop - start};
+        }
+        IndexHeader header{};
+        std::memcpy(header.magic, IndexMagic, 8);
+        header.version = Version;
+        header.buckets = buckets;
+        header.postings = postings.size();
+        std::string bytes(sizeof header + table.size() * sizeof(IndexBucket) + postings.size() * sizeof(Posting), '\0');
+        std::memcpy(bytes.data(), &header, sizeof header);
+        std::memcpy(bytes.data() + sizeof header, table.data(), table.size() * sizeof(IndexBucket));
+        if (!postings.empty()) {
+            std::memcpy(bytes.data() + sizeof header + table.size() * sizeof(IndexBucket), postings.data(),
+                        postings.size() * sizeof(Posting));
+        }
+        return bytes;
+    };
+    const std::string terms = ReadAll(root / "terms.idx");
+    const std::string metas = ReadAll(root / "metas.idx");
+    CHECK(terms.size() > sizeof(IndexHeader) + 16 * sizeof(IndexBucket));
+    CHECK(terms == expected("keys.bin"));
+    CHECK(metas == expected("meta_keys.bin"));
+    CHECK(library.Uncovered() == 0);
+    CHECK(library.FindTerms({"三語"}).size() == 1);
 }

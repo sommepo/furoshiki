@@ -9,6 +9,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSaveFile>
 #include <QStringDecoder>
 #include "reader/desktop/catalog.h"
@@ -24,6 +26,15 @@ constexpr int IndexFormat = 1;
 constexpr qint64 ScriptMax = 1 << 20;
 constexpr qint64 DataMax = 16 << 20;
 const QString RecordName = QStringLiteral(".installed.json");
+// An install's work folder inside the profiles folder (Folder::Install).
+const QString UpdateName = QStringLiteral(".update");
+const QString JournalName = QStringLiteral("journal.json");
+
+// One install or recovery at a time in this program, whichever Folder object asks.
+QMutex& InstallLock() {
+    static QMutex lock;
+    return lock;
+}
 
 QString Text(const QJsonObject& object, const char* key) {
     return object.value(QLatin1StringView(key)).toString().trimmed();
@@ -198,7 +209,59 @@ State StateOf(const Entry& entry, const std::optional<QByteArray>& user,
 
 // ---- The user's folder ----
 
-Folder::Folder(QString path_) : path(std::move(path_)) {}
+Folder::Folder(QString path_) : path(std::move(path_)) {
+    if (QFileInfo::exists(path + u'/' + UpdateName)) {
+        QMutexLocker lock(&InstallLock());
+        Recover();
+    }
+}
+
+void Folder::Recover() const {
+    const QString work = path + u'/' + UpdateName;
+    QFile journal_file(work + u'/' + JournalName);
+    if (journal_file.open(QIODevice::ReadOnly)) {
+        const QJsonObject journal = QJsonDocument::fromJson(journal_file.readAll()).object();
+        journal_file.close();
+        if (!journal.value(QStringLiteral("done")).toBool()) {
+            // The switch began and did not finish: every file goes back to what it was.
+            for (const QJsonValue& value : journal.value(QStringLiteral("files")).toArray()) {
+                const QString name = value.toString();
+                if (!IdOfFile(name)) {
+                    continue;
+                }
+                const QString kept = work + QStringLiteral("/old/") + name;
+                const QString staged = work + QStringLiteral("/new/") + name;
+                if (QFileInfo::exists(kept)) {
+                    QFile::remove(path + u'/' + name);
+                    QFile::rename(kept, path + u'/' + name);
+                } else if (!QFileInfo::exists(staged) &&
+                           journal.value(QStringLiteral("added")).toArray().contains(name)) {
+                    QFile::remove(path + u'/' + name); // the new file, where there was none before
+                }
+            }
+            // The record says what it said before, whether or not the new entry was written.
+            const QString id = journal.value(QStringLiteral("id")).toString();
+            QFile record_file(path + u'/' + RecordName);
+            if (!id.isEmpty() && record_file.open(QIODevice::ReadOnly)) {
+                QJsonObject root = QJsonDocument::fromJson(record_file.readAll()).object();
+                record_file.close();
+                const QJsonValue before = journal.value(QStringLiteral("record_before"));
+                const QJsonValue now = root.value(id);
+                if (before.isObject() ? now != before : !now.isUndefined()) {
+                    if (before.isObject()) {
+                        root.insert(id, before);
+                    } else {
+                        root.remove(id);
+                    }
+                    QString unused;
+                    WriteFile(RecordName, QJsonDocument(root).toJson(QJsonDocument::Indented), &unused);
+                }
+            }
+        }
+    }
+    // Without a journal nothing was switched; with a finished one everything was.
+    QDir(work).removeRecursively();
+}
 
 std::optional<QByteArray> Folder::Script(const QString& id) const {
     QFile file(path + u'/' + id + QStringLiteral(".lua"));
@@ -294,33 +357,95 @@ bool Folder::Install(const Entry& entry, const QHash<QString, QByteArray>& files
             return false;
         }
     }
-    // The data first: a script whose data is missing says so, data without its script is
-    // never asked for.
+    // A whole revision is staged first, then switched in, so that the folder never holds a new
+    // data file beside the old script (or a record that names another revision than the files):
+    //   .update/new/<file>   every file of the new revision
+    //   .update/journal.json which files, which of them are new, the record's entry before
+    //   .update/old/<file>   each file as it was, moved there as its new one takes its place
+    // A failure at any step, or a start that finds an unfinished journal (Recover), puts the
+    // files and the record back as they were, the user's own changes to them included.
+    QMutexLocker lock(&InstallLock());
+    Recover();
+    const QString work = path + u'/' + UpdateName;
+    QStringList names;
     QJsonArray data_names;
     for (const FileEntry& data : entry.data) {
-        if (!WriteFile(data.file, files.value(data.file), error)) {
-            return false;
-        }
+        names.append(data.file);
         data_names.append(data.file);
     }
-    if (!WriteFile(entry.script.file, source, error)) {
+    names.append(entry.script.file);
+    const auto give_up = [this] {
+        Recover();
         return false;
+    };
+    if (!QDir().mkpath(work + QStringLiteral("/new")) || !QDir().mkpath(work + QStringLiteral("/old"))) {
+        *error = QStringLiteral("Couldn't create the folder %1").arg(work);
+        return give_up();
     }
+    for (const QString& name : names) {
+        if (!WriteFile(UpdateName + QStringLiteral("/new/") + name, files.value(name), error)) {
+            return give_up();
+        }
+    }
+    QJsonObject record;
+    {
+        QFile record_file(path + u'/' + RecordName);
+        if (record_file.open(QIODevice::ReadOnly)) {
+            record = QJsonDocument::fromJson(record_file.readAll()).object();
+        }
+    }
+    QJsonArray added;
+    for (const QString& name : names) {
+        if (!QFileInfo::exists(path + u'/' + name)) {
+            added.append(name);
+        }
+    }
+    QJsonObject journal{{QStringLiteral("id"), entry.id},
+                        {QStringLiteral("files"), QJsonArray::fromStringList(names)},
+                        {QStringLiteral("added"), added},
+                        {QStringLiteral("record_before"), record.value(entry.id)},
+                        {QStringLiteral("done"), false}};
+    const QString journal_name = UpdateName + u'/' + JournalName;
+    if (!WriteFile(journal_name, QJsonDocument(journal).toJson(), error)) {
+        return give_up();
+    }
+    // The data first, the script last, as they were always written.
+    for (const QString& name : names) {
+        const QString target = path + u'/' + name;
+        if (QFileInfo::exists(target) && !QFile::rename(target, work + QStringLiteral("/old/") + name)) {
+            *error = QStringLiteral("Couldn't replace %1. Close anything using it and try again").arg(name);
+            return give_up();
+        }
+        if ((test_fault && test_fault(QStringLiteral("switch:") + name)) ||
+            !QFile::rename(work + QStringLiteral("/new/") + name, target)) {
+            *error = QStringLiteral("Couldn't write %1").arg(name);
+            return give_up();
+        }
+    }
+    record.insert(entry.id, QJsonObject{{QStringLiteral("sha256"), entry.script.sha256},
+                                        {QStringLiteral("data"), data_names}});
+    if ((test_fault && test_fault(QStringLiteral("record"))) ||
+        !WriteFile(RecordName, QJsonDocument(record).toJson(QJsonDocument::Indented), error)) {
+        if (error->isEmpty()) {
+            *error = QStringLiteral("Couldn't write %1").arg(RecordName);
+        }
+        return give_up();
+    }
+    journal.insert(QStringLiteral("done"), true);
+    QString unused;
+    if (!WriteFile(journal_name, QJsonDocument(journal).toJson(), &unused)) {
+        // Everything is in place; only the work folder's removal is left, which Recover would
+        // otherwise take for an unfinished switch.
+        QFile::remove(path + u'/' + journal_name);
+        QDir(work + QStringLiteral("/old")).removeRecursively();
+    }
+    QDir(work).removeRecursively();
     // The names come along where they were fetched as the list has them; without them the
     // script is installed all the same (the names are fetched again with the list).
     if (entry.names && files.contains(entry.names->file)) {
-        QString unused;
         InstallNames(entry, files.value(entry.names->file), &unused);
     }
-    QFile record_file(path + u'/' + RecordName);
-    QJsonObject root;
-    if (record_file.open(QIODevice::ReadOnly)) {
-        root = QJsonDocument::fromJson(record_file.readAll()).object();
-        record_file.close();
-    }
-    root.insert(entry.id, QJsonObject{{QStringLiteral("sha256"), entry.script.sha256},
-                                      {QStringLiteral("data"), data_names}});
-    return WriteFile(RecordName, QJsonDocument(root).toJson(QJsonDocument::Indented), error);
+    return true;
 }
 
 bool Folder::NeedsNames(const Entry& entry) const {

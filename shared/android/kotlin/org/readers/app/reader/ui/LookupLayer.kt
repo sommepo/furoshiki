@@ -555,8 +555,9 @@ class LookupLayer(
         val slice = if (inside == null && maxLength < Int.MAX_VALUE) {
             text.substring(offset, (offset + maxLength).coerceAtMost(text.length))
         } else text.substring(offset)
-        val replaced = if (inside == null && scanRules.isNotEmpty()) {
-            org.readers.app.reader.dict.ScanText.apply(slice, scanRules)
+        // A word wrapped onto the next row is found whole (ScanText.forLookup).
+        val replaced = if (inside == null) {
+            org.readers.app.reader.dict.ScanText.forLookup(slice, scanRules)
         } else null
         val rest = when {
             inside != null && scanRules.isNotEmpty() -> org.readers.app.reader.dict.ScanText.apply(inside, scanRules).text

@@ -1,5 +1,10 @@
 # Furoshiki's OCR helper
 
+**Retired.** Furoshiki no longer uses this helper: its OCR engines (meikiocr, VOCR6, Screen AI,
+OneOCR and Google Lens) are built into the program, chosen in *Settings › OCR*. A computer that
+read with the helper reads with the same engine built in, and the helper's folder can be deleted.
+The code stays here for reference.
+
 Reads the text of a game's window for Furoshiki, on your own computer: Furoshiki sends it the
 window's picture four times a second, and it answers with each new line of Japanese text and
 where every character stands.

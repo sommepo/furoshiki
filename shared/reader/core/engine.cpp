@@ -9,6 +9,7 @@
 #include "reader/core/audio_tap.h"
 #include "reader/core/engine.h"
 #include "reader/core/lua_api.h"
+#include "reader/core/script_header.h"
 #include "reader/core/text_codec.h"
 
 // The reader has a Lua of its own, built as C++ (see reader/CMakeLists.txt), so no extern "C".
@@ -172,15 +173,7 @@ void Engine::SetHookPredicate(HookPredicate predicate) {
 }
 
 namespace {
-std::string_view StripBlanks(std::string_view text) {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
+using Header::StripBlanks;
 
 std::vector<std::string> Words(std::string_view text) {
     std::vector<std::string> words;
@@ -204,28 +197,7 @@ std::string Lower(std::string_view text) {
 } // namespace
 
 std::string ScriptHeader(std::string_view source, std::string_view key) {
-    // Only the comments the file begins with are looked at.
-    while (!source.empty()) {
-        const std::size_t end = source.find('\n');
-        std::string_view line = StripBlanks(source.substr(0, end));
-        source = end == std::string_view::npos ? std::string_view{} : source.substr(end + 1);
-        if (line.empty()) {
-            continue;
-        }
-        if (!line.starts_with("--")) {
-            break;
-        }
-        line = StripBlanks(line.substr(2));
-        if (!line.starts_with("reader:")) {
-            continue;
-        }
-        line = StripBlanks(line.substr(7));
-        if (line.starts_with(key) &&
-            (line.size() == key.size() || line[key.size()] == ' ' || line[key.size()] == '\t')) {
-            return std::string{StripBlanks(line.substr(key.size()))};
-        }
-    }
-    return {};
+    return std::string{Header::Value(source, key)};
 }
 
 bool IsEngineScriptName(std::string_view name) {
@@ -237,15 +209,7 @@ bool ScriptChoice::WantsHooks() const {
 }
 
 int ScriptApiOf(std::string_view source) {
-    const std::string value = ScriptHeader(source, "script_api");
-    int out = 0;
-    for (const char c : value) {
-        if (c < '0' || c > '9' || out > 100000) {
-            return 1;
-        }
-        out = out * 10 + (c - '0');
-    }
-    return out > 0 ? out : 1;
+    return Header::ScriptApi(source);
 }
 
 std::optional<ScriptChoice> ChooseScript(const std::string& game_id, const std::vector<std::string>& modules,
@@ -681,6 +645,7 @@ void Engine::Dispatch(const GuestRegisters& regs) {
     if (!hooks.contains(pc)) {
         return;
     }
+    bool traced = false;
     // A handler may register more hooks, which can rehash the map and reallocate this list, so
     // look the entry up again on every access instead of holding a reference across the call.
     for (std::size_t i = 0; i < hooks.at(pc).size(); ++i) {
@@ -695,8 +660,10 @@ void Engine::Dispatch(const GuestRegisters& regs) {
         if (!lua || hook.failures >= MaxConsecutiveFailures) {
             continue;
         }
-        if (trace) {
+        if (trace && !traced) {
+            // Once for the address, however many handlers it has: a replay calls them all again.
             trace->Hook(pc, frame);
+            traced = true;
         }
         lua_pushcfunction(lua, LuaApi::CallHook);
         lua_rawgeti(lua, LUA_REGISTRYINDEX, hook.lua_ref);

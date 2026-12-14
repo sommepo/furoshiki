@@ -81,18 +81,34 @@ bool IsFormsList(const TermEntry& entry) {
 // Where the layer over the game is kept out of the window manager's hands
 // (READER_OVERLAY_UNMANAGED=1), so is the popup: a window manager places a window whose
 // parent it does not manage where it likes.
-static Qt::WindowFlags PopupFlags() {
-    Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
-                            Qt::NoDropShadowWindowHint;
+static Qt::WindowFlags PopupFlags(QWidget* parent) {
+    Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint;
+    const bool over_floating = parent != nullptr && parent->window() != nullptr &&
+                               (parent->window()->windowFlags() & Qt::WindowStaysOnTopHint);
+    if (over_floating) {
+        flags |= Qt::WindowStaysOnTopHint;
+    }
+#ifdef _WIN32
+    // Over a floating layer (OcrOverlay / CompanionWindow) on Windows, keep WA_ShowWithoutActivating
+    // so hovering never steals focus from the game, but omit WindowDoesNotAcceptFocus so clicking
+    // inside the popup activates it and deactivates games that poll global mouse state while foreground.
+    if (!over_floating) {
+        flags |= Qt::WindowDoesNotAcceptFocus;
+    }
+#else
+    flags |= Qt::WindowDoesNotAcceptFocus;
+#endif
     if (qEnvironmentVariableIntValue("READER_OVERLAY_UNMANAGED") != 0) {
         flags |= Qt::X11BypassWindowManagerHint;
     }
     return flags;
 }
 
-LookupPopup::LookupPopup(QWidget* parent) : QWidget(parent, PopupFlags()) {
+LookupPopup::LookupPopup(QWidget* parent) : QWidget(parent, PopupFlags(parent)) {
     setAttribute(Qt::WA_ShowWithoutActivating);
-    setFocusPolicy(Qt::NoFocus);
+    if (windowFlags() & Qt::WindowDoesNotAcceptFocus) {
+        setFocusPolicy(Qt::NoFocus);
+    }
     setMouseTracking(true);
     spin.setInterval(40);
     connect(&spin, &QTimer::timeout, this, qOverload<>(&QWidget::update));

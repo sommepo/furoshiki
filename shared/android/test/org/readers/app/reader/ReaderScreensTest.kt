@@ -202,10 +202,10 @@ class ReaderScreensTest {
         TestSupport.await("switch stored") { !store.database.dictionaries().first { it.title == "Test Dict" }.enabled }
         TestSupport.await("heading recounted") { text(activity).contains("1 of 2 on") }
 
-        // Mark the second (from its sheet, as a long press does) and send it to the top under ⋮; undo it, and redo it.
+        // Select the second (from its sheet, as a long press does) and send it to the top under ⋮; undo it, and redo it.
         openSheet("Second Dict")
-        pick("Mark")
-        TestSupport.await("the marked one's foot") { text(activity).contains("1 marked") }
+        pick("Select")
+        TestSupport.await("the selected one's foot") { text(activity).contains("1 selected") }
         TestSupport.find(root(activity), View::class.java) { it.contentDescription == "More…" }!!.performClick()
         TestSupport.idle()
         (ShadowDialog.getLatestDialog() as AlertDialog).listView.let { list ->
@@ -223,7 +223,7 @@ class ReaderScreensTest {
 
         // A row moved into another section takes that tab: Test Dict to Kanji, after the move's landing line.
         openSheet("Test Dict")
-        pick("Mark")
+        pick("Select")
         button("Move…").performClick()
         TestSupport.idle()
         activity.landAt(org.readers.app.reader.dict.DictionaryKinds.KANJI, null)
@@ -371,7 +371,7 @@ class ReaderScreensTest {
         val warningText = TestSupport.allText(warning.window!!.decorView)
         assertTrue(
             warningText,
-            warningText.contains("Cards made now would be empty, so nothing was saved. Choose which field gets the word: tap that field and pick {expression}. Then tap Save.")
+            warningText.contains("Map at least one field first. Tap a field and choose {expression}, then tap Save.")
         )
         assertEquals("nothing saved", "", ReaderSettings(context).ankiModel)
         assertFalse(activity.isFinishing)
@@ -493,8 +493,9 @@ class ReaderScreensTest {
         assertEquals("Settings", heading(activity))
         assertEquals(
             listOf(
-                "Statistics", "Game scripts", "Settings", "Search settings", "Reading", "Popup",
-                "Dictionaries", "Cards", "Sources", "Controller"
+                "Statistics", "Game scripts", "Settings", "Search settings", "Popup",
+                "Dictionaries", "Anki", "Touch & pointer", "Text panel", "Statistics in game", "Reading clock",
+                "Text output"
             ) + listOfNotNull("Save sync".takeIf { org.readers.app.BuildConfig.READER_SAVE_SYNC }) + listOf("CRT filter") +
                 listOfNotNull(context.getString(R.string.reader_pref_category_console).takeIf { Console.CONSOLE_PAGE }),
             entries(page.preferenceScreen).map { it.title.toString() }
@@ -531,11 +532,11 @@ class ReaderScreensTest {
         val controller = settingsPage(activity)
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-settings-controller")
         assertEquals(ReaderSettingsActivity.Section.CONTROLLER, activity.openSection)
-        assertEquals("Controller", heading(activity))
+        assertEquals("Touch & pointer", heading(activity))
         // Under the test there is no controller and no second display: the pointer's rows and the
         // second display's are not shown, and Haptics is the app's Settings page's (one row).
         assertEquals(
-            listOf("reader_touch_buttons", "reader_touch_play", ReaderSettings.KEY_VOLUME_ADVANCE),
+            listOf("reader_touch_buttons", "reader_touch_play", ReaderSettings.KEY_SCREEN_TEXT_OUTLINE, ReaderSettings.KEY_VOLUME_ADVANCE),
             entries(controller.preferenceScreen).mapNotNull { it.key }
         )
         // The few most changed are shown; the rest would stand behind More, and under the test
@@ -580,7 +581,7 @@ class ReaderScreensTest {
     @Test
     fun moreOpensAndClosesItsSettings() {
         val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
-        activity.open(ReaderSettingsActivity.Section.POPUP)
+        activity.open(ReaderSettingsActivity.Section.CARDS)
         val page = settingsPage(activity)
         val more = page.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY)!!
         val shut = entries(page.preferenceScreen).mapNotNull { it.key }
@@ -629,40 +630,42 @@ class ReaderScreensTest {
         }
         assertEquals(
             listOfNotNull(
-                // Reading
-                ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR,
-                ReaderSettings.KEY_PANEL_ENABLED,
-                ReaderSettings.KEY_FURIGANA, ReaderSettings.KEY_FONT_SIZE,
-                ReaderSettings.KEY_SCREEN_TEXT_OUTLINE, ReaderSettings.KEY_PANEL_AUTO_HIDE,
-                // (the panel's display only where there is a second one)
-                ReaderSettings.KEY_PANEL_POSITION, ReaderSettings.KEY_PANEL_HEIGHT,
-                ReaderSettings.KEY_PANEL_OPACITY, ReaderSettings.KEY_SHOW_CHOICES, ReaderSettings.KEY_REREAD_COLOUR,
-                ReaderSettings.KEY_SESSION_HUD, ReaderSettings.KEY_STATS_STYLE, ReaderSettings.KEY_STATS_PAUSED,
-                ReaderSettings.KEY_IDLE_SECONDS, ReaderSettings.KEY_CLIPBOARD_AUTO, ReaderSettings.KEY_SCAN_REPLACEMENTS,
-                // Popup
-                // Corners and opacity appear immediately after theme.
+                // Popup: Appearance, Content, Word audio, Behaviour
                 ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
-                // (the pointer's delay and leaving only where a controller is in reach)
                 ReaderSettings.KEY_POPUP_SCALE, ReaderSettings.KEY_POPUP_FIT, ReaderSettings.KEY_POPUP_HEIGHT,
-                ReaderSettings.KEY_POPUP_MARK_UNKNOWN, ReaderSettings.KEY_POPUP_AUTOHIDE,
-                ReaderSettings.KEY_CARD_CORNER,
-                ReaderSettings.KEY_POPUP_WIDTH, ReaderSettings.KEY_POPUP_GLOSSARY,
-                ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH,
+                ReaderSettings.KEY_POPUP_WIDTH, ReaderSettings.KEY_CARD_CORNER,
+                ReaderSettings.KEY_POPUP_CSS, "reader_popup_import", "reader_popup_export",
+                ReaderSettings.KEY_POPUP_GLOSSARY, ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH,
                 ReaderSettings.KEY_POPUP_FOLD, ReaderSettings.KEY_POPUP_FREQUENCY, ReaderSettings.KEY_POPUP_RECALL,
+                ReaderSettings.KEY_POPUP_HIDE_TAGS, ReaderSettings.KEY_POPUP_MARK_UNKNOWN,
+                ReaderSettings.KEY_POPUP_PORTRAIT, ReaderSettings.KEY_POPUP_LOOKUPS,
+                ReaderSettings.KEY_SCAN_REPLACEMENTS,
                 ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_SOURCES, ReaderSettings.KEY_WORD_AUDIO_LOCAL,
-                ReaderSettings.KEY_POPUP_HIDE_TAGS,
-                ReaderSettings.KEY_POPUP_PORTRAIT, ReaderSettings.KEY_POPUP_LOOKUPS, ReaderSettings.KEY_POPUP_CSS,
-                "reader_popup_import", "reader_popup_export",
+                ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR,
+                ReaderSettings.KEY_POPUP_AUTOHIDE,
                 // Cards
                 "reader_open_anki", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
                 ReaderSettings.KEY_CARD_CONTEXT_LINES, ReaderSettings.KEY_CAPTURE_AUDIO, ReaderSettings.KEY_AUDIO_MAX,
                 ReaderSettings.KEY_AUDIO_LEAD, ReaderSettings.KEY_SCREENSHOT_CACHE, ReaderSettings.KEY_SCREENSHOT_WIDTH,
                 ReaderSettings.KEY_PICTURE_FORMAT, ReaderSettings.KEY_PICTURE_CROP,
-                // Sources (the dev line's page: a published build has none, and the clipboard's row is on Reading)
                 // Controller
-                ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_TOUCH_PLAY, ReaderSettings.KEY_VOLUME_ADVANCE,
+                ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_TOUCH_PLAY, ReaderSettings.KEY_SCREEN_TEXT_OUTLINE,
+                ReaderSettings.KEY_VOLUME_ADVANCE,
                 // (the buttons' own settings are the controller mapping screen's: ButtonMap; the
                 // pointer's and the second display's only where the device has them)
+                // Text panel
+                ReaderSettings.KEY_PANEL_ENABLED, ReaderSettings.KEY_FURIGANA, ReaderSettings.KEY_FONT_SIZE,
+                ReaderSettings.KEY_PANEL_AUTO_HIDE,
+                // (the panel's display only where there is a second one)
+                ReaderSettings.KEY_PANEL_POSITION, ReaderSettings.KEY_PANEL_HEIGHT,
+                ReaderSettings.KEY_PANEL_OPACITY, ReaderSettings.KEY_SHOW_CHOICES, ReaderSettings.KEY_REREAD_COLOUR,
+                // Statistics in game
+                ReaderSettings.KEY_SESSION_HUD, ReaderSettings.KEY_STATS_STYLE,
+                ReaderSettings.KEY_STATS_SCOPE, ReaderSettings.KEY_STATS_GOAL, ReaderSettings.KEY_STATS_SCALE,
+                // Reading clock
+                ReaderSettings.KEY_STATS_PAUSED, ReaderSettings.KEY_IDLE_SECONDS,
+                // Lines to other apps (the text server is the dev line's)
+                ReaderSettings.KEY_CLIPBOARD_AUTO,
             ),
             keys
         )
@@ -682,7 +685,7 @@ class ReaderScreensTest {
         val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
         val found = ReaderSettingsActivity.find(activity, "furigana")
         assertEquals(listOf(ReaderSettings.KEY_FURIGANA), found.map { it.key })
-        assertEquals(ReaderSettingsActivity.Section.READING, found.first().section)
+        assertEquals(ReaderSettingsActivity.Section.TEXT_PANEL, found.first().section)
         assertTrue(ReaderSettingsActivity.find(activity, "  ").isEmpty())
         assertTrue(ReaderSettingsActivity.find(activity, "no such setting").isEmpty())
         // A setting behind its page's "More": the page comes whole.

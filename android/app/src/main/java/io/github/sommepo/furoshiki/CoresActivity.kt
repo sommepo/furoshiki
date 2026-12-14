@@ -378,6 +378,10 @@ class CoresActivity : ReaderScreen() {
                 crashed = CoreStore.crashed(cores, id),
                 games = games.sortedBy { it.optString("title") } + notOwned.sortedBy { it.optString("title") },
             )
+        }.filter {
+            // A published build lists the consoles' cores alone, whatever the index holds. Take
+            // this out in the release that first offers a PC engine's core.
+            BuildConfig.READER_SAVE_SYNC || !it.pcEngine
         }.sortedWith(compareBy({ it.pcEngine }, { it.system.lowercase() }))
         post {
             rows = found
@@ -554,8 +558,8 @@ class CoresActivity : ReaderScreen() {
             (if (r.previous != null) " Roll it back, or install it again." else " Install it again.") to true
         if (r.needsProgram && r.installed == null) notices += "Needs Furoshiki ${r.pick?.needsProgram} or newer." to true
         if (r.installed?.local == true) notices += "Installed from a file." to false
-        if (r.builtIn && r.installed == null) notices += "Built into this copy of Furoshiki." to false
-        if (r.builtIn && r.installed != null) notices += "Used instead of the one built into this copy of Furoshiki." to false
+        if (r.builtIn && r.installed == null) notices += "Bundled with Furoshiki." to false
+        if (r.builtIn && r.installed != null) notices += "Overrides the bundled core." to false
         for ((text, strong) in notices) column.addView(body(text, 14f).apply {
             if (!strong) setTextColor(muted)
             setPadding(0, dp(4f), 0, dp(4f))
@@ -794,8 +798,8 @@ class CoresActivity : ReaderScreen() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Remove the ${r.system} core?")
                 .setMessage(
-                    "Its games stay in the library and its saves stay in Furoshiki's folder." +
-                        if (r.builtIn) " The core built into this copy of Furoshiki is used again." else ""
+                    "Games stay in the library and saves stay in the default folder." +
+                        if (r.builtIn) " The bundled core will be used again." else ""
                 )
                 .setPositiveButton("Remove") { _, _ -> change(r, "Removed the ${r.system} core") { CoreStore.remove(cores, r.id) } }
                 .setNegativeButton("Cancel", null)
@@ -806,7 +810,7 @@ class CoresActivity : ReaderScreen() {
         val to = if ((r.previous ?: 0) > 0) " to r${r.previous}" else ""
         showDialog(
             MaterialAlertDialogBuilder(this)
-                .setTitle("Roll the ${r.system} core back$to?")
+                .setTitle("Roll back ${r.system} core$to?")
                 .setPositiveButton("Roll back") { _, _ -> change(r, "Rolled the ${r.system} core back$to") { CoreStore.rollBack(cores, r.id) } }
                 .setNegativeButton("Cancel", null)
         )

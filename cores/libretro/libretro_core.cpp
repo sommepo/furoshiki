@@ -57,6 +57,7 @@
 
 #include "libretro.h"
 #include "libretro_core.h"
+#include "state_file.h"
 #include "reader/core/crt.h"
 #if defined(READER_LIBRETRO_VULKAN)
 #include "vulkan_host.h"
@@ -2349,12 +2350,27 @@ void Stopped() {
     }
 }
 
-std::string StatePath(int32_t slot) {
+/// The running game's ID as its states are named after it (LoadGame), empty when the core's
+/// glue cannot say which game a file is.
+std::string g_state_id;
+
+std::string GameFileName() {
     std::string name = g_game_path;
     if (const auto slash = name.find_last_of("/\\"); slash != std::string::npos) {
         name = name.substr(slash + 1);
     }
-    return g_states + "/" + name + "." + std::to_string(slot) + ".state";
+    return name;
+}
+
+/// A slot's file: named after the game's file and its ID (state_file.h).
+std::filesystem::path StatePath(int32_t slot) {
+    return std::filesystem::u8path(g_states + "/" + ReaderCore::StateFile::Name(GameFileName(), g_state_id, slot));
+}
+
+/// The largest file taken for a state of the running game: several times what the emulator
+/// says a state takes now (a state of another version of it may differ), and no less than 64 MiB.
+uint64_t LargestState() {
+    return std::max<uint64_t>(uint64_t{64} << 20, static_cast<uint64_t>(retro_serialize_size()) * 4);
 }
 
 void Shutdown();
@@ -2747,6 +2763,17 @@ int32_t LoadGame(const char* game) {
     }
     Stop();
     g_game_path = game;
+    // The game's ID for its states' names, as the program's identify call gets it.
+    g_state_id.clear();
+    if (g_glue->identify != nullptr) {
+        char id[128] = {}, title[256] = {};
+        try {
+            if (g_glue->identify(game, id, sizeof(id), title, sizeof(title)) == 0) {
+                g_state_id = id;
+            }
+        } catch (...) {
+        }
+    }
     g_thread = std::thread(GameThread, std::string(game));
     return 0;
 }
@@ -2765,13 +2792,14 @@ int32_t SaveStateSlot(int32_t slot) {
         }
         std::vector<uint8_t> state(retro_serialize_size());
         bool written = false;
+        std::string why = "the emulator wrote no state";
         if (!state.empty() && retro_serialize(state.data(), state.size())) {
-            std::ofstream file(StatePath(slot), std::ios::binary);
-            file.write(reinterpret_cast<const char*>(state.data()), static_cast<std::streamsize>(state.size()));
-            written = static_cast<bool>(file);
+            // Beside the slot's file, and put in its place only when whole: a disk that fills
+            // up leaves the state of before.
+            written = ReaderCore::StateFile::Write(StatePath(slot), state.data(), state.size(), why);
         }
         if (HOST_HAS(state_done)) {
-            g_host->state_done(g_host->user, 0, slot, written ? 0 : 1, written ? "" : "the emulator wrote no state");
+            g_host->state_done(g_host->user, 0, slot, written ? 0 : 1, written ? "" : why.c_str());
         }
     });
     return 0;
@@ -2782,15 +2810,20 @@ int32_t LoadStateSlot(int32_t slot) {
         return -1;
     }
     RunLater([slot] {
-        std::ifstream file(StatePath(slot), std::ios::binary);
-        const std::vector<char> state{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        const bool loaded = g_running && !state.empty() && retro_unserialize(state.data(), state.size());
+        // Nothing is read for a game that is not running, and a file larger than a state of
+        // this game can be is not read into memory at all.
+        std::vector<uint8_t> state;
+        std::string why = "the game is not running";
+        bool loaded = false;
+        if (g_running && ReaderCore::StateFile::Read(StatePath(slot), LargestState(), state, why)) {
+            loaded = retro_unserialize(state.data(), state.size());
+            why = loaded ? "" : "the emulator did not take it";
+        }
         if (loaded && HOST_HAS(state_loaded)) {
             g_host->state_loaded(g_host->user);
         }
         if (HOST_HAS(state_done)) {
-            g_host->state_done(g_host->user, 1, slot, loaded ? 0 : 1,
-                               loaded ? "" : state.empty() ? "nothing in that slot" : "the emulator did not take it");
+            g_host->state_done(g_host->user, 1, slot, loaded ? 0 : 1, why.c_str());
         }
     });
     return 0;
@@ -2801,7 +2834,7 @@ int32_t StateInfo(int32_t slot, reader_core_state_info* info) {
         return -1;
     }
     std::error_code error;
-    const auto when = std::filesystem::last_write_time(std::filesystem::u8path(StatePath(slot)), error);
+    const auto when = std::filesystem::last_write_time(StatePath(slot), error);
     info->exists = error ? 0 : 1;
     // The file's time as the system clock's (C++17: some emulators build this file so, without clock_cast).
     const auto system_time = std::chrono::system_clock::now() +

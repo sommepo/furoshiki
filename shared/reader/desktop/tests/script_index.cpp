@@ -206,6 +206,165 @@ TEST_CASE("Scripts: installing from the list, updating, removing", "[reader][scr
     REQUIRE_FALSE(folder.Remove(entry.id));
 }
 
+TEST_CASE("Scripts: an update that fails or stops half way leaves the old script with its old data",
+          "[reader][scripts]") {
+    QTemporaryDir dir;
+    const QString path = dir.path() + QStringLiteral("/profiles");
+    const QString lua = path + u'/' + TestScriptGame + QStringLiteral(".lua");
+    const QString table = path + u'/' + TestScriptGame + QStringLiteral(".charset");
+    const QString record = path + QStringLiteral("/.installed.json");
+    const auto read = [](const QString& file) {
+        QFile in(file);
+        return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray("<none>");
+    };
+    // The list's first revision installed, then the table changed by the user.
+    const QByteArray old_table = "かきくけこ\n";
+    QJsonObject old_list = QJsonDocument::fromJson(IndexJson(MadeUp, true)).object();
+    {
+        QJsonArray scripts = old_list.value(QStringLiteral("scripts")).toArray();
+        QJsonObject script = scripts[0].toObject();
+        script.insert(QStringLiteral("data"), QJsonArray{FileJson(TestScriptGame + QStringLiteral(".charset"), old_table)});
+        scripts[0] = script;
+        old_list.insert(QStringLiteral("scripts"), scripts);
+    }
+    const Entry old_entry = EntryOf(QJsonDocument(old_list).toJson());
+    const Entry new_entry = EntryOf(IndexJson(MadeUpNewer, true));
+    const QHash<QString, QByteArray> new_files{{TestScriptGame + QStringLiteral(".lua"), MadeUpNewer},
+                                               {TestScriptGame + QStringLiteral(".charset"), Table}};
+    QString error;
+    {
+        Folder folder(path);
+        REQUIRE(folder.Install(old_entry,
+                               {{TestScriptGame + QStringLiteral(".lua"), MadeUp},
+                                {TestScriptGame + QStringLiteral(".charset"), old_table}},
+                               &error));
+    }
+    const QByteArray record_before = read(record);
+    const auto as_before = [&] {
+        const Folder started(path); // a start: what an install left unfinished is undone
+        CHECK(read(lua) == MadeUp);
+        CHECK(read(table) == old_table);
+        CHECK(read(record) == record_before);
+        CHECK_FALSE(QFileInfo::exists(path + QStringLiteral("/.update")));
+        CHECK(started.Recorded(TestScriptGame) == Sha256(MadeUp));
+    };
+
+    SECTION("the script cannot be written after the data was") {
+        // The data file is switched in, then the script's own switch fails.
+        Folder::test_fault = [](const QString& step) { return step == QStringLiteral("switch:") + TestScriptGame + QStringLiteral(".lua"); };
+        Folder folder(path);
+        const bool installed = folder.Install(new_entry, new_files, &error);
+        Folder::test_fault = nullptr;
+        REQUIRE_FALSE(installed);
+        REQUIRE_FALSE(error.isEmpty());
+        as_before();
+    }
+    SECTION("the record cannot be written after the files were") {
+        REQUIRE(QFile::rename(record, record + QStringLiteral(".aside")));
+        REQUIRE(QDir().mkpath(record + QStringLiteral("/in the way")));
+        Folder folder(path);
+        REQUIRE_FALSE(folder.Install(new_entry, new_files, &error));
+        CHECK(read(lua) == MadeUp);
+        CHECK(read(table) == old_table);
+        REQUIRE(QDir(record).removeRecursively());
+        REQUIRE(QFile::rename(record + QStringLiteral(".aside"), record));
+        as_before();
+    }
+    // The program stopped during an update: the folder as each step leaves it, then a start.
+    const QString work = path + QStringLiteral("/.update");
+    const auto journal = [&](bool done) {
+        const QJsonObject before = QJsonDocument::fromJson(record_before).object().value(TestScriptGame).toObject();
+        WriteTo(work + QStringLiteral("/journal.json"),
+                QJsonDocument(QJsonObject{{QStringLiteral("id"), TestScriptGame},
+                                          {QStringLiteral("files"),
+                                           QJsonArray{TestScriptGame + QStringLiteral(".charset"),
+                                                      TestScriptGame + QStringLiteral(".lua")}},
+                                          {QStringLiteral("added"), QJsonArray{}},
+                                          {QStringLiteral("record_before"), before},
+                                          {QStringLiteral("done"), done}})
+                    .toJson());
+    };
+    const auto stage = [&] {
+        REQUIRE(QDir().mkpath(work + QStringLiteral("/new")));
+        REQUIRE(QDir().mkpath(work + QStringLiteral("/old")));
+        WriteTo(work + QStringLiteral("/new/") + TestScriptGame + QStringLiteral(".charset"), Table);
+        WriteTo(work + QStringLiteral("/new/") + TestScriptGame + QStringLiteral(".lua"), MadeUpNewer);
+    };
+    const auto switch_in = [&](const QString& name) {
+        REQUIRE(QFile::rename(path + u'/' + name, work + QStringLiteral("/old/") + name));
+        REQUIRE(QFile::rename(work + QStringLiteral("/new/") + name, path + u'/' + name));
+    };
+    SECTION("stopped while the new files were being staged") {
+        stage();
+        as_before();
+    }
+    SECTION("stopped after the data file was switched") {
+        stage();
+        journal(false);
+        switch_in(TestScriptGame + QStringLiteral(".charset"));
+        REQUIRE(read(table) == Table);
+        as_before();
+    }
+    SECTION("stopped between a file's two renames") {
+        stage();
+        journal(false);
+        switch_in(TestScriptGame + QStringLiteral(".charset"));
+        REQUIRE(QFile::rename(lua, work + QStringLiteral("/old/") + TestScriptGame + QStringLiteral(".lua")));
+        as_before();
+    }
+    SECTION("stopped after the record was written") {
+        stage();
+        journal(false);
+        switch_in(TestScriptGame + QStringLiteral(".charset"));
+        switch_in(TestScriptGame + QStringLiteral(".lua"));
+        QJsonObject root = QJsonDocument::fromJson(record_before).object();
+        root.insert(TestScriptGame, QJsonObject{{QStringLiteral("sha256"), Sha256(MadeUpNewer)},
+                                                {QStringLiteral("data"), QJsonArray{TestScriptGame + QStringLiteral(".charset")}}});
+        WriteTo(record, QJsonDocument(root).toJson(QJsonDocument::Indented));
+        as_before();
+    }
+    SECTION("stopped once everything was in place") {
+        stage();
+        journal(false);
+        switch_in(TestScriptGame + QStringLiteral(".charset"));
+        switch_in(TestScriptGame + QStringLiteral(".lua"));
+        journal(true);
+        Folder folder(path);
+        CHECK(read(lua) == MadeUpNewer);
+        CHECK(read(table) == Table);
+        CHECK_FALSE(QFileInfo::exists(work));
+    }
+    SECTION("a new game's files stopped half way are taken out again") {
+        // No script of the game before: the files that were new go, nothing is put back.
+        REQUIRE(Folder(path).Remove(TestScriptGame));
+        stage();
+        WriteTo(work + QStringLiteral("/journal.json"),
+                QJsonDocument(QJsonObject{{QStringLiteral("id"), TestScriptGame},
+                                          {QStringLiteral("files"),
+                                           QJsonArray{TestScriptGame + QStringLiteral(".charset"),
+                                                      TestScriptGame + QStringLiteral(".lua")}},
+                                          {QStringLiteral("added"),
+                                           QJsonArray{TestScriptGame + QStringLiteral(".charset"),
+                                                      TestScriptGame + QStringLiteral(".lua")}},
+                                          {QStringLiteral("done"), false}})
+                    .toJson());
+        REQUIRE(QFile::rename(work + QStringLiteral("/new/") + TestScriptGame + QStringLiteral(".charset"), table));
+        Folder folder(path);
+        CHECK_FALSE(QFileInfo::exists(table));
+        CHECK_FALSE(QFileInfo::exists(lua));
+        CHECK_FALSE(QFileInfo::exists(work));
+        CHECK(folder.Recorded(TestScriptGame).isEmpty());
+    }
+    SECTION("the update itself") {
+        Folder folder(path);
+        REQUIRE(folder.Install(new_entry, new_files, &error));
+        CHECK(read(lua) == MadeUpNewer);
+        CHECK(read(table) == Table);
+        CHECK(folder.Recorded(TestScriptGame) == Sha256(MadeUpNewer));
+        CHECK_FALSE(QFileInfo::exists(work));
+    }
+}
+
 TEST_CASE("Scripts: a game's names dictionary comes with its script", "[reader][scripts]") {
     QTemporaryDir dir;
     Folder folder(dir.path());

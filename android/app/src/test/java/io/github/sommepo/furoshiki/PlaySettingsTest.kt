@@ -77,6 +77,76 @@ class PlaySettingsTest {
     }
 
     @Test
+    fun anObjectMadeEarlierDoesNotUndoALaterChange() {
+        // The login dialog's copy, made before another setting changes, then written twice.
+        PlaySettings(file).set("sound.volume", "80")
+        val early = PlaySettings(file)
+        assertTrue(PlaySettings(file).set("ps2.blending", "full", "ps2"))
+        assertTrue(PlaySettings(file).set("sound.volume", "30"))
+        assertTrue(
+            early.setAll(
+                listOf(PlaySettings.Change("achievements.user", "reader"), PlaySettings.Change("achievements.token", "t0ken")),
+            ),
+        )
+        val now = PlaySettings(file)
+        assertEquals("full", now.raw("ps2.blending", "ps2"))
+        assertEquals("30", now.raw("sound.volume"))
+        assertEquals("reader", now.raw("achievements.user"))
+        assertEquals("t0ken", now.raw("achievements.token"))
+        // The early object answers from the file as it was written.
+        assertEquals("30", early.raw("sound.volume"))
+    }
+
+    @Test
+    fun writesFromSeveralThreadsAllLast() {
+        val threads = (1..8).map { n ->
+            Thread { repeat(20) { round -> PlaySettings(file).set("key.$n.$round", "v") } }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        val now = PlaySettings(file)
+        for (n in 1..8) for (round in 0 until 20) assertEquals("v", now.raw("key.$n.$round"))
+    }
+
+    @Test
+    fun aFileThatCannotBeReadIsNotReplaced() {
+        // A folder of the file's name: there, and unreadable whoever runs the test.
+        assertTrue(file.mkdirs())
+        val play = PlaySettings(file)
+        assertEquals(PlaySettings.Found.UNREADABLE, play.found)
+        assertFalse(play.set("sound.volume", "80"))
+        assertTrue(file.isDirectory)
+        assertEquals("80", play.raw("sound.volume")) // shown by this object meanwhile
+        // Readable again: a write goes on top of what the file holds.
+        assertTrue(file.delete())
+        file.writeText("""{"format":1,"all":{"picture.aspect":"4:3"}}""")
+        assertTrue(PlaySettings(file).set("sound.volume", "80"))
+        assertEquals("4:3", PlaySettings(file).raw("picture.aspect"))
+        assertEquals("80", PlaySettings(file).raw("sound.volume"))
+    }
+
+    @Test
+    fun aDamagedFileIsKeptBesideTheNewOne() {
+        val cut = """{"format":1,"all":{"picture.aspect":"4:"""
+        file.writeText(cut)
+        val play = PlaySettings(file)
+        assertEquals(PlaySettings.Found.DAMAGED, play.found)
+        assertTrue(play.set("sound.volume", "80"))
+        assertEquals(cut, File(file.path + ".damaged").readText())
+        assertEquals("80", PlaySettings(file).raw("sound.volume"))
+        // A second damaged file does not replace the first copy.
+        file.writeText("$cut!")
+        assertTrue(PlaySettings(file).set("sound.volume", "70"))
+        assertEquals(cut, File(file.path + ".damaged").readText())
+        assertEquals("$cut!", File(file.path + ".damaged-2").readText())
+        // No file and an empty one are nothing set, with nothing to keep.
+        file.writeText("")
+        assertEquals(PlaySettings.Found.MISSING, PlaySettings(file).found)
+        assertTrue(PlaySettings(file).set("sound.volume", "60"))
+        assertFalse(File(file.path + ".damaged-3").exists())
+    }
+
+    @Test
     fun aCoreIsHandedOnlyWhatWasSet() {
         val play = PlaySettings(file)
         val crt = PlaySetting("picture.crt", "CRT", PlaySetting.TEXT, "")

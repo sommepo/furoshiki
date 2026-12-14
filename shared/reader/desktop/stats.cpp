@@ -246,6 +246,16 @@ void ActivityTracker::Flush() {
     pending.clear();
 }
 
+ReadingCounters ActivityTracker::PendingFor(const QString& day) const {
+    ReadingCounters out;
+    for (const auto& [entry_day, delta] : pending) {
+        if (entry_day == day) {
+            out = out + delta;
+        }
+    }
+    return out;
+}
+
 void ActivityTracker::Reset() {
     pending.clear();
     counted_sources.clear();
@@ -440,13 +450,18 @@ QList<std::pair<qint64, qint64>> ReadingTime::Credit(const QList<Event>& events,
     return out;
 }
 
-QString SessionSummary::Format(const ReadingCounters& counters, bool paused) {
+QString SessionSummary::Format(const ReadingCounters& counters, bool paused, qint64 daily_goal,
+                               qint64 today_characters) {
     const QLocale locale;
     QString out;
     if (paused) {
         out += QStringLiteral("paused · ");
     }
-    out += locale.toString(counters.characters) + QChar(u'字');
+    if (daily_goal > 0 && today_characters < 0) {
+        out += locale.toString(counters.characters) + QLatin1Char('/') + locale.toString(daily_goal) + QChar(u'字');
+    } else {
+        out += locale.toString(counters.characters) + QChar(u'字');
+    }
     const std::optional<double> speed = counters.CharactersPerHour();
     if (speed && counters.active_ms >= SpeedAfterMs) {
         // To the nearest ten: the last digit would change with every line.
@@ -455,6 +470,10 @@ QString SessionSummary::Format(const ReadingCounters& counters, bool paused) {
                QStringLiteral("/h");
     }
     out += QStringLiteral(" · ") + Duration(counters.active_ms);
+    if (daily_goal > 0 && today_characters >= 0) {
+        out += QStringLiteral(" · ") + locale.toString(today_characters) + QLatin1Char('/') +
+               locale.toString(daily_goal) + QChar(u'字');
+    }
     return out;
 }
 

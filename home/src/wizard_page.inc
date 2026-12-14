@@ -2,63 +2,64 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Add Game setup wizard (docs/furoshiki-3.md, section 8). Opened from the shelf or Settings,
-// presenting side-by-side entry doors in the order of the shelf's read-by marks: A for games a
-// Furoshiki script reads (a folder of games, one game file, or a supported PC game a PC core
-// plays), B for a text hook (a game window, or a console game without a script), C for OCR (the
-// same two), D for an external texthooker (WebSocket or clipboard). Each door steps through its
-// configuration (such as window selection, OCR area selection with live test reads, or hooking)
-// and title naming matched against known title records before adding the game to the shelf.
-// Supports both gamepad and pointer navigation; a keyboard is only needed for custom names or
-// manual helper addresses.
+// presenting side-by-side entry doors: A for games a Furoshiki script reads (a folder of games,
+// one game file, or a supported PC game a PC core plays), B for a text hook or OCR (a game window,
+// or a console game without a script), C for an external texthooker (WebSocket or clipboard). Each
+// door steps through its configuration (such as window selection, OCR area selection with live
+// test reads, or hooking) and title naming matched against known title records before adding the
+// game to the shelf.
+// Supports both gamepad and pointer navigation; a keyboard is only needed for custom names or an
+// OCR service's address.
 // Part of home_window.cpp, included after shelf_page.inc inside namespace Home.
 
 struct HomeWindow::Wizard {
     enum Step { Doors, Console, Hook, Helper, Window, Area, Name, Script, Program, Thread, Match, Way, Game, CoreHook, Furoshiki, Kind, Found };
     Step step{Doors};
-    /// The way in use: 0 a Furoshiki script, 1 a game window (hooked, or read by OCR when
-    /// `ocr_door`), 2 a texthooker. Set when a door is taken; `shown` is the door chosen on the
-    /// first step (A to D, in the order of the shelf's marks).
+    /// The way in use: 0 a Furoshiki script, 1 a text hook or OCR, 2 a texthooker. Set when a
+    /// door is taken; `shown` is the door chosen on the first step (A to C).
     int door{};
     int shown{};
-    bool ocr_door{};
     // Door A's folder, added while its games are looked at (Found): taken back unless kept.
     QString found_folder, found_console;
     bool found_new{};       ///< The folder was not one of the console's folders before
     QSet<QString> found_before; ///< The library's games in it before it was added
-    bool helper_only{}; ///< True when opened directly from Settings to configure the OCR helper
+    bool helper_only{}; ///< True when opened only to choose the OCR engine (or the service's address)
     /// First-run welcome flow state (welcome_page.inc): active step and whether to open Add Game
     /// after finishing.
     bool welcome{};
     int welcome_step{};
     bool welcome_add{};
     bool welcome_dict_started{};
-    bool service{};     ///< True when configuring a remote OCR service rather than the local helper
+    bool service{};     ///< True when configuring a remote OCR service rather than an engine built in
     /// True when selecting an OCR area for a running emulator core (AskCoreArea), keeping its
     /// captured frame and returning to the game on accept or cancel.
     bool core{};
+    /// With `core`: a game script reads the game too. Every area may then be read only on
+    /// request, the first included (R), and the first may be removed.
+    bool core_script{};
     std::function<void(bool, const QList<Lines::Box>&)> core_done;
     int row{};
-    // OCR helper/service settings and last connection test result.
+    // OCR settings, the service's last connection test, and the engine step: the engine in hand
+    // (`field`, an index of WizardEngines()) and its download.
     Lines::Helper helper;
     int field{};
+    QPointer<OcrEngines::Download> download;
+    QStringList download_queue; ///< Engines still to download for the chosen one
+    qint64 download_done{}, download_total{};
+    QString engine_said;
     QString helper_said;
     bool helper_ok{}, helper_asking{}, helper_then_on{};
-    bool helper_seen{}; ///< True if the OCR helper step was visited in this flow (affects step count)
-    bool helper_failed{}; ///< True after a connection test fails, exposing advanced fields
-    /// Returns true when the source and token fields should be shown: always for a remote OCR
-    /// service, and for the local helper only if already configured or after a failed test.
+    bool helper_seen{}; ///< True if the OCR step was visited in this flow (affects step count)
+    bool helper_failed{}; ///< True after a connection test fails
+    /// The source and token fields are the OCR service's.
     [[nodiscard]] bool MoreFields() const {
-        if (service) {
-            return true;
-        }
-        const QString source = helper.source.trimmed();
-        return !helper.token.trimmed().isEmpty() || (!source.isEmpty() && source != QStringLiteral("furoshiki")) || helper_failed;
+        return service;
     }
     // External texthooker WebSocket address (Door C).
     QString address;
     // Discovered local windows and their thumbnails (Door B).
     QList<Windows::Entry> windows;
-    QList<QImage> thumbs;
+    QList<Windows::Shot> shots; ///< Each window's picture, in the order of `windows`
     QList<Hooks::Program> window_programs; ///< Matching process per window (empty entry means OCR only)
     qint64 listed_at{-100000};
     Windows::Entry window;
@@ -133,9 +134,9 @@ QList<NamedRecord> RecordsLike(const QString& typed) {
     return found;
 }
 
-const char* const DoorLetters[] = {"A", "B", "C", "D"};
-const char* const DoorNames[] = {"FUROSHIKI SCRIPT", "TEXT HOOK", "OCR", "TEXTHOOKER"};
-constexpr int DoorCount = 4;
+const char* const DoorLetters[] = {"A", "B", "C"};
+const char* const DoorNames[] = {"FUROSHIKI SCRIPT", "HOOK OR OCR", "TEXTHOOKER"};
+constexpr int DoorCount = 3;
 
 /// One file or folder path written the same way however it was given (separators, a trailing
 /// slash; case on Windows), so one can be found inside another.
@@ -157,6 +158,11 @@ bool PathUnder(const QString& path, const QString& folder) {
 constexpr double WizardTop = 196;     // Top offset below the step heading
 constexpr double WizardSide = 850;    // Left edge of the right-hand summary and action column
 constexpr int WindowColumns = 4, WindowRows = 2;
+
+/// The first row of windows shown, with the chosen window's row in view.
+int FirstWindowRow(int chosen) {
+    return std::max(0, chosen / WindowColumns - (WindowRows - 1));
+}
 
 /// Draws a single-line text input field with placeholder text, an active caret, and an underline.
 template <class LookT> void Field(QPainter& p, const LookT& l, const QFont& face, double x, double baseline, double width, const QString& text,
@@ -191,24 +197,16 @@ void HomeWindow::OpenWizard(int only) {
     auto made = std::make_shared<Wizard>();
     const Lines::Sources sources = Lines::Load(SharedFolder());
     made->helper = sources.ocr;
-    // Select remote OCR service or local helper based on the caller argument or active OCR setting.
+    // The OCR service's step or the engine's, by the caller's argument or where OCR runs now.
     made->service = only == 2 || (only == 0 && OcrWhere(made->helper) == Lines::OcrOnService);
-    if (made->helper.address.isEmpty() && !made->service) {
-        // Auto-configure a locally installed OCR helper (ocr_helper.h) from its metadata file
-        // so its address, source, and token do not need manual entry.
-        if (const LocalHelper local = FindLocalHelper(QCoreApplication::applicationDirPath()); local.Valid()) {
-            made->helper = SettingOf(local);
-            Lines::Sources with = sources;
-            with.ocr = made->helper;
-            if (Lines::Save(SharedFolder(), with)) {
-                Changed();
-                Say(QStringLiteral("Using the OCR helper in %1").arg(QDir::toNativeSeparators(local.folder)));
-            }
-        }
-    }
     made->address = sources.address;
     made->helper_only = helper_only;
     made->step = helper_only ? Wizard::Helper : Wizard::Doors;
+    if (helper_only && !made->service) {
+        // The engine in use is the one in hand (WizardGo does the same on the way to this step).
+        const QString chosen = OcrEngines::Chosen(made->helper.builtin_engine);
+        made->field = std::max(0, static_cast<int>(WizardEngines().indexOf(chosen)));
+    }
     made->door = helper_only ? 1 : 0;
     made->client.Set(OcrInUse(made->helper));
     Wizard* w = made.get();
@@ -225,7 +223,8 @@ void HomeWindow::OpenWizard(int only) {
             sounds.Play(Sound::Select);
             if (w->helper_only) {
                 CloseWizard();
-                Say(QStringLiteral("Connected to %1 at %2").arg(w->service ? QStringLiteral("the OCR service") : QStringLiteral("the OCR helper"), w->client.Helper().address));
+                Say(w->service ? QStringLiteral("Connected to the OCR service at %1").arg(w->client.Helper().address)
+                               : QStringLiteral("OCR reads with %1").arg(LocalOcr::EngineName(w->helper.builtin_engine)));
                 return;
             }
             WizardGo(w->window.title.isEmpty() ? Wizard::Window : Wizard::Area);
@@ -256,7 +255,7 @@ void HomeWindow::OpenWizard(int only) {
     update();
 }
 
-void HomeWindow::AskCoreArea(const QString& title, const QImage& picture, const QList<Lines::Box>& boxes,
+void HomeWindow::AskCoreArea(const QString& title, const QImage& picture, const QList<Lines::Box>& boxes, bool scripted,
                              std::function<void(bool, const QList<Lines::Box>&)> done) {
     if (!shelf_on) {
         SetShelf(true, false);
@@ -264,15 +263,23 @@ void HomeWindow::AskCoreArea(const QString& title, const QImage& picture, const 
     OpenWizard();
     Wizard& w = *wizard;
     w.core = true;
+    w.core_script = scripted;
     w.core_done = std::move(done);
     w.by_ocr = true;
     w.window.title = title;
     if (!boxes.isEmpty() && boxes.first().rect.isValid()) {
         w.boxes = boxes;
-        w.boxes[0].ask = false;
+        if (!scripted) {
+            w.boxes[0].ask = false;
+        }
+    } else if (scripted && !w.boxes.isEmpty()) {
+        // The script reads the dialogue: a new area is for what it does not (a menu, a
+        // description), read when asked for.
+        w.boxes[0].ask = true;
     }
-    // Prompt for OCR helper configuration first if no OCR endpoint is configured yet.
-    WizardGo(w.client.Configured() ? Wizard::Area : Wizard::Helper);
+    // The OCR engine is chosen first where none can read yet.
+    const bool reads = w.client.Configured() && (!w.client.BuiltIn() || LocalOcr::Ready(nullptr, w.helper.builtin_engine));
+    WizardGo(reads ? Wizard::Area : Wizard::Helper);
     w.picture = picture;
 }
 
@@ -327,7 +334,13 @@ void HomeWindow::WizardGo(int to) {
         break;
     case Wizard::Helper:
         w.helper_seen = true;
-        w.field = (w.service ? w.helper.service_address : w.helper.address).isEmpty() || !w.MoreFields() ? 0 : (w.service ? w.helper.service_token : w.helper.token).isEmpty() ? 2 : 0;
+        if (w.service) {
+            w.field = w.helper.service_address.isEmpty() ? 0 : w.helper.service_token.isEmpty() ? 2 : 0;
+        } else {
+            const QString chosen = OcrEngines::Chosen(w.helper.builtin_engine);
+            w.field = std::max(0, static_cast<int>(WizardEngines().indexOf(chosen)));
+            w.engine_said.clear();
+        }
         break;
     default:
         w.row = 0;
@@ -343,9 +356,10 @@ void HomeWindow::WizardStep() {
     Wizard& w = *wizard;
     const qint64 now = clock.elapsed();
     if (w.step == Wizard::Window && now - w.listed_at > 800) {
-        // Periodically refresh the open window list and thumbnails.
+        // Refresh the list of open windows. Their pictures are taken below, one at a time.
         w.listed_at = now;
         const QString chosen = w.row < w.windows.size() ? w.windows[w.row].title : QString();
+        const quintptr chosen_handle = w.row < w.windows.size() ? w.windows[w.row].handle : 0;
         w.windows = Windows::List();
         // Map each window to its owning process for hooking, and append hookable processes
         // whose windows could not be captured (e.g., on another desktop or in tests).
@@ -361,16 +375,36 @@ void HomeWindow::WizardStep() {
                 w.window_programs.append(program);
             }
         }
-        w.thumbs.clear();
+        QList<qint64> owners;
+        for (const Hooks::Program& program : w.window_programs) {
+            owners.append(program.pid);
+        }
+        w.shots = Windows::CarryPictures(w.shots, w.windows, owners);
+        // Keep the window in hand by its handle (a title may change as the game runs), else by its title.
+        int row = -1;
         for (int i = 0; i < w.windows.size(); ++i) {
-            const QImage picture = w.windows[i].handle == 0 && w.windows[i].file.isEmpty() ? QImage() : Windows::Grab(w.windows[i]);
-            w.thumbs.append(picture.isNull() ? picture : picture.scaled(640, 360, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            if (chosen_handle != 0 && w.windows[i].handle == chosen_handle) {
+                row = i;
+                break;
+            }
             if (!chosen.isEmpty() && w.windows[i].title == chosen) {
-                w.row = i;
+                row = i;
             }
         }
-        w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(w.windows.size()) - 1));
+        w.row = std::clamp(row >= 0 ? row : w.row, 0, std::max(0, static_cast<int>(w.windows.size()) - 1));
         update();
+    }
+    if (w.step == Wizard::Window) {
+        // One picture a step, of the windows in view alone: each about every 800 ms.
+        const int first = FirstWindowRow(w.row) * WindowColumns;
+        if (const int next = Windows::NextToPicture(w.shots, w.row, first, first + WindowRows * WindowColumns, now, 800); next >= 0) {
+            Windows::Shot& shot = w.shots[next];
+            const bool can = shot.window.handle != 0 || !shot.window.file.isEmpty();
+            const QImage picture = can ? Windows::Grab(shot.window) : QImage();
+            shot.picture = picture.isNull() ? picture : picture.scaled(640, 360, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            shot.at = now;
+            update();
+        }
     }
     if (w.step == Wizard::Area && w.core) {
         // The emulator is paused behind the wizard; resend its captured frame periodically
@@ -420,9 +454,8 @@ bool HomeWindow::WizardText(int key, const QString& text) {
     QString* into = nullptr;
     if (w.step == Wizard::Name) {
         into = &w.typed;
-    } else if (w.step == Wizard::Helper) {
-        into = w.service ? (w.field == 0 ? &w.helper.service_address : w.field == 1 ? &w.helper.service_source : &w.helper.service_token)
-                         : (w.field == 0 ? &w.helper.address : w.field == 1 ? &w.helper.source : &w.helper.token);
+    } else if (w.step == Wizard::Helper && w.service) {
+        into = w.field == 0 ? &w.helper.service_address : w.field == 1 ? &w.helper.service_source : &w.helper.service_token;
     }
     if (into == nullptr) {
         return false;
@@ -469,9 +502,8 @@ void HomeWindow::WizardAccept() {
     }
     switch (w.step) {
     case Wizard::Doors:
-        // The door shown (A to D) and the way it takes: a script, a window (hook or OCR), a texthooker.
-        w.door = w.shown == 0 ? 0 : w.shown == 3 ? 2 : 1;
-        w.ocr_door = w.shown == 2;
+        // The door shown (A to C): a script, a text hook or OCR, or an external texthooker.
+        w.door = w.shown;
         if (w.shown == 0) {
             if (consoles.isEmpty()) {
                 sounds.Play(Sound::Refuse);
@@ -479,7 +511,7 @@ void HomeWindow::WizardAccept() {
                 return;
             }
             WizardGo(Wizard::Furoshiki);
-        } else if (w.shown == 3) {
+        } else if (w.shown == 2) {
             HookOpen();
             HookGo(Wizard::Hook);
         } else {
@@ -514,13 +546,13 @@ void HomeWindow::WizardAccept() {
         return;
     }
     case Wizard::Kind:
-        // A game window, or a console game in an emulator; hooked (door B) or read by OCR (door C).
+        // A game window (hooked or OCR), or a console game without a script (by OCR or text hook).
         sounds.Play(Sound::Select);
         if (w.row == 0) {
             w.window = {};
             w.game = {};
             WizardGo(Wizard::Window);
-        } else if (w.ocr_door) {
+        } else if (w.row == 1) {
             WizardGo(Wizard::Game);
         } else {
             WizardGo(Wizard::Console);
@@ -636,37 +668,7 @@ void HomeWindow::WizardAccept() {
             Changed();
             return;
         }
-        const QString address = Lines::CleanHelperAddress(w.helper.address);
-        if (address.isEmpty()) {
-            sounds.Play(Sound::Refuse);
-            w.helper_said = QStringLiteral("ENTER AN ADDRESS SUCH AS http://127.0.0.1:8794");
-            w.field = 0;
-            update();
-            return;
-        }
-        // Clear the managed helper path if the address was changed away from the local installation.
-        if (!w.helper.program.isEmpty() && Refreshed(w.helper).address != address) {
-            w.helper.program.clear();
-        }
-        w.helper.address = address;
-        w.helper.source = w.helper.source.trimmed().isEmpty() ? QStringLiteral("furoshiki") : w.helper.source.trimmed();
-        w.helper.token = w.helper.token.trimmed();
-        if (!w.helper.where.isEmpty() || OcrWhere(w.helper) != Lines::OcrOnComputer) {
-            w.helper.where = Lines::OcrOnComputer; // activate the local OCR helper
-        }
-        Lines::Sources sources = Lines::Load(SharedFolder());
-        sources.ocr = w.helper;
-        if (!Lines::Save(SharedFolder(), sources)) {
-            sounds.Play(Sound::Refuse);
-            Say(QStringLiteral("Couldn't save the OCR helper's settings. Check that Furoshiki's data folder can be written"));
-            return;
-        }
-        w.client.Set(OcrInUse(w.helper));
-        w.helper_asking = true;
-        w.helper_then_on = true;
-        w.helper_said.clear();
-        w.client.Ask();
-        Changed();
+        WizardUseEngine();
         return;
     }
     case Wizard::Window:
@@ -677,8 +679,8 @@ void HomeWindow::WizardAccept() {
         w.window = w.windows[w.row];
         w.game = w.window_programs.value(w.row);
         sounds.Play(Sound::Select);
-        // Door C reads it by OCR; door B hooks it where its program is known, else OCR.
-        if (w.ocr_door || w.game.name.isEmpty()) {
+        // Hook the window where its program is known (with OCR offered in Match), else OCR directly.
+        if (w.game.name.isEmpty()) {
             WizardOcr();
         } else {
             HookMatch();
@@ -721,6 +723,13 @@ void HomeWindow::WizardAccept() {
             shelf_stage = shelf_log = false;
             CloseWizard();
             SetPages(false);
+            const Lines::Sources sources = Lines::Load(SharedFolder());
+            for (const Lines::Title& added : sources.titles) {
+                if (added.id == id && core_player) {
+                    core_player(Lines::AppKey, Lines::PathOf(added));
+                    break;
+                }
+            }
         }
         return;
     }
@@ -749,6 +758,10 @@ void HomeWindow::WizardBack() {
         CloseWizard();
         return;
     case Wizard::Helper:
+        if (w.download) {
+            w.download->Cancel();
+            return;
+        }
         if (w.helper_only || w.core) {
             CloseWizard();
             return;
@@ -766,7 +779,7 @@ void HomeWindow::WizardBack() {
     case Wizard::Console:
     case Wizard::Game:
     case Wizard::Window:
-        w.row = w.step == Wizard::Window ? 0 : 1;
+        w.row = w.step == Wizard::Window ? 0 : w.step == Wizard::Game ? 1 : 2;
         w.step = Wizard::Kind;
         break;
     case Wizard::Found:
@@ -818,7 +831,9 @@ void HomeWindow::WizardOcr() {
     Wizard& w = *wizard;
     w.by_ocr = true;
     HookClose();
-    WizardGo(w.client.Configured() ? Wizard::Area : Wizard::Helper);
+    // An engine built in that can't read yet is chosen, downloaded or set up first.
+    const bool reads = w.client.Configured() && (!w.client.BuiltIn() || LocalOcr::Ready(nullptr, w.helper.builtin_engine));
+    WizardGo(reads ? Wizard::Area : Wizard::Helper);
 }
 
 
@@ -991,7 +1006,7 @@ bool HomeWindow::WizardKey(int key) {
         break;
     case Wizard::Kind:
         if (along) {
-            move(w.row, by, 2);
+            move(w.row, by, 3);
         }
         break;
     case Wizard::Found: {
@@ -1023,8 +1038,9 @@ bool HomeWindow::WizardKey(int key) {
         }
         break;
     case Wizard::Helper:
-        if (along) {
-            move(w.field, by, w.MoreFields() ? 3 : 1);
+        if (along && !w.download) {
+            move(w.field, by, w.service ? 3 : static_cast<int>(WizardEngines().size()));
+            w.engine_said.clear();
         }
         break;
     case Wizard::Window:
@@ -1053,9 +1069,15 @@ bool HomeWindow::WizardKey(int key) {
             w.sizing = !w.sizing;
             sounds.Play(Sound::Tab);
             update();
+        } else if (key == Qt::Key_R && (w.box > 0 || w.core_script)) {
+            // R: the area in hand read by itself or only on request (the first only beside a script).
+            w.boxes[w.box].ask = !w.boxes[w.box].ask;
+            sounds.Play(Sound::Tab);
+            update();
         } else if (key == Qt::Key_N || key == Qt::Key_M || key == Qt::Key_Tab || key == Qt::Key_Delete || key == Qt::Key_X) {
             // Manage OCR capture boxes: N adds an automatic extra box, M adds an on-request box,
-            // Tab cycles the active box, and X/Delete removes the active extra box (not box 0).
+            // Tab cycles the active box, and X/Delete removes the active extra box (not box 0,
+            // unless a script reads the game too and another box is left).
             const int count = static_cast<int>(w.boxes.size());
             if (key == Qt::Key_Tab) {
                 w.box = (w.box + 1) % count;
@@ -1066,7 +1088,7 @@ bool HomeWindow::WizardKey(int key) {
                 }
                 w.boxes.append({QRectF(0.08, 0.06 + 0.16 * ((count - 1) % 4), 0.4, 0.12), key == Qt::Key_M});
                 w.box = count;
-            } else if (w.box > 0) {
+            } else if (w.box > 0 || (w.core_script && count > 1)) {
                 w.boxes.removeAt(w.box);
                 w.box = std::min(w.box, static_cast<int>(w.boxes.size()) - 1);
             } else {
@@ -1125,7 +1147,7 @@ bool HomeWindow::WizardPress(const QPointF& at) {
         } else if (hit.kind == 21) {
             // Single-click selects an item; clicking the already-selected item confirms it.
             int& chosen = w.welcome ? w.row : w.step == Wizard::Doors ? w.shown : w.step == Wizard::Helper ? w.field : w.row;
-            if (chosen == hit.index && w.step != Wizard::Helper) {
+            if (chosen == hit.index && (w.step != Wizard::Helper || !w.service)) {
                 WizardAccept();
             } else {
                 chosen = hit.index;
@@ -1202,18 +1224,6 @@ QString HomeWindow::AddWindowTitle(const QString& title, const QString& window, 
     return id;
 }
 
-void HomeWindow::SetOcrHelper(const QString& address, const QString& source, const QString& token) {
-    Lines::Sources sources = Lines::Load(SharedFolder());
-    sources.ocr.address = Lines::CleanHelperAddress(address);
-    if (!source.isEmpty()) {
-        sources.ocr.source = source;
-    }
-    sources.ocr.token = token;
-    sources.ocr.program.clear(); // manual endpoint; do not auto-launch a local helper
-    Lines::Save(SharedFolder(), sources);
-    Changed();
-}
-
 void HomeWindow::SetOcrService(const QString& address, const QString& source, const QString& token) {
     Lines::Sources sources = Lines::Load(SharedFolder());
     sources.ocr.service_address = Lines::CleanHelperAddress(address);
@@ -1228,12 +1238,160 @@ void HomeWindow::SetOcrService(const QString& address, const QString& source, co
 
 void HomeWindow::SetOcrWhere(bool service) {
     Lines::Sources sources = Lines::Load(SharedFolder());
-    sources.ocr.where = service ? Lines::OcrOnService : Lines::OcrOnComputer;
+    sources.ocr.where = service ? Lines::OcrOnService : Lines::OcrBuiltIn;
     Lines::Save(SharedFolder(), sources);
     const Lines::Helper use = OcrInUse(sources.ocr);
-    Say(use.address.isEmpty() ? (service ? QStringLiteral("Set up the OCR service first: the row below") : QStringLiteral("Set up the OCR helper first: the row below"))
-                              : QStringLiteral("OCR runs on %1").arg(service ? use.address : QStringLiteral("this computer")));
+    Say(service && use.address.isEmpty() ? QStringLiteral("Set up the OCR service first, in Settings › OCR")
+                                         : QStringLiteral("OCR runs on %1").arg(service ? use.address : QStringLiteral("this computer")));
     Changed();
+}
+
+namespace {
+
+/// Whether an engine of the wizard's list can read now.
+bool WizardEngineReady(const QString& id) {
+    return LocalOcr::Ready(nullptr, id);
+}
+
+} // namespace
+
+QStringList HomeWindow::WizardEngines() const {
+    QStringList out;
+    for (const QString& id : {OcrEngines::MeikiOcr, OcrEngines::Vocr, OcrEngines::ScreenAi, OcrEngines::OneOcr, OcrEngines::GoogleLens}) {
+        if (OcrEngines::Offered(id)) {
+            out.append(id);
+        }
+    }
+    return out;
+}
+
+QString HomeWindow::WizardEngineState(const QString& id) const {
+    if (id == OcrEngines::GoogleLens) {
+        return QStringLiteral("NOTHING TO DOWNLOAD · SENDS EACH TEXT AREA TO GOOGLE");
+    }
+    if (id == OcrEngines::OneOcr) {
+        return OcrEngines::Installed(id) ? QStringLiteral("SET UP") : QStringLiteral("COPIED FROM THE SNIPPING TOOL");
+    }
+    if (WizardEngineReady(id)) {
+        return QStringLiteral("DOWNLOADED");
+    }
+    const QList<OcrEngines::Engine> engines = OcrEngines::List();
+    const OcrEngines::Engine* engine = OcrEngines::Find(engines, id);
+    const qint64 bytes = engine ? engine->Size() : 0;
+    return QStringLiteral("DOWNLOAD · %1 MB").arg(qMax<qint64>(1, qRound64(bytes / 1048576.0)));
+}
+
+void HomeWindow::WizardUseEngine() {
+    if (!wizard || wizard->download) {
+        return;
+    }
+    Wizard& w = *wizard;
+    const QString id = WizardEngines().value(w.field);
+    if (id.isEmpty()) {
+        sounds.Play(Sound::Refuse);
+        return;
+    }
+    const QString builtin = id;
+    w.helper.where = Lines::OcrBuiltIn;
+    w.helper.builtin_engine = builtin;
+    Lines::Sources sources = Lines::Load(SharedFolder());
+    sources.ocr.where = Lines::OcrBuiltIn;
+    sources.ocr.builtin_engine = builtin;
+    if (!Lines::Save(SharedFolder(), sources)) {
+        sounds.Play(Sound::Refuse);
+        Say(QStringLiteral("Couldn't save the OCR settings. Check that Furoshiki's data folder can be written"));
+        return;
+    }
+    LocalOcr::UseReader(builtin);
+    Changed();
+    auto go_on = [this] {
+        if (!wizard) {
+            return;
+        }
+        Wizard& now = *wizard;
+        LocalOcr::Reset();
+        now.client.Set(OcrInUse(now.helper));
+        now.helper_ok = true;
+        sounds.Play(Sound::Select);
+        if (now.helper_only) {
+            CloseWizard();
+            Say(QStringLiteral("OCR reads with %1").arg(LocalOcr::EngineName(now.helper.builtin_engine)));
+            return;
+        }
+        WizardGo(now.window.title.isEmpty() && !now.core ? Wizard::Window : Wizard::Area);
+    };
+    if (WizardEngineReady(id)) {
+        go_on();
+        return;
+    }
+    if (id == OcrEngines::OneOcr) {
+        QString error;
+        if (!OcrEngines::CopyOneOcr(&error)) {
+            sounds.Play(Sound::Refuse);
+            w.engine_said = error.toUpper();
+            update();
+            return;
+        }
+        go_on();
+        return;
+    }
+    w.download_queue.clear();
+    if (!OcrEngines::Installed(id)) {
+        w.download_queue.append(id);
+    }
+    sounds.Play(Sound::Select);
+    w.engine_said.clear();
+    WizardNextDownload(go_on);
+}
+
+void HomeWindow::WizardNextDownload(std::function<void()> then) {
+    if (!wizard) {
+        return;
+    }
+    Wizard& w = *wizard;
+    if (w.download_queue.isEmpty()) {
+        then();
+        return;
+    }
+    const QList<OcrEngines::Engine> engines = OcrEngines::List();
+    const OcrEngines::Engine* engine = OcrEngines::Find(engines, w.download_queue.takeFirst());
+    if (!engine) {
+        sounds.Play(Sound::Refuse);
+        w.engine_said = QStringLiteral("THIS ENGINE CAN'T BE DOWNLOADED FOR THIS COMPUTER");
+        update();
+        return;
+    }
+    auto* made = new OcrEngines::Download(*engine, this);
+    w.download = made;
+    w.download_done = 0;
+    w.download_total = engine->Size();
+    Wizard* mine = wizard.get();
+    connect(made, &OcrEngines::Download::Progress, this, [this, mine](qint64 done, qint64 total) {
+        if (wizard.get() == mine) {
+            mine->download_done = done;
+            mine->download_total = total;
+            update();
+        }
+    });
+    connect(made, &OcrEngines::Download::Finished, this, [this, mine, made, then](bool ok, const QString& error) {
+        made->deleteLater();
+        if (wizard.get() != mine) {
+            return;
+        }
+        mine->download = nullptr;
+        if (!ok) {
+            mine->download_queue.clear();
+            if (!error.isEmpty()) {
+                sounds.Play(Sound::Refuse);
+            }
+            mine->engine_said = error.isEmpty() ? QString() : error.toUpper();
+            update();
+            return;
+        }
+        WizardNextDownload(then);
+    });
+    made->Start();
+    update();
 }
 
 void HomeWindow::PaintWizard(QPainter& p) {
@@ -1262,20 +1420,20 @@ void HomeWindow::PaintWizard(QPainter& p) {
     // Door A: doors, where the games are, what was found. Doors B and C: doors, the kind of game,
     // then a window's steps or a console game's.
     const bool window_way = w.door == 1 && (w.step == Wizard::Window || w.step == Wizard::Helper || w.step == Wizard::Area || w.step == Wizard::Name);
-    int steps = w.step == Wizard::Doors || w.door == 0 ? 3 : !window_way && w.step != Wizard::Kind ? 3 : w.ocr_door ? 5 : HookStepCount();
+    int steps = w.step == Wizard::Doors || w.door == 0 ? 3 : !window_way && w.step != Wizard::Kind ? 3 : HookStepCount();
     int step = w.step == Wizard::Doors ? 1 : w.step == Wizard::Furoshiki || w.step == Wizard::Kind ? 2 : w.step == Wizard::Name ? steps
                : w.step == Wizard::Window || w.step == Wizard::Found || w.step == Wizard::Console || w.step == Wizard::Game ? 3 : 4;
     if (w.door == 1 && (w.step == Wizard::Helper || w.step == Wizard::Area || (w.step == Wizard::Name && w.by_ocr))) {
         // Window OCR step count: doors, kind, window, optional match step (if process known
         // and hooking was offered), optional helper setup step, OCR area, and title name.
-        const int before = 3 + (w.game.name.isEmpty() || w.ocr_door ? 0 : 1), helper = w.helper_seen ? 1 : 0;
+        const int before = 3 + (w.game.name.isEmpty() ? 0 : 1), helper = w.helper_seen ? 1 : 0;
         steps = before + helper + 2;
         step = w.step == Wizard::Helper ? before + 1 : w.step == Wizard::Area ? before + helper + 1 : steps;
     }
     double x = ShelfLeft;
     x += Put(p, small, x, 49, QStringLiteral("‹  LIBRARY"), Mix(l.muted, l.ink, Ease(20, 0, ShelfHovered(20, 0))));
     x += Put(p, small, x, 49, QStringLiteral(" · "), l.muted);
-    x += Put(p, small, x, 49, w.core ? QStringLiteral("TEXT AREA") : w.helper_only ? (w.service ? QStringLiteral("OCR SERVICE") : QStringLiteral("OCR HELPER")) : QStringLiteral("ADD GAME"), l.ink);
+    x += Put(p, small, x, 49, w.core ? QStringLiteral("TEXT AREA") : w.helper_only ? (w.service ? QStringLiteral("OCR SERVICE") : QStringLiteral("OCR ENGINE")) : QStringLiteral("ADD GAME"), l.ink);
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
     if (!w.helper_only && !w.core) {
@@ -1340,9 +1498,19 @@ void HomeWindow::PaintWizard(QPainter& p) {
         key_label = w.row == 0 ? QStringLiteral("CHOOSE FILE") : QStringLiteral("ADD AND PLAY");
         break;
     case Wizard::Helper:
-        question = w.service ? QStringLiteral("WHERE IS THE OCR SERVICE?") : QStringLiteral("WHERE IS THE OCR HELPER?");
-        keys = w.MoreFields() ? QStringLiteral("↑ ↓ FIELD   TYPE OR PASTE   ENTER TEST   ESC BACK") : QStringLiteral("TYPE OR PASTE   ENTER TEST   ESC BACK");
-        key_label = w.helper_asking ? QStringLiteral("TESTING…") : QStringLiteral("TEST CONNECTION");
+        if (w.service) {
+            question = QStringLiteral("WHERE IS THE OCR SERVICE?");
+            keys = QStringLiteral("↑ ↓ FIELD   TYPE OR PASTE   ENTER TEST   ESC BACK");
+            key_label = w.helper_asking ? QStringLiteral("TESTING…") : QStringLiteral("TEST CONNECTION");
+        } else {
+            const QString id = WizardEngines().value(w.field);
+            question = QStringLiteral("WHICH ENGINE READS THE TEXT?");
+            keys = w.download ? QStringLiteral("ESC CANCEL") : QStringLiteral("↑ ↓ CHOOSE   ENTER USE   ESC BACK");
+            key_label = w.download                           ? QStringLiteral("DOWNLOADING…")
+                        : WizardEngineReady(id) ? QStringLiteral("USE")
+                        : id == OcrEngines::OneOcr           ? QStringLiteral("SET UP AND USE")
+                                                             : QStringLiteral("DOWNLOAD AND USE");
+        }
         break;
     case Wizard::Window:
         question = QStringLiteral("WHICH WINDOW?");
@@ -1432,18 +1600,20 @@ void HomeWindow::PaintWizard(QPainter& p) {
         if (pc_games > 0) {
             first_facts.append({QStringLiteral("PC GAMES"), QString::number(pc_games)});
         }
+        const QString ocr_fact = OcrWhere(sources.ocr) == Lines::OcrOnService
+                                     ? QStringLiteral("OCR SERVICE")
+                                     : LocalOcr::EngineName(sources.ocr.builtin_engine).toUpper();
         const QList<QPair<QString, QString>> door_facts[] = {
             first_facts,
-            {{QStringLiteral("SCRIPTS"), QStringLiteral("AGENT")},
-             {QStringLiteral("HOOKS"), QStringLiteral("LUNAHOOK, TEXTRACTOR")}},
-            {{QStringLiteral("RUNS ON"), OcrWhere(sources.ocr) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")},
-             {QStringLiteral("ADDRESS"), OcrInUse(sources.ocr).address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(OcrInUse(sources.ocr).address).authority()}},
+            {{QStringLiteral("HOOKS"), QStringLiteral("AGENT, LUNAHOOK, TEXTRACTOR")},
+             {QStringLiteral("OCR"), ocr_fact}},
             {{QStringLiteral("SOURCES"), QStringLiteral("WEBSOCKET, CLIPBOARD")},
              {QStringLiteral("ADDRESS"), sources.address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(sources.address).authority()}},
         };
-        const QString door_about[] = {pc_games > 0 ? QStringLiteral("CONSOLE GAMES AND SUPPORTED PC GAMES") : QStringLiteral("CONSOLE GAMES"), QStringLiteral("PC GAMES OR CONSOLE GAMES WITHOUT A SCRIPT"),
-                                      QStringLiteral("ANY WINDOW OR CONSOLE GAMES WITHOUT A SCRIPT"), QStringLiteral("EXTERNAL TEXTHOOKER OR CLIPBOARD")};
-        const ReadBy door_marks[] = {ReadBy::Script, ReadBy::Hook, ReadBy::Ocr};
+        const QString door_about[] = {pc_games > 0 ? QStringLiteral("CONSOLE GAMES AND SUPPORTED PC GAMES") : QStringLiteral("CONSOLE GAMES"),
+                                      QStringLiteral("PC GAMES, ANY WINDOW, OR CONSOLE GAMES WITHOUT A SCRIPT"),
+                                      QStringLiteral("EXTERNAL TEXTHOOKER OR CLIPBOARD")};
+        const ReadBy door_marks[] = {ReadBy::Script, ReadBy::Hook};
         p.fillRect(QRectF(ShelfLeft, WizardTop, ShelfRight - ShelfLeft, 1), l.rule);
         for (int i = 0; i < DoorCount; ++i) {
             const bool on = i == w.shown;
@@ -1464,7 +1634,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             // The door's name after the mark its games have on the shelf (a texthooker's has none).
             const QFont door_face = ShelfFont(l.display, 16, 0.03);
             double name_x = inner;
-            if (i < 3) {
+            if (i < 2) {
                 name_x = PutReadBy(p, door_face, inner, WizardTop + 142, door_marks[i], i == 0 ? l.ink : l.muted, l.muted, false) + 12;
             }
             Put(p, door_face, name_x, WizardTop + 142, Paint::Fit(QLatin1String(DoorNames[i]), door_face, inner + room - name_x), on ? l.ink : Mix(l.muted, l.ink, lit));
@@ -1537,18 +1707,25 @@ void HomeWindow::PaintWizard(QPainter& p) {
         }
         facts(WizardTop + 27, known);
     } else if (w.step == Wizard::Kind) {
-        w.row = std::clamp(w.row, 0, 1);
-        const QList<QPair<QString, QString>> list =
-            w.ocr_door ? QList<QPair<QString, QString>>{{QStringLiteral("Game window"), QStringLiteral("ANY APP")},
-                                                       {QStringLiteral("Console game without a script"), QStringLiteral("IN AN EMULATOR")}}
-                       : QList<QPair<QString, QString>>{{QStringLiteral("PC game window"), QStringLiteral("RUNNING APP")},
-                                                       {QStringLiteral("Console game without a script"), QStringLiteral("IN AN EMULATOR")}};
+        w.row = std::clamp(w.row, 0, 2);
+        const QList<QPair<QString, QString>> list = {
+            {QStringLiteral("Game window"), QStringLiteral("PC GAME OR ANY APP")},
+            {QStringLiteral("Console game by OCR"), QStringLiteral("IN AN EMULATOR")},
+            {QStringLiteral("Console game by text hook"), QStringLiteral("IN AN EMULATOR")},
+        };
         rows(ShelfLeft, table_width, WizardTop + 30, list, w.row, 21);
-        QList<QPair<QString, QString>> known{{QStringLiteral("TEXT FROM"), w.ocr_door ? QStringLiteral("OCR") : QStringLiteral("TEXT HOOK")}};
-        if (w.ocr_door) {
-            known.append({QStringLiteral("RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")});
+        QList<QPair<QString, QString>> known;
+        if (w.row == 0) {
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("HOOK OR OCR")},
+                     {QStringLiteral("HOOKS"), QStringLiteral("AGENT · LUNAHOOK · TEXTRACTOR")},
+                     {QStringLiteral("OCR"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE")
+                                                                                       : LocalOcr::EngineName(w.helper.builtin_engine).toUpper()}};
+        } else if (w.row == 1) {
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("OCR")},
+                     {QStringLiteral("RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")}};
         } else {
-            known.append({QStringLiteral("HOOKS"), w.row == 0 ? QStringLiteral("AGENT · LUNAHOOK · TEXTRACTOR") : QStringLiteral("AGENT · LUNAHOOK")});
+            known = {{QStringLiteral("TEXT FROM"), QStringLiteral("TEXT HOOK")},
+                     {QStringLiteral("HOOKS"), QStringLiteral("AGENT · LUNAHOOK")}};
         }
         facts(WizardTop + 27, known);
     } else if (w.step == Wizard::Found) {
@@ -1651,22 +1828,56 @@ void HomeWindow::PaintWizard(QPainter& p) {
         facts(WizardTop + 27, {{QStringLiteral("TEXT FROM"), QStringLiteral("OCR")},
                                {QStringLiteral("GAMES FOUND"), QString::number(count - 1)},
                                {QStringLiteral("RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")},
-                               {QStringLiteral("ADDRESS"), use.address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(use.address).authority()}});
+                               OcrWhere(w.helper) == Lines::OcrOnService
+                                   ? std::pair<QString, QString>{QStringLiteral("ADDRESS"), use.address.isEmpty() ? QStringLiteral("NOT SET") : QUrl(use.address).authority()}
+                                   : std::pair<QString, QString>{QStringLiteral("ENGINE"), LocalOcr::EngineName(w.helper.builtin_engine).toUpper()}});
+    } else if (w.step == Wizard::Helper && !w.service) {
+        // The engines this computer offers: each one's name and what it needs, the one in hand
+        // marked; Enter uses it, downloading it or copying it from the Snipping Tool first.
+        const QStringList engines = WizardEngines();
+        w.field = std::clamp(w.field, 0, std::max(0, static_cast<int>(engines.size()) - 1));
+        const QFont name_face = ShelfFont(l.display, 21, 0.03);
+        double y = WizardTop + 36;
+        for (int i = 0; i < engines.size(); ++i) {
+            const bool on = i == w.field;
+            if (on) {
+                p.fillRect(QRectF(ShelfLeft, y - 16, 3, 50), l.accent);
+            }
+            Put(p, name_face, ShelfLeft + 16, y + 6, LocalOcr::EngineName(engines[i]).toUpper(), on ? l.ink : l.muted);
+            Put(p, tiny, ShelfLeft + 16, y + 26, WizardEngineState(engines[i]), on ? l.ink : l.muted);
+            shelf_hits.append({QRectF(ShelfLeft, y - 18, table_width, 54), 21, i});
+            y += 62;
+        }
+        const QString id = engines.value(w.field);
+        const QString state = w.download ? (w.download_total > 0 ? QStringLiteral("DOWNLOADING · %1%").arg(qRound(100.0 * w.download_done / w.download_total))
+                                                                 : QStringLiteral("DOWNLOADING"))
+                              : WizardEngineReady(id) ? QStringLiteral("READY")
+                                                                                                      : QStringLiteral("NOT READY");
+        const double after = facts(WizardTop + 27, {{QStringLiteral("ENGINE"), LocalOcr::EngineName(id).toUpper()},
+                                                    {QStringLiteral("RUNS"), id == OcrEngines::GoogleLens ? QStringLiteral("GOOGLE") : QStringLiteral("LOCAL")},
+                                                    {QStringLiteral("STATUS"), state}});
+        QString about = id == OcrEngines::GoogleLens ? QStringLiteral("SENDS EACH TEXT AREA TO GOOGLE FOR RECOGNITION. NO DOWNLOAD NEEDED.")
+                        : id == OcrEngines::OneOcr   ? QStringLiteral("USES WINDOWS 11'S SNIPPING TOOL OCR ENGINE, COPIED LOCALLY.")
+                        : id == OcrEngines::ScreenAi ? QStringLiteral("CHROME'S LOCAL TEXT RECOGNITION ENGINE, DOWNLOADED FROM GOOGLE. RUNS LOCALLY.")
+                        : id == OcrEngines::Vocr     ? QStringLiteral("FAST LOCAL OCR FOR HORIZONTAL VISUAL NOVEL DIALOGUE.")
+                                                     : QStringLiteral("BUILT FOR HORIZONTAL AND VERTICAL GAME TEXT. RUNS LOCALLY.");
+        if (!w.engine_said.isEmpty()) {
+            about = w.engine_said;
+        }
+        Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, key.top() - after - 12), about,
+                w.engine_said.isEmpty() ? l.muted : l.accent);
     } else if (w.step == Wizard::Helper) {
         const QFont field_face = ShelfFont(l.mono, 19, 0.02);
         const QString labels[] = {QStringLiteral("ADDRESS"), QStringLiteral("PICTURE SOURCE"), QStringLiteral("TOKEN")};
         const QString known = KnownOcrService();
-        const QString hints[] = {w.service ? (known.isEmpty() ? QStringLiteral("https://host:8794") : known) : QStringLiteral("http://127.0.0.1:8794"), QStringLiteral("furoshiki"),
-                                 w.service ? QStringLiteral("from service settings") : QStringLiteral("from helper settings")};
+        const QString hints[] = {known.isEmpty() ? QStringLiteral("https://host:8794") : known, QStringLiteral("furoshiki"), QStringLiteral("from service settings")};
         // Mask the token, displaying only its last four characters.
-        const QString& whole = w.service ? w.helper.service_token : w.helper.token;
+        const QString& whole = w.helper.service_token;
         const QString token = whole.isEmpty() ? QString() : QString(std::max<qsizetype>(0, whole.size() - 4), QChar(0x2022)) + whole.right(4);
-        const QString values[] = {w.service ? w.helper.service_address : w.helper.address, w.service ? w.helper.service_source : w.helper.source, token};
+        const QString values[] = {w.helper.service_address, w.helper.service_source, token};
         double y = WizardTop + 36;
-        // Show only the address field unless source/token fields are required (Wizard::MoreFields).
-        const int fields = w.MoreFields() ? 3 : 1;
-        w.field = std::clamp(w.field, 0, fields - 1);
-        for (int i = 0; i < fields; ++i) {
+        w.field = std::clamp(w.field, 0, 2);
+        for (int i = 0; i < 3; ++i) {
             const bool on = i == w.field;
             if (on) {
                 p.fillRect(QRectF(ShelfLeft, y - 12, 3, 62), l.accent);
@@ -1676,19 +1887,11 @@ void HomeWindow::PaintWizard(QPainter& p) {
             shelf_hits.append({QRectF(ShelfLeft, y - 14, table_width, 66), 21, i});
             y += 84;
         }
-        const QString said = w.helper_asking ? QStringLiteral("%1 %2").arg(OcrHelper::Instance().Starting() ? QStringLiteral("STARTING THE OCR HELPER AT") : QStringLiteral("TESTING"), w.client.Helper().address)
-                             : w.helper_said;
-        double after = facts(WizardTop + 27, {{w.service ? QStringLiteral("OCR SERVICE") : QStringLiteral("OCR HELPER"),
-                                               w.helper_ok ? QStringLiteral("CONNECTED") : w.helper_asking ? QStringLiteral("TESTING…") : QStringLiteral("NOT TESTED")},
-                                              {QStringLiteral("OCR RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")}});
-        // Render connection status below the summary table, followed by local helper download instructions.
+        const QString said = w.helper_asking ? QStringLiteral("TESTING %1").arg(w.client.Helper().address) : w.helper_said;
+        double after = facts(WizardTop + 27, {{QStringLiteral("OCR SERVICE"),
+                                               w.helper_ok ? QStringLiteral("CONNECTED") : w.helper_asking ? QStringLiteral("TESTING…") : QStringLiteral("NOT TESTED")}});
         if (!said.isEmpty()) {
-            after += Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 110), said, w.helper_ok ? l.ink : l.muted) + 14;
-        }
-        if (!w.service && !w.helper_ok) {
-            Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, key.top() - after - 12),
-                    QStringLiteral("THE OCR HELPER IS A SEPARATE DOWNLOAD FROM THE FUROSHIKI RELEASES PAGE: Furoshiki-ocr-helper.zip. UNZIP IT INTO FUROSHIKI'S FOLDER AND RUN install.cmd. FUROSHIKI THEN FINDS IT BY ITSELF."),
-                    l.muted);
+            Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 110), said, w.helper_ok ? l.ink : l.muted);
         }
     } else if (w.step == Wizard::Window) {
         // Grid of live window thumbnails (four columns), highlighting the selected window.
@@ -1696,7 +1899,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
         // Layout two rows of thumbnails with captions above the footer status line.
         const double gap = 20, cell = (ShelfRight - ShelfLeft - gap * (WindowColumns - 1)) / WindowColumns, under = 36;
         const double pitch = (bottom - 58 - (WizardTop + 4)) / WindowRows, tall = std::min(cell * 9 / 16, pitch - under);
-        const int first_row = std::max(0, w.row / WindowColumns - (WindowRows - 1));
+        const int first_row = FirstWindowRow(w.row);
         const QFont caption = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 13.5);
         for (int i = first_row * WindowColumns; i < std::min(count, (first_row + WindowRows) * WindowColumns); ++i) {
             const bool on = i == w.row;
@@ -1705,14 +1908,15 @@ void HomeWindow::PaintWizard(QPainter& p) {
             const double lit = Ease(21, i, ShelfHovered(21, i)), taken = Ease(25, i, on);
             const double seen = 0.6 + 0.4 * std::max(taken, 0.6 * lit);
             p.fillRect(box, l.raised);
-            const QImage& thumb = w.thumbs.value(i);
+            const Windows::Shot shot = w.shots.value(i);
+            const QImage& thumb = shot.picture;
             if (!thumb.isNull()) {
                 const double scale = std::min(box.width() / thumb.width(), box.height() / thumb.height());
                 const QSizeF size(thumb.width() * scale, thumb.height() * scale);
                 p.setOpacity(p.opacity() * seen);
                 p.drawImage(QRectF(box.center().x() - size.width() / 2, box.center().y() - size.height() / 2, size.width(), size.height()), thumb);
                 p.setOpacity(p.opacity() / seen);
-            } else {
+            } else if (shot.at >= 0) { // not while its first picture is still to be taken
                 Put(p, tiny, box.center().x(), box.center().y() + 3, QStringLiteral("NO PICTURE"), l.muted, 2);
             }
             p.setPen(QPen(Mix(l.rule, l.ink, std::max(taken, 0.6 * lit)), 1));
@@ -1730,7 +1934,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             Put(p, ShelfFont(l.display, 19, 0.04), ShelfLeft, WizardTop + 60, QStringLiteral("NO OPEN WINDOWS"), l.muted);
         }
         Put(p, small, ShelfLeft, bottom - 14, QStringLiteral("%1 %2%3").arg(count).arg(count == 1 ? QStringLiteral("WINDOW") : QStringLiteral("WINDOWS"))
-                .arg(w.helper_asking ? (OcrHelper::Instance().Starting() ? QStringLiteral(" · STARTING THE OCR HELPER…") : QStringLiteral(" · CONNECTING TO THE OCR HELPER…")) : w.helper_ok ? QStringLiteral(" · OCR HELPER CONNECTED") : QString()), l.muted);
+                .arg(!w.service ? QString() : w.helper_asking ? QStringLiteral(" · CONNECTING TO THE OCR SERVICE…") : w.helper_ok ? QStringLiteral(" · OCR SERVICE CONNECTED") : QString()), l.muted);
     } else if (w.step == Wizard::Area) {
         // Fit the captured window image in the left column, dimming everything outside the
         // OCR capture boxes and highlighting the active box with a corner handle.
@@ -1763,7 +1967,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
         // Draw each OCR box with its label; highlight the active box and use a dashed border
         // for on-request boxes.
         const auto kind_of = [&](int i) {
-            return i == 0 ? QStringLiteral("MAIN") : w.boxes[i].ask ? QStringLiteral("ON REQUEST") : QStringLiteral("EXTRA");
+            return w.boxes[i].ask ? QStringLiteral("ON REQUEST") : w.core_script ? QStringLiteral("AUTOMATIC") : i == 0 ? QStringLiteral("MAIN") : QStringLiteral("EXTRA");
         };
         for (int i = 0; i < w.boxes.size(); ++i) {
             const bool on = i == w.box;
@@ -1790,9 +1994,13 @@ void HomeWindow::PaintWizard(QPainter& p) {
         {
             double at = WizardSide;
             const QPair<QString, int> words[] = {{QStringLiteral("N ADD AREA"), Qt::Key_N}, {QStringLiteral("M ADD ON REQUEST"), Qt::Key_M},
+                                                 {QStringLiteral("R ON REQUEST OR AUTOMATIC"), Qt::Key_R},
                                                  {QStringLiteral("TAB NEXT"), Qt::Key_Tab}, {QStringLiteral("X REMOVE"), Qt::Key_X}};
             for (const auto& word : words) {
-                const bool can = word.second == Qt::Key_X ? w.box > 0 : word.second == Qt::Key_Tab ? w.boxes.size() > 1 : w.boxes.size() < 8;
+                const bool can = word.second == Qt::Key_X   ? w.box > 0 || (w.core_script && w.boxes.size() > 1)
+                                 : word.second == Qt::Key_R ? w.box > 0 || w.core_script
+                                 : word.second == Qt::Key_Tab ? w.boxes.size() > 1
+                                                              : w.boxes.size() < 8;
                 const double wide = Put(p, tiny, at, after + 4, word.first, can ? Mix(l.muted, l.ink, Ease(26, word.second & 0xffff, ShelfHovered(26, word.second))) : Faded(l.muted, 0.45));
                 shelf_hits.append({QRectF(at - 4, after - 12, wide + 8, 24), 26, word.second});
                 at += wide + 16;

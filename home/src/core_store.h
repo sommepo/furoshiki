@@ -127,6 +127,9 @@ struct Installed {
 /// Reads core.json's text with its extra fields; false when it is no core.json.
 [[nodiscard]] bool ParseInstalled(const QByteArray& text, Installed& out, QString& error);
 
+/// Whether `folder` holds the core `id` whole: a core.json that names it, and its library.
+[[nodiscard]] bool HoldsCore(const QString& folder, const QString& id);
+
 /// Marks the core in `folder` as installed from a file (core.json's "source": "local").
 void MarkLocal(const QString& folder);
 
@@ -136,6 +139,7 @@ void MarkLocal(const QString& folder);
 [[nodiscard]] bool Place(const QString& cores, const QString& id, bool loaded, bool& staged, QString& error);
 
 /// Removes the user-data copy of a core (its revision before too); a loaded one at the next start.
+/// `<id>.remove` marks the removal until it is done, so that one stopped half way is finished.
 [[nodiscard]] bool Remove(const QString& cores, const QString& id, bool loaded, bool& later, QString& error);
 
 /// Puts the revision before back (`<id>.prev` becomes `<id>`, the current one dropped); a loaded
@@ -148,9 +152,11 @@ void MarkLocal(const QString& folder);
 /// Whether the folder has a revision before for Roll back, and which (0 when unknown).
 [[nodiscard]] bool HasPrevious(const QString& cores, const QString& id, int* revision = nullptr);
 
-/// Applies what waits for this start (staged updates, removals, roll backs) and clears what an
+/// Applies what waits for this start (staged updates, removals, roll backs), puts the revision
+/// before back where an update or a roll back stopped between its renames, and clears what an
 /// install left unfinished. Called before any core is found or loaded, by the one Furoshiki
-/// running. Returns a line a change, for the log.
+/// running. Returns a line a change, for the log. The rules are the folder examples in
+/// shared/cores/tests/install_examples.json, which Android's installer follows too.
 [[nodiscard]] QStringList ApplyPending(const QString& cores);
 
 /// The crash mark around a core's start (`<cores>/<id>.loading`): written before the core is

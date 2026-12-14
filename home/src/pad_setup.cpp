@@ -145,7 +145,7 @@ void PadSetup::Learnt(const QString& input) {
     if (shortcuts.assign && shortcuts.assign(action, input)) {
         note = QStringLiteral("%1: %2").arg(shortcuts.label ? shortcuts.label(action) : action, name);
     } else {
-        note = QStringLiteral("Couldn't put it on %1. Try another button.").arg(name);
+        note = QStringLiteral("Couldn't bind %1. Try another button.").arg(name);
     }
 }
 
@@ -402,7 +402,7 @@ void PadSetup::paintEvent(QPaintEvent*) {
         p.setFont(look.font(1, 18, 0));
         p.setPen(look.muted);
         p.drawText(QRectF(Left, 252, Right - Left, 30), Qt::AlignLeft | Qt::AlignVCenter,
-                   QStringLiteral("Any face button answers. Press another to change the answer."));
+                   QStringLiteral("Press any face button to select a layout."));
         const QFont row_face = look.font(1, 18, 0);
         double y = 304;
         for (int i = 0; i < static_cast<int>(std::size(LayoutRows)); ++i) {
@@ -430,7 +430,7 @@ void PadSetup::paintEvent(QPaintEvent*) {
         p.setFont(look.font(1, 20, 0));
         p.setPen(note.isEmpty() ? look.ink : look.accent);
         p.drawText(QRectF(Left, 480, Right - Left, 34), Qt::AlignLeft | Qt::AlignVCenter,
-                   note.isEmpty() ? (pressed ? PadNames::LayoutAnswer(answer) : QStringLiteral("Not pressed yet: ") + PadNames::LayoutAnswer(answer))
+                   note.isEmpty() ? (pressed ? PadNames::LayoutAnswer(answer) : QStringLiteral("Detected: ") + PadNames::LayoutAnswer(answer))
                                   : note);
         p.setOpacity(shown);
         p.resetTransform();

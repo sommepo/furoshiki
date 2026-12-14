@@ -141,6 +141,10 @@ bool AnkiBox::Open() {
     } catch (const std::exception&) {
         // Without the list the common markers are still offered.
     }
+    pending.clear();
+    for (const ReaderUi::Miner::Pending& card : ReaderUi::Miner::PendingCards()) {
+        pending.append({card.id, card.title, card.deck, card.refused, card.missing_picture, card.missing_clip});
+    }
     status.clear();
     trouble = false;
     busy = false;
@@ -197,7 +201,7 @@ void AnkiBox::Save() {
     // user, instead of at the first card.
     const bool any = std::any_of(kept.cbegin(), kept.cend(), [](const QString& value) { return !value.trimmed().isEmpty(); });
     if (enabled && !names.isEmpty() && !any) {
-        status = QStringLiteral("Nothing was saved: no field has any content yet. Choose what goes in at least one field, then Save.");
+        status = QStringLiteral("Nothing saved: map at least one field first.");
         trouble = true;
         Play(3);
         update();
@@ -310,7 +314,7 @@ void AnkiBox::Connect(bool quiet) {
             if (!problem.isEmpty()) {
                 // Explain connection prerequisites when the initial connect attempt fails.
                 trouble = !quiet;
-                status = quiet ? QStringLiteral("Anki did not answer. Open Anki with the AnkiConnect add-on (code 2055492159), then press Connect.")
+                status = quiet ? QStringLiteral("Couldn't connect to Anki. Open Anki with the AnkiConnect add-on (code 2055492159), then press Connect.")
                                : problem + QStringLiteral(" Anki must be open, with the AnkiConnect add-on (code 2055492159).");
                 if (!quiet) {
                     more = true; // the address is the next thing to look at
@@ -332,7 +336,7 @@ void AnkiBox::Connect(bool quiet) {
                     // Enable Anki integration automatically on first setup when a deck and note type are found.
                     enabled = true;
                     changed = true;
-                    status = QStringLiteral("Connected. Chosen for you: deck \"%1\", note type \"%2\". Check them and the fields, then Save.").arg(deck, model);
+                    status = QStringLiteral("Connected. Auto-selected deck \"%1\" and note type \"%2\". Review the fields, then Save.").arg(deck, model);
                 } else {
                     status = QStringLiteral("Connected. Choose the deck and the note type your cards use, then Save.");
                 }
@@ -543,6 +547,95 @@ void AnkiBox::AskMarker(const QString& field, bool further) {
         if (index >= 0 && index < values.size()) {
             SetValue(QStringLiteral("field:") + field, values[index]);
         }
+    });
+}
+
+namespace {
+/// Why a waiting card is not sent by itself.
+QString WhyWaiting(const QString& refused, bool missing_picture, bool missing_clip) {
+    if (!refused.isEmpty()) {
+        return QStringLiteral("Anki error: ") + refused;
+    }
+    return missing_picture && missing_clip ? QStringLiteral("Screenshot and audio are no longer available")
+           : missing_picture               ? QStringLiteral("Screenshot is no longer available")
+                                           : QStringLiteral("Audio clip is no longer available");
+}
+} // namespace
+
+void AnkiBox::AskPending() {
+    pending.clear();
+    for (const ReaderUi::Miner::Pending& card : ReaderUi::Miner::PendingCards()) {
+        pending.append({card.id, card.title, card.deck, card.refused, card.missing_picture, card.missing_clip});
+    }
+    if (pending.isEmpty()) {
+        update();
+        return;
+    }
+    QList<Choice> choices;
+    for (const PendingCard& card : std::as_const(pending)) {
+        choices.append({card.title.isEmpty() ? QStringLiteral("Card") : card.title,
+                        WhyWaiting(card.refused, card.missing_picture, card.missing_clip)});
+    }
+    Ask(QStringLiteral("PENDING CARDS"), choices, 0, [this](int index) { AskPendingAnswer(index); });
+}
+
+void AnkiBox::AskPendingAnswer(int index) {
+    if (index < 0 || index >= pending.size()) {
+        return;
+    }
+    const PendingCard card = pending[index];
+    using Answer = ReaderUi::Miner::Answer;
+    // The whole reason, which the list may have cut short.
+    status = WhyWaiting(card.refused, card.missing_picture, card.missing_clip);
+    trouble = true;
+    QList<Choice> choices;
+    QList<int> answers;
+    const QString to = QStringLiteral("Deck: ") + card.deck;
+    if (card.missing_picture || card.missing_clip) {
+        choices.append({card.missing_picture && card.missing_clip ? QStringLiteral("Send without screenshot and audio")
+                        : card.missing_picture                    ? QStringLiteral("Send without screenshot")
+                                                                  : QStringLiteral("Send without audio"),
+                        to});
+        answers.append(static_cast<int>(Answer::SendWithoutMissing));
+    } else {
+        choices.append({QStringLiteral("Try again"), to});
+        answers.append(static_cast<int>(Answer::Retry));
+    }
+    choices.append({QStringLiteral("Discard…"), QStringLiteral("Deletes the card from this computer")});
+    answers.append(static_cast<int>(Answer::Discard));
+    Ask(card.title.isEmpty() ? QStringLiteral("CARD") : card.title, choices, 0, [this, card, answers](int chosen) {
+        if (chosen < 0 || chosen >= answers.size()) {
+            return;
+        }
+        if (answers[chosen] != static_cast<int>(Answer::Discard)) {
+            AnswerPending(card.id, answers[chosen]);
+            return;
+        }
+        Ask(QStringLiteral("DISCARD THIS CARD?"),
+            {{QStringLiteral("Keep"), {}}, {QStringLiteral("Discard"), card.title}}, 0, [this, card](int sure) {
+                if (sure == 1) {
+                    AnswerPending(card.id, static_cast<int>(Answer::Discard));
+                }
+            });
+    });
+}
+
+void AnkiBox::AnswerPending(const QString& id, int answer) {
+    const auto asked = static_cast<ReaderUi::Miner::Answer>(answer);
+    std::function<QString()> work = ReaderUi::Miner::AnswerPending(id, asked);
+    Run([this, work = std::move(work), asked] {
+        const QString failure = work();
+        return std::function<void()>([this, failure, asked] {
+            pending.clear();
+            for (const ReaderUi::Miner::Pending& card : ReaderUi::Miner::PendingCards()) {
+                pending.append({card.id, card.title, card.deck, card.refused, card.missing_picture, card.missing_clip});
+            }
+            trouble = !failure.isEmpty();
+            status = trouble ? failure
+                     : asked == ReaderUi::Miner::Answer::Discard ? QStringLiteral("Card discarded.")
+                                                                 : QStringLiteral("Card removed from queue.");
+            Play(trouble ? 3 : 1);
+        });
     });
 }
 
@@ -890,7 +983,10 @@ void AnkiBox::paintEvent(QPaintEvent*) {
     Put(p, style.head, Edge, 164, QStringLiteral("FIELD"), style.muted);
     Put(p, style.head, ContentLeft, 164, QStringLiteral("CONTENT"), style.muted);
     if (!names.isEmpty()) {
-        const QString said = QStringLiteral("AUTO-FILL FIELDS");
+        // A popular note type is named, as its whole template is filled in.
+        const QString known = ReaderApp::CardBuilder::KnownNoteType(names);
+        const QString said = known.isEmpty() ? QStringLiteral("AUTO-FILL FIELDS")
+                                             : QStringLiteral("FILL FIELDS FOR %1").arg(known.toUpper());
         const double wide = QFontMetricsF(style.head).horizontalAdvance(said);
         const bool over = lit();
         Put(p, style.head, right, 164, said, over ? style.ink : style.muted, 1);
@@ -910,7 +1006,7 @@ void AnkiBox::paintEvent(QPaintEvent*) {
     field_rows = std::max(1, static_cast<int>(std::floor((list_bottom - ListTop) / RowTall)));
     first_field = std::clamp(first_field, 0, std::max(0, static_cast<int>(names.size()) - field_rows));
     if (names.isEmpty()) {
-        Put(p, style.row, Edge, ListTop + 26, busy ? QStringLiteral("Asking Anki…") : QStringLiteral("Fields appear here once Anki is connected."),
+        Put(p, style.row, Edge, ListTop + 26, busy ? QStringLiteral("Connecting to Anki…") : QStringLiteral("Fields appear here once Anki is connected."),
             style.muted);
     }
     for (int row = 0; row < field_rows && first_field + row < names.size(); ++row) {
@@ -1036,6 +1132,21 @@ void AnkiBox::paintEvent(QPaintEvent*) {
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
         add(box, [this] { more = !more; });
+        // Only while a waiting card needs an answer: the way to those cards.
+        if (!pending.isEmpty()) {
+            const QString waiting = pending.size() == 1 ? QStringLiteral("1 CARD NEEDS AN ANSWER")
+                                                        : QStringLiteral("%1 CARDS NEED AN ANSWER").arg(pending.size());
+            const double left = box.right() + 22;
+            const QRectF link(left - 6, foot_top + 16, QFontMetricsF(style.mono_small).horizontalAdvance(waiting) + 12, 24);
+            const bool on = lit();
+            Put(p, style.mono_small, left, foot_top + 32, waiting, on ? style.ink : style.accent);
+            if (on && keys_on) {
+                p.setPen(QPen(style.ink, 1));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(link.adjusted(0.5, 0.5, -0.5, -0.5));
+            }
+            add(link, [this] { AskPending(); });
+        }
     }
     const double save_left = button(right, foot_top + 15, QStringLiteral("SAVE"), true, [this] { Save(); });
     button(save_left - 10, foot_top + 15, QStringLiteral("CANCEL"), false, [this] { Close(false); });

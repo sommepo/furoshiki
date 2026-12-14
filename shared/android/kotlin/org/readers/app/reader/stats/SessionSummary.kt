@@ -13,16 +13,25 @@ object SessionSummary {
     fun format(
         counters: ReadingCounters,
         paused: Boolean = false,
-        numbers: NumberFormat = NumberFormat.getIntegerInstance()
+        numbers: NumberFormat = NumberFormat.getIntegerInstance(),
+        dailyGoal: Int = 0,
+        todayCharacters: Long = -1L
     ): String = buildString {
         if (paused) append("paused · ")
-        append(numbers.format(counters.characters)).append('字')
+        if (dailyGoal > 0 && todayCharacters < 0L) {
+            append(numbers.format(counters.characters)).append('/').append(numbers.format(dailyGoal)).append('字')
+        } else {
+            append(numbers.format(counters.characters)).append('字')
+        }
         val speed = counters.charactersPerHour
         if (speed != null && counters.activeMs >= SPEED_AFTER_MS) {
             // To the nearest ten: the last digit would change with every line.
             append(" · ").append(numbers.format(Math.round(speed / 10.0) * 10)).append("/h")
         }
         append(" · ").append(duration(counters.activeMs))
+        if (dailyGoal > 0 && todayCharacters >= 0L) {
+            append(" · ").append(numbers.format(todayCharacters)).append('/').append(numbers.format(dailyGoal)).append('字')
+        }
     }
 
     /** "<1m", "12m" or "1h 05m": minutes, so that it does not tick. */

@@ -127,15 +127,15 @@ QString PlaySetting::Said(const QString& value) const {
             {QStringLiteral("popup.pitch/all"), QStringLiteral("Graph, reading & number")},
             {QStringLiteral("popup.fold/-1"), QStringLiteral("Automatic")},
             {QStringLiteral("popup.fold/0"), QStringLiteral("Never")},
-            {QStringLiteral("popup.fold/1"), QStringLiteral("After the first")},
-            {QStringLiteral("popup.fold/2"), QStringLiteral("After the first two")},
-            {QStringLiteral("popup.fold/3"), QStringLiteral("After the first three")},
+            {QStringLiteral("popup.fold/1"), QStringLiteral("After 1st")},
+            {QStringLiteral("popup.fold/2"), QStringLiteral("After 2nd")},
+            {QStringLiteral("popup.fold/3"), QStringLiteral("After 3rd")},
             {QStringLiteral("popup.frequency/auto"), QStringLiteral("One combined rank")},
             {QStringLiteral("popup.frequency/lists"), QStringLiteral("Every list")},
             {QStringLiteral("popup.recall/anki"), QStringLiteral("Words in Anki")},
-            {QStringLiteral("popup.recall/seen"), QStringLiteral("Words looked up before")},
+            {QStringLiteral("popup.recall/seen"), QStringLiteral("Previously looked up")},
             {QStringLiteral("popup.audio/button"), QStringLiteral("Speaker button")},
-            {QStringLiteral("popup.audio/auto"), QStringLiteral("Play when the popup opens")},
+            {QStringLiteral("popup.audio/auto"), QStringLiteral("Auto-play on lookup")},
             {QStringLiteral("popup.audio/off"), QStringLiteral("Off")},
         };
         const QString full = key + QLatin1Char('/') + value;
@@ -235,9 +235,37 @@ QString CommonLabel(const QString& key) {
 }
 
 PlaySettings::PlaySettings(QString file_) : file(std::move(file_)) {
+    found = ReadFile();
+}
+
+PlaySettings::Found PlaySettings::ReadFile() {
+    root = QJsonObject();
+    if (file.isEmpty() || !QFileInfo::exists(file)) {
+        return Found::Missing;
+    }
     QFile in(file);
-    if (in.open(QIODevice::ReadOnly)) {
-        root = QJsonDocument::fromJson(in.readAll()).object();
+    if (!in.open(QIODevice::ReadOnly)) {
+        return Found::Unreadable;
+    }
+    const QByteArray text = in.readAll();
+    if (in.error() != QFileDevice::NoError) {
+        return Found::Unreadable;
+    }
+    if (text.trimmed().isEmpty()) {
+        return Found::Missing;
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(text);
+    if (!document.isObject()) {
+        return Found::Damaged;
+    }
+    root = document.object();
+    return Found::Read;
+}
+
+void PlaySettings::Make(const Change& change) {
+    Apply(change);
+    if (found == Found::Unreadable) {
+        unsaved.append(change);
     }
 }
 
@@ -302,6 +330,29 @@ bool PlaySettings::IsSet(const QString& key, const QString& console, const QStri
 }
 
 void PlaySettings::Set(const QString& key, const QString& value, const QString& console, const QString& game) {
+    Make(Change{Change::Kind::Set, key, value, console, game, {}});
+}
+
+void PlaySettings::Apply(const Change& change) {
+    if (change.kind == Change::Kind::OldAppsRead) {
+        root.insert(QStringLiteral("old_apps_read"), true);
+        root.insert(QStringLiteral("format"), 1);
+        return;
+    }
+    if (change.kind == Change::Kind::Folders) {
+        QJsonObject all = root.value(QStringLiteral("folders")).toObject();
+        if (change.folders.isEmpty()) {
+            all.remove(change.console);
+        } else {
+            all.insert(change.console, QJsonArray::fromStringList(change.folders));
+        }
+        root.insert(QStringLiteral("folders"), all);
+        return;
+    }
+    const QString& key = change.key;
+    const QString& value = change.value;
+    const QString& console = change.console;
+    const QString& game = change.game;
     QJsonObject layer = LayerOf(console, game);
     if (value.isEmpty()) {
         layer.remove(key);
@@ -352,13 +403,7 @@ QStringList PlaySettings::Folders(const QString& console) const {
 }
 
 void PlaySettings::SetFolders(const QString& console, const QStringList& folders) {
-    QJsonObject all = root.value(QStringLiteral("folders")).toObject();
-    if (folders.isEmpty()) {
-        all.remove(console);
-    } else {
-        all.insert(console, QJsonArray::fromStringList(folders));
-    }
-    root.insert(QStringLiteral("folders"), all);
+    Make(Change{Change::Kind::Folders, {}, {}, console, {}, folders});
 }
 
 bool PlaySettings::HasGame(const QString& console, const QString& game) const {
@@ -370,13 +415,37 @@ bool PlaySettings::OldAppsRead() const {
 }
 
 void PlaySettings::SetOldAppsRead() {
-    root.insert(QStringLiteral("old_apps_read"), true);
-    root.insert(QStringLiteral("format"), 1);
+    Make(Change{Change::Kind::OldAppsRead, {}, {}, {}, {}, {}});
 }
 
-bool PlaySettings::Save() const {
+bool PlaySettings::Save() {
     if (file.isEmpty()) {
         return false;
+    }
+    if (found == Found::Unreadable) {
+        // Read again: what the file holds is the base, the changes made meanwhile go on top.
+        const QJsonObject shown = root;
+        const Found now = ReadFile();
+        if (now == Found::Unreadable) {
+            root = shown;
+            return false;
+        }
+        for (const Change& change : unsaved) {
+            Apply(change);
+        }
+        unsaved.clear();
+        found = now;
+    }
+    if (found == Found::Damaged) {
+        // Kept for recovery before it is replaced. An earlier copy is not written over.
+        QString copy = file + QStringLiteral(".damaged");
+        for (int n = 2; QFileInfo::exists(copy); ++n) {
+            copy = file + QStringLiteral(".damaged-%1").arg(n);
+        }
+        if (!QFile::copy(file, copy)) {
+            return false;
+        }
+        found = Found::Read;
     }
     QDir().mkpath(QFileInfo(file).absolutePath());
     QSaveFile out(file);
@@ -384,7 +453,11 @@ bool PlaySettings::Save() const {
         return false;
     }
     out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    return out.commit();
+    if (!out.commit()) {
+        return false;
+    }
+    found = Found::Read;
+    return true;
 }
 
 } // namespace Home

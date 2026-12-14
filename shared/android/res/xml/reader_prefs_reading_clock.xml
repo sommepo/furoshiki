@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The reading clock that the statistics count: paused by hand, and stopped by itself after a
+     while with nothing read (Settings, Library). -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <SwitchPreferenceCompat
+        app:key="reader_stats_paused"
+        app:defaultValue="false"
+        app:title="@string/reader_pref_stats_paused"
+        app:summary="@string/reader_pref_stats_paused_summary"
+        app:iconSpaceReserved="false" />
+    <SeekBarPreference
+        app:key="reader_idle_seconds"
+        app:defaultValue="30"
+        app:min="10"
+        android:max="300"
+        app:showSeekBarValue="true"
+        app:title="@string/reader_pref_idle_minutes"
+        app:iconSpaceReserved="false" />
+</PreferenceScreen>

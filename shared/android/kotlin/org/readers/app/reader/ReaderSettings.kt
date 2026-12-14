@@ -282,6 +282,12 @@ class ReaderSettings(context: Context) {
     val readSkipRank get() = (preferences.getString(KEY_READ_SKIP_RANK, null)?.toIntOrNull() ?: 1000).coerceIn(0, 100_000)
 
     /**
+     * Lookup mode's Next new word stops on a word whose cards were reviewed fewer times than
+     * this, as on a word not in Anki; 0 for off. Matches the desktop's ReadMinReviews.
+     */
+    val readMinReviews get() = (preferences.getString(KEY_READ_MIN_REVIEWS, null)?.toIntOrNull() ?: 0).coerceIn(0, 1000)
+
+    /**
      * A button's setting as the console in play has it (the controller mapping screen's layer
      * `<key>@<console>`, [ButtonMap]), else all consoles' plain key.
      */
@@ -409,6 +415,22 @@ class ReaderSettings(context: Context) {
             if (value == "console" || value in POPUP_THEMES) value!! else "popup"
         }
 
+    /** What the corner stats overlay counts: "session" (current session) or "day" (today, 4am rollover). */
+    val statsScope: String
+        get() = if (preferences.getString(KEY_STATS_SCOPE, "session") == "day") "day" else "session"
+
+    /** Show daily goal progress on the corner stats overlay when a daily goal is set. */
+    val statsGoal: Boolean
+        get() = preferences.getBoolean(KEY_STATS_GOAL, false)
+
+    /** Text size of the corner stats overlay as a percentage (60 to 200, default 100). */
+    val statsScale: Int
+        get() = preferences.getInt(KEY_STATS_SCALE, 100).coerceIn(60, 200)
+
+    /** Daily character reading goal mirrored from the home screen for the in-game overlay (0 = off). */
+    val dailyGoal: Int
+        get() = preferences.getInt(KEY_DAILY_GOAL, 0).coerceAtLeast(0)
+
     // ---- Text output ----
     val textHookEnabled get() = preferences.getBoolean(KEY_HOOK_ENABLED, false)
     val textHookPort get() = preferences.getString(KEY_HOOK_PORT, "6677")!!.toIntOrNull() ?: 6677
@@ -505,7 +527,22 @@ class ReaderSettings(context: Context) {
      */
     val ankiFieldMap: String
         get() {
-            val stored = preferences.getString(KEY_ANKI_FIELDS, "")!!
+            var stored = preferences.getString(KEY_ANKI_FIELDS, "")!!
+            // A field for the word's sound set to {audio} as a Yomitan guide says gets the word's sound.
+            if (stored.isNotEmpty()) {
+                val word = try {
+                    org.readers.app.reader.anki.CardBuilder.run {
+                        val mapping = parseMapping(stored)
+                        yomitanWordAudio(mapping).takeIf { it != mapping }?.let { mappingToJson(it) }
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                if (word != null) {
+                    stored = word
+                    preferences.edit().putString(KEY_ANKI_FIELDS, word).apply()
+                }
+            }
             if (stored.isEmpty() || preferences.getBoolean(KEY_ANKI_WORD_AUDIO_OFFERED, false)) return stored
             val offered = try {
                 org.readers.app.reader.anki.CardBuilder.run { mappingToJson(offerWordAudio(parseMapping(stored))) }
@@ -741,6 +778,7 @@ class ReaderSettings(context: Context) {
         const val KEY_READ_MARK = "reader_read_mark"
         const val KEY_READ_HINTS = "reader_read_hints"
         const val KEY_READ_SKIP_RANK = "reader_read_skip_rank"
+        const val KEY_READ_MIN_REVIEWS = "reader_read_min_reviews"
         const val KEY_CURSOR_TOGGLE = "reader_cursor_toggle"
         const val KEY_CURSOR_SPEED = "reader_cursor_speed"
         const val KEY_HOVER_DELAY = "reader_hover_delay_ms"
@@ -794,6 +832,10 @@ class ReaderSettings(context: Context) {
         const val KEY_IDLE_MINUTES = "reader_idle_minutes"
         const val KEY_SESSION_HUD = "reader_session_hud"
         const val KEY_STATS_STYLE = "reader_stats_style"
+        const val KEY_STATS_SCOPE = "reader_stats_scope"
+        const val KEY_STATS_GOAL = "reader_stats_goal"
+        const val KEY_STATS_SCALE = "reader_stats_scale"
+        const val KEY_DAILY_GOAL = "reader_daily_goal"
         const val KEY_HOOK_ENABLED = "reader_texthook_enabled"
         const val KEY_HOOK_PORT = "reader_texthook_port"
         const val KEY_HOOK_LAN = "reader_texthook_lan"

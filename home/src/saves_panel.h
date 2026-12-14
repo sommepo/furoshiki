@@ -39,6 +39,14 @@ public:
     /// A game of the library, as a state or a save names it.
     struct GameRef {
         QString title, id, path, app;
+        /// How many of the console's games have a file of the name asked for, when the name
+        /// alone says which game it is: above 1 no game is given, as it could be any of them.
+        int same_name{};
+    };
+    /// A game of the library that one of the consoles here plays.
+    struct LibraryGame {
+        QString console; ///< the console's key ("psp")
+        QString title, id, path, app;
     };
     /// What save sync knows of one game (SaveSync::ConsoleHost::Note).
     struct Note {
@@ -74,11 +82,16 @@ public:
     std::function<void(const QString&)> say;
 
     std::function<QList<Console>()> consoles;
-    /// The library's game a state or save is named after (its ID, or for a state of a core made
-    /// from a libretro build its file's name); an empty title when the library has none.
-    std::function<GameRef(const QString& console, const QString& name)> game_of;
-    /// Starts the game and loads the slot once it runs. False when it cannot be started.
-    std::function<bool(const GameRef& game, const QString& console, int slot)> play;
+    /// The library's games of the consoles here. A state or save is matched to one of its own
+    /// console only: by its ID, or for a state named after a file alone by that file's name
+    /// when one game of the console has it.
+    std::function<QList<LibraryGame>()> games;
+    /// A title for an ID that is not in the library (a title record's), or empty.
+    std::function<QString(const QString& id)> title_of;
+    /// Starts the game and loads the slot once it runs: `saved` is when the chosen state was
+    /// written, so that a state of another disc in the same slot is not loaded in its place.
+    /// False when it cannot be started.
+    std::function<bool(const GameRef& game, const QString& console, int slot, qint64 saved)> play;
     /// Shows a file or folder in the system's file manager.
     std::function<void(const QString& path)> reveal;
     /// Chooses the folder a console's games keep their saves in (the foot's SAVE FOLDER…).
@@ -115,8 +128,11 @@ private:
     };
     /// A line of the list: one game, in the tab it is on.
     struct Row {
-        QString key; ///< unique in its tab: console|game
+        QString key; ///< unique in its tab: console|game (a state's with its ID and disc checksum)
         QString console, game, title, app_id, path, app;
+        QString edition;  ///< a PS2 state's disc checksum
+        QString named_id; ///< the game's ID where a state's file name has it
+        int same_name{};  ///< GameRef::same_name: above 1, the row's states could be several games
         // Save states
         QList<Slot> kept; ///< the states, newest first
         // Game saves and Sync
@@ -163,6 +179,20 @@ private:
     [[nodiscard]] double Width() const;
     [[nodiscard]] double Height() const;
     [[nodiscard]] QPixmap Picture(const QString& file) const;
+    /// The library's games by ID and by file name, for one reading of the folders.
+    struct GameIndex {
+        QHash<QString, QList<LibraryGame>> by_id, by_file;
+        std::function<QString(const QString&)> title_of;
+        [[nodiscard]] GameRef Of(const QString& console, const QString& name, const QString& id = {}) const;
+    };
+    [[nodiscard]] GameIndex Index() const;
+    /// What the consoles' folders hold: read on a worker thread (Reload), nothing of the page touched.
+    struct Read {
+        QList<Row> states, saves;
+    };
+    [[nodiscard]] static Read ReadFolders(const QList<Console>& known, const GameIndex& index);
+    void Apply(Read read);
+    quint64 reading{}; ///< counts the readings asked for: only the last one's result is shown
 
     DictionaryPanel::Style style;
     QLineEdit* search;

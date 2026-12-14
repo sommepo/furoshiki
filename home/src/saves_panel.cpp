@@ -14,6 +14,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
+#include <QThreadPool>
 #include <QWheelEvent>
 #include "saves_index.h"
 #include "saves_panel.h"
@@ -196,17 +198,74 @@ const QList<SavesPanel::Row>& SavesPanel::Rows(int which) const {
     return which == States ? states : which == GameSaves ? saves : synced;
 }
 
+SavesPanel::GameIndex SavesPanel::Index() const {
+    GameIndex index;
+    index.title_of = title_of;
+    for (const LibraryGame& game : games ? games() : QList<LibraryGame>{}) {
+        if (!game.id.isEmpty()) {
+            index.by_id[game.console + QLatin1Char('|') + game.id.toUpper()].append(game);
+            // As a state's file name spells the ID (Saves::StateName), where that differs.
+            const QString spelt = QString::fromStdString(Saves::StateName({}, game.id.toStdString(), 0)).section(QLatin1Char('.'), 1, 1).mid(3).toUpper();
+            if (!spelt.isEmpty() && spelt != game.id.toUpper()) {
+                index.by_id[game.console + QLatin1Char('|') + spelt].append(game);
+            }
+        }
+        if (!game.path.isEmpty()) {
+            index.by_file[game.console + QLatin1Char('|') + QFileInfo(game.path).fileName()].append(game);
+        }
+    }
+    return index;
+}
+
+SavesPanel::GameRef SavesPanel::GameIndex::Of(const QString& console, const QString& name, const QString& id) const {
+    const auto ref = [](const LibraryGame& game) { return GameRef{game.title, game.id, game.path, game.app, 0}; };
+    // A state that names its game's ID: that game, and of several with the ID (a game's discs)
+    // the one whose file the state is named after.
+    if (!id.isEmpty()) {
+        const QList<LibraryGame> with_id = by_id.value(console + QLatin1Char('|') + id.toUpper());
+        for (const LibraryGame& game : with_id) {
+            if (QFileInfo(game.path).fileName() == name) {
+                return ref(game);
+            }
+        }
+        if (!with_id.isEmpty()) {
+            return ref(with_id.first());
+        }
+    }
+    // A serial, a product number or a title ID.
+    if (const QList<LibraryGame> named = by_id.value(console + QLatin1Char('|') + name.toUpper()); !named.isEmpty()) {
+        return ref(named.first());
+    }
+    // A file's name alone says which game only when one game of the console has it.
+    QList<LibraryGame> files = by_file.value(console + QLatin1Char('|') + name);
+    QSet<QString> paths;
+    for (const LibraryGame& game : std::as_const(files)) {
+        paths.insert(QDir::cleanPath(game.path));
+    }
+    if (paths.size() == 1 && id.isEmpty()) {
+        return ref(files.first());
+    }
+    GameRef out;
+    out.same_name = static_cast<int>(paths.size());
+    if (paths.isEmpty() && title_of) {
+        // Not in the library: the title record of that ID, where there is one.
+        out.title = title_of(id.isEmpty() ? name : id);
+    }
+    return out;
+}
+
 QSet<QString> SavesPanel::ResumeStates() const {
     QSet<QString> out;
-    if (!consoles || !game_of) {
+    if (!consoles || !games) {
         return out;
     }
+    const GameIndex index = Index();
     for (const Console& c : consoles()) {
         for (const Saves::State& state : Saves::ListStates(ToPath(c.states))) {
             if (state.slot != Saves::ResumeSlot) {
                 continue;
             }
-            const GameRef ref = game_of(c.key, QString::fromStdString(state.game));
+            const GameRef ref = index.Of(c.key, QString::fromStdString(state.game), QString::fromStdString(state.id));
             if (!ref.path.isEmpty()) {
                 out.insert(ref.path);
             }
@@ -216,48 +275,54 @@ QSet<QString> SavesPanel::ResumeStates() const {
 }
 
 bool SavesPanel::PlayResume(const QString& path) {
-    if (!consoles || !game_of || !play || path.isEmpty()) {
+    if (!consoles || !games || !play || path.isEmpty()) {
         return false;
     }
+    const GameIndex index = Index();
     for (const Console& c : consoles()) {
         for (const Saves::State& state : Saves::ListStates(ToPath(c.states))) {
             if (state.slot != Saves::ResumeSlot) {
                 continue;
             }
-            const GameRef ref = game_of(c.key, QString::fromStdString(state.game));
+            const GameRef ref = index.Of(c.key, QString::fromStdString(state.game), QString::fromStdString(state.id));
             if (ref.path == path) {
-                return play(ref, c.key, Saves::ResumeSlot);
+                return play(ref, c.key, Saves::ResumeSlot, state.saved_ms);
             }
         }
     }
     return false;
 }
 
-void SavesPanel::Reload() {
-    known = consoles ? consoles() : QList<Console>{};
-    pictures.clear();
-    states.clear();
-    saves.clear();
+SavesPanel::Read SavesPanel::ReadFolders(const QList<Console>& known, const GameIndex& index) {
+    Read out;
     for (const Console& c : known) {
-        // The states, a row a game.
+        // The states, a row a game: a game's file name with its ID where the state names one,
+        // and a PS2 disc's checksum, so that two games or two revisions are never one row.
         QHash<QString, int> row_of;
         for (const Saves::State& state : Saves::ListStates(ToPath(c.states))) {
             const QString name = QString::fromStdString(state.game);
-            auto found = row_of.constFind(name);
+            const QString id = QString::fromStdString(state.id);
+            const QString edition = QString::fromStdString(state.edition);
+            const QString key = c.key + QLatin1Char('|') + name + (id.isEmpty() ? QString() : QLatin1Char('|') + id) +
+                                (edition.isEmpty() ? QString() : QLatin1Char('|') + edition);
+            auto found = row_of.constFind(key);
             if (found == row_of.constEnd()) {
                 Row row;
                 row.console = c.key;
                 row.game = name;
-                row.key = c.key + QLatin1Char('|') + name;
-                const GameRef ref = game_of ? game_of(c.key, name) : GameRef{};
+                row.key = key;
+                row.edition = edition;
+                row.named_id = id;
+                const GameRef ref = index.Of(c.key, name, id);
                 row.title = ref.title.isEmpty() ? name : ref.title;
                 row.app_id = ref.id;
                 row.path = ref.path;
                 row.app = ref.app;
-                found = row_of.insert(name, static_cast<int>(states.size()));
-                states.append(row);
+                row.same_name = ref.same_name;
+                found = row_of.insert(key, static_cast<int>(out.states.size()));
+                out.states.append(row);
             }
-            Row& row = states[*found];
+            Row& row = out.states[*found];
             Slot slot;
             slot.file = FromPath(state.file);
             slot.slot = state.slot;
@@ -271,13 +336,26 @@ void SavesPanel::Reload() {
             row.bytes += state.bytes;
             row.saved = std::max<qint64>(row.saved, state.saved_ms);
         }
+        // Two revisions of one PS2 game have the same title: each says its disc's checksum, as
+        // its files do.
+        QHash<QString, int> titled;
+        for (const Row& row : std::as_const(out.states)) {
+            if (row.console == c.key && !row.edition.isEmpty()) {
+                titled[row.game]++;
+            }
+        }
+        for (Row& row : out.states) {
+            if (row.console == c.key && !row.edition.isEmpty() && titled.value(row.game) > 1) {
+                row.title += QStringLiteral(" (%1)").arg(row.edition);
+            }
+        }
         // The games' own saves.
         for (const Saves::GameSave& save : Saves::ListSaves(c.key.toStdString(), ToPath(c.saves))) {
             Row row;
             row.console = c.key;
             row.game = QString::fromStdString(save.game);
             row.key = c.key + QLatin1Char('|') + row.game;
-            const GameRef ref = game_of ? game_of(c.key, row.game) : GameRef{};
+            const GameRef ref = index.Of(c.key, row.game);
             row.title = ref.title.isEmpty() ? row.game : ref.title;
             row.app_id = ref.id;
             row.path = ref.path;
@@ -289,12 +367,52 @@ void SavesPanel::Reload() {
             row.files = save.files;
             row.bytes = save.bytes;
             row.saved = save.saved_ms;
-            saves.append(row);
+            out.saves.append(row);
         }
     }
     const auto newest = [](const Row& a, const Row& b) { return a.saved != b.saved ? a.saved > b.saved : a.title < b.title; };
-    std::sort(states.begin(), states.end(), newest);
-    std::sort(saves.begin(), saves.end(), newest);
+    std::sort(out.states.begin(), out.states.end(), newest);
+    std::sort(out.saves.begin(), out.saves.end(), newest);
+    return out;
+}
+
+void SavesPanel::Reload() {
+    // The folders are walked and matched to the library on a worker thread: with many saves or
+    // a slow disk the page stays usable meanwhile. The rows shown stay until the new ones come,
+    // and of several readings asked for only the last is shown.
+    known = consoles ? consoles() : QList<Console>{};
+    const quint64 asked = ++reading;
+    const QList<Console> folders = known;
+    GameIndex index = Index();
+    // The title records are the page's: asked here, on this thread, never on the worker.
+    index.title_of = nullptr;
+    QPointer<SavesPanel> self(this);
+    QThreadPool::globalInstance()->start([self, asked, folders, index] {
+        Read read = ReadFolders(folders, index);
+        QMetaObject::invokeMethod(qApp, [self, asked, read = std::move(read)]() mutable {
+            if (self && self->reading == asked) {
+                self->Apply(std::move(read));
+            }
+        });
+    });
+}
+
+void SavesPanel::Apply(Read read) {
+    pictures.clear();
+    states = std::move(read.states);
+    saves = std::move(read.saves);
+    // A game that is not in the library takes its title record's name.
+    if (title_of) {
+        for (QList<Row>* rows : {&states, &saves}) {
+            for (Row& row : *rows) {
+                if (row.path.isEmpty() && row.same_name == 0 && row.title == row.game) {
+                    if (const QString title = title_of(row.named_id.isEmpty() ? row.game : row.named_id); !title.isEmpty()) {
+                        row.title = title;
+                    }
+                }
+            }
+        }
+    }
     ReadSync();
     Filter();
     update();
@@ -305,6 +423,7 @@ void SavesPanel::ReadSync() {
     if (!HasSync()) {
         return;
     }
+    const GameIndex index = Index();
     // Save sync names PC games' saves as "pc"; the core here is System 4's.
     const auto console_of = [](const QString& key) { return key == QStringLiteral("pc") ? QStringLiteral("system4") : key; };
     QHash<QString, Conflict> open;
@@ -325,7 +444,7 @@ void SavesPanel::ReadSync() {
         row.key = row.console + QLatin1Char('|') + note.title;
         row.sync_title = note.title;
         row.backups = note.backups;
-        const GameRef ref = game_of ? game_of(row.console, note.disc) : GameRef{};
+        const GameRef ref = index.Of(row.console, note.disc);
         row.title = !ref.title.isEmpty() ? ref.title : !note.name.isEmpty() ? note.name : note.disc;
         row.app_id = ref.id;
         if (const auto found = save_of.constFind(row.console + QLatin1Char('|') + note.disc.toUpper()); found != save_of.constEnd()) {
@@ -557,12 +676,17 @@ void SavesPanel::PlayCurrent() {
     if (row->path.isEmpty() || !play) {
         Play(3);
         if (say) {
-            say(QStringLiteral("Couldn't start %1: it is not in the library").arg(row->title));
+            // States named after a file that several games of the console have: they are kept
+            // and shown, and none is loaded into a game it may not be of.
+            say(row->same_name > 1 ? QStringLiteral("Couldn't start %1: %2 games in the library have a file of that name")
+                                         .arg(row->title)
+                                         .arg(row->same_name)
+                                   : QStringLiteral("Couldn't start %1: it is not in the library").arg(row->title));
         }
         return;
     }
     Play(1);
-    if (!play({row->title, row->app_id, row->path, row->app}, row->console, slot.slot) && say) {
+    if (!play({row->title, row->app_id, row->path, row->app, 0}, row->console, slot.slot, slot.saved) && say) {
         say(QStringLiteral("Couldn't start %1").arg(row->title));
     }
 }
@@ -592,8 +716,8 @@ void SavesPanel::AskDelete() {
                 ++count;
             }
         }
-        title = target.size() == 1 ? QStringLiteral("DELETE ALL %1 STATES OF %2?").arg(count).arg(target.first()->title.toUpper())
-                                   : QStringLiteral("DELETE %1 STATES OF %2 GAMES?").arg(count).arg(target.size());
+        title = target.size() == 1 ? QStringLiteral("DELETE ALL %1 STATES FOR %2?").arg(count).arg(target.first()->title.toUpper())
+                                   : QStringLiteral("DELETE %1 STATES ACROSS %2 GAMES?").arg(count).arg(target.size());
     }
     ask(title, {QStringLiteral("Delete"), QStringLiteral("Cancel")}, 1, [this, files, pictures_of](int index) {
         if (index != 0) {
@@ -601,7 +725,13 @@ void SavesPanel::AskDelete() {
         }
         int gone = 0;
         for (int i = 0; i < files.size(); ++i) {
-            gone += QFile::remove(files[i]) ? 1 : 0;
+            const bool removed = QFile::remove(files[i]);
+            gone += removed ? 1 : 0;
+            // A state that could not be deleted keeps its picture and its note: both are true
+            // of it still.
+            if (!removed && QFile::exists(files[i])) {
+                continue;
+            }
             QFile::remove(pictures_of[i]);
             // The resume state's note goes with it (states/resume/<ID>.json beside
             // states/pictures/<ID>/): the shelf would still mark the game as resuming.
@@ -614,7 +744,9 @@ void SavesPanel::AskDelete() {
         marked.clear();
         Reload();
         if (say) {
-            say(gone == 1 ? QStringLiteral("Deleted 1 state") : QStringLiteral("Deleted %1 states").arg(gone));
+            const int kept = static_cast<int>(files.size()) - gone;
+            const QString said = gone == 1 ? QStringLiteral("Deleted 1 state") : QStringLiteral("Deleted %1 states").arg(gone);
+            say(kept > 0 ? QStringLiteral("%1. Couldn't delete %2").arg(said).arg(kept) : said);
         }
     });
 }
@@ -644,7 +776,7 @@ void SavesPanel::AskRestore() {
     }
     said.append(QStringLiteral("Cancel"));
     const QString console_key = row->console == QStringLiteral("system4") ? QStringLiteral("pc") : row->console;
-    ask(QStringLiteral("RESTORE A BACKUP OF %1").arg(row->title.toUpper()), said, -1,
+    ask(QStringLiteral("RESTORE BACKUP FOR %1").arg(row->title.toUpper()), said, -1,
         [this, console_key, title = row->sync_title, backups = row->backups](int index) {
             if (index >= 0 && index < backups.size()) {
                 restore(console_key, title, backups[index]);
@@ -684,15 +816,15 @@ void SavesPanel::Actions() {
         does.append(std::move(act));
     };
     if (row != nullptr) {
-        add(marked.contains(row->key) ? QStringLiteral("Unmark") : QStringLiteral("Mark"), [this] { ToggleMark(current); });
+        add(marked.contains(row->key) ? QStringLiteral("Deselect") : QStringLiteral("Select"), [this] { ToggleMark(current); });
     }
     if (tab == States) {
-        add(QStringLiteral("Play from this state"), [this] { PlayCurrent(); });
+        add(QStringLiteral("Load state"), [this] { PlayCurrent(); });
         add(QStringLiteral("Delete…"), [this] { QTimer::singleShot(0, this, [this] { AskDelete(); }); });
     }
     if (row != nullptr && row->sync == Row::TwoSaves) {
-        add(QStringLiteral("Keep this device's save"), [this] { Resolve(true); });
-        add(QStringLiteral("Use the other device's save"), [this] { Resolve(false); });
+        add(QStringLiteral("Keep local save"), [this] { Resolve(true); });
+        add(QStringLiteral("Use remote save"), [this] { Resolve(false); });
     }
     if (row != nullptr && !row->backups.isEmpty()) {
         add(QStringLiteral("Restore a backup…"), [this] { QTimer::singleShot(0, this, [this] { AskRestore(); }); });
@@ -701,12 +833,12 @@ void SavesPanel::Actions() {
         add(QStringLiteral("Show in folder"), [this] { Reveal(); });
     }
     if (tab == States) {
-        add(QStringLiteral("Mark all shown"), [this] { MarkAll(true); });
+        add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
         if (!marked.isEmpty()) {
-            add(QStringLiteral("Unmark all"), [this] { MarkAll(false); });
+            add(QStringLiteral("Deselect all"), [this] { MarkAll(false); });
         }
     }
-    ask(!marked.isEmpty() ? QStringLiteral("%1 MARKED").arg(marked.size()) : row != nullptr ? row->title.toUpper() : QString(), said, -1,
+    ask(!marked.isEmpty() ? QStringLiteral("%1 SELECTED").arg(marked.size()) : row != nullptr ? row->title.toUpper() : QString(), said, -1,
         [does](int index) {
             if (index >= 0 && index < does.size()) {
                 does[index]();
@@ -828,7 +960,7 @@ bool SavesPanel::Key(int key) {
 }
 
 QList<QPair<QString, int>> SavesPanel::KeyHints() const {
-    QList<QPair<QString, int>> out{{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ ROW"), Qt::Key_Down}, {QStringLiteral("TAB TAB"), Qt::Key_Tab}};
+    QList<QPair<QString, int>> out{{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ ROW"), Qt::Key_Down}, {QStringLiteral("TAB SWITCH TAB"), Qt::Key_Tab}};
     if (tab == States) {
         out += {{QStringLiteral("← → SLOT"), Qt::Key_Right}, {QStringLiteral("P PLAY"), Qt::Key_P}, {QStringLiteral("DEL DELETE"), Qt::Key_Delete}};
     }
@@ -929,7 +1061,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
     // The toolbar: what is done to everything at once.
     if (tab == Sync) {
         double x = right;
-        x = button(x, 3, QStringLiteral("SERVICE…"), false, static_cast<bool>(service), [this] {
+        x = button(x, 3, QStringLiteral("SYNC SETTINGS…"), false, static_cast<bool>(service), [this] {
                 Play(1);
                 service();
             }) - 6;
@@ -937,7 +1069,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             Play(1);
             sync_now();
             if (say) {
-                say(QStringLiteral("Syncing every game's save"));
+                say(QStringLiteral("Syncing saves…"));
             }
         });
     } else {
@@ -1067,7 +1199,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
         }
     } else {
         Put(p, style.head, a_left, HeadTop + 13, QStringLiteral("SAVED HERE"), style.muted);
-        Put(p, style.head, b_left, HeadTop + 13, QStringLiteral("STATE"), style.muted);
+        Put(p, style.head, b_left, HeadTop + 13, QStringLiteral("STATUS"), style.muted);
         Put(p, style.head, c_right, HeadTop + 13, QStringLiteral("BACKUPS"), style.muted, 1);
     }
     p.fillRect(QRectF(0, ListTop - 1, right, 1), style.rule);
@@ -1155,7 +1287,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
         } else if (tab == GameSaves) {
             none = saves.isEmpty() ? QStringLiteral("No game saves yet") : QStringLiteral("No matching games");
         } else {
-            none = !sync_running ? QStringLiteral("Save sync is off. Set it up with SERVICE…")
+            none = !sync_running ? QStringLiteral("Save sync is off. Set it up in Sync settings…")
                    : synced.isEmpty() ? QStringLiteral("No games synced yet")
                    : sync_filter == TwoSavesOnly ? QStringLiteral("No game has a save conflict")
                                                  : QStringLiteral("No matching games");
@@ -1216,16 +1348,16 @@ void SavesPanel::paintEvent(QPaintEvent*) {
                        .arg(Size(row->bytes))
                        .arg(When(row->saved).toLower());
             if (!row->backups.isEmpty()) {
-                line += row->backups.size() == 1 ? QStringLiteral(" 1 backup, of %1.").arg(BackupSaid(row->backups.first()))
-                                                 : QStringLiteral(" %1 backups, the newest of %2.").arg(row->backups.size()).arg(BackupSaid(row->backups.first()));
+                line += row->backups.size() == 1 ? QStringLiteral(" 1 backup (%1).").arg(BackupSaid(row->backups.first()))
+                                                 : QStringLiteral(" %1 backups (latest %2).").arg(row->backups.size()).arg(BackupSaid(row->backups.first()));
             }
         } else if (row->sync == Row::Elsewhere) {
-            line = QStringLiteral("Synced before, but this device has no save of it now.");
+            line = QStringLiteral("Synced before, but no local save on this device.");
         } else if (row->sync == Row::NotSynced) {
-            line = QStringLiteral("This device's save has not been sent yet. It is sent when the game is next played, or with SYNC NOW.");
+            line = QStringLiteral("Local save not synced yet. Syncs on next launch or with Sync now.");
         } else {
-            line = row->backups.isEmpty() ? QStringLiteral("In line with the service.")
-                                          : QStringLiteral("In line with the service. %1 %2 on this device.")
+            line = row->backups.isEmpty() ? QStringLiteral("Up to date.")
+                                          : QStringLiteral("Up to date. %1 %2 on this device.")
                                                 .arg(row->backups.size())
                                                 .arg(row->backups.size() == 1 ? QStringLiteral("backup") : QStringLiteral("backups"));
         }
@@ -1257,7 +1389,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
         if (reveal) {
             bx = button(bx, foot, QStringLiteral("SHOW IN FOLDER"), false, have, [this] { Reveal(); }) - 4;
         }
-        bx = button(bx, foot, QStringLiteral("PLAY FROM HERE"), false, have && !row->path.isEmpty() && play, [this] { PlayCurrent(); }) - 12;
+        bx = button(bx, foot, QStringLiteral("LOAD STATE"), false, have && !row->path.isEmpty() && play, [this] { PlayCurrent(); }) - 12;
     } else {
         const bool have = row != nullptr;
         if (reveal && tab == GameSaves) {
@@ -1277,12 +1409,12 @@ void SavesPanel::paintEvent(QPaintEvent*) {
         }
         if (tab == Sync) {
             const bool conflict = have && row->sync == Row::TwoSaves;
-            bx = button(bx, foot, QStringLiteral("USE THE OTHER SAVE"), false, conflict, [this] { Resolve(false); }) - 4;
-            bx = button(bx, foot, QStringLiteral("KEEP THIS DEVICE'S SAVE"), false, conflict, [this] { Resolve(true); }) - 12;
+            bx = button(bx, foot, QStringLiteral("USE REMOTE SAVE"), false, conflict, [this] { Resolve(false); }) - 4;
+            bx = button(bx, foot, QStringLiteral("KEEP LOCAL SAVE"), false, conflict, [this] { Resolve(true); }) - 12;
         }
     }
     if (!marked.isEmpty()) {
-        Put(p, style.mono_small, 0, foot + 16, Fit(QStringLiteral("%1 MARKED").arg(marked.size()), style.mono_small, bx), style.accent);
+        Put(p, style.mono_small, 0, foot + 16, Fit(QStringLiteral("%1 SELECTED").arg(marked.size()), style.mono_small, bx), style.accent);
     } else if (tab == GameSaves && !console.isEmpty()) {
         // Where the console filter's saves are, beside the button that changes it.
         for (const Console& c : known) {

@@ -178,8 +178,10 @@ object WordWalk {
     fun resized(text: String, span: Span, by: Int, longest: Int): Span {
         if (span.first !in text.indices || span.last < span.first) return span
         if (by > 0) {
-            val next = span.last + 1
-            if (next >= text.length || text[next] == '\n') return span
+            // A line break is passed over with the character after it: a word may go on on the next row.
+            var next = span.last + 1
+            while (next < text.length && (text[next] == '\n' || text[next] == '\r')) next++
+            if (next >= text.length) return span
             val last = next + unitsAt(text, next) - 1
             return if (last - span.first + 1 > longest) span else Span(span.first, last)
         }

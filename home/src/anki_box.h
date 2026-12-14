@@ -93,6 +93,11 @@ private:
     /// A list to choose from, over the box.
     void Ask(const QString& title, const QList<Choice>& choices, int now, std::function<void(int)> take);
     void AskMarker(const QString& field, bool more);
+    /// The waiting cards that need an answer (Anki refused one, or its picture or sound is
+    /// gone): the list of them, one card's choices, and a choice carried out.
+    void AskPending();
+    void AskPendingAnswer(int index);
+    void AnswerPending(const QString& id, int answer);
     [[nodiscard]] int MenuRows() const;
 
     DictionaryPanel::Style style;
@@ -118,6 +123,13 @@ private:
     bool leave_asked{};
     int first_field{};
     int field_rows{1}; ///< How many the list showed when last drawn
+
+    /// One waiting card that needs an answer, as ReaderUi::Miner::PendingCards gives it.
+    struct PendingCard {
+        QString id, title, deck, refused;
+        bool missing_picture{}, missing_clip{};
+    };
+    QList<PendingCard> pending;
 
     QList<Hit> hits;
     int hover_hit{-1};

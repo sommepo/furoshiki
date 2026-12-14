@@ -28,6 +28,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QSettings>
 #include <QScreen>
 #include <QTimer>
 #include <QUrl>
@@ -1159,15 +1160,22 @@ ReaderOverlay::SessionTheme ReaderController::PopupLook(const QString& theme) {
 
 void ReaderController::UpdateSessionLine() {
     auto& session = ReaderSession::Instance();
-    ReaderOverlay::SetSessionPopup(PopupLook(session.Settings().StatsStyle()));
+    const auto& settings = session.Settings();
+    ReaderOverlay::SetSessionPopup(PopupLook(settings.StatsStyle()));
     QString text;
-    if (session.IsActive() && session.Settings().SessionHud() && session.SessionActivity()) {
-        text = ReaderApp::SessionSummary::Format(*session.SessionActivity(), false);
+    if (session.IsActive() && settings.SessionHud()) {
+        const bool by_day = settings.StatsScope() == QStringLiteral("day");
+        const auto& counters = by_day ? session.TodayActivity() : session.SessionActivity();
+        if (counters) {
+            const qint64 daily_goal = settings.StatsGoal() ? QSettings().value(QStringLiteral("stats/goal"), 0).toInt() : 0;
+            const qint64 today_chars = by_day ? -1 : (session.TodayActivity() ? session.TodayActivity()->characters : counters->characters);
+            text = ReaderApp::SessionSummary::Format(*counters, false, daily_goal, today_chars);
+        }
     }
     // Paused statistics show as a small mark in the corner, with or without the line.
     overlay->SetSessionLine(text, PictureArea(),
-                            session.IsActive() && session.Settings().StatsPaused(),
-                            session.Settings().StatsStyle());
+                            session.IsActive() && settings.StatsPaused(),
+                            settings.StatsStyle(), settings.StatsScale());
     UpdateDiscord();
 }
 
@@ -1325,14 +1333,17 @@ void ReaderController::ReadWalk(qint64 id, int from) {
                     if (!any) {
                         return 0;
                     }
-                    // What a pointer's lookup finds at this character, its first word.
+                    // What a pointer's lookup finds at this character, its first word, across a
+                    // line break (ScanText::ForLookup): its length is in the line's characters.
+                    const ReaderApp::ScanText::Replaced scanned = ReaderApp::ScanText::ForLookup(
+                        text.mid(offset, ReaderApp::DictionaryLookup::MaxScanLength + 8), {});
                     const QList<ReaderApp::LookupResult> results =
-                        lookup->Lookup(text.mid(offset, ReaderApp::DictionaryLookup::MaxScanLength), 1, game);
+                        lookup->Lookup(scanned.text.left(ReaderApp::DictionaryLookup::MaxScanLength), 1, game);
                     if (results.isEmpty()) {
                         return 0;
                     }
                     found.insert(offset, results.first());
-                    return static_cast<int>(results.first().matched_text.size());
+                    return scanned.SourceLength(static_cast<int>(results.first().matched_text.size()));
                 },
                 from);
             for (const ReaderApp::WordWalk::Span& span : std::as_const(spans)) {
@@ -1395,7 +1406,8 @@ void ReaderController::ReadRebuild() {
             newest = id;
             newest_text = t;
         }
-        // Which words are new (not in Anki, and not passed over as common): asked of this
+        // Which words are new (not in Anki or reviewed fewer times than the reviews threshold,
+        // and not passed over as common): asked of this
         // computer's copy of the deck, now and then (it fills in the background, and a card just
         // made or the setting changes it).
         if (line->unknown.size() != line->spans.size() || now - line->known_at > 2000) {

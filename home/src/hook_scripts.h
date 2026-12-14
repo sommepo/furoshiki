@@ -29,7 +29,7 @@ struct Script {
     QString version;  ///< The game's version its addresses are for
     QString author;
     QString runs_on;  ///< Its @description's first line: "Yuzu", "PPSSPP x64"
-    QString platform; ///< By its file's name: "SWITCH", "PC", "PSP", "PS VITA", "PS2", "3DS"…
+    QString platform; ///< By its file's name: "SWITCH", "PC", "PSP", "PS VITA", "PS2", "3DS"… ("CONSOLE" for "SWITCH" in a published build)
     QString program;  ///< Its @program, the one file it is written for ("Rance10.exe"); most have none
 };
 
@@ -38,6 +38,8 @@ struct Script {
 /// or a text hook. Empty for any other script.
 [[nodiscard]] QString RemovedModule(const QString& script);
 
+/// A script's name or file as the screen shows it: a published build leaves "for Nintendo Switch" out.
+[[nodiscard]] QString ShownText(const QString& text);
 /// A script's header, from its text ("// ==UserScript== … // @name …").
 [[nodiscard]] Script ReadHeader(const QString& file, const QString& source);
 /// Every script of the folder (its top level; not the lib*.js, not a file without a @name), by name.

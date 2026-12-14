@@ -77,6 +77,16 @@ class OcrSource(
         return out
     }
 
+    /**
+     * The game is to be read by OCR and no engine can read it (meikiocr not downloaded, no service,
+     * Google Lens not chosen). Returns whether the player was told; asked again until they were.
+     */
+    var onNoEngine: () -> Boolean = { false }
+    private var toldNoEngine = false
+
+    /** An engine was found ready since the settings were last read: not looked for again until they change. */
+    private var engineReady = false
+
     /** The text has begun to change: the game moved on (an app's companion closes its popup). */
     var onChanged: () -> Unit = {}
 
@@ -110,7 +120,8 @@ class OcrSource(
     private var placed = false
 
     private var settings = OcrSettings.read(activity)
-    private var device: MeikiOcr? = null
+    private var device: DeviceOcr? = null
+    private var deviceKind: String? = null
 
     /** Whether the game is being read by OCR now. */
     val active: Boolean get() = started && !stopped && wanted()
@@ -141,6 +152,7 @@ class OcrSource(
     /** Back in front: the settings may have been changed on the page meanwhile. */
     fun reload() {
         val now = OcrSettings.read(activity)
+        engineReady = false
         if (now != settings) {
             settings = now
             backoff.answered()
@@ -162,10 +174,24 @@ class OcrSource(
         if (!game.on) clearPlacement()
     }
 
+    /** No record for this game any more: read by OCR again only if it has no script. */
+    fun forget() {
+        areas.remove(gameId)
+        game = OcrGame()
+        recorded = false
+        watch.forget()
+        lastText = ""
+        clearPlacement()
+    }
+
     /** Reads the areas read on request (a menu); where there are none, the others, even if unchanged. */
     fun readNow() {
         if (!active) {
             say(activity.getString(offHint))
+            return
+        }
+        if (!hasEngine()) {
+            if (!onNoEngine()) say(activity.getString(R.string.ocr_failed, activity.getString(R.string.ocr_no_engine)))
             return
         }
         copyAndRead(game.asked.ifEmpty { game.always }, asked = true)
@@ -180,6 +206,12 @@ class OcrSource(
             // A script found late (a PS2 game boots for longer than the wait) takes over from OCR.
             if (scripted != true && ReaderSession.profileStatus.loaded) scripted = true
             if (!wanted() || !running() || !ReaderSession.isActive || reading) return
+            // Every area read on request (beside a game script): nothing to look at by itself.
+            if (game.always.isEmpty()) return
+            if (!hasEngine()) {
+                if (!toldNoEngine) toldNoEngine = onNoEngine()
+                return
+            }
             val picture = frames.picture() ?: return
             frames.copy(LOOK_WIDTH) { copied ->
                 if (copied == null) return@copy
@@ -350,9 +382,9 @@ class OcrSource(
                 when (engine) {
                     OcrEngine.DEVICE -> {
                         val pixels = pixels(part)
-                        OcrText.clean(deviceEngine().read(pixels), pixels.width, pixels.height)
+                        OcrText.clean(deviceEngine().read(pixels, bitmap.width, bitmap.height), pixels.width, pixels.height)
                     }
-                    OcrEngine.SERVICE -> if (serviceLacksReading) onDevice(part) else try {
+                    OcrEngine.SERVICE -> if (serviceLacksReading) onDevice(part, bitmap) else try {
                         service().read(jpeg(part))
                     } catch (e: java.io.IOException) {
                         // An older OCR service without POST /api/ocr/read answers 404: fall back
@@ -360,7 +392,7 @@ class OcrSource(
                         if (e.message?.startsWith("HTTP 404") != true) throw e
                         serviceLacksReading = true
                         android.util.Log.w("Furoshiki", "OCR: the service has no /api/ocr/read (404); read on the device")
-                        onDevice(part)
+                        onDevice(part, bitmap)
                     }
                     OcrEngine.LENS -> OcrText.clean(GoogleLens.read(png(part), part.width, part.height), part.width, part.height, "glens")
                 }
@@ -385,11 +417,17 @@ class OcrSource(
     private var serviceLacksReading = false
 
     /** [part] read here: the device's own engine where it has one, else Google Lens. */
-    private fun onDevice(part: Bitmap): OcrRead = if (deviceAvailable(activity)) {
+    private fun onDevice(part: Bitmap, frame: Bitmap): OcrRead = if (deviceAvailable(activity)) {
         val pixels = pixels(part)
-        OcrText.clean(deviceEngine().read(pixels), pixels.width, pixels.height)
+        OcrText.clean(deviceEngine().read(pixels, frame.width, frame.height), pixels.width, pixels.height)
     } else {
         OcrText.clean(GoogleLens.read(png(part), part.width, part.height), part.width, part.height, "glens")
+    }
+
+    /** Whether an engine can read now; once one could, not asked again until [reload]. */
+    private fun hasEngine(): Boolean {
+        if (!engineReady) engineReady = engine() != null
+        return engineReady
     }
 
     /** The engine to read with now, or null when there is none. */
@@ -401,7 +439,14 @@ class OcrSource(
     private fun service() = OcrService(serviceAddress(), settings.token)
 
     @Synchronized
-    private fun deviceEngine(): MeikiOcr = device ?: deviceEngineFor(activity).also { device = it }
+    /** The device's engine, made again when another one is to read (one chosen, downloaded or removed). */
+    private fun deviceEngine(): DeviceOcr {
+        val kind = OcrModels.deviceReader(activity, settings.reader)
+        device?.let { if (kind == deviceKind) return it }
+        device?.close()
+        device = null
+        return deviceEngineFor(activity).also { device = it; deviceKind = kind }
+    }
 
     private fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
@@ -497,18 +542,28 @@ class OcrSource(
         /** The units the places are given in (ScreenLayout's space): fractions of the picture, finer. */
         private const val SPACE = 10000f
 
-        /** Whether this build carries the engine of the device (its models: -PreaderOcrModels=false leaves them out). */
-        fun deviceAvailable(context: android.content.Context): Boolean =
-            runCatching { context.assets.list("ocr")?.toSet()?.containsAll(listOf("detect.onnx", "read.onnx")) == true }.getOrDefault(false)
+        /** Whether an engine can read on this device: VOCR6 or meikiocr downloaded, or meikiocr in the build's assets ([OcrModels]). */
+        fun deviceAvailable(context: android.content.Context): Boolean = OcrModels.deviceReader(context, OcrSettings.read(context).reader) != null
 
-        /** The engine of the device, its models from the APK. Not on the main thread: it takes a moment. */
-        fun deviceEngineFor(context: android.content.Context): MeikiOcr {
-            val assets = context.assets
-            return MeikiOcr(
-                assets.open("ocr/detect.onnx").use { it.readBytes() },
-                assets.open("ocr/read.onnx").use { it.readBytes() },
-                { runCatching { assets.open("ocr/read-upright.onnx").use { it.readBytes() } }.getOrNull() }
-            )
+        /**
+         * The engine of the device: the one chosen where it is here, else the other one here
+         * ([OcrModels.deviceReader]). A VOCR6 that does not load leaves meikiocr where that is
+         * here. Not on the main thread: it takes a moment.
+         */
+        fun deviceEngineFor(context: android.content.Context): DeviceOcr {
+            fun model(name: String) = OcrModels.read(context, name) ?: throw IllegalStateException(context.getString(R.string.ocr_no_models))
+            fun meiki() = MeikiOcr(model("detect.onnx"), model("read.onnx"), readUpright = { OcrModels.read(context, "read-upright.onnx") })
+            val kind = OcrModels.deviceReader(context, OcrSettings.read(context).reader)
+                ?: throw IllegalStateException(context.getString(R.string.ocr_no_models))
+            if (kind == OcrSettings.MEIKIOCR) return meiki()
+            return try {
+                val (spotter, reader) = OcrModels.readVocr(context) ?: throw IllegalStateException(context.getString(R.string.ocr_no_models))
+                Vocr(spotter, reader)
+            } catch (e: Exception) {
+                if (!OcrModels.available(context)) throw e
+                android.util.Log.w("Furoshiki", "OCR: VOCR6 did not load (${e.message}); meikiocr reads")
+                meiki()
+            }
         }
     }
 }

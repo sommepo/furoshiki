@@ -37,3 +37,17 @@ TEST_CASE("ScanText: rules change what is looked up and say how much of the line
     const QList<ScanText::Rule> money = ScanText::Parse(QStringLiteral("円 => $$$0"));
     REQUIRE(ScanText::Apply(QStringLiteral("百円"), money).text == QStringLiteral("百$円"));
 }
+
+TEST_CASE("ScanText: a lookup reads across the line's breaks", "[reader][scan]") {
+    // A word the game wraps onto the next row (住宅 in 住\n宅) is looked up whole and stands for
+    // three characters of the line, the break with it.
+    const ScanText::Replaced wrapped = ScanText::ForLookup(QStringLiteral("住\n宅が増えてくる。"), {});
+    REQUIRE(wrapped.text == QStringLiteral("住宅が増えてくる。"));
+    REQUIRE(wrapped.SourceLength(1) == 1);
+    REQUIRE(wrapped.SourceLength(2) == 3);
+    REQUIRE(ScanText::ForLookup(QStringLiteral("あ\r\nい"), {}).text == QStringLiteral("あい"));
+    // The setting's rules come after.
+    const ScanText::Replaced ruled = ScanText::ForLookup(QStringLiteral("ああり\nがとう"), ScanText::Parse(QStringLiteral("(.)\\1+ => $1")));
+    REQUIRE(ruled.text == QStringLiteral("ありがとう"));
+    REQUIRE(ruled.SourceLength(5) == 7);
+}

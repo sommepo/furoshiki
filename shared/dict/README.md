@@ -33,6 +33,19 @@ JNI) and the PS Vita can build the same code.
   while a single writer appends sequentially.
 - Imports are staged in `.import-*` folders and atomically renamed into place when complete;
   abandoned `.import-*` folders older than 24 hours are cleaned up when the library opens.
+- Opening a library never deletes a dictionary's folder because `library.json` does not list it.
+  Only two things are removed: an abandoned `.import-*` folder, and a folder that `library.json`
+  itself records under `"removing"` (written by the same save that stopped listing it, so a
+  removal that was interrupted is finished at the next opening). When `library.json` is missing,
+  empty, cut short or has no list, the `d<N>` folders that open as dictionaries are listed again
+  in import order, all switched on; an unreadable `library.json` is copied to
+  `library.json.damaged` before the next save replaces it. A listed dictionary whose files cannot
+  be opened is left out of lookups and written back at its place by every save.
+- `SetEnabled`, `SetOrder` and `Delete` return false when `library.json` could not be saved. The
+  library is then as it was last saved, in memory and on disk, and nothing was removed.
+- A zip is refused unless its directory holds the number of records its end record gives, and an
+  entry is refused unless its bytes have the CRC-32 the directory gives: a damaged download never
+  replaces an installed dictionary with part of itself.
 - One shared index (`terms.idx`, `metas.idx`) covers the library. Individual imports and deletions
   do not rebuild it; unindexed dictionaries are queried directly until `Compact()`, which the app
   runs once a batch of imports finishes.

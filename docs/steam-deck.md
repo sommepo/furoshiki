@@ -91,5 +91,5 @@ Set any of these under Furoshiki's **Properties › General › Launch Options**
 
 ## 7. Cross-device statistics & troubleshooting
 
-- **Share stats with your PC or Android handheld:** Install Syncthing from Discover (or use any synced folder) and point **Settings › About › Statistics folder** to it. See [Sharing statistics across devices](setup.md#sharing-statistics-across-devices).
+- **Share stats with your PC or Android handheld:** Install Syncthing from Discover (or use any synced folder) and point **Settings › Statistics › Statistics folder** to it. See [Sharing statistics across devices](setup.md#sharing-statistics-across-devices).
 - **Logs:** If something behaves unexpectedly in Game Mode, check `~/.local/share/Furoshiki/program/furoshiki-deck.log` when filing an issue.

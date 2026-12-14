@@ -33,10 +33,10 @@ android {
         applicationId = "io.github.sommepo.furoshiki"
         minSdk = 29
         targetSdk = 35
-        versionCode = 246
+        versionCode = 252
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.151"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.157"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -86,7 +86,11 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             // The OCR models, for the test that reads a real picture with them (skipped without them).
-            all { it.systemProperty("ocr.models", File(rootDir, ".gradle/ocr-models").path) }
+            all {
+                it.systemProperty("ocr.models", File(rootDir, ".gradle/ocr-models").path)
+                // The folder with VOCR6 and its spotter, where READER_OCR_VOCR_DIR names it (VocrReaderTest; skipped without it).
+                it.systemProperty("ocr.vocr", System.getenv("READER_OCR_VOCR_DIR").orEmpty())
+            }
         }
     }
 
@@ -268,26 +272,32 @@ val readerFront = tasks.register<Sync>("readerFront") {
 
 // meikiocr's models for OCR on the device (ocr/MeikiOcr.kt; rtr46's, LGPL-3.0, from Hugging Face
 // at the commits named, each checked against its SHA-256): text lines found, then read, lying and
-// upright. Not in Git: fetched once into .gradle/ocr-models, or copied from READER_OCR_MODELS (a
-// folder that has the three files). -PreaderOcrModels=false builds without them: the app then
-// has only the OCR service.
-val ocrModels = listOf(
-    Triple("detect.onnx", "rtr46/meiki.text.detect.v0/resolve/a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6/meiki.text.detect.v0.1.960x544.onnx",
-        "40b6a016667745cae7d3055929ae3b8b1e7716aac795f5904cd3c2c7c3b8404b"),
-    Triple("read.onnx", "rtr46/meiki.txt.recognition.v0/resolve/a28cf5874dc2438ebb1c86336be26bcec51e3375/meiki.text.rec.v0.960x32.onnx",
-        "3e96bc772fbee9717e536a6353032bb944c3382dd2f6960ef4890decda43b000"),
-    Triple("read-upright.onnx", "rtr46/meiki.txt.recognition.v0/resolve/a28cf5874dc2438ebb1c86336be26bcec51e3375/meiki.text.rec.v0.vertical.32x480.onnx",
-        "2c2a83a23bc3b7e6c63962175f507ecc6c5e85cc174f17bdec37d9bbd0bf895a"),
-)
-val bundleOcrModels = providers.gradleProperty("readerOcrModels").orNull != "false"
+// upright. Their list (names, addresses, sizes, SHA-256) is shared/ocr/engines.json, the desktop's
+// too: the entries without a "platform" are the models. It goes into the assets as
+// ocr/engines.json, and the app downloads the models from it into files/ocr/meikiocr
+// (ocr/OcrModels.kt). -PreaderOcrModels=true carries the models in the APK as well (some 46 MB):
+// fetched once into .gradle/ocr-models (not in Git), or copied from READER_OCR_MODELS (a folder
+// that has the files under their names on Hugging Face).
+val ocrEngines = File(repository, "shared/ocr/engines.json")
+fun ocrModels(): List<Triple<String, String, String>> {
+    @Suppress("UNCHECKED_CAST")
+    val root = groovy.json.JsonSlurper().parse(ocrEngines) as Map<String, Any?>
+    val engines = root["engines"] as List<Map<String, Any?>>
+    val meiki = engines.first { it["id"] == "meikiocr" }
+    return (meiki["files"] as List<Map<String, Any?>>).filter { it["platform"] == null }
+        .map { Triple(it["name"] as String, it["url"] as String, it["sha256"] as String) }
+}
+val bundleOcrModels = providers.gradleProperty("readerOcrModels").orNull == "true"
 val ocrModelsKept = File(rootDir, ".gradle/ocr-models")
 val readerOcrModels = tasks.register("readerOcrModels") {
     val out = layout.buildDirectory.dir("generated/ocr").get().asFile
     val bundle = bundleOcrModels
     val kept = ocrModelsKept
-    val models = ocrModels
+    val list = ocrEngines
+    val models = if (bundle) ocrModels() else emptyList()
     val given = providers.environmentVariable("READER_OCR_MODELS").orNull
-    inputs.property("models", models.map { it.third } + bundle)
+    inputs.file(list)
+    inputs.property("bundle", bundle)
     outputs.dir(out)
     doLast {
         fun sha(file: File): String {
@@ -304,6 +314,7 @@ val readerOcrModels = tasks.register("readerOcrModels") {
         }
         out.deleteRecursively()
         File(out, "ocr").mkdirs()
+        list.copyTo(File(out, "ocr/engines.json"))
         if (bundle) {
             kept.mkdirs()
             for ((name, address, sum) in models) {
@@ -315,7 +326,7 @@ val readerOcrModels = tasks.register("readerOcrModels") {
                     } else {
                         logger.lifecycle("Fetching $name (meikiocr, from Hugging Face)")
                         val part = File(kept, "$name.part")
-                        URI("https://huggingface.co/$address").toURL().openStream().use { input ->
+                        URI(address).toURL().openStream().use { input ->
                             part.outputStream().use { input.copyTo(it) }
                         }
                         part.renameTo(file)

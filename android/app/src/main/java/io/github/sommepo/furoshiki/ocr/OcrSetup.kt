@@ -45,14 +45,20 @@ class OcrSetup(
     private val read: (List<OcrArea>) -> OcrRead,
     private val onSave: (OcrGame) -> Unit,
     private val onClosed: () -> Unit,
+    /**
+     * A game script reads the game too: the areas are extra text (menus, descriptions), each new
+     * one read on request until switched, with no switch for the game and no lower third where
+     * none is drawn.
+     */
+    private val scripted: Boolean = false,
 ) {
     private val density = activity.resources.displayMetrics.density
     private val areas = start.areas.map { it }.toMutableList()
-    private var on = start.on || start.areas.isEmpty()
+    private var on = scripted || start.on || start.areas.isEmpty()
     private var chosen = if (areas.isEmpty()) -1 else 0
     private lateinit var board: Board
     private lateinit var said: TextView
-    private lateinit var onKey: TextView
+    private var onKey: TextView? = null
     private lateinit var askKey: TextView
 
     fun show() {
@@ -94,11 +100,11 @@ class OcrSetup(
             dialog.dismiss()
         }
         key(keys, activity.getString(android.R.string.cancel)) { dialog.dismiss() }
-        onKey = key(keys, "") { on = !on; paint() }
+        if (!scripted) onKey = key(keys, "") { on = !on; paint() }
         key(keys, activity.getString(R.string.ocr_setup_try)) { tryIt() }
         key(keys, activity.getString(R.string.ocr_setup_lower_third)) {
             if (areas.size < OcrAreas.MOST) {
-                areas.add(OcrArea.LOWER_THIRD)
+                areas.add(OcrArea.LOWER_THIRD.copy(ask = scripted))
                 chosen = areas.size - 1
                 paint()
             }
@@ -137,7 +143,8 @@ class OcrSetup(
         }
         dialog.show()
         paint()
-        onKey.requestFocus()
+        // A controller starts on the game's switch, or beside a script on the area's on request.
+        (onKey ?: askKey).requestFocus()
     }
 
     private fun key(row: LinearLayout, label: String, act: () -> Unit): TextView {
@@ -168,7 +175,7 @@ class OcrSetup(
     }
 
     private fun paint() {
-        onKey.text = activity.getString(if (on) R.string.ocr_setup_read_on else R.string.ocr_setup_read_off).uppercase()
+        onKey?.text = activity.getString(if (on) R.string.ocr_setup_read_on else R.string.ocr_setup_read_off).uppercase()
         val box = areas.getOrNull(chosen)
         askKey.alpha = if (box == null) .4f else 1f
         askKey.text = activity.getString(if (box?.ask == true) R.string.ocr_setup_on_request_on else R.string.ocr_setup_on_request).uppercase()
@@ -180,6 +187,10 @@ class OcrSetup(
         val look = when {
             box != null -> listOf(box.fitted())
             areas.isNotEmpty() -> areas.filter { !it.ask }.ifEmpty { areas }
+            scripted -> {
+                said.text = activity.getString(R.string.ocr_setup_try_hint)
+                return
+            }
             else -> listOf(OcrArea.LOWER_THIRD)
         }
         said.text = activity.getString(R.string.ocr_setup_reading)
@@ -228,7 +239,7 @@ class OcrSetup(
             // The picture outside the boxes a little dimmed, so the boxes stand out.
             fill.color = 0x55000000
             canvas.drawRect(at, fill)
-            val drawn = if (areas.isEmpty()) listOf(OcrArea.LOWER_THIRD) else areas
+            val drawn = if (areas.isEmpty() && !scripted) listOf(OcrArea.LOWER_THIRD) else areas
             drawn.forEachIndexed { index, area ->
                 val box = onView(area, at)
                 val isChosen = index == chosen
@@ -271,7 +282,7 @@ class OcrSetup(
                                 chosen = inside
                                 2
                             } else if (areas.size < OcrAreas.MOST) {
-                                areas.add(OcrArea(x, y, 0f, 0f))
+                                areas.add(OcrArea(x, y, 0f, 0f, scripted))
                                 chosen = areas.size - 1
                                 1
                             } else {

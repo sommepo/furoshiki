@@ -103,4 +103,13 @@ Replaced Apply(const QString& text, const QList<Rule>& rules) {
     return current;
 }
 
+Replaced ForLookup(const QString& text, const QList<Rule>& rules) {
+    static const Rule breaks{QRegularExpression(QStringLiteral("\\r?\\n")), QString()};
+    QList<Rule> all;
+    all.reserve(rules.size() + 1);
+    all.append(breaks);
+    all.append(rules);
+    return Apply(text, all);
+}
+
 } // namespace ReaderApp::ScanText

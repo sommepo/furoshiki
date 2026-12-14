@@ -700,9 +700,14 @@
   // ---- Word audio playback ----
   // Clicking the speaker button requests audio from the host ({type:"say", index}), which replies
   // via Reader.said(index, address) with a data URL or an empty string if unavailable. Fetched
-  // recordings are cached per headword/reading. look.audio is "button" (default), "auto" (plays
+  // recordings are kept per headword/reading while the same result is shown; a new result starts
+  // without them, so a changed audio source is asked again. An empty answer is not kept: pressing
+  // the speaker asks again (the connection may be back), and only the automatic playing waits a
+  // while before it asks for the same word again. look.audio is "button" (default), "auto" (plays
   // the first word after opening), or "off".
   const voices = new Map();
+  const noVoice = new Map(); // headword/reading -> when the app last had no recording for it
+  const NO_VOICE_WAIT = 30000;
   let voice = null;
   let autoSay = 0;
   const voiceKey = (entry) => entry.expression + "\n" + (entry.reading || "");
@@ -755,11 +760,15 @@
     if (playing && playing.catch) playing.catch(done);
   }
 
-  function say(index) {
+  function say(index, automatic) {
     const entry = (model.entries || [])[index];
     if (!entry || !speaks(entry)) return;
     const key = voiceKey(entry);
     if (voices.has(key)) { playVoice(index, voices.get(key)); return; }
+    if (automatic && noVoice.has(key) && Date.now() - noVoice.get(key) < NO_VOICE_WAIT) {
+      voiceState(index, "none");
+      return;
+    }
     voiceState(index, "working");
     post({ type: "say", index: index });
   }
@@ -2336,13 +2345,15 @@
 
   /** How tall the popup is, where its buttons are and what it says, for the app. */
   const spent = { marks: 0, report: 0 };
-  function report(alreadyPrepared) {
+  function report(alreadyPrepared, positionOnly) {
     // While the page eases the box (Reader.easeInPage) its height is held by the ease, and the
     // content would be measured as the height in between: the report waits for the ease's end.
     if (heightEase) { heightEase.owed = true; return; }
     const reportFrom = performance.now();
     if (!alreadyPrepared) {
-      clampSenses();
+      // A scroll moves the content and changes none of it: the senses' heights are compared
+      // again only after something that can change them (content, width, fonts, pictures).
+      if (!positionOnly) clampSenses();
       pin();
       if (chosen >= 0) aimEntry(!marking); // an entry filled in later, or a sense opened, moved it
     }
@@ -2441,16 +2452,24 @@
     }
   }
 
-  function reportSoon() {
+  let pendingContent = false;
+  /** Reports at the next frame. `positionOnly`: after a scroll, with no content to measure again. */
+  function reportSoon(positionOnly) {
+    if (positionOnly !== true) pendingContent = true;
     if (pending) return;
     pending = true;
-    requestAnimationFrame(() => { pending = false; report(); });
+    requestAnimationFrame(() => {
+      pending = false;
+      const content = pendingContent;
+      pendingContent = false;
+      report(false, !content);
+    });
   }
 
   let scrollReportTimer = 0;
   popup.addEventListener("scroll", () => {
     clearTimeout(scrollReportTimer);
-    scrollReportTimer = setTimeout(reportSoon, isAndroid ? 120 : 60);
+    scrollReportTimer = setTimeout(() => reportSoon(true), isAndroid ? 120 : 60);
   }, { passive: true });
 
   /**
@@ -2814,8 +2833,15 @@
     said(index, address) {
       const entry = (model.entries || [])[index];
       if (!entry) return;
-      if (voices.size > 40) voices.clear();
-      voices.set(voiceKey(entry), address || "");
+      const key = voiceKey(entry);
+      if (address) {
+        if (voices.size > 40) voices.clear();
+        voices.set(key, address);
+        noVoice.delete(key);
+      } else {
+        if (noVoice.size > 200) noVoice.clear();
+        noVoice.set(key, Date.now());
+      }
       playVoice(index, address || "");
     },
     show(next) {
@@ -2826,6 +2852,7 @@
       if (!next || !next.trail || !next.trail.length) hoverLast = "";
       if (voice) { voice.pause(); voice = null; }
       clearTimeout(autoSay);
+      voices.clear();
       model = next || { entries: [] };
       if (model.pad !== undefined) pad = !!model.pad;
       if (model.styles !== undefined) dictionaryStyles(model.styles);
@@ -2837,7 +2864,7 @@
       draw(true);
       // Said by itself once the popup has stood for a moment: a pointer passing over words asks for nothing.
       if ((model.look || {}).audio === "auto" && model.entries && model.entries[0] && speaks(model.entries[0])) {
-        autoSay = setTimeout(() => say(0), 350);
+        autoSay = setTimeout(() => say(0, true), 350);
       }
       // Report draw and first-paint timing metrics to the host for performance logging.
       const drawn = performance.now();

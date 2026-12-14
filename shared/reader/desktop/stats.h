@@ -189,6 +189,8 @@ public:
     void OnHeartbeat(qint64 now, bool reading);
     /// Writes unsaved contributions. Call regularly and whenever reading stops.
     void Flush();
+    /// Unsaved contributions accumulated for `day` (not yet written to the store).
+    [[nodiscard]] ReadingCounters PendingFor(const QString& day) const;
     /// Clears the active session state, for example after it has been deleted or reset.
     void Reset();
     /**
@@ -278,7 +280,8 @@ namespace SessionSummary {
 /// A speed worked out from less reading than this jumps about too much to show.
 inline constexpr qint64 SpeedAfterMs = 60000;
 
-[[nodiscard]] QString Format(const ReadingCounters& counters, bool paused = false);
+[[nodiscard]] QString Format(const ReadingCounters& counters, bool paused = false,
+                             qint64 daily_goal = 0, qint64 today_characters = -1);
 /// "<1m", "12m" or "1h05m": minutes, so that it does not tick.
 [[nodiscard]] QString Duration(qint64 active_ms);
 } // namespace SessionSummary

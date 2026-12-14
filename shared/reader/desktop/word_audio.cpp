@@ -227,13 +227,55 @@ QString TypeOf(const QByteArray& bytes) {
     return QStringLiteral("audio/mpeg");
 }
 
+namespace {
+/// Where a recording fetched from `source` is kept in `cache_folder`: the source is part of the
+/// name, so that one fetched from another source is not taken for it.
+QString CacheFile(const QString& cache_folder, const QString& source, const QString& expression,
+                  const QString& reading) {
+    const QByteArray of_source = QCryptographicHash::hash(source.toUtf8(), QCryptographicHash::Sha256).toHex().left(8);
+    return cache_folder + QLatin1Char('/') + QString::fromLatin1(of_source) + QLatin1Char('-') +
+           FileName(expression, reading);
+}
+} // namespace
+
 QByteArray Recording(const QString& expression, const QString& reading, const QStringList& sources,
                      const QString& cache_folder, const Fetcher& fetcher) {
     if (expression.trimmed().isEmpty() && reading.trimmed().isEmpty()) {
         return {};
     }
-    const QString kept = cache_folder.isEmpty() ? QString() : cache_folder + QLatin1Char('/') + FileName(expression, reading);
-    if (!kept.isEmpty()) {
+    const auto get = [&](const QString& address) -> QByteArray {
+        try {
+            return fetcher ? fetcher(address) : Download(address);
+        } catch (...) {
+            return {};
+        }
+    };
+    const auto kept_for = [&](const QString& source) {
+        return cache_folder.isEmpty() ? QString() : CacheFile(cache_folder, source, expression, reading);
+    };
+    // First what can be had without the network, in the sources' order: a local file answers
+    // before anything kept from the network when it is listed first, and what was kept from one
+    // source is not used for another. A local file listed after a network source waits for that
+    // source to be asked.
+    bool network_before = false;
+    for (const QString& source : sources) {
+        if (source.startsWith(QStringLiteral("local:"))) {
+            if (!network_before) {
+                QByteArray bytes = FromLocal(source.mid(6), expression, reading);
+                if (!bytes.isEmpty()) {
+                    return bytes;
+                }
+            }
+            continue;
+        }
+        if (AddressOf(source, expression, reading).isEmpty()) {
+            continue;
+        }
+        network_before = true;
+        const QString kept = kept_for(source);
+        if (kept.isEmpty()) {
+            continue;
+        }
         QFile file(kept);
         if (file.size() >= Smallest && file.open(QIODevice::ReadOnly)) {
             const QByteArray bytes = file.readAll();
@@ -243,13 +285,7 @@ QByteArray Recording(const QString& expression, const QString& reading, const QS
             return bytes;
         }
     }
-    const auto get = [&](const QString& address) -> QByteArray {
-        try {
-            return fetcher ? fetcher(address) : Download(address);
-        } catch (...) {
-            return {};
-        }
-    };
+    // Then every source in its order, the network asked.
     for (const QString& source : sources) {
         if (source.startsWith(QStringLiteral("local:"))) {
             // On this computer already: nothing is kept in the cache for it.
@@ -263,6 +299,7 @@ QByteArray Recording(const QString& expression, const QString& reading, const QS
         if (address.isEmpty()) {
             continue;
         }
+        const QString kept = kept_for(source);
         QByteArray bytes = get(address);
         if (bytes.size() < 64 * 1024 && FirstNonSpace(bytes) == '{') {
             // A list of recordings (Yomitan's "custom JSON"): the first that can be had.

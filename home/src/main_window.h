@@ -5,8 +5,10 @@
 
 #include <QLockFile>
 #include <QPointer>
+#include "saves_index.h"
 #include "controller_map.h"
 #include "pc_keys.h"
+#include "pc_face_click.h"
 #include "anki_box.h"
 #include "dictionary_shelf.h"
 #include "companion_window.h"
@@ -200,6 +202,8 @@ private:
                        bool copy);
     int slot_pending{-1}; ///< A state to load once the game just started is under way (Saves)
     int slot_wanted{-1};  ///< The state the Saves page asked for, taken by the next Play alone
+    qint64 slot_wanted_saved{0}; ///< When that state's file was written, as the Saves page listed it
+    qint64 chosen_saved{0};      ///< The same for the state being loaded: checked against the core's slot
     int chosen_slot{-1};  ///< That state while it is being loaded into the running game
     int chosen_tries{0};  ///< How often its load is still asked again when the core refuses it
     /// The settings that apply to the running core's console (and game), handed to it.
@@ -442,6 +446,7 @@ private:
     bool companion_wanted{true}; ///< A PC game's companion window is shown (out of sight until asked for)
     bool companion_on{}; ///< A title of this computer is read with the companion (shown, or out of sight under gamescope)
     bool companion_core{}; ///< The companion was opened beside a console's game (OpenCoreCompanion)
+    bool companion_lookups_last{}; ///< A word was looked up last on the companion's line, not over the game or in the strip
     // The reader's keys while a title of this computer is read and its window is in front (on
     // Windows): taken from the system only while the game is in front, let go when it is not.
     struct ReadingKey {
@@ -612,7 +617,25 @@ private:
     [[nodiscard]] bool ResumeOn() const;
     [[nodiscard]] QString ResumeNote() const;
     [[nodiscard]] qint64 NewestSave() const;
-    bool SaveResume();
+    /// Where the running game keeps its own saves, as its core says.
+    [[nodiscard]] std::vector<Saves::SaveSpot> SaveSpots() const;
+    /// Saves the resume state and waits for the core's answer, `wait_ms` at most. False with
+    /// `resume_why` set when it was not written; the state and note of the time before then stay.
+    bool SaveResume(int wait_ms = 3000);
+    QString resume_why;       ///< Why the last SaveResume kept nothing
+    bool resume_kept{false};  ///< The resume state is written already: the next stop only notes it
+    /// "Save state and quit": saves first and calls `quit` only once the state is written. When
+    /// it is not, the game stays open and the player chooses to try again, quit without or go on.
+    void QuitKeepingPlace(std::function<void()> quit);
+    /// A slot's picture is grabbed into a file beside the old one and takes its place only once
+    /// the state it belongs to is written (PictureDone).
+    void GrabStatePicture(int slot, int size);
+    void PictureDone(int slot, bool saved);
+    QHash<int, QStringList> staged_pictures; ///< By slot, oldest request first
+    quint64 picture_request{0};
+    /// Renames a game's states written under its file name alone to the names with its ID, when
+    /// no other game of the console has a file of that name.
+    void AdoptOldStates(const QString& key, const QString& id, const QString& path);
     void NoteResume();
     void LoadResume();
     /// Whether the player is asked: on quitting, whether the place is kept; on starting, whether
@@ -628,7 +651,9 @@ private:
     bool quit_answered{false};   ///< The question on closing the window has been answered
     void StopGame();
     void StartOver();
+    void ReleasePcFaceClick();
     int pointer_screen{-1};         ///< The game's screen the pointer was last on
+    Home::PcFaceClick pc_face_click; ///< Face buttons as left mouse clicks on PC engine cores
     QList<PlayConsole> consoles;    ///< What each core here says of its console
     std::map<QString, QString> system_folders; ///< By console: the system folder its core was given
     /// Returns required system files (BIOS, keys) for a console and whether they are present.

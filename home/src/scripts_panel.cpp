@@ -499,18 +499,18 @@ void ScriptsPanel::Actions() {
         does.append(std::move(act));
     };
     if (!current.isEmpty()) {
-        add(marked.contains(current) ? QStringLiteral("Unmark") : QStringLiteral("Mark"), [this] { ToggleMark(current); });
+        add(marked.contains(current) ? QStringLiteral("Deselect") : QStringLiteral("Select"), [this] { ToggleMark(current); });
     }
     add(QStringLiteral("Install or update script"), [this, target] { Install(target); });
     add(QStringLiteral("Install names"), [this, target] { Names(target); });
     add(QStringLiteral("Find box art"), [this] { Art(TargetGames()); });
     add(QStringLiteral("Remove script…"), [this, target] { QTimer::singleShot(0, this, [this, target] { AskRemove(target); }); });
-    add(QStringLiteral("Mark all shown"), [this] { MarkAll(true); });
+    add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
     if (!marked.isEmpty()) {
-        add(QStringLiteral("Unmark all"), [this] { MarkAll(false); });
+        add(QStringLiteral("Deselect all"), [this] { MarkAll(false); });
     }
     const ScriptGame* here = GameOf(current);
-    ask(!marked.isEmpty() ? QStringLiteral("%1 MARKED").arg(marked.size()) : here != nullptr ? here->title.toUpper() : QString(), said, -1,
+    ask(!marked.isEmpty() ? QStringLiteral("%1 SELECTED").arg(marked.size()) : here != nullptr ? here->title.toUpper() : QString(), said, -1,
         [does](int index) {
             if (index >= 0 && index < does.size()) {
                 does[index]();
@@ -936,7 +936,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
                 hidden -= marked.contains(all[i].id) ? 1 : 0;
             }
             const QString said =
-                hidden > 0 ? QStringLiteral("%1 MARKED · %2 HIDDEN").arg(marked.size()).arg(hidden) : QStringLiteral("%1 MARKED").arg(marked.size());
+                hidden > 0 ? QStringLiteral("%1 SELECTED · %2 HIDDEN").arg(marked.size()).arg(hidden) : QStringLiteral("%1 SELECTED").arg(marked.size());
             Put(p, style.mono_small, 0, foot + 16, Fit(said, style.mono_small, bx), style.accent);
         }
         const QString last = shelf->LastAction();

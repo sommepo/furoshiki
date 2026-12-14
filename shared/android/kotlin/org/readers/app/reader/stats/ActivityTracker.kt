@@ -52,6 +52,9 @@ class ActivityTracker(
     /** The session currently being added to, if any. */
     val currentSessionId: Long? get() = sessionId
 
+    /** Unsaved contributions accumulated for [day] (not yet flushed to the store). */
+    fun pendingFor(day: String): ReadingCounters = pending[day] ?: ReadingCounters()
+
     /**
      * What the session being added to holds, saved or not; null before the first counted line.
      * A session continued after a restart starts from what it had.

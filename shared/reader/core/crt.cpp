@@ -22,7 +22,7 @@ namespace {
 // Adding a slider requires a row here, packing in Pack(), and reading it in crt_shader.glsl.
 // Never rename or reuse a key, as saved settings are stored under these keys.
 const std::vector<Param> kParams = {
-    {"enabled", "CRT picture", "", "Show the game as on a cathode-ray tube.", Kind::Toggle, 0, 1, 1,
+    {"enabled", "Enable CRT filter", "", "Show the game with a CRT display shader.", Kind::Toggle, 0, 1, 1,
      0,
      nullptr},
 
@@ -31,7 +31,7 @@ const std::vector<Param> kParams = {
     {"beam", "Beam", "Lines", "How much a bright line swells and closes the gaps.", Kind::Slider, 0, 1,
      0.05f, 0.55f, nullptr},
     {"lines", "Lines", "Lines",
-     "How many lines the tube draws. \"As the console\" halves them on a screen too coarse to show them.",
+     "Scanline count. \"As the console\" halves them on low-resolution displays.",
      Kind::Choice, 0, 720, 1, 240, "0=As the console|240=240|288=288|360=360|480=480|540=540|720=720"},
     {"sharpness", "Sharpness", "Lines", "How small the beam's spot is along a line.", Kind::Slider, 0,
      1, 0.05f, 0.55f, nullptr},
@@ -83,14 +83,13 @@ const std::vector<Param> kParams = {
      Kind::Slider, 0, 1, 0.05f, 0.50f, nullptr, true},
 
     {"hdr", "HDR", "Screen",
-     "On a screen in HDR, the lit phosphor shines brighter than white, as a tube's did: from the "
-     "next game started, where its core can, with HDR on in the system's display settings.",
+     "Output brighter phosphor highlights on HDR displays (takes effect on next launch where supported and enabled in OS display settings).",
      Kind::Choice, 0, 1, 1, 0, "0=Off|1=On", false, true},
     {"hdr_white", "Paper white", "Screen",
-     "How bright white is in HDR, in nits: about what the system's SDR brightness is set to.",
+     "HDR white level in nits (roughly matches your OS SDR brightness).",
      Kind::Slider, 80, 480, 10, 200, nullptr, false, true},
     {"hdr_peak", "Peak", "Screen",
-     "The brightest the screen can show, in nits, where it does not say so itself.", Kind::Slider,
+     "Peak display brightness in nits when the monitor does not report it.", Kind::Slider,
      400, 4000, 50, 1000, nullptr, false, true},
 };
 

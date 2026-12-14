@@ -4,9 +4,11 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <QHash>
 #include <QList>
 #include <QMutex>
+#include <QSet>
 #include <QString>
 #include "reader/desktop/anki.h"
 
@@ -66,10 +68,20 @@ public:
     /// now. A source it is not filled for is filled instead. Throws AnkiError.
     void Refresh(AnkiConnectClient& client, const Source& source, qint64 now,
                  const std::function<bool()>& cancelled = {});
+    /// Asks Anki which notes of the source have a card reviewed at least `min` times (Anki's
+    /// `prop:reps`), ids only: one search, however large the deck. Lookup mode takes a word whose
+    /// notes are not among them as one still to learn. Throws AnkiError.
+    void Review(AnkiConnectClient& client, const Source& source, int min, qint64 now);
+    /// Whether Review is to be asked again: another source or count, or a while since.
+    [[nodiscard]] bool ReviewIsDue(const Source& source, int min, qint64 now) const;
+    /// Whether one of `notes` has a card reviewed `min` times; nothing before Anki was asked.
+    [[nodiscard]] std::optional<bool> Reviewed(const Source& source, int min, const QList<qint64>& notes) const;
     /// What Anki said it has for `value`: no notes, or these.
     void Learn(const Source& source, const QString& value, const QList<qint64>& notes);
     /// A note that was just added with `value`.
     void Add(const Source& source, const QString& value, qint64 note);
+    /// A note that was just deleted. The other notes of its value stay.
+    void Remove(const Source& source, qint64 note);
 
     /// Keeps what it holds in `path`, or reads it back from there. False when that failed;
     /// reading a file of another form leaves it as it was.
@@ -97,6 +109,10 @@ private:
     qint64 refreshed_at{};
     QHash<QString, QList<qint64>> by_value;
     QHash<qint64, QString> value_of;
+    Source reviewed_source;
+    int reviewed_min{};
+    qint64 reviewed_at{};
+    QSet<qint64> reviewed;
 };
 
 } // namespace ReaderApp

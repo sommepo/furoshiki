@@ -65,6 +65,8 @@ class SavesActivity : ReaderScreen() {
         val id: String,
         val path: String,
         val slots: List<Slot> = emptyList(),
+        /** For a state named after a file alone: how many library games have a file of that name, when more than one. */
+        val sameName: Int = 0,
         val kind: String = "",
         val paths: List<String> = emptyList(),
         val files: Int = 0,
@@ -202,7 +204,7 @@ class SavesActivity : ReaderScreen() {
         }
         if (tab == SYNC) {
             menu.add(Menu.NONE, MENU_SYNC_NOW, Menu.NONE, "Sync now")
-            menu.add(Menu.NONE, MENU_SERVICE, Menu.NONE, "Service…")
+            menu.add(Menu.NONE, MENU_SERVICE, Menu.NONE, "Sync settings…")
         }
         if (tab == GAME_SAVES) menu.add(Menu.NONE, MENU_FOLDERS, Menu.NONE, "Save folders…")
         menu.add(Menu.NONE, MENU_REFRESH, Menu.NONE, "Refresh")
@@ -258,6 +260,7 @@ class SavesActivity : ReaderScreen() {
     private fun reload() {
         submit {
             val library = HashMap<String, Triple<String, String, String>>() // console|UPPER name -> (title, id, path)
+            val sameFile = HashMap<String, HashSet<String>>() // console|UPPER file name -> the games' paths
             for (key in Places.CORES.keys) {
                 val listed = runCatching { JSONArray(Places.gamesFile(this, key).readText()) }.getOrNull() ?: continue
                 for (i in 0 until listed.length()) {
@@ -266,24 +269,42 @@ class SavesActivity : ReaderScreen() {
                     val path = one.optString("path")
                     val said = Triple(one.optString("title").ifEmpty { id }, id, path)
                     if (id.isNotEmpty()) library["$key|${id.uppercase()}"] = said
-                    if (path.isNotEmpty()) library["$key|${File(path).name.uppercase()}"] = said
+                    if (path.isNotEmpty()) {
+                        val file = "$key|${File(path).name.uppercase()}"
+                        library[file] = said
+                        sameFile.getOrPut(file) { HashSet() } += path
+                    }
                 }
             }
             fun of(key: String, name: String) = library["$key|${name.uppercase()}"]
+            // A state's game: the one whose ID the state names; else the one whose serial or file
+            // its name is. A file's name alone says which game only when one game of the console
+            // has a file of that name: with several, the state is listed without a game.
+            fun ofState(key: String, name: String, id: String): Triple<String, String, String>? {
+                if (id.isNotEmpty()) library["$key|${id.uppercase()}"]?.let { return it }
+                if ((sameFile["$key|${name.uppercase()}"]?.size ?: 0) > 1) return null
+                return of(key, name)
+            }
             val readStates = ArrayList<Game>()
             val readSaves = ArrayList<Game>()
             for (key in Places.CORES.keys) {
                 val found = runCatching { JSONArray(String(GameNative.listStates(Places.console(this, key, "states")), Charsets.UTF_8)) }.getOrNull()
-                val byGame = LinkedHashMap<String, MutableList<Slot>>()
+                // A row a game: its file's name with the ID the state names and a PS2 disc's
+                // checksum, so that two games of one file name, or two revisions, are never one row.
+                val byGame = LinkedHashMap<Triple<String, String, String>, MutableList<Slot>>()
                 for (i in 0 until (found?.length() ?: 0)) {
                     val one = found!!.getJSONObject(i)
-                    byGame.getOrPut(one.optString("game")) { ArrayList() } +=
+                    byGame.getOrPut(Triple(one.optString("game"), one.optString("id"), one.optString("edition"))) { ArrayList() } +=
                         Slot(one.optString("file"), one.optInt("slot"), one.optLong("saved_ms"), one.optLong("bytes"))
                 }
-                for ((name, slots) in byGame) {
-                    val known = of(key, name)
-                    readStates += Game(key, name, known?.first ?: name, known?.second.orEmpty(), known?.third.orEmpty(),
-                        slots = slots.sortedByDescending { it.saved }, bytes = slots.sumOf { it.bytes }, saved = slots.maxOf { it.saved })
+                val revisions = byGame.keys.groupingBy { it.first }.eachCount()
+                for ((named, slots) in byGame) {
+                    val (name, id, edition) = named
+                    val known = ofState(key, name, id)
+                    val title = (known?.first ?: name) + if (edition.isNotEmpty() && (revisions[name] ?: 0) > 1) " ($edition)" else ""
+                    readStates += Game(key, name, title, known?.second ?: id, known?.third.orEmpty(),
+                        slots = slots.sortedByDescending { it.saved }, bytes = slots.sumOf { it.bytes }, saved = slots.maxOf { it.saved },
+                        sameName = if (known == null) sameFile["$key|${name.uppercase()}"]?.size ?: 0 else 0)
                 }
                 val kept = runCatching { JSONArray(String(GameNative.listSaves(key, Places.savedata(this, key)), Charsets.UTF_8)) }.getOrNull()
                 for (i in 0 until (kept?.length() ?: 0)) {
@@ -408,7 +429,7 @@ class SavesActivity : ReaderScreen() {
         val open = narrowed || isOpen(item.key)
         head.open(open)
         head.name.text = if (tab == SYNC) Sync.valueOf(item.key).said else Places.fullName(item.key)
-        head.contentDescription = "Fold or open ${head.name.text}"
+        head.contentDescription = "Expand or collapse ${head.name.text}"
         head.count.text = countSaid(item.games)
         head.count.setTextColor(if (tab == SYNC && item.key == Sync.TWO.name) ListParts.accent(head) else ListParts.muted(head))
         // A heading under the cursor brings the lower screen back to every console's line.
@@ -496,7 +517,7 @@ class SavesActivity : ReaderScreen() {
         when (tab) {
             STATES -> {
                 for (slot in game.slots) {
-                    val from = if (slot.slot == RESUME_SLOT) "Play from the resume state" else "Play from slot ${slot.slot}"
+                    val from = if (slot.slot == RESUME_SLOT) "Load resume state" else "Load slot ${slot.slot}"
                     act("$from · ${whenSaid(slot.saved)}") { play(game, slot.slot) }
                 }
                 column.addView(spacer(6f))
@@ -508,8 +529,8 @@ class SavesActivity : ReaderScreen() {
                 if (game.kind.isNotEmpty()) fact(game.kind, "${game.files} ${if (game.files == 1) "file" else "files"}, ${sizeSaid(game.bytes)}")
                 if (game.saved > 0) fact("Saved", whenSaid(game.saved))
                 if (game.sync != Sync.NONE) fact("Sync", game.sync.said)
-                if (game.backups.isNotEmpty()) fact("Backups", if (game.backups.size == 1) "1, of ${backupSaid(game.backups[0])}"
-                    else "${game.backups.size}, the newest of ${backupSaid(game.backups[0])}")
+                if (game.backups.isNotEmpty()) fact("Backups", if (game.backups.size == 1) "1 (${backupSaid(game.backups[0])})"
+                    else "${game.backups.size} (latest ${backupSaid(game.backups[0])})")
                 column.addView(spacer(10f))
             }
         }
@@ -519,7 +540,8 @@ class SavesActivity : ReaderScreen() {
     /** Starts the game and loads the state once it runs (GameActivity.EXTRA_STATE). */
     private fun play(game: Game, slot: Int) {
         if (game.path.isEmpty()) {
-            say("Couldn't start ${game.title}: it is not in the library")
+            say(if (game.sameName > 1) "Couldn't start ${game.title}: ${game.sameName} games in the library have a file of that name"
+                else "Couldn't start ${game.title}: it is not in the library")
             return
         }
         if (HomeScreen.playing(this) != null) {
@@ -530,7 +552,8 @@ class SavesActivity : ReaderScreen() {
             .putExtra(GameActivity.EXTRA_PATH, game.path)
             .putExtra(GameActivity.EXTRA_CONSOLE, game.console)
             .putExtra(GameActivity.EXTRA_GAME, game.id)
-            .putExtra(GameActivity.EXTRA_STATE, slot)))
+            .putExtra(GameActivity.EXTRA_STATE, slot)
+            .putExtra(GameActivity.EXTRA_STATE_SAVED, game.slots.firstOrNull { it.slot == slot }?.saved ?: 0L)))
         finish()
     }
 
@@ -548,13 +571,21 @@ class SavesActivity : ReaderScreen() {
         } else "all ${slots.size} states of ${game.title}"
         showDialog(MaterialAlertDialogBuilder(this).setTitle("Delete $what?")
             .setPositiveButton("Delete") { _, _ ->
-                val gone = slots.count { File(it.file).delete() }
+                // A state counts as gone when its file was removed or is no longer there.
+                val left = slots.filter { !File(it.file).delete() && File(it.file).exists() }
+                val gone = slots.size - left.size
                 // The resume state's note goes with it: the shelf would mark the game still, and
-                // its next start would wait for a state that is not there.
-                if (slots.any { it.slot == RESUME_SLOT } && (game.id.isNotEmpty() || game.path.isNotEmpty())) {
+                // its next start would wait for a state that is not there. Not when the state
+                // could not be removed: the note still describes it.
+                if (slots.any { it.slot == RESUME_SLOT } && left.none { it.slot == RESUME_SLOT } &&
+                    (game.id.isNotEmpty() || game.path.isNotEmpty())) {
                     ResumeNotes.file(this, game.console, game.id, game.path).delete()
                 }
-                say(if (gone == 1) "Deleted 1 state" else "Deleted $gone states")
+                say(when {
+                    left.isEmpty() -> if (gone == 1) "Deleted 1 state" else "Deleted $gone states"
+                    gone == 0 -> if (left.size == 1) "Couldn't delete the state" else "Couldn't delete ${left.size} states"
+                    else -> "Deleted $gone, couldn't delete ${left.size}"
+                })
                 reload()
             }
             .setNegativeButton(android.R.string.cancel, null))
@@ -568,7 +599,7 @@ class SavesActivity : ReaderScreen() {
         }.keys.toList()
         val said = keys.map { key ->
             val chosen = Places.chosenSaves(this, key)
-            "${Places.fullName(key)}\n" + if (chosen != null) Bios.shown(chosen) else "Furoshiki's folder"
+            "${Places.fullName(key)}\n" + if (chosen != null) Bios.shown(chosen) else "Default folder"
         }
         showDialog(MaterialAlertDialogBuilder(this).setTitle("Save folders").setItems(said.toTypedArray()) { _, at ->
             chooseFolderOf(keys[at])
@@ -580,7 +611,7 @@ class SavesActivity : ReaderScreen() {
         if (gameRuns()) return
         if (Places.chosenSaves(this, key) == null) pickFolder(key)
         else showDialog(MaterialAlertDialogBuilder(this).setTitle("${Places.fullName(key)} saves")
-            .setItems(arrayOf("Choose another folder", "Use Furoshiki's folder")) { _, which ->
+            .setItems(arrayOf("Choose another folder", "Use default folder")) { _, which ->
                 if (which == 0) pickFolder(key) else if (!gameRuns()) askCopy(key, null)
             }.setNegativeButton(android.R.string.cancel, null))
     }
@@ -608,8 +639,8 @@ class SavesActivity : ReaderScreen() {
         val to = folderSaid(key, path ?: Places.ownSaves(this, key))
         showDialog(MaterialAlertDialogBuilder(this).setTitle("Copy the ${Places.shortName(key)} saves?")
             .setMessage("The saves in ${folderSaid(key, now.path)} stay there as well. A save already in $to is kept, not replaced.")
-            .setPositiveButton("Copy saves there") { _, _ -> useFolder(key, path, copy = true) }
-            .setNeutralButton("Use as it is") { _, _ -> useFolder(key, path, copy = false) }
+            .setPositiveButton("Copy saves to new folder") { _, _ -> useFolder(key, path, copy = true) }
+            .setNeutralButton("Use folder without copying") { _, _ -> useFolder(key, path, copy = false) }
             .setNegativeButton(android.R.string.cancel, null))
     }
 
@@ -626,9 +657,7 @@ class SavesActivity : ReaderScreen() {
             return@registerForActivityResult
         }
         val folder = File(path)
-        val probe = File(folder, ".furoshiki-write-test")
-        val writable = runCatching { folder.mkdirs(); probe.writeText(""); probe.delete() }.getOrDefault(false)
-        if (!writable) {
+        if (!Places.writable(folder)) {
             tell("Furoshiki can't write to ${Bios.shown(path)}. Choose another folder.")
             return@registerForActivityResult
         }
@@ -645,7 +674,7 @@ class SavesActivity : ReaderScreen() {
 
     /** A save folder as a message says it: the app's own is "Furoshiki's folder". */
     private fun folderSaid(key: String, path: String): String =
-        if (File(path).absolutePath == File(Places.ownSaves(this, key)).absolutePath) "Furoshiki's folder" else Bios.shown(path)
+        if (File(path).absolutePath == File(Places.ownSaves(this, key)).absolutePath) "default folder" else Bios.shown(path)
 
     /** A message that outlasts the list being drawn again (its empty line clears [say]'s). */
     private fun tell(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
@@ -665,34 +694,56 @@ class SavesActivity : ReaderScreen() {
             val to = File(path ?: Places.ownSaves(this, key))
             var copied = 0
             var failed = 0
+            var redated = 0
+            val made = ArrayList<File>()
             if (copy) {
                 // Listed before the first copy: a file written by the copy is never copied again.
+                // Where the new folder is inside the old one, what is under it is not taken, so
+                // that the folder is not copied into itself.
+                val under = to.canonicalPath.trimEnd('/') + "/"
+                val inside = under.startsWith(from.canonicalPath.trimEnd('/') + "/")
                 for (file in from.walkTopDown().filter { it.isFile }.toList()) {
+                    if (inside && file.canonicalPath.startsWith(under)) continue
                     val target = File(to, file.relativeTo(from).path)
                     if (target.exists()) continue
-                    // Written under another name and renamed when whole: a copy that was cut off
-                    // (the storage full, a card taken out) is never taken for the save. The copy
-                    // keeps the file's time, so save sync sees the same save, not a newer one.
-                    val part = File(target.path + ".part")
+                    // Written under a name made up for this copy and renamed when whole: a copy
+                    // that was cut off (the storage full, a card taken out) is never taken for
+                    // the save, and no file already in the folder is written over. The copy keeps
+                    // the file's time, so that a resume state made after that save still counts
+                    // as the newer.
+                    var part: File? = null
                     val whole = runCatching {
-                        file.copyTo(part, overwrite = true)
-                        part.setLastModified(file.lastModified())
-                        if (!part.renameTo(target)) throw java.io.IOException("Could not rename ${part.name}")
+                        target.parentFile?.mkdirs()
+                        part = File.createTempFile(".furoshiki-copy-", ".part", target.parentFile)
+                        file.copyTo(part!!, overwrite = true)
+                        val dated = part!!.setLastModified(file.lastModified())
+                        if (target.exists() || !part!!.renameTo(target)) throw java.io.IOException("Could not rename ${part!!.name}")
+                        if (!dated || kotlin.math.abs(target.lastModified() - file.lastModified()) > 2000) redated++
                     }.isSuccess
-                    if (whole) copied++ else {
-                        part.delete()
+                    if (whole) {
+                        copied++
+                        made += target
+                    } else {
+                        part?.delete()
                         failed++
                     }
                 }
             }
-            if (failed > 0) {
-                runOnUiThread { tell("Couldn't copy $failed files to ${folderSaid(key, to.path)}. The save folder is unchanged.") }
+            val name = Places.shortName(key)
+            // The choice is kept only once the copy has ended well; what this copy made goes
+            // again otherwise, and the new folder is as it was found.
+            val kept = failed == 0 && runCatching { Places.setChosenSaves(this, key, path) }.isSuccess
+            if (!kept) {
+                made.forEach { it.delete() }
+                runOnUiThread {
+                    tell(if (failed > 0) "Couldn't copy $failed files to ${folderSaid(key, to.path)}. The save folder is unchanged."
+                         else "Couldn't keep the choice. The $name save folder is unchanged.")
+                }
                 return@submit
             }
-            Places.setChosenSaves(this, key, path)
-            val name = Places.shortName(key)
-            val where = if (path == null) "Furoshiki's folder again" else Bios.shown(path)
-            val also = if (copy) (if (copied == 1) " 1 file copied." else " $copied files copied.") else ""
+            val where = if (path == null) "default folder" else Bios.shown(path)
+            val also = (if (copy) (if (copied == 1) " 1 file copied." else " $copied files copied.") else "") +
+                (if (redated == 1) " 1 of them has today's date." else if (redated > 1) " $redated of them have today's date." else "")
             runOnUiThread { tell("$name saves: $where.$also Used from the next game you start.") }
             reload()
         }
@@ -790,7 +841,7 @@ class SavesActivity : ReaderScreen() {
             val count = if (n == 0) "None" else countSaid(games)
             if (tab == GAME_SAVES && Places.savesChoosable(key)) {
                 val chosenFolder = Places.chosenSaves(this, key)
-                val folder = if (chosenFolder != null) Bios.shown(chosenFolder) else "Furoshiki's folder"
+                val folder = if (chosenFolder != null) Bios.shown(chosenFolder) else "Default folder"
                 column.addView(lowerLine(Places.fullName(key), count, folder, false) { chooseFolderOf(key) })
             } else if (n > 0) {
                 column.addView(lowerLine(Places.fullName(key), count, null, false))

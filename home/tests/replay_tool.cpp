@@ -11,9 +11,11 @@
 // every folder given (PATH folders and --scripts ones). Data a script asks for
 // (reader.data("NAME"), the file <ID>.NAME) is looked for in the same way.
 //
-// One line a recording: "same", "CHANGED" with the first difference, or "NOT RUN" with why.
-// --show prints every text of a recording as the script produces it now. The exit status is 0
-// when every recording gave the same output, 1 when one did not, 2 for a wrong command.
+// One line a recording: "same", "CHANGED" with the first difference, "PARTIAL" for a recording
+// with no end (cut short, or stopped at its size limit) that gave the same output as far as it
+// goes, or "NOT RUN" with why. --show prints every text of a recording as the script produces it
+// now. The exit status is 0 when every recording is whole and gave the same output, 1 when one
+// did not, 2 for a wrong command.
 
 #include <algorithm>
 #include <cstdint>
@@ -109,6 +111,7 @@ void RunHook(std::uint64_t pc, const std::vector<Reader::Recording::Segment::Reg
 
 struct Totals {
     int same{};
+    int partial{};
     int changed{};
     int not_run{};
 };
@@ -166,6 +169,12 @@ void ReplayOne(const fs::path& path, const Files& files, bool show, Totals& tota
         std::printf("same     %s (%s, %zu texts)%s\n", shown.c_str(), scripts.c_str(), recording->TextCount(),
                     note.c_str());
         ++totals.same;
+    } else if (result.PartlySame()) {
+        std::printf("PARTIAL  %s (%s, %zu texts)\n         the same as far as it goes, but the recording %s: "
+                    "make it again%s\n",
+                    shown.c_str(), scripts.c_str(), recording->TextCount(),
+                    recording->truncated ? "stopped at its size limit" : "has no end", note.c_str());
+        ++totals.partial;
     } else {
         std::size_t at = 0;
         while (at < result.recorded.size() && at < result.replayed.size() && result.recorded[at] == result.replayed[at]) {
@@ -227,6 +236,7 @@ int main(int argc, char** argv) {
     for (const fs::path& path : recordings) {
         ReplayOne(path, files, show, totals);
     }
-    std::printf("%d the same, %d changed, %d not run\n", totals.same, totals.changed, totals.not_run);
-    return totals.changed == 0 && totals.not_run == 0 ? 0 : 1;
+    std::printf("%d the same, %d partial, %d changed, %d not run\n", totals.same, totals.partial, totals.changed,
+                totals.not_run);
+    return totals.partial == 0 && totals.changed == 0 && totals.not_run == 0 ? 0 : 1;
 }

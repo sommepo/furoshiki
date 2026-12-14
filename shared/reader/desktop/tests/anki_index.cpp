@@ -47,6 +47,11 @@ public:
         QMutexLocker lock(&mutex);
         notes.insert(id, Note{deck, {{QStringLiteral("Word"), word}}});
     }
+    /// How often the note's most reviewed card was reviewed (Anki's prop:reps).
+    void Reviews(qint64 id, int count) {
+        QMutexLocker lock(&mutex);
+        reps.insert(id, count);
+    }
     void Remove(qint64 id) {
         QMutexLocker lock(&mutex);
         notes.remove(id);
@@ -173,12 +178,17 @@ private:
         const bool any = value == QStringLiteral("_*");
         value.remove(u'\\');
         const bool only_edited = query.contains(QStringLiteral("edited:1"));
+        const qsizetype reps_at = query.indexOf(QStringLiteral("prop:reps>="));
+        const int min_reps = reps_at < 0 ? 0 : query.mid(reps_at + 11).section(u' ', 0, 0).toInt();
         QJsonArray out;
         for (auto it = notes.constBegin(); it != notes.constEnd(); ++it) {
             if (!deck.isEmpty() && it->deck != deck) {
                 continue;
             }
             if (only_edited && !edited.contains(it.key())) {
+                continue;
+            }
+            if (min_reps > 0 && reps.value(it.key()) < min_reps) {
                 continue;
             }
             const QString word = it->fields.value(QStringLiteral("Word"));
@@ -199,6 +209,7 @@ private:
     QMutex mutex;
     QMap<qint64, Note> notes;
     QSet<qint64> edited;
+    QHash<qint64, int> reps;
     QHash<QString, int> asked;
 };
 
@@ -247,6 +258,41 @@ TEST_CASE("AnkiIndex: a deck is read once, in pages, and answers at once", "[rea
     REQUIRE(index.WhatIsDue(source, 1000 + AnkiIndex::RefillAfterMs) == AnkiIndex::Due::Fill);
 }
 
+TEST_CASE("AnkiIndex: which notes have enough reviews, for Lookup mode", "[reader][anki]") {
+    FakeAnki anki;
+    anki.Set(1, Deck, Q(u"住宅"));
+    anki.Set(2, Deck, Q(u"行く"));
+    anki.Set(3, Deck, Q(u"行く")); // a second note of the word
+    anki.Reviews(1, 0);            // added, never reviewed
+    anki.Reviews(2, 1);
+    anki.Reviews(3, 7);
+
+    AnkiIndex index;
+    const AnkiIndex::Source source = SourceAt(anki);
+    AnkiConnectClient client(anki.Url());
+    index.Fill(client, source, 1000);
+    // Nothing is said before Anki is asked, or with the threshold off.
+    REQUIRE_FALSE(index.Reviewed(source, 5, {1}).has_value());
+    REQUIRE(index.ReviewIsDue(source, 5, 1000));
+    REQUIRE_FALSE(index.ReviewIsDue(source, 0, 1000));
+
+    const int before = anki.Count(QStringLiteral("findNotes"));
+    index.Review(client, source, 5, 1000);
+    REQUIRE(anki.Count(QStringLiteral("findNotes")) == before + 1); // one search for the whole deck
+    REQUIRE(index.Reviewed(source, 5, {1}) == false);
+    // A word is as reviewed as its best note.
+    REQUIRE(index.Reviewed(source, 5, {2, 3}) == true);
+    REQUIRE(index.Reviewed(source, 5, {2}) == false);
+    // Another threshold is asked again.
+    REQUIRE_FALSE(index.Reviewed(source, 1, {2}).has_value());
+    REQUIRE(index.ReviewIsDue(source, 1, 1000));
+    REQUIRE_FALSE(index.ReviewIsDue(source, 5, 1000 + 1000));
+    REQUIRE(index.ReviewIsDue(source, 5, 1000 + AnkiIndex::RefreshAfterMs));
+    index.Review(client, source, 1, 2000);
+    REQUIRE(index.Reviewed(source, 1, {2}) == true);
+    REQUIRE(index.Reviewed(source, 1, {1}) == false);
+}
+
 TEST_CASE("AnkiIndex: what changed is read, what Anki says is kept", "[reader][anki]") {
     FakeAnki anki;
     anki.Set(1, Deck, Q(u"猫"));
@@ -280,6 +326,17 @@ TEST_CASE("AnkiIndex: what changed is read, what Anki says is kept", "[reader][a
     // So is a note Anki names that it had not read yet.
     index.Learn(source, Q(u"虫"), {88, 89});
     REQUIRE(index.Find(source, Q(u"虫")).notes == QList<qint64>{88, 89});
+    // One of a word's two notes taken back (an added duplicate undone): the other stays known.
+    index.Remove(source, 89);
+    REQUIRE(index.Find(source, Q(u"虫")).answer == AnkiIndex::Answer::Present);
+    REQUIRE(index.Find(source, Q(u"虫")).notes == QList<qint64>{88});
+    // A delayed undo for another deck changes nothing here.
+    AnkiIndex::Source other = source;
+    other.scope = QStringLiteral("Another deck");
+    index.Remove(other, 88);
+    REQUIRE(index.Find(source, Q(u"虫")).notes == QList<qint64>{88});
+    index.Remove(source, 88);
+    REQUIRE(index.Find(source, Q(u"虫")).answer == AnkiIndex::Answer::Absent);
 }
 
 TEST_CASE("AnkiIndex: kept in a file, and stopped part way", "[reader][anki]") {

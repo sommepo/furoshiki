@@ -9,17 +9,24 @@
 // Included by home_window.cpp after wizard_page.inc, inside namespace Home.
 
 void HomeWindow::OpenWelcome() {
+    OpenWelcomeAt(0);
+}
+
+void HomeWindow::OpenWelcomeAt(int step) {
     if (!shelf_on) {
         SetShelf(true, false);
     }
     OpenWizard();
     Wizard& w = *wizard;
     w.welcome = true;
-    w.welcome_step = 0;
+    w.welcome_step = std::clamp(step, 0, 2);
     w.welcome_add = false;
     w.welcome_dict_started = false;
     w.row = 0;
-    update(); // "shown" is written when its last step is left (WelcomeNext): closed half way, it comes again
+    // "shown" is written when the last step is left (WelcomeNext). Until then the step is kept, so
+    // that the next start can go on from it (WelcomeIfFirst).
+    QSettings().setValue(QStringLiteral("welcome/step"), w.welcome_step);
+    update();
 }
 
 void HomeWindow::WelcomeIfFirst() {
@@ -29,6 +36,21 @@ void HomeWindow::WelcomeIfFirst() {
         return;
     }
     const bool dictionaries = setting_value && !setting_value(QStringLiteral("Dictionaries")).startsWith(QStringLiteral("NONE"));
+    // Left half way with something set up: asked about once. With nothing set up it just opens.
+    // A dictionary installed means the first step is done, whichever step it was closed at.
+    const int step = std::max(settings.value(QStringLiteral("welcome/step"), -1).toInt(), 0);
+    if (settings.contains(QStringLiteral("welcome/step")) && (step > 0 || dictionaries || !library.games.isEmpty())) {
+        settings.setValue(QStringLiteral("welcome/shown"), true);
+        settings.remove(QStringLiteral("welcome/step"));
+        OpenChoices(QStringLiteral("SETUP IS NOT FINISHED"), {QStringLiteral("Continue setup"), QStringLiteral("Skip")}, 0,
+                    [this, next = std::max(step, dictionaries ? 1 : 0)](int index) {
+                        if (index == 0) {
+                            QSettings().remove(QStringLiteral("welcome/shown")); // closed half way again, it asks again
+                            OpenWelcomeAt(next);
+                        }
+                    });
+        return;
+    }
     if (!library.games.isEmpty() || dictionaries) {
         settings.setValue(QStringLiteral("welcome/shown"), true); // set up before this was asked
         return;
@@ -47,6 +69,7 @@ void HomeWindow::WelcomeNext() {
     Wizard& w = *wizard;
     if (w.welcome_step < 2) {
         ++w.welcome_step;
+        QSettings().setValue(QStringLiteral("welcome/step"), w.welcome_step);
         w.row = 0;
         wizard_seen_step = -1; // the next step comes in as a step does
         sounds.Play(Sound::Select);
@@ -55,17 +78,14 @@ void HomeWindow::WelcomeNext() {
     }
     const bool add = w.welcome_add;
     QSettings().setValue(QStringLiteral("welcome/shown"), true);
+    QSettings().remove(QStringLiteral("welcome/step"));
     CloseWizard();
     SetPages(false);
     sounds.Play(Sound::Select);
     if (add) {
         OpenWizard(); // "Add game another way", asked for at the second step
     } else {
-#ifdef HOME_PUBLIC
         Say(QStringLiteral("Setup is done. To run it again: Settings › About › Setup."));
-#else
-        Say(QStringLiteral("Setup is done. To run it again: Settings › Sync & About › Setup."));
-#endif
     }
 }
 
@@ -157,6 +177,7 @@ bool HomeWindow::WelcomeKey(int key) {
     } else if (key == Qt::Key_Backspace || key == Qt::Key_Left) {
         if (w.welcome_step > 0) {
             --w.welcome_step;
+            QSettings().setValue(QStringLiteral("welcome/step"), w.welcome_step);
             w.row = 0;
             wizard_seen_step = -1;
             sounds.Play(Sound::Back);

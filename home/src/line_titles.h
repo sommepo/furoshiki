@@ -75,8 +75,11 @@ struct Title {
 /// The console a title read from lines is a game of: an emulator's (by its program's name, or its
 /// window's), else the PC.
 [[nodiscard]] QString ConsoleOf(const Title& title);
-/// The console an emulator plays, by its program's file or window's first word; empty: none.
-[[nodiscard]] QString EmulatorConsole(const QString& name);
+/// The console an emulator plays, by its window's title (`window`) or its program's file name,
+/// which must begin with the emulator's whole name; empty: no emulator's.
+[[nodiscard]] QString EmulatorConsole(const QString& name, bool window);
+/// Whether a title read from lines may stand on that console's shelf in this build.
+[[nodiscard]] bool ConsoleOffered(const QString& console);
 
 /// The OCR helper (Furochibi's service) a window's pictures go to.
 struct Helper {
@@ -89,10 +92,19 @@ struct Helper {
     /// Which engine reads there: "meikiocr", "oneocr", "screenai" or "glens" (Google Lens, which
     /// sends the text area to Google). Empty: as the helper has it.
     QString engine;
-    /// Where OCR runs: "computer" (the helper above, on this computer or wherever its address
-    /// says) or "service" (an OCR service on another machine: Furochibi's, which answers the
-    /// same requests). Empty: never chosen (InUse says which it is then).
+    /// Where OCR runs: "builtin" (an engine read by the program itself, ocr_local.h) or
+    /// "service" (an OCR service on another machine: Furochibi's). Empty: never chosen (OcrWhere
+    /// says which it is then). "computer", the OCR helper this device used before the engines
+    /// were built in, is read as "builtin" with the helper's engine (Load).
     QString where;
+    /// The engine the program reads with: "vocr" (VOCR6), "meikiocr", "screenai", "oneocr" or
+    /// "glens" (Google Lens, which sends each text area to Google). Empty: never chosen, which is
+    /// meikiocr, or VOCR6 where only VOCR6 is downloaded (OcrEngines::Chosen). "builtin" in the
+    /// file.
+    QString builtin_engine;
+    /// A game a core plays that no game script reads is read by OCR when it starts, from its
+    /// lower third where no text area was drawn ("auto" in the file; on unless turned off).
+    bool auto_games{true};
     /// The OCR service: its address (empty: the one the device knows by itself, where it knows
     /// one), the pushed picture source this device feeds there and that source's token.
     QString service_address;
@@ -102,10 +114,23 @@ struct Helper {
 
 inline const QString OcrOnComputer = QStringLiteral("computer");
 inline const QString OcrOnService = QStringLiteral("service");
+inline const QString OcrBuiltIn = QStringLiteral("builtin");
+/// Helper::builtin_engine for VOCR6, meikiocr, Screen AI, OneOCR and Google Lens.
+inline const QString BuiltInVocr = QStringLiteral("vocr");
+inline const QString BuiltInMeikiOcr = QStringLiteral("meikiocr");
+inline const QString BuiltInScreenAi = QStringLiteral("screenai");
+inline const QString BuiltInOneOcr = QStringLiteral("oneocr");
+inline const QString BuiltInLens = QStringLiteral("glens");
+/// The address a client is given for the built-in engine (OcrClient reads it in the program).
+inline const QString BuiltInAddress = QStringLiteral("builtin:meikiocr");
+/// Where most games have their message window: read where no text area was drawn (as
+/// Furoshiki for Android's OcrArea.LOWER_THIRD).
+inline const QRectF LowerThird{0.04, 0.64, 0.92, 0.33};
 /// Where OCR runs with these settings: what was chosen; never chosen, the service when the
-/// device knows one (`known_service`, its address) and no helper is set, else this computer.
+/// device knows one (`known_service`, its address), else the built-in engine.
 [[nodiscard]] QString OcrWhere(const Helper& helper, const QString& known_service);
-/// The helper a client is to ask (ocr_client.h): as it is for this computer; for the service,
+/// The helper a client is to ask (ocr_client.h): BuiltInAddress for the built-in engine; as it
+/// is for the helper on this computer; for the service,
 /// the service's address (the one set, else `known_service`), source and token, and no program
 /// to start. The engine and the choice stay.
 [[nodiscard]] Helper InUse(const Helper& helper, const QString& known_service);
@@ -135,6 +160,17 @@ struct Sources {
     QList<CoreGame> games;
 };
 
+/// A core game's text areas in the order they were drawn: `area` first where it has one (read by
+/// itself), then `more`.
+[[nodiscard]] QList<Box> AreasOf(const CoreGame& game);
+/// Puts drawn text areas into a core game: the first one read by itself becomes `area`, the others
+/// `more`. A game whose areas are all read on request (one that a game script reads too) has no
+/// `area`.
+void SetAreas(CoreGame& game, const QList<Box>& drawn);
+/// Whether any text area is drawn for the game.
+[[nodiscard]] inline bool HasAreas(const CoreGame& game) {
+    return game.area.isValid() || !game.more.isEmpty();
+}
 /// The core game of that ID read by OCR, or null.
 [[nodiscard]] const CoreGame* GameOf(const Sources& sources, const QString& id);
 /// Adds a core game read by OCR, or changes the one of its ID (its area and boxes cleaned as a

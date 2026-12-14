@@ -106,6 +106,9 @@ namespace CardBuilder {
 /// `mapping` with {word-audio} in the fields that are for the word's sound and have nothing in
 /// them: a mapping made before that marker existed left them empty.
 [[nodiscard]] QMap<QString, QString> OfferWordAudio(const QMap<QString, QString>& mapping);
+/// `mapping` with {word-audio} in place of {audio} in the fields for the word's sound (ExpressionAudio,
+/// WordAudio...) that hold {audio} alone, as Yomitan's guides set them up: there {audio} is the word.
+[[nodiscard]] QMap<QString, QString> YomitanWordAudio(const QMap<QString, QString>& mapping);
 
 /**
  * Expands configured card tags, substituting {source}, {console}, and {speaker} with values from
@@ -118,12 +121,37 @@ namespace CardBuilder {
 [[nodiscard]] QMap<QString, QString> Build(const QMap<QString, QString>& templates,
                                            const CardContext& context);
 
-/// Fields to write when updating an existing note: never `key_field`, never blank values, and
-/// never fields whose template contains only `{word-audio}` when word audio was not fetched.
-/// Combined fields such as `{audio}{word-audio}` stay whenever they render non-empty.
+/// How {screenshot} is written for the picture stored in Anki as `name`, and how {audio} and
+/// {word-audio} are written for a sound.
+[[nodiscard]] QString PictureTag(const QString& name);
+[[nodiscard]] QString SoundTag(const QString& name);
+
+/**
+ * The name of the word's recording that a note already plays, or nothing: the first sound named
+ * as this app names a pronunciation (WordAudio::FileName) in a field of `existing` (field name to
+ * what the note holds) whose template has {word-audio}.
+ */
+[[nodiscard]] QString KeptWordAudio(const QMap<QString, QString>& templates,
+                                    const QMap<QString, QString>& existing);
+
+/**
+ * Of `built` (what Build made), the fields to write when updating an existing note: never
+ * `key_field`, never blank values, and never a field whose template contains only {word-audio},
+ * so that a pronunciation the note already plays there is not replaced. A field that mixes
+ * {word-audio} with other markers, such as "{audio}{word-audio}", is written with the
+ * pronunciation; without one (`has_word_audio` false) only when the note holds no sound in it
+ * other than line clips of this app: any other sound may be the pronunciation, which the new
+ * value would not have.
+ */
+[[nodiscard]] QMap<QString, QString> Updatable(const QMap<QString, QString>& templates,
+                                               const QMap<QString, QString>& built, const QString& key_field,
+                                               bool has_word_audio, const QMap<QString, QString>& existing);
+
+/// Build and Updatable in one: the fields to write when updating a note that holds `existing`.
+/// Without a pronunciation in `context`, the one the note already plays is kept in its field.
 [[nodiscard]] QMap<QString, QString> UpdateFields(const QMap<QString, QString>& templates,
-                                                  const CardContext& context,
-                                                  const QString& key_field);
+                                                  const CardContext& context, const QString& key_field,
+                                                  const QMap<QString, QString>& existing = {});
 
 /// Parses a stored mapping: a JSON object of field name to template.
 [[nodiscard]] QMap<QString, QString> ParseMapping(const QString& json);
@@ -133,6 +161,12 @@ namespace CardBuilder {
  * Japanese mining note types. Unmatched fields are left empty for manual configuration.
  */
 [[nodiscard]] QMap<QString, QString> SuggestMapping(const QStringList& fields);
+/**
+ * The name of a popular note type ("Lapis", "Kiku", "Senren", "JPMN") whose fields `fields` are,
+ * told by fields only it has, or empty. For such a note type SuggestMapping gives the whole
+ * template its guide sets up, in this app's markers.
+ */
+[[nodiscard]] QString KnownNoteType(const QStringList& fields);
 
 /**
  * Picks a default deck during initial setup: prefers a deck whose name contains "mining",

@@ -129,71 +129,70 @@ class ScanService : Service() {
         val typesList = info.getJSONArray("types")
         val types = List(typesList.length()) { typesList.getString(it) }.toSet()
         val found = JSONArray()
-        val seen = HashSet<String>()
         val all = getSharedPreferences("home", MODE_PRIVATE).getBoolean(Places.KEY_ALL_GAMES, true)
         // Identify all matching files first, then auto-download any missing published scripts so
         // builds that do not bundle scripts recognize supported games on the first scan.
         val saidOf = HashMap<String, Array<String>?>()
         var read = 0
         var asked = 0
-        for (folder in Places.gameFolders(this)) {
-            folder.walkTopDown().maxDepth(4)
-                .filter { it.isFile && it.extension.lowercase() in types && it.path !in saidOf }
-                .forEach { game ->
-                    val shared = runCatching { GameNative.readId(game.path) }.getOrDefault(arrayOf("unknown"))
-                    saidOf[game.path] = when (shared[0]) {
-                        "found" -> { read++; if (shared[1] == key) arrayOf(shared[2], shared[3]) else null }
-                        "none" -> { read++; null }
-                        else -> { asked++; if (runCatching { open() }.getOrDefault(false)) GameNative.identify(game.path) else null }
-                    }
-                }
+        val roots = Places.gameFolders(this)
+        val paths = filesUnder(roots, key)
+            .filter { it.extension.lowercase() in types }
+            // A disc image and its cue sheet are one game: the sheet is what is played.
+            .filter {
+                "cue" !in types || it.extension.lowercase() != "bin" ||
+                    !File(it.parentFile, it.nameWithoutExtension + ".cue").isFile
+            }
+        for (game in paths) {
+            val shared = runCatching { GameNative.readId(game.path) }.getOrDefault(arrayOf("unknown"))
+            saidOf[game.path] = when (shared[0]) {
+                "found" -> { read++; if (shared[1] == key) arrayOf(shared[2], shared[3]) else null }
+                "none" -> { read++; null }
+                else -> { asked++; if (runCatching { open() }.getOrDefault(false)) GameNative.identify(game.path) else null }
+            }
         }
         Log.i("Furoshiki", "$key: ${read + asked} files, $read read without the core, $asked asked of it")
         installScripts(saidOf.values.mapNotNull { it?.getOrNull(0) }.toSet())
         val titles = ReaderCatalog.games(this).associate { it.titleId to it.title }
-        for (folder in Places.gameFolders(this)) {
-            folder.walkTopDown().maxDepth(4)
-                .filter { it.isFile && it.extension.lowercase() in types && seen.add(it.path) }
-                // A disc image and its cue sheet are one game: the sheet is what is played.
-                .filter {
-                    "cue" !in types || it.extension.lowercase() != "bin" ||
-                        !File(it.parentFile, it.nameWithoutExtension + ".cue").isFile
-                }
-                .forEach { game ->
-                    val said = saidOf[game.path] ?: return@forEach
-                    // Games with a script, under its title; with "all games" (the Settings page's
-                    // row) the others too, under what the core says they are called.
-                    val scripted = titles[said[0]]
-                    // A name from the file or the disc is tidied (its dump's tags, "_ " for ": "); a script's is its own.
-                    val title = scripted ?: io.github.sommepo.furoshiki.reader.TitleText.clean(
-                        said.getOrNull(1)?.takeIf { all && it.isNotBlank() } ?: (if (all) game.nameWithoutExtension else return@forEach)
-                    )
-                    // Two discs of one game have one ID and one script: the file tells them apart.
-                    val disc = DISC.find(game.name)?.takeUnless { "ディスク" in title }
-                        ?.let { " (Disc ${it.groupValues[1]})" }.orEmpty()
-                    val entry = JSONObject().put("id", said[0]).put("title", title + disc).put("path", game.path)
-                        .put("script", scripted != null)
-                        .put("console", key)
-                        .put("system", Places.ENGINES[key] ?: info.getString("system"))
-                        .put("short", Places.ENGINES[key] ?: info.getString("short"))
-                    Covers.of(this, key, said[0], game)?.let { entry.put("cover", it.path) }
-                    Covers.spineOf(this, key, said[0])?.let { entry.put("spine", it.path) }
-                    // Where no spine is found, one drawn in its console's look (Spines): the page
-                    // takes a built-in or found one before it.
-                    if (!entry.has("spine")) Spines.drawn(this, key, said[0], title)?.let { entry.put("drawn", it.path) }
-                    found.put(entry)
-                }
+        for (game in paths) {
+            val said = saidOf[game.path] ?: continue
+            // Games with a script, under its title; with "all games" (the Settings page's
+            // row) the others too, under what the core says they are called.
+            val scripted = titles[said[0]]
+            // A name from the file or the disc is tidied (its dump's tags, "_ " for ": "); a script's is its own.
+            val title = scripted ?: io.github.sommepo.furoshiki.reader.TitleText.clean(
+                said.getOrNull(1)?.takeIf { all && it.isNotBlank() } ?: (if (all) game.nameWithoutExtension else continue)
+            )
+            // Two discs of one game have one ID and one script: the file tells them apart.
+            val disc = DISC.find(game.name)?.takeUnless { "ディスク" in title }
+                ?.let { " (Disc ${it.groupValues[1]})" }.orEmpty()
+            val entry = JSONObject().put("id", said[0]).put("title", title + disc).put("path", game.path)
+                .put("script", scripted != null)
+                .put("console", key)
+                .put("system", Places.ENGINES[key] ?: info.getString("system"))
+                .put("short", Places.ENGINES[key] ?: info.getString("short"))
+            Covers.of(this, key, said[0], game)?.let { entry.put("cover", it.path) }
+            Covers.spineOf(this, key, said[0])?.let { entry.put("spine", it.path) }
+            // Where no spine is found, one drawn in its console's look (Spines): the page
+            // takes a built-in or found one before it.
+            if (!entry.has("spine")) Spines.drawn(this, key, said[0], title)?.let { entry.put("drawn", it.path) }
+            found.put(entry)
         }
-        // Preserve the previous list when a scan finds zero games only if a previously used volume
-        // is not mounted yet or game folders are unreadable (e.g. right after boot). If all folders
-        // are readable and truly empty for this core, overwrite the list.
-        val games = oneEntryAGame(found, records(this))
-        val keptList = games.length() == 0 && (onMissingVolume(key) || !foldersReady())
-        if (keptList) {
-            Log.w("Furoshiki", "$key: no game found while its games could not be looked at, its last list kept")
-        } else {
-            save(key, games)
+        // Games on a storage card that is not mounted yet (right after the device starts) or in a
+        // folder that cannot be read stay in the list, marked, until a scan can look there again.
+        val last = runCatching { JSONArray(Places.gamesFile(this, key).readText()) }.getOrDefault(JSONArray())
+        val unread = roots.filter { it.listFiles() == null }.map { it.path }
+        val chosen = Places.folders(this)
+        val listed = withUnavailable(
+            found, last,
+            configured = { path -> (chosen + usualFolders(path)).any { under(it, path) } },
+            missing = { path -> volumeMissing(path) || unread.any { under(it, path) } }
+        )
+        if (listed.length() > found.length()) {
+            Log.w("Furoshiki", "$key: ${listed.length() - found.length()} files could not be looked at and stay listed")
         }
+        val games = oneEntryAGame(listed, records(this))
+        save(key, games)
         // The list stands; what art it lacks comes after, as the network may be slow or absent.
         sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(EXTRA_LISTED, true))
         var fetched = false
@@ -202,6 +201,7 @@ class ScanService : Service() {
         val built = runCatching { JSONObject(assets.open("front/titles.json").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject())
         for (i in 0 until games.length()) {
             val game = games.getJSONObject(i)
+            if (game.optBoolean(UNAVAILABLE)) continue // its file, which its art is looked for by, cannot be read
             val id = game.getString("id")
             // A spine too, where none is built in or found, once a week at most: VNDB and
             // ScreenScraper have spines, the other sources none.
@@ -223,28 +223,8 @@ class ScanService : Service() {
                 game.put("spine", it.path)
             }
         }
-        if (fetched && !keptList) save(key, games)
+        if (fetched) save(key, games)
         return opened
-    }
-
-    /** Returns true if every configured game folder exists and is currently readable. */
-    private fun foldersReady(): Boolean = Places.gameFolders(this).all { it.isDirectory && it.listFiles() != null }
-
-    /**
-     * Returns true if any game in the previous scan list lives on a removable storage volume that
-     * is not mounted or readable yet (common immediately after device boot).
-     */
-    private fun onMissingVolume(key: String): Boolean = runCatching {
-        val last = JSONArray(Places.gamesFile(this, key).readText())
-        (0 until last.length()).any { at -> volumeMissing(last.getJSONObject(at).optString("path")) }
-    }.getOrDefault(false)
-
-    /** A path on a storage volume (/storage/<id>/…) that is not there or not readable yet. */
-    private fun volumeMissing(path: String): Boolean {
-        val parts = path.split('/')
-        if (parts.size < 4 || parts[1] != "storage" || parts[2] == "emulated" || parts[2] == "self") return false
-        val volume = File("/storage/${parts[2]}")
-        return !volume.isDirectory || volume.listFiles() == null
     }
 
     private fun save(key: String, found: JSONArray) {
@@ -281,6 +261,78 @@ class ScanService : Service() {
 
         /** Long enough after its last broadcast for a scan's process to have gone. */
         const val GONE_MS = 1000L
+
+        /** On an entry of a console's list: the last scan could not look at its file. */
+        const val UNAVAILABLE = "unavailable"
+
+        private const val WALK_KEPT_MS = 30_000L
+        private const val WALK_KEPT_FILES = 20_000
+
+        /** The files found under [roots] at [at], and the consoles that were given them. */
+        private class Walk(val roots: List<String>, val at: Long, val files: List<File>, val given: MutableSet<String>)
+
+        private var walk: Walk? = null
+
+        /**
+         * Every file under [roots], four levels deep. A process that loaded no core scans several
+         * consoles one after the other, and these share one walk. A console that asks again, other
+         * folders or a walk older than [WALK_KEPT_MS] mean a new one, so that a later scan sees
+         * files added since.
+         */
+        @Synchronized
+        fun filesUnder(roots: List<File>, key: String, now: Long = android.os.SystemClock.elapsedRealtime()): List<File> {
+            val names = roots.map { it.path }
+            walk?.let { if (it.roots == names && now - it.at in 0 until WALK_KEPT_MS && it.given.add(key)) return it.files }
+            val files = roots.flatMap { root -> root.walkTopDown().maxDepth(4).filter { it.isFile } }.distinctBy { it.path }
+            walk = if (files.size <= WALK_KEPT_FILES) Walk(names, now, files, mutableSetOf(key)) else null
+            return files
+        }
+
+        private fun under(folder: String, path: String) = path.startsWith(folder.trimEnd('/') + "/")
+
+        /** The root of the storage volume [path] is on ("/storage/<id>", "/storage/emulated/<user>"), or none. */
+        private fun volumeOf(path: String): String? {
+            val parts = path.split('/')
+            if (parts.size < 4 || parts[1] != "storage" || parts[2] == "self") return null
+            if (parts[2] != "emulated") return "/storage/${parts[2]}"
+            return if (parts.size < 5) null else "/storage/emulated/${parts[3]}"
+        }
+
+        /** The folders that are looked through without being chosen, on the volume of [path]. */
+        private fun usualFolders(path: String): List<String> =
+            volumeOf(path)?.let { listOf("$it/Games", "$it/Reader Games") }.orEmpty()
+
+        /** Whether [path] is on a storage volume that is not there or not readable yet. */
+        private fun volumeMissing(path: String): Boolean = volumeOf(path)?.let { File(it).listFiles() == null } ?: false
+
+        /**
+         * [found] with the files of [last] (the list before) that this scan could not look at
+         * ([missing]), each marked [UNAVAILABLE]. One whose game folder was taken out of the
+         * settings ([configured]) is left out. A game on several discs is taken apart, as some of
+         * them may have been found; [oneEntryAGame] puts them together again.
+         */
+        fun withUnavailable(found: JSONArray, last: JSONArray, configured: (String) -> Boolean, missing: (String) -> Boolean): JSONArray {
+            val out = JSONArray()
+            val paths = HashSet<String>()
+            for (i in 0 until found.length()) {
+                out.put(found.getJSONObject(i))
+                paths += found.getJSONObject(i).optString("path")
+            }
+            for (i in 0 until last.length()) {
+                val entry = last.optJSONObject(i) ?: continue
+                val discs = entry.optJSONArray("paths")
+                val files = if (discs == null) listOf(entry.optString("path")) else List(discs.length()) { discs.getString(it) }
+                for (path in files) {
+                    if (path.isEmpty() || !missing(path) || !configured(path) || !paths.add(path)) continue
+                    val kept = JSONObject(entry.toString()).put("path", path).put(UNAVAILABLE, true)
+                    kept.remove("discs")
+                    kept.remove("paths")
+                    out.put(kept)
+                }
+            }
+            return out
+        }
+
         private val DISC = Regex("\\(Disc (\\d+)\\)")
 
         /**
@@ -288,6 +340,8 @@ class ScanService : Service() {
          * title, disc count (`discs`), and ordered file list (`paths`) for [GameActivity].
          * Similarly named discs are merged only when their game IDs share the same title record in
          * [records] (`titles.json`), keeping separate-title multi-disc compilations distinct.
+         * The page reads a list through this too: an [UNAVAILABLE] game whose file can be read
+         * again loses its mark there, before the next scan.
          */
         fun oneEntryAGame(found: JSONArray, records: Map<String, String> = emptyMap()): JSONArray {
             val groups = LinkedHashMap<String, MutableList<JSONObject>>()
@@ -295,6 +349,7 @@ class ScanService : Service() {
                 val entry = found.getJSONObject(i)
                 val path = entry.optString("path")
                 val id = entry.optString("id")
+                if (entry.optBoolean(UNAVAILABLE) && File(path).exists()) entry.remove(UNAVAILABLE)
                 val key = if (Discs.number(File(path).name) != null) Discs.groupKey(path) + "\u0000" + (records[id] ?: id) else "one:$path"
                 groups.getOrPut(key) { ArrayList() }.add(entry)
             }

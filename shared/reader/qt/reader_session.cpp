@@ -572,8 +572,10 @@ void ReaderSession::Start(const QString& game_id_, const QString& title_, Readin
         last_line.reset();
         last_presented.reset();
         published_activity.reset();
+        published_today.reset();
         last_flush = Now();
         worker_title_id = key;
+        PublishActivity();
     });
 
     // The game's names dictionary (docs/titles.md), installed or brought up to date: from the
@@ -643,8 +645,9 @@ void ReaderSession::Stop() {
     current_choices.reset();
     profile_status = ProfileStatus{};
     ClearScreenTexts();
-    if (session_activity) {
+    if (session_activity || today_activity) {
         session_activity.reset();
+        today_activity.reset();
         emit SessionActivityChanged();
     }
     emit ProfileStatusChanged();
@@ -984,18 +987,35 @@ void ReaderSession::HandleLine(const TextLine& line, qint64 now) {
 void ReaderSession::PublishActivity() {
     const std::optional<ReadingCounters> counters =
         tracker ? tracker->Session() : std::optional<ReadingCounters>{};
-    if (counters == published_activity) {
+    std::optional<ReadingCounters> today;
+    if (database) {
+        try {
+            const QString day = ReaderApp::ReadingRules::ReadingDay(Now());
+            ReadingCounters total = database->DayTotals(day);
+            if (tracker) {
+                total = total + tracker->PendingFor(day);
+            }
+            if (!total.IsEmpty() || counters) {
+                today = total;
+            }
+        } catch (const ReaderApp::SqliteError&) {
+            today = counters;
+        }
+    }
+    if (counters == published_activity && today == published_today) {
         return;
     }
     published_activity = counters;
+    published_today = today;
     const quint64 for_generation = generation.load();
     QMetaObject::invokeMethod(
         this,
-        [this, counters, for_generation] {
+        [this, counters, today, for_generation] {
             if (for_generation != generation || !IsActive()) {
                 return;
             }
             session_activity = counters;
+            today_activity = today;
             emit SessionActivityChanged();
         },
         Qt::QueuedConnection);

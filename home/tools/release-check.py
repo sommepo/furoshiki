@@ -20,13 +20,14 @@ a published package.
 Refuses (exit 1, each finding on a line) a package that has
 - Eden's core (reader_core_eden*) or the driver hooks it loads Turnip with (adrenotools'):
   the maintainer's alone, never published;
-- xsystem4's core (reader_core_xsystem4*), the dev line's until every Rance title it plays is
-  supported;
+- a core that is not one of the published ones (PUBLIC_CORES below): the PC engines' cores
+  (xsystem4, openbgi) are the dev line's until they are released;
 - the text server (its WebSocket handshake), the dev line's;
 - a game script (.lua) or a character table (.charset), as files or built into the program
   (a Qt resource's name in reader-home.exe): a published build installs them from the
   published lists;
-- in any program or library: a save sync service's address (a private network's address with
+- in any program, library or text file (settings, JSON, web pages, scripts, Android's compiled
+  XML and string resources): a save sync service's address (a private network's address with
   the service's port, a Tailscale name), the maintainer's address or devices' serials; and, in
   a core, save sync of its own (the words "save sync" and the like, as the reader forks' public
   builds were checked with strings); in the program, the pairing link (a published build has
@@ -36,7 +37,8 @@ Refuses (exit 1, each finding on a line) a package that has
   the fonts' OFL; third-party/ for each core).
 In the private repository the markers of ../../publish.json are looked for as well. Paths
 of the machine the build was made on (where a library's asserts keep their source file's
-name) are counted and said, not refused: the forks' published packages have them too.
+name) are counted and said, not refused: the forks' published packages have them too. In a
+text file such a path is refused.
 """
 import json
 import pathlib
@@ -63,21 +65,23 @@ NEEDED = ("COPYING.txt", "NOTICES.txt", "SOURCE.txt", "licenses/LGPL-3.0.txt", "
 # The text server answers a WebSocket handshake with this (RFC 6455). Its key's GUID is no mark:
 # the program's own client of a texthooker (src/ws_client.cpp, public) hashes the same one.
 WEBSOCKET = b"101 Switching Protocols"
+# The cores a package may carry, by the id in their file's name. A new public core is added here.
+PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds"}
 # What only Eden's core loads on Android (its driver, through adrenotools).
 EDEN_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
 
 
+MACHINE_PATH = "a path of the maintainer's machine"
+
+
 def markers():
-    """publish.json's markers (pattern, what), where this is the private repository."""
+    """publish.json's markers (pattern, what, allowed), where this is the private repository."""
     if not POLICY.is_file():
         return []
     rules = json.loads(POLICY.read_text(encoding="utf-8"))
     allowed = [re.compile(re.escape(word).encode(), re.I) for word in rules.get("allowed", [])]
     found = []
     for marker in rules["markers"]:
-        # The machine's paths are build paths in a binary (counted below), not findings.
-        if marker["what"] == "a path of the maintainer's machine":
-            continue
         found.append((re.compile(marker["pattern"].encode()), marker["what"], [] if marker.get("always") else allowed))
     return found
 
@@ -105,7 +109,8 @@ def check_binary(name: str, data: bytes, personal) -> tuple[list, int]:
         if ADDRESS.search(text) and not EXAMPLES.search(text):
             problems.append(f"{name}: a save sync address: {text[:100].decode(errors='replace')}")
         for pattern, what, allowed in personal:
-            if pattern.search(text) and not any(word.search(text) for word in allowed):
+            # The machine's paths are build paths in a binary (counted below), not findings.
+            if what != MACHINE_PATH and pattern.search(text) and not any(word.search(text) for word in allowed):
                 problems.append(f"{name}: {what}: {text[:100].decode(errors='replace')}")
         if BUILD_PATH.search(text):
             paths += 1
@@ -128,6 +133,30 @@ def check_binary(name: str, data: bytes, personal) -> tuple[list, int]:
     return problems, paths
 
 
+# Files that hold text in a form of their own: Android's compiled XML and its string resources.
+COMPILED_TEXT = (".xml", ".arsc")
+
+
+def check_text(name: str, data: bytes, personal) -> list:
+    """The addresses and personal markers in a text file, or in a file that holds compiled text.
+    Nothing for any other binary file (pictures, fonts, sounds)."""
+    binary = b"\0" in data[:65536]
+    if binary and data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        lines = data.decode("utf-16", errors="replace").encode().splitlines()
+    elif binary and not name.lower().endswith(COMPILED_TEXT):
+        return []
+    else:
+        lines = runs(data) if binary else data.splitlines()
+    problems = []
+    for line in lines:
+        if ADDRESS.search(line) and not EXAMPLES.search(line):
+            problems.append(f"{name}: a save sync address: {line[:100].decode(errors='replace')}")
+        for pattern, what, allowed in personal:
+            if pattern.search(line) and not any(word.search(line) for word in allowed):
+                problems.append(f"{name}: {what}: {line[:100].decode(errors='replace')}")
+    return problems
+
+
 def check(members) -> int:
     """MEMBERS: (name, read()) of the package's files, names relative to its folder."""
     personal = markers()
@@ -137,8 +166,9 @@ def check(members) -> int:
         base = name.rsplit("/", 1)[-1]
         if "reader_core_eden" in base.lower() and not EDEN:
             problems.append(f"{name}: Eden's core")
-        if "reader_core_xsystem4" in base.lower():
-            problems.append(f"{name}: xsystem4's core (the dev line's until every Rance title it plays is supported)")
+        core = re.match(r"(?:lib)?reader_core_([a-z0-9_]+?)(?:_android)?\.", base.lower())
+        if core and core.group(1) not in PUBLIC_CORES and core.group(1) != "eden":
+            problems.append(f"{name}: not a published core (PUBLIC_CORES in release-check.py)")
         if base in EDEN_HOOKS and not EDEN:
             problems.append(f"{name}: the driver hooks of Eden's core")
         if base.lower().endswith((".lua", ".charset")) and not EDEN:
@@ -148,6 +178,8 @@ def check(members) -> int:
             found, count = check_binary(name, read(), personal)
             problems += found
             paths += count
+        else:
+            problems += check_text(name, read(), personal)
     for needed in NEEDED:
         if not any(n == needed or n.endswith("/" + needed) for n in names):
             problems.append(f"no {needed} in the package")
@@ -237,14 +269,8 @@ def check_core(path: str) -> int:
             if base.lower().endswith((".dll", ".so")) or re.search(r"\.so(\.\d+)+$", base):
                 found, _ = check_binary(info.filename, archive.read(info), personal)
                 problems_of_package += found
-            elif base.lower().endswith((".json", ".txt", ".md", ".xml", ".ini", ".cfg", ".yaml", ".yml")):
-                raw = archive.read(info)
-                for line in raw.splitlines():
-                    if ADDRESS.search(line) and not EXAMPLES.search(line):
-                        problems_of_package.append(f"{info.filename}: a save sync address: {line[:100].decode(errors='replace')}")
-                    for pattern, what, allowed in personal:
-                        if pattern.search(line) and not any(word.search(line) for word in allowed):
-                            problems_of_package.append(f"{info.filename}: {what}: {line[:100].decode(errors='replace')}")
+            else:
+                problems_of_package += check_text(info.filename, archive.read(info), personal)
         problems += problems_of_package
     for problem in dict.fromkeys(problems):
         print(problem)

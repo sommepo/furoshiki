@@ -44,7 +44,7 @@
         </header>
         <div id="boxart-sources">
           <aside>
-            <span class="boxart-caption">On the shelf now</span>
+            <span class="boxart-caption">Current cover</span>
             <div id="boxart-now"><img alt=""><span>None</span></div>
             <label class="boxart-caption" for="boxart-name">Search for</label>
             <input id="boxart-name" type="search" enterkeyhint="search" autocomplete="off">
@@ -266,7 +266,7 @@
 
   function drawFoot() {
     const chosen = box.shown[box.chosen];
-    $b('boxart-chosen').textContent = box.web ? (box.picture ? (box.pictureFrom === 'shared' ? 'A shared picture' : box.pictureFrom === 'file' ? 'A picture from a file' : 'A pasted picture') : '')
+    $b('boxart-chosen').textContent = box.web ? (box.picture ? (box.pictureFrom === 'shared' ? 'Shared image' : box.pictureFrom === 'file' ? 'Local file' : 'Pasted image') : '')
       : chosen ? `${chosen.label} from ${chosen.source}` : '';
     $b('boxart-keep').disabled = box.keeping || (box.web ? !box.picture : !chosen);
     $b('boxart-keep').textContent = box.web && box.spine ? 'Use this spine' : 'Use this cover';
@@ -309,7 +309,7 @@
   /** A picture brought from the browser (pasted, shared or from a file): framed to the case. */
   function picture(path, from) {
     if (!box.open) {
-      say?.('Open a game\'s box art first, then share the picture');
+      say?.('Open a game\'s box art screen first, then share the image');
       return;
     }
     box.picture = path;
@@ -331,7 +331,7 @@
   function paste(asked) {
     const path = host.boxArtPaste?.() || '';
     if (path && path !== box.picture) picture(path, 'pasted');
-    else if (asked && !path) said('No picture on the clipboard. In the browser, press and hold a picture and choose Copy image.');
+    else if (asked && !path) said('No image on the clipboard. Long-press an image in the browser and choose Copy image.');
   }
 
   /** The largest frame of the case's shape in the picture, in its middle; a sleeve's front at its right. */

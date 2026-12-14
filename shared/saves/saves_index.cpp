@@ -116,6 +116,18 @@ std::string FileName(std::string_view path) {
 }
 
 bool ReadStateName(std::string_view name, std::string& game, int& slot) {
+    State state;
+    if (!ReadStateName(name, state)) {
+        return false;
+    }
+    game = state.game;
+    slot = state.slot;
+    return true;
+}
+
+bool ReadStateName(std::string_view name, State& state) {
+    state.id.clear();
+    state.edition.clear();
     // PCSX2 and ARMSX2: "SLPM-66302 (7800DC84).01.p2s" (the program's resume is slot 99).
     if (EndsWith(name, ".p2s")) {
         const std::string_view stem = name.substr(0, name.size() - 4);
@@ -128,20 +140,34 @@ bool ReadStateName(std::string_view name, std::string& game, int& slot) {
         if (!IsSlot(number)) {
             return false; // "resume" and the like: PCSX2's own, not a slot of the program's
         }
-        game = std::string(stem.substr(0, bracket));
-        slot = std::stoi(std::string(number));
-        return !game.empty();
+        state.game = std::string(stem.substr(0, bracket));
+        // The disc's checksum between the brackets.
+        const std::string_view inside = stem.substr(bracket + 2, dot - bracket - 2);
+        if (!inside.empty() && inside.back() == ')' && AllHex(inside.substr(0, inside.size() - 1))) {
+            state.edition = Upper(std::string(inside.substr(0, inside.size() - 1)));
+        }
+        state.slot = std::stoi(std::string(number));
+        return !state.game.empty();
     }
-    // The cores made from a libretro build: "<the game's file name>.<slot>.state".
+    // The cores made from a libretro build: "<the game's file name>.id-<ID>.<slot>.state", and
+    // before the ID was added "<the game's file name>.<slot>.state".
     if (EndsWith(name, ".state")) {
-        const std::string_view stem = name.substr(0, name.size() - 6);
+        std::string_view stem = name.substr(0, name.size() - 6);
         const auto dot = stem.rfind('.');
         if (dot == std::string_view::npos || !IsSlot(stem.substr(dot + 1))) {
             return false;
         }
-        game = std::string(stem.substr(0, dot));
-        slot = std::stoi(std::string(stem.substr(dot + 1)));
-        return !game.empty();
+        state.slot = std::stoi(std::string(stem.substr(dot + 1)));
+        stem = stem.substr(0, dot);
+        if (const auto mark = stem.rfind(".id-"); mark != std::string_view::npos && mark > 0) {
+            const std::string_view id = stem.substr(mark + 4);
+            if (!id.empty() && id.find('.') == std::string_view::npos) {
+                state.id = std::string(id);
+                stem = stem.substr(0, mark);
+            }
+        }
+        state.game = std::string(stem);
+        return !state.game.empty();
     }
     // Station (DuckStation): "<serial>_<slot>.sav".
     if (EndsWith(name, ".sav")) {
@@ -150,11 +176,45 @@ bool ReadStateName(std::string_view name, std::string& game, int& slot) {
         if (under == std::string_view::npos || !IsSlot(stem.substr(under + 1))) {
             return false;
         }
-        game = std::string(stem.substr(0, under));
-        slot = std::stoi(std::string(stem.substr(under + 1)));
-        return !game.empty() && game != "console";
+        state.game = std::string(stem.substr(0, under));
+        state.slot = std::stoi(std::string(stem.substr(under + 1)));
+        return !state.game.empty() && state.game != "console";
     }
     return false;
+}
+
+std::string StateName(std::string_view game_file, std::string_view id, int slot) {
+    std::string name(game_file);
+    std::string safe;
+    for (const char c : id) {
+        const bool kept = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        safe += kept || c == '.' || c == '_' || c == '-' ? c : '_';
+    }
+    if (!safe.empty()) {
+        name += ".id-" + safe;
+    }
+    return name + "." + std::to_string(slot) + ".state";
+}
+
+int AdoptOldStates(const fs::path& states, std::string_view game_file, std::string_view id) {
+    if (game_file.empty() || id.empty()) {
+        return 0;
+    }
+    int renamed = 0;
+    for (const State& state : ListStates(states)) {
+        if (!state.id.empty() || state.game != game_file || NameOf(state.file) != StateName(game_file, {}, state.slot)) {
+            continue;
+        }
+        const std::string name = StateName(game_file, id, state.slot);
+        const fs::path to = state.file.parent_path() / fs::path(std::u8string(name.begin(), name.end()));
+        std::error_code error;
+        if (fs::exists(to, error)) {
+            continue;
+        }
+        fs::rename(state.file, to, error);
+        renamed += error ? 0 : 1;
+    }
+    return renamed;
 }
 
 std::vector<State> ListStates(const fs::path& states) {
@@ -167,7 +227,7 @@ std::vector<State> ListStates(const fs::path& states) {
             continue;
         }
         State state;
-        if (!ReadStateName(NameOf(it->path()), state.game, state.slot)) {
+        if (!ReadStateName(NameOf(it->path()), state)) {
             continue;
         }
         state.file = it->path();
@@ -305,7 +365,7 @@ std::string StatesJson(const std::vector<State>& states) {
     for (size_t i = 0; i < states.size(); ++i) {
         const State& s = states[i];
         out += (i ? "," : "") + std::string("{\"file\":") + Quoted(PathText(s.file)) + ",\"game\":" + Quoted(s.game) +
-               ",\"slot\":" + std::to_string(s.slot) + ",\"bytes\":" + std::to_string(s.bytes) +
+               ",\"id\":" + Quoted(s.id) + ",\"edition\":" + Quoted(s.edition) + ",\"slot\":" + std::to_string(s.slot) + ",\"bytes\":" + std::to_string(s.bytes) +
                ",\"saved_ms\":" + std::to_string(s.saved_ms) + "}";
     }
     return out + "]";
@@ -325,6 +385,40 @@ std::string SavesJson(const std::vector<GameSave>& saves) {
                ",\"saved_ms\":" + std::to_string(s.saved_ms) + "}";
     }
     return out + "]";
+}
+
+int64_t NewestSave(const std::vector<SaveSpot>& spots) {
+    int64_t newest = 0;
+    const auto add = [&newest](const fs::path& path) {
+        GameSave measured;
+        Measure(path, measured);
+        newest = std::max(newest, measured.saved_ms);
+    };
+    for (const SaveSpot& spot : spots) {
+        if (spot.kind != SaveSpot::Prefix) {
+            add(spot.path);
+            continue;
+        }
+        std::error_code error;
+        for (fs::directory_iterator it(spot.path, fs::directory_options::skip_permission_denied, error), end;
+             !error && it != end; it.increment(error)) {
+            const std::string name = NameOf(it->path());
+            if (name.size() >= spot.label.size() && name.compare(0, spot.label.size(), spot.label) == 0) {
+                add(it->path());
+            }
+        }
+    }
+    return newest;
+}
+
+Resume DecideResume(const ResumeFacts& facts) {
+    if (!facts.state) {
+        return Resume::None;
+    }
+    if (!facts.note || facts.note_path != facts.game_path || facts.note_saves_ms != facts.saves_ms) {
+        return Resume::Manual;
+    }
+    return Resume::Offer;
 }
 
 }  // namespace Saves

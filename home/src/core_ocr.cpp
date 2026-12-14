@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core_ocr.h"
+#include "ocr_local.h"
 
 #include <QDateTime>
 #include <QImage>
@@ -98,16 +99,24 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
 
 bool CoreOcr::Start(const Lines::CoreGame& game_, const Lines::Helper& helper, QString& error) {
     Stop();
-    if (Lines::CleanHelperAddress(helper.address).isEmpty()) {
-        error = QStringLiteral("OCR isn't set up yet. Choose where it runs in Settings › Text & OCR.");
+    if (helper.address != Lines::BuiltInAddress && Lines::CleanHelperAddress(helper.address).isEmpty()) {
+        error = QStringLiteral("OCR isn't set up yet. Choose an engine in Settings › OCR.");
         return false;
     }
-    if (!game_.area.isValid()) {
-        error = QStringLiteral("%1 has no text area yet. Press Esc and choose \"Set text area…\"").arg(game_.title);
+    QString why;
+    if (helper.address == Lines::BuiltInAddress && !LocalOcr::Ready(&why)) {
+        error = why;
         return false;
     }
     game = game_;
-    watched = {game.area};
+    if (!Lines::HasAreas(game)) {
+        game.area = Lines::LowerThird; // where most games have their message window
+    }
+    // A game a script reads too may have only areas read on request: nothing is watched then.
+    watched.clear();
+    if (game.area.isValid()) {
+        watched.append(game.area);
+    }
     for (const Lines::Box& box : game.more) {
         if (!box.ask) {
             watched.append(box.rect);

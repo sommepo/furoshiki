@@ -124,8 +124,8 @@ void DictionaryPanel::BeginDrag() {
     drag_tick.start();
     setCursor(Qt::ClosedHandCursor);
     if (say) {
-        say(drag_ids.size() == 1 ? QStringLiteral("Drop it where it should go · Esc puts it back")
-                                 : QStringLiteral("Moving %1 dictionaries · Esc puts them back").arg(drag_ids.size()));
+        say(drag_ids.size() == 1 ? QStringLiteral("Drop to reorder · Esc cancels")
+                                 : QStringLiteral("Moving %1 dictionaries · Esc cancels").arg(drag_ids.size()));
     }
 }
 
@@ -265,6 +265,7 @@ void DictionaryPanel::PlaceSearch() {
         const QFontMetricsF fm(style.mono);
         const QFontMetricsF small(style.mono_small);
         double buttons = fm.horizontalAdvance(QStringLiteral("IMPORT…")) + 20 + 14
+                         + small.horizontalAdvance(QStringLiteral("FASTER IMPORTS")) + 36 + 14
                          + small.horizontalAdvance(QStringLiteral("ADVANCED")) + 36
                          + 14 + fm.horizontalAdvance(QStringLiteral("SETUP…")) + 20;
         const bool recommended = !shelf->RecommendedMissing().isEmpty();
@@ -854,7 +855,7 @@ void DictionaryPanel::AskType(const QList<qint64>& ids) {
     if (one != nullptr) {
         now = one->kind_chosen ? static_cast<int>(keys.indexOf(one->kind)) : 0;
     }
-    const QString title = one != nullptr ? one->title.toUpper() : QStringLiteral("POPUP CATEGORY OF %1 MARKED").arg(target.size());
+    const QString title = one != nullptr ? one->title.toUpper() : QStringLiteral("POPUP CATEGORY · %1 SELECTED").arg(target.size());
     ask(title, said, now, [this, target](int index) {
         if (index >= 0 && index < keys.size()) {
             Play(1);
@@ -910,7 +911,7 @@ void DictionaryPanel::AskFold(const QList<qint64>& ids) {
     const DictionaryEntry* one = target.size() == 1 ? EntryOf(target.first()) : nullptr;
     const int now = one != nullptr ? std::max<int>(0, static_cast<int>(keys.indexOf(one->fold))) : -1;
     const QString title = one != nullptr ? QStringLiteral("COLLAPSIBLE DICTIONARY · %1").arg(one->title.toUpper())
-                                         : QStringLiteral("COLLAPSIBLE DICTIONARIES · %1 MARKED").arg(target.size());
+                                         : QStringLiteral("COLLAPSIBLE DICTIONARIES · %1 SELECTED").arg(target.size());
     ask(title, {QStringLiteral("Automatic"), QStringLiteral("Always expanded"), QStringLiteral("Always collapsed")}, now,
         [this, target](int index) {
             if (index >= 0 && index < keys.size()) {
@@ -960,7 +961,7 @@ void DictionaryPanel::AskCards(const QList<qint64>& ids) {
     const int now = one == nullptr ? -1
                     : !one->category_chosen ? 0 : one->category.isEmpty() ? 1 : static_cast<int>(keys.indexOf(one->category));
     const QString title = one != nullptr ? QStringLiteral("LANGUAGE CATEGORY · %1").arg(one->title.toUpper())
-                                         : QStringLiteral("LANGUAGE CATEGORIES · %1 MARKED").arg(target.size());
+                                         : QStringLiteral("LANGUAGE CATEGORIES · %1 SELECTED").arg(target.size());
     ask(title, said, now, [this, target](int index) {
         if (index >= 0 && index < keys.size()) {
             Play(1);
@@ -992,7 +993,7 @@ void DictionaryPanel::Actions() {
         does.append(std::move(act));
     };
     if (here != nullptr) {
-        add(marked.contains(current) ? QStringLiteral("Unmark") : QStringLiteral("Mark"),
+        add(marked.contains(current) ? QStringLiteral("Deselect") : QStringLiteral("Select"),
             [this] { ToggleMark(current); });
     }
     if (any_off) {
@@ -1021,12 +1022,12 @@ void DictionaryPanel::Actions() {
         add(QStringLiteral("Language categories…"), [this, target] { QTimer::singleShot(0, this, [this, target] { AskCards(target); }); });
     }
     add(QStringLiteral("Delete…"), [this, target] { QTimer::singleShot(0, this, [this, target] { AskDelete(target); }); });
-    add(QStringLiteral("Mark all shown"), [this] { MarkAll(true); });
+    add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
     add(QStringLiteral("Sort by popup category…"), [this] { QTimer::singleShot(0, this, [this] { SortByKind(); }); });
     if (!marked.isEmpty()) {
-        add(QStringLiteral("Unmark all"), [this] { MarkAll(false); });
+        add(QStringLiteral("Deselect all"), [this] { MarkAll(false); });
     }
-    const QString title = !marked.isEmpty() ? QStringLiteral("%1 MARKED").arg(marked.size())
+    const QString title = !marked.isEmpty() ? QStringLiteral("%1 SELECTED").arg(marked.size())
                                             : here != nullptr ? here->title.toUpper() : QString();
     ask(title, said, -1, [does](int index) {
         if (index >= 0 && index < does.size()) {
@@ -1360,8 +1361,15 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             });
         }) - 14;
     {
-        // Compact toolbar toggle: advanced columns and filters. Sorting by type is triggered by
-        // clicking the TYPE column header. Parallel imports are a settings row (Text & OCR).
+        // Compact toolbar toggles: several dictionaries imported at once (dictionaries/faster_imports,
+        // on by default), and the advanced columns and filters. Sorting by type is triggered by
+        // clicking the TYPE column header.
+        const bool faster = shelf->FasterImports();
+        x = toggle(x, 3, QStringLiteral("FASTER IMPORTS"), faster, editable, [this, faster] {
+                Play(1);
+                shelf->SetFasterImports(!faster);
+                update();
+            }) - 14;
         const bool categories = shelf->ShowCategories();
         x = toggle(x, 3, QStringLiteral("ADVANCED"), categories, !moving, [this, categories] {
                 Play(1);
@@ -1777,7 +1785,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         const bool older = none_installed && !work.busy && QFileInfo::exists(SharedFolder() + QStringLiteral("/reader_dict.db"));
         const QString empty = none_installed
                                   ? (work.busy ? QStringLiteral("Dictionaries will appear here as they are imported.")
-                                     : older   ? QStringLiteral("No dictionaries yet\nDictionaries from an older version need importing again.")
+                                     : older   ? QStringLiteral("No dictionaries yet\nDictionaries from an older version must be re-imported.")
                                                : QStringLiteral("No dictionaries yet"))
                                   : QStringLiteral("No matching dictionaries");
         p.setFont(style.row);
@@ -1806,7 +1814,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     }
     if (work.busy) {
         // The banner above the list says it all; the foot waits.
-        Put(p, style.mono_small, 0, foot + 16, QStringLiteral("EDITING IS DISABLED WHILE THIS FINISHES"), style.muted);
+        Put(p, style.mono_small, 0, foot + 16, QStringLiteral("PLEASE WAIT WHILE THIS FINISHES"), style.muted);
     } else {
         const QList<qint64> target = Target();
         const int n = static_cast<int>(target.size());
@@ -1838,8 +1846,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             for (int i : shown) {
                 hidden -= marked.contains(all[i].id) ? 1 : 0;
             }
-            said = hidden > 0 ? QStringLiteral("%1 MARKED · %2 HIDDEN").arg(marked.size()).arg(hidden)
-                              : QStringLiteral("%1 MARKED").arg(marked.size());
+            said = hidden > 0 ? QStringLiteral("%1 SELECTED · %2 HIDDEN").arg(marked.size()).arg(hidden)
+                              : QStringLiteral("%1 SELECTED").arg(marked.size());
         } else if (const DictionaryEntry* here = EntryOf(current)) {
             said = here->title;
         }

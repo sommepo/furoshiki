@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include "reader/desktop/screen_text.h"
 #include "reader/desktop/tests/test_util.h"
@@ -237,4 +238,16 @@ TEST_CASE("PresentedLine: several lines joined into one for a card", "[reader][s
     REQUIRE(joined.line.ToAnkiFurigana() == Q(u"𠮷野家[よしのや]へ\n行[い]く"));
     b.line.speaker = Q(u"花子");
     REQUIRE(PresentedLine::Join({a, b})->line.speaker.isEmpty());
+}
+
+TEST_CASE("WordWalk: a word wrapped onto the next row is one word", "[reader][screen]") {
+    // 住宅 drawn as 住, a line break, 宅: the match is three characters of the line.
+    const QString text = QStringLiteral("なり……住\n宅が");
+    const int at = static_cast<int>(text.indexOf(u'住'));
+    const QList<WordWalk::Span> words = WordWalk::Words(text, [&](int offset) { return offset == at ? 3 : 0; }, 0);
+    REQUIRE(std::any_of(words.begin(), words.end(), [&](const WordWalk::Span& w) { return w.first == at && w.last == at + 2; }));
+    // Made longer by hand, 住 takes the break and 宅 together.
+    const WordWalk::Span longer = WordWalk::Resized(text, {at, at}, 1, 16);
+    REQUIRE(longer.first == at);
+    REQUIRE(longer.last == at + 2);
 }

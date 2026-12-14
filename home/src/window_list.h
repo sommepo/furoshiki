@@ -49,6 +49,20 @@ struct Entry {
 /// on Linux), it is taken by the compositor: gamescopectl under gamescope, Spectacle on KDE's
 /// desktop. One at a time: whoever asks while one is being taken is handed that one.
 void GrabLater(const Entry& window, QObject* owner, std::function<void(const QImage&)> done);
+/// A window in a list to choose from, with the last picture taken of it.
+struct Shot {
+    Entry window;
+    qint64 owner{};  ///< Its program's process, 0 where that is not known
+    QImage picture;  ///< Null before one was taken, or where none can be had
+    qint64 at{-1};   ///< When that was tried last (the caller's clock), -1 for never
+};
+/// The windows there are `now` (`owners`: each one's process), with the pictures `before` had of
+/// them. A window whose handle another program or, where its program is not known, another title
+/// has now is a new one: the system gives a closed window's handle out again.
+[[nodiscard]] QList<Shot> CarryPictures(const QList<Shot>& before, const QList<Entry>& now, const QList<qint64>& owners);
+/// Which window is to be pictured next, or -1: of those shown (`first` to before `end`) one whose
+/// picture is older than `every`, the one in hand (`chosen`) first, then the oldest picture.
+[[nodiscard]] int NextToPicture(const QList<Shot>& shots, int chosen, int first, int end, qint64 now, qint64 every);
 /// Where its picture is on the screen, in Qt's own coordinates; empty where that is not known
 /// (a stand-in, unless READER_HOME_FAKE_WINDOW_PLACE says "x,y,w,h"; a window gone or hidden).
 [[nodiscard]] QRect Place(const Entry& window);

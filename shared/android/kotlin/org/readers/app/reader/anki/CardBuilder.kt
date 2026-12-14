@@ -81,14 +81,16 @@ object CardBuilder {
         "previous-sentence" to "The one line before this one",
         "screenshot" to "Picture of the game screen",
         "audio" to "Game audio of the line",
-        "word-audio" to "The word spoken (JapanesePod101)",
+        "word-audio" to "Word pronunciation",
         "speaker" to "Who is speaking",
         "source" to "Game title",
         "console" to "The console the game is for",
         "url" to "The game's page, as a web address",
         "frequencies" to "Frequency list entries",
         "frequency-rank" to "One frequency rank for sorting",
+        "frequency-harmonic-rank" to "One frequency rank for sorting, 9999999 when no list ranks the word",
         "pitch-positions" to "Pitch accent positions",
+        "pitch-accent-positions" to "Pitch accent positions as Yomitan writes them: [3]",
         "pitch-categories" to "Pitch accent patterns: heiban, atamadaka, nakadaka, odaka, kifuku",
         "pitch-graph" to "Pitch accent drawn as a graph, in the card's text colour",
         "kanji" to "The kanji of the word",
@@ -230,6 +232,18 @@ object CardBuilder {
             if (template.isBlank() && plainName(field) in WORD_AUDIO_FIELDS) "{word-audio}" else template
         }
 
+    /**
+     * [mapping] with {word-audio} in place of {audio} in the fields for the word's sound
+     * (ExpressionAudio, WordAudio...) that hold {audio} alone, as Yomitan's guides set them up:
+     * there {audio} is the word's pronunciation, here the line's. A field named "Audio" alone is
+     * left as it is: it may be meant for the line. The desktop has the same (YomitanWordAudio).
+     */
+    fun yomitanWordAudio(mapping: Map<String, String>): Map<String, String> =
+        mapping.mapValues { (field, template) ->
+            val name = plainName(field)
+            if (template.trim() == "{audio}" && name != "audio" && name in WORD_AUDIO_FIELDS) "{word-audio}" else template
+        }
+
     /** Field values for [templates] (field name to template). */
     /**
      * A card's tags from the setup's words: a word may hold {source} (the game's title),
@@ -276,21 +290,88 @@ object CardBuilder {
     fun shouldFindExisting(duplicates: Duplicates, updateExisting: Boolean): Boolean =
         duplicates != Duplicates.ALLOW || updateExisting
 
+    private val SOUND = Regex("""\[sound:([^\]]+)]""")
+    private val LINE_CLIP = Regex("""^[a-z0-9_]*reader_[a-z_]*\d{10,}[^/\\]*\.(ogg|m4a)$""")
+
+    /** A word's recording as this app names it in Anki (WordAudio.fileName), also after Anki added to the name. */
+    private fun isWordRecording(name: String) = name.startsWith("reader_word_")
+
+    /** A line's clip as the desktop and Android apps name it: the app's prefix and the time in milliseconds. */
+    private fun isLineClip(name: String) = !isWordRecording(name) && LINE_CLIP.matches(name)
+
+    private fun soundsIn(value: String): List<String> = SOUND.findAll(value).map { it.groupValues[1] }.toList()
+
     /**
-     * Fields to write when updating an existing note: never [keyField], never blank values, and
-     * never fields whose template contains only `{word-audio}` when word audio was not fetched.
-     * Combined fields such as `{audio}{word-audio}` stay whenever they render non-blank.
+     * The name of the word's recording that a note already plays, or null: the first sound named
+     * as this app names a pronunciation in a field of [existing] (field name to what the note
+     * holds) whose template has {word-audio}.
      */
-    fun updateFields(templates: Map<String, String>, context: CardContext, keyField: String): Map<String, String> =
-        build(templates, context).filter { (name, value) ->
+    fun keptWordAudio(templates: Map<String, String>, existing: Map<String, String>): String? =
+        templates.asSequence()
+            .filter { "word-audio" in markersIn(listOf(it.value)) }
+            .flatMap { soundsIn(existing[it.key].orEmpty()) }
+            .firstOrNull { isWordRecording(it) }
+
+    /**
+     * Fields to write when updating an existing note that holds [existing]: never [keyField],
+     * never blank values, and never a field whose template contains only `{word-audio}`, so that
+     * a pronunciation the note already plays there is not replaced. Without a pronunciation in
+     * [context], the one the note already plays is kept in a field that mixes `{word-audio}` with
+     * other markers, such as `{audio}{word-audio}`; with none at all, that field is written only
+     * when the note holds no sound in it other than
+     * line clips of this app: any other sound may be the pronunciation, which the new value
+     * would not have.
+     */
+    fun updateFields(
+        templates: Map<String, String>,
+        context: CardContext,
+        keyField: String,
+        existing: Map<String, String> = emptyMap()
+    ): Map<String, String> {
+        val with = if (context.wordAudioName.isNullOrEmpty()) {
+            context.copy(wordAudioName = keptWordAudio(templates, existing))
+        } else context
+        val hasWordAudio = !with.wordAudioName.isNullOrEmpty()
+        return build(templates, with).filter { (name, value) ->
             val markers = markersIn(listOf(templates[name].orEmpty()))
-            val onlyWordAudio = context.wordAudioName.isNullOrEmpty() && markers.size == 1 && "word-audio" in markers
-            name != keyField && value.isNotBlank() && !onlyWordAudio
+            val forWordAudio = !hasWordAudio && "word-audio" in markers
+            // A field for the pronunciation alone is never written on an update, also when one
+            // was fetched: what the note plays there may be a recording the user chose.
+            val onlyWordAudio = markers.size == 1 && "word-audio" in markers
+            val mayHoldPronunciation = forWordAudio && markers.size > 1 &&
+                soundsIn(existing[name].orEmpty()).any { !isLineClip(it) }
+            name != keyField && value.isNotBlank() && !onlyWordAudio && !mayHoldPronunciation
         }
+    }
+
+    /** Yomitan's names for markers that have another name here (CardBuilder::Value on the desktop). */
+    private val yomitanNames = mapOf(
+        "furigana-plain" to "furigana",
+        "sentence-furigana-plain" to "sentence-furigana",
+        "document-title" to "source",
+        "pitch-accent-graphs" to "pitch-graph",
+    )
 
     private fun value(marker: String, c: CardContext): String? {
+        yomitanNames[marker]?.let { return value(it, c) }
         val word = c.word
         return when (marker) {
+            // Text selected in Yomitan's popup. This popup has no selection; note types that show
+            // this field in place of the main definition fall back to it when the field is empty.
+            "popup-selection-text" -> ""
+
+            // As Yomitan writes them: "[3]" in a span that names the position, several in a list.
+            "pitch-accent-positions" -> {
+                val items = word?.pitches?.flatMap { it.positions }?.distinct().orEmpty().map {
+                    "<span class=\"pronunciation-downstep-notation\" data-downstep-position=\"$it\">[$it]</span>"
+                }
+                if (items.size < 2) items.joinToString("") else items.joinToString("</li><li>", "<ol><li>", "</li></ol>")
+            }
+
+            // As Yomitan writes it, 9999999 when no list ranks the word, so that such a word sorts last.
+            "frequency-harmonic-rank" ->
+                word?.let { DictionaryLookup.harmonicRank(it.frequencies)?.toString() } ?: "9999999"
+
             // A card of the sentence alone has no word. The line stands in for it, so that a
             // note type made for words (whose first field is the word) still gets a note.
             "expression" -> word?.expression ?: JapaneseText.escapeHtml(c.line.text).replace("\n", "<br>")
@@ -553,7 +634,84 @@ object CardBuilder {
      * Generates initial field templates for a note type by matching common field names from
      * popular Japanese mining note types. Unmatched fields are left blank for manual mapping.
      */
+    /** A popular note type: its name, fields that together tell it apart, and what goes in each field. */
+    private class NoteTemplate(val name: String, val marks: List<String>, val fields: Map<String, String>)
+
+    // Kiku has Lapis's fields and two more, so it is tried first. SelectionText and
+    // SentenceFurigana are left empty: these note types show them in place of the main definition
+    // and of the sentence, and the sentence's furigana here has no bold word. The same table as
+    // the desktop's (card_builder.cpp, NoteTemplates).
+    private val lapisFields = mapOf(
+        "Expression" to "{expression}",
+        "ExpressionFurigana" to "{furigana}",
+        "ExpressionReading" to "{reading}",
+        "ExpressionAudio" to "{word-audio}",
+        "MainDefinition" to "{glossary-first}",
+        "Sentence" to "{sentence}",
+        "SentenceAudio" to "{audio}",
+        "Picture" to "{screenshot}",
+        "Glossary" to "{glossary}",
+        "PitchPosition" to "{pitch-accent-positions}",
+        "PitchCategories" to "{pitch-categories}",
+        "Frequency" to "{frequencies}",
+        "FreqSort" to "{frequency-harmonic-rank}",
+        "MiscInfo" to "{source}",
+    )
+
+    private val noteTemplates = listOf(
+        NoteTemplate("Kiku", listOf("RelatedExpression", "MainDefinition", "IsSentenceCard"),
+            lapisFields + ("SentenceTranslation" to "{translation}")),
+        NoteTemplate("Lapis", listOf("ExpressionFurigana", "MainDefinition", "IsSentenceCard", "FreqSort"), lapisFields),
+        NoteTemplate("Senren", listOf("dictionaryPreference", "selectionText", "definition"), mapOf(
+            "word" to "{expression}",
+            "reading" to "{reading}",
+            "sentence" to "{sentence}",
+            "sentenceTranslation" to "{translation}",
+            "definition" to "{glossary-first}",
+            "wordAudio" to "{word-audio}",
+            "sentenceAudio" to "{audio}",
+            "picture" to "{screenshot}",
+            "glossary" to "{glossary}",
+            "pitchPositions" to "{pitch-accent-positions}",
+            "pitchCategories" to "{pitch-categories}",
+            "frequencies" to "{frequencies}",
+            "freqSort" to "{frequency-harmonic-rank}",
+            "miscInfo" to "{source}",
+        )),
+        NoteTemplate("JPMN", listOf("PrimaryDefinition", "WordReadingHiragana", "PAPositions"), mapOf(
+            "Key" to "{expression}",
+            "Word" to "{expression}",
+            "WordReading" to "{furigana}",
+            "PrimaryDefinition" to "{glossary-first}",
+            "Sentence" to "{sentence}",
+            "Picture" to "{screenshot}",
+            "WordAudio" to "{word-audio}",
+            "SentenceAudio" to "{audio}",
+            "PAGraphs" to "{pitch-graph}",
+            "PASilence" to "[sound:_silence.wav]",
+            "WordReadingHiragana" to "{reading}",
+            "FrequencySort" to "{frequency-harmonic-rank}",
+            "ExtraDefinitions" to "{glossary}",
+        )),
+    )
+
+    private fun templateFor(fields: List<String>): NoteTemplate? = noteTemplates.firstOrNull { template ->
+        template.marks.all { mark -> fields.any { it.equals(mark, ignoreCase = true) } }
+    }
+
+    /**
+     * The name of a popular note type ("Lapis", "Kiku", "Senren", "JPMN") whose fields [fields] are,
+     * told by fields only it has, or null. For such a note type [suggestMapping] gives the whole
+     * template its guide sets up, in this app's markers.
+     */
+    fun knownNoteType(fields: List<String>): String? = templateFor(fields)?.name
+
     fun suggestMapping(fields: List<String>): Map<String, String> {
+        templateFor(fields)?.let { known ->
+            return fields.associateWith { field ->
+                known.fields.entries.firstOrNull { it.key.equals(field, ignoreCase = true) }?.value ?: ""
+            }
+        }
         val out = LinkedHashMap<String, String>()
         for (field in fields) {
             val name = field.lowercase().replace(Regex("[\\s_\\-]"), "")

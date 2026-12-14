@@ -325,7 +325,7 @@ void SettingsWindow::TestSync() {
                 lines.append(QStringLiteral("✗ %1: %2").arg(where, QString::fromStdString(failed.message)));
             } else {
                 ++good;
-                lines.append(QStringLiteral("✓ %1 answered (%2 ms)").arg(where).arg(took));
+                lines.append(QStringLiteral("✓ Connected to %1 (%2 ms)").arg(where).arg(took));
             }
         }
         lines.prepend(good > 0 ? QStringLiteral("%1: %2 of %3 addresses connected.")

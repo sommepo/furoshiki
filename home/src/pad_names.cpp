@@ -214,7 +214,9 @@ QList<ConsoleFaces> FacesOnConsoles() {
     return {
         {QStringLiteral("Furoshiki"), QStringLiteral("Confirm"), QStringLiteral("Back"), none, none},
         {QStringLiteral("PS1, PS2, PSP, PS Vita"), QStringLiteral("×"), QStringLiteral("○"), QStringLiteral("□"), QStringLiteral("△")},
+#ifndef HOME_PUBLIC // a published build does not play it
         {QStringLiteral("Switch"), QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("X"), QStringLiteral("Y")},
+#endif
         {QStringLiteral("3DS and DS"), QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("X"), QStringLiteral("Y")},
         {QStringLiteral("Dreamcast"), QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("X"), QStringLiteral("Y")},
     };
@@ -224,6 +226,7 @@ QString ConsoleFaceName(const QString& console, const QString& place) {
     static const QStringList playstation{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("psvita")};
     static const QStringList lettered{QStringLiteral("switch"), QStringLiteral("3ds"), QStringLiteral("nds"), QStringLiteral("dc")};
     const QList<ConsoleFaces> rows = FacesOnConsoles();
+    // The third row is a lettered console in every build, and these all have the same letters.
     const ConsoleFaces* row = playstation.contains(console) ? &rows[1] : lettered.contains(console) ? &rows[2] : nullptr;
     if (row == nullptr) {
         return {};

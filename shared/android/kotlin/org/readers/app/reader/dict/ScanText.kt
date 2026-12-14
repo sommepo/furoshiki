@@ -61,6 +61,15 @@ object ScanText {
         return Replaced(current, ends)
     }
 
+    private val breaks = Rule(Regex("\\r?\\n"), "")
+
+    /**
+     * What a lookup scans from a place in a line: the text without its line breaks, so a word the
+     * game wraps onto the next row is found whole, then the rules. The ends map back to the line,
+     * breaks included. Matches desktop ScanText::ForLookup.
+     */
+    fun forLookup(text: String, rules: List<Rule>): Replaced = apply(text, listOf(breaks) + rules)
+
     private fun expand(replacement: String, match: MatchResult): String {
         if (replacement.indexOf('$') < 0) return replacement
         val out = StringBuilder()

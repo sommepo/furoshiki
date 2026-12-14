@@ -6,6 +6,9 @@ Furoshiki (the program, `Furoshiki.exe`) and its cores are distributed together 
 | Part | Where | Licence | Its text |
 | --- | --- | --- | --- |
 | Furoshiki, the reader layer, the cores' interface | `home/`, `shared/`, `cores/` | GPL-2.0-or-later files, distributed as GPL-3.0 | `COPYING` |
+| ONNX Runtime's C interface (a header), which the built-in OCR is compiled against. ONNX Runtime itself and meikiocr's models are not in the package: Settings › OCR downloads them from their publishers (`shared/ocr/engines.json`: the runtime from its PyPI release, the models, LGPL-3.0, from rtr46's pages on Hugging Face) | `shared/ocr/third_party/onnxruntime` | MIT | `licenses/ONNXRuntime-LICENSE.txt` |
+| The VOCR6 reader (`shared/ocr/vocr_reader.cpp`, and `VocrReader.kt` on Android), a port of vita-vn-ocr's ONNX reader (bee-san, `https://github.com/bee-san/vita-vn-ocr`). Its model is not in the package: Settings › OCR downloads it, with its attribution file, from that project's releases when VOCR6 is chosen. The model is for non-commercial use only | `shared/ocr/vocr_reader.*` | GPL-3.0-or-later (the port); non-commercial (the model) | `COPYING` |
+| The Screen AI, OneOCR and Google Lens readers (`shared/ocr/screen_ai.*`, `one_ocr.*`, `google_lens.*`), Furoshiki's own code that calls them. None of their libraries is in the package. Screen AI's library and models are Google's, part of Chrome: Settings › OCR downloads them from Chrome's package server when Screen AI is chosen, under Google's own terms. OneOCR's library and model are Microsoft's, part of Windows 11's Snipping Tool: Settings › OCR copies them from the Snipping Tool installed on the same computer. Google Lens is Google's service: each text area is sent to it when it is chosen | `shared/ocr` | GPL-2.0-or-later (Furoshiki's code); the vendors' own terms (their libraries and service) | `COPYING` |
 | PlayStation core: DuckStation (a 2021 version, below) with the reader | `station/` | GPL-3.0 | `licenses/DuckStation-LICENSE.txt` |
 | PlayStation 2 core: PCSX2 with the reader | `pcsx2/` | GPL-3.0-or-later | `licenses/PCSX2-COPYING.GPLv3.txt`, `licenses/PCSX2-ThirdPartyLicenses.html` |
 | PSP core: PPSSPP with the reader | `ppsspp/` | GPL-2.0-or-later | `licenses/PPSSPP-LICENSE.txt` |
@@ -71,12 +74,18 @@ the program's (OFL, as above), with PCSX2's Roboto and Roboto Mono (Apache-2.0) 
 and every licence text the app carries.
 
 Its OCR on the device runs **meikiocr**'s models (rtr46, `https://huggingface.co/rtr46/meiki.text.detect.v0`
-and `meiki.txt.recognition.v0`, LGPL-3.0, carried unchanged in `assets/ocr/`: you may replace them
-with other versions of the same models) through **ONNX Runtime** (Microsoft, MIT,
+and `meiki.txt.recognition.v0`, LGPL-3.0, downloaded on demand from Hugging Face under Settings › OCR,
+not carried in the APK by default) through **ONNX Runtime** (Microsoft, MIT,
 `https://github.com/microsoft/onnxruntime`, `libonnxruntime.so`, `licenses/ONNXRuntime-LICENSE.txt`;
 the models' licence is `licenses/LGPL-3.0.txt` with `COPYING.txt`). The pipeline that runs them
 (`android/app/src/main/java/io/github/sommepo/furoshiki/ocr/MeikiOcr.kt`) follows meikiocr's own
 (`https://github.com/rtr46/meikiocr`, Apache-2.0).
+
+VOCR6, a reader for horizontal lines that can be chosen in OCR, is downloaded on the device from
+vita-vn-ocr's releases (bee-san, `https://github.com/bee-san/vita-vn-ocr`) with its attribution file, never
+carried in the APK: its model is for non-commercial use only. The code that runs it
+(`android/app/src/main/java/io/github/sommepo/furoshiki/ocr/VocrReader.kt`) is a port of that project's
+reader, GPL-3.0-or-later.
 
 ## The Linux package
 

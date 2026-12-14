@@ -68,8 +68,10 @@ using Fetcher = std::function<QByteArray(const QString& address)>;
 /// What kind of sound `bytes` are, as a page is told: by how they begin.
 [[nodiscard]] QString TypeOf(const QByteArray& bytes);
 
-/// The recording of the word from the first of `sources` that has one, or nothing. One had
-/// before comes from `cache_folder` (empty for none) without anything being asked. Blocks.
+/// The recording of the word from the first of `sources` that has one, or nothing. The sources
+/// are asked in their order, so a local file listed first answers before the network. One had
+/// from a network source before comes from `cache_folder` (empty for none) without that source
+/// being asked again; it is kept per source. Blocks.
 [[nodiscard]] QByteArray Recording(const QString& expression, const QString& reading,
                                    const QStringList& sources, const QString& cache_folder,
                                    const Fetcher& fetcher = {});

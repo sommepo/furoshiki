@@ -113,8 +113,20 @@ public:
     };
 
     PlaySettings() = default;
-    /// Read from (and written to) `file`; nothing there is the same as nothing set.
+    /// How the file was found when it was read.
+    enum class Found {
+        Missing,    ///< no file, or an empty one: nothing set
+        Read,       ///< read as settings
+        Unreadable, ///< there, but it could not be opened or read
+        Damaged,    ///< read, but its text is not a settings object
+    };
+
+    /// Read from (and written to) `file`; nothing there is the same as nothing set. A file that
+    /// is there and could not be read is never replaced by what this object holds: see Save.
     explicit PlaySettings(QString file);
+    [[nodiscard]] Found FileFound() const {
+        return found;
+    }
 
     /// The value for `setting` on `console` (and `game`, where given), and the layer it came
     /// from. A console's own setting is never taken from all consoles' layer.
@@ -146,16 +158,41 @@ public:
     /// Every layer that has `key` of its own, as (console, game): all consoles' is ("", "").
     [[nodiscard]] QList<QPair<QString, QString>> LayersWith(const QString& key) const;
 
-    bool Save() const;
+    /**
+     * Writes the settings to the file. False when they were not written.
+     * - A file that could not be read at first is read again here. When that works, the changes
+     *   made since are applied to what it holds and the result is written. While it does not,
+     *   nothing is written and the changes last only as long as the program runs.
+     * - A file whose text is not a settings object is first copied to `<file>.damaged`, and is
+     *   replaced only once that copy exists.
+     */
+    bool Save();
     [[nodiscard]] const QString& File() const {
         return file;
     }
 
 private:
+    /// A change made while the file's own settings are unknown, to be made again on them.
+    struct Change {
+        enum class Kind { Set, Folders, OldAppsRead } kind = Kind::Set;
+        QString key;
+        QString value;
+        QString console;
+        QString game;
+        QStringList folders;
+    };
+
     [[nodiscard]] QJsonObject LayerOf(const QString& console, const QString& game) const;
+    void Apply(const Change& change);
+    /// Applies a change, and keeps it for Save while the file's own settings are unknown.
+    void Make(const Change& change);
+    /// Reads the file into `root` and says how it was found.
+    Found ReadFile();
 
     QString file;
     QJsonObject root;
+    Found found = Found::Missing;
+    QList<Change> unsaved; ///< the changes since a read that failed (Found::Unreadable)
 };
 
 } // namespace Home

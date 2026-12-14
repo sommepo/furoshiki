@@ -62,6 +62,7 @@ const QString ReaderSettings::KeyCursorToggle = QStringLiteral("reader_cursor_to
 const QString ReaderSettings::KeyReadStart = QStringLiteral("reader_read_start");
 const QString ReaderSettings::KeyReadHints = QStringLiteral("reader_read_hints");
 const QString ReaderSettings::KeyReadSkipRank = QStringLiteral("reader_read_skip_rank");
+const QString ReaderSettings::KeyReadMinReviews = QStringLiteral("reader_read_min_reviews");
 const QString ReaderSettings::KeyReadMark = QStringLiteral("reader_read_mark");
 const QString ReaderSettings::KeyCursorSpeed = QStringLiteral("reader_cursor_speed");
 const QString ReaderSettings::KeyCursorFrame = QStringLiteral("reader_cursor_frame");
@@ -72,6 +73,9 @@ const QString ReaderSettings::KeyStatsPaused = QStringLiteral("reader_stats_paus
 const QString ReaderSettings::KeyIdleSeconds = QStringLiteral("reader_idle_seconds");
 const QString ReaderSettings::KeySessionHud = QStringLiteral("reader_session_hud");
 const QString ReaderSettings::KeyStatsStyle = QStringLiteral("reader_stats_style");
+const QString ReaderSettings::KeyStatsScope = QStringLiteral("reader_stats_scope");
+const QString ReaderSettings::KeyStatsGoal = QStringLiteral("reader_stats_goal");
+const QString ReaderSettings::KeyStatsScale = QStringLiteral("reader_stats_scale");
 const QString ReaderSettings::KeyDiscordEnabled = QStringLiteral("reader_discord_enabled");
 const QString ReaderSettings::KeyDiscordApplicationId = QStringLiteral("reader_discord_app_id");
 const QString ReaderSettings::KeyHookEnabled = QStringLiteral("reader_texthook_enabled");
@@ -574,6 +578,10 @@ bool ReaderSettings::ReadHints() const {
 int ReaderSettings::ReadSkipRank() const {
     return Int(KeyReadSkipRank, 1000, 0, 100000);
 }
+
+int ReaderSettings::ReadMinReviews() const {
+    return Int(KeyReadMinReviews, 0, 0, 1000);
+}
 int ReaderSettings::CursorSpeed() const {
     return Int(KeyCursorSpeed, 100, 25, 300);
 }
@@ -602,6 +610,16 @@ QString ReaderSettings::StatsStyle() const {
     // anything else unknown follow the popup.
     const QString value = String(KeyStatsStyle, QStringLiteral("popup"));
     return value == QStringLiteral("console") || PopupThemes().contains(value) ? value : QStringLiteral("popup");
+}
+QString ReaderSettings::StatsScope() const {
+    const QString value = String(KeyStatsScope, QStringLiteral("session"));
+    return value == QStringLiteral("day") ? value : QStringLiteral("session");
+}
+bool ReaderSettings::StatsGoal() const {
+    return Bool(KeyStatsGoal, false);
+}
+int ReaderSettings::StatsScale() const {
+    return Int(KeyStatsScale, 100, 60, 200);
 }
 
 bool ReaderSettings::DiscordEnabled() const {
@@ -807,7 +825,15 @@ QString ReaderSettings::AnkiModel() const {
     return String(KeyAnkiModel, {});
 }
 QString ReaderSettings::AnkiFieldMap() const {
-    const QString stored = String(KeyAnkiFields, {});
+    QString stored = String(KeyAnkiFields, {});
+    // A field for the word's sound set to {audio} as a Yomitan guide says gets the word's sound.
+    if (!stored.isEmpty()) {
+        const QMap<QString, QString> mapping = CardBuilder::ParseMapping(stored);
+        if (const QMap<QString, QString> word = CardBuilder::YomitanWordAudio(mapping); word != mapping) {
+            stored = CardBuilder::MappingToJson(word);
+            const_cast<ReaderSettings*>(this)->SetValue(KeyAnkiFields, stored);
+        }
+    }
     // Once, a mapping made before {word-audio} existed gets it in the fields that are for the
     // word's sound and were left empty. (Written from a reading function: it is the one place
     // every reader of the mapping goes through.)

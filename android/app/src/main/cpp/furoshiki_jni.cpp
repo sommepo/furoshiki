@@ -19,7 +19,9 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -36,6 +38,9 @@
 #include "reader/core/engine.h"
 #include "reader/core/input_filter.h"
 
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
 #include "saves_index.h"
 #ifndef READER_NO_SAVE_SYNC
 #include <filesystem>
@@ -366,10 +371,49 @@ std::vector<Reader::ScriptPlace> ScriptPlaces() {
             place(g_bundled_script, "bundledScript", g_bundled_script_names, "bundledScriptNames")};
 }
 
-/// The game's script: its own, or its engine's (Reader::ChooseScript).
-std::optional<Reader::ScriptChoice> ChosenScript(const std::string& game_id) {
-    return Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), ScriptPlaces());
+/// The script interface version the open core offers (its core.json's "script_api", 1 without).
+std::atomic<int> g_script_api{1};
+
+/// "script_api" of the core.json beside a core's file, 1 where there is none: a core packed
+/// with the app has no core.json and offers version 1, as on the desktop.
+int ScriptApiBeside(const std::string& core_path) {
+    std::ifstream in{core_path.substr(0, core_path.find_last_of('/') + 1) + "core.json", std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    constexpr std::string_view Key = "\"script_api\"";
+    std::size_t at = text.find(Key);
+    if (at == std::string::npos) {
+        return 1;
+    }
+    at = text.find_first_not_of(" \t\r\n:", at + Key.size());
+    int value = 0;
+    while (at < text.size() && text[at] >= '0' && text[at] <= '9' && value < 100000) {
+        value = value * 10 + (text[at++] - '0');
+    }
+    return std::max(1, value);
 }
+
+/// The game's script: its own, or its engine's (Reader::ChooseScript), for the interface
+/// version the open core offers, as the desktop chooses it (reader_session.cpp).
+std::optional<Reader::ScriptChoice> ChosenScript(const std::string& game_id, bool say = false) {
+    std::optional<Reader::ScriptPassedOver> passed;
+    auto choice = Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), ScriptPlaces(), g_script_api.load(), &passed);
+    if (say && passed) {
+        __android_log_print(ANDROID_LOG_WARN, "Furoshiki", "script %s is for script interface %d, this core offers %d: passed over",
+                            passed->name.c_str(), passed->script_api, g_script_api.load());
+    }
+    return choice;
+}
+
+/// What the core last said of a savestate written (what 0) or loaded (1) in a slot: the app
+/// asks for it (stateReply) to tell the player how a save or a load really went.
+struct StateReply {
+    uint64_t serial{};
+    int32_t result{};
+    std::string message;
+};
+std::mutex g_state_mutex;
+std::map<std::pair<int32_t, int32_t>, StateReply> g_state_replies;
+uint64_t g_state_serial{0};
 
 /// Loads the running game's profile, on the core's thread, before any of the game's code runs.
 void LoadProfile(const std::string& game_id) {
@@ -377,7 +421,7 @@ void LoadProfile(const std::string& game_id) {
     if (g_bridge == nullptr || game_id.empty()) {
         return;
     }
-    const auto source = ChosenScript(game_id);
+    const auto source = ChosenScript(game_id, true);
     AskForFile(g_script_chosen, "scriptChosen", game_id + "\n" + (source ? source->name : std::string{}));
     if (!source) {
         engine.UnloadProfile();
@@ -480,6 +524,10 @@ void TieSession() {
     TieSaveSync(session);
 #endif
     session.SetPadSource(&FillPad);
+    session.SetStateCallback([](uint32_t what, int32_t slot, int32_t result, const std::string& message) {
+        std::scoped_lock lock{g_state_mutex};
+        g_state_replies[{static_cast<int32_t>(what), slot}] = StateReply{++g_state_serial, result, message};
+    });
     session.SetPlaySink([](const int16_t* samples, size_t frames, uint32_t rate) { g_sound.Play(samples, frames, rate); });
     session.SetGameCallbacks(
         [](const std::string& game_id, const std::string& title) {
@@ -544,6 +592,11 @@ JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject, jstring core_path, js
     Reader::Emu::SetSession(nullptr);
     g_session = std::make_unique<Home::CoreSession>(core);
     g_core_path = core.path;
+    g_script_api.store(ScriptApiBeside(core.path));
+    {
+        std::scoped_lock lock{g_state_mutex};
+        g_state_replies.clear();
+    }
     // A core keeps the strings of its folders, which it copies at init.
     const std::string data_text = FromJava(env, data), saves_text = FromJava(env, saves),
                       states_text = FromJava(env, states), system_text = FromJava(env, system);
@@ -711,6 +764,62 @@ JNIEXPORT jboolean JNICALL GAME(loadState)(JNIEnv*, jobject, jint slot) {
     return g_session && g_session->LoadState(slot) ? JNI_TRUE : JNI_FALSE;
 }
 
+/// The core's last answer about a savestate written (`what` 0) or loaded (1) in `slot`, as
+/// "serial\nresult\nmessage" (result 0: done), or null when it has not answered since the core
+/// was opened. The serial grows with every answer: a caller notes it before asking for a state
+/// and waits for another.
+JNIEXPORT jstring JNICALL GAME(stateReply)(JNIEnv* env, jobject, jint what, jint slot) {
+    std::scoped_lock lock{g_state_mutex};
+    const auto found = g_state_replies.find({what, slot});
+    if (found == g_state_replies.end()) {
+        return nullptr;
+    }
+    const std::string text = std::to_string(found->second.serial) + "\n" + std::to_string(found->second.result) + "\n" + found->second.message;
+    return env->NewStringUTF(text.c_str());
+}
+
+/// Where the running core says the game `game_id` keeps its own saves: a line each,
+/// "kind\tlabel\tpath" (reader_core_save_kind). Empty when the core names none.
+JNIEXPORT jstring JNICALL GAME(saveSpots)(JNIEnv* env, jobject, jstring game_id) {
+    std::string out;
+    if (g_session) {
+        for (const Home::CoreSession::SaveLocation& location : g_session->SaveLocations(FromJava(env, game_id))) {
+            out += std::to_string(location.kind) + "\t" + location.label + "\t" + location.path + "\n";
+        }
+    }
+    return env->NewStringUTF(out.c_str());
+}
+
+/// The newest time a file of the saves in `spots` (saveSpots' lines) was written, by the rule
+/// the desktop uses too (Saves::NewestSave): 0 with none.
+JNIEXPORT jlong JNICALL GAME(newestSave)(JNIEnv* env, jobject, jstring spots) {
+    const std::string text = FromJava(env, spots);
+    std::vector<Saves::SaveSpot> list;
+    std::size_t begin = 0;
+    while (begin < text.size()) {
+        const std::size_t end = std::min(text.find('\n', begin), text.size());
+        const std::string line = text.substr(begin, end - begin);
+        begin = end + 1;
+        const std::size_t first = line.find('\t');
+        const std::size_t second = first == std::string::npos ? first : line.find('\t', first + 1);
+        if (second == std::string::npos) {
+            continue;
+        }
+        Saves::SaveSpot spot;
+        spot.kind = std::atoi(line.substr(0, first).c_str());
+        spot.label = line.substr(first + 1, second - first - 1);
+        spot.path = std::filesystem::path(line.substr(second + 1));
+        list.push_back(std::move(spot));
+    }
+    return static_cast<jlong>(Saves::NewestSave(list));
+}
+
+/// Renames the states in `states` that are named after the game's file alone to the names
+/// with its ID (Saves::AdoptOldStates); how many were renamed.
+JNIEXPORT jint JNICALL GAME(adoptStates)(JNIEnv* env, jobject, jstring states, jstring file, jstring id) {
+    return Saves::AdoptOldStates(std::filesystem::path(FromJava(env, states)), FromJava(env, file), FromJava(env, id));
+}
+
 /// The CRT sliders live in this library (the settings page's), the shader's values in the core.
 JNIEXPORT void JNICALL GAME(sendCrt)(JNIEnv*, jobject) {
     static std::string sent;
@@ -741,6 +850,39 @@ JNIEXPORT void JNICALL GAME(startSaveSync)(JNIEnv* env, jobject self, jstring ke
         }
         pc_started = true;
         console = "pc";
+    }
+    // Save sync's notes (state.json) say which version each save in the folder is. They are
+    // true of one save folder: after another was chosen they would call a save a known version
+    // that is another, and a save could be sent over a newer one of the service. The notes name
+    // the folder they were made for and are set aside when it is another: every save there is
+    // then compared anew, and one that differs from the service's is asked about. What still
+    // runs on the old folder is ended first, so that it cannot write the notes back.
+    if (console != "pc") {
+        if (SaveSync::ConsoleHost* running = SaveSync::Host::Of(console)) {
+            running->Shutdown();
+        }
+        std::error_code error;
+        const std::filesystem::path notes = std::filesystem::path(FromJava(env, data));
+        std::filesystem::create_directories(notes, error);
+        std::string made_for = std::filesystem::weakly_canonical(std::filesystem::path(FromJava(env, savedata)), error).string();
+        if (error || made_for.empty()) {
+            made_for = FromJava(env, savedata);
+        }
+        std::string noted;
+        {
+            std::ifstream in{notes / "saves-folder.txt", std::ios::binary};
+            std::getline(in, noted);
+        }
+        if (!noted.empty() && noted != made_for && std::filesystem::exists(notes / "state.json", error)) {
+            const std::string aside = "state.before-" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".json";
+            std::filesystem::rename(notes / "state.json", notes / aside, error);
+            __android_log_print(ANDROID_LOG_INFO, "Furoshiki", "%s: the save folder changed, save sync's notes set aside as %s%s",
+                                console.c_str(), aside.c_str(), error ? " (failed)" : "");
+        }
+        if (noted != made_for) {
+            std::ofstream out{notes / "saves-folder.txt", std::ios::binary | std::ios::trunc};
+            out << made_for << "\n";
+        }
     }
     SaveSync::Host::StartConsole(console, FromJava(env, savedata), FromJava(env, data), {},
                                  [](const std::string& text) {

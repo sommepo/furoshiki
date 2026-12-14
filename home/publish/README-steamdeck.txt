@@ -10,8 +10,8 @@ Install (in Desktop Mode)
 Where things go
 - Settings, dictionaries, saves and the log: ~/.local/share/Furoshiki
 - BIOS and keys: ~/.local/share/Furoshiki/program/consoles/<console>/system
-- Games: anywhere, the SD card too (/run/media/...). Add each console's folder in
-  Settings > Consoles > Game folders.
+- Games: anywhere, the SD card too (/run/media/...). Add your game folders in
+  Settings > Library > Game folders.
 
 Anki
 - In Desktop Mode, install Anki from Discover, open it once, sync your collection and add

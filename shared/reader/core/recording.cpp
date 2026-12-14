@@ -373,6 +373,9 @@ std::optional<Recording> ParseRecording(std::string_view text, std::string& erro
         std::string_view line = text.substr(0, end);
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
         ++number;
+        if (end == std::string_view::npos && number > 1) {
+            break; // cut while it was written
+        }
         if (!line.empty() && line.back() == '\r') {
             line.remove_suffix(1);
         }
@@ -418,7 +421,11 @@ std::optional<Recording> ParseRecording(std::string_view text, std::string& erro
         } else if (kind == "truncated") {
             recording.truncated = true;
         } else if (kind == "end") {
-            recording.end_frame = Number<u64>(line, 10).value_or(frame);
+            const auto value = Number<u64>(line, 10);
+            if (!value) {
+                return fail("the last frame's number is expected");
+            }
+            recording.end_frame = *value;
             ended = true;
         } else if (segments.empty()) {
             return fail("something happens before the script is loaded");
@@ -490,6 +497,7 @@ std::optional<Recording> ParseRecording(std::string_view text, std::string& erro
         error = "the recording names no script";
         return std::nullopt;
     }
+    recording.complete = ended && !recording.truncated;
     return recording;
 }
 
@@ -515,10 +523,17 @@ std::size_t Recording::TextCount() const {
 
 // ---- Replaying ----
 
+bool ReplayResult::PartlySame() const {
+    // What was recorded last may be cut in the middle of what the script put out at that moment.
+    return ran && !complete && recorded.size() <= replayed.size() &&
+           std::equal(recorded.begin(), recorded.end(), replayed.begin());
+}
+
 ReplayResult Replay(Engine& engine, const Recording& recording, const ScriptChoice& choice,
                     Engine::DataProvider data, const ReplayDispatch& dispatch) {
     ReplayResult result;
     result.recorded = recording.Outputs();
+    result.complete = recording.complete;
     const auto& segments = recording.segments;
 
     // Each place's recorded values in order, with the segment they were read in. A read is

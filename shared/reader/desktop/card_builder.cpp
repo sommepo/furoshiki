@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <vector>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -197,6 +198,49 @@ bool IsVerbOrAdjective(const LookupResult& word) {
 std::optional<QString> Value(const QString& marker, const CardContext& c) {
     const std::optional<LookupResult>& word = c.word;
     const auto is = [&marker](const char16_t* name) { return marker == QString::fromUtf16(name); };
+    // Yomitan's names for markers that have another name here, so that a field filled in as a
+    // note type's guide says for Yomitan makes the same card.
+    static const QHash<QString, QString> yomitan_names{
+        {QStringLiteral("furigana-plain"), QStringLiteral("furigana")},
+        {QStringLiteral("sentence-furigana-plain"), QStringLiteral("sentence-furigana")},
+        {QStringLiteral("document-title"), QStringLiteral("source")},
+        {QStringLiteral("pitch-accent-graphs"), QStringLiteral("pitch-graph")},
+    };
+    if (const auto same = yomitan_names.constFind(marker); same != yomitan_names.cend()) {
+        return Value(*same, c);
+    }
+    if (is(u"popup-selection-text")) {
+        // Text selected in Yomitan's popup. This popup has no selection; note types that show
+        // this field in place of the main definition fall back to it when the field is empty.
+        return QString();
+    }
+    if (is(u"pitch-accent-positions")) {
+        // As Yomitan writes them: "[3]" in a span that names the position, several in a list.
+        QStringList positions;
+        if (word) {
+            for (const PitchAccent& pitch : word->pitches) {
+                for (const int position : pitch.positions) {
+                    const QString text = QString::number(position);
+                    if (!positions.contains(text)) {
+                        positions.append(text);
+                    }
+                }
+            }
+        }
+        QStringList items;
+        for (const QString& position : positions) {
+            items.append(QStringLiteral("<span class=\"pronunciation-downstep-notation\" data-downstep-position=\"%1\">[%1]</span>").arg(position));
+        }
+        if (items.size() < 2) {
+            return items.join(QString());
+        }
+        return QStringLiteral("<ol><li>") + items.join(QStringLiteral("</li><li>")) + QStringLiteral("</li></ol>");
+    }
+    if (is(u"frequency-harmonic-rank")) {
+        // As Yomitan writes it, 9999999 when no list ranks the word, so that such a word sorts last.
+        const std::optional<qint64> rank = word ? DictionaryLookup::HarmonicRank(word->frequencies) : std::nullopt;
+        return rank ? QString::number(*rank) : QStringLiteral("9999999");
+    }
     if (is(u"expression")) {
         // A card of the sentence alone has no word. The line stands in for it, so that a note
         // type made for words (whose first field is the word) still gets a note.
@@ -255,18 +299,13 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
         return c.line.ToRubyHtml();
     }
     if (is(u"screenshot")) {
-        return c.screenshot_name.isEmpty()
-                   ? QString()
-                   : QStringLiteral("<img src=\"") + EscapeHtml(c.screenshot_name) +
-                         QStringLiteral("\">");
+        return c.screenshot_name.isEmpty() ? QString() : CardBuilder::PictureTag(c.screenshot_name);
     }
     if (is(u"audio")) {
-        return c.audio_name.isEmpty() ? QString()
-                                      : QStringLiteral("[sound:") + c.audio_name + u']';
+        return c.audio_name.isEmpty() ? QString() : CardBuilder::SoundTag(c.audio_name);
     }
     if (is(u"word-audio")) {
-        return c.word_audio_name.isEmpty() ? QString()
-                                           : QStringLiteral("[sound:") + c.word_audio_name + u']';
+        return c.word_audio_name.isEmpty() ? QString() : CardBuilder::SoundTag(c.word_audio_name);
     }
     if (is(u"speaker")) {
         return EscapeHtml(c.line.speaker);
@@ -466,14 +505,16 @@ QList<std::pair<QString, QString>> Markers() {
         {QStringLiteral("translation"), QStringLiteral("The line in English, when it was translated")},
         {QStringLiteral("screenshot"), QStringLiteral("Picture of the game screen")},
         {QStringLiteral("audio"), QStringLiteral("Game audio of the line")},
-        {QStringLiteral("word-audio"), QStringLiteral("The word spoken (JapanesePod101)")},
+        {QStringLiteral("word-audio"), QStringLiteral("Word pronunciation")},
         {QStringLiteral("speaker"), QStringLiteral("Who is speaking")},
         {QStringLiteral("source"), QStringLiteral("Game title")},
         {QStringLiteral("console"), QStringLiteral("The console the game is for")},
         {QStringLiteral("url"), QStringLiteral("The game's page, as a web address")},
         {QStringLiteral("frequencies"), QStringLiteral("Frequency list entries")},
         {QStringLiteral("frequency-rank"), QStringLiteral("One frequency rank for sorting")},
+        {QStringLiteral("frequency-harmonic-rank"), QStringLiteral("One frequency rank for sorting, 9999999 when no list ranks the word")},
         {QStringLiteral("pitch-positions"), QStringLiteral("Pitch accent positions")},
+        {QStringLiteral("pitch-accent-positions"), QStringLiteral("Pitch accent positions as Yomitan writes them: [3]")},
         {QStringLiteral("pitch-categories"), QStringLiteral("Pitch accent patterns: heiban, atamadaka, nakadaka, odaka, kifuku")},
         {QStringLiteral("pitch-graph"), QStringLiteral("Pitch accent drawn as a graph, in the card's text colour")},
         {QStringLiteral("kanji"), QStringLiteral("The kanji of the word")},
@@ -631,6 +672,22 @@ QMap<QString, QString> OfferWordAudio(const QMap<QString, QString>& mapping) {
     return out;
 }
 
+QMap<QString, QString> YomitanWordAudio(const QMap<QString, QString>& mapping) {
+    // In Yomitan {audio} is the word's pronunciation; here it is the line's. A field named for the
+    // word's sound that holds {audio} alone was set up as a Yomitan guide says. A field named
+    // "Audio" alone is left as it is: it may be meant for the line.
+    static const QRegularExpression separators{QStringLiteral("[\\s_\\-]")};
+    QMap<QString, QString> out = mapping;
+    for (auto it = out.begin(); it != out.end(); ++it) {
+        QString name = it.key().toLower();
+        name.remove(separators);
+        if (it.value().trimmed() == QStringLiteral("{audio}") && name != QStringLiteral("audio") && IsWordAudioField(it.key())) {
+            it.value() = QStringLiteral("{word-audio}");
+        }
+    }
+    return out;
+}
+
 QMap<QString, QString> Build(const QMap<QString, QString>& templates, const CardContext& context) {
     QMap<QString, QString> out;
     for (auto it = templates.constBegin(); it != templates.constEnd(); ++it) {
@@ -651,17 +708,90 @@ QMap<QString, QString> Build(const QMap<QString, QString>& templates, const Card
     return out;
 }
 
-QMap<QString, QString> UpdateFields(const QMap<QString, QString>& templates,
-                                    const CardContext& context, const QString& key_field) {
-    QMap<QString, QString> fields = Build(templates, context);
+QString PictureTag(const QString& name) {
+    return QStringLiteral("<img src=\"") + EscapeHtml(name) + QStringLiteral("\">");
+}
+
+QString SoundTag(const QString& name) {
+    return QStringLiteral("[sound:") + name + u']';
+}
+
+namespace {
+/// The file names of the sounds a field's value plays, in order.
+QStringList SoundsIn(const QString& value) {
+    static const QRegularExpression sound{QStringLiteral("\\[sound:([^\\]]+)\\]")};
+    QStringList out;
+    auto matches = sound.globalMatch(value);
+    while (matches.hasNext()) {
+        out.append(matches.next().captured(1));
+    }
+    return out;
+}
+
+/// A word's recording as this app names it in Anki (WordAudio::FileName), also after Anki
+/// added something to the name to keep it apart from another file.
+bool IsWordRecording(const QString& name) {
+    return name.startsWith(QStringLiteral("reader_word_"));
+}
+
+/// A line's clip as the desktop and Android apps name it: the app's prefix, which has
+/// "reader_" in it, and the time in milliseconds.
+bool IsLineClip(const QString& name) {
+    static const QRegularExpression clip{
+        QStringLiteral("^[a-z0-9_]*reader_[a-z_]*\\d{10,}[^/\\\\]*\\.(ogg|m4a)$")};
+    return !IsWordRecording(name) && clip.match(name).hasMatch();
+}
+} // namespace
+
+QString KeptWordAudio(const QMap<QString, QString>& templates, const QMap<QString, QString>& existing) {
+    for (auto it = templates.constBegin(); it != templates.constEnd(); ++it) {
+        if (!MarkersIn({it.value()}).contains(QStringLiteral("word-audio"))) {
+            continue;
+        }
+        for (const QString& name : SoundsIn(existing.value(it.key()))) {
+            if (IsWordRecording(name)) {
+                return name;
+            }
+        }
+    }
+    return {};
+}
+
+QMap<QString, QString> Updatable(const QMap<QString, QString>& templates, const QMap<QString, QString>& built,
+                                 const QString& key_field, bool has_word_audio,
+                                 const QMap<QString, QString>& existing) {
+    QMap<QString, QString> fields = built;
     for (auto it = fields.begin(); it != fields.end();) {
         const QSet<QString> markers = MarkersIn({templates.value(it.key())});
-        const bool only_word_audio = context.word_audio_name.isEmpty() && markers.size() == 1 &&
-                                     markers.contains(QStringLiteral("word-audio"));
-        const bool keep = it.key() != key_field && !it.value().trimmed().isEmpty() && !only_word_audio;
+        const bool for_word_audio = !has_word_audio && markers.contains(QStringLiteral("word-audio"));
+        // A field for the pronunciation alone is never written on an update, also when one was
+        // fetched: what the note plays there may be a recording the user chose.
+        const bool only_word_audio = markers.size() == 1 && markers.contains(QStringLiteral("word-audio"));
+        // A field for the line's clip and the pronunciation together, written without a
+        // pronunciation: a sound the note holds there that is not one of the app's line clips
+        // may be the pronunciation, and would be lost.
+        bool may_hold_pronunciation = false;
+        if (for_word_audio && markers.size() > 1) {
+            for (const QString& name : SoundsIn(existing.value(it.key()))) {
+                may_hold_pronunciation = may_hold_pronunciation || !IsLineClip(name);
+            }
+        }
+        const bool keep = it.key() != key_field && !it.value().trimmed().isEmpty() && !only_word_audio &&
+                          !may_hold_pronunciation;
         it = keep ? std::next(it) : fields.erase(it);
     }
     return fields;
+}
+
+QMap<QString, QString> UpdateFields(const QMap<QString, QString>& templates,
+                                    const CardContext& context, const QString& key_field,
+                                    const QMap<QString, QString>& existing) {
+    CardContext with = context;
+    if (with.word_audio_name.isEmpty()) {
+        // The pronunciation the note already has is written again with the rest of its field.
+        with.word_audio_name = KeptWordAudio(templates, existing);
+    }
+    return Updatable(templates, Build(templates, with), key_field, !with.word_audio_name.isEmpty(), existing);
 }
 
 QMap<QString, QString> ParseMapping(const QString& json) {
@@ -688,7 +818,120 @@ QString MappingToJson(const QMap<QString, QString>& mapping) {
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
+namespace {
+
+/// A popular note type: its name, fields that together tell it apart, and what goes in each field.
+struct NoteTemplate {
+    const char* name;
+    std::vector<const char*> marks;
+    std::vector<std::pair<const char*, const char*>> fields;
+};
+
+const std::vector<NoteTemplate>& NoteTemplates() {
+    // Kiku has Lapis's fields and two more, so it is tried first. SelectionText and
+    // SentenceFurigana are left empty: these note types show them in place of the main
+    // definition and of the sentence, and the sentence's furigana here has no bold word.
+    static const std::vector<NoteTemplate> templates{
+        {"Kiku",
+         {"RelatedExpression", "MainDefinition", "IsSentenceCard"},
+         {{"Expression", "{expression}"},
+          {"ExpressionFurigana", "{furigana}"},
+          {"ExpressionReading", "{reading}"},
+          {"ExpressionAudio", "{word-audio}"},
+          {"MainDefinition", "{glossary-first}"},
+          {"Sentence", "{sentence}"},
+          {"SentenceTranslation", "{translation}"},
+          {"SentenceAudio", "{audio}"},
+          {"Picture", "{screenshot}"},
+          {"Glossary", "{glossary}"},
+          {"PitchPosition", "{pitch-accent-positions}"},
+          {"PitchCategories", "{pitch-categories}"},
+          {"Frequency", "{frequencies}"},
+          {"FreqSort", "{frequency-harmonic-rank}"},
+          {"MiscInfo", "{source}"}}},
+        {"Lapis",
+         {"ExpressionFurigana", "MainDefinition", "IsSentenceCard", "FreqSort"},
+         {{"Expression", "{expression}"},
+          {"ExpressionFurigana", "{furigana}"},
+          {"ExpressionReading", "{reading}"},
+          {"ExpressionAudio", "{word-audio}"},
+          {"MainDefinition", "{glossary-first}"},
+          {"Sentence", "{sentence}"},
+          {"SentenceAudio", "{audio}"},
+          {"Picture", "{screenshot}"},
+          {"Glossary", "{glossary}"},
+          {"PitchPosition", "{pitch-accent-positions}"},
+          {"PitchCategories", "{pitch-categories}"},
+          {"Frequency", "{frequencies}"},
+          {"FreqSort", "{frequency-harmonic-rank}"},
+          {"MiscInfo", "{source}"}}},
+        {"Senren",
+         {"dictionaryPreference", "selectionText", "definition"},
+         {{"word", "{expression}"},
+          {"reading", "{reading}"},
+          {"sentence", "{sentence}"},
+          {"sentenceTranslation", "{translation}"},
+          {"definition", "{glossary-first}"},
+          {"wordAudio", "{word-audio}"},
+          {"sentenceAudio", "{audio}"},
+          {"picture", "{screenshot}"},
+          {"glossary", "{glossary}"},
+          {"pitchPositions", "{pitch-accent-positions}"},
+          {"pitchCategories", "{pitch-categories}"},
+          {"frequencies", "{frequencies}"},
+          {"freqSort", "{frequency-harmonic-rank}"},
+          {"miscInfo", "{source}"}}},
+        {"JPMN",
+         {"PrimaryDefinition", "WordReadingHiragana", "PAPositions"},
+         {{"Key", "{expression}"},
+          {"Word", "{expression}"},
+          {"WordReading", "{furigana}"},
+          {"PrimaryDefinition", "{glossary-first}"},
+          {"Sentence", "{sentence}"},
+          {"Picture", "{screenshot}"},
+          {"WordAudio", "{word-audio}"},
+          {"SentenceAudio", "{audio}"},
+          {"PAGraphs", "{pitch-graph}"},
+          {"PASilence", "[sound:_silence.wav]"},
+          {"WordReadingHiragana", "{reading}"},
+          {"FrequencySort", "{frequency-harmonic-rank}"},
+          {"ExtraDefinitions", "{glossary}"}}},
+    };
+    return templates;
+}
+
+const NoteTemplate* TemplateFor(const QStringList& fields) {
+    for (const NoteTemplate& each : NoteTemplates()) {
+        if (std::all_of(each.marks.begin(), each.marks.end(), [&](const char* field) {
+                return fields.contains(QLatin1String(field), Qt::CaseInsensitive);
+            })) {
+            return &each;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+QString KnownNoteType(const QStringList& fields) {
+    const NoteTemplate* known = TemplateFor(fields);
+    return known ? QString::fromLatin1(known->name) : QString();
+}
+
 QMap<QString, QString> SuggestMapping(const QStringList& fields) {
+    if (const NoteTemplate* known = TemplateFor(fields)) {
+        QMap<QString, QString> out;
+        for (const QString& field : fields) {
+            QString marker;
+            for (const auto& [name, value] : known->fields) {
+                if (field.compare(QLatin1String(name), Qt::CaseInsensitive) == 0) {
+                    marker = QString::fromUtf8(value);
+                }
+            }
+            out.insert(field, marker);
+        }
+        return out;
+    }
     static const QRegularExpression separators(QStringLiteral("[\\s_\\-]"));
     const auto among = [](const QString& name, std::initializer_list<const char*> names) {
         for (const char* candidate : names) {

@@ -136,6 +136,114 @@ class ScriptStoreTest {
             ScriptStore.stateOf(entryOf(list(older, api = ScriptStore.API + 1)), null, null, ""))
     }
 
+    /** The same cases as the desktop's "an update that fails or stops half way" (script_index.cpp). */
+    @Test
+    fun anUpdateThatFailsOrStopsHalfWayLeavesTheOldScriptWithItsOldData() {
+        val game = Console.Test.SCRIPT_GAME
+        val oldTable = "かきくけこ\n".toByteArray()
+        val oldList = JSONObject(String(list(older)))
+        oldList.getJSONArray("scripts").getJSONObject(0).put("data", JSONArray().put(file("$game.charset", oldTable)))
+        val oldEntry = entryOf(oldList.toString().toByteArray())
+        val newEntry = entryOf(list(newer, withTable = true))
+        val newFiles = mapOf("$game.lua" to newer, "$game.charset" to table)
+
+        // Each case starts from the first revision installed, and must end with it untouched.
+        fun case(name: String, stop: (dir: File, recordBefore: String) -> Unit) {
+            val dir = folder().dir
+            ScriptStore.Folder(dir).install(oldEntry, mapOf("$game.lua" to older, "$game.charset" to oldTable))
+            val recordBefore = File(dir, ".installed.json").readText()
+            stop(dir, recordBefore)
+            val after = ScriptStore.Folder(dir) // a start
+            assertTrue(name, File(dir, "$game.lua").readBytes().contentEquals(older))
+            assertTrue(name, File(dir, "$game.charset").readBytes().contentEquals(oldTable))
+            assertEquals(name, recordBefore, File(dir, ".installed.json").readText())
+            assertFalse(name, File(dir, ".update").exists())
+            assertEquals(name, ScriptStore.sha256(older), after.recorded(game))
+        }
+        fun fails(dir: File, step: String) {
+            ScriptStore.testFault = { it == step }
+            try {
+                assertThrows(ScriptStore.ScriptException::class.java) { ScriptStore.Folder(dir).install(newEntry, newFiles) }
+            } finally {
+                ScriptStore.testFault = null
+            }
+        }
+        case("the script cannot be written after the data was") { dir, _ -> fails(dir, "switch:$game.lua") }
+        case("the record cannot be written after the files were") { dir, _ -> fails(dir, "record") }
+
+        // The app stopped during an update: the folder as each step leaves it.
+        fun stage(dir: File) {
+            File(dir, ".update/new").mkdirs()
+            File(dir, ".update/old").mkdirs()
+            File(dir, ".update/new/$game.charset").writeBytes(table)
+            File(dir, ".update/new/$game.lua").writeBytes(newer)
+        }
+        fun journal(dir: File, recordBefore: String, done: Boolean) {
+            File(dir, ".update/journal.json").writeText(
+                JSONObject().put("id", game).put("files", JSONArray().put("$game.charset").put("$game.lua"))
+                    .put("added", JSONArray()).put("record_before", JSONObject(recordBefore).getJSONObject(game))
+                    .put("done", done).toString(),
+            )
+        }
+        fun switchIn(dir: File, name: String) {
+            assertTrue(File(dir, name).renameTo(File(dir, ".update/old/$name")))
+            assertTrue(File(dir, ".update/new/$name").renameTo(File(dir, name)))
+        }
+        case("stopped while the new files were being staged") { dir, _ -> stage(dir) }
+        case("stopped after the data file was switched") { dir, before ->
+            stage(dir); journal(dir, before, false); switchIn(dir, "$game.charset")
+        }
+        case("stopped between a file's two renames") { dir, before ->
+            stage(dir); journal(dir, before, false); switchIn(dir, "$game.charset")
+            assertTrue(File(dir, "$game.lua").renameTo(File(dir, ".update/old/$game.lua")))
+        }
+        case("stopped after the record was written") { dir, before ->
+            stage(dir); journal(dir, before, false); switchIn(dir, "$game.charset"); switchIn(dir, "$game.lua")
+            val root = JSONObject(before)
+            root.put(game, JSONObject().put("sha256", ScriptStore.sha256(newer)).put("data", JSONArray().put("$game.charset")))
+            File(dir, ".installed.json").writeText(root.toString(2))
+        }
+
+        // Stopped once everything was in place: the new revision stays.
+        run {
+            val dir = folder().dir
+            ScriptStore.Folder(dir).install(oldEntry, mapOf("$game.lua" to older, "$game.charset" to oldTable))
+            val before = File(dir, ".installed.json").readText()
+            stage(dir); journal(dir, before, false); switchIn(dir, "$game.charset"); switchIn(dir, "$game.lua"); journal(dir, before, true)
+            ScriptStore.Folder(dir)
+            assertTrue(File(dir, "$game.lua").readBytes().contentEquals(newer))
+            assertTrue(File(dir, "$game.charset").readBytes().contentEquals(table))
+            assertFalse(File(dir, ".update").exists())
+        }
+        // A new game's files stopped half way are taken out again.
+        run {
+            val dir = folder().dir
+            dir.mkdirs()
+            stage(dir)
+            File(dir, ".update/journal.json").writeText(
+                JSONObject().put("id", game).put("files", JSONArray().put("$game.charset").put("$game.lua"))
+                    .put("added", JSONArray().put("$game.charset").put("$game.lua")).put("done", false).toString(),
+            )
+            assertTrue(File(dir, ".update/new/$game.charset").renameTo(File(dir, "$game.charset")))
+            val after = ScriptStore.Folder(dir)
+            assertFalse(File(dir, "$game.charset").exists())
+            assertFalse(File(dir, "$game.lua").exists())
+            assertFalse(File(dir, ".update").exists())
+            assertEquals("", after.recorded(game))
+        }
+        // The update itself.
+        run {
+            val dir = folder().dir
+            val folder = ScriptStore.Folder(dir)
+            folder.install(oldEntry, mapOf("$game.lua" to older, "$game.charset" to oldTable))
+            folder.install(newEntry, newFiles)
+            assertTrue(File(dir, "$game.lua").readBytes().contentEquals(newer))
+            assertTrue(File(dir, "$game.charset").readBytes().contentEquals(table))
+            assertEquals(ScriptStore.sha256(newer), folder.recorded(game))
+            assertFalse(File(dir, ".update").exists())
+        }
+    }
+
     @Test
     fun installingFromTheListUpdatingRemoving() {
         val folder = folder()

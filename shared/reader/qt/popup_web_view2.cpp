@@ -252,9 +252,15 @@ private:
                     QWidget* popup = self->window();
                     QWidget* owner = popup ? popup->parentWidget() : nullptr;
                     if (owner) {
-                        const HWND game = reinterpret_cast<HWND>(owner->window()->winId());
-                        SetForegroundWindow(game);
-                        ::SetFocus(game);
+                        QWidget* host = owner->window();
+                        const Qt::WindowFlags f = host ? host->windowFlags() : Qt::WindowFlags{};
+                        // Only return focus to a normal host window (such as an emulator window),
+                        // not a floating or click-through overlay over an external game.
+                        if (host && !(f & Qt::WindowTransparentForInput) && !(f & Qt::WindowDoesNotAcceptFocus)) {
+                            const HWND game = reinterpret_cast<HWND>(host->winId());
+                            SetForegroundWindow(game);
+                            ::SetFocus(game);
+                        }
                     }
                 },
                 Qt::QueuedConnection);

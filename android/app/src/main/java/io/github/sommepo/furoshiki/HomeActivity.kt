@@ -107,6 +107,17 @@ class HomeActivity : AppCompatActivity() {
             registerReceiver(scanned, IntentFilter(Places.SCANNED))
         }
         page.loadUrl("file:///android_asset/front/index.html")
+        // The cores folder is put right once in this process's life, before a game looks for its
+        // core: an update that stopped half way must not leave the installed core out of sight.
+        if (coresChecked.compareAndSet(false, true)) {
+            Thread {
+                runCatching {
+                    val cores = CoreStore.folder(this)
+                    CoreStore.locked(cores) { CoreStore.cleanUp(cores) }
+                        .forEach { android.util.Log.i("Furoshiki", "Cores: $it") }
+                }
+            }.start()
+        }
         // The CRT picture off once for everyone, before its page or a game reads it (CrtSettings).
         io.github.sommepo.furoshiki.reader.ui.CrtSettings.switchOffOnce(this)
         // Defer scanning until onResume because starting background services before foregrounding
@@ -184,6 +195,9 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Counts the RetroAchievements logins and logouts asked for: only the latest one writes its result. */
+    private val achievementsAsked = java.util.concurrent.atomic.AtomicInteger()
+
     /** Prompts for RetroAchievements credentials and exchanges them once with retroachievements.org for a token. */
     private fun askAchievements() {
         val kept = Places.playSettings(this)
@@ -213,6 +227,7 @@ class HomeActivity : AppCompatActivity() {
                 val name = user.text.toString().trim()
                 val secret = password.text.toString()
                 if (name.isEmpty() || secret.isEmpty()) return@setPositiveButton
+                val asked = achievementsAsked.incrementAndGet()
                 Thread {
                     val said = runCatching {
                         val form = "r=login2&u=" + java.net.URLEncoder.encode(name, "UTF-8") + "&p=" + java.net.URLEncoder.encode(secret, "UTF-8")
@@ -226,87 +241,34 @@ class HomeActivity : AppCompatActivity() {
                         link.outputStream.use { it.write(form.toByteArray()) }
                         val answer = JSONObject((if (link.responseCode < 400) link.inputStream else link.errorStream).bufferedReader().use { it.readText() })
                         val token = answer.optString("Token")
-                        if (answer.optBoolean("Success") && token.isNotEmpty()) {
-                            kept.set("achievements.user", name)
-                            kept.set("achievements.token", token)
-                            "Logged in as $name"
-                        } else {
-                            "Couldn't log in: " + answer.optString("Error", "no answer") + ". Check the username and password."
+                        if (asked != achievementsAsked.get()) {
+                            // A later login or a logout was asked for meanwhile: this answer is dropped.
+                            return@Thread
                         }
-                    }.getOrElse { "Couldn't log in: ${it.message ?: "no answer"}. Check the connection and try again." }
+                        if (answer.optBoolean("Success") && token.isNotEmpty()) {
+                            // Both fields in one write, made on the settings as they are now.
+                            val saved = Places.playSettings(this).setAll(
+                                listOf(
+                                    PlaySettings.Change("achievements.user", name),
+                                    PlaySettings.Change("achievements.token", token),
+                                ),
+                            )
+                            if (saved) "Logged in as $name" else "Logged in, but couldn't save credentials. Try again."
+                        } else {
+                            "Couldn't log in: " + answer.optString("Error", "no response") + ". Check your username and password."
+                        }
+                    }.getOrElse { "Couldn't log in: ${it.message ?: "no response"}. Check your connection and try again." }
                     callPage("say(${JSONObject.quote(said)}); Front.reload()")
                 }.start()
             }
             .setNeutralButton("Log out") { _, _ ->
-                kept.set("achievements.user", "")
-                kept.set("achievements.token", "")
-                callPage("Front.reload()")
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    /** The OCR engine: as the build has it by default, the service, or this device. */
-    private fun pickOcr() {
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
-        val settings = io.github.sommepo.furoshiki.ocr.OcrSettings.read(this)
-        val device = io.github.sommepo.furoshiki.ocr.OcrSource.deviceAvailable(this)
-        val choices = listOfNotNull(
-            // The default: on this device, but for the dev line where a home server's service is known.
-            ("" to "Default (home server's OCR, else on this device)").takeIf { io.github.sommepo.furoshiki.ocr.OcrSettings.dev },
-            ("device" to (if (io.github.sommepo.furoshiki.ocr.OcrSettings.dev) "On this device" else "On this device (default)")).takeIf { device },
-            "lens" to "Google Lens (sends text areas to Google)",
-            "service" to "OCR helper on a computer",
-        )
-        androidx.appcompat.app.AlertDialog.Builder(themed)
-            .setTitle("OCR engine")
-            .setSingleChoiceItems(
-                choices.map { it.second }.toTypedArray(),
-                // A published build has no "Default" row: nothing chosen is "On this device (default)".
-                choices.indexOfFirst { it.first == settings.engine }.takeIf { it >= 0 }
-                    ?: choices.indexOfFirst { settings.engine.isEmpty() && it.first == "device" }
-            ) { dialog, which ->
-                io.github.sommepo.furoshiki.ocr.OcrSettings.write(this, settings.copy(engine = choices[which].first))
-                dialog.dismiss()
-                callPage("Front.reload()")
-            }
-            .show()
-    }
-
-    /** The OCR service's address and token, typed; left empty, the one the paired home server names. */
-    private fun typeOcr() {
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
-        val settings = io.github.sommepo.furoshiki.ocr.OcrSettings.read(this)
-        val named = Services.of(this, "furochibi")
-        val address = android.widget.EditText(themed).apply {
-            hint = named.ifEmpty { "http://computer:8794" }
-            setText(settings.address)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-        }
-        val token = android.widget.EditText(themed).apply {
-            hint = "Token"
-            setText(settings.token)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            isSingleLine = true
-        }
-        val box = android.widget.LinearLayout(themed).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, 0)
-            addView(address)
-            addView(token)
-        }
-        androidx.appcompat.app.AlertDialog.Builder(themed)
-            .setTitle("OCR helper")
-            .setMessage(if (named.isEmpty()) "Address of the OCR helper" else "Address of the OCR helper. Empty: $named")
-            .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                io.github.sommepo.furoshiki.ocr.OcrSettings.write(
-                    this,
-                    settings.copy(address = io.github.sommepo.furoshiki.ocr.OcrSettings.clean(address.text.toString()), token = token.text.toString().trim())
-                )
-                callPage("Front.reload()")
+                achievementsAsked.incrementAndGet()
+                Thread {
+                    val saved = Places.playSettings(this).setAll(
+                        listOf(PlaySettings.Change("achievements.user", ""), PlaySettings.Change("achievements.token", "")),
+                    )
+                    callPage((if (saved) "" else "say(${JSONObject.quote("Couldn't log out. Try again.")}); ") + "Front.reload()")
+                }.start()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -1243,7 +1205,7 @@ class HomeActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         Thread {
             val path = BoxArt.take(this, uri)
-            callPage(if (path != null) "window.BoxArt && BoxArt.picture(${JSONObject.quote(path)}, 'file')" else "window.BoxArt && BoxArt.said('That file is not a picture')")
+            callPage(if (path != null) "window.BoxArt && BoxArt.picture(${JSONObject.quote(path)}, 'file')" else "window.BoxArt && BoxArt.said('Selected file isn\\'t an image')")
         }.apply { isDaemon = true }.start()
     }
 
@@ -1320,6 +1282,9 @@ class HomeActivity : AppCompatActivity() {
     private var gpuName: String? = null
 
     companion object {
+        /** Whether this process has put the cores folder right (CoreStore.cleanUp). */
+        private val coresChecked = java.util.concurrent.atomic.AtomicBoolean()
+
         private const val KEY_OFFERED = "getting_started_offered"
 
         /** A held stick direction's first repeat, then each after it, as a held d-pad key's. */
@@ -1454,9 +1419,9 @@ class HomeActivity : AppCompatActivity() {
             for (i in 0 until list.length()) {
                 val game = list.getJSONObject(i)
                 states[game.optString("id")]?.let { game.put("state", it) }
-                val totals = read[game.getString("id")]?.counters ?: continue
-                game.put("chars", totals.characters).put("activeMs", totals.activeMs)
-                database.dailyHistory(game.getString("id"), 1).firstOrNull()?.let { game.put("last", it.first) }
+                val totals = read[game.getString("id")] ?: continue
+                game.put("chars", totals.counters.characters).put("activeMs", totals.counters.activeMs)
+                totals.lastDay?.let { game.put("last", it) }
             }
             return list.toString()
         }
@@ -1501,12 +1466,26 @@ class HomeActivity : AppCompatActivity() {
 
         /** A reading goal in characters ("daily", "weekly", "monthly", "yearly"), 0 while not set. */
         @JavascriptInterface
-        fun goal(kind: String): Int = getSharedPreferences("home", MODE_PRIVATE).getInt("goal_$kind", 0)
+        fun goal(kind: String): Int {
+            val value = getSharedPreferences("home", MODE_PRIVATE).getInt("goal_$kind", 0)
+            if (kind == "daily") {
+                val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@HomeActivity)
+                if (prefs.getInt(io.github.sommepo.furoshiki.reader.ReaderSettings.KEY_DAILY_GOAL, -1) != value) {
+                    prefs.edit().putInt(io.github.sommepo.furoshiki.reader.ReaderSettings.KEY_DAILY_GOAL, value).apply()
+                }
+            }
+            return value
+        }
 
         @JavascriptInterface
         fun setGoal(kind: String, characters: Int) {
             if (kind !in setOf("daily", "weekly", "monthly", "yearly")) return
-            getSharedPreferences("home", MODE_PRIVATE).edit().putInt("goal_$kind", characters.coerceIn(0, 100_000_000)).apply()
+            val clamped = characters.coerceIn(0, 100_000_000)
+            getSharedPreferences("home", MODE_PRIVATE).edit().putInt("goal_$kind", clamped).apply()
+            if (kind == "daily") {
+                androidx.preference.PreferenceManager.getDefaultSharedPreferences(this@HomeActivity).edit()
+                    .putInt(io.github.sommepo.furoshiki.reader.ReaderSettings.KEY_DAILY_GOAL, clamped).apply()
+            }
             SharedStats.shareGoals(this@HomeActivity)
         }
 
@@ -1957,7 +1936,7 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setWide(shape: String) = Wide.set(wideSettings(), Places.playSettings(this@HomeActivity), shape)
 
-        // ---- OCR: the engine a game without a script is read with (ocr/OcrSettings) ----
+        // ---- OCR: which games have text areas set (ocr/OcrAreas); the rest is the OCR screen's ----
 
         /** The IDs (upper case) of the games read by OCR with an area set: their spine carries glasses. */
         @JavascriptInterface
@@ -1965,25 +1944,6 @@ class HomeActivity : AppCompatActivity() {
             val areas = io.github.sommepo.furoshiki.ocr.OcrAreas(java.io.File(filesDir, "ocr-areas.json"))
             return JSONArray(areas.games().filter { id -> areas.of(id).let { it.on && it.areas.isNotEmpty() } }).toString()
         }
-
-        /** `{chosen, using, address, named, token, device}`: the choice, what it comes to now, the service's address typed and named. */
-        @JavascriptInterface
-        fun ocr(): String {
-            val settings = io.github.sommepo.furoshiki.ocr.OcrSettings.read(this@HomeActivity)
-            val named = Services.of(this@HomeActivity, "furochibi")
-            val device = io.github.sommepo.furoshiki.ocr.OcrSource.deviceAvailable(this@HomeActivity)
-            val using = io.github.sommepo.furoshiki.ocr.OcrSettings.choose(
-                settings.engine, io.github.sommepo.furoshiki.ocr.OcrSettings.dev, settings.address.isNotEmpty() || named.isNotEmpty(), device
-            )
-            return JSONObject().put("chosen", settings.engine).put("using", using?.id.orEmpty()).put("address", settings.address)
-                .put("named", named).put("token", settings.token.isNotEmpty()).put("device", device).toString()
-        }
-
-        @JavascriptInterface
-        fun pickOcrEngine() = runOnUiThread { pickOcr() }
-
-        @JavascriptInterface
-        fun typeOcrService() = runOnUiThread { typeOcr() }
 
 
         /** A published build's update (Updater.kt): `{mine, version, newer, checked}`, or "" in any other build. */
@@ -2036,7 +1996,7 @@ class HomeActivity : AppCompatActivity() {
             }
             androidx.appcompat.app.AlertDialog.Builder(themed)
                 .setTitle(key.substringAfter('/'))
-                .setMessage("What it is to be called. Left empty: as it was built.")
+                .setMessage("Custom label. Leave empty to restore the default.")
                 .setView(box)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
                     setLabel(key, field.text.toString())
@@ -2120,7 +2080,7 @@ class HomeActivity : AppCompatActivity() {
 
         /** Sets a setting in a layer; an empty value takes it out. */
         @JavascriptInterface
-        fun setSetting(key: String, value: String, console: String, game: String) =
+        fun setSetting(key: String, value: String, console: String, game: String): Boolean =
             Places.playSettings(this@HomeActivity).set(key, value, console, game)
 
         /** The Game scripts screen with one console's published list. */
@@ -2271,7 +2231,7 @@ class HomeActivity : AppCompatActivity() {
                 )
                 return
             }
-            // One page of the reader's settings: "settings:READING", by its section's name.
+            // One page of the reader's settings: "settings:POPUP", by its section's name.
             if (screen.startsWith("settings:")) {
                 val section = ReaderSettingsActivity.Section.values().firstOrNull { it.name == screen.substringAfter(':') } ?: return
                 // The popup's settings on the second display: the popup as they make it, on the first.
@@ -2313,6 +2273,7 @@ class HomeActivity : AppCompatActivity() {
                 }
                 "statistics" -> ReaderStatsActivity::class.java
                 "saves" -> SavesActivity::class.java
+                "ocr" -> io.github.sommepo.furoshiki.ocr.OcrActivity::class.java
                 "licences" -> LicencesActivity::class.java
                 "cores" -> {
                     // Back from it, the games are looked for again where a core came, went or changed.

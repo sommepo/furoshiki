@@ -206,6 +206,11 @@ class ReaderDatabaseTest {
         assertEquals(listOf(game, other), games.map { it.game })
         assertEquals("真・女神転生IV", games[0].title)
         assertEquals(other, games[1].title) // no title known: the id stands in
+        // The last day read is in the totals, the same one the day by day list begins with.
+        for (one in games) assertEquals(db.dailyHistory(one.game, 1).first().first, one.lastDay)
+        db.addActivity(s1, game, "2026-10-05", ReadingCounters(1_000, 1, 1, 0, 1, 0), 2200)
+        assertEquals("2026-10-05", db.gameTotals().first { it.game == game }.lastDay)
+        assertTrue(db.gameTotals().none { it.game == "never read" })
     }
 
     @Test

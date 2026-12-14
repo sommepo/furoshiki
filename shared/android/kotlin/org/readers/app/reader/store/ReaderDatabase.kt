@@ -37,7 +37,8 @@ data class LookupHistory(
     val firstTitle: String = ""
 )
 
-data class GameTotals(val game: String, val title: String, val counters: ReadingCounters)
+/** A game's totals; [lastDay] is the newest reading day it has ("2026-10-02"). */
+data class GameTotals(val game: String, val title: String, val counters: ReadingCounters, val lastDay: String? = null)
 
 /**
  * Reading history kept on this device: the backlog of presented lines, which sources were seen,
@@ -705,14 +706,14 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
     fun gameTotals(): List<GameTotals> {
         val out = ArrayList<GameTotals>()
         readableDatabase.rawQuery(
-            """SELECT d.game, COALESCE(g.title, d.game), $SUM_COLUMNS
+            """SELECT d.game, COALESCE(g.title, d.game), MAX(d.day), $SUM_COLUMNS
                FROM daily d LEFT JOIN games g ON g.game = d.game
                GROUP BY d.game ORDER BY SUM(d.chars) DESC""",
             emptyArray()
         ).use { c ->
             while (c.moveToNext()) {
                 // Tidied as it is shown: a title kept before titles were tidied still has its file's tags.
-                out.add(GameTotals(c.getString(0), org.readers.app.reader.TitleText.clean(c.getString(1)), countersFrom(c, 2)))
+                out.add(GameTotals(c.getString(0), org.readers.app.reader.TitleText.clean(c.getString(1)), countersFrom(c, 3), c.getString(2)))
             }
         }
         return out
