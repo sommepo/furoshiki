@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:05:38Z",
+ "generated": "2026-12-14T19:05:58Z",
  "cores": [
   {
    "id": "armsx2",
@@ -310,6 +310,56 @@
     "psexe"
    ],
    "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/station/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "vita3k",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r1/vita3k-r1-windows-x64.zip",
+       "size": 11732586,
+       "unpacked_size": 34818925,
+       "sha256": "97e4577d9a42354ea22faeb7035cb0492c0de7d83ce08ea89736cfa271d85ec1"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r1/vita3k-r1-linux-x64.zip",
+       "size": 15570101,
+       "unpacked_size": 43265852,
+       "sha256": "24c73a08d4420562984ee36ef4300ace360bbce59dd238c51bf0c36235c91d56"
+      },
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r1/vita3k-r1-android-arm64.zip",
+       "size": 9200940,
+       "unpacked_size": 24036032,
+       "sha256": "3310772c13cdc5d4f9088a95fc45e94f5686aa8a8a08fb1a6319d2a97ea9f5a2"
+      }
+     },
+     "upstream_version": "0.2.1",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-vita3k-r1",
+     "notes": ""
+    }
+   ],
+   "console": "psvita",
+   "kind": "console",
+   "name": "Vita3K",
+   "system": "PlayStation Vita",
+   "short_name": "VITA",
+   "file_types": [
+    "vpk",
+    "zip",
+    "bin"
+   ],
+   "script_index_url": "",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
