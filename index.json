@@ -1,26 +1,26 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:41:08Z",
+ "generated": "2026-12-14T22:42:02Z",
  "cores": [
   {
    "id": "armsx2",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r1/armsx2-r1-android-arm64.zip",
-       "size": 10480726,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r2/armsx2-r2-android-arm64.zip",
+       "size": 10480730,
        "unpacked_size": 27084954,
-       "sha256": "af843916765e3de6d8ae893d1cfeba89b61bd525d65555afd8544db4a3651472"
+       "sha256": "55f3866b468f7a91d1d0bc19f1f995b5754e77603964c1ce20e2e40937d47d68"
       }
      },
      "upstream_version": "2.8.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-armsx2-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-armsx2-r2",
+     "notes": "PlayStation 2 core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "ps2",
