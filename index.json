@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:06:35Z",
+ "generated": "2026-12-14T22:09:13Z",
  "cores": [
   {
    "id": "armsx2",
@@ -401,6 +401,54 @@
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "xsystem4",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r1/xsystem4-r1-android-arm64.zip",
+       "size": 18413221,
+       "unpacked_size": 35771919,
+       "sha256": "ffa6eb12c6bef2a38c186e4ac0d4de4b8d2de38605141f971bd87ca6e3987d82"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r1/xsystem4-r1-linux-x64.zip",
+       "size": 19419205,
+       "unpacked_size": 38927345,
+       "sha256": "4e1e84d27a8fbf40ecfd2156537194e52234ead06ead5d75be618306f68afc92"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r1/xsystem4-r1-windows-x64.zip",
+       "size": 20787863,
+       "unpacked_size": 41256605,
+       "sha256": "03991050e6cba1863f06a5a20fe0211ff29448aa71f976b64428c54fc6aa4a74"
+      }
+     },
+     "upstream_version": "xsystem4",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-xsystem4-r1",
+     "notes": "AliceSoft System 4 core, revision 1. Plays Rance 01, Rance 02, Rance VI and Sengoku Rance from their installed game files."
+    }
+   ],
+   "console": "system4",
+   "kind": "pc engine",
+   "name": "xsystem4",
+   "system": "AliceSoft System 4",
+   "short_name": "System 4",
+   "file_types": [
+    "ain"
+   ],
+   "script_index_url": "",
+   "licence": "GPL-2.0-or-later",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": ""
   }
  ]
 }
