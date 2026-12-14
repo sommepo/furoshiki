@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:38:37Z",
+ "generated": "2026-12-14T22:39:00Z",
  "cores": [
   {
    "id": "armsx2",
@@ -106,33 +106,33 @@
    "id": "flycast",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-flycast-r1/flycast-r1-windows-x64.zip",
-       "size": 5043458,
-       "unpacked_size": 18717390,
-       "sha256": "3b334e438fc17c8bb8bab87d397b95e38711a956ef5a2addea3a636421aae638"
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-flycast-r2/flycast-r2-android-arm64.zip",
+       "size": 4135862,
+       "unpacked_size": 14936848,
+       "sha256": "06775335652c7d0b23ea885d331e1abc1645a480d39e8575f30656999bc130fa"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-flycast-r1/flycast-r1-linux-x64.zip",
-       "size": 33164129,
-       "unpacked_size": 110201644,
-       "sha256": "57d196e52a364b0d7fc9d4e89a379b873456f6d638567a7ad759fcb6d8d011b8"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-flycast-r2/flycast-r2-linux-x64.zip",
+       "size": 33229881,
+       "unpacked_size": 110486024,
+       "sha256": "08df33880d257b21eca2e72159cce6a026855b6fe9078a5e6cc28805995b1d71"
       },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-flycast-r1/flycast-r1-android-arm64.zip",
-       "size": 4135859,
-       "unpacked_size": 14936848,
-       "sha256": "0fae525bfbddd6e8ebd0f54443215f8edba0088e4e4841c4f51ca05dfc2b3b02"
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-flycast-r2/flycast-r2-windows-x64.zip",
+       "size": 5043462,
+       "unpacked_size": 18717390,
+       "sha256": "ba23b19445e0794ca9073796ba5e918b755a696084b0dfd5a5b8adbac21e53a2"
       }
      },
      "upstream_version": "2.7",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-flycast-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-flycast-r2",
+     "notes": "Dreamcast core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "dc",
