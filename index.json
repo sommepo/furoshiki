@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:40:23Z",
+ "generated": "2026-12-14T22:41:08Z",
  "cores": [
   {
    "id": "armsx2",
@@ -194,27 +194,27 @@
    "id": "pcsx2",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r1/pcsx2-r1-windows-x64.zip",
-       "size": 11377600,
-       "unpacked_size": 31089567,
-       "sha256": "8d8fef2abc79dda61fce07c5d0a888464bbd57a2bfeaa7a18f70464f9d477499"
-      },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r1/pcsx2-r1-linux-x64.zip",
-       "size": 42590994,
-       "unpacked_size": 114326853,
-       "sha256": "5727388da424e39254ba573d32c41bf3d4d338d0431c9d4dc5d4004b1e23d17b"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r2/pcsx2-r2-linux-x64.zip",
+       "size": 42838087,
+       "unpacked_size": 115322815,
+       "sha256": "897930d32231f8e88ec70e9a98cc8fdd04c5e66ec053e26b7780aeb67b7565bf"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r2/pcsx2-r2-windows-x64.zip",
+       "size": 11377601,
+       "unpacked_size": 31089567,
+       "sha256": "f1a28c689b6b81febba45d6fd478793ffe23c8e33c503c99b4afd52cbefcaeea"
       }
      },
      "upstream_version": "2.8.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-pcsx2-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-pcsx2-r2",
+     "notes": "PlayStation 2 core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "ps2",
