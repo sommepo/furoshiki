@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:37:40Z",
+ "generated": "2026-12-14T22:38:37Z",
  "cores": [
   {
    "id": "armsx2",
@@ -298,33 +298,33 @@
    "id": "station",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r1/station-r1-windows-x64.zip",
-       "size": 2885352,
-       "unpacked_size": 6926251,
-       "sha256": "b696cfbced5d316519e02473e0cd12e26fbc2b88400d4737843fcb12cc4a1b39"
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r2/station-r2-android-arm64.zip",
+       "size": 1728205,
+       "unpacked_size": 4325640,
+       "sha256": "663513bdb89b6857678a4362e564bacccb60bf07d03d1a6a7e0c0c668a6a7dfb"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r1/station-r1-linux-x64.zip",
-       "size": 3013452,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r2/station-r2-linux-x64.zip",
+       "size": 3013455,
        "unpacked_size": 7316956,
-       "sha256": "5fbe42ccfca98f07b9ae7042366127ea935b19f80a64f0fb09ffe3ad5b9a85b1"
+       "sha256": "6c293f354a69b63e49549cab2a0a8dc487eec550dfc5fd08e6edcf50876261ef"
       },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r1/station-r1-android-arm64.zip",
-       "size": 1728202,
-       "unpacked_size": 4325640,
-       "sha256": "9739fe9055649a4c0963d45fae718a92dfb97dff2a5a779d1eb208bb0e7aebcc"
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r2/station-r2-windows-x64.zip",
+       "size": 2885354,
+       "unpacked_size": 6926251,
+       "sha256": "739f38ef5b5d04f25c2c1a2496df1b424ef3a6a702cca4d4b934fda4d62bd03e"
       }
      },
      "upstream_version": "2021-06-07",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-station-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-station-r2",
+     "notes": "PlayStation core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "ps1",
