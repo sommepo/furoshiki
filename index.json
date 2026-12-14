@@ -1,7 +1,52 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:04:46Z",
+ "generated": "2026-12-14T19:05:38Z",
  "cores": [
+  {
+   "id": "armsx2",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r1/armsx2-r1-android-arm64.zip",
+       "size": 10480726,
+       "unpacked_size": 27084954,
+       "sha256": "af843916765e3de6d8ae893d1cfeba89b61bd525d65555afd8544db4a3651472"
+      }
+     },
+     "upstream_version": "2.8.2",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-armsx2-r1",
+     "notes": ""
+    }
+   ],
+   "console": "ps2",
+   "kind": "console",
+   "name": "ARMSX2",
+   "system": "PlayStation 2",
+   "short_name": "PS2",
+   "file_types": [
+    "iso",
+    "bin",
+    "img",
+    "mdf",
+    "nrg",
+    "chd",
+    "cso",
+    "zso",
+    "gz",
+    "elf"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/pcsx2-reader/main/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
   {
    "id": "azahar",
    "releases": [
