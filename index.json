@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:42:02Z",
+ "generated": "2026-12-14T22:42:20Z",
  "cores": [
   {
    "id": "armsx2",
@@ -158,21 +158,21 @@
    "id": "melonds",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r1/melonds-r1-android-arm64.zip",
-       "size": 840384,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r2/melonds-r2-android-arm64.zip",
+       "size": 840387,
        "unpacked_size": 2700808,
-       "sha256": "3411a510083668873ab76a8124e4080c721f87ec7f239e1bd15f307226086836"
+       "sha256": "d4d109f91de979eae50d66f4d69685cd76e20ca4c394d567dd55ff99e38f5f31"
       }
      },
      "upstream_version": "0.9.3",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-melonds-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-melonds-r2",
+     "notes": "Nintendo DS core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "nds",
