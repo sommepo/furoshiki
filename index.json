@@ -1,7 +1,62 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:03:16Z",
+ "generated": "2026-12-14T19:04:09Z",
  "cores": [
+  {
+   "id": "azahar",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r1/azahar-r1-windows-x64.zip",
+       "size": 9419139,
+       "unpacked_size": 26217682,
+       "sha256": "a74fa8aab8613f4e3c0dba7240c6315404c66bd6dd6c099c65d28057d0b05309"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r1/azahar-r1-linux-x64.zip",
+       "size": 10072689,
+       "unpacked_size": 27359505,
+       "sha256": "69d8bc752d760746f90e0726da79eb5c82d7ca1cd58aeb2cd2f1581569a88708"
+      },
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r1/azahar-r1-android-arm64.zip",
+       "size": 8515698,
+       "unpacked_size": 25379917,
+       "sha256": "f8094a28808e0af8b4314045b2da701e28f2896ff5353774569c1c87e49c8796"
+      }
+     },
+     "upstream_version": "2126.1.2",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-azahar-r1",
+     "notes": ""
+    }
+   ],
+   "console": "3ds",
+   "kind": "console",
+   "name": "Azahar",
+   "system": "Nintendo 3DS",
+   "short_name": "3DS",
+   "file_types": [
+    "3ds",
+    "cci",
+    "cxi",
+    "cia",
+    "3dsx",
+    "app",
+    "elf",
+    "axf"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/azahar/src/android/app/src/main/assets/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
   {
    "id": "flycast",
    "releases": [
