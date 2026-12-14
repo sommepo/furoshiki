@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:10:18Z",
+ "generated": "2026-12-14T22:37:40Z",
  "cores": [
   {
    "id": "armsx2",
@@ -245,33 +245,33 @@
    "id": "ppsspp",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r1/ppsspp-r1-windows-x64.zip",
-       "size": 20086165,
-       "unpacked_size": 41571144,
-       "sha256": "61e3da3ee352ae9cbea098a20a7a859847962721c5e7a221d110c36dd2054597"
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r2/ppsspp-r2-android-arm64.zip",
+       "size": 14239210,
+       "unpacked_size": 25641714,
+       "sha256": "b26467c34c5f100d74838e21841433bb002e3a4713ea3642144521b0826a169b"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r1/ppsspp-r1-linux-x64.zip",
-       "size": 19888524,
-       "unpacked_size": 40957870,
-       "sha256": "2fb84001b9a952657f756e4faa61e4d28a47643162826b999dcefd011d414bc8"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r2/ppsspp-r2-linux-x64.zip",
+       "size": 19875250,
+       "unpacked_size": 40174316,
+       "sha256": "547bc08954253d5ab38c307229c90f020a38454aad1cddd42d6fe594c79ddc1c"
       },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r1/ppsspp-r1-android-arm64.zip",
-       "size": 15232384,
-       "unpacked_size": 29124381,
-       "sha256": "63deb0ea2b87098c41b98c603a998ed792e9b68b3796f07857af390da8065ec3"
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r2/ppsspp-r2-windows-x64.zip",
+       "size": 20421025,
+       "unpacked_size": 42082838,
+       "sha256": "30e926cb46001d586b8589b018079dac6563fd5f23f36e923149635309443122"
       }
      },
-     "upstream_version": "1.20.4",
+     "upstream_version": "2.0",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-ppsspp-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-ppsspp-r2",
+     "notes": "PlayStation Portable core, revision 2. Moves the core to PPSSPP 2.0."
     }
    ],
    "console": "psp",
