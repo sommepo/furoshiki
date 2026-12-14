@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:09:13Z",
+ "generated": "2026-12-14T22:10:18Z",
  "cores": [
   {
    "id": "armsx2",
@@ -401,6 +401,54 @@
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "openbgi",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r1/openbgi-r1-android-arm64.zip",
+       "size": 17693313,
+       "unpacked_size": 30154814,
+       "sha256": "05514d09f2d61a53c57e215c6cf9c61235b051f422b1c9f2b494234a9f06e5f4"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r1/openbgi-r1-linux-x64.zip",
+       "size": 17729371,
+       "unpacked_size": 30973740,
+       "sha256": "9c114997bfee7a2363042d52f2bf8c3664d8fae924465c59cc16c5fd61a8a154"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r1/openbgi-r1-windows-x64.zip",
+       "size": 18702554,
+       "unpacked_size": 32579879,
+       "sha256": "222faf9c47ad7b4c478c9def2c6829542ea774880313173c06cf70c608c6a253"
+      }
+     },
+     "upstream_version": "OpenBGI",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-openbgi-r1",
+     "notes": "BGI (Ethornell) core from OpenBGI, revision 1. Plays Subarashiki Hibi 10th and Sakura no Uta from their installed game files."
+    }
+   ],
+   "console": "bgi",
+   "kind": "pc engine",
+   "name": "OpenBGI",
+   "system": "BGI / Ethornell",
+   "short_name": "BGI",
+   "file_types": [
+    "exe"
+   ],
+   "script_index_url": "",
+   "licence": "GPL-2.0-only",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": ""
   },
   {
    "id": "xsystem4",
