@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:04:09Z",
+ "generated": "2026-12-14T19:04:46Z",
  "cores": [
   {
    "id": "azahar",
@@ -107,6 +107,57 @@
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "pcsx2",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r1/pcsx2-r1-windows-x64.zip",
+       "size": 11377600,
+       "unpacked_size": 31089567,
+       "sha256": "8d8fef2abc79dda61fce07c5d0a888464bbd57a2bfeaa7a18f70464f9d477499"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r1/pcsx2-r1-linux-x64.zip",
+       "size": 42590994,
+       "unpacked_size": 114326853,
+       "sha256": "5727388da424e39254ba573d32c41bf3d4d338d0431c9d4dc5d4004b1e23d17b"
+      }
+     },
+     "upstream_version": "2.8.2",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-pcsx2-r1",
+     "notes": ""
+    }
+   ],
+   "console": "ps2",
+   "kind": "console",
+   "name": "PCSX2",
+   "system": "PlayStation 2",
+   "short_name": "PS2",
+   "file_types": [
+    "iso",
+    "bin",
+    "img",
+    "mdf",
+    "nrg",
+    "chd",
+    "cso",
+    "zso",
+    "gz",
+    "elf"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/pcsx2-reader/main/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
   },
   {
