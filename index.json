@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:05:58Z",
+ "generated": "2026-12-14T19:06:35Z",
  "cores": [
   {
    "id": "armsx2",
@@ -152,6 +152,42 @@
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "melonds",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r1/melonds-r1-android-arm64.zip",
+       "size": 840384,
+       "unpacked_size": 2700808,
+       "sha256": "3411a510083668873ab76a8124e4080c721f87ec7f239e1bd15f307226086836"
+      }
+     },
+     "upstream_version": "0.9.3",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-melonds-r1",
+     "notes": ""
+    }
+   ],
+   "console": "nds",
+   "kind": "console",
+   "name": "melonDS",
+   "system": "Nintendo DS",
+   "short_name": "DS",
+   "file_types": [
+    "nds"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/melonds/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Android",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
   },
   {
