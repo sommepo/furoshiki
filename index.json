@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:39:00Z",
+ "generated": "2026-12-14T22:39:47Z",
  "cores": [
   {
    "id": "armsx2",
@@ -51,33 +51,33 @@
    "id": "azahar",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r1/azahar-r1-windows-x64.zip",
-       "size": 9419139,
-       "unpacked_size": 26217682,
-       "sha256": "a74fa8aab8613f4e3c0dba7240c6315404c66bd6dd6c099c65d28057d0b05309"
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r2/azahar-r2-android-arm64.zip",
+       "size": 8515701,
+       "unpacked_size": 25379917,
+       "sha256": "e6b39db8281539039d76a48dfdefaee7dda7a4b5c157f4e921cc86fcc180fdbc"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r1/azahar-r1-linux-x64.zip",
-       "size": 10072689,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r2/azahar-r2-linux-x64.zip",
+       "size": 10072692,
        "unpacked_size": 27359505,
-       "sha256": "69d8bc752d760746f90e0726da79eb5c82d7ca1cd58aeb2cd2f1581569a88708"
+       "sha256": "de1004c7716b1a5d20787facbbf6158d5734cbcd465358f2fc7ec61502ffa631"
       },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r1/azahar-r1-android-arm64.zip",
-       "size": 8515698,
-       "unpacked_size": 25379917,
-       "sha256": "f8094a28808e0af8b4314045b2da701e28f2896ff5353774569c1c87e49c8796"
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r2/azahar-r2-windows-x64.zip",
+       "size": 9419143,
+       "unpacked_size": 26217682,
+       "sha256": "f6e0a7c7c5b662db9eda84b68d630f249f9fb739be8bce2d41a8e0ac9a10f63b"
       }
      },
      "upstream_version": "2126.1.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-azahar-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-azahar-r2",
+     "notes": "Nintendo 3DS core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "3ds",
