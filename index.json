@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:39:47Z",
+ "generated": "2026-12-14T22:40:23Z",
  "cores": [
   {
    "id": "armsx2",
@@ -356,33 +356,33 @@
    "id": "vita3k",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r1/vita3k-r1-windows-x64.zip",
-       "size": 11732586,
-       "unpacked_size": 34818925,
-       "sha256": "97e4577d9a42354ea22faeb7035cb0492c0de7d83ce08ea89736cfa271d85ec1"
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r2/vita3k-r2-android-arm64.zip",
+       "size": 9200942,
+       "unpacked_size": 24036032,
+       "sha256": "30543bde11cd41fbd24ab951ef2863689e350bb2d8294dc734ebcbe7ab5367da"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r1/vita3k-r1-linux-x64.zip",
-       "size": 15570101,
-       "unpacked_size": 43265852,
-       "sha256": "24c73a08d4420562984ee36ef4300ace360bbce59dd238c51bf0c36235c91d56"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r2/vita3k-r2-linux-x64.zip",
+       "size": 15575062,
+       "unpacked_size": 43277902,
+       "sha256": "6937b52bf1baa9fdfb483c6c1c3b953f4e5ff5af4fb291ea8023b951442054e7"
       },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r1/vita3k-r1-android-arm64.zip",
-       "size": 9200940,
-       "unpacked_size": 24036032,
-       "sha256": "3310772c13cdc5d4f9088a95fc45e94f5686aa8a8a08fb1a6319d2a97ea9f5a2"
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r2/vita3k-r2-windows-x64.zip",
+       "size": 11732587,
+       "unpacked_size": 34818925,
+       "sha256": "24d88c479f87795edf51e31bc822f508a80e20abf8a99b97c2847e75b459614d"
       }
      },
      "upstream_version": "0.2.1",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
-     "source_tag": "cores-vita3k-r1",
-     "notes": ""
+     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
+     "source_tag": "cores-vita3k-r2",
+     "notes": "PlayStation Vita core, revision 2. Built from the same source as the System 4 and BGI cores."
     }
    ],
    "console": "psvita",
