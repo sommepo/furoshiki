@@ -1,0 +1,64 @@
+{
+ "format": 1,
+ "generated": "2026-12-14T19:02:11Z",
+ "cores": [
+  {
+   "id": "station",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r1/station-r1-windows-x64.zip",
+       "size": 2885352,
+       "unpacked_size": 6926251,
+       "sha256": "b696cfbced5d316519e02473e0cd12e26fbc2b88400d4737843fcb12cc4a1b39"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r1/station-r1-linux-x64.zip",
+       "size": 3013452,
+       "unpacked_size": 7316956,
+       "sha256": "5fbe42ccfca98f07b9ae7042366127ea935b19f80a64f0fb09ffe3ad5b9a85b1"
+      },
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r1/station-r1-android-arm64.zip",
+       "size": 1728202,
+       "unpacked_size": 4325640,
+       "sha256": "9739fe9055649a4c0963d45fae718a92dfb97dff2a5a779d1eb208bb0e7aebcc"
+      }
+     },
+     "upstream_version": "2021-06-07",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-station-r1",
+     "notes": ""
+    }
+   ],
+   "console": "ps1",
+   "kind": "console",
+   "name": "Station",
+   "system": "PlayStation",
+   "short_name": "PS1",
+   "file_types": [
+    "cue",
+    "bin",
+    "img",
+    "iso",
+    "chd",
+    "ecm",
+    "mds",
+    "pbp",
+    "m3u",
+    "exe",
+    "psexe"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/station/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  }
+ ]
+}
