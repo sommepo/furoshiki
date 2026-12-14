@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T19:02:30Z",
+ "generated": "2026-12-14T19:03:16Z",
  "cores": [
   {
    "id": "flycast",
@@ -48,6 +48,59 @@
     "iso"
    ],
    "script_index_url": "https://raw.githubusercontent.com/sommepo/flycast-reader/main/reader/profiles/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "ppsspp",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r1/ppsspp-r1-windows-x64.zip",
+       "size": 20086165,
+       "unpacked_size": 41571144,
+       "sha256": "61e3da3ee352ae9cbea098a20a7a859847962721c5e7a221d110c36dd2054597"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r1/ppsspp-r1-linux-x64.zip",
+       "size": 19888524,
+       "unpacked_size": 40957870,
+       "sha256": "2fb84001b9a952657f756e4faa61e4d28a47643162826b999dcefd011d414bc8"
+      },
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r1/ppsspp-r1-android-arm64.zip",
+       "size": 15232384,
+       "unpacked_size": 29124381,
+       "sha256": "63deb0ea2b87098c41b98c603a998ed792e9b68b3796f07857af390da8065ec3"
+      }
+     },
+     "upstream_version": "1.20.4",
+     "api_version": 1,
+     "min_program": "0.7.0",
+     "source_commit": "e19dfa2339edde727dfcaf750ab64c1c57666296",
+     "source_tag": "cores-ppsspp-r1",
+     "notes": ""
+    }
+   ],
+   "console": "psp",
+   "kind": "console",
+   "name": "PPSSPP",
+   "system": "PlayStation Portable",
+   "short_name": "PSP",
+   "file_types": [
+    "iso",
+    "cso",
+    "chd",
+    "pbp",
+    "elf",
+    "prx"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/ppsspp-reader/main/assets/reader/profiles/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
