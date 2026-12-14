@@ -16,8 +16,8 @@
     "start. Only the desktop has them (\"only\": \"desktop\"); on Android a core is loaded by the",
     "game's own process and the installer never runs while a game plays.",
     "",
-    "installed: the revision installed afterwards, or 0 for none. With none, the desktop has no",
-    "such core unless one came with the program; Android plays the core packaged in the app."
+    "installed is the revision in user data afterwards, or 0 for none. A .disabled marker",
+    "suppresses a packaged copy on both platforms. A new user installation still works."
   ],
   "examples": [
     {"name": "first install", "before": ["ps1.new=1"], "act": "place", "after": ["ps1=1"], "installed": 1},
@@ -47,14 +47,18 @@
     {"name": "a folder dropped by an older Android version", "before": ["ps1=1", "ps1.dropped=2"], "act": "start",
      "after": ["ps1=1"], "installed": 1},
 
-    {"name": "removal", "before": ["ps1=2", "ps1.prev=1"], "act": "remove", "after": [], "installed": 0},
+    {"name": "removal", "before": ["ps1=2", "ps1.prev=1"], "act": "remove", "after": ["ps1.disabled"], "installed": 0},
     {"name": "removal stopped before anything was deleted", "before": ["ps1=2", "ps1.prev=1", "ps1.remove"], "act": "start",
-     "after": [], "installed": 0},
+     "after": ["ps1.disabled"], "installed": 0},
     {"name": "removal stopped after the revision before was deleted", "before": ["ps1=2", "ps1.remove"], "act": "start",
-     "after": [], "installed": 0},
+     "after": ["ps1.disabled"], "installed": 0},
     {"name": "removal stopped with the core half deleted", "before": ["ps1=?", "ps1.remove"], "act": "start",
-     "after": [], "installed": 0},
-    {"name": "a removed core stays removed", "before": [], "act": "start", "after": [], "installed": 0},
+     "after": ["ps1.disabled"], "installed": 0},
+    {"name": "a removed core stays removed", "before": ["ps1.disabled"], "act": "start", "after": ["ps1.disabled"], "installed": 0},
+
+    {"name": "a packaged core can be removed", "before": [], "act": "remove", "after": ["ps1.disabled"], "installed": 0},
+    {"name": "a new install works after removal", "before": ["ps1.disabled", "ps1.new=3"], "act": "place",
+     "after": ["ps1.disabled", "ps1=3"], "installed": 3},
 
     {"name": "update of a loaded core waits", "only": "desktop", "before": ["ps1=1", "ps1.new=2"], "act": "place-loaded",
      "after": ["ps1=1", "ps1.staged=2"], "installed": 1},

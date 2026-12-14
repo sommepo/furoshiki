@@ -1,0 +1,10 @@
+build
+*.ain
+.dir-locals.el
+/subprojects/cglm
+# Reader fork: local builds, test data and notes
+/build-*/
+/build-tmp/
+/private/
+CLAUDE.local.md
+*.log

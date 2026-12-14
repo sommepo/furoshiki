@@ -36,6 +36,7 @@
 #include "core_library.h"
 #include "core_manifest.h"
 #include "core_store.h"
+#include "ed25519.h"
 #include "pad_shortcuts.h"
 #include "core_session.h"
 #include "game_id.h"
@@ -822,6 +823,32 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
             .setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     }
 #endif
+    // RFC 8032 Section 7.1 Ed25519 signature verification test vectors.
+    {
+        const std::string pk1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        const std::string sig1 =
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+        CHECK(::Cores::VerifyEd25519Hex("", sig1, pk1));
+        CHECK(!::Cores::VerifyEd25519Hex(std::string_view("\0", 1), sig1, pk1));
+
+        const std::string pk2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
+        const std::string sig2 =
+            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+            "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00";
+        CHECK(::Cores::VerifyEd25519Hex("r", sig2, pk2));
+        CHECK(!::Cores::VerifyEd25519Hex("s", sig2, pk2));
+        CHECK(!::Cores::VerifyEd25519Hex("r", sig2, pk1));
+
+        const std::string pk3 = "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025";
+        const std::string sig3 =
+            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+            "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a";
+        const char msg3[2] = {static_cast<char>(0xaf), static_cast<char>(0x82)};
+        CHECK(::Cores::VerifyEd25519Hex(std::string_view(msg3, 2), sig3, pk3));
+        CHECK(!::Cores::VerifyEd25519Hex(std::string_view(msg3, 2), "63" + sig3.substr(2), pk3));
+        CHECK(!::Cores::VerifyEd25519Hex(std::string_view(msg3, 2), "not-hex", pk3));
+    }
     std::printf("core installs checked\n");
 }
 
@@ -1476,6 +1503,18 @@ int main(int argc, char** argv) {
         changed.write("x");
         changed.close();
         CHECK(Home::StoredCoreJson(bundled.value(0), cache).isEmpty());
+        // Removing an override must not bring back the older packaged copy.
+        const auto folders = Home::CoreFolders({}, place.filePath(QStringLiteral("program")), app);
+        bool later = false;
+        CHECK(Home::Cores::Remove(user, QStringLiteral("test"), false, later, why));
+        CHECK(Home::FindInstalledCores(folders, user).isEmpty());
+        CHECK(QFileInfo::exists(bundled.first().binary));
+        CHECK(QDir().mkpath(user + QStringLiteral("/test")));
+        CHECK(QFile::copy(built, both.first().binary));
+        CHECK(Home::FindInstalledCores(folders, user).value(0).user_data);
+        CHECK(Home::Cores::Remove(user, QStringLiteral("test"), true, later, why) && later);
+        (void)Home::Cores::ApplyPending(user);
+        CHECK(Home::FindInstalledCores(folders, user).isEmpty());
     }
     // What it can do beyond the first version.
     CHECK(Home::Features(*core.info) == 127u);

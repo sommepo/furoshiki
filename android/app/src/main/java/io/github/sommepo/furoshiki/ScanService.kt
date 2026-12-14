@@ -93,12 +93,14 @@ class ScanService : Service() {
      * of the core installed now. Returns whether the core was loaded.
      */
     private fun scan(key: String): Boolean {
+        Places.refreshCores(this)
         val file = Places.CORES[key] ?: return false
         ReaderNative.appContext = applicationContext
         Console.use(key)
         val core = Places.corePath(this, file)
         val coreFile = File(core)
-        if (!coreFile.isFile) return false
+        val installed = coreFile.isFile
+        if (!installed && key !in sharedTypes) return false
         GameNative.ensureLoaded()
         val stamp = "${coreFile.length()}:${coreFile.lastModified()}"
         var opened = false
@@ -121,7 +123,10 @@ class ScanService : Service() {
         // The core's description (its types, the console's names): kept from the last look while
         // the core's file is the same, else the core's own.
         val kept = runCatching { JSONObject(Places.coreFile(this, key).readText()) }.getOrNull()
-        val info = if (kept != null && kept.optString(CORE_STAMP) == stamp && kept.has("types")) kept else {
+        val info = if (!installed) {
+            JSONObject().put("system", Places.fullName(key)).put("short", Places.shortName(key))
+                .put("types", JSONArray(sharedTypes.getValue(key)))
+        } else if (kept != null && kept.optString(CORE_STAMP) == stamp && kept.has("types")) kept else {
             open()
             val about = GameNative.info() ?: return opened
             JSONObject(about).put(CORE_STAMP, stamp).also { Places.coreFile(this, key).writeText(it.toString()) }
@@ -148,7 +153,10 @@ class ScanService : Service() {
             saidOf[game.path] = when (shared[0]) {
                 "found" -> { read++; if (shared[1] == key) arrayOf(shared[2], shared[3]) else null }
                 "none" -> { read++; null }
-                else -> { asked++; if (runCatching { open() }.getOrDefault(false)) GameNative.identify(game.path) else null }
+                else -> if (installed) {
+                    asked++
+                    if (runCatching { open() }.getOrDefault(false)) GameNative.identify(game.path) else null
+                } else null
             }
         }
         Log.i("Furoshiki", "$key: ${read + asked} files, $read read without the core, $asked asked of it")
@@ -181,6 +189,13 @@ class ScanService : Service() {
         // Games on a storage card that is not mounted yet (right after the device starts) or in a
         // folder that cannot be read stay in the list, marked, until a scan can look there again.
         val last = runCatching { JSONArray(Places.gamesFile(this, key).readText()) }.getOrDefault(JSONArray())
+        if (!installed) {
+            // An absent core may be the only way to identify other games on this system.
+            // Keep its previous results, including entries on disconnected cards.
+            val merged = addIdentified(last, oneEntryAGame(found, records(this)))
+            if (!Places.gamesFile(this, key).exists() || merged.length() > last.length()) save(key, merged)
+            return false
+        }
         val unread = roots.filter { it.listFiles() == null }.map { it.path }
         val chosen = Places.folders(this)
         val listed = withUnavailable(
@@ -236,6 +251,32 @@ class ScanService : Service() {
 
     companion object {
         const val EXTRA_CONSOLE = "console"
+        /** File types the shared reader can check without opening a core. */
+        private val sharedTypes = mapOf(
+            "ps1" to listOf("bin", "img", "iso", "mdf", "cue", "chd", "m3u", "pbp"),
+            "ps2" to listOf("bin", "img", "iso", "mdf", "chd", "m3u"),
+            "psp" to listOf("iso", "pbp", "chd"),
+            "dc" to listOf("gdi", "cue", "chd", "m3u"),
+            "3ds" to listOf("3ds", "cci", "cxi", "app"),
+            "nds" to listOf("nds"),
+            "psvita" to listOf("vpk", "zip"),
+        )
+
+        fun addIdentified(last: JSONArray, found: JSONArray): JSONArray {
+            val ids = HashSet<String>()
+            val out = JSONArray()
+            for (i in 0 until last.length()) {
+                val game = last.getJSONObject(i)
+                ids.add(game.getString("id"))
+                out.put(game)
+            }
+            for (i in 0 until found.length()) {
+                val game = found.getJSONObject(i)
+                if (ids.add(game.getString("id"))) out.put(game)
+            }
+            return out
+        }
+
         private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
 
         /** On [Places.SCANNED]: the page may show the list, and the look at this console goes on. */

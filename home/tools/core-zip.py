@@ -6,8 +6,9 @@ one core zip"):
 
     tools/core-zip.py --id ID --platform PLATFORM --folder FOLDER --core-json FILE
                       --revision N --upstream-version V --source-commit SHA
-                      [--min-program 0.7.0] [--licence GPL-3.0] [--source-url URL]
-                      [--forks REPO] [--copying FILE] [--third-party FILE] --out ZIP
+                      [--min-program 0.7.0] [--licence SPDX-ID] [--source-url URL]
+                      [--forks REPO] [--copying FILE] [--third-party FILE]
+                      [--libraries DIR] --out ZIP
 
 FOLDER holds what the core runs with: its file (reader_core_<id>.dll or .so, or on Android
 libreader_core_<id>.so), and on Linux its lib/ and data folders (tools/core-folder-linux.sh makes
@@ -17,7 +18,10 @@ program/core-info/<id>.json, whose "core" is taken). The zip gets:
   COPYING.txt the fork's licence (tools/licences.py's FORKS), or --copying
   SOURCE.txt  where its source is: the repository, the tag cores-<id>-r<N> and the commit
   licenses/   the fork's other licence texts, and third-party/<id>.txt (tools/licences.py), or
-              --third-party
+              --third-party; with --libraries, every file under DIR as well (the licence texts
+              of the libraries in a Linux core's lib/ or linked into it, tools/lib_licences.py)
+--licence is the core's licence as core.json says it: tools/licences.py's FORKS has it for each
+core (GPL-3.0 where it says none; the PC engines' xsystem4 and openbgi are under the GPL version 2).
 Files are stored in name order with one date, so the same folder makes the same zip. Prints the
 asset's line for the index (cores-index.py takes the zip itself): size, unpacked size, sha256.
 """
@@ -68,11 +72,12 @@ def main() -> int:
     parser.add_argument("--upstream-version", required=True)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--min-program", default="0.7.0")
-    parser.add_argument("--licence", default="GPL-3.0")
+    parser.add_argument("--licence")
     parser.add_argument("--source-url", default="https://github.com/sommepo/furoshiki")
     parser.add_argument("--forks", type=pathlib.Path, default=HERE.parents[1])
     parser.add_argument("--copying", type=pathlib.Path)
     parser.add_argument("--third-party", type=pathlib.Path)
+    parser.add_argument("--libraries", type=pathlib.Path)
     parser.add_argument("--out", type=pathlib.Path, required=True)
     args = parser.parse_args()
 
@@ -86,13 +91,15 @@ def main() -> int:
     if core.get("format") != 1 or not core.get("key") or not core.get("app"):
         print(f"core-zip: {args.core_json} is not a core.json", file=sys.stderr)
         return 1
+    fork = licences.FORKS.get(args.id)
+    licence = args.licence or (fork or {}).get("licence", "GPL-3.0")
     tag = f"cores-{args.id}-r{args.revision}"
     core.update({
         "id": args.id,
         "revision": args.revision,
         "upstream_version": args.upstream_version,
         "min_program": args.min_program,
-        "licence": args.licence,
+        "licence": licence,
         "source_url": args.source_url,
         "source_commit": args.source_commit,
         "source_tag": tag,
@@ -111,7 +118,6 @@ def main() -> int:
             members[name] = path
     members["core.json"] = (json.dumps(core, ensure_ascii=False, indent=1) + "\n").encode()
 
-    fork = licences.FORKS.get(args.id)
     if args.copying:
         members["COPYING.txt"] = args.copying
     elif fork:
@@ -127,6 +133,27 @@ def main() -> int:
     elif fork:
         text, _ = licences.third_party(args.forks, args.id)
         members[f"licenses/third-party/{args.id}.txt"] = text.encode()
+    if args.libraries:
+        for path in sorted(args.libraries.rglob("*")):
+            if path.is_file():
+                members[f"licenses/{path.relative_to(args.libraries).as_posix()}"] = path
+    if args.id == "vita3k" and args.platform == "windows-x64":
+        openssl_lic = args.forks / "vita3k/build-core-windows/external/openssl/LICENSE.txt"
+        if openssl_lic.is_file():
+            members["licenses/OpenSSL-LICENSE.txt"] = openssl_lic
+    if args.id == "ppsspp" and args.platform in ("windows-x64", "linux-x64"):
+        for font in sorted((args.forks / "ppsspp/assets").glob("*.ttf")):
+            members[f"licenses/PPSSPP-font-{font.stem}.txt"] = licences.font_notice(font, args.forks).encode()
+    if args.id == "armsx2" and args.platform.startswith("android"):
+        import html as html_mod
+        import re as re_mod
+        listing = args.forks / "armsx2/bin/docs/ThirdPartyLicenses.html"
+        found = re_mod.search(r'<div id="fontawesome">(.*?)</div>', listing.read_text(encoding="utf-8"), re_mod.S) \
+            if listing.is_file() else None
+        if found:
+            members["licenses/FontAwesome-LICENSE.txt"] = (
+                html_mod.unescape(re_mod.sub(r"<[^>]+>", "", found.group(1))).strip() + "\n"
+            ).encode()
     members["SOURCE.txt"] = (
         f"The source of this core is in {args.source_url}\n"
         f"at the tag {tag}, commit {args.source_commit}.\n"

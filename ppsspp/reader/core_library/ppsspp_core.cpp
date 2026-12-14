@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: PPSSPP Reader fork contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// PPSSPP Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-// the repository, Reader Home's docs/one-program.md): PPSSPP's libretro build, with the
-// libretro host every libretro-made core shares (cores/libretro/libretro_core.*) as its
-// frontend. This file is the fork's part: reader/core/emulator.cpp's twin for the core
-// (PPSSPP's files call the same Reader::Emu functions, its JITs ask about hooks the same way;
-// the answers come from Reader Home through its host table), the PSP's description (from
+// PPSSPP as a core of Furoshiki (cores/reader_core.h at the top of the repository): PPSSPP's
+// libretro build, with the libretro host every libretro-made core shares
+// (cores/libretro/libretro_core.*) as its frontend. This file is the fork's part: the
+// Reader::Emu functions PPSSPP's files call (reader/core/emulator.h; its JITs ask about hooks
+// through them, and the answers come from Furoshiki through its host table), the PSP's description (from
 // this fork's console.h and registers.h), the reader's way into its memory, how a disc is
 // told apart, and the program's settings as PPSSPP's core options.
 
@@ -143,7 +142,7 @@ reader_core_info MakeInfo() {
     info.api_version = READER_CORE_API_VERSION;
     info.key = "psp";
     info.name = "PPSSPP";
-    info.version = "1.20.4 (PPSSPP Reader)";
+    info.version = "2.0 (PPSSPP Reader)";
     info.system = "PlayStation Portable"; // as PPSSPP Reader names it in Reader Home's files
     info.short_name = "PSP";
     info.app_key = Traits::AppKey;
@@ -188,7 +187,7 @@ reader_core_info MakeInfo() {
     return info;
 }
 
-// ---- Memory, as the app's reader reads it (reader/core/emulator.cpp) ----
+// ---- Memory, as the reader reads it ----
 
 size_t ReadMemory(uint64_t address, void* buffer, size_t size) {
     if (address > 0xFFFFFFFFULL || !Memory::base || size == 0) {
@@ -238,9 +237,9 @@ void UpdateAnyHooks();
 
 void HooksChanged() {
     UpdateAnyHooks();
-    // Safe from inside translated code too: the emulator defers the clearing then.
+    // Safe from inside translated code: the clearing waits for the end of the running block.
     if (PSP_IsInited() || PSP_GetBootState() == BootState::Booting) {
-        mipsr4k.ClearJitCache();
+        mipsr4k.ClearJitCacheDeferred();
     }
 }
 
@@ -333,7 +332,6 @@ const char* const LockValues[] = {"Default", "disabled", "222 MHz", "222MHz", "2
 const char* const SkipValues[] = {"Off", "disabled", "1 frame", "1", "2 frames", "2", "3 frames", "3", "4 frames", "4",
                                   "5 frames", "5", "6 frames", "6", "7 frames", "7", "8 frames", "8", nullptr};
 const char* const InflightValues[] = {"Off", "No buffer", "1 frame", "Up to 1", "2 frames", "Up to 2", nullptr};
-const char* const SplineValues[] = {"Low", "Low", "Medium", "Medium", "High", "High", nullptr};
 const char* const EffectsValues[] = {"Off", "disabled", "Safe", "Safe", "Balanced", "Balanced", "Aggressive",
                                      "Aggressive", nullptr};
 const char* const ScaleTypeValues[] = {"xBRZ", "xbrz", "Hybrid", "hybrid", "Bicubic", "bicubic", "Hybrid and bicubic",
@@ -357,14 +355,8 @@ const ReaderLibretro::OptionSetting OptionSettings[] = {
     {"psp.detect_rate", "Detect frame rate changes", "ppsspp_detect_vsync_swap_interval", "0", OnOff},
     {"psp.inflight_frames", "Buffered frames", "ppsspp_inflight_frames", "2 frames", InflightValues},
     {"psp.skip_buffer_effects", "Skip buffer effects", "ppsspp_skip_buffer_effects", "0", OnOff},
-    {"psp.disable_culling", "Disable culling", "ppsspp_disable_range_culling", "0", OnOff},
     {"psp.skip_readbacks", "Skip GPU readbacks", "ppsspp_skip_gpu_readbacks", "0", OnOff},
-    {"psp.lazy_textures", "Lazy texture caching", "ppsspp_lazy_texture_caching", "0", OnOff},
-    {"psp.spline_quality", "Spline and Bézier quality", "ppsspp_spline_quality", "High", SplineValues},
     {"psp.lower_effects", "Lower resolution for effects", "ppsspp_lower_resolution_for_effects", "Off", EffectsValues},
-    {"psp.hardware_transform", "Hardware transform", "ppsspp_gpu_hardware_transform", "1", OnOff},
-    {"psp.software_skinning", "Software skinning", "ppsspp_software_skinning", "1", OnOff},
-    {"psp.hardware_tessellation", "Hardware tessellation", "ppsspp_hardware_tesselation", "0", OnOff},
     {"psp.upscale_type", "Texture upscaling type", "ppsspp_texture_scaling_type", "xBRZ", ScaleTypeValues},
     {"psp.upscale_level", "Texture upscaling", "ppsspp_texture_scaling_level", "Off", ScaleLevelValues},
     {"psp.deposterize", "Deposterise textures", "ppsspp_texture_deposterize", "0", OnOff},
@@ -390,7 +382,7 @@ const char* const DefaultOptions[] = {
 
 /// PPSSPP's assets (its fonts, the PSP's flash0, compat.ini): the console's system folder's
 /// PPSSPP, where libretro's PPSSPP looks, or else the "ppsspp" folder beside this core, where
-/// Reader Home's package puts them.
+/// Furoshiki's packages put them.
 void UseAssetsBesideCore() {
     static bool done = false;
     if (done || File::Exists(Path(ReaderLibretro::SystemFolder()) / "PPSSPP" / "compat.ini")) {
@@ -403,7 +395,6 @@ void UseAssetsBesideCore() {
         return;
     }
     done = true;
-    g_Config.flash0Directory = beside / "flash0";
     g_VFS.Register("", new DirectoryReader(beside));
     ReaderLibretro::Log(READER_CORE_LOG_INFO, "PPSSPP's assets: " + beside.ToString());
 }
@@ -417,6 +408,9 @@ void BeforeLoad() {
         std::filesystem::create_directories(root / folder, error);
     }
     UseAssetsBesideCore();
+    // PPSSPP would otherwise install the firmware updater found on a game's disc into the
+    // memory stick's NAND at boot, which changes the console's files without being asked.
+    g_Config.bAutoUpgradeFirmware = false;
 }
 
 /// The memory stick's SAVEDATA, where a game's saves are the folders that begin with its ID.
@@ -592,34 +586,10 @@ void OnAudio(const int32_t*, std::size_t) {
     // The sound reaches the program through libretro's sound callback (cores/libretro).
 }
 
-// What the app's frontend calls besides: not in a core (the program's reader has these).
-void SetGameLoadedCallback(std::function<void(const std::string&)>) {}
-void SetGameStoppedCallback(std::function<void()>) {}
-void SetMenuCallback(std::function<void(const std::string&)>) {}
-void OpenMenu(const std::string&) {}
-void SetProfileCheck(std::function<bool(const std::string&)>) {}
-bool HasProfileCheck() {
-    return false;
-}
-bool HasProfile(const std::string&) {
-    return false;
-}
-bool FilterKey(int, int, bool) {
-    return false;
-}
-void PressButton(int, bool) {}
-void RestSticks() {}
+// In a core the stick always goes to the game.
 bool FilterStick(int, float, float) {
     return false;
 }
-bool EnsureSaveSync() {
-    return false;
-}
-void ToggleNextChoice() {}
-bool GoingToNextChoice() {
-    return false;
-}
-void SetNextChoiceCallback(std::function<void(bool, int, std::uint64_t)>) {}
 
 } // namespace Reader::Emu
 

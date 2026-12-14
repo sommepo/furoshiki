@@ -306,6 +306,8 @@ void HomeWindow::SetCores(CoreShelf* shelf) {
     cores_panel->games = [this] { return scripts != nullptr ? scripts->Games() : QList<ScriptGame>(); };
     cores_panel->program_licences = [this] { OpenLicences(); };
     cores_panel->options = [this](const QString& console) { return ShowCoreOptions(console); };
+    cores_panel->open_library = [this](const QString& console, const QString& system) { ShowLibraryConsole(console, system); };
+    cores_panel->open_scripts = [this](const QString& console) { ShowScripts(console); };
     cores_panel->files_ask = [this] {
         if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
             return; // page scripts give the file with cores-file
@@ -477,6 +479,46 @@ void HomeWindow::ShowScripts(const QString& console) {
         scripts_panel->ChooseConsole(console);
     }
     update();
+}
+
+void HomeWindow::ShowLibraryConsole(const QString& console, const QString& system) {
+    const QStringList sections = ShelfSections();
+    const bool pc = console == QStringLiteral("system4") || console == QStringLiteral("openbgi") || console == QStringLiteral("pc");
+    int found = -1;
+    for (int i = 0; i < sections.size(); ++i) {
+        const QString& sec = sections[i];
+        if ((pc && sec == QStringLiteral("PC")) || (!system.isEmpty() && sec.compare(system, Qt::CaseInsensitive) == 0) ||
+            sec.compare(console, Qt::CaseInsensitive) == 0) {
+            found = i;
+            break;
+        }
+    }
+    if (found < 0 && !pc) {
+        for (int i = 0; i < sections.size(); ++i) {
+            for (const Game& game : GamesOf(sections[i])) {
+                if (game.app == QStringLiteral("reader-home-") + console) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                break;
+            }
+        }
+    }
+    if (found >= 0) {
+        ClosePages();
+        shelf_stats = false;
+        shelf_stage = false;
+        shelf_section = found + 1;
+        shelf_stale = true;
+        shelf_titles.clear();
+        spine_lift.clear();
+        NeoResetShelf();
+        update();
+    } else if (scripts != nullptr) {
+        ShowScripts(console);
+    }
 }
 
 SavesPanel* HomeWindow::EnableSaves() {

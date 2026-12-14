@@ -38,13 +38,14 @@ protected:
 
 	void CreateConnectTab(UI::ViewGroup *viewGroup);
 	void CreateSettingsTab(UI::ViewGroup *viewGroup);
-	bool ShowSearchControls() const override { return false; }
 
 	void update() override;
 
 	void HandleStartServer(UI::EventParams &e);
 	void HandleStopServer(UI::EventParams &e);
 	void HandleBrowse(UI::EventParams &e);
+
+	void sendMessage(UIMessage message, const char *value) override;
 
 	UI::TextView *firewallWarning_ = nullptr;
 	bool serverRunning_ = false;
@@ -97,6 +98,10 @@ public:
 		: url_(url), games_(games) {}
 
 	const char *tag() const override { return "RemoteISOBrowse"; }
+
+	// Unlike the main screen it's built on, this one is pushed, and Back leaves it.
+	bool isTopLevel() const override { return false; }
+	bool key(const KeyInput &key) override;
 
 protected:
 	void CreateViews() override;

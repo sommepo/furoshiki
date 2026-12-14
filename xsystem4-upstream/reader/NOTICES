@@ -1,0 +1,62 @@
+NOTICES
+
+The xsystem4 core of Furoshiki (reader_core_xsystem4) is xsystem4
+(https://github.com/nunuhara/xsystem4) and its libsys4, under the GNU
+General Public License, version 2 or (at your option) any later version
+(COPYING), with Furoshiki's reading layer, under the same terms. It
+includes, or is distributed with, these works of others.
+
+Fonts (xsystem4/fonts beside the core)
+
+  VL Gothic (VL-Gothic-Regular.ttf)
+    Copyright (c) 1990-2003 Wada Laboratory, the University of Tokyo
+    Copyright (c) 2003-2004 Electronic Font Open Laboratory (/efont/)
+    Copyright (C) 2002-2013 M+ FONTS PROJECT
+    Copyright (C) 2006-2013 Daisuke SUZUKI
+    Copyright (C) 2006-2013 Project Vine
+    License: BSD-style licence of VL Gothic and the M+ fonts' licence
+    (xsystem4-font-VL-Gothic.txt)
+
+  Hanazono Mincho A (HanaMinA.ttf)
+    Copyright 2008-2017 GlyphWiki Project
+    License: the Hanazono Font License or the SIL Open Font License 1.1
+    (xsystem4-font-HanaMinA.txt)
+
+Shaders (xsystem4/shaders beside the core): xsystem4's own, under its
+licence (COPYING).
+
+Libraries built into the core or carried beside it
+
+  Which libraries a build has depends on its platform: on Windows and
+  Android they are linked into the core's one file, on Linux the ones a
+  computer may not have are in lib/ beside it. Their licence texts are in
+  licenses/libraries/ of the core's zip where the build had them.
+
+  libsys4                 GPL-2.0-or-later   (xsystem4's own library)
+  cglm                    MIT
+  SDL 2                   zlib
+  FreeType                FreeType License (FTL) or GPL-2.0
+  HarfBuzz (Windows)      MIT
+  Graphite2 (Windows)     LGPL-2.1-or-later or MPL-2.0 or GPL-2.0-or-later
+  libpng                  libpng License (PNG Reference Library License v2)
+  libjpeg-turbo           IJG License, BSD-3-Clause, zlib
+  libwebp, sharpyuv       BSD-3-Clause
+  zlib                    zlib
+  libdeflate              MIT
+  libffi                  MIT
+  GLEW (Windows, Linux)   BSD-3-Clause and MIT
+  libsndfile              LGPL-2.1-or-later
+  libogg, libvorbis       BSD-3-Clause
+  FLAC                    BSD-3-Clause
+  Opus                    BSD-3-Clause
+  mpg123 (Windows)        LGPL-2.1-only
+  LAME (Windows)          LGPL-2.0-or-later
+  brotli (Windows)        MIT
+  bzip2 (Windows)         bzip2-1.0.6 licence (BSD-like)
+  PCRE2 (Windows)         BSD-3-Clause with the PCRE2 exception
+  gettext's libintl and
+  libiconv (Windows)      LGPL-2.1-or-later
+
+  The LGPL libraries are linked into a work under the GPL, as the LGPL
+  allows; their source, and the core's, is in the repository and at the
+  commit that SOURCE.txt names.

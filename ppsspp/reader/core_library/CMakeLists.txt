@@ -1,10 +1,9 @@
 # SPDX-FileCopyrightText: PPSSPP Reader fork contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# PPSSPP Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-# the repository, Reader Home's docs/one-program.md): PPSSPP's libretro build (LIBRETRO), with
-# the libretro host every libretro-made core shares (cores/libretro) and this fork's glue
-# (ppsspp_core.cpp, in reader/core/emulator.cpp's place), as reader_core_ppsspp.so (.dll).
+# PPSSPP as a core of Furoshiki (cores/reader_core.h at the top of the repository): PPSSPP's
+# libretro build (LIBRETRO), with the libretro host every libretro-made core shares
+# (cores/libretro) and this fork's glue (ppsspp_core.cpp), as reader_core_ppsspp.so (.dll).
 # Only reader_core_get leaves it. Built by tools/reader/build-core.sh (READER_CORE).
 
 set(READER_CORES_DIR "${CMAKE_SOURCE_DIR}/../cores")
@@ -36,5 +35,7 @@ elseif(NOT WIN32)
 	file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/exports.map" "{ global: reader_core_get; local: *; };\n")
 	target_link_options(ppsspp_libretro PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_BINARY_DIR}/exports.map")
 else()
-	target_link_libraries(ppsspp_libretro opengl32 gdi32)
+	# winmm last as well: the ad hoc client library (ext/aemu_postoffice) uses its timer and
+	# comes after Common in the static link order.
+	target_link_libraries(ppsspp_libretro opengl32 gdi32 winmm)
 endif()

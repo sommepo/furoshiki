@@ -660,7 +660,14 @@ bool Remove(const QString& cores, const QString& id, bool loaded, bool& later, Q
         return false;
     }
     QFile::remove(At(cores, id + QStringLiteral(".loading")));
-    QFile::remove(marker);
+    // Keep the decision in this profile. A later install in user data still takes precedence.
+    const QString disabled = At(cores, id + QStringLiteral(".disabled"));
+    if (QFileInfo(disabled).isFile()) {
+        QFile::remove(marker);
+    } else if (!QFile::rename(marker, disabled)) {
+        error = QStringLiteral("couldn't write in %1").arg(QDir::toNativeSeparators(cores));
+        return false;
+    }
     return true;
 }
 

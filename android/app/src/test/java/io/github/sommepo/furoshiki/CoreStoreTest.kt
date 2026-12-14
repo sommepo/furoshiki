@@ -108,6 +108,66 @@ class CoreStoreTest {
         }
     }
 
+    @Test
+    fun fileOnlyConsoleAndItsControlsFollowTheInstalledManifest() {
+        val cores = Files.createTempDirectory("cores").toFile()
+        try {
+            val dir = File(cores, "example.new").apply { mkdirs() }
+            val json = JSONObject(coreJson).put("key", "handheld").put("id", "example")
+                .put("game_id", "[0-9A-F]{16}").put("android_pad", org.json.JSONArray((0..15).reversed().toList()))
+            val manifest = File(dir, "core.json")
+            File(dir, CoreStore.coreFile("example")).writeText("library")
+            manifest.writeText(json.toString())
+            CoreStore.checkFolder(dir, "example", "0.7.0")
+            CoreStore.markLocal(dir)
+            CoreStore.place(cores, "example")
+            fun registry() = Places.Registry(CoreStore.installed(cores).values, "0.7.0")
+            val about = registry().extra.getValue("handheld")
+            assertTrue(about.local)
+            assertEquals("libreader_core_example.so", registry().files["handheld"])
+            val reader = io.github.sommepo.furoshiki.reader.Console.fromManifest(about)
+            assertEquals("handheld", reader.key)
+            assertEquals(7, reader.yes)
+            assertEquals(7, reader.touchButtons.getValue("a").code)
+            assertTrue(reader.gameId.matches("0123456789ABCDEF"))
+            assertFalse(Places.Registry(listOf(about.copy(apiVersion = 999)), "dev").files.containsKey("handheld"))
+            assertFalse(Places.Registry(listOf(about.copy(minProgram = "1.0")), "0.7.0").files.containsKey("handheld"))
+            assertEquals("libreader_core_station.so", Places.Registry(listOf(about.copy(key = "ps1")), "dev").files["ps1"])
+            CoreStore.remove(cores, "example")
+            assertFalse(registry().files.containsKey("handheld"))
+            dir.mkdirs()
+            File(dir, CoreStore.coreFile("example")).writeText("library")
+            manifest.writeText(json.put("key", "../escape").toString())
+            assertTrue(runCatching { CoreStore.checkFolder(dir, "example", "dev") }.exceptionOrNull() is CoreStore.CoreError)
+        } finally {
+            cores.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun removingAnOverrideDoesNotReactivateTheApkCopy() {
+        val root = Files.createTempDirectory("cores").toFile()
+        try {
+            val cores = File(root, "cores").apply { mkdirs() }
+            val built = File(root, "lib").apply { mkdirs() }
+            val bundled = File(built, CoreStore.coreFile("station")).apply { writeText("built") }
+            fun resolved() = Places.resolveCore(cores, built, "station")
+            assertEquals(bundled, resolved())
+            CoreStore.remove(cores, "station")
+            assertFalse(resolved().isFile)
+            val installed = File(cores, "station/" + bundled.name)
+            installed.parentFile!!.mkdirs()
+            installed.writeText("file")
+            assertEquals(installed, resolved())
+            CoreStore.remove(cores, "station")
+            CoreStore.cleanUp(cores)
+            assertFalse(resolved().isFile)
+            assertTrue(bundled.isFile)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     /**
      * The folder examples both installers follow (shared/cores/tests/install_examples.json; the
      * desktop's test reads the same file): update, an update stopped at each rename, roll back,
@@ -230,5 +290,31 @@ class CoreStoreTest {
         } finally {
             cores.walkBottomUp().forEach { it.setWritable(true); it.delete() }
         }
+    }
+
+    @Test
+    fun verifiesEd25519CatalogueSignatures() {
+        // RFC 8032 Section 7.1 test vectors 1, 2, and 3.
+        val pk1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        val sig1 = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155" +
+            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+        assertTrue(CoreStore.verifyIndex(ByteArray(0), sig1, pk1))
+        assertFalse(CoreStore.verifyIndex(byteArrayOf(0), sig1, pk1))
+
+        val pk2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+        val sig2 = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da" +
+            "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+        assertTrue(CoreStore.verifyIndex(byteArrayOf(0x72), sig2, pk2))
+        assertFalse(CoreStore.verifyIndex(byteArrayOf(0x73), sig2, pk2))
+        assertFalse(CoreStore.verifyIndex(byteArrayOf(0x72), sig2, pk1))
+
+        val pk3 = "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025"
+        val sig3 = "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac" +
+            "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
+        assertTrue(CoreStore.verifyIndex(byteArrayOf(0xaf.toByte(), 0x82.toByte()), sig3, pk3))
+        // Tampered signature byte must fail.
+        val badSig3 = "63" + sig3.substring(2)
+        assertFalse(CoreStore.verifyIndex(byteArrayOf(0xaf.toByte(), 0x82.toByte()), badSig3, pk3))
+        assertFalse(CoreStore.verifyIndex(byteArrayOf(0xaf.toByte(), 0x82.toByte()), "not-hex", pk3))
     }
 }

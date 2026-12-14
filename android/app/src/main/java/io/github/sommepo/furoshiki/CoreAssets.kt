@@ -12,15 +12,17 @@ object CoreAssets {
     fun forConsole(context: Context, key: String) {
         val system = File(Places.system(context, key))
         when (key) {
-            "psp" -> unpack(context, "cores/${Places.SYSTEM_PSP}", File(system, "PPSSPP"))
+            "psp" -> unpackForCore(context, "ppsspp", "ppsspp", "cores/${Places.SYSTEM_PSP}", File(system, "PPSSPP"))
             "ps2" -> {
-                unpack(context, "cores/pcsx2", File(system, "PCSX2/resources"))
+                unpackForCore(context, "armsx2", "pcsx2", "cores/pcsx2", File(system, "PCSX2/resources"))
                 copyBios(context, key, system)
             }
             "psvita" -> {
-                unpack(context, "cores/vita3k", File(system, "vita3k"))
+                unpackForCore(context, "vita3k", "vita3k", "cores/vita3k", File(system, "vita3k"))
                 copyBios(context, key, system)
             }
+            "system4" -> unpackForCore(context, "xsystem4", "xsystem4", "cores/xsystem4", File(system, "xsystem4"))
+            else -> if (Places.extraCore(key) != null) copyBios(context, key, system)
         }
     }
 
@@ -64,6 +66,34 @@ object CoreAssets {
             }
         }
     }.getOrDefault(false)
+
+    /** Unpacks core data from an installed core folder first, falling back to bundled APK assets. */
+    fun unpackForCore(context: Context, coreId: String, coreSubdir: String, asset: String, to: File) {
+        val installed = File(CoreStore.folder(context), "$coreId/$coreSubdir")
+        if (installed.isDirectory) {
+            val done = File(to, ".unpacked")
+            val meta = File(CoreStore.folder(context), "$coreId/core.json")
+            val stamp = "core:$coreId:${meta.lastModified()}:${meta.length()}"
+            if (done.isFile && done.readText() == stamp) return
+            copyDir(installed, to)
+            done.writeText(stamp)
+            return
+        }
+        if (context.assets.list(asset).orEmpty().isEmpty()) return
+        unpack(context, asset, to)
+    }
+
+    private fun copyDir(from: File, to: File) {
+        to.mkdirs()
+        for (entry in from.listFiles().orEmpty()) {
+            val target = File(to, entry.name)
+            if (entry.isDirectory) {
+                copyDir(entry, target)
+            } else if (entry.isFile) {
+                entry.copyTo(target, overwrite = true)
+            }
+        }
+    }
 
     fun unpack(context: Context, asset: String, to: File) {
         val done = File(to, ".unpacked")

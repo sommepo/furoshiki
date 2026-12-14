@@ -34,6 +34,8 @@ object Places {
         "psp" to ("PSP" to "PSP"), "dc" to ("Dreamcast" to "Dreamcast"), "3ds" to ("3DS" to "Nintendo 3DS"),
         "nds" to ("DS" to "Nintendo DS"), "ps1" to ("PS1" to "PlayStation"), "ps2" to ("PS2" to "PlayStation 2"),
         "psvita" to ("PS Vita" to "PS Vita"),
+        "system4" to ("System 4" to "System 4"),
+        "bgi" to ("BGI" to "BGI"),
     )
 
     /**
@@ -44,17 +46,47 @@ object Places {
 
     /** The engine a PC engine core plays, as a game's details say it ("System 4"); empty for a console. */
     val ENGINES: Map<String, String> = mapOf(
+        "system4" to "System 4",
+        "bgi" to "BGI",
     )
 
-    fun shortName(key: String): String = NAMES[key]?.first ?: key
-    fun fullName(key: String): String = NAMES[key]?.second ?: key
+    fun shortName(key: String): String = NAMES[key]?.first ?: extraCore(key)?.shortName?.ifEmpty { key } ?: key
+    fun fullName(key: String): String = NAMES[key]?.second ?: extraCore(key)?.system?.ifEmpty { key } ?: key
 
-    /** The cores this APK may carry: the file in the app's library folder, by console key. */
-    val CORES = linkedMapOf(
+    /**
+     * The cores this APK may carry: the file in the app's library folder, by console key. A
+     * published APK carries no PC engine core (System 4, BGI): they are downloaded in Settings ›
+     * Cores, and found under the same file names there ([corePath]).
+     */
+    private val packaged = linkedMapOf(
         "psp" to "libreader_core_ppsspp.so", "dc" to "libreader_core_flycast.so", "3ds" to "libreader_core_azahar.so",
         "ps1" to "libreader_core_station.so", "ps2" to "libreader_core_armsx2.so",
         "psvita" to "libreader_core_vita3k.so", "nds" to "libreader_core_melonds.so",
+        "system4" to "libreader_core_xsystem4.so",
+        "bgi" to "libreader_core_openbgi.so",
     )
+
+    // Each process takes its own snapshot. A scan process may outlive a change in Settings.
+    class Registry(installed: Collection<CoreStore.Installed>, program: String) {
+        val extra = installed.filter {
+            it.key !in packaged && CoreStore.coreFile(it.id) !in packaged.values &&
+                it.apiVersion == CoreStore.API_VERSION && CoreStore.programAtLeast(program, it.minProgram)
+        }.associateBy { it.key }
+        val files = packaged + extra.mapValues { CoreStore.coreFile(it.value.id) }
+    }
+
+    @Volatile private var registry = Registry(emptyList(), "dev")
+    val CORES get() = registry.files
+    fun extraCore(key: String) = registry.extra[key]
+
+    fun refreshCores(context: Context, installed: Collection<CoreStore.Installed> = CoreStore.installed(CoreStore.folder(context)).values) {
+        registry = Registry(installed, BuildConfig.FUROSHIKI_RELEASE.ifEmpty { "dev" })
+    }
+
+    /** Include games already scanned for systems whose core has since been removed. */
+    fun libraryKeys(context: Context): Set<String> = CORES.keys + context.filesDir.list().orEmpty()
+        .filter { it.startsWith("games-") && it.endsWith(".json") }
+        .map { it.removePrefix("games-").removeSuffix(".json") }.filter(CoreStore::usableId)
 
     private fun root(context: Context): File = context.getExternalFilesDir(null) ?: context.filesDir
 
@@ -141,8 +173,13 @@ object Places {
         // storage is mounted noexec. A core that loads its own helper libraries from beside itself
         // (Eden's driver hooks) needs them in that folder too.
         val id = file.removePrefix("libreader_core_").removeSuffix(".so")
-        val installed = File(context.filesDir, "cores/$id/$file")
-        return if (installed.isFile) installed.path else File(context.applicationInfo.nativeLibraryDir, file).path
+        return resolveCore(CoreStore.folder(context), File(context.applicationInfo.nativeLibraryDir), id).path
+    }
+
+    fun resolveCore(cores: File, built: File, id: String): File {
+        val file = CoreStore.coreFile(id)
+        val installed = File(cores, "$id/$file")
+        return if (installed.isFile || File(cores, "$id.disabled").isFile) installed else File(built, file)
     }
 
     /** What the last look through a console's games found (ScanService). */
@@ -212,7 +249,7 @@ object Places {
      * a game folder of "Furoshiki" finds Furoshiki/Games/BIOS/PS1 as it finds the games beside it.
      */
     fun biosFolders(context: Context, key: String): List<File> {
-        val name = BIOS_FOLDERS[key] ?: return emptyList()
+        val name = BIOS_FOLDERS[key] ?: extraCore(key)?.key ?: return emptyList()
         chosenBios(context, key)?.let { chosen -> return listOf(File(chosen)).filter { it.isDirectory } }
         // The game folders are walked once for every console: the walk finds each "BIOS"
         // folder, and a console's own is then one listing of those.

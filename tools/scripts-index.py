@@ -23,7 +23,8 @@ Reader::ConsoleTraits::ScriptSystem says it (ps1, ps2, psp, dreamcast, 3ds).
 An ID is what the console's game IDs look like in the forks: a disc's serial (SLPS-01794,
 SLPM-65550, ULJM05718, HDR-0072, T14301M) or a 3DS title ID (0004000000088A00), capitals,
 digits and hyphens, four to sixteen, with a digit among them; or a DS cartridge's game code,
-four capitals (AWIJ).
+four capitals (AWIJ); or a PC engine game's name (system4, bgi), capitals, digits and underscores,
+four to thirty-two (RANCE01, SUBARASHIKIHIBI10TH).
 
 The apps fetch the list from the published repository and each file from beside it, and check
 every file against its size and SHA-256 before installing it (shared/reader/desktop/
@@ -39,6 +40,9 @@ from pathlib import Path
 
 FORMAT = 1
 NAME = re.compile(r"^((?=[A-Z-]*[0-9])[A-Z0-9][A-Z0-9-]{3,15}|[A-Z]{4})\.lua$")
+# A PC engine game's name: the game ID patterns of the System 4 and BGI cores.
+ENGINE_GAME = re.compile(r"^([A-Z0-9][A-Z0-9_]{3,31})\.lua$")
+ENGINE_CONSOLES = {"system4", "bgi"}
 HEADER = re.compile(r"^--\s*reader:\s*(\S+)\s+(.*?)\s*$")
 DATA = re.compile(r"""reader\.data\(\s*["']([A-Za-z0-9_.-]+)["']\s*\)""")
 NAMES = re.compile(r"^names-[a-z0-9][a-z0-9-]*\.zip$")
@@ -85,7 +89,7 @@ def make(files, system):
     scripts, left_out = [], []
     names = names_scopes(files)
     for name in sorted(files):
-        match = NAME.match(name)
+        match = (ENGINE_GAME if system in ENGINE_CONSOLES else NAME).match(name)
         if not match:
             continue
         game = match.group(1)

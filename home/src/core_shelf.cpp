@@ -29,6 +29,7 @@
 #include "core_manifest.h"
 #include "core_shelf.h"
 #include "core_store.h"
+#include "ed25519.h"
 
 namespace Home {
 
@@ -103,6 +104,32 @@ public:
             row_of.insert(row.id, static_cast<int>(rows.size()));
             rows.append(row);
         }
+        // Disabled bundled cores stay visible under Not installed so they can be re-enabled even
+        // offline or before a catalogue release lists them.
+        for (const InstalledCore& core : FindInstalledCores(folders, QString())) {
+            if (core.user_data || row_of.contains(core.id)) {
+                continue;
+            }
+            CoreRow row;
+            row.id = core.id;
+            row.installed = false;
+            row.built_in_available = true;
+            const QByteArray json = StoredCoreJson(core, cache);
+            C::Installed installed;
+            QString why;
+            if (!json.isEmpty() && C::ParseInstalled(json, installed, why)) {
+                row.console = installed.manifest.key;
+                row.system = installed.manifest.system;
+                row.name = installed.manifest.name;
+                row.latest_version = installed.manifest.version;
+                row.licence = installed.licence;
+                row.source_commit = installed.source_commit;
+                row.source_url = installed.source_url;
+            }
+            row.download_size = QFileInfo(core.binary).size();
+            row_of.insert(row.id, static_cast<int>(rows.size()));
+            rows.append(row);
+        }
         // What the index offers for this computer.
         for (const C::IndexCore& offered : index) {
             const C::Pick pick = C::PickRelease(offered, C::Platform(), READER_CORE_API_VERSION, program_version);
@@ -165,45 +192,80 @@ public:
         fetching = true;
         fetched_now = false;
         pending_texts.clear();
+        pending_sigs.clear();
+        pending_empty.clear();
         QStringList urls{IndexUrl()};
 #ifndef HOME_PUBLIC
         if (const QString extra = ExtraUrl(); !extra.isEmpty()) {
             urls.append(extra);
         }
 #endif
-        auto left = std::make_shared<int>(static_cast<int>(urls.size()));
-        auto failed = std::make_shared<bool>(false);
+        struct RequestItem {
+            QString name;
+            QString url;
+            bool is_sig{};
+        };
+        QList<RequestItem> items;
         for (qsizetype i = 0; i < urls.size(); ++i) {
             const QString name = i == 0 ? QStringLiteral("public") : QStringLiteral("extra");
-            QNetworkRequest request{QUrl(urls[i])};
+            items.append({name, urls[i], false});
+            if (RequireSignature(name, urls[i])) {
+                items.append({name, urls[i] + QStringLiteral(".sig"), true});
+            }
+        }
+        auto left = std::make_shared<int>(static_cast<int>(items.size()));
+        auto failed = std::make_shared<bool>(false);
+        for (const RequestItem& item : items) {
+            QNetworkRequest request{QUrl(item.url)};
             request.setTransferTimeout(20000);
             request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
             QNetworkReply* got = net->get(request);
-            QObject::connect(got, &QNetworkReply::finished, &context, [this, got, name, left, failed] {
+            QObject::connect(got, &QNetworkReply::finished, &context, [this, got, item, left, failed] {
                 got->deleteLater();
                 if (got->error() == QNetworkReply::NoError) {
-                    pending_texts.insert(name, got->readAll());
-                } else if (got->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404) {
+                    if (item.is_sig) {
+                        pending_sigs.insert(item.name, got->readAll());
+                    } else {
+                        pending_texts.insert(item.name, got->readAll());
+                    }
+                } else if (!item.is_sig && got->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404) {
                     // No index published at the address yet: no cores to download, not an error.
-                    pending_texts.insert(name, QByteArrayLiteral(R"({"format":1,"cores":[]})"));
+                    pending_texts.insert(item.name, QByteArrayLiteral(R"({"format":1,"cores":[]})"));
+                    pending_empty.insert(item.name);
                 } else {
-                    qWarning("cores: couldn't fetch the %s index: %s", qPrintable(name), qPrintable(got->errorString()));
+                    qWarning("cores: couldn't fetch the %s%s index: %s", qPrintable(item.name),
+                             item.is_sig ? " signature" : "", qPrintable(got->errorString()));
                     *failed = true;
                 }
                 if (--*left == 0) {
                     fetching = false;
                     bool public_ok = false;
                     QString parse_problem;
+                    const QString pubkey = PublicIndexKey();
                     for (auto at = pending_texts.constBegin(); at != pending_texts.constEnd(); ++at) {
+                        const QString name = at.key();
+                        const QString url = name == QStringLiteral("public") ? IndexUrl() : QString();
+                        const bool need_sig = RequireSignature(name, url) && !pending_empty.contains(name);
+                        const QByteArray sig = pending_sigs.value(name);
+                        if (need_sig && !::Cores::VerifyEd25519Hex(
+                                            std::string_view(at.value().constData(), static_cast<size_t>(at.value().size())),
+                                            std::string_view(sig.constData(), static_cast<size_t>(sig.size())),
+                                            pubkey.toStdString())) {
+                            qWarning("cores: invalid or missing Ed25519 signature for %s index", qPrintable(name));
+                            if (parse_problem.isEmpty()) {
+                                parse_problem = QStringLiteral("Couldn't verify the core list signature. Try again later.");
+                            }
+                            continue;
+                        }
                         QList<C::IndexCore> parsed;
                         QString why;
                         if (C::ParseIndex(at.value(), parsed, why)) {
-                            Keep(at.key(), at.value());
-                            if (at.key() == QStringLiteral("public")) {
+                            Keep(name, at.value(), need_sig ? sig : QByteArray());
+                            if (name == QStringLiteral("public")) {
                                 public_ok = true;
                             }
                         } else {
-                            qWarning("cores: ignoring invalid %s index: %s", qPrintable(at.key()), qPrintable(why));
+                            qWarning("cores: ignoring invalid %s index: %s", qPrintable(name), qPrintable(why));
                             if (parse_problem.isEmpty()) {
                                 parse_problem = why;
                             }
@@ -231,12 +293,51 @@ public:
     }
 
     void Install(const QStringList& ids) override {
+        const QString program_version = QStringLiteral(FUROSHIKI_VERSION);
+        QStringList reenable;
         for (const QString& id : ids) {
-            if (!queue.contains(id) && work.id != id) {
-                queue.append(id);
+            bool downloadable = false;
+            if (const int at = index_of.value(id, -1); at >= 0 && at < index.size()) {
+                const C::Pick pick = C::PickRelease(index[at], C::Platform(), READER_CORE_API_VERSION, program_version);
+                downloadable = pick.release != nullptr && pick.asset != nullptr;
+            }
+            if (downloadable) {
+                if (!queue.contains(id) && work.id != id) {
+                    queue.append(id);
+                }
+            } else if (QFileInfo::exists(cores_folder + QLatin1Char('/') + id + QStringLiteral(".disabled"))) {
+                if (!reenable.contains(id)) {
+                    reenable.append(id);
+                }
             }
         }
-        if (!work.busy) {
+        if (!reenable.isEmpty()) {
+            if (Lock(reenable.size() == 1 ? reenable.first() : QStringLiteral("selected cores"))) {
+                int enabled = 0;
+                QString one_system;
+                for (const QString& id : reenable) {
+                    for (const CoreRow& row : Cores()) {
+                        if (row.id == id) {
+                            one_system = row.system;
+                            break;
+                        }
+                    }
+                    if (QFile::remove(cores_folder + QLatin1Char('/') + id + QStringLiteral(".disabled"))) {
+                        ++enabled;
+                    }
+                }
+                Unlock();
+                if (enabled > 0) {
+                    Say(enabled == 1 ? QStringLiteral("Installed the %1 core").arg(one_system.isEmpty() ? reenable.first() : one_system)
+                                     : QStringLiteral("Installed %1 cores").arg(enabled));
+                    if (hooks.cores_changed) {
+                        hooks.cores_changed();
+                    }
+                    Changed();
+                }
+            }
+        }
+        if (!work.busy && !queue.isEmpty()) {
             Next();
         }
     }
@@ -296,6 +397,50 @@ public:
         Change(id, QStringLiteral("remove"));
     }
 
+    void RemoveMany(const QStringList& ids) override {
+        if (ids.size() <= 1) {
+            if (ids.size() == 1) {
+                Remove(ids.first());
+            }
+            return;
+        }
+        if (work.busy) {
+            Say(QStringLiteral("Wait for the current core change to finish"));
+            return;
+        }
+        if (!Lock(QStringLiteral("selected cores"))) {
+            return;
+        }
+        int removed = 0;
+        bool any_later = false;
+        bool any_now = false;
+        QString first_error;
+        for (const QString& id : ids) {
+            const bool loaded = hooks.loaded && hooks.loaded(id);
+            QString error;
+            bool later = false;
+            if (C::Remove(cores_folder, id, loaded, later, error)) {
+                ++removed;
+                any_later = any_later || later;
+                any_now = any_now || !later;
+            } else if (first_error.isEmpty()) {
+                first_error = error;
+            }
+        }
+        Unlock();
+        if (removed == 0 && !first_error.isEmpty()) {
+            Say(QStringLiteral("Couldn't remove the selected cores: %1").arg(first_error));
+        } else if (any_later) {
+            Say(QStringLiteral("Restart Furoshiki to finish"));
+        } else if (removed > 0) {
+            Say(removed == 1 ? QStringLiteral("Removed 1 core") : QStringLiteral("Removed %1 cores").arg(removed));
+        }
+        if (any_now && hooks.cores_changed) {
+            hooks.cores_changed();
+        }
+        Changed();
+    }
+
     void RollBack(const QString& id) override {
         Change(id, QStringLiteral("rollback"));
     }
@@ -319,6 +464,18 @@ private:
         return given.isEmpty() ? QString::fromLatin1(PublicIndex) : given;
     }
 
+    static QString PublicIndexKey() {
+        const QString given = qEnvironmentVariable("READER_HOME_CORES_PUBKEY").trimmed();
+        return given.isEmpty() ? QString::fromLatin1(::Cores::PublicIndexKeyHex) : given;
+    }
+
+    static bool RequireSignature(const QString& name, const QString& url) {
+        if (name != QStringLiteral("public")) {
+            return false;
+        }
+        return url == QString::fromLatin1(PublicIndex) || !qEnvironmentVariableIsEmpty("READER_HOME_CORES_PUBKEY");
+    }
+
 #ifndef HOME_PUBLIC
     /// A second index for this computer (cores of the dev line), from the environment or the
     /// program's settings.json ("cores_extra_index"); never one built in.
@@ -339,12 +496,25 @@ private:
         return program_folder + QStringLiteral("/core-index/") + name + QStringLiteral(".json");
     }
 
-    void Keep(const QString& name, const QByteArray& text) {
+    QString KeptSigFile(const QString& name) const {
+        return program_folder + QStringLiteral("/core-index/") + name + QStringLiteral(".json.sig");
+    }
+
+    void Keep(const QString& name, const QByteArray& text, const QByteArray& sig = {}) {
         QDir().mkpath(program_folder + QStringLiteral("/core-index"));
         QSaveFile out(KeptFile(name));
         if (out.open(QIODevice::WriteOnly)) {
             out.write(text);
             out.commit();
+        }
+        if (!sig.isEmpty()) {
+            QSaveFile sig_out(KeptSigFile(name));
+            if (sig_out.open(QIODevice::WriteOnly)) {
+                sig_out.write(sig);
+                sig_out.commit();
+            }
+        } else {
+            QFile::remove(KeptSigFile(name));
         }
     }
 
@@ -353,7 +523,20 @@ private:
         QList<C::IndexCore> base, extra;
         QString error;
         if (QFile file(KeptFile(QStringLiteral("public"))); file.open(QIODevice::ReadOnly)) {
-            if (!C::ParseIndex(file.readAll(), base, error)) {
+            const QByteArray bytes = file.readAll();
+            const bool empty_index = bytes.trimmed() == QByteArrayLiteral(R"({"format":1,"cores":[]})");
+            bool sig_ok = true;
+            if (!empty_index && RequireSignature(QStringLiteral("public"), IndexUrl())) {
+                QFile sig_file(KeptSigFile(QStringLiteral("public")));
+                const QByteArray sig = sig_file.open(QIODevice::ReadOnly) ? sig_file.readAll() : QByteArray();
+                sig_ok = ::Cores::VerifyEd25519Hex(
+                    std::string_view(bytes.constData(), static_cast<size_t>(bytes.size())),
+                    std::string_view(sig.constData(), static_cast<size_t>(sig.size())),
+                    PublicIndexKey().toStdString());
+            }
+            if (!sig_ok) {
+                problem = QStringLiteral("Couldn't verify the core list signature. Try again later.");
+            } else if (!C::ParseIndex(bytes, base, error)) {
                 problem = error;
             }
         }
@@ -649,6 +832,8 @@ private:
     QList<C::IndexCore> index;
     QHash<QString, int> index_of;
     QHash<QString, QByteArray> pending_texts;
+    QHash<QString, QByteArray> pending_sigs;
+    QSet<QString> pending_empty;
     QString problem;
     bool fetching{};
     bool fetched_now{};

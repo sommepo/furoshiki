@@ -12,7 +12,7 @@ _reader_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export READER_HOME="${READER_HOME:-$HOME/.local/share/ppsspp-reader}"
 # The compilers, the Android SDK and the analysis tools.
 export READER_TOOLCHAINS="${READER_TOOLCHAINS:-$READER_HOME}"
-# What the harness and the desktop builds need besides (Mesa, Qt, MinGW).
+# What the core builds for this machine and for Windows need besides (Mesa, MinGW).
 export READER_DESKTOP_TOOLCHAINS="${READER_DESKTOP_TOOLCHAINS:-$READER_HOME}"
 
 # A GCC with its own C library, cmake, ninja, ccache, pkg-config and Python (conda-forge).
@@ -32,7 +32,7 @@ export ANDROID_HOME="${ANDROID_HOME:-$READER_TOOLCHAINS/android-sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
 # Mesa (software OpenGL, with EGL and the X11 client libraries it is built against): what
-# the builds for this machine link, and what draws the desktop app without a display.
+# the builds for this machine link.
 export READER_MESA_PREFIX="${READER_MESA_PREFIX:-$READER_HOME/gl}"
 export CCACHE_DIR="${CCACHE_DIR:-$READER_HOME/ccache}"
 export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-8G}"
@@ -41,23 +41,12 @@ export NDK_CCACHE="$READER_HOST_PREFIX/bin/ccache"
 # disassembler and Pillow.
 export READER_RE_PREFIX="$READER_TOOLCHAINS/re"
 export READER_RE_PYTHON="$READER_RE_PREFIX/bin/python"
-# A font with Japanese in it, for previews and for the desktop app without a display.
+# A font with Japanese in it, for previews.
 export READER_PREVIEW_FONT_FILE="${READER_PREVIEW_FONT_FILE:-$READER_TOOLCHAINS/fonts/NotoSansJP-Regular.otf}"
 # Parallel compile jobs.
 export READER_JOBS="${READER_JOBS:-8}"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 
-# The desktop app (Qt): one build for Linux, which is what the desktop reading layer is
-# developed and tried with, and one for Windows, cross-compiled with MinGW.
-export READER_QT_VERSION="${READER_QT_VERSION:-6.9.3}"
-export READER_QT_LINUX="${READER_QT_LINUX:-$READER_DESKTOP_TOOLCHAINS/qt/linux-amd64-$READER_QT_VERSION}"
-export READER_QT_SYSLIBS="${READER_QT_SYSLIBS:-$READER_DESKTOP_TOOLCHAINS/qt/syslibs/root/usr/lib/x86_64-linux-gnu}"
-export READER_QT_WINDOWS="${READER_QT_WINDOWS:-$READER_DESKTOP_TOOLCHAINS/qt/official/$READER_QT_VERSION/mingw_64}"
+# The MinGW compiler for the core for Windows, cross-compiled here.
 export READER_MINGW="${READER_MINGW:-$READER_DESKTOP_TOOLCHAINS/mingw/root/usr}"
-# A checkout of VN Library (https://github.com/sommepo/vn-library), for its Anki add-on, which
-# the Windows package carries. Only read. Without it the package is made without the add-on.
-export READER_VN_LIBRARY="${READER_VN_LIBRARY:-$READER_HOME/vn-library}"
-
-# For the Windows build: SDL's MinGW development package (controllers, sound), unpacked.
-export READER_SDL2_WINDOWS="${READER_SDL2_WINDOWS:-$READER_HOME/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32}"
 unset _reader_root

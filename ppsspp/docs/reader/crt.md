@@ -118,9 +118,13 @@ Android) in `assets/shaders/defaultshaders.ini`, not shown in the emulator's own
 The emulator's own post-processing shaders still run before it. Whether a card's picture
 shows the CRT picture was not looked at.
 
+**In the core** (the only build of this fork since the move to PPSSPP 2.0) the chain leaves
+`ReaderCRT` out (`READER_CRT_IN_PRESENTATION`) and Furoshiki draws the shader at its window's
+size. The app's checks below are of the 1.20.4 app, which is gone.
+
 ## How it was checked
 
-- **Tests** with made-up values: `crt_test.cpp`, part of `tools/reader/test-desktop.sh`.
+- **Tests** with made-up values: `shared/reader/desktop/tests/crt_test.cpp`.
 - **In the app on Linux, OpenGL, drawn in software** (2026-10-13): STEINS;GATE with the
   picture switched on over the development channel, in a picture of the window: the bent
   glass, the rounded corners, the lamp at the top. The Windows app draws with OpenGL too.

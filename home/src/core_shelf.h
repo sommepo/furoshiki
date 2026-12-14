@@ -47,8 +47,9 @@ struct CoreRow {
     bool pc_engine{}; ///< A PC game engine (System 4, BGI), not a console: its system is the engine
 
     bool installed{};
-    bool built_in{}; ///< The copy packaged with the program, not one in the user-data folder
-    bool local{};    ///< Installed from a file
+    bool built_in{};           ///< The copy packaged with the program, not one in the user-data folder
+    bool built_in_available{}; ///< A packaged copy exists on disk but is currently disabled
+    bool local{};              ///< Installed from a file
     int revision{};  ///< The installed one's; 0 when it does not say
     QString version; ///< The installed one's upstream version
     qint64 installed_size{};
@@ -67,7 +68,7 @@ struct CoreRow {
     QString pending; ///< What waits for a restart: "update", "remove", "rollback"
     bool crashed{};  ///< It was being started when the program stopped last
 
-    [[nodiscard]] bool Update() const { return installed && listed && !local && latest > revision && pending.isEmpty(); }
+    [[nodiscard]] bool Update() const { return installed && !built_in && listed && !local && latest > revision && pending.isEmpty(); }
 };
 
 /// What the Cores page shows while a download runs.
@@ -103,6 +104,12 @@ public:
     virtual void InstallFile(const QString& zip) = 0;
     virtual void Cancel() = 0;
     virtual void Remove(const QString& id) = 0;
+    /// Removes several cores under one lock and reports once.
+    virtual void RemoveMany(const QStringList& ids) {
+        for (const QString& id : ids) {
+            Remove(id);
+        }
+    }
     virtual void RollBack(const QString& id) = 0;
     /// Ends the program and starts it again, for what waits for a restart.
     virtual void Restart() = 0;

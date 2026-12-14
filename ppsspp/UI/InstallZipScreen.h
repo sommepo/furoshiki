@@ -34,22 +34,24 @@ public:
 
 	void update() override;
 	bool key(const KeyInput &key) override;
+	void TriggerFinish(DialogResult result) override;
 
 	const char *tag() const override { return "InstallZip"; }
 
 protected:
 	void BeforeCreateViews() override;
-	void CreateSettingsViews(UI::ViewGroup *parent) override;
+	void CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) override;
 	void CreateContentViews(UI::ViewGroup *parent) override;
 	std::string_view GetTitle() const override;
-
+	ViewLayoutMode LayoutMode() const override {
+		return ViewLayoutMode::ApplyInsets;
+	}
 private:
 	void OnInstall(UI::EventParams &params);
 	void OnPlay(UI::EventParams &params);
 
 	UI::Choice *installChoice_ = nullptr;
 	UI::Choice *playChoice_ = nullptr;
-	UI::Choice *backChoice_ = nullptr;
 	NoticeView *doneView_ = nullptr;
 	NoticeView *overwriteWarning_ = nullptr;
 	SavedataView *existingSaveView_ = nullptr;
@@ -61,6 +63,7 @@ private:
 	ZipFileInfo zipFileInfo_{};
 	bool returnToHomebrew_ = true;
 	bool installStarted_ = false;
+	bool installRefreshed_ = false;  // Cached info about what the install replaced has been dropped.
 	bool deleteZipFile_ = false;
 };
 

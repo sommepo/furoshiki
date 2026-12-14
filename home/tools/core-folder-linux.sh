@@ -6,6 +6,9 @@
 #   <out>/<id>/<data>/               its own data, where the core looks beside itself
 # Unpacked into Furoshiki's program/cores/, it runs with nothing of the program's lib/.
 #   tools/core-folder-linux.sh ID OUT
+# OUT/lib-sources-<id>.txt (beside the core's folder, not in it) names each library of lib/ and
+# the file it was copied from, as package-linux.sh's lib-sources.txt: tools/lib_licences.py reads
+# it for their licences.
 # The core is taken from its fork's build, as package-linux.sh takes it (PCSX2's from
 # build-core-portable, READER_PCSX2_CORE names another). Every file is checked against glibc
 # READER_HOME_GLIBC_MAX (2.40).
@@ -30,8 +33,10 @@ case "$id" in
   pcsx2) core="${READER_PCSX2_CORE:-$forks/pcsx2/build-core-portable/bin/reader_core_pcsx2.so}" ;;
   eden) core="$forks/eden/build-core/bin/reader_core_eden.so" ;;
   vita3k) core="$forks/vita3k/build-core/bin/reader_core_vita3k.so" ;;
+  melonds) core="$forks/melonds/build-core/bin/reader_core_melonds.so" ;;
   xsystem4) core="$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
   xsystem4_rancex) core="$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
+  openbgi) core="$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
   *) echo "core-folder-linux: no core called $id" >&2; exit 1 ;;
 esac
 [ -f "$core" ] || { echo "core-folder-linux: no $core: build it (its fork's tools/reader/build-core.sh)" >&2; exit 1; }
@@ -39,6 +44,8 @@ esac
 export LD_LIBRARY_PATH="$sdl2/lib:$READER_QT_SYSLIBS"
 rm -rf "$out"
 mkdir -p "$out/lib"
+sources="$2/lib-sources-$id.txt"
+: > "$sources"
 copy_deps() {
   local name path missing
   while read -r name path; do
@@ -46,6 +53,7 @@ copy_deps() {
     [[ "$name" =~ $system_lib ]] && ! [[ "$name" =~ $taken_lib ]] && continue
     [ -e "$out/lib/$name" ] && continue
     install -m 644 "$(realpath "$path")" "$out/lib/$name"
+    printf '%s\t%s\n' "$name" "$(realpath "$path")" >> "$sources"
   done < <(ldd "$1" | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}')
   missing="$(ldd "$1" | awk '$2 == "=>" && $3 == "not" {print $1}' | grep -E -v "$system_lib" || true)"
   if [ -n "$missing" ]; then
@@ -61,6 +69,7 @@ case "$id" in
   pcsx2)
     pcsx2_prefix="${READER_PCSX2_PREFIX:-$(env -i HOME="$HOME" bash -c '. "$1" && echo "$READER_HOST_PREFIX"' _ "$forks/pcsx2/tools/reader/env.sh")}"
     install -m 644 "$(realpath "$pcsx2_prefix/lib/libshaderc_shared.so.1")" "$out/lib/libshaderc_shared.so.1"
+    printf '%s\t%s\n' libshaderc_shared.so.1 "$(realpath "$pcsx2_prefix/lib/libshaderc_shared.so.1")" >> "$sources"
     copy_deps "$pcsx2_prefix/lib/libshaderc_shared.so.1"
     mkdir -p "$out/pcsx2"
     cp -r "$forks/pcsx2/bin/resources" "$out/pcsx2/resources" ;;

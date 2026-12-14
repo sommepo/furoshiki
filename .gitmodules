@@ -112,9 +112,6 @@
 [submodule "ppsspp/pspautotests"]
 	path = ppsspp/pspautotests
 	url = https://github.com/hrydgard/pspautotests.git
-[submodule "ppsspp/ffmpeg"]
-	path = ppsspp/ffmpeg
-	url = https://github.com/hrydgard/ppsspp-ffmpeg.git
 [submodule "ppsspp/ext/armips"]
 	path = ppsspp/ext/armips
 	url = https://github.com/Kingcom/armips.git
@@ -136,9 +133,6 @@
 [submodule "ppsspp/ext/zstd"]
 	path = ppsspp/ext/zstd
 	url = https://github.com/facebook/zstd.git
-[submodule "ppsspp/SDL/macOS"]
-	path = ppsspp/SDL/macOS
-	url = https://github.com/hrydgard/ppsspp-mac-sdl
 [submodule "ppsspp/assets/debugger"]
 	path = ppsspp/assets/debugger
 	url = https://github.com/unknownbrackets/ppsspp-debugger.git
@@ -149,21 +143,15 @@
 [submodule "ppsspp/ext/rcheevos"]
 	path = ppsspp/ext/rcheevos
 	url = https://github.com/RetroAchievements/rcheevos.git
-[submodule "ppsspp/ext/naett"]
-	path = ppsspp/ext/naett
-	url = https://github.com/erkkah/naett.git
 [submodule "ppsspp/ext/libchdr"]
 	path = ppsspp/ext/libchdr
 	url = https://github.com/rtissera/libchdr.git
 [submodule "ppsspp/ext/libadrenotools"]
 	path = ppsspp/ext/libadrenotools
-	url = https://github.com/bylaws/libadrenotools.git
+	url = https://github.com/hrydgard/libadrenotools.git
 [submodule "ppsspp/ext/OpenXR-SDK"]
 	path = ppsspp/ext/OpenXR-SDK
 	url = https://github.com/KhronosGroup/OpenXR-SDK.git
-[submodule "ppsspp/ios/MoltenVK"]
-	path = ppsspp/ios/MoltenVK
-	url = https://github.com/hrydgard/ppsspp-moltenvk.git
 [submodule "ppsspp/ext/lua"]
 	path = ppsspp/ext/lua
 	url = https://github.com/hrydgard/ppsspp-lua.git
@@ -177,6 +165,15 @@
 	path = ppsspp/ext/aemu_postoffice
 	url = https://github.com/Kethen/aemu_postoffice.git
 	branch = ppsspp
+[submodule "ppsspp/frametests"]
+	path = ppsspp/frametests
+	url = https://github.com/hrydgard/ppsspp-frametest-ci.git
+[submodule "ppsspp/ext/oboe"]
+	path = ppsspp/ext/oboe
+	url = https://github.com/google/oboe.git
+[submodule "ppsspp/SDL/macOS"]
+	path = ppsspp/SDL/macOS
+	url = https://github.com/hrydgard/ppsspp-mac-sdl
 [submodule "flycast/core/deps/SDL"]
 	path = flycast/core/deps/SDL
 	url = https://github.com/libsdl-org/SDL.git

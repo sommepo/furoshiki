@@ -67,7 +67,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // A game on several discs (its list's entry, ScanService.oneEntryAGame): started on the disc
         // it was left on, else its first, the others given to it for the menu's "Change disc". A
         // PSP game always on its first: Grisaia starts from disc 1 only ("set disc 1" from disc 2),
-        // and its core puts disc 2 in as the game asks for it (ppsspp/libretro/libretro.cpp).
+        // and asks for disc 2 later, which the player puts in with "Change disc".
         discPaths = runCatching { ScanService.discsOf(JSONArray(Places.gamesFile(this, key).readText()), path) }
             .getOrDefault(listOf(path)).filter { File(it).isFile }.ifEmpty { listOf(path) }
         if (discPaths.size > 1) {
@@ -76,6 +76,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             discPaths = listOf(path) + discPaths.filter { it != path }
         }
         HomeScreen.setPlaying(this, path, key, gameId)
+        Places.refreshCores(this)
         Console.use(key)
         // The controller's buttons as this console has them (the mapping screen's layer, ButtonMap).
         ReaderSettings.console = key
@@ -172,6 +173,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** The core's files in place and the core started: off the main thread. */
     private fun prepare(key: String): String? {
         val file = Places.CORES[key] ?: return getString(R.string.game_no_emulator)
+        val corePath = Places.corePath(this, file)
+        if (!File(corePath).isFile) return getString(R.string.game_no_emulator)
         val system = Places.system(this, key)
         // The page asks before it starts a game (HomeActivity.startGame); this is for a start that
         // did not come through it. Said in a box that stays, with the folder and the kind of file.
@@ -198,7 +201,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }.onFailure { Log.w("Furoshiki", "add-ons: ${it.message}") }
         // An installed core (Settings › Cores) is marked while it starts: a crash leaves the mark,
         // and its page then offers to roll it back.
-        val corePath = Places.corePath(this, file)
         val cores = CoreStore.folder(this)
         val installed = corePath.startsWith(cores.path + "/")
         val id = file.removePrefix("libreader_core_").removeSuffix(".so")

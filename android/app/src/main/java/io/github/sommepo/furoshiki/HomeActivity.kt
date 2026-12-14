@@ -115,6 +115,7 @@ class HomeActivity : AppCompatActivity() {
                     val cores = CoreStore.folder(this)
                     CoreStore.locked(cores) { CoreStore.cleanUp(cores) }
                         .forEach { android.util.Log.i("Furoshiki", "Cores: $it") }
+                    Places.refreshCores(this)
                 }
             }.start()
         }
@@ -383,8 +384,55 @@ class HomeActivity : AppCompatActivity() {
             )
             return
         }
+        pendingPlay = null
         if (console == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) {
             startCompanion(path, game)
+            return
+        }
+        val core = Places.CORES[console]
+        if (core == null || !java.io.File(Places.corePath(this, core)).isFile) {
+            val cached = cachedCoreForConsole(console)
+            val system = cached?.first?.system?.ifEmpty { null } ?: Places.fullName(console)
+            val pick = cached?.second
+            val dialog = androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+                .setMessage("Needs the $system core to play.")
+                .setNegativeButton(android.R.string.cancel, null)
+            if (pick?.release != null && pick.asset != null) {
+                val mb = if (pick.asset.size < (1L shl 20)) "1 MB" else "${(pick.asset.size + (1L shl 19)) shr 20} MB"
+                dialog.setPositiveButton("Get $system · $mb") { _, _ ->
+                    pendingPlay = PendingPlay(path, console, game)
+                    scriptsBefore = scriptsStamp()
+                    scriptsOpened = true
+                    startActivity(
+                        Intent(this, CoresActivity::class.java)
+                            .putExtra(CoresActivity.EXTRA_CONSOLE, console)
+                            .putExtra(CoresActivity.EXTRA_RETURN_ON_INSTALL, true)
+                            .putStringArrayListExtra(CoresActivity.EXTRA_AUTO_INSTALL, arrayListOf(cached.first.id))
+                    )
+                }
+                dialog.setNeutralButton("Open cores") { _, _ ->
+                    pendingPlay = PendingPlay(path, console, game)
+                    scriptsBefore = scriptsStamp()
+                    scriptsOpened = true
+                    startActivity(
+                        Intent(this, CoresActivity::class.java)
+                            .putExtra(CoresActivity.EXTRA_CONSOLE, console)
+                            .putExtra(CoresActivity.EXTRA_RETURN_ON_INSTALL, true)
+                    )
+                }
+            } else {
+                dialog.setPositiveButton("Open cores") { _, _ ->
+                    pendingPlay = PendingPlay(path, console, game)
+                    scriptsBefore = scriptsStamp()
+                    scriptsOpened = true
+                    startActivity(
+                        Intent(this, CoresActivity::class.java)
+                            .putExtra(CoresActivity.EXTRA_CONSOLE, console)
+                            .putExtra(CoresActivity.EXTRA_RETURN_ON_INSTALL, true)
+                    )
+                }
+            }
+            dialog.show()
             return
         }
         // A console without its BIOS: said here, in a box that stays until it is dismissed, with
@@ -534,6 +582,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (scriptsOpened) Places.refreshCores(this)
         AudioFocus.take(this, game = false)
         steam.start()
         window.insetsController?.let {
@@ -582,6 +631,201 @@ class HomeActivity : AppCompatActivity() {
             installRelease()
         }
         backFromScripts()
+        resumePendingPlay()
+        prefetchCoreIndexIfNeeded()
+    }
+
+    private fun resumePendingPlay() {
+        val pending = pendingPlay ?: return
+        pendingPlay = null
+        val core = Places.CORES[pending.console] ?: return
+        if (!java.io.File(Places.corePath(this, core)).isFile) return
+        page.post {
+            if (!isFinishing && !isDestroyed) startGame(pending.path, pending.console, pending.game)
+        }
+    }
+
+    /** Looks up a console's core in the locally cached core index, if any. */
+    private fun cachedCoreForConsole(console: String): Pair<CoreStore.IndexCore, CoreStore.Pick>? {
+        val index = loadCachedCoreIndex()
+        val entry = index.firstOrNull { it.console == console } ?: return null
+        val program = Updater.mine.ifEmpty { BuildConfig.VERSION_NAME }
+        return entry to CoreStore.pick(entry, CoreStore.platform(), program)
+    }
+
+    /** Loads the last cached public (and dev extra) core index without hitting the network. */
+    private fun loadCachedCoreIndex(): List<CoreStore.IndexCore> {
+        val dir = java.io.File(filesDir, "core-index")
+        var found = runCatching {
+            val file = java.io.File(dir, "public.json")
+            val bytes = file.readBytes()
+            val text = bytes.toString(Charsets.UTF_8)
+            if (text.trim() != CoreStore.EMPTY_INDEX) {
+                val sig = java.io.File(dir, "public.json.sig").readText()
+                if (!CoreStore.verifyIndex(bytes, sig)) return@runCatching emptyList()
+            }
+            CoreStore.parseIndex(text)
+        }.getOrDefault(emptyList())
+        return found
+    }
+
+    private fun installedCoreCount(): Int {
+        val coresDir = CoreStore.folder(this)
+        val built = applicationInfo.nativeLibraryDir
+        var count = 0
+        for ((_, file) in Places.CORES) {
+            val id = file.removePrefix("libreader_core_").removeSuffix(".so")
+            val user = java.io.File(coresDir, "$id/$file").isFile
+            val bundled = !java.io.File(coresDir, "$id.disabled").isFile && java.io.File(built, file).isFile
+            if (user || bundled) count++
+        }
+        return count
+    }
+
+    private fun existingGameOrSaveConsoles(): Set<String> {
+        val found = LinkedHashSet<String>()
+        val consoles = LinkedHashSet<String>()
+        consoles.addAll(Places.CORES.keys)
+        consoles.addAll(Places.NAMES.keys)
+        for (key in consoles) {
+            val gamesFile = Places.gamesFile(this, key)
+            val hasGames = runCatching {
+                gamesFile.isFile && JSONArray(gamesFile.readText()).length() > 0
+            }.getOrDefault(false)
+            val savesDir = java.io.File(Places.console(this, key, "saves"))
+            val hasSaves = savesDir.isDirectory && !savesDir.listFiles().isNullOrEmpty()
+            if (hasGames || hasSaves) found.add(key)
+        }
+        return found
+    }
+
+    private fun coresOfferJson(): org.json.JSONObject {
+        val installed = installedCoreCount()
+        val index = loadCachedCoreIndex()
+        val program = Updater.mine.ifEmpty { BuildConfig.VERSION_NAME }
+        val platform = CoreStore.platform()
+        val wantedConsoles = existingGameOrSaveConsoles()
+        val needed = JSONArray()
+        var totalBytes = 0L
+        var availableCount = 0
+        for (entry in index) {
+            val pick = CoreStore.pick(entry, platform, program)
+            if (pick.release != null && pick.asset != null) {
+                availableCount++
+                val file = Places.CORES[entry.console]
+                val hasCore = file != null && java.io.File(Places.corePath(this, file)).isFile
+                if (!hasCore && entry.console in wantedConsoles) {
+                    needed.put(
+                        org.json.JSONObject()
+                            .put("id", entry.id)
+                            .put("console", entry.console)
+                            .put("system", entry.system.ifEmpty { entry.name.ifEmpty { entry.id } })
+                            .put("size", pick.asset.size)
+                    )
+                    totalBytes += pick.asset.size
+                }
+            }
+        }
+        return org.json.JSONObject()
+            .put("installed", installed)
+            .put("needed", needed)
+            .put("totalBytes", totalBytes)
+            .put("availableCount", availableCount)
+            .put("fetched", coreIndexFetched)
+            .put("offline", coreIndexOffline)
+    }
+
+    private fun prefetchCoreIndexIfNeeded() {
+        if (installedCoreCount() > 0 || coreIndexFetching || coreIndexFetched) {
+            if (installedCoreCount() == 0 && coreIndexFetched) offerCoreMigrationIfNeeded()
+            return
+        }
+        coreIndexFetching = true
+        Thread {
+            val dir = java.io.File(filesDir, "core-index").apply { mkdirs() }
+            var offline = false
+            fun fetchOne(address: String, out: java.io.File, signed: Boolean) {
+                try {
+                    val sigOut = java.io.File(out.parentFile, "${out.name}.sig")
+                    if (signed) {
+                        val fetched = CoreStore.fetchSignedIndex(address)
+                        if (fetched == null) {
+                            out.writeText(CoreStore.EMPTY_INDEX)
+                            sigOut.delete()
+                        } else {
+                            val (bytes, sig) = fetched
+                            CoreStore.parseIndex(bytes.toString(Charsets.UTF_8))
+                            out.writeBytes(bytes)
+                            sigOut.writeText(sig + "\n")
+                        }
+                    } else {
+                        val text = CoreStore.fetchText(address)
+                        CoreStore.parseIndex(text)
+                        out.writeText(text)
+                    }
+                } catch (_: Exception) {
+                    offline = true
+                }
+            }
+            fetchOne(CoreStore.INDEX_URL, java.io.File(dir, "public.json"), signed = true)
+            runOnUiThread {
+                coreIndexFetching = false
+                coreIndexFetched = true
+                coreIndexOffline = offline && loadCachedCoreIndex().isEmpty()
+                if (!isFinishing && !isDestroyed) {
+                    offerCoreMigrationIfNeeded()
+                }
+            }
+        }.start()
+    }
+
+    private fun offerCoreMigrationIfNeeded() {
+        if (installedCoreCount() > 0 || isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("home", MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_CORES_MIGRATION_OFFERED, false)) return
+        val existingConsoles = existingGameOrSaveConsoles()
+        if (existingConsoles.isEmpty()) return
+        val offer = coresOfferJson()
+        val needed = offer.optJSONArray("needed") ?: JSONArray()
+        val totalBytes = offer.optLong("totalBytes", 0L)
+        prefs.edit().putBoolean(KEY_CORES_MIGRATION_OFFERED, true).apply()
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            .setNegativeButton("Not now", null)
+        if (needed.length() > 0 && totalBytes > 0L) {
+            val ids = ArrayList<String>()
+            val systems = ArrayList<String>()
+            for (i in 0 until needed.length()) {
+                val item = needed.getJSONObject(i)
+                ids.add(item.getString("id"))
+                systems.add(item.optString("system"))
+            }
+            val mb = if (totalBytes < (1L shl 20)) "1 MB" else "${(totalBytes + (1L shl 19)) shr 20} MB"
+            val label = if (ids.size == 1) "the ${systems.first()} core" else "the ${ids.size} cores"
+            val getBtn = if (ids.size == 1) "Get ${systems.first()} · $mb" else "Get ${ids.size} cores · $mb"
+            dialog.setMessage("Furoshiki now downloads cores on their own. Get $label for your games · $mb?")
+                .setPositiveButton(getBtn) { _, _ ->
+                    scriptsBefore = scriptsStamp()
+                    scriptsOpened = true
+                    startActivity(
+                        Intent(this, CoresActivity::class.java)
+                            .putStringArrayListExtra(CoresActivity.EXTRA_AUTO_INSTALL, ids)
+                            .putExtra(CoresActivity.EXTRA_RETURN_ON_INSTALL, true)
+                    )
+                }
+                .setNeutralButton("Open cores") { _, _ ->
+                    scriptsBefore = scriptsStamp()
+                    scriptsOpened = true
+                    startActivity(Intent(this, CoresActivity::class.java))
+                }
+        } else {
+            dialog.setMessage("Furoshiki now downloads cores on their own. Open Settings › Cores to install them?")
+                .setPositiveButton("Open cores") { _, _ ->
+                    scriptsBefore = scriptsStamp()
+                    scriptsOpened = true
+                    startActivity(Intent(this, CoresActivity::class.java))
+                }
+        }
+        dialog.show()
     }
 
     /** Back from the scripts: the games they read are listed, where a script came or went. */
@@ -660,6 +904,11 @@ class HomeActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    private data class PendingPlay(val path: String, val console: String, val game: String)
+    private var pendingPlay: PendingPlay? = null
+    @Volatile private var coreIndexFetching = false
+    @Volatile private var coreIndexFetched = false
+    @Volatile private var coreIndexOffline = false
     @Volatile private var scriptsOpened = false
     private var scanWhenResumed = false
 
@@ -1286,6 +1535,7 @@ class HomeActivity : AppCompatActivity() {
         private val coresChecked = java.util.concurrent.atomic.AtomicBoolean()
 
         private const val KEY_OFFERED = "getting_started_offered"
+        private const val KEY_CORES_MIGRATION_OFFERED = "cores_migration_offered"
 
         /** A held stick direction's first repeat, then each after it, as a held d-pad key's. */
         private const val STICK_REPEAT_FIRST_MS = 380L
@@ -1388,7 +1638,7 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun games(): String {
             val list = JSONArray()
-            for (key in Places.CORES.keys) {
+            for (key in Places.libraryKeys(this@HomeActivity)) {
                 try {
                     // One entry a game, its discs as one, also in a list made before that was so.
                     val found = ScanService.oneEntryAGame(JSONArray(Places.gamesFile(this@HomeActivity, key).readText()), ScanService.records(this@HomeActivity))
@@ -2021,7 +2271,38 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setupSteps(): String {
             val asked = getSharedPreferences("home", MODE_PRIVATE).getBoolean(KEY_OFFERED, false) || setUpByItself()
-            return JSONArray(listOfNotNull("folders", "dictionaries".takeIf { !asked }, "anki".takeIf { !asked }, "gamenative".takeIf { hasGameNative() })).toString()
+            val needCores = !asked && installedCoreCount() == 0
+            return JSONArray(
+                listOfNotNull(
+                    "folders",
+                    "cores".takeIf { needCores },
+                    "dictionaries".takeIf { !asked },
+                    "anki".takeIf { !asked },
+                    "gamenative".takeIf { hasGameNative() },
+                )
+            ).toString()
+        }
+
+        @JavascriptInterface
+        fun coresOffer(): String = coresOfferJson().toString()
+
+        @JavascriptInterface
+        fun installCores(idsCsv: String) {
+            val ids = ArrayList(idsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() })
+            if (ids.isEmpty()) {
+                open("cores")
+                return
+            }
+            scriptsOpened = true
+            scriptsBefore = scriptsStamp()
+            startOnLower(
+                HomeScreen.apart(
+                    this@HomeActivity,
+                    Intent(this@HomeActivity, CoresActivity::class.java)
+                        .putStringArrayListExtra(CoresActivity.EXTRA_AUTO_INSTALL, ids)
+                        .putExtra(CoresActivity.EXTRA_RETURN_ON_INSTALL, true)
+                )
+            )
         }
 
         @JavascriptInterface

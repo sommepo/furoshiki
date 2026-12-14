@@ -2,7 +2,10 @@
 #include "libretro/LibretroGraphicsContext.h"
 #include "libretro/LibretroGLContext.h"
 #include "libretro/LibretroGLCoreContext.h"
+#include "ppsspp_config.h"
+#if !PPSSPP_PLATFORM(SWITCH)
 #include "libretro/LibretroVulkanContext.h"
+#endif
 #ifdef _WIN32
 #include "libretro/LibretroD3D11Context.h"
 #endif
@@ -22,7 +25,7 @@ void retro_set_video_refresh(retro_video_refresh_t cb) { LibretroGraphicsContext
 static void context_reset() { ((LibretroHWRenderContext *)Libretro::ctx)->ContextReset(); }
 static void context_destroy() { ((LibretroHWRenderContext *)Libretro::ctx)->ContextDestroy(); }
 
-bool LibretroHWRenderContext::Init(bool cache_context) {
+bool LibretroHWRenderContext::InitHW(bool cache_context) {
 	hw_render_.cache_context = cache_context;
 	if (!Libretro::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render_))
 		return false;
@@ -83,7 +86,7 @@ void LibretroHWRenderContext::ContextDestroy() {
 	}
 
 	if (!hw_render_.cache_context && !Libretro::useEmuThread) {
-		Shutdown();
+		ShutdownAPI();
 	}
 }
 
@@ -101,34 +104,43 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 	if (Libretro::backend != RETRO_HW_CONTEXT_DUMMY)
 		preferred = Libretro::backend;
 
+   std::string errorMessage;
+
+#if !PPSSPP_PLATFORM(SWITCH)
 #ifndef USING_GLES2
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_OPENGL_CORE) {
 		ctx = new LibretroGLCoreContext();
 
-		if (ctx->Init()) {
+		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
 			return ctx;
 		}
+      // Failed? Try next.
 		delete ctx;
 	}
 #endif
+#endif // !PPSSPP_PLATFORM(SWITCH)
 
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_OPENGL || preferred == RETRO_HW_CONTEXT_OPENGLES3) {
 		ctx = new LibretroGLContext();
 
-		if (ctx->Init()) {
+		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
 			return ctx;
 		}
-		delete ctx;
+
+      // Failed? Try next.
+      delete ctx;
 	}
 
-#ifndef HAVE_LIBNX
+#if !PPSSPP_PLATFORM(SWITCH)
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_VULKAN) {
 		ctx = new LibretroVulkanContext();
 
-		if (ctx->Init()) {
+		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
 			return ctx;
 		}
-		delete ctx;
+
+      // Failed? Try next.
+      delete ctx;
 	}
 #endif
 
@@ -136,19 +148,22 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_D3D11) {
 		ctx = new LibretroD3D11Context();
 
-		if (ctx->Init()) {
+		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
 			return ctx;
 		}
+
+      // Failed? Try next.
 		delete ctx;
 	}
 #endif
 
+   // End of the line.
 	ctx = new LibretroSoftwareContext();
-	ctx->Init();
+	ctx->InitAPI(nullptr, nullptr, &errorMessage);
 	return ctx;
 }
 
-std::vector<u32> TranslateDebugBufferToCompare(const GPUDebugBuffer *buffer, u32 stride, u32 h) {
+std::vector<u32> ConvertFramebufferForLibretro(const GPUDebugBuffer *buffer, u32 stride, u32 h) {
 	// If the output was small, act like everything outside was 0.
 	// This can happen depending on viewport parameters.
 	u32 safeW = std::min(stride, buffer->GetStride());

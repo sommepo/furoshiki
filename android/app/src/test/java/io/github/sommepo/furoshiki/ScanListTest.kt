@@ -26,6 +26,15 @@ class ScanListTest {
     private fun onCard(path: String) = path.startsWith("/storage/1A2B-3C4D/")
 
     @Test
+    fun withoutACoreOnlyNewlyIdentifiedGamesAreAdded() {
+        val last = JSONArray().put(entry("$card/a.cso")).put(entry("$inside/b.iso", "ULJM00002"))
+        val found = JSONArray().put(entry("$inside/copy.iso", "ULJM00002")).put(entry("$inside/new.iso", "ULJM00003"))
+        val merged = ScanService.addIdentified(last, found)
+        assertEquals(listOf("$card/a.cso", "$inside/b.iso", "$inside/new.iso"), paths(merged))
+        assertEquals(paths(merged), paths(ScanService.addIdentified(merged, found)))
+    }
+
+    @Test
     fun gamesOnACardThatIsNotThereStayListed() {
         val last = JSONArray().put(entry("$inside/a.iso")).put(entry("$inside/deleted.iso")).put(entry("$card/b.iso"))
         val found = JSONArray().put(entry("$inside/a.iso")).put(entry("$inside/new.iso"))

@@ -19,7 +19,6 @@
       "ps1.true_color", "ps1.msaa", "ps1.scaled_dithering", "ps1.chroma_smoothing", "ps1.software_readbacks",
       "dc.alpha_sorting", "dc.oit_buffer", "dc.oit_layers", "dc.framebuffer", "dc.render_to_texture",
       "dc.mipmapping", "dc.fog", "dc.modifier_volumes", "dc.pvr2_filter", "dc.depth_interpolation",
-      "psp.hardware_transform", "psp.software_skinning", "psp.hardware_tessellation", "psp.spline_quality",
       "3ds.hw_shaders", "3ds.shader_jit", "3ds.accurate_mul", "3ds.shader_cache",
       "ps2.blending", "ps2.fxaa", "ps2.mipmapping", "ps2.dithering", "ps2.preloading", "ps2.download",
       "ps2.palette_on_gpu", "ps2.sw_threads", "ps2.sw_auto_flush", "ps2.sw_mipmapping",
@@ -77,8 +76,7 @@
       "ps1.gpu_thread",
       "dc.delay_swap", "dc.detect_rate", "dc.frame_skip",
       "psp.frame_skip", "psp.auto_frame_skip", "psp.duplicate_frames", "psp.detect_rate",
-      "psp.inflight_frames", "psp.skip_buffer_effects", "psp.lower_effects", "psp.disable_culling",
-      "psp.skip_readbacks", "psp.lazy_textures",
+      "psp.inflight_frames", "psp.skip_buffer_effects", "psp.lower_effects", "psp.skip_readbacks",
       "ps2.ee_cycle_skip", "ps2.mtvu", "ps2.instant_vu1", "ps2.intc_spin", "ps2.wait_loop", "ps2.vu_flag",
       "switch.async_gpu", "switch.frame_pacing",
       "psvita.fps_hack"

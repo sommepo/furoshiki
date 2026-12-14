@@ -30,6 +30,7 @@ struct HomeWindow::Wizard {
     int welcome_step{};
     bool welcome_add{};
     bool welcome_dict_started{};
+    bool welcome_cores_started{};
     bool service{};     ///< True when configuring a remote OCR service rather than an engine built in
     /// True when selecting an OCR area for a running emulator core (AskCoreArea), keeping its
     /// captured frame and returning to the game on accept or cancel.
@@ -506,8 +507,9 @@ void HomeWindow::WizardAccept() {
         w.door = w.shown;
         if (w.shown == 0) {
             if (consoles.isEmpty()) {
-                sounds.Play(Sound::Refuse);
-                Say(QStringLiteral("No emulators are installed. Unzip Furoshiki again with its cores folder"));
+                sounds.Play(Sound::Select);
+                CloseWizard();
+                ShowCores();
                 return;
             }
             WizardGo(Wizard::Furoshiki);

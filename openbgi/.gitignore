@@ -1,0 +1,11 @@
+# build outputs
+obj/
+bin/
+# ffmpeg's source and the libraries `make ffmpeg` builds from it
+deps/
+# the engine's error report, written next to the game
+BGIError.txt
+# working files, tools and notes that are not part of the project
+internal/
+__pycache__/
+*.pyc

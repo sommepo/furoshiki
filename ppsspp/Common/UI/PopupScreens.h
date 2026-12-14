@@ -25,7 +25,7 @@ public:
 	virtual void CreatePopupContents(UI::ViewGroup *parent) = 0;
 	void CreateViews() override;
 	bool isTransparent() const override { return true; }
-	void touch(const TouchInput &touch) override;
+	bool touch(const TouchInput &touch) override;
 	bool key(const KeyInput &key) override;
 
 	void TriggerFinish(DialogResult result) override;
@@ -43,7 +43,8 @@ public:
 		notificationLevel_ = noticeLevel;
 		notificationString_ = str;
 	}
-	virtual UI::Margins RootMargins() const override { return UI::Margins(12, 24); }
+	// The vertical margin leaves room to tap outside a full-height popup to close it, see touch().
+	virtual UI::Margins RootMargins() const override { return UI::Margins(12, 48); }
 
 protected:
 	virtual bool FillVertical() const { return false; }
@@ -130,7 +131,7 @@ private:
 
 class MessagePopupScreen : public PopupScreen {
 public:
-	MessagePopupScreen(std::string_view title, std::string_view message, std::string_view button1, std::string_view button2, std::function<void(bool)> callback)
+	MessagePopupScreen(std::string_view title, std::string_view message, std::string_view button1, std::string_view button2, std::function<void(bool)> callback = nullptr)
 		: PopupScreen(title, button1, button2), message_(message), callback_(callback) {}
 
 	const char *tag() const override { return "MessagePopupScreen"; }
@@ -148,10 +149,14 @@ private:
 	std::function<void(bool)> callback_;
 };
 
+// Asks before running an action that can't be undone, with a generic question. The action's
+// (translated) name is the title and the confirm button, so no string per action is needed.
+void ConfirmAction(ScreenManager *screenManager, std::string_view actionName, std::function<void()> onConfirm);
+
 class SliderPopupScreen : public PopupScreen {
 public:
 	SliderPopupScreen(int *value, int minValue, int maxValue, int defaultValue, std::string_view title, int step, std::string_view units, bool liveUpdate)
-		: PopupScreen(title, T(I18NCat::DIALOG, "OK"), T(I18NCat::DIALOG, "Cancel")), units_(units), value_(value), minValue_(minValue), maxValue_(maxValue), defaultValue_(defaultValue), step_(step), liveUpdate_(liveUpdate) {}
+		: PopupScreen(title, T(I18NCat::DIALOG, "OK"), T(I18NCat::DIALOG, "Cancel")), units_(units), value_(value), originalValue_(*value), minValue_(minValue), maxValue_(maxValue), defaultValue_(defaultValue), step_(step), liveUpdate_(liveUpdate) {}
 	void CreatePopupContents(ViewGroup *parent) override;
 
 	void SetNegativeDisable(const std::string &str) {
@@ -179,6 +184,8 @@ private:
 	std::string units_;
 	std::string negativeLabel_;
 	int *value_;
+	// Live update writes the value while the popup is open, so Cancel has to put this back.
+	int originalValue_;
 	int sliderValue_ = 0;
 	int minValue_;
 	int maxValue_;
@@ -316,8 +323,20 @@ public:
 	void HideChoice(int c) {
 		hidden_.insert(c);
 	}
+	int NumChoices() const { return numChoices_; }
 	bool IsChoiceHidden(int c) const {
 		return hidden_.find(c) != hidden_.end();
+	}
+
+	// Marks a choice (index into the choices array) as not needing translation, like a plain number.
+	// Without this, every lookup of such a choice gets logged as a missing translation.
+	void SetChoiceUntranslated(int c) {
+		untranslated_.insert(c);
+	}
+	void SetChoicesUntranslated(int first, int last) {
+		for (int i = first; i <= last; i++) {
+			untranslated_.insert(i);
+		}
 	}
 
 	void SetPreOpenCallback(std::function<void(PopupMultiChoice *)> callback) {
@@ -354,14 +373,19 @@ protected:
 private:
 	void HandleClick(UI::EventParams &e);
 
+	std::string_view TranslateChoice(int index) const;
+
 	void ChoiceCallback(int num);
 	virtual bool PostChoiceCallback(int num) { return true; }
+	// Called every time the popup is about to open.
+	virtual void RefreshChoices() {}
 
 	I18NCat category_;
 	ScreenManager *screenManager_;
 	std::string valueText_;
 	bool restoreFocus_ = false;
 	std::set<int> hidden_;
+	std::set<int> untranslated_;
 	std::map<int, ImageID> icons_;
 
 	std::function<void(PopupMultiChoice *)> preOpenCallback_;
@@ -376,35 +400,24 @@ public:
 	PopupMultiChoiceDynamic(std::string *value, std::string_view text, const std::vector<std::string> &choices,
 		I18NCat category, ScreenManager *screenManager, std::vector<std::string> *values = nullptr, UI::LayoutParams *layoutParams = nullptr)
 		: UI::PopupMultiChoice(&valueInt_, text, nullptr, 0, (int)choices.size(), category, screenManager, layoutParams), valueStr_(value) {
-		if (values) {
-			_dbg_assert_(choices.size() == values->size());
-		}
-		choices_ = new const char *[numChoices_];
-		valueInt_ = 0;
-		for (int i = 0; i < numChoices_; i++) {
-			choices_[i] = new char[choices[i].size() + 1];
-			memcpy((char *)choices_[i], choices[i].c_str(), choices[i].size() + 1);
-			if (values) {
-				if (*value == (*values)[i])
-					valueInt_ = i;
-			}
-			if (*value == choices_[i])
-				valueInt_ = i;
-		}
 		value_ = &valueInt_;
-		if (values) {
-			choiceValues_ = *values;
-		}
-		UpdateText();
+		SetChoices(choices, values);
 	}
 	~PopupMultiChoiceDynamic() {
-		for (int i = 0; i < numChoices_; i++) {
-			delete[] choices_[i];
-		}
-		delete[] choices_;
+		FreeChoices();
+	}
+
+	// Gets the choices again each time the popup opens, for lists that can change meanwhile (like files).
+	void SetChoicesProvider(std::function<std::vector<std::string>()> provider) {
+		choicesProvider_ = std::move(provider);
 	}
 
 protected:
+	void RefreshChoices() override {
+		if (choicesProvider_) {
+			SetChoices(choicesProvider_(), nullptr);
+		}
+	}
 	bool PostChoiceCallback(int num) override {
 		if (!valueStr_) {
 			return true;
@@ -423,9 +436,46 @@ protected:
 	}
 
 private:
+	void SetChoices(const std::vector<std::string> &choices, const std::vector<std::string> *values) {
+		if (values) {
+			_dbg_assert_(choices.size() == values->size());
+		}
+		FreeChoices();
+		numChoices_ = (int)choices.size();
+		choices_ = new const char *[numChoices_];
+		valueInt_ = 0;
+		for (int i = 0; i < numChoices_; i++) {
+			choices_[i] = new char[choices[i].size() + 1];
+			memcpy((char *)choices_[i], choices[i].c_str(), choices[i].size() + 1);
+			if (values) {
+				if (*valueStr_ == (*values)[i])
+					valueInt_ = i;
+			}
+			if (*valueStr_ == choices_[i])
+				valueInt_ = i;
+		}
+		if (values) {
+			choiceValues_ = *values;
+		} else {
+			choiceValues_.clear();
+		}
+		UpdateText();
+	}
+	void FreeChoices() {
+		if (!choices_) {
+			return;
+		}
+		for (int i = 0; i < numChoices_; i++) {
+			delete[] choices_[i];
+		}
+		delete[] choices_;
+		choices_ = nullptr;
+	}
+
 	int valueInt_;
 	std::string *valueStr_;
 	std::vector<std::string> choiceValues_;
+	std::function<std::vector<std::string>()> choicesProvider_;
 };
 
 class PopupSliderChoice : public AbstractChoiceWithValueDisplay {

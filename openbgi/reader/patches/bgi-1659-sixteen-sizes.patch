@@ -1,0 +1,157 @@
+Engine 1.659.2 as Subarashiki Hibi 10th Anniversary's BGI.exe has it (linked 2020-11-24):
+a size table of sixteen entries (the game asks for entry 13, 1600x900), a frame rate of 0
+accepted, and instruction 91 0A (two renderer features, nothing to do here).
+Differs from upstream: Cytlan/openbgi e6e9e24 allows eight sizes, refuses a rate of 0 from 1.64 on and
+lacks 91 0A. Kept here, not sent upstream; test the game again at each update (../../AGENTS.md).
+Game: Subarashiki Hibi ~Furenzoku Sonzai~ 10th Anniversary (product name Subarashikihibi10th).
+
+diff --git a/src/core/openbgi.c b/src/core/openbgi.c
+index bf12263705..00a0d08f08 100644
+--- a/src/core/openbgi.c
++++ b/src/core/openbgi.c
+@@ -59,8 +59,8 @@ static const DynPool_t kDynPools[5] = {
+ };
+ 
+ // the picture sizes of the size index ("80 61"), the last entry unused
+-static const int kScreenWidths[8] = {320, 640, 800, 1024, 1152, 1280, 1600, 0};
+-static const int kScreenHeights[8] = {240, 480, 600, 768, 864, 960, 1200, 0};
++static const int kScreenWidths[16] = {320, 640, 800, 1024, 1152, 1280, 1600, 0};
++static const int kScreenHeights[16] = {240, 480, 600, 768, 864, 960, 1200, 0};
+ 
+ // the parameters of the text functions ("91 9A"): function 0 on, 0x80000001 0x10000, 0x80000007 on
+ static const int32_t kTextFunc[TEXT_FUNC_MAX] = {1, 0, 0x10000, 0, 0, 0, 0, 0, 1, 0, 0, 0};
+diff --git a/src/include/bgi/core.h b/src/include/bgi/core.h
+index f17fa6b5a4..8a4c72a157 100644
+--- a/src/include/bgi/core.h
++++ b/src/include/bgi/core.h
+@@ -409,8 +409,8 @@ struct OpenBGI
+ 		int sizeIndex;       // the picture size: an index into the size table
+ 		int pixelMode;       // 0 = 16-bit, 1 = 32-bit pixels
+ 		int displayEnabled;  // "90 01": nothing is presented while 0
+-		int screenWidths[8]; // the picture sizes by size index (Display_InitSizeTable, "81 60")
+-		int screenHeights[8];
++		int screenWidths[16]; // the picture sizes by size index (Display_InitSizeTable, "81 60"): 8 entries, 16 from 1.659
++		int screenHeights[16];
+ 		int frameW, frameH;           // what the window manager adds around the client area, pixels
+ 		int screenW, screenH;         // the screen size (halved for two monitors side by side)
+ 		int aspectClass;              // 0 4:3 and others, 1 5:4, 2 16:10, 3 5:3, 4 1024x600, 5 16:9
+diff --git a/src/include/bgi/display.h b/src/include/bgi/display.h
+index c45325366f..9b65f47d79 100644
+--- a/src/include/bgi/display.h
++++ b/src/include/bgi/display.h
+@@ -30,6 +30,7 @@
+ /* The picture sizes by size index: the generation's defaults
+  * (Display_InitSizeTable), and from 1.492 on whatever "81 60" set. */
+ void Display_InitSizeTable(OpenBGI_t* o);
++unsigned Display_SizeCount(OpenBGI_t* o); // the entries "80 60" and "81 60" take: 4, 8 from 1.492, 16 from 1.659
+ int Display_SetSizeEntry(OpenBGI_t* o, int idx, int w, int h); // "81 60": 0 ok, 1 bad index, 2 bad size
+ void Display_GetPictureSize(OpenBGI_t* o, int* w, int* h);     // of the current size index
+ 
+diff --git a/src/sys/display.c b/src/sys/display.c
+index 94870b8fa4..81ea43b89c 100644
+--- a/src/sys/display.c
++++ b/src/sys/display.c
+@@ -44,16 +44,25 @@ static void Display_ClientSize(OpenBGI_t* o, int picW, int picH, int* w, int* h)
+ }
+ 
+ // Install the generation's size table (start-up, once the engine profile is known).
++// the entries of the size table: 4 before 1.492, 8 from 1.492, 16 from 1.659
++unsigned Display_SizeCount(OpenBGI_t* o)
++{
++	if(o->engine.profile->gen >= GEN_1_659)
++		return 16;
++	return o->engine.profile->gen >= GEN_1_492 ? 8 : 4;
++}
++
+ void Display_InitSizeTable(OpenBGI_t* o)
+ {
+-	static const int w158[8] = {320, 640, 800, 1024, 0, 0, 0, 0}; // 1.58 .. 1.66: four modes
+-	static const int h158[8] = {240, 480, 600, 768, 0, 0, 0, 0};
+-	static const int w169[8] = {320, 640, 800, 1024, 1152, 1280, 1600, 0}; // 1.69
+-	static const int h169[8] = {240, 480, 600, 768, 864, 960, 1200, 0};
+-	static const int w494[8] = {320, 640, 800, 1024, 1024, 1024, 1280, 1920}; // 1.492 .. 1.654
+-	static const int h494[8] = {240, 480, 600, 768, 576, 600, 720, 1080};
+-	static const int w659[8] = {320, 640, 800, 1024, 1024, 1280, 1280, 1920}; // 1.659 on
+-	static const int h659[8] = {240, 480, 600, 768, 576, 960, 720, 1440};
++	static const int w158[16] = {320, 640, 800, 1024, 0, 0, 0, 0}; // 1.58 .. 1.66: four modes
++	static const int h158[16] = {240, 480, 600, 768, 0, 0, 0, 0};
++	static const int w169[16] = {320, 640, 800, 1024, 1152, 1280, 1600, 0}; // 1.69
++	static const int h169[16] = {240, 480, 600, 768, 864, 960, 1200, 0};
++	static const int w494[16] = {320, 640, 800, 1024, 1024, 1024, 1280, 1920}; // 1.492 .. 1.654
++	static const int h494[16] = {240, 480, 600, 768, 576, 600, 720, 1080};
++	// 1.659 on: sixteen entries (the later builds of 1.659.2 have them all; the first eight are the same)
++	static const int w659[16] = {320, 640, 800, 1024, 1024, 1280, 1280, 1920, 1920, 2560, 2560, 3840, 3840, 1600, 1366, 960};
++	static const int h659[16] = {240, 480, 600, 768, 576, 960, 720, 1440, 1080, 1920, 1440, 2880, 2160, 900, 768, 540};
+ 	const int *w = w169, *h = h169;
+ 	if(o->engine.profile->gen <= GEN_1_66)
+ 		w = w158, h = h158;
+@@ -68,7 +77,7 @@ void Display_InitSizeTable(OpenBGI_t* o)
+ // "81 60" (1.492 on): redefine a size entry; 0 ok, 1 bad index, 2 bad size.
+ int Display_SetSizeEntry(OpenBGI_t* o, int idx, int w, int h)
+ {
+-	if((unsigned)idx >= 8)
++	if((unsigned)idx >= Display_SizeCount(o))
+ 		return 1;
+ 	if(w <= 0 || h <= 0)
+ 		return 2;
+diff --git a/src/vm/ops_gfx0.c b/src/vm/ops_gfx0.c
+index 10840e0b02..776ac74af4 100644
+--- a/src/vm/ops_gfx0.c
++++ b/src/vm/ops_gfx0.c
+@@ -75,8 +75,9 @@ static int Opcode_Gfx0_DisplayEnable(OpenBGI_t* o, Thread_t* t) // 90 01: f →
+ static int Opcode_Gfx0_SetFps(OpenBGI_t* o, Thread_t* t) // 90 02: fps →
+ {
+ 	uint32_t fps = Thread_Pop(t);
+-	// 1.58 accepted 0 .. 1000 as a signed value; from 1.64 the rate must be at least 1
+-	if(o->engine.profile->gen == GEN_1_58 ? (int)fps < 0 || (int)fps > 1000 : fps < 1 || fps > 1000)
++	// 1.58 accepted 0 .. 1000 as a signed value; from 1.64 the rate must be at least 1; 1.659 takes 0
++	// again (no limit: the display's own rate, as Present_SetRate keeps it)
++	if(o->engine.profile->gen == GEN_1_58 ? (int)fps < 0 || (int)fps > 1000 : fps < (o->engine.profile->gen >= GEN_1_659 ? 0u : 1u) || fps > 1000)
+ 		GFX_ERROR(o, t, MSG_BAD_FRAME_RATE, (int)fps);
+ 	Present_SetRate(o, (int)fps);
+ 	return 0;
+diff --git a/src/vm/ops_gfx1.c b/src/vm/ops_gfx1.c
+index dbad4a01e9..ff3a279fcc 100644
+--- a/src/vm/ops_gfx1.c
++++ b/src/vm/ops_gfx1.c
+@@ -56,6 +56,19 @@ static int Opcode_Gfx1_SetPresentAlways(OpenBGI_t* o, Thread_t* t)
+ 	return 0;
+ }
+ 
++/* 91 0A (1.659 on): feature, on →
++ * Turns one of the build's renderer features on or off, by a number
++ * (0x01220000 and 0x80111600 are the ones known to be asked for).  The
++ * features are of the original's renderer, which has no counterpart
++ * here: the values are taken and nothing changes. */
++static int Opcode_Gfx1_SetRenderFeature(OpenBGI_t* o, Thread_t* t)
++{
++	(void)o;
++	Thread_Pop(t);
++	Thread_Pop(t);
++	return 0;
++}
++
+ /* 91 06 (1.616 on): x, y →
+  * An offset added to the draw position of every object whose followOffset
+  * parameter is set (setParam 0xC4, the default); the display is redrawn in
+@@ -1360,6 +1373,7 @@ void Vm_Optable91Init(OpenBGI_t* o)
+ {
+ 	static const OpEntry_t ops[] = {
+ 		{0x00, Opcode_Gfx1_SetPresentAlways, GEN_1_653, GEN_LAST},
++		{0x0A, Opcode_Gfx1_SetRenderFeature, GEN_1_659, GEN_LAST},
+ 		{0x06, Opcode_Gfx1_SetGlobalOffset, GEN_1_616, GEN_LAST},
+ 		{0x55, Opcode_Gfx1_SpriteLinkMask, GEN_1_529, GEN_LAST},
+ 		{0x09, Opcode_Gfx1_SetSizeLimitSelect, GEN_1_653, GEN_LAST},
+diff --git a/src/vm/ops_sys.c b/src/vm/ops_sys.c
+index da6df3a6b3..cd231057ad 100644
+--- a/src/vm/ops_sys.c
++++ b/src/vm/ops_sys.c
+@@ -1128,7 +1128,7 @@ static int Opcode_Sys_SetDisplayMode(OpenBGI_t* o, Thread_t* t) // 80 60: sizeId
+ 	uint32_t fullscreen = Thread_Pop(t), pixelMode = Thread_Pop(t), sizeIdx = Thread_Pop(t);
+ 	if(pixelMode >= 2)
+ 		ScriptError(o, MSG_BAD_PIXEL_MODE, t);
+-	if(sizeIdx >= (o->engine.profile->gen >= GEN_1_492 ? 8u : 4u)) // the size table has eight entries from 1.492 on, four before
++	if(sizeIdx >= Display_SizeCount(o)) // the size table has eight entries from 1.492 on, sixteen from 1.659, four before
+ 		ScriptError(o, MSG_BAD_SCREEN_SIZE, t);
+ 	SetDisplayMode(o, (int)sizeIdx, (int)pixelMode, (int)fullscreen);
+ 	return 0;

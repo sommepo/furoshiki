@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -54,6 +55,7 @@ class CoresActivity : ReaderScreen() {
         val name: String,
         val pcEngine: Boolean,
         val builtIn: Boolean,
+        val builtInDisabled: Boolean,
         val installed: CoreStore.Installed?,
         val installedSize: Long,
         val listed: CoreStore.IndexCore?,
@@ -100,8 +102,10 @@ class CoresActivity : ReaderScreen() {
     private lateinit var bandBar: ProgressBar
     private lateinit var scroll: ScrollView
     private lateinit var column: LinearLayout
+    private lateinit var selectionBar: LinearLayout
     private lateinit var status: TextView
     private lateinit var defaults: TextView
+    private val marked = LinkedHashSet<String>()
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) fromFile(uri)
@@ -148,6 +152,11 @@ class CoresActivity : ReaderScreen() {
         column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, 0, pad, dp(16f)) }
         scroll = ScrollView(this).apply { addView(column); isFillViewport = true }
         content.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        selectionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        content.addView(selectionBar)
         status = note("").apply { setPadding(pad, dp(4f), pad, dp(6f)) }
         content.addView(status)
 
@@ -165,6 +174,8 @@ class CoresActivity : ReaderScreen() {
         })
         open = savedInstanceState?.getString("open") ?: intent.getStringExtra(EXTRA_CORE)
         details = intent.getStringExtra(EXTRA_CONSOLE)
+        returnOnInstall = intent.getBooleanExtra(EXTRA_RETURN_ON_INSTALL, false)
+        autoInstall = intent.getStringArrayListExtra(EXTRA_AUTO_INSTALL)?.filter { it.isNotBlank() }.orEmpty()
         submit {
             CoreStore.locked(cores) { CoreStore.cleanUp(cores) }
             readRows()
@@ -190,10 +201,17 @@ class CoresActivity : ReaderScreen() {
 
     /** The console whose core's page was asked for from its options; null from the Settings. */
     private var details: String? = null
+    private var returnOnInstall = false
+    private var autoInstall: List<String> = emptyList()
+    private var autoInstallStarted = false
+    private var installedAny = false
 
     private fun back() {
         if (open != null && details == null) {
             open = null
+            show()
+        } else if (open == null && marked.isNotEmpty()) {
+            marked.clear()
             show()
         } else {
             finish()
@@ -296,11 +314,27 @@ class CoresActivity : ReaderScreen() {
         submit {
             val kept = File(filesDir, "core-index").apply { mkdirs() }
             var note = ""
-            fun one(address: String, copy: File): List<CoreStore.IndexCore> = try {
-                val text = CoreStore.fetchText(address)
-                val parsed = CoreStore.parseIndex(text)
-                copy.writeText(text)
-                parsed
+            fun one(address: String, copy: File, signed: Boolean): List<CoreStore.IndexCore> = try {
+                val sigCopy = File(copy.parentFile, "${copy.name}.sig")
+                if (signed) {
+                    val fetched = CoreStore.fetchSignedIndex(address)
+                    if (fetched == null) {
+                        copy.writeText(CoreStore.EMPTY_INDEX)
+                        sigCopy.delete()
+                        emptyList()
+                    } else {
+                        val (bytes, sig) = fetched
+                        val parsed = CoreStore.parseIndex(bytes.toString(Charsets.UTF_8))
+                        copy.writeBytes(bytes)
+                        sigCopy.writeText(sig + "\n")
+                        parsed
+                    }
+                } else {
+                    val text = CoreStore.fetchText(address)
+                    val parsed = CoreStore.parseIndex(text)
+                    copy.writeText(text)
+                    parsed
+                }
             } catch (e: CoreStore.CoreError) {
                 note = e.message.orEmpty()
                 emptyList()
@@ -309,7 +343,16 @@ class CoresActivity : ReaderScreen() {
                 // No connection at all is "offline"; a server that answered with an error is not.
                 val offline = e is java.net.UnknownHostException || e is java.net.ConnectException ||
                     e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException
-                val last = runCatching { CoreStore.parseIndex(copy.readText()) }.getOrNull()
+                val last = runCatching {
+                    val bytes = copy.readBytes()
+                    val text = bytes.toString(Charsets.UTF_8)
+                    val empty = text.trim() == CoreStore.EMPTY_INDEX
+                    if (signed && !empty) {
+                        val sig = File(copy.parentFile, "${copy.name}.sig").readText()
+                        if (!CoreStore.verifyIndex(bytes, sig)) return@runCatching null
+                    }
+                    CoreStore.parseIndex(text)
+                }.getOrNull()
                 if (note.isEmpty()) note = when {
                     !offline -> "Couldn't load the list of cores. Try again later"
                     last != null -> "Offline · showing the cores last listed"
@@ -317,13 +360,19 @@ class CoresActivity : ReaderScreen() {
                 }
                 last ?: emptyList()
             }
-            var found = one(CoreStore.INDEX_URL, File(kept, "public.json"))
+            var found = one(CoreStore.INDEX_URL, File(kept, "public.json"), signed = true)
             val extra = extraIndexAddress()
-            if (extra.isNotEmpty()) found = CoreStore.merge(found, one(extra, File(kept, "extra.json")))
+            if (extra.isNotEmpty()) found = CoreStore.merge(found, one(extra, File(kept, "extra.json"), signed = false))
             post {
                 index = found
                 indexNote = note
-                submit { readRows() }
+                submit {
+                    readRows()
+                    if (!autoInstallStarted && autoInstall.isNotEmpty()) {
+                        autoInstallStarted = true
+                        post { install(autoInstall) }
+                    }
+                }
             }
         }
     }
@@ -335,6 +384,7 @@ class CoresActivity : ReaderScreen() {
     /** Every row again, from the disk and the index (on the worker). */
     private fun readRows() {
         val installed = CoreStore.installed(cores)
+        Places.refreshCores(this, installed.values)
         val records = runCatching { ScanService.records(this) }.getOrDefault(emptyMap())
         val ids = LinkedHashMap<String, String>()
         for ((key, file) in Places.CORES) ids[idOf(file)] = key
@@ -369,7 +419,10 @@ class CoresActivity : ReaderScreen() {
                     Places.ENGINES[key]?.let { engine -> listOf(name, engine).filter { it.isNotEmpty() }.joinToString(" · ") } ?: name
                 },
                 pcEngine = (listed?.kind ?: if (Places.isPcEngine(key)) "pc engine" else "console") == "pc engine",
-                builtIn = Places.CORES[key] == CoreStore.coreFile(id) && File(built, CoreStore.coreFile(id)).isFile,
+                builtIn = Places.CORES[key] == CoreStore.coreFile(id) && !File(cores, "$id.disabled").isFile &&
+                    File(built, CoreStore.coreFile(id)).isFile,
+                builtInDisabled = Places.CORES[key] == CoreStore.coreFile(id) && File(cores, "$id.disabled").isFile &&
+                    File(built, CoreStore.coreFile(id)).isFile,
                 installed = about,
                 installedSize = if (about != null) folderSize(File(cores, id)) else 0L,
                 listed = listed,
@@ -411,6 +464,8 @@ class CoresActivity : ReaderScreen() {
     }
 
     private fun show() {
+        val present = rows.mapTo(HashSet()) { it.id }
+        marked.retainAll(present)
         val row = open?.let { id -> rows.firstOrNull { it.id == id } }
         if (open != null && row == null && rows.isNotEmpty()) open = null
         showBand()
@@ -418,6 +473,7 @@ class CoresActivity : ReaderScreen() {
         if (row != null) {
             listBar.visibility = View.GONE
             defaults.visibility = View.GONE
+            selectionBar.visibility = View.GONE
             page(row)
             return
         }
@@ -458,6 +514,7 @@ class CoresActivity : ReaderScreen() {
         }
         if (two && shown.size % 2 == 1) line?.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         if (shown.isEmpty() && rows.isNotEmpty()) column.addView(note("No cores match").apply { setPadding(0, dp(16f), 0, 0) })
+        showSelectionBar(shown)
         val installedCount = rows.count { it.installed != null || it.builtIn }
         status.text = listOf(
             said.takeIf { it.isNotEmpty() },
@@ -467,16 +524,90 @@ class CoresActivity : ReaderScreen() {
         ).filterNotNull().joinToString(" · ")
     }
 
+    private fun toggleMark(id: String) {
+        if (!marked.remove(id)) marked.add(id)
+        show()
+    }
+
+    private fun showSelectionBar(shown: List<Row>) {
+        selectionBar.removeAllViews()
+        if (marked.isEmpty()) {
+            selectionBar.visibility = View.GONE
+            return
+        }
+        selectionBar.visibility = View.VISIBLE
+        selectionBar.addView(rule())
+        val pad = dp(12f)
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, dp(6f), pad, dp(6f))
+        }
+        val selectedRows = rows.filter { it.id in marked }
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        left.addView(caps("${marked.size} selected", 11f, accent))
+        val allShown = shown.isNotEmpty() && shown.all { it.id in marked }
+        left.addView(link(if (allShown) "Clear" else "Select all") {
+            if (allShown) marked.clear() else shown.forEach { marked.add(it.id) }
+            show()
+        }.apply { setPadding(dp(12f), dp(4f), dp(8f), dp(4f)) })
+        bar.addView(left, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val busy = working != null
+        val installable = selectedRows.filter {
+            ((it.update || it.canInstall) && it.pick?.asset != null) || (it.installed == null && !it.builtIn && it.builtInDisabled)
+        }
+        if (installable.isNotEmpty() && !busy) {
+            val bytes = installable.sumOf { it.pick?.asset?.size ?: 0L }
+            val sz = megabytes(bytes)
+            val allUpdates = installable.all { it.update }
+            val verb = if (allUpdates) "Update" else "Install"
+            val count = if (installable.size > 1) " ${installable.size}" else ""
+            val label = if (sz.isNotEmpty()) "$verb$count · $sz" else "$verb$count"
+            actions.addView(button(label, strong = true) {
+                val ids = installable.map { it.id }
+                marked.clear()
+                install(ids)
+            })
+        }
+        val removable = selectedRows.filter { it.installed != null || it.builtIn }
+        if (removable.isNotEmpty() && !busy) {
+            val label = if (removable.size > 1) "Remove ${removable.size}…" else "Remove…"
+            actions.addView(button(label, strong = false) { askRemoveMany(removable) })
+        }
+        if (actions.childCount > 0) {
+            bar.addView(HorizontalScrollView(this).apply { addView(actions) })
+        }
+        selectionBar.addView(bar)
+    }
+
     private fun cell(r: Row): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(64f)
         isFocusable = true
         isClickable = true
-        background = android.util.TypedValue().let { value ->
-            theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
-            context.getDrawable(value.resourceId)
+        val isMarked = r.id in marked
+        if (isMarked) {
+            setBackgroundColor(ColorUtils.setAlphaComponent(accent, 36))
+        } else {
+            background = android.util.TypedValue().let { value ->
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
+                context.getDrawable(value.resourceId)
+            }
         }
         setOnClickListener {
+            if (marked.isNotEmpty()) {
+                toggleMark(r.id)
+                return@setOnClickListener
+            }
             // A core that is here opens on its options, on the home page; one to install, on its page.
             if ((r.installed != null || r.builtIn) && Places.coreFile(this@CoresActivity, r.key).isFile) {
                 HomeScreen.openFromGame(this@CoresActivity, HomeScreen.OPEN_CORE, r.key)
@@ -487,11 +618,23 @@ class CoresActivity : ReaderScreen() {
                 scroll.scrollTo(0, 0)
             }
         }
+        setOnLongClickListener {
+            toggleMark(r.id)
+            true
+        }
+        val box = CheckBox(context).apply {
+            isChecked = isMarked
+            contentDescription = "Select ${r.system}"
+            setOnClickListener { toggleMark(r.id) }
+        }
+        addView(box, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(4f) })
+
+        val detailsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(body(r.system, 17f), LinearLayout.LayoutParams(0, WRAP, 1f))
         val (said, strong) = stateOf(r)
         top.addView(caps(said, 11f, if (strong) accent else muted))
-        addView(top)
+        detailsCol.addView(top)
         val size = if (r.installed != null) r.installedSize else r.pick?.asset?.size ?: 0L
         val version = r.installed?.let { i -> "r${i.revision}".takeIf { i.revision > 0 } }
         val facts = listOfNotNull(
@@ -500,7 +643,8 @@ class CoresActivity : ReaderScreen() {
             megabytes(size).takeIf { it.isNotEmpty() },
             r.inLibrary.takeIf { it > 0 }?.let { "$it in library" },
         )
-        addView(note(facts.joinToString(" · ")))
+        detailsCol.addView(note(facts.joinToString(" · ")))
+        addView(detailsCol, LinearLayout.LayoutParams(0, WRAP, 1f))
         setPadding(0, dp(10f), 0, dp(10f))
     }.let { cell ->
         LinearLayout(this).apply {
@@ -546,11 +690,16 @@ class CoresActivity : ReaderScreen() {
                     strong = true
                 ) { install(listOf(r.id)) }
             )
+            r.installed == null && !r.builtIn && r.builtInDisabled -> actions.addView(
+                button("Install", strong = true) { install(listOf(r.id)) }
+            )
         }
         if (r.previous != null && working != r.id) {
             actions.addView(button(if (r.previous > 0) "Roll back to r${r.previous}" else "Roll back", strong = false) { askRollBack(r) })
         }
-        if (r.installed != null && working != r.id) actions.addView(button("Remove…", strong = false) { askRemove(r) })
+        if ((r.installed != null || r.builtIn) && working != r.id) {
+            actions.addView(button("Remove…", strong = false) { askRemove(r) })
+        }
         if (actions.childCount > 0) column.addView(HorizontalScrollView(this).apply { addView(actions) })
 
         val notices = ArrayList<Pair<String, Boolean>>()
@@ -640,6 +789,23 @@ class CoresActivity : ReaderScreen() {
         val row = rows.firstOrNull { it.id == id }
         val release = row?.pick?.release
         val asset = row?.pick?.asset
+        if (row != null && (release == null || asset == null) && row.builtInDisabled) {
+            working = id
+            workDone = 0
+            workTotal = 0
+            cancel = false
+            said = ""
+            submit {
+                val result = try {
+                    CoreStore.locked(cores) { File(cores, "${row.id}.disabled").delete() }
+                    "Installed the ${row.system} core"
+                } catch (e: Exception) {
+                    "Couldn't install the ${row.system} core: ${e.message ?: e.javaClass.simpleName}"
+                }
+                finished(result)
+            }
+            return
+        }
         if (row == null || release == null || asset == null) return next()
         working = id
         workDone = 0
@@ -652,8 +818,27 @@ class CoresActivity : ReaderScreen() {
     private fun finished(text: String) = post {
         working = null
         said = text
+        if (text.startsWith("Installed ")) installedAny = true
         next()
-        submit { readRows() }
+        submit {
+            readRows()
+            if (returnOnInstall && working == null && queue.isEmpty()) {
+                val targetConsole = details
+                val ready = if (!targetConsole.isNullOrEmpty()) {
+                    Places.CORES[targetConsole]?.let { File(Places.corePath(this, it)).isFile } == true
+                } else {
+                    installedAny
+                }
+                if (ready) {
+                    post {
+                        if (!isFinishing && !isDestroyed) {
+                            setResult(RESULT_OK)
+                            finish()
+                        }
+                    }
+                }
+            }
+        }
         show()
     }
 
@@ -797,11 +982,40 @@ class CoresActivity : ReaderScreen() {
         showDialog(
             MaterialAlertDialogBuilder(this)
                 .setTitle("Remove the ${r.system} core?")
-                .setMessage(
-                    "Games stay in the library and saves stay in the default folder." +
-                        if (r.builtIn) " The bundled core will be used again." else ""
-                )
-                .setPositiveButton("Remove") { _, _ -> change(r, "Removed the ${r.system} core") { CoreStore.remove(cores, r.id) } }
+                .setMessage("Your games, saves and settings will be kept.")
+                .setPositiveButton("Remove") { _, _ ->
+                    marked.remove(r.id)
+                    change(r, "Removed the ${r.system} core") { CoreStore.remove(cores, r.id) }
+                }
+                .setNegativeButton("Cancel", null)
+        )
+    }
+
+    private fun askRemoveMany(targets: List<Row>) {
+        if (targets.isEmpty()) return
+        if (targets.size == 1) {
+            askRemove(targets[0])
+            return
+        }
+        showDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Remove ${targets.size} cores?")
+                .setMessage("Your games, saves and settings will be kept.")
+                .setPositiveButton("Remove") { _, _ ->
+                    marked.clear()
+                    submit {
+                        val result = try {
+                            CoreStore.locked(cores) {
+                                for (r in targets) CoreStore.remove(cores, r.id)
+                            }
+                            "Removed ${targets.size} cores"
+                        } catch (e: Exception) {
+                            "Couldn't remove the selected cores: ${e.message ?: e.javaClass.simpleName}"
+                        }
+                        post { said = result }
+                        readRows()
+                    }
+                }
                 .setNegativeButton("Cancel", null)
         )
     }
@@ -849,5 +1063,9 @@ class CoresActivity : ReaderScreen() {
          * Settings › Cores › a core): Back goes back to the options, not to the list.
          */
         const val EXTRA_CONSOLE = "console"
+        /** Finish and return to the caller once the requested core(s) finish installing. */
+        const val EXTRA_RETURN_ON_INSTALL = "return_on_install"
+        /** Core ids to queue for download automatically once the index loads. */
+        const val EXTRA_AUTO_INSTALL = "auto_install"
     }
 }

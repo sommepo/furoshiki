@@ -136,6 +136,10 @@ std::vector<InstalledCore> FindInstalledCores(const std::vector<std::string>& fo
     std::set<std::string> seen;
     const auto add = [&](const fs::path& file, bool own) {
         const std::string id = CoreIdOfFile(Utf8Of(file.filename()));
+        std::error_code error;
+        if (!own && !user_data.empty() && fs::is_regular_file(PathOf(user_data) / PathOf(id + ".disabled"), error)) {
+            return;
+        }
         if (id.empty() || !seen.insert(id).second) {
             return;
         }

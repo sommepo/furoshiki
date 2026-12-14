@@ -302,7 +302,11 @@ class GameScriptsActivity : ReaderScreen() {
                     ScriptStore.parseIndex(list)
                 }
                     .onSuccess { lists[key] = it }
-                    .onFailure { problems.add("${Places.shortName(key)}: ${it.message ?: it.javaClass.simpleName}") }
+                    .onFailure {
+                        // A PC engine's list that the scripts repository does not have yet: no scripts.
+                        if (it is ScriptStore.NotThere && Places.isPcEngine(key)) lists.remove(key)
+                        else problems.add("${Places.shortName(key)}: ${it.message ?: it.javaClass.simpleName}")
+                    }
             }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
@@ -954,6 +958,7 @@ class GameScriptsActivity : ReaderScreen() {
         /** The scripts repository's folder of each console the app plays. */
         private val LISTS = linkedMapOf(
             "psp" to "psp", "dc" to "dreamcast", "3ds" to "3ds", "nds" to "nds", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "vita",
+            "system4" to "system4", "bgi" to "bgi",
         )
 
         /** The console a game's ID is of, where neither a list nor the library says. */

@@ -175,6 +175,9 @@ private:
     void CoresChanged();
     /// Whether the core of this id is loaded in the program now (its file cannot be replaced).
     [[nodiscard]] bool CoreLoaded(const QString& id) const;
+    /// Offers a one-time core download prompt for existing profiles upgrading with zero cores installed.
+    void OfferCoreMigrationIfNeeded();
+    bool core_migration_waiting{false};
     /// Ends the program and starts it again (Settings › Cores, for an update of a loaded core).
     void RestartProgram();
     /// The installed core of a console, or null.
@@ -262,7 +265,7 @@ private:
     void OpenGameScripts(const QString& key);
     /// Furoshiki's file for a console the program plays (apps/reader-home-<key>.json, the
     /// format every reader app writes): its games, and with `stats` what was read of them.
-    void WriteOwnFile(const QString& key, bool stats);
+    void WriteOwnFile(const QString& key, bool stats, bool scanned = false);
     /// A game played here is kept in program/games.json, so that it stays listed.
     void RememberGame(const QString& key, const QString& id, const QString& path);
     void ShowGame(bool shown);
@@ -418,6 +421,12 @@ private:
     // A core's game that has no script, read by OCR from the core's own picture (core_ocr.h;
     // line_titles.h, Lines::CoreGame).
     class CoreOcr* core_ocr{};
+    struct PendingPlay {
+        QString path;
+        QString app;
+        QString key;
+    };
+    PendingPlay pending_play; ///< A game waiting for its missing core to be installed from Settings › Cores
     QString ocr_pending;  ///< A game's file the wizard asked to be read by OCR: added once it says which game it is
     QString ocr_said;     ///< What was last said of the helper over the game (each state once)
     /// The wizard's: the game of `path` (a console's key, or none) goes on the shelf read by OCR and plays.

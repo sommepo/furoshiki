@@ -335,8 +335,14 @@ public:
     }
     /// The settings at Cores: the list, or the page of the core `id`.
     void ShowCores(const QString& id = {});
+    /// Whether Settings › Cores is currently open.
+    [[nodiscard]] bool CoresActive() const { return CoresShown(); }
+    /// Closes the settings pages and returns to the shelf.
+    void ClosePages() { SetPages(false); }
     /// The settings pages at Game scripts, one console's games (its key) or every console's.
     void ShowScripts(const QString& console = {});
+    /// Closes settings pages and focuses the Library shelf on the given console/system section.
+    void ShowLibraryConsole(const QString& console, const QString& system);
     /// The Saves page (saves_panel.h), made at the first call with the page's own callbacks; the
     /// caller gives it the consoles and save sync. Without it there is no such page.
     SavesPanel* EnableSaves();
@@ -447,11 +453,11 @@ public:
         hook_stop = std::move(stop);
     }
     /// A script's words the page does not know go here (the program's: lines-say, strip-lookup).
-    /// The first steps (welcome_page.inc): a dictionary, the games, Anki. Opened by itself on a
-    /// first start with nothing set up (WelcomeIfFirst, once the program's parts are in place),
-    /// and from Settings, About, Setup.
+    /// The first steps (welcome_page.inc): game folders, cores, dictionaries, Anki. Opened by itself
+    /// on a first start with nothing set up (WelcomeIfFirst, once the program's parts are in place),
+    /// and from Settings, About, Setup. Returns true when setup (or the unfinished prompt) opened.
     void OpenWelcome();
-    void WelcomeIfFirst();
+    bool WelcomeIfFirst();
     /// The first steps from `step` on.
     void OpenWelcomeAt(int step);
     /// No welcome by itself in this run (a test's, a picture's).

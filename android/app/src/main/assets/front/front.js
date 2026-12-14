@@ -76,7 +76,7 @@ const made_up = {
     {id: 'APP-PARANORMASIGHT', title: 'PARANORMASIGHT_ THE SEVEN MYSTERIES OF HONJO', path: 'app:app.gamenative/a#1', console: 'app', system: 'Another app', via: 'GameNative', chars: 5120, activeMs: 1900000, last: '2026-11-18'},
   ]),
   ocrSet: () => JSON.stringify(['PCSG00488']),
-  setupSteps: () => JSON.stringify(['folders', 'dictionaries', 'anki', 'gamenative']),
+  setupSteps: () => JSON.stringify(['folders', 'cores', 'dictionaries', 'anki', 'gamenative']),
   // "#…,hasdict": a dictionary is installed (the setup's dictionary step is then done by itself).
   hasDictionary: () => location.hash.includes('hasdict'),
   // "#…,nobios": the PS2 has no BIOS and the Vita's firmware is still zipped.
@@ -1473,7 +1473,7 @@ function biosRow(key) {
  * prompt existing installs on update. Dismissing with Back defers the step to the next launch;
  * returning from a folder picker or sub-screen continues via Front.reload.
  */
-const SETUP_NAMES = {folders: 'Game folders', dictionaries: 'Dictionaries', anki: 'Anki', gamenative: 'GameNative'};
+const SETUP_NAMES = {folders: 'Game folders', cores: 'Cores', dictionaries: 'Dictionaries', anki: 'Anki', gamenative: 'GameNative'};
 function setupSteps() {
   try { return JSON.parse(host.setupSteps?.() || '["folders"]').filter(step => SETUP_NAMES[step]); } catch (e) { return ['folders']; }
 }
@@ -1537,6 +1537,44 @@ function runSetup() {
       if (!adding && at === 1) { if ($('scan').textContent) state.scanAsked = true; else scanForGames(); }
       setTimeout(runSetup, 350);
     }, state.setupNote(), {cancel: false});
+  } else if (step === 'cores') {
+    const offer = (() => {
+      try { return JSON.parse(host.coresOffer?.() || '{}'); } catch (e) { return {}; }
+    })();
+    if ((offer.installed || 0) > 0) {
+      next();
+      state.setupPassed = [...(state.setupPassed || []), step];
+      state.setupAsked = null;
+      setTimeout(runSetup, 50);
+      return;
+    }
+    const needed = Array.isArray(offer.needed) ? offer.needed : [];
+    const total = offer.totalBytes || 0;
+    const fmtMb = b => b < (1 << 20) ? '1 MB' : `${Math.round(b / (1 << 20))} MB`;
+    if (needed.length > 0 && total > 0) {
+      const label = needed.length === 1
+        ? `Get ${needed[0].system} · ${fmtMb(total)}`
+        : `Get ${needed.length} cores · ${fmtMb(total)}`;
+      const systems = needed.map(c => c.system).filter(Boolean).join(', ');
+      pick(title, [label, 'Choose cores…', 'Not now'], 0, at => {
+        if (at === 2) { next(); setTimeout(runSetup, 350); return; }
+        state.setupAsked = null;
+        if (at === 0 && host.installCores) host.installCores(needed.map(c => c.id).join(','));
+        else host.open('cores');
+      }, systems, {cancel: false});
+    } else if (offer.offline) {
+      pick(title, ['Open cores…', 'Continue'], 1, at => {
+        if (at === 1) { next(); setTimeout(runSetup, 350); return; }
+        state.setupAsked = null;
+        host.open('cores');
+      }, "Couldn't load the core list. You can install cores later in Settings › Cores.", {cancel: false});
+    } else {
+      pick(title, ['Choose cores…', 'Not now'], 0, at => {
+        if (at === 1) { next(); setTimeout(runSetup, 350); return; }
+        state.setupAsked = null;
+        host.open('cores');
+      }, 'Install cores for the systems you play, or add them later in Settings › Cores.', {cancel: false});
+    }
   } else if (step === 'dictionaries') {
     // Done once a dictionary is installed, or when it is skipped: not by opening the screen.
     if (host.hasDictionary?.()) {

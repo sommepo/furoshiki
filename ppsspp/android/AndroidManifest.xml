@@ -12,10 +12,12 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 	<uses-feature android:name="android.hardware.type.pc" android:required="false" />
 
     <!-- I tried using android:maxSdkVersion="29" on WRITE/READ_EXTERNAL_STORAGE, but that made
@@ -27,10 +29,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="archos.permission.FULLSCREEN.FULL" />
     <uses-permission-sdk-23 android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission-sdk-23 android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission-sdk-23 android:name="android.permission.TRANSMIT_IR" />
     <uses-permission-sdk-23 android:name="android.permission.CAMERA" />
     <uses-permission-sdk-23 android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- AndroidX minimum SDK workaround. We don't care if it's broken on older versions. -->
     <uses-sdk tools:overrideLibrary="androidx.appcompat.resources,androidx.appcompat,androidx.fragment,androidx.drawerlayout,androidx.vectordrawable.animated,androidx.vectordrawable,androidx.viewpager,androidx.loader,androidx.activity,androidx.annotation,androidx.customview,androidx.cursoradapter,androidx.arch,androidx.collection,androidx.core,androidx.versionedparcelable,androidx.interpolator,androidx.lifecycle,androidx.loader,androidx.savedstate,androidx.lifecycle.viewmodel,androidx.lifecycle.livedata,androidx.lifecycle.livedata.core,androidx.arch.core,androidx.documentfile"/>
@@ -40,14 +42,6 @@
         android:normalScreens="true"
         android:smallScreens="true"
         android:xlargeScreens="true" />
-    <!-- Reader fork: adding cards to AnkiDroid through its content provider. -->
-    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
-
-    <queries>
-        <package android:name="com.ichi2.anki" />
-        <provider android:authorities="com.ichi2.anki.flashcards" />
-    </queries>
-
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -60,9 +54,10 @@
         <meta-data android:name="android.max_aspect" android:value="2.4" />
         <activity
             android:name=".PpssppActivity"
-            android:configChanges="locale|keyboard|keyboardHidden|navigation|uiMode"
+            android:configChanges="locale|keyboard|keyboardHidden|navigation|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density"
             android:theme="@style/ppsspp_style"
 			android:launchMode="singleInstance"
+			android:resizeableActivity="true"
             android:exported="true">
             <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
             <intent-filter>
@@ -111,6 +106,7 @@
         <activity
             android:name=".ShortcutActivity"
             android:label="@string/shortcut_name"
+            android:theme="@style/Theme.ShortcutChooser"
             android:exported="true">
             <intent-filter>
                 <category android:name="android.intent.category.DEFAULT" />
@@ -124,69 +120,25 @@
 		<activity android:name=".DocumentResultProxyActivity"
 			android:theme="@style/Theme.ProxyTransparent"
 			android:launchMode="standard" />
+		<receiver
+			android:name=".AchievementsHostOverrideReceiver"
+			android:exported="true">
+			<intent-filter>
+				<action android:name="org.ppsspp.ppsspp.action.SET_ACHIEVEMENTS_HOST_OVERRIDE" />
+				<action android:name="org.ppsspp.ppsspp.action.CLEAR_ACHIEVEMENTS_HOST_OVERRIDE" />
+			</intent-filter>
+		</receiver>
+		<!-- For sharing our files with other apps (System_ShareFile). Each share grants access to one file. -->
+		<provider
+			android:name="androidx.core.content.FileProvider"
+			android:authorities="${applicationId}.fileprovider"
+			android:exported="false"
+			android:grantUriPermissions="true">
+			<meta-data
+				android:name="android.support.FILE_PROVIDER_PATHS"
+				android:resource="@xml/file_paths" />
+		</provider>
         <profileable android:shell="true" android:enabled="true" />
-
-        <!-- Reader fork: the reading layer's own screens, and the files it hands to Anki. -->
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.ReaderSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_settings"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.ReaderStatsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_statistics"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.ReaderGamesActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.CrtSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.DictionaryManagerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_dictionaries"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.AnkiSetupActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_anki_setup"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.ReaderStartActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_start_title"/>
-        <activity
-            android:name="org.ppsspp.ppsspp.reader.ui.ReaderBacklogActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_backlog"/>
-
-        <provider
-            android:name="org.ppsspp.ppsspp.reader.ReaderFileProvider"
-            android:authorities="${applicationId}.reader.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/reader_file_paths" />
-        </provider>
     </application>
 
 </manifest>

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Configure and build xsystem4 as a core of Furoshiki for Windows (x86-64), cross-compiled with
+# MinGW: build-core-windows/out/reader_core_xsystem4.dll and, beside it, xsystem4/ with the
+# engine's shaders and fonts. It cannot be run on this machine (no Wine here).
+#   tools/reader/build-core-windows.sh [ninja targets...]
+#
+# The libraries come from tools/reader/setup-windows.sh (XSYSTEM4_WINDOWS_PREFIX); the compiler
+# is the other forks' MinGW (READER_MINGW, as melonds/tools/reader/env.sh names it); meson,
+# ninja, pkg-config, flex and bison come from the Linux build's conda prefix (its pkg-config
+# itself, not the wrapper that adds the prefix's own libraries). cglm is built from upstream's wrap.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
+windows="${XSYSTEM4_WINDOWS_PREFIX:-$HOME/.local/share/xsystem4-reader/windows}/root"
+mingw="${READER_MINGW:-$HOME/.local/share/eden-reader/mingw/root/usr}"
+build="${READER_CORE_WINDOWS_BUILD:-$root/build-core-windows}"
+jobs="${READER_JOBS:-4}"
+[ -f "$windows/mingw64/lib/libSDL2.a" ] || { echo "no Windows libraries: run tools/reader/setup-windows.sh" >&2; exit 1; }
+export PATH="$host/bin:$PATH"
+# The compiler was unpacked from its packages, not installed: it finds its libraries here.
+export LD_LIBRARY_PATH="$mingw/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+mkdir -p "$build"
+export TMPDIR="$build"
+limit=(systemd-run --user --scope -q -p "MemoryMax=${READER_BUILD_MEMORY_MAX:-6G}"
+       -E "PATH=$PATH" -E "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" -E "TMPDIR=$TMPDIR")
+if [ ! -f "$build/build.ninja" ]; then
+  # The sources include <Windows.h>, which Windows' file system finds; MinGW's header is windows.h.
+  mkdir -p "$build/include"
+  echo '#include <windows.h>' > "$build/include/Windows.h"
+  t="$mingw/bin/x86_64-w64-mingw32"
+  cat > "$build/cross.ini" <<EOF
+[binaries]
+c = '$t-gcc-posix'
+cpp = '$t-g++-posix'
+ar = '$t-gcc-ar-posix'
+strip = '$t-strip'
+windres = '$t-windres'
+pkg-config = '$host/bin/pkg-config.bin'
+
+[properties]
+pkg_config_libdir = '$windows/mingw64/lib/pkgconfig'
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+EOF
+  "${limit[@]}" meson setup "$build" "$root" --cross-file "$build/cross.ini" \
+    -Dlibretro=true -Ddefault_library=static -Ddebugger=disabled -Dopengles=disabled \
+    -Dbuildtype=release --prefix="$build/out" --datadir=share \
+    -Dc_args="-I$build/include" -Dcpp_args="-I$build/include"
+fi
+"${limit[@]}" ninja -C "$build" -j "$jobs" "$@"
+if [ $# -eq 0 ]; then
+  "${limit[@]}" ninja -C "$build" install >/dev/null
+  rm -rf "$build/out/xsystem4"
+  mkdir -p "$build/out/xsystem4"
+  cp -r "$root/shaders" "$root/fonts" "$build/out/xsystem4/"
+  echo "$build/out/reader_core_xsystem4.dll"
+fi

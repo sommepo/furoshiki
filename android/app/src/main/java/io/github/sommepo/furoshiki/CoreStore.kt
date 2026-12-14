@@ -25,6 +25,7 @@ import org.json.JSONObject
  *
  * The folder is internal storage, `filesDir/cores`, as external storage is mounted noexec:
  *   <id>/        an installed core (core.json, libreader_core_<id>.so, COPYING.txt, SOURCE.txt, licenses/)
+ *   <id>.disabled ignore any copy packaged in the APK
  *   <id>.prev/   the revision before, for Roll back
  *   <id>.new/    an unpack not finished (cleared under the lock)
  *   <id>.loading the core was being started; still there later, it crashed doing so
@@ -87,6 +88,8 @@ object CoreStore {
         val sourceUrl: String,
         val sourceCommit: String,
         val local: Boolean,
+        val gameId: String,
+        val pad: List<Int>?,
     )
 
     class Pick(val release: Release?, val asset: Asset?, val needsProgram: String)
@@ -242,8 +245,8 @@ object CoreStore {
         return out.toByteArray()
     }
 
-    /** Fetches a text (the index) from an https, http or file address. */
-    fun fetchText(address: String): String {
+    /** Fetches raw bytes from an https, http or file address; returns null on HTTP 404. */
+    fun fetchBytes(address: String): ByteArray? {
         val url = URL(address)
         val scheme = url.protocol.lowercase()
         if (scheme != "https" && scheme != "http" && scheme != "file") {
@@ -255,14 +258,36 @@ object CoreStore {
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             http?.let {
-                // No index published at the address yet: no cores to download, not an error.
-                if (it.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return EMPTY_INDEX
+                if (it.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return null
                 if (it.responseCode !in 200..299) throw IOException("server returned HTTP ${it.responseCode}")
             }
-            return connection.getInputStream().use { readBounded(it, 4 shl 20).toString(Charsets.UTF_8) }
+            return connection.getInputStream().use { readBounded(it, 4 shl 20) }
         } finally {
             http?.disconnect()
         }
+    }
+
+    /** Fetches a text (the index) from an https, http or file address. */
+    fun fetchText(address: String): String =
+        fetchBytes(address)?.toString(Charsets.UTF_8) ?: EMPTY_INDEX
+
+    /** Verifies raw index bytes against a hex-encoded detached Ed25519 signature. */
+    fun verifyIndex(bytes: ByteArray, signatureHex: String, publicKeyHex: String = Ed25519.PUBLIC_KEY_HEX): Boolean =
+        Ed25519.verifyHex(bytes, signatureHex, publicKeyHex)
+
+    /**
+     * Fetches a signed index and its detached `.sig` file, verifying Ed25519 before returning.
+     * Returns null if the index itself returns HTTP 404 (no cores published yet).
+     */
+    fun fetchSignedIndex(address: String, publicKeyHex: String = Ed25519.PUBLIC_KEY_HEX): Pair<ByteArray, String>? {
+        val bytes = fetchBytes(address) ?: return null
+        val sigBytes = fetchBytes("$address.sig")
+            ?: throw CoreError("Couldn't verify the core list signature. Try again later.")
+        val sig = sigBytes.toString(Charsets.UTF_8).trim()
+        if (!verifyIndex(bytes, sig, publicKeyHex)) {
+            throw CoreError("Couldn't verify the core list signature. Try again later.")
+        }
+        return bytes to sig
     }
 
     // ---- Installed cores ----
@@ -274,7 +299,11 @@ object CoreStore {
             root.optString("id"), root.optString("key"), root.optString("name"), root.optString("system"),
             root.optString("short"), root.optInt("revision"), root.optString("upstream_version"),
             root.optInt("api_version"), root.optString("min_program"), root.optString("licence"),
-            root.optString("source_url"), root.optString("source_commit"), root.optString("source") == "local"
+            root.optString("source_url"), root.optString("source_commit"), root.optString("source") == "local",
+            root.optString("game_id"), root.optJSONArray("android_pad")?.let { bits ->
+                if (bits.length() != 16) return null
+                List(16) { bits.optInt(it, -1) }.also { if (it.any { bit -> bit !in 0..63 }) return null }
+            }
         )
     }
 
@@ -284,7 +313,8 @@ object CoreStore {
         for (dir in cores.listFiles().orEmpty().sortedBy { it.name }) {
             if (!dir.isDirectory || dir.name.contains('.')) continue
             val about = runCatching { parseInstalled(File(dir, "core.json").readText()) }.getOrNull() ?: continue
-            if (about.id == dir.name && File(dir, coreFile(about.id)).isFile) out[about.id] = about
+            if (about.id == dir.name && usableId(about.id) && usableId(about.key) &&
+                File(dir, coreFile(about.id)).isFile) out[about.id] = about
         }
         return out
     }
@@ -550,6 +580,7 @@ object CoreStore {
             ?: throw CoreError("it isn't a Furoshiki core (it has no core.json)")
         val about = parseInstalled(text) ?: throw CoreError("it isn't a Furoshiki core (its core.json can't be read)")
         if (!usableId(about.id)) throw CoreError("its core.json has no usable id")
+        if (!usableId(about.key)) throw CoreError("its core.json has no usable console key")
         if (wantId != null && about.id != wantId) throw CoreError("it is the ${about.id} core, not $wantId")
         if (about.apiVersion != API_VERSION) {
             throw CoreError(if (about.apiVersion > API_VERSION) "This core needs a newer version of Furoshiki." else "This core needs an older version of Furoshiki.")
@@ -600,7 +631,7 @@ object CoreStore {
             throw CoreError("couldn't remove it. Close any game and try again")
         }
         File(cores, "$id.loading").delete()
-        mark.delete()
+        if (!mark.renameTo(File(cores, "$id.disabled"))) throw CoreError("couldn't finish removal")
     }
 
     /** Puts the revision before back, the current one dropped. Under the lock. */

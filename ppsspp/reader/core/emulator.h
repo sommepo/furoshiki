@@ -3,11 +3,6 @@
 
 #pragma once
 
-// A core of Furoshiki has no save sync of its own (the program is the client).
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-#include "reader/save_sync/host.h"
-#endif
-
 // What the emulator's own files call. Every call from an upstream file into the reader goes
 // through this header, and carries a "Reader fork" comment where it is made.
 
@@ -36,25 +31,6 @@ void OnStateLoaded();
 /// Once per frame of the display (60 times a second of the game's time).
 void OnFrame();
 
-/// A frontend's function that loads the profile of the game that was just loaded. Runs on the
-/// emulator's thread, with the game's ID as its disc gives it ("ULJS00219").
-void SetGameLoadedCallback(std::function<void(const std::string& game_id)> callback);
-
-/// A frontend's function for when the game is gone.
-void SetGameStoppedCallback(std::function<void()> callback);
-
-/// One of the emulator's own menus asks for the reader ("menu": what the reader offers for
-/// the running game; "settings": its own page). A frontend says how that is answered.
-void SetMenuCallback(std::function<void(const std::string& what)> callback);
-void OpenMenu(const std::string& what);
-
-/// Whether the game of this ID has a text profile, for the emulator's game list. A frontend
-/// that keeps profiles somewhere of its own says how that is known; without one the answer
-/// is false and the caller looks in the emulator's assets.
-void SetProfileCheck(std::function<bool(const std::string& game_id)> check);
-bool HasProfileCheck();
-bool HasProfile(const std::string& game_id);
-
 extern std::atomic<bool> g_any_hooks;
 bool IsHookedSlow(uint32_t pc);
 /// True when the reader wants to be called before the instruction at `pc` runs.
@@ -67,30 +43,7 @@ void DispatchHook(uint32_t pc);
 /// What the PSP is about to play: `frames` stereo frames of 32-bit samples at 44.1 kHz.
 void OnAudio(const int32_t* samples, std::size_t frames);
 
-/// A key or a controller's button went down or up, before the emulator maps it to anything
-/// (key codes as the emulator numbers them, which is as Android does). True when the reader
-/// keeps it for itself: its cursor's button, its clicks, its statistics button.
-bool FilterKey(int device, int key_code, bool down);
-/// Presses or releases a button of the PSP, by the number of its bit in the button word.
-void PressButton(int bit, bool down);
-/// Puts the game's stick at rest (for when the reader's cursor takes the sticks).
-void RestSticks();
 /// A stick moved. True when the game must see it at rest instead.
 bool FilterStick(int stick, float x, float y);
-
-
-/// The Android app's Save sync page hands its settings here (reader_jni_common.cpp): save sync
-/// is started if it is not yet (reader/ui/save_sync_screen.cpp), and given them.
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-void ConfigureSaveSync(const SaveSync::Host::Settings& settings);
-#endif
-/// Starts save sync if it is not yet (reader/ui/save_sync_screen.cpp); whether it is now.
-bool EnsureSaveSync();
-
-/// Going on to the next choice (reader/core/next_choice.h): not in this emulator yet
-/// (Reader::ConsoleTraits::HasNextChoice is false); these do nothing.
-void ToggleNextChoice();
-[[nodiscard]] bool GoingToNextChoice();
-void SetNextChoiceCallback(std::function<void(bool running, int end, std::uint64_t passed)> callback);
 
 } // namespace Reader::Emu

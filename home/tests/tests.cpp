@@ -2897,6 +2897,23 @@ function handler(regs, index) {
                                       QStringLiteral("KANJIDIC: 2026-12-01")}));
     }
 
+    {
+        // The PSP scripts of a game on two discs that are one program built twice (D.C.I&II
+        // P.S.P., Grisaia no Kajitsu): each pair is the same after the lines that name the disc.
+        const QDir psp(QStringLiteral(HOME_SOURCE_DIR "/../ppsspp/assets/reader/profiles"));
+        const auto body = [&psp](const char* name) {
+            QFile file(psp.filePath(QString::fromLatin1(name)));
+            if (!file.open(QIODevice::ReadOnly)) {
+                return QByteArray();
+            }
+            const QByteArray all = file.readAll();
+            const qsizetype at = all.indexOf("-- The two discs are one program");
+            return at > 0 ? all.mid(at) : QByteArray();
+        };
+        CHECK(!body("ULJM05718.lua").isEmpty() && body("ULJM05718.lua") == body("ULJM05719.lua"));
+        CHECK(!body("ULJM06232.lua").isEmpty() && body("ULJM06232.lua") == body("ULJM06233.lua"));
+    }
+
     // The built-in OCR engine (ocr_local.h, ocr_engines.h): the list built in, and with
     // READER_OCR_ENGINE_DIR naming a folder with meikiocr, a game's picture read through the
     // client as the helper's lines come, from the lower third, once it stands still.

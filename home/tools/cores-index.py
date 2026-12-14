@@ -7,6 +7,8 @@
                          [--kind console|"pc engine"] [--runs-on TEXT] [--saves-note TEXT]
                          [--unique-types a,b]
     tools/cores-index.py check INDEX
+    tools/cores-index.py sign INDEX --key KEY [--out SIG]
+    tools/cores-index.py verify INDEX [--sig SIG] --pubkey HEX
 
 add: the release in ZIP (tools/core-zip.py) put into INDEX (made when there is none): the core's
 entry from its core.json, the release by its revision, the platform's download with its size,
@@ -23,6 +25,12 @@ import sys
 import zipfile
 
 PLATFORMS = ("windows-x64", "linux-x64", "android-arm64", "android-x64")
+
+
+# The consoles whose cores play a PC game engine's games (play_settings.h's IsPcEngine).
+PC_ENGINES = {"system4", "bgi"}
+# Cores of the dev line alone: Eden's (the Switch) and the Rance X fork's System 4 core.
+NEVER_PUBLIC = {"eden", "xsystem4_rancex"}
 
 
 def load(path: pathlib.Path) -> dict:
@@ -62,7 +70,7 @@ def add(args) -> int:
         index["cores"].append(entry)
     entry.update({
         "console": core["key"],
-        "kind": args.kind or entry.get("kind") or ("pc engine" if core["key"] == "system4" else "console"),
+        "kind": args.kind or entry.get("kind") or ("pc engine" if core["key"] in PC_ENGINES else "console"),
         "name": core.get("name", ""),
         "system": core.get("system", ""),
         "short_name": core.get("short", ""),
@@ -122,8 +130,8 @@ def check(args) -> int:
         if core["id"] in ids:
             problems.append(f"{core['id']} twice")
         ids.add(core["id"])
-        if core["id"] == "eden":
-            problems.append("eden: never in the public index")
+        if core["id"] in NEVER_PUBLIC:
+            problems.append(f"{core['id']}: never in the public index")
         revisions = [r.get("revision", 0) for r in core.get("releases", [])]
         if revisions != sorted(revisions, reverse=True):
             problems.append(f"{core['id']}: releases not newest first")
@@ -139,6 +147,35 @@ def check(args) -> int:
         print(problem)
     print(f"cores-index: {len(ids)} cores, {len(problems)} problem(s)", file=sys.stderr)
     return 1 if problems else 0
+
+
+def sign(args) -> int:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    seed = bytes.fromhex(args.key.read_text(encoding="utf-8").strip())
+    if len(seed) != 32:
+        print(f"cores-index: {args.key} must hold 64 hex chars (32-byte Ed25519 seed)", file=sys.stderr)
+        return 1
+    priv = Ed25519PrivateKey.from_private_bytes(seed)
+    data = args.index.read_bytes()
+    sig = priv.sign(data).hex()
+    out = args.out or pathlib.Path(str(args.index) + ".sig")
+    out.write_text(sig + "\n", encoding="utf-8")
+    print(f"cores-index: signed {args.index} -> {out}")
+    return 0
+
+
+def verify(args) -> int:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    sig_path = args.sig or pathlib.Path(str(args.index) + ".sig")
+    try:
+        pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(args.pubkey.strip()))
+        sig = bytes.fromhex(sig_path.read_text(encoding="utf-8").strip())
+        pub.verify(sig, args.index.read_bytes())
+    except Exception as exc:
+        print(f"cores-index: signature verification failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"cores-index: signature OK ({args.index})")
+    return 0
 
 
 def main() -> int:
@@ -157,8 +194,22 @@ def main() -> int:
     one.add_argument("--max-glibc", default="")
     two = sub.add_parser("check")
     two.add_argument("index", type=pathlib.Path)
+    three = sub.add_parser("sign")
+    three.add_argument("index", type=pathlib.Path)
+    three.add_argument("--key", type=pathlib.Path, required=True)
+    three.add_argument("--out", type=pathlib.Path)
+    four = sub.add_parser("verify")
+    four.add_argument("index", type=pathlib.Path)
+    four.add_argument("--sig", type=pathlib.Path)
+    four.add_argument("--pubkey", required=True)
     args = parser.parse_args()
-    return add(args) if args.command == "add" else check(args)
+    if args.command == "add":
+        return add(args)
+    if args.command == "check":
+        return check(args)
+    if args.command == "sign":
+        return sign(args)
+    return verify(args)
 
 
 if __name__ == "__main__":

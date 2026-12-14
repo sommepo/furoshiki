@@ -3,6 +3,8 @@
 
 package io.github.sommepo.furoshiki.reader
 
+import io.github.sommepo.furoshiki.CoreStore
+import io.github.sommepo.furoshiki.Places
 import io.github.sommepo.furoshiki.reader.ui.TouchButtons
 
 /**
@@ -260,9 +262,55 @@ object Console {
     )
 
 
+    /**
+     * AliceSoft's System 4 games (xsystem4's core): a PC game, played by touch as with a mouse.
+     * Its buttons are libretro's bits: A is Enter, B the right button, R holds Ctrl to skip.
+     */
+    private val SYSTEM4 = Info(
+        key = "system4",
+        appName = "xsystem4",
+        appKey = "xsystem4",
+        mediaPrefix = "xsystem4_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "RANCE01.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/system4/index.json",
+        yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        crtFirstLook = null,
+        touchAll = listOf("up", "down", "left", "right", "r", "a", "b", "start"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("r", "a", "b", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") },
+    )
+
+    /**
+     * BGI (Ethornell) games (OpenBGI's core): a PC game, played by touch as with a mouse. Its
+     * buttons are libretro's bits: B (south) confirms, A (east) cancels, R reads on.
+     */
+    private val BGI = Info(
+        key = "bgi",
+        appName = "openbgi",
+        appKey = "openbgi",
+        mediaPrefix = "openbgi_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "SUBARASHIKIHIBI10TH.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/bgi/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        crtFirstLook = null,
+        touchAll = listOf("up", "down", "left", "right", "r", "b", "a", "start"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("r", "b", "a", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") },
+    )
 
     private val TABLE = listOf(
         PSP, DREAMCAST, THREE_DS, PLAYSTATION, PS2, VITA, DS,
+        SYSTEM4, BGI,
     ).associateBy { it.key }
 
     /** Before a game: any console's ID, so that the reader's screens list every game's script. */
@@ -273,9 +321,26 @@ object Console {
 
     private val current: Info get() = chosen ?: PSP
 
+    /** The standard controller layout, optionally mapped to the core's native bits. */
+    internal fun fromManifest(core: CoreStore.Installed): Info {
+        val pad = core.pad?.toIntArray()
+        fun bit(index: Int) = pad?.get(index) ?: index
+        val pattern = core.gameId.ifEmpty { "[A-Za-z0-9_-]+" }
+        return Info(
+            key = core.key, appName = core.name, appKey = core.id, mediaPrefix = core.id + "_",
+            gameId = runCatching { Regex(pattern) }.getOrDefault(Regex("[A-Za-z0-9_-]+")),
+            scriptExample = "", gamePage = { "" }, scriptIndexUrl = "",
+            yes = bit(8), no = bit(0), up = bit(4), down = bit(5), left = bit(6), right = bit(7),
+            pressMs = 80L, pickStepMs = 220L, crtFirstLook = null,
+            touchAll = THREE_DS.touchAll, touchLeft = THREE_DS.touchLeft, touchFace = THREE_DS.touchFace,
+            touchButtons = THREE_DS.touchButtons.mapValues { (_, button) -> button.copy(code = bit(button.code)) },
+            pad = pad,
+        )
+    }
+
     /** The console of the game this process plays, by its core's key. */
     fun use(key: String) {
-        chosen = TABLE[key] ?: PSP
+        chosen = TABLE[key] ?: Places.extraCore(key)?.let(::fromManifest) ?: PSP
         ReaderCatalog.forget()
     }
 

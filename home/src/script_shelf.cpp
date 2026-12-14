@@ -34,6 +34,7 @@
 #include "reader/desktop/script_index.h"
 #include "reader/qt/host.h"
 #include "reader/qt/reader_games.h"
+#include "play_settings.h"
 #include "reader/qt/reader_session.h"
 #include "script_shelf.h"
 
@@ -53,6 +54,8 @@ struct ListConsole {
 constexpr ListConsole ListConsoles[] = {
     {"ps1", "PS1", "ps1"},       {"ps2", "PS2", "ps2"}, {"psp", "PSP", "psp"},          {"psvita", "PS Vita", "vita"},
     {"dc", "Dreamcast", "dreamcast"}, {"nds", "DS", "nds"},  {"3ds", "3DS", "3ds"},
+    // The PC engines' cores (IsPcEngine): their game IDs are names such as RANCE01.
+    {"system4", "System 4", "system4"}, {"bgi", "BGI", "bgi"},
 #ifndef HOME_PUBLIC
     {"switch", "Switch", "switch"},
 #endif
@@ -169,7 +172,11 @@ public:
             const QString key = QString::fromLatin1(console.key);
             const QUrl url = ListUrl(console);
             queue.push_back({url, [this, key, url](const std::optional<QByteArray>& bytes, const QString& error) {
-                                 if (!bytes) {
+                                 if (!bytes && not_there && IsPcEngine(key)) {
+                                     // A PC engine's list that the scripts repository does not
+                                     // have yet: no scripts for it, and nothing gone wrong.
+                                     lists.remove(key);
+                                 } else if (!bytes) {
                                      problems.append(QStringLiteral("%1 script list: %2").arg(NameOf(key), error));
                                  } else {
                                      QString why;
@@ -601,11 +608,13 @@ private:
             Job job = std::move(queue.front());
             queue.pop_front();
             if (job.url.isEmpty()) {
+                not_there = false;
                 job.then(std::nullopt, {});
                 continue;
             }
             if (job.url.isLocalFile()) {
                 const auto bytes = ReadFile(job.url.toLocalFile());
+                not_there = !bytes && !QFileInfo::exists(job.url.toLocalFile());
                 job.then(bytes, bytes ? QString() : QStringLiteral("Couldn't read %1").arg(job.url.toLocalFile()));
                 continue;
             }
@@ -620,6 +629,7 @@ private:
                     return;
                 }
                 const AnyGameId any;
+                not_there = done->error() == QNetworkReply::ContentNotFoundError;
                 if (done->error() == QNetworkReply::NoError) {
                     then(done->readAll(), {});
                 } else if (done->error() != QNetworkReply::OperationCanceledError) {
@@ -825,6 +835,8 @@ private:
     std::atomic<bool> cancelled{false};
     QNetworkAccessManager* net;
     QPointer<QNetworkReply> reply;
+    /// The last file asked for is not there (HTTP 404, or no such local file): read by a job's `then`.
+    bool not_there{};
     std::deque<Job> queue;
     std::function<void()> names_pending;
     std::function<void()> finally;

@@ -68,7 +68,10 @@ object ScriptStore {
 
     enum class State { NOT_INSTALLED, INSTALLED, UPDATE, OWN, TOO_NEW }
 
-    class ScriptException(message: String) : Exception(message)
+    open class ScriptException(message: String) : Exception(message)
+
+    /** A file the server does not have (HTTP 404), such as the list of a console with no scripts yet. */
+    class NotThere(message: String) : ScriptException(message)
 
     /** Whether [name] is a names dictionary's file: "names-<title>.zip", the title in lower case. */
     fun isNamesFile(name: String): Boolean = NAMES_FILE.matches(name)
@@ -214,6 +217,7 @@ object ScriptStore {
         connection.readTimeout = 30_000
         try {
             val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) throw NotThere("Could not fetch $address ($code)")
             if (code != HttpURLConnection.HTTP_OK) throw ScriptException("Could not fetch $address ($code)")
             return connection.inputStream.use { it.readBytes() }
         } finally {

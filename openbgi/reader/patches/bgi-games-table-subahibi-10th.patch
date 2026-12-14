@@ -1,0 +1,20 @@
+The games table's line for Subarashiki Hibi 10th Anniversary: product name Subarashikihibi10th,
+programs c4d618f112187b2e, engine profile 1.659 (its BGI.exe is 1.659.2; without the line the
+opcodes choose 1.653).
+Differs from upstream: Cytlan/openbgi e6e9e24 has no line for this game. Kept here, not sent upstream;
+test the game again at each update (../../AGENTS.md).
+Game: Subarashiki Hibi ~Furenzoku Sonzai~ 10th Anniversary.
+
+diff --git a/src/core/version.c b/src/core/version.c
+index 0e26cd332e..cc3cbc191d 100644
+--- a/src/core/version.c
++++ b/src/core/version.c
+@@ -215,6 +215,8 @@ static const struct
+ 	{"YoakemaeyoriRuriironaPS2Win10", "1.659", "cbf86ae9db15c689", NULL},
+ 	{"YoakemaeyoriRuriironaMCWin10", "1.659", "87e9fa900898a306", NULL},
+ 	{"MadoiShirokinoKamikakushi", "1.659", "8feb66b5226d9484", NULL},
++	// Subarashiki Hibi 10th Anniversary (KeroQ), 1.659.2 linked 2020-11-24
++	{"Subarashikihibi10th", "1.659", "c4d618f112187b2e", NULL},
+ 	{"Yumahorome", "1.662", "d3aba0d577667236", NULL},
+ 	{"ArcanaAlchemia", "1.667", "8e07d42f4e3df576", NULL},
+ 	{"HarukaAonoHanayomeni", "1.669", "6a3fd794bb81d38f", NULL},

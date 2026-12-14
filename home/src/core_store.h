@@ -16,6 +16,7 @@
 //   <id>.new/        an unpack not finished (removed at the next start)
 //   <id>.staged/     an update of a core that was loaded, put in place at the next start
 //   <id>.remove      remove this core at the next start
+//   <id>.disabled    ignore copies packaged with the program, even after an upgrade
 //   <id>.rollback    roll this core back at the next start
 //   <id>.loading     the core was being started; still there at a start, it crashed doing so
 //   .tmp/            downloads not finished

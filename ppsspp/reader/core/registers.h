@@ -8,7 +8,7 @@
 // uses it is shared: the repository's shared/); each fork has one, with the same names.
 //
 // The PSP's Allegrex, a MIPS processor: its registers as PPSSPP's JIT hands them over at a
-// hooked instruction (reader/core/emulator.cpp).
+// hooked instruction (reader/core_library/ppsspp_core.cpp).
 
 #include <array>
 #include <cstdio>

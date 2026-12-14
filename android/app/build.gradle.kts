@@ -22,6 +22,7 @@ val coreBuilds = mapOf(
     "reader_core_armsx2" to "armsx2/build-core-android/%s/bin/libreader_core_armsx2.so",
     "reader_core_vita3k" to "vita3k/build-core-android/%s/bin/libreader_core_vita3k.so",
     "reader_core_melonds" to "melonds/build-core-android/%s/bin/libreader_core_melonds.so",
+    // The PC engine cores are published only as downloads (Settings › Cores), never in an APK.
 )
 
 android {
@@ -33,10 +34,10 @@ android {
         applicationId = "io.github.sommepo.furoshiki"
         minSdk = 29
         targetSdk = 35
-        versionCode = 252
+        versionCode = 253
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.157"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.158"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -128,19 +129,24 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
 }
 
-// The cores, each fork's build, under the names GameNative looks for.
+// The cores, each fork's build, under the names GameNative looks for. A zero-core release build
+// (-PreaderBundleCores=false) leaves all cores and core data assets out: users download them
+// from Settings > Cores.
+val bundleCores = providers.gradleProperty("readerBundleCores").orNull != "false"
 val readerCores = tasks.register<Sync>("readerCores") {
     into(layout.buildDirectory.dir("generated/cores"))
-    for (abi in readerAbis) {
-        for ((name, build) in coreBuilds) {
-            val file = File(repository, build.format(abi))
-            if (file.isFile) {
-                from(file) {
-                    into(abi)
-                    rename { "lib$name.so" }
+    if (bundleCores) {
+        for (abi in readerAbis) {
+            for ((name, build) in coreBuilds) {
+                val file = File(repository, build.format(abi))
+                if (file.isFile) {
+                    from(file) {
+                        into(abi)
+                        rename { "lib$name.so" }
+                    }
+                } else {
+                    logger.warn("No $name for $abi: ${file.path} (its tools/reader/build-core-android.sh makes it)")
                 }
-            } else {
-                logger.warn("No $name for $abi: ${file.path} (its tools/reader/build-core-android.sh makes it)")
             }
         }
     }
@@ -154,6 +160,7 @@ val scriptFolders = listOf(
     "ppsspp/assets/reader/profiles", "flycast/reader/profiles", "station/reader/profiles",
     "azahar/src/android/app/src/main/assets/reader/profiles", "armsx2/ARMSX2/app/src/main/assets/reader/profiles",
     "vita3k/reader/profiles", "melonds/reader/profiles",
+    "xsystem4-upstream/reader/profiles", "openbgi/reader/profiles",
 )
 
 // The games' names dictionaries (tools/titles.py: docs/titles.md), made from titles/, which the
@@ -203,8 +210,9 @@ val readerLicences = tasks.register<Exec>("readerLicences") {
     val forks = providers.gradleProperty("readerForks").orNull ?: repository.path
     // The cores this build carries (coreBuilds): Eden's where the build has it.
     val cores = coreBuilds.keys.filter { it.startsWith("reader_core_") }.joinToString(",") { it.removePrefix("reader_core_") }
+    val coreArgs = if (bundleCores) listOf("--cores", cores) else listOf("--no-cores")
     commandLine(listOf("python3", script.path, "--platform", "android", "--root", repository.path,
-        "--forks", forks, "--out", File(out, "licenses").path, "--cores", cores) + if (strict) emptyList() else listOf("--lenient"))
+        "--forks", forks, "--out", File(out, "licenses").path) + coreArgs + if (strict) emptyList() else listOf("--lenient"))
 }
 
 // The page's themes and font, the desktop's (home/themes, home/fonts); the game scripts (above);
@@ -251,22 +259,26 @@ val readerFront = tasks.register<Sync>("readerFront") {
     }
     // Local pre-seeded settings bundled when present (excluded from Git and public builds).
     from(File(repository, "android/private")) { include("setup.json") }
-    from(File(repository, "vita3k/data")) { into("cores/vita3k/data") }
-    from(File(repository, "vita3k/vita3k/shaders-builtin")) { into("cores/vita3k/shaders-builtin") }
-    from(File(repository, "armsx2/ARMSX2/app/src/main/assets/resources")) {
-        into("cores/pcsx2")
-        exclude(
-            "icons/**", "fullscreenui/**", "sounds/**", "cover-placeholder.png", "game_controller_db.txt",
-            "RedumpDatabase.yaml", "fonts/NotoColorEmoji*", "fonts/Twemoji*",
-        )
-    }
-    from(File(repository, "ppsspp/assets")) {
-        into("cores/ppsspp")
-        exclude("debugger/**", "reader/**", "lang/**", "*.ttf", "gamecontrollerdb.txt", "redump.csv")
-    }
-    from(File(repository, "ppsspp/assets/lang")) {
-        into("cores/ppsspp/lang")
-        include("ja_JP.ini", "en_US.ini")
+    if (bundleCores) {
+        from(File(repository, "vita3k/data")) { into("cores/vita3k/data") }
+        from(File(repository, "vita3k/vita3k/shaders-builtin")) { into("cores/vita3k/shaders-builtin") }
+        // System 4's shaders and fonts, with its core: a published APK carries neither (its core
+        // zip has them). The Chinese font is only for Chinese-patched games.
+        from(File(repository, "armsx2/ARMSX2/app/src/main/assets/resources")) {
+            into("cores/pcsx2")
+            exclude(
+                "icons/**", "fullscreenui/**", "sounds/**", "cover-placeholder.png", "game_controller_db.txt",
+                "RedumpDatabase.yaml", "fonts/NotoColorEmoji*", "fonts/Twemoji*",
+            )
+        }
+        from(File(repository, "ppsspp/assets")) {
+            into("cores/ppsspp")
+            exclude("debugger/**", "reader/**", "lang/**", "*.ttf", "gamecontrollerdb.txt", "redump.csv")
+        }
+        from(File(repository, "ppsspp/assets/lang")) {
+            into("cores/ppsspp/lang")
+            include("ja_JP.ini", "en_US.ini")
+        }
     }
 }
 

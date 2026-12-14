@@ -9,7 +9,8 @@ which is which).
 REPO is the repository (home/publish/licenses, home/fonts, titles/LICENSE); FORKS is the checkout
 whose forks the cores were built from, with their submodules (the same folder in a build of a
 whole checkout). --cores names the cores the package has (station, flycast, ppsspp, azahar,
-pcsx2, armsx2, vita3k, melonds); all of the platform's by default.
+pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4 and openbgi, which only their core zips
+carry); all of the platform's by default.
 
 Into DIR it writes:
 - each core's licence (and PCSX2's or ARMSX2's list of its libraries);
@@ -57,10 +58,23 @@ FORKS = {
                              ("melonds/freebios/drastic_bios_readme.txt", "melonDS-FreeBIOS.txt")],
                 "libraries": ["melonds/src/teakra", "melonds/src/fatfs", "melonds/src/tiny-AES-c",
                               "melonds/src/sha1", "melonds/src/xxhash", "melonds/src/dolphin", "melonds/freebios"]},
-    "xsystem4": {"licences": [("xsystem4-upstream/COPYING", "xsystem4-COPYING.txt")],
-                 "parents": ["xsystem4-upstream/subprojects"]},
+    # The PC engine cores. Their engines are under the GPL version 2: "licence" is what a core's
+    # zip says it is under (core-zip.py). "notices" are the fork's own lists of what the core links
+    # or carries, put at the head of its third-party/<core>.txt.
+    "xsystem4": {"licences": [("xsystem4-upstream/COPYING", "xsystem4-COPYING.txt"),
+                              ("xsystem4-upstream/fonts/VL-Gothic-Regular.license", "xsystem4-font-VL-Gothic.txt"),
+                              ("xsystem4-upstream/fonts/HanaMinA.license", "xsystem4-font-HanaMinA.txt")],
+                 "parents": ["xsystem4-upstream/subprojects"], "notices": ["xsystem4-upstream/reader/NOTICES"],
+                 "licence": "GPL-2.0-or-later"},
     "xsystem4_rancex": {"licences": [("xsystem4/COPYING", "xsystem4-rancex-COPYING.txt")],
-                        "parents": ["xsystem4/subprojects"]},
+                        "parents": ["xsystem4/subprojects"], "licence": "GPL-2.0-or-later"},
+    "openbgi": {"licences": [("openbgi/LICENSE", "OpenBGI-LICENSE.txt")], "notices": ["openbgi/NOTICES"],
+                "licence": "GPL-2.0-only"},
+}
+LICENCE_TITLES = {
+    "GPL-3.0": "GNU General Public License, version 3",
+    "GPL-2.0-or-later": "GNU General Public License, version 2 or (at your option) any later version",
+    "GPL-2.0-only": "GNU General Public License, version 2",
 }
 PLATFORM_CORES = {
     "windows": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k"],
@@ -167,9 +181,12 @@ def third_party(forks: pathlib.Path, core: str) -> tuple[str, int]:
     parts = [
         f"The libraries bundled in the {core} core's fork, and their licence files as the fork carries them.\n"
         "Each library is under its own terms, as below. The core is distributed, with the rest of\n"
-        "Furoshiki, under the GNU General Public License, version 3 (COPYING.txt).\n"
+        f"Furoshiki, under the {LICENCE_TITLES[fork.get('licence', 'GPL-3.0')]} (COPYING.txt).\n"
         "This list is made from the fork's folders of bundled libraries: it may name a library the\n"
         "core does not link.\n"]
+    for notice in fork.get("notices", []):
+        text = (forks / notice).read_text(encoding="utf-8", errors="replace").rstrip()
+        parts.append("=" * 78 + f"\n{notice}\n" + "=" * 78 + "\n" + text + "\n")
     seen: dict[str, str] = {}
     unchecked, headers_only = [], []
     for library in libraries:
@@ -249,14 +266,20 @@ def main() -> int:
     parser.add_argument("--forks", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
     parser.add_argument("--cores", default="")
+    parser.add_argument("--no-cores", action="store_true",
+                        help="package carries no cores (write only base program/app licences)")
     parser.add_argument("--lenient", action="store_true",
                         help="report missing texts but do not fail (a dev build in a checkout without every submodule)")
     args = parser.parse_args()
     root, forks, out = args.root.resolve(), args.forks.resolve(), args.out
-    cores = [c for c in args.cores.split(",") if c] or PLATFORM_CORES[args.platform]
+    if args.no_cores:
+        cores = []
+    else:
+        cores = [c for c in args.cores.split(",") if c] or PLATFORM_CORES[args.platform]
     missing = []
     out.mkdir(parents=True, exist_ok=True)
-    (out / "third-party").mkdir(exist_ok=True)
+    if cores:
+        (out / "third-party").mkdir(exist_ok=True)
 
     def put(source: pathlib.Path, name: str):
         if not source.is_file():
@@ -298,7 +321,8 @@ def main() -> int:
         (out / "third-party" / f"{core}.txt").write_text(text, encoding="utf-8")
         print(f"licences: third-party/{core}.txt: {count} libraries")
     if args.platform in ("windows", "linux") and "ppsspp" in cores:
-        # PPSSPP's fonts beside its core (cores/ppsspp): Roboto Condensed (Apache) and Inconsolata (OFL).
+        # PPSSPP's fonts beside its core (cores/ppsspp): Roboto Condensed (Apache), Roboto
+        # SemiCondensed and Inconsolata (OFL). Each notice is read from the font's own name table.
         for font in sorted((forks / "ppsspp/assets").glob("*.ttf")):
             (out / f"PPSSPP-font-{font.stem}.txt").write_text(font_notice(font, root), encoding="utf-8")
     if args.platform == "android" and "armsx2" in cores:

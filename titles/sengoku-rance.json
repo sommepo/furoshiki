@@ -1,0 +1,21 @@
+{
+ "title": "戦国ランス",
+ "english": "Sengoku Rance",
+ "ids": [
+  "RANCE7"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v487",
+ "anilist": null,
+ "guide": null,
+ "jiten": 107253,
+ "jiten_figures": {
+  "difficulty": 2.24,
+  "words": 310955,
+  "decks": [
+   107253
+  ],
+  "fetched": "2026-12-14"
+ }
+}

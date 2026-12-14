@@ -55,13 +55,18 @@ if [ "$public" = 1 ] && ! grep -qx "HOME_PUBLIC:BOOL=ON" "$build/CMakeCache.txt"
   exit 1
 fi
 forks="${READER_HOME_FORKS:-$root/..}"
-# Eden's core is dev-only and must never be included in a published package. Nor, for now, is
-# the System 4 cores (PC games): xsystem4 is published once every Rance title it plays is
-# supported. xsystem4_rancex (the Rance X fork) is never packaged: name it in
-# READER_HOME_PACKAGE_CORES to have it.
+# Eden's core is dev-only and must never be included in a published package. Nor are the PC
+# engine cores: xsystem4 and openbgi are published only as their own zips for Settings › Cores
+# (tools/publish/build-core-zips.sh; release-check.py refuses them in a package).
+# xsystem4_rancex (the Rance X fork) is never published: name it in READER_HOME_PACKAGE_CORES to
+# have it in a dev package.
 eden=""
 { [ "$public" != 1 ] || [ "$edenbuild" = 1 ]; } && [ -d "$forks/eden" ] && eden=" eden"
-cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)}"
+if [ "${READER_HOME_NO_CORES:-0}" = 1 ]; then
+  cores_wanted=""
+else
+  cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)}"
+fi
 if [ "$public" = 1 ] && [ "$edenbuild" != 1 ] && [[ " $cores_wanted " == *" eden "* ]]; then
   echo "package-linux: Eden's core is never in a published package" >&2
   exit 1
@@ -207,7 +212,9 @@ if [ -f "$out/cores/reader_core_xsystem4_rancex.so" ]; then
 fi
 # This machine's folders out of the files' search paths: each finds its libraries in lib.
 "$python" "$here/elf_rpath.py" '$ORIGIN/lib' "$out/reader-home.bin"
-"$python" "$here/elf_rpath.py" '$ORIGIN/../lib' "$out"/cores/*.so
+if compgen -G "$out/cores/*.so" > /dev/null; then
+  "$python" "$here/elf_rpath.py" '$ORIGIN/../lib' "$out"/cores/*.so
+fi
 "$python" "$here/elf_rpath.py" '$ORIGIN' "$out"/lib/*
 find "$out/plugins" -name '*.so' -exec "$python" "$here/elf_rpath.py" '$ORIGIN/../../lib' {} +
 if [ "$web" = 1 ]; then "$python" "$here/elf_rpath.py" '$ORIGIN/../lib' "$out/libexec/QtWebEngineProcess"; fi
@@ -286,20 +293,25 @@ if [ "$public" = 1 ]; then
     [ -f "$core" ] || continue
     core="$(basename "$core" .so)"; cores="$cores${cores:+,}${core#reader_core_}"
   done
-  "$python" "$here/licences.py" --platform linux --root "$src" --forks "$forks" \
-    --out "$licenses" --cores "$cores"
+  if [ -n "$cores" ]; then
+    "$python" "$here/licences.py" --platform linux --root "$src" --forks "$forks" \
+      --out "$licenses" --cores "$cores"
+  else
+    "$python" "$here/licences.py" --platform linux --root "$src" --forks "$forks" \
+      --out "$licenses" --no-cores
+  fi
   lic OFL-DotGothic16.txt "$root/fonts/OFL-DotGothic16.txt"
   # SDL 2 here is sdl2-compat over SDL 3 (conda-forge's), both under the zlib licence.
   lic SDL2-LICENSE.txt "$(ls "$sdl2"/share/licenses/sdl2-compat/LICENSE.txt "$sdl2"/share/licenses/SDL2/LICENSE.txt 2>/dev/null | head -1)"
   [ -f "$sdl2/share/licenses/SDL3/LICENSE.txt" ] && lic SDL3-LICENSE.txt "$sdl2/share/licenses/SDL3/LICENSE.txt"
   lic QuaZip-COPYING.txt "$build/_deps/reader_quazip-src/COPYING"
   lic Opus-COPYING.txt "$build/_deps/reader_opus-src/COPYING"
-  lic DuckStation-LICENSE.txt "$src/station/LICENSE"
-  lic PCSX2-COPYING.GPLv3.txt "$src/pcsx2/COPYING.GPLv3"
-  lic PCSX2-ThirdPartyLicenses.html "$src/pcsx2/bin/docs/ThirdPartyLicenses.html"
-  lic PPSSPP-LICENSE.txt "$src/ppsspp/LICENSE.TXT"
-  lic Flycast-LICENSE.txt "$src/flycast/LICENSE"
-  lic Azahar-license.txt "$src/azahar/license.txt"
+  [ -f "$out/cores/reader_core_station.so" ] && lic DuckStation-LICENSE.txt "$src/station/LICENSE"
+  [ -f "$out/cores/reader_core_pcsx2.so" ] && lic PCSX2-COPYING.GPLv3.txt "$src/pcsx2/COPYING.GPLv3"
+  [ -f "$out/cores/reader_core_pcsx2.so" ] && lic PCSX2-ThirdPartyLicenses.html "$src/pcsx2/bin/docs/ThirdPartyLicenses.html"
+  [ -f "$out/cores/reader_core_ppsspp.so" ] && lic PPSSPP-LICENSE.txt "$src/ppsspp/LICENSE.TXT"
+  [ -f "$out/cores/reader_core_flycast.so" ] && lic Flycast-LICENSE.txt "$src/flycast/LICENSE"
+  [ -f "$out/cores/reader_core_azahar.so" ] && lic Azahar-license.txt "$src/azahar/license.txt"
   [ -f "$out/cores/reader_core_vita3k.so" ] && lic Vita3K-COPYING.txt "$src/vita3k/COPYING.txt"
   [ -f "$out/cores/reader_core_xsystem4.so" ] && lic xsystem4-COPYING.txt "$src/xsystem4-upstream/COPYING"
   [ -f "$out/cores/reader_core_xsystem4_rancex.so" ] && lic xsystem4-rancex-COPYING.txt "$src/xsystem4/COPYING"
@@ -320,7 +332,7 @@ fi
     echo "commit (not a Git checkout)"
   fi
   echo "made $(date -u +%Y-%m-%dT%H:%MZ), needs glibc $newest or newer"
-  echo "cores: $cores_wanted"
+  echo "cores: ${cores_wanted:-none}"
 } > "$out/VERSION"
 (cd "$out/.." && rm -f Furoshiki-linux.tar.gz Furoshiki-linux.tar.gz.sha256 &&
   tar --owner=0 --group=0 -czf Furoshiki-linux.tar.gz Furoshiki &&

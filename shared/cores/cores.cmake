@@ -19,7 +19,9 @@ if(NOT TARGET reader_identify)
 	include("${READER_CORES_DIR}/../identify/identify.cmake")
 endif()
 
-add_library(reader_cores STATIC "${READER_CORES_DIR}/core_manager.cpp" "${READER_CORES_DIR}/core_manager.h")
+add_library(reader_cores STATIC
+	"${READER_CORES_DIR}/core_manager.cpp" "${READER_CORES_DIR}/core_manager.h"
+	"${READER_CORES_DIR}/ed25519.cpp" "${READER_CORES_DIR}/ed25519.h")
 set_target_properties(reader_cores PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
 	POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 target_include_directories(reader_cores PUBLIC "${READER_CORES_DIR}")

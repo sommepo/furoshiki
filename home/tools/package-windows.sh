@@ -107,6 +107,8 @@ for plugin in platforms/qwindows.dll styles/qmodernwindowsstyle.dll \
 done
 # Core DLLs loaded by Furoshiki (each statically links or bundles its own dependencies).
 # Eden's core is dev-only and must never be included in a published package.
+# READER_HOME_NO_CORES=1 builds a zero-core package (users download cores from Settings > Cores).
+if [ "${READER_HOME_NO_CORES:-0}" != 1 ]; then
 for core in "$forks"/station/build-core-windows/bin/reader_core_*.dll \
             "$forks"/flycast/build-core-windows/reader_core_*.dll \
             "$forks"/ppsspp/build-core-windows/reader_core_*.dll \
@@ -163,8 +165,9 @@ if [ -f "$vita3k_core" ]; then
     "$(dirname "$vita3k_core")"/libcrypto-4-x64.dll "$out/cores/"
   cp -r "$(dirname "$vita3k_core")/vita3k" "$out/cores/vita3k"
 fi
-# xsystem4's core (AliceSoft's System 4 games from xsystem4-upstream/; dev line only, never in a
-# published package), one DLL that carries its libraries, with shaders and fonts in cores/xsystem4.
+# xsystem4's core (AliceSoft's System 4 games from xsystem4-upstream/), one DLL that carries its
+# libraries, with shaders and fonts in cores/xsystem4. Never in a published package: it is
+# published only as its own zip for Settings › Cores (tools/publish/build-core-zips.sh).
 xsystem4_core="$forks/xsystem4-upstream/build-core-windows/out/reader_core_xsystem4.dll"
 if [ -f "$xsystem4_core" ] && [ "$public" != 1 ]; then
   mkdir -p "$out/cores"
@@ -178,6 +181,7 @@ fi
 if [ -f "$out/cores/reader_core_ppsspp.dll" ]; then
   cp -r "$forks/ppsspp/assets" "$out/cores/ppsspp"
   rm -rf "$out/cores/ppsspp/debugger" "$out/cores/ppsspp/reader"
+fi
 fi
 # SDL's mappings of controllers it has none of its own for (SDL_GameControllerDB, zlib licence;
 # publish/NOTICES.md), beside the program, which reads it at start.
@@ -209,8 +213,13 @@ if [ "$public" = 1 ]; then
     [ -f "$core" ] || continue
     core="$(basename "$core" .dll)"; cores="$cores${cores:+,}${core#reader_core_}"
   done
-  "$READER_HOST_PREFIX/bin/python3" "$here/licences.py" --platform windows --root "$src" --forks "$forks" \
-    --out "$licenses" --cores "$cores"
+  if [ -n "$cores" ]; then
+    "$READER_HOST_PREFIX/bin/python3" "$here/licences.py" --platform windows --root "$src" --forks "$forks" \
+      --out "$licenses" --cores "$cores"
+  else
+    "$READER_HOST_PREFIX/bin/python3" "$here/licences.py" --platform windows --root "$src" --forks "$forks" \
+      --out "$licenses" --no-cores
+  fi
   # What comes from the build's own downloads and libraries.
   lic SDL2-LICENSE.txt "$(dirname "$READER_SDL2_WINDOWS")/LICENSE.txt"
   lic QuaZip-COPYING.txt "$build/_deps/reader_quazip-src/COPYING"

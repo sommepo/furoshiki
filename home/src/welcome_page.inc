@@ -1,12 +1,78 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// First-run setup flow: on first launch with nothing configured, opens a 3-step setup flow styled
-// like the Add game wizard (each step skippable with Escape): 1) dictionaries, 2) game folders,
-// and 3) optional Anki setup. Reuses the wizard container (Wizard::welcome) for input and
-// transitions, replacing the shared layer's legacy first-start prompts (ReaderController::FirstStart).
+// First-run setup flow: on first launch with nothing configured, opens a 4-step setup flow styled
+// like the Add game wizard (each step skippable with Escape): 1) game folders, 2) cores,
+// 3) dictionaries, and 4) optional Anki setup. Reuses the wizard container (Wizard::welcome) for
+// input and transitions, replacing the shared layer's legacy first-start prompts.
 // Can be reopened from Settings › About › Setup.
 // Included by home_window.cpp after wizard_page.inc, inside namespace Home.
+
+namespace {
+
+struct WelcomeCorePlan {
+    QStringList ids;
+    QStringList systems;
+    qint64 bytes{};
+    int installed{};
+    int available{};
+    bool offline{};
+    QString problem;
+};
+
+QString WelcomeMegabytes(qint64 bytes) {
+    if (bytes <= 0) {
+        return {};
+    }
+    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    return mb < 10.0 ? QStringLiteral("%1 MB").arg(mb, 0, 'f', 1) : QStringLiteral("%1 MB").arg(qRound(mb));
+}
+
+bool HasSavedConsoleData(const QString& shared_folder) {
+    const QDir consoles_dir(shared_folder + QStringLiteral("/program/consoles"));
+    if (!consoles_dir.exists()) {
+        return false;
+    }
+    for (const QString& entry : consoles_dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QDir saves(consoles_dir.filePath(entry + QStringLiteral("/saves")));
+        if (saves.exists() && !saves.entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+WelcomeCorePlan PlanWelcomeCores(const Library& library, CoreShelf* cores) {
+    WelcomeCorePlan plan;
+    if (cores == nullptr) {
+        return plan;
+    }
+    plan.offline = cores->Offline();
+    plan.problem = cores->IndexProblem();
+    QSet<QString> needed_consoles;
+    const QString prefix = QStringLiteral("reader-home-");
+    for (const Game& game : library.games) {
+        if (game.app.startsWith(prefix)) {
+            needed_consoles.insert(game.app.mid(prefix.size()));
+        }
+    }
+    for (const CoreRow& row : cores->Cores()) {
+        if (row.installed) {
+            ++plan.installed;
+        }
+        if (row.listed && row.download_size > 0 && row.needs_program.isEmpty()) {
+            ++plan.available;
+            if (!row.installed && needed_consoles.contains(row.console)) {
+                plan.ids.append(row.id);
+                plan.systems.append(row.system.isEmpty() ? row.id : row.system);
+                plan.bytes += row.download_size;
+            }
+        }
+    }
+    return plan;
+}
+
+} // namespace
 
 void HomeWindow::OpenWelcome() {
     OpenWelcomeAt(0);
@@ -19,59 +85,75 @@ void HomeWindow::OpenWelcomeAt(int step) {
     OpenWizard();
     Wizard& w = *wizard;
     w.welcome = true;
-    w.welcome_step = std::clamp(step, 0, 2);
+    w.welcome_step = std::clamp(step, 0, 3);
     w.welcome_add = false;
     w.welcome_dict_started = false;
+    w.welcome_cores_started = false;
     w.row = 0;
+    if (cores != nullptr && !cores->Fetched()) {
+        cores->Refresh();
+    }
     // "shown" is written when the last step is left (WelcomeNext). Until then the step is kept, so
     // that the next start can go on from it (WelcomeIfFirst).
     QSettings().setValue(QStringLiteral("welcome/step"), w.welcome_step);
     update();
 }
 
-void HomeWindow::WelcomeIfFirst() {
-    // A first start: never shown before, and nothing here yet (no game, no dictionary).
+bool HomeWindow::WelcomeIfFirst() {
+    // A first start: never shown before, and nothing here yet (no game, no dictionary, no saves).
     QSettings settings;
     if (settings.value(QStringLiteral("welcome/shown")).toBool() || wizard_on || dry_welcome_off) {
-        return;
+        return false;
     }
-    const bool dictionaries = setting_value && !setting_value(QStringLiteral("Dictionaries")).startsWith(QStringLiteral("NONE"));
+    const bool has_dicts = setting_value && !setting_value(QStringLiteral("Dictionaries")).startsWith(QStringLiteral("NONE"));
+    const bool has_saves = HasSavedConsoleData(SharedFolder());
     // Left half way with something set up: asked about once. With nothing set up it just opens.
-    // A dictionary installed means the first step is done, whichever step it was closed at.
     const int step = std::max(settings.value(QStringLiteral("welcome/step"), -1).toInt(), 0);
-    if (settings.contains(QStringLiteral("welcome/step")) && (step > 0 || dictionaries || !library.games.isEmpty())) {
+    if (settings.contains(QStringLiteral("welcome/step")) && (step > 0 || has_dicts || !library.games.isEmpty())) {
         settings.setValue(QStringLiteral("welcome/shown"), true);
         settings.remove(QStringLiteral("welcome/step"));
         OpenChoices(QStringLiteral("SETUP IS NOT FINISHED"), {QStringLiteral("Continue setup"), QStringLiteral("Skip")}, 0,
-                    [this, next = std::max(step, dictionaries ? 1 : 0)](int index) {
+                    [this, next = std::clamp(step, 0, 3)](int index) {
                         if (index == 0) {
                             QSettings().remove(QStringLiteral("welcome/shown")); // closed half way again, it asks again
                             OpenWelcomeAt(next);
                         }
                     });
-        return;
+        return true;
     }
-    if (!library.games.isEmpty() || dictionaries) {
-        settings.setValue(QStringLiteral("welcome/shown"), true); // set up before this was asked
-        return;
+    if (!library.games.isEmpty() || has_dicts || has_saves) {
+        settings.setValue(QStringLiteral("welcome/shown"), true); // existing user profile
+        return false;
     }
     OpenWelcome();
+    return true;
 }
 
 int HomeWindow::WelcomeRows() const {
     const Wizard& w = *wizard;
-    // The dictionary: Jitendex, your own, not now. The games: each console's folder, another
-    // way, not now. Anki: set it up, not now.
-    return w.welcome_step == 0 ? 3 : w.welcome_step == 1 ? static_cast<int>(consoles.size()) + 2 : 2;
+    if (w.welcome_step == 0) {
+        return 3; // Add game folder, Add game another way, Continue / Not now
+    }
+    if (w.welcome_step == 1) {
+        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores);
+        return !plan.ids.isEmpty() ? 3 : 2;
+    }
+    if (w.welcome_step == 2) {
+        return 3; // Download recommended, Choose your own, Continue / Not now
+    }
+    return 2; // Set up Anki, Done / Not now
 }
 
 void HomeWindow::WelcomeNext() {
     Wizard& w = *wizard;
-    if (w.welcome_step < 2) {
+    if (w.welcome_step < 3) {
         ++w.welcome_step;
         QSettings().setValue(QStringLiteral("welcome/step"), w.welcome_step);
         w.row = 0;
         wizard_seen_step = -1; // the next step comes in as a step does
+        if (w.welcome_step == 1 && cores != nullptr && !cores->Fetched()) {
+            cores->Refresh();
+        }
         sounds.Play(Sound::Select);
         update();
         return;
@@ -83,7 +165,7 @@ void HomeWindow::WelcomeNext() {
     SetPages(false);
     sounds.Play(Sound::Select);
     if (add) {
-        OpenWizard(); // "Add game another way", asked for at the second step
+        OpenWizard(); // "Add game another way", asked for at the game folders step
     } else {
         Say(QStringLiteral("Setup is done. To run it again: Settings › About › Setup."));
     }
@@ -98,6 +180,43 @@ void HomeWindow::WelcomeAccept() {
         return;
     }
     if (w.welcome_step == 0) {
+        if (w.row == 0) {
+            if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+                Say(QStringLiteral("Couldn't open the folder chooser: there is no display."));
+                return;
+            }
+            if (play != nullptr) {
+                GameFolders(QStringLiteral("all"), QString(), false);
+            } else {
+                sounds.Play(Sound::Refuse);
+            }
+            update();
+            return;
+        }
+        w.welcome_add = true;
+        WelcomeNext();
+        return;
+    }
+    if (w.welcome_step == 1) {
+        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores);
+        if (!plan.ids.isEmpty() && w.row == 0) {
+            if (cores != nullptr) {
+                cores->Install(plan.ids);
+                w.welcome_cores_started = true;
+                WelcomeNext();
+            } else {
+                sounds.Play(Sound::Refuse);
+            }
+            update();
+            return;
+        }
+        // Choose cores / Open cores (works offline for From file…)
+        CloseWizard();
+        ShowCores();
+        update();
+        return;
+    }
+    if (w.welcome_step == 2) {
         if (!setting_step) {
             sounds.Play(Sound::Refuse);
             Say(QStringLiteral("Dictionaries aren't available here yet."));
@@ -130,25 +249,6 @@ void HomeWindow::WelcomeAccept() {
             WelcomeNext();
         }
         update();
-        return;
-    }
-    if (w.welcome_step == 1) {
-        if (w.row < consoles.size()) {
-            // The Consoles page's own picker: a folder of that console's games.
-            if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
-                Say(QStringLiteral("Couldn't open the folder chooser: there is no display."));
-                return;
-            }
-            console_layer = w.row + 1;
-            console_game = 0;
-            // Stay on step 2 after adding a folder so a user with more than one console can add
-            // another folder before continuing.
-            ConsoleHeadAction(2, false);
-            update();
-            return;
-        }
-        w.welcome_add = true;
-        WelcomeNext();
         return;
     }
     if (setting_step) {
@@ -207,58 +307,93 @@ void HomeWindow::PaintWelcome(QPainter& p) {
     const int rows = WelcomeRows();
     w.row = std::clamp(w.row, 0, rows - 1);
 
-    // The head: the way out, which of the three steps this is.
+    // The head: the way out, which of the four steps this is.
     double x = ShelfLeft;
     x += Put(p, small, x, 49, QStringLiteral("‹  LIBRARY"), Mix(l.muted, l.ink, Ease(20, 0, ShelfHovered(20, 0))));
     x += Put(p, small, x, 49, QStringLiteral(" · "), l.muted);
     Put(p, small, x, 49, QStringLiteral("SETUP"), l.ink);
-    static const char* const names[] = {"DICTIONARIES", "GAME SOURCES", "ANKI"};
+    static const char* const names[] = {"GAME FOLDERS", "CORES", "DICTIONARIES", "ANKI"};
     double right = ShelfRight;
     right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF 3 · ").arg(w.welcome_step + 1), l.muted, 1);
+    right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF 4 · ").arg(w.welcome_step + 1), l.muted, 1);
     Put(p, small, right, 49, QLatin1String(names[w.welcome_step]) + QStringLiteral(" · "), l.muted, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 
-    // Step header, option rows, and status facts. Uses direct imperative headings rather than
-    // questions or extra explanatory copy; only the Anki step includes a brief required note.
     QString question, note, key_label;
     QList<QPair<QString, QString>> list, facts;
     QPair<QString, QString> working;
+    double working_share = -1;
     const QString dictionaries = setting_value ? setting_value(QStringLiteral("Dictionaries")) : QString();
     const QString anki = setting_value ? setting_value(QStringLiteral("Anki")) : QString();
     const bool has_dict = !dictionaries.isEmpty() && !dictionaries.startsWith(QStringLiteral("NONE"));
+    const CoreWork core_work = cores != nullptr ? cores->Work() : CoreWork{};
+    const DictionaryWork dict_work = this->dictionaries != nullptr ? this->dictionaries->Work() : DictionaryWork{};
+    if (core_work.busy) {
+        working = {core_work.doing.isEmpty() ? QStringLiteral("INSTALLING CORES") : core_work.doing, QString()};
+        if (core_work.total > 0) {
+            working_share = std::clamp(static_cast<double>(core_work.done) / core_work.total, 0.0, 1.0);
+        }
+    } else if (dict_work.busy) {
+        working = {dict_work.doing.isEmpty() ? QStringLiteral("WORKING") : dict_work.doing, QString()};
+        if (dict_work.total > 0) {
+            working_share = std::clamp(static_cast<double>(dict_work.done) / dict_work.total, 0.0, 1.0);
+        }
+    }
+
     if (w.welcome_step == 0) {
+        question = QStringLiteral("GAME FOLDERS");
+        const int all_folders = play != nullptr ? static_cast<int>(play->Folders(QStringLiteral("all")).size()) : 0;
+        const bool any_folder = all_folders > 0 || !library.games.isEmpty();
+        const QString folder_badge = all_folders == 0 ? QStringLiteral("ALL SYSTEMS")
+                                                      : all_folders == 1 ? QStringLiteral("1 FOLDER")
+                                                                         : QStringLiteral("%1 FOLDERS").arg(all_folders);
+        list = {{QStringLiteral("Add game folder…"), folder_badge},
+                {QStringLiteral("Add game another way"), QStringLiteral("ONE GAME · A WINDOW · A TEXTHOOKER")},
+                {any_folder ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
+        facts = {{QStringLiteral("GAMES IN THE LIBRARY"), QString::number(library.games.size())}};
+        key_label = w.row == 0 ? QStringLiteral("CHOOSE A FOLDER…")
+                  : w.row == 1 ? QStringLiteral("ADD GAME AFTER SETUP")
+                               : (any_folder ? QStringLiteral("NEXT") : QStringLiteral("SKIP"));
+    } else if (w.welcome_step == 1) {
+        question = QStringLiteral("CORES");
+        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores);
+        const bool offline = plan.offline || !plan.problem.isEmpty();
+        const QString installed_label = plan.installed == 0 ? QStringLiteral("NONE INSTALLED")
+                                                            : plan.installed == 1 ? QStringLiteral("1 INSTALLED")
+                                                                                  : QStringLiteral("%1 INSTALLED").arg(plan.installed);
+        facts = {{QStringLiteral("CORES"), installed_label}};
+        if (!plan.ids.isEmpty()) {
+            const QString size = WelcomeMegabytes(plan.bytes);
+            const QString get_title = plan.ids.size() == 1
+                ? QStringLiteral("Get %1 · %2").arg(plan.systems.first(), size)
+                : QStringLiteral("Get %1 cores · %2").arg(plan.ids.size()).arg(size);
+            list = {{get_title, Capitals(plan.systems.join(QStringLiteral(" · ")))},
+                    {QStringLiteral("Choose cores…"), QStringLiteral("SETTINGS › CORES")},
+                    {plan.installed > 0 || core_work.busy ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
+            key_label = w.row == 0 ? Capitals(get_title) : w.row == 1 ? QStringLiteral("OPEN CORES") : QStringLiteral("SKIP");
+        } else if (offline) {
+            list = {{QStringLiteral("Open cores…"), QStringLiteral("FROM FILE…")},
+                    {QStringLiteral("Continue"), QString()}};
+            note = plan.problem.isEmpty()
+                ? QStringLiteral("Couldn't load the core list. You can install cores later in Settings › Cores.")
+                : plan.problem;
+            key_label = w.row == 0 ? QStringLiteral("OPEN CORES") : QStringLiteral("CONTINUE");
+        } else {
+            list = {{QStringLiteral("Choose cores…"), QStringLiteral("BROWSE OR FROM FILE…")},
+                    {plan.installed > 0 || core_work.busy ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
+            if (plan.available > 0) {
+                facts.append({QStringLiteral("AVAILABLE"), QStringLiteral("%1 CORES").arg(plan.available)});
+            }
+            key_label = w.row == 0 ? QStringLiteral("OPEN CORES") : (plan.installed > 0 ? QStringLiteral("NEXT") : QStringLiteral("SKIP"));
+        }
+    } else if (w.welcome_step == 2) {
         question = QStringLiteral("ADD DICTIONARIES");
         list = {{QStringLiteral("Download recommended dictionaries"), QStringLiteral("FREE · 40 MB")},
                 {QStringLiteral("Choose your own…"), QStringLiteral("YOMITAN .ZIP FILES")},
                 {has_dict ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
         facts = {{QStringLiteral("DICTIONARIES"), dictionaries.isEmpty() ? QStringLiteral("NONE INSTALLED") : dictionaries}};
-    }
-    // Dictionary downloads/imports started in step 1 continue in the background while completing
-    // later steps, displaying a progress bar next to the status label (-1 when total is unknown).
-    const DictionaryWork work = this->dictionaries != nullptr ? this->dictionaries->Work() : DictionaryWork{};
-    double working_share = -1;
-    if (work.busy) {
-        working = {work.doing.isEmpty() ? QStringLiteral("WORKING") : work.doing, QString()};
-        if (work.total > 0) {
-            working_share = std::clamp(static_cast<double>(work.done) / work.total, 0.0, 1.0);
-        }
-    }
-    if (w.welcome_step == 0) {
         key_label = w.row == 0 ? QStringLiteral("DOWNLOAD") : w.row == 1 ? QStringLiteral("CHOOSE FILES…") : has_dict ? QStringLiteral("NEXT") : QStringLiteral("SKIP");
-    } else if (w.welcome_step == 1) {
-        question = QStringLiteral("GAME SOURCES");
-        bool any_folder = !library.games.isEmpty();
-        for (const PlayConsole& console : consoles) {
-            const int folders = play != nullptr ? static_cast<int>(play->Folders(console.key).size()) : 0;
-            any_folder = any_folder || folders > 0;
-            list.append({ConsoleFull(console.key, console.name), folders == 0 ? QStringLiteral("CHOOSE A FOLDER…") : folders == 1 ? QStringLiteral("1 FOLDER") : QStringLiteral("%1 FOLDERS").arg(folders)});
-        }
-        list.append({QStringLiteral("Add game another way"), QStringLiteral("ONE GAME · A WINDOW · A TEXTHOOKER")});
-        list.append({any_folder ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()});
-        facts = {{QStringLiteral("GAMES IN THE LIBRARY"), QString::number(library.games.size())}};
-        key_label = w.row < consoles.size() ? QStringLiteral("CHOOSE A FOLDER…") : w.row == rows - 1 ? (any_folder ? QStringLiteral("NEXT") : QStringLiteral("SKIP")) : QStringLiteral("ADD GAME AFTER SETUP");
     } else {
         question = QStringLiteral("ANKI");
         const bool anki_set = !anki.isEmpty() && !anki.startsWith(QStringLiteral("NOT SET")) && anki != QStringLiteral("OFF");
@@ -268,11 +403,12 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         note = QStringLiteral("ANKICONNECT REQUIRED");
         key_label = w.row == 0 ? QStringLiteral("SET UP ANKI…") : QStringLiteral("FINISH");
     }
+
     int working_row = -1;
     if (!working.first.isEmpty()) {
         working_row = static_cast<int>(facts.size());
         facts.append({Capitals(working.first), QString()});
-    } else if (w.welcome_dict_started && w.welcome_step > 0) {
+    } else if (w.welcome_dict_started && w.welcome_step > 2) {
         // Keep the dictionary result visible after a background download or import finishes.
         const bool failed = this->dictionaries != nullptr && !this->dictionaries->Problems().isEmpty() && !has_dict;
         facts.append({QStringLiteral("DICTIONARIES"), failed ? QStringLiteral("FAILED") : dictionaries.isEmpty() ? QStringLiteral("NONE INSTALLED") : dictionaries});
@@ -353,7 +489,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         return;
     }
     const QString foot = w.welcome_step == 0 ? QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ESC SKIP")
-                         : w.welcome_step == 1 ? QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ← BACK   ESC SKIP")
-                                               : QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ← BACK   ESC FINISH");
+                         : w.welcome_step < 3 ? QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ← BACK   ESC SKIP")
+                                              : QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ← BACK   ESC FINISH");
     PutFoot(p, tiny, foot);
 }

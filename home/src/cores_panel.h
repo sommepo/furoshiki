@@ -6,6 +6,7 @@
 #include <functional>
 #include <QList>
 #include <QPointF>
+#include <QSet>
 #include <QWidget>
 #include "core_shelf.h"
 #include "dictionary_panel.h"
@@ -53,10 +54,15 @@ public:
     std::function<void()> program_licences;
     /// A loaded core's options page, by its console's key: false when it has none here.
     std::function<bool(const QString& console)> options;
+    /// Opens the Library filtered to this core's system.
+    std::function<void(const QString& console, const QString& system)> open_library;
+    /// Opens Settings › Game scripts filtered to this core's console.
+    std::function<void(const QString& console)> open_scripts;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
@@ -66,6 +72,7 @@ protected:
 private:
     enum Kind { AnyKind, Consoles, PcEngines };
     enum State { AnyState, Installed, NotInstalled, Updates };
+    enum SortColumn { ByDefault, BySystem, ByCore, ByVersion, BySize, ByLibrary, BySupported, ByState };
     struct Hit {
         QRectF area;
         std::function<void()> act;
@@ -80,11 +87,20 @@ private:
     };
 
     void Filter();
+    void SortBy(SortColumn column);
+    [[nodiscard]] static QString CheckWord(bool short_words);
     void CountGames();
     [[nodiscard]] const CoreRow* RowOf(const QString& id) const;
     [[nodiscard]] QString StateSaid(const CoreRow& row) const;
     void Primary(const CoreRow& row);
     void AskRemove(const CoreRow& row);
+    void AskRemoveMany(const QStringList& ids);
+    void InstallMany(const QStringList& ids);
+    void ToggleMark(const QString& id);
+    void MarkAll(bool on);
+    [[nodiscard]] QStringList Target() const;
+    [[nodiscard]] QStringList RemovableOf(const QStringList& ids) const;
+    [[nodiscard]] QStringList InstallableOf(const QStringList& ids) const;
     void AskRollBack(const CoreRow& row);
     void OpenLicences(const CoreRow& row);
     void OpenSource(const CoreRow& row);
@@ -111,7 +127,11 @@ private:
     bool any_supported{};      ///< The scripts' lists are there to say what is supported
     Kind kind{AnyKind};
     State state{AnyState};
+    SortColumn sort_by{ByDefault};
+    bool sort_down{};
+    bool tight{};
     QString current; ///< The list's chosen core
+    QSet<QString> marked; ///< Cores ticked in the list
     QString open;    ///< The core whose page is shown; empty for the list
     bool from_options{}; ///< `open` was opened from the core's options: back goes there
     void Back();
@@ -119,6 +139,7 @@ private:
     int game_first{};
     QList<Hit> hits;
     int hover_hit{-1};
+    int press_hit{-1};
     int hover_row{-1};
 };
 
