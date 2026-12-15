@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Whether a Windows package, a Linux tarball or an Android APK of Furoshiki may be published.
 
-    tools/release-check.py [--eden] ZIP-OR-APK-OR-TARBALL
-    tools/release-check.py [--eden] --folder FOLDER
+    tools/release-check.py [--eden | --no-cores] ZIP-OR-APK-OR-TARBALL
+    tools/release-check.py [--eden | --no-cores] --folder FOLDER
     tools/release-check.py --core CORE-ZIP
+
+--no-cores: reject bundled cores on every platform, including those available separately.
 
 --core: one core's zip for Settings › Cores (tools/core-zip.py; docs/cores.md, "GPL compliance").
 Refused besides what is refused in a package: Eden's core or files, a core that is not one of the
@@ -161,7 +163,7 @@ def check_text(name: str, data: bytes, personal) -> list:
     return problems
 
 
-def check(members) -> int:
+def check(members, no_cores=False) -> int:
     """MEMBERS: (name, read()) of the package's files, names relative to its folder."""
     personal = markers()
     problems, paths, names = [], 0, []
@@ -171,7 +173,9 @@ def check(members) -> int:
         if "reader_core_eden" in base.lower() and not EDEN:
             problems.append(f"{name}: Eden's core")
         core = re.match(r"(?:lib)?reader_core_([a-z0-9_]+?)(?:_android)?\.", base.lower())
-        if core and core.group(1) not in PUBLIC_CORES and core.group(1) != "eden":
+        if no_cores and core:
+            problems.append(f"{name}: unexpected bundled core")
+        elif core and core.group(1) not in PUBLIC_CORES and core.group(1) != "eden":
             problems.append(f"{name}: not a published core (PUBLIC_CORES in release-check.py)")
         elif core and core.group(1) in DOWNLOADED_ONLY:
             problems.append(f"{name}: a core published only as its own zip, never in a package (DOWNLOADED_ONLY)")
@@ -290,20 +294,23 @@ def main(argv) -> int:
     global EDEN
     if len(argv) == 2 and argv[0] == "--core":
         return check_core(argv[1])
-    if argv[:1] == ["--eden"]:
+    no_cores = argv[:1] == ["--no-cores"]
+    if no_cores:
+        argv = argv[1:]
+    elif argv[:1] == ["--eden"]:
         EDEN, argv = True, argv[1:]
     if len(argv) == 2 and argv[0] == "--folder":
         root = pathlib.Path(argv[1])
         files = sorted(p for p in root.rglob("*") if p.is_file())
-        return check((p.relative_to(root).as_posix(), p.read_bytes) for p in files)
+        return check(((p.relative_to(root).as_posix(), p.read_bytes) for p in files), no_cores)
     if len(argv) == 1 and argv[0].endswith((".tar.gz", ".tgz")):
         # Read as a stream, each file as it comes (check reads a member before asking for the next).
         with tarfile.open(argv[0], "r|gz") as archive:
-            return check((info.name, (lambda info=info: archive.extractfile(info).read())) for info in archive if info.isfile())
+            return check(((info.name, lambda info=info: archive.extractfile(info).read()) for info in archive if info.isfile()), no_cores)
     if len(argv) == 1:
         with zipfile.ZipFile(argv[0]) as archive:
             infos = [info for info in archive.infolist() if not info.is_dir()]
-            return check((info.filename, (lambda info=info: archive.read(info))) for info in infos)
+            return check(((info.filename, lambda info=info: archive.read(info)) for info in infos), no_cores)
     print(__doc__, file=sys.stderr)
     return 2
 

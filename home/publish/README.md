@@ -31,7 +31,7 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="docs/supported-games.md">Supported games</a>
 </p>
 
-<p align="center"><img src="home/publish/media/mouse-lookup-anki.gif" width="760" alt="Looking up 校章 with the mouse in CLANNAD (PS2) on the desktop: the popup opens over the word, a dictionary entry unfolds, and a click on the plus adds an Anki card with the line's audio"></p>
+<p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Looking up 風呂敷 with the mouse in Subarashiki Hibi (PC) on the desktop: the popup opens over the word and goes through its Words, Grammar and Kanji tabs"></p>
 
 ## Scoop (Windows)
 

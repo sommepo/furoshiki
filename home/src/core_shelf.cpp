@@ -173,6 +173,7 @@ public:
             // core is by its console: its games are PC games on the shelf, and the list's PC
             // filter finds it.
             row.pc_engine = row.pc_engine || IsPcEngine(row.console);
+            row.removed = QFileInfo::exists(cores_folder + QLatin1Char('/') + row.id + QStringLiteral(".disabled"));
             row.pending = C::PendingOf(cores_folder, row.id);
             row.crashed = C::CrashedLoading(cores_folder, row.id);
         }
@@ -428,7 +429,7 @@ public:
             }
         }
         Unlock();
-        if (removed == 0 && !first_error.isEmpty()) {
+        if (!first_error.isEmpty()) {
             Say(QStringLiteral("Couldn't remove the selected cores: %1").arg(first_error));
         } else if (any_later) {
             Say(QStringLiteral("Restart Furoshiki to finish"));
@@ -735,7 +736,7 @@ private:
                     C::Installed installed;
                     if (!C::CheckCoreFolder(fresh, id, READER_CORE_API_VERSION, installed, result.error)) {
                         QDir(fresh).removeRecursively();
-                    } else if (!C::ProgramAtLeast(QStringLiteral(FUROSHIKI_VERSION), installed.min_program)) {
+                    } else if (!C::SupportsCore(QStringLiteral(FUROSHIKI_VERSION), installed.min_program)) {
                         result.error = QStringLiteral("Needs Furoshiki %1 or newer").arg(installed.min_program);
                         QDir(fresh).removeRecursively();
                     } else {

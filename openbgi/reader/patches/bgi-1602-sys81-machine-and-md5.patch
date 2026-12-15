@@ -1,0 +1,134 @@
+"81 08", "81 09", "81 3D" and "81 EA" are added. All four were read in Ao no Kanata no Four
+Rhythm's 蒼の彼方のフォーリズム.exe (BGI 1.602), the 81 page's table at 0x4f0ec8; its boot program
+uses them as it starts:
+- 81 08 and 81 09 (0x47e9b0, 0x47e9e0) call GetUserNameA and GetComputerNameA. The program puts
+  both into a block of the machine's details that it scrambles and keeps in its system data. Here a
+  fixed name is written, so that block is the same on every device and nothing of the user's
+  machine is read.
+- 81 3D (0x47f400) reads the volume label of the game folder's drive. The program compares it with
+  the disc's label, SPR002, and refuses to start on another; it starts where no label can be read.
+  Here nothing is read and 0 is pushed.
+- 81 EA (0x47f8c0, the digest at 0x490440, MD5's own constants) writes the MD5 of len bytes. The
+  program checks the ID typed at the first start (B0 86, bgi-1602-ext0-caption-and-id.patch) with it.
+Without them the game stopped at its start with "Opcode $8108 of engine version 1.599 is not
+implemented yet".
+Differs from upstream: Cytlan/openbgi e6e9e24 has none of them in any profile. Kept here, not sent
+upstream; test the game again at each update (../../AGENTS.md).
+Game: Ao no Kanata no Four Rhythm (Sprite, 2014; product name AoNoKanataNoFourRhythm).
+
+--- a/src/vm/ops_sys81.c
++++ b/src/vm/ops_sys81.c
+@@ -87,6 +87,101 @@
+ 
+ // ---- the 1.529 family -----------------------------------------------------------------
+ 
++/* the user's and the computer's names, as GetUserNameA (up to 0x101
++ * bytes) and GetComputerNameA (up to 0x10) write them into out.  A fixed
++ * name is written instead: a game that mixes them into what it keeps
++ * keeps the same on every device, and nothing of the machine is read. */
++static int Opcode_Sys81_UserName(OpenBGI_t* o, Thread_t* t) // 81 08 (1.602): out →
++{
++	strcpy((char*)PopPtr(o, t), "OpenBGI");
++	return 0;
++}
++
++static int Opcode_Sys81_ComputerName(OpenBGI_t* o, Thread_t* t) // 81 09 (1.602): out →
++{
++	strcpy((char*)PopPtr(o, t), "OPENBGI");
++	return 0;
++}
++
++/* the volume label of the drive of path (GetVolumeInformationA of its
++ * "X:\") into out; 1 read, 0 not.  The files here are not on a drive of
++ * their own: nothing is read and 0 is pushed, which the games take as a
++ * label they cannot check. */
++static int Opcode_Sys81_VolumeLabel(OpenBGI_t* o, Thread_t* t) // 81 3D (1.602): out, path → ok
++{
++	PopPtr(o, t); // path
++	PopPtr(o, t); // out
++	Thread_Push(t, 0);
++	return 0;
++}
++
++// MD5 (RFC 1321) of len bytes, for 81 EA
++static void Sys81_Md5(const uint8_t* data, uint32_t len, uint8_t out[16])
++{
++	static const uint32_t K[64] = {
++		0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
++		0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
++		0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
++		0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
++		0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
++		0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
++		0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
++		0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391};
++	static const uint8_t R[16] = {7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21};
++	uint32_t h[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
++	uint64_t total = (uint64_t)len * 8;
++	uint32_t blocks = (len + 8) / 64 + 1, b, i;
++	for(b = 0; b < blocks; b++)
++	{
++		uint8_t chunk[64];
++		uint32_t m[16], a = h[0], bb = h[1], c = h[2], d = h[3];
++		for(i = 0; i < 64; i++)
++		{
++			uint64_t at = (uint64_t)b * 64 + i;
++			if(at < len)
++				chunk[i] = data[at];
++			else if(at == len)
++				chunk[i] = 0x80;
++			else if(b == blocks - 1 && i >= 56)
++				chunk[i] = (uint8_t)(total >> (8 * (i - 56)));
++			else
++				chunk[i] = 0;
++		}
++		for(i = 0; i < 16; i++)
++			m[i] = chunk[i * 4] | chunk[i * 4 + 1] << 8 | chunk[i * 4 + 2] << 16 | (uint32_t)chunk[i * 4 + 3] << 24;
++		for(i = 0; i < 64; i++)
++		{
++			uint32_t f, g, tmp;
++			if(i < 16) { f = (bb & c) | (~bb & d); g = i; }
++			else if(i < 32) { f = (d & bb) | (~d & c); g = (5 * i + 1) & 15; }
++			else if(i < 48) { f = bb ^ c ^ d; g = (3 * i + 5) & 15; }
++			else { f = c ^ (bb | ~d); g = (7 * i) & 15; }
++			tmp = d;
++			d = c;
++			c = bb;
++			f += a + K[i] + m[g];
++			bb += (f << R[(i / 16) * 4 + i % 4]) | (f >> (32 - R[(i / 16) * 4 + i % 4]));
++			a = tmp;
++		}
++		h[0] += a;
++		h[1] += bb;
++		h[2] += c;
++		h[3] += d;
++	}
++	for(i = 0; i < 16; i++)
++		out[i] = (uint8_t)(h[i / 4] >> (8 * (i % 4)));
++}
++
++// the MD5 of len bytes of data into out (16 bytes)
++static int Opcode_Sys81_Md5(OpenBGI_t* o, Thread_t* t) // 81 EA (1.602): out, data, len →
++{
++	uint32_t len = Thread_Pop(t);
++	const uint8_t* data = (const uint8_t*)PopPtr(o, t);
++	uint8_t* out = (uint8_t*)PopPtr(o, t);
++	Sys81_Md5(data, len, out);
++	return 0;
++}
++
+ // the processor brand string (0x40 bytes, runs of spaces collapsed) into out; ok 1 when the CPUID leaves exist
+ static int Opcode_Sys81_CpuBrand(OpenBGI_t* o, Thread_t* t) // 81 0A: out → ok
+ {
+@@ -781,7 +876,11 @@
+ 		{0x3A, Opcode_Sys81_BrowseFolder, GEN_1_69_472, GEN_LAST},
+ 		{0x02, Opcode_Sys81_SetUiLanguage, GEN_1_662, GEN_LAST},
+ 		{0x03, Opcode_Sys81_GetUiLanguage, GEN_1_662, GEN_LAST},
++		{0x08, Opcode_Sys81_UserName, GEN_1_599, GEN_LAST},
++		{0x09, Opcode_Sys81_ComputerName, GEN_1_599, GEN_LAST},
+ 		{0x0A, Opcode_Sys81_CpuBrand, GEN_1_529, GEN_LAST},
++		{0x3D, Opcode_Sys81_VolumeLabel, GEN_1_599, GEN_LAST},
++		{0xEA, Opcode_Sys81_Md5, GEN_1_599, GEN_LAST},
+ 		{0x0B, Opcode_Sys81_DisplayAdapter, GEN_1_529, GEN_LAST},
+ 		{0x0C, Opcode_Sys81_OsVersion, GEN_1_529, GEN_LAST},
+ 		{0x0D, Opcode_Sys81_MemoryMB, GEN_1_529, GEN_LAST},

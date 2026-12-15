@@ -1,0 +1,45 @@
+The file part of a path (OsCommon_FilePart) walked the path a character at a time and also skipped
+any separator whose byte before it had the value of a Shift-JIS lead byte. That second test is
+wrong: the walk already steps over every trail byte, and a trail byte can have a lead byte's value.
+On Windows a game folder whose name ends in such a character (詩 is 8E 8D, ラ is 83 89) lost its
+last separator, the core took the folder for part of the file name, and the game stopped at start
+with "The specified file [ system.arc : ipl._bp ] does not exist". On Linux and Android the path is
+UTF-8, where stepping two bytes at a lead byte's value could step over a '/' too (ノ is E3 83 8E):
+there each byte is looked at.
+Differs from upstream: Cytlan/openbgi e6e9e24 has the second test on every platform. Kept here, not
+sent upstream; test the game again at each update (../../AGENTS.md).
+Game: Sakura no Uta -Sakura no Mori no Ue o Mau- in its own folder サクラノ詩 (any BGI game in a
+folder whose name ends in such a character).
+
+--- a/src/host/os_common.c
++++ b/src/host/os_common.c
+@@ -60,18 +60,25 @@
+ 
+ // ---- paths ------------------------------------------------------------------------
+ 
+-/* the file part of a Windows path: what follows the last '\\' or '/'
+- * (the whole path when there is none); a separator byte that is the
+- * trail byte of a Shift-JIS character does not count */
++/* the file part of a native path: what follows the last '\\' or '/'
++ * (the whole path when there is none).  On Windows the path is Shift-JIS
++ * and is walked a character at a time, so the trail byte of a character
++ * is never taken for a separator; a separator after a character whose
++ * trail byte has the value of a lead byte (詩 is 8E 8D) still counts.  A
++ * POSIX path is UTF-8, where no byte of a longer character is ASCII. */
+ const char* OsCommon_FilePart(const char* path)
+ {
+ 	const char* p = path;
+ 	const char* last = path;
+ 	while(*p)
+ 	{
+-		if((*p == '\\' || *p == '/') && !(p > path && Sjis_IsLead((uint8_t)p[-1])))
++		if(*p == '\\' || *p == '/')
+ 			last = p + 1;
++#ifdef _WIN32
+ 		p += Sjis_IsLead((uint8_t)*p) && p[1] ? 2 : 1;
++#else
++		p++;
++#endif
+ 	}
+ 	return last;
+ }

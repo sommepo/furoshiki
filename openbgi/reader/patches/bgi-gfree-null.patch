@@ -1,0 +1,35 @@
+"80 21" (free a dynamic global block) given a pointer of 0: the original's handler checks the
+pointer only when it is not 0 and leaves 1, so freeing nothing is not an error (read in Sakura no
+Uta's BGI.exe 1.614.1, the handler that formats 「グローバルメモリの解放の対象に不正なアドレス」).
+The game's save program (userdata._bp) measures the string table 0 with "80 DB", allocates a block
+only when the table has strings, and frees the block either way: with the table empty, as it is at
+the start of a game, the Save screen stopped with "An illegal address $0 was specified for freeing
+global memory".
+Differs from upstream: Cytlan/openbgi e6e9e24 calls a free of 0 a script error. Kept here, not sent
+upstream; test the game again at each update (../../AGENTS.md).
+Game: Sakura no Uta -Sakura no Mori no Ue o Mau- (Makura, 2015; product name Sakuranouta).
+
+--- a/src/vm/ops_sys.c
++++ b/src/vm/ops_sys.c
+@@ -365,11 +365,19 @@
+ 	return 0;
+ }
+ 
+-// free a block of "80 20"; a pointer that is not one is a script error
++// free a block of "80 20"; a pointer that is not one is a script error, but 0 is freed as nothing
+ static int Opcode_Sys_Gfree(OpenBGI_t* o, Thread_t* t) // 80 21: p → ok
+ {
+ 	uint32_t p = Thread_Pop(t);
+-	int ok = GFree(o, p);
++	int ok;
++	/* The original takes a null pointer without a message and leaves 1:
++	 * BGI.exe 1.614.1 checks the pointer only when it is not 0. */
++	if(p == 0)
++	{
++		Thread_Push(t, 1);
++		return 0;
++	}
++	ok = GFree(o, p);
+ 	if(!ok)
+ 		SYS_ERROR(o, t, MSG_GFREE_BAD_ADDRESS, p);
+ 	Thread_Push(t, (uint32_t)ok);

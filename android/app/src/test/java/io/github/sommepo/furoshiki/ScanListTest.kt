@@ -18,6 +18,15 @@ import org.robolectric.RobolectricTestRunner
 /** A console's list of games: what a scan keeps of the one before, and how it walks the folders. */
 @RunWith(RobolectricTestRunner::class)
 class ScanListTest {
+    @Test
+    fun engineHintsRequireTheSharedReadersCheck() {
+        assertTrue(ScanService.engineCandidate("system4", File("Demo.AIN"), "unknown"))
+        assertTrue(ScanService.engineCandidate("bgi", File("BGI.exe"), "unknown"))
+        assertFalse(ScanService.engineCandidate("bgi", File("setup.exe"), "none"))
+        assertFalse(ScanService.engineCandidate("bgi", File("setup.exe"), "error"))
+        assertFalse(ScanService.engineCandidate("system4", File("BGI.exe"), "unknown"))
+    }
+
     private val card = "/storage/1A2B-3C4D/Games"
     private val inside = "/storage/emulated/0/Games"
 

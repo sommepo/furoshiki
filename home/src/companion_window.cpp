@@ -986,6 +986,11 @@ bool CompanionWindow::LookUpAt(int offset, bool quiet) {
     if (offset < 0 || offset >= shown_line.line.text.size()) {
         return false;
     }
+    if (!isVisible()) {
+        // A pointer move that was queued while the game stopped arrives after the window is
+        // hidden: a lookup from it would show the popup with nothing left to close it.
+        return false;
+    }
     const QList<QRectF> rows = RowsOf(offset, offset + ReaderApp::CharCountAt(shown_line.line.text, offset) - 1);
     if (rows.isEmpty()) {
         return false;

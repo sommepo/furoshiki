@@ -337,6 +337,11 @@ void GameLoaded() {
     GameOf(bgi_reader_game_path(), id, title);
     g_game_id = id;
     g_save_watch.Reset();
+    // The engine as the game's module: an engine script that names BGI reads every BGI game that
+    // has no script of its own. Told before the game, which is when the script is chosen.
+    if (READER_LIBRETRO_HOST_HAS(module_loaded)) {
+        host->module_loaded(host->user, "BGI", 0, 0, "");
+    }
     if (host->game_loaded != nullptr) {
         host->game_loaded(host->user, id.c_str(), title.c_str());
     }

@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStorageInfo>
 #include <quazip.h>
@@ -265,6 +266,13 @@ bool ProgramAtLeast(const QString& have, const QString& need) {
     return got.pre.size() >= wanted.pre.size();
 }
 
+bool SupportsCore(const QString& program, const QString& minimum) {
+    // The first downloadable cores target the 0.7.0 interface, also present in its test builds.
+    static const QRegularExpression preview(QStringLiteral("^[vV]?0\\.7\\.0-(?:beta|rc)(?:\\.?[0-9]+)?(?:\\+[^ ]+)?$"));
+    return ProgramAtLeast(program, minimum) ||
+           (minimum == QStringLiteral("0.7.0") && preview.match(program).hasMatch());
+}
+
 Pick PickRelease(const IndexCore& core, const QString& platform, int api_version, const QString& program) {
     Pick pick;
     for (const Release& release : core.releases) {
@@ -275,7 +283,7 @@ Pick PickRelease(const IndexCore& core, const QString& platform, int api_version
         if (asset == release.platforms.constEnd()) {
             continue;
         }
-        if (!ProgramAtLeast(program, release.min_program)) {
+        if (!SupportsCore(program, release.min_program)) {
             if (pick.needs_program.isEmpty()) {
                 pick.needs_program = release.min_program;
             }
@@ -646,10 +654,10 @@ bool Remove(const QString& cores, const QString& id, bool loaded, bool& later, Q
         error = QStringLiteral("couldn't write in %1").arg(QDir::toNativeSeparators(cores));
         return false;
     }
-    RemoveAll(At(cores, id + QStringLiteral(".staged")));
-    RemoveAll(At(cores, id + QStringLiteral(".new")));
-    RemoveAll(At(cores, id + QStringLiteral(".prev")));
-    if (!RemoveAll(At(cores, id))) {
+    // Never delete the active copy while a backup could still be mistaken for a failed update.
+    if (!RemoveAll(At(cores, id + QStringLiteral(".staged"))) ||
+        !RemoveAll(At(cores, id + QStringLiteral(".new"))) ||
+        !RemoveAll(At(cores, id + QStringLiteral(".prev"))) || !RemoveAll(At(cores, id))) {
         // Still installed. A removal asked for now is given up; one that waited for this start
         // keeps its marker (ApplyPending decides).
         if (!asked_before) {
@@ -763,9 +771,6 @@ QStringList ApplyPending(const QString& cores) {
                 QFile::remove(path);
                 done.append(QStringLiteral("removed the %1 core").arg(id));
             } else {
-                if (!QFileInfo::exists(At(cores, id))) {
-                    QFile::remove(path);
-                }
                 done.append(QStringLiteral("couldn't remove the %1 core: %2").arg(id, error));
             }
         } else if (name.endsWith(QStringLiteral(".rollback"))) {
@@ -795,6 +800,16 @@ QStringList ApplyPending(const QString& cores) {
         if (!UsableId(id) || QFileInfo::exists(dir.filePath(id)) || !HoldsCore(dir.filePath(name), id)) {
             continue;
         }
+        if (QFileInfo::exists(dir.filePath(id + QStringLiteral(".remove")))) {
+            continue;
+        }
+        // Older releases could leave a backup after removal. A new update or rollback
+        // of an explicitly reinstalled core still needs its own interrupted swap recovered.
+        if (QFileInfo::exists(dir.filePath(id + QStringLiteral(".disabled"))) &&
+            !QFileInfo::exists(dir.filePath(id + QStringLiteral(".new"))) &&
+            !QFileInfo::exists(dir.filePath(id + QStringLiteral(".drop")))) {
+            continue;
+        }
         if (QDir().rename(dir.filePath(name), dir.filePath(id))) {
             done.append(QStringLiteral("restored previous %1 core after an incomplete update").arg(id));
         } else {
@@ -806,6 +821,9 @@ QStringList ApplyPending(const QString& cores) {
         if (name.endsWith(QStringLiteral(".staged"))) {
             const QString id = name.chopped(7);
             if (!UsableId(id)) {
+                continue;
+            }
+            if (QFileInfo::exists(dir.filePath(id + QStringLiteral(".remove")))) {
                 continue;
             }
             const QString fresh = dir.filePath(id + QStringLiteral(".new"));

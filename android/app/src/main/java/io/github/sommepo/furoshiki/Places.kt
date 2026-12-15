@@ -70,7 +70,7 @@ object Places {
     class Registry(installed: Collection<CoreStore.Installed>, program: String) {
         val extra = installed.filter {
             it.key !in packaged && CoreStore.coreFile(it.id) !in packaged.values &&
-                it.apiVersion == CoreStore.API_VERSION && CoreStore.programAtLeast(program, it.minProgram)
+                it.apiVersion == CoreStore.API_VERSION && CoreStore.supportsCore(program, it.minProgram)
         }.associateBy { it.key }
         val files = packaged + extra.mapValues { CoreStore.coreFile(it.value.id) }
     }
@@ -181,6 +181,9 @@ object Places {
         val installed = File(cores, "$id/$file")
         return if (installed.isFile || File(cores, "$id.disabled").isFile) installed else File(built, file)
     }
+
+    /** A recognised PC engine whose game IDs still need its downloadable core. */
+    fun engineHint(context: Context, key: String) = File(context.filesDir, "engine-hint-$key")
 
     /** What the last look through a console's games found (ScanService). */
     fun gamesFile(context: Context, key: String) = File(context.filesDir, "games-$key.json")

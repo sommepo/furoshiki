@@ -175,7 +175,7 @@ private:
     void CoresChanged();
     /// Whether the core of this id is loaded in the program now (its file cannot be replaced).
     [[nodiscard]] bool CoreLoaded(const QString& id) const;
-    /// Offers a one-time core download prompt for existing profiles upgrading with zero cores installed.
+    /// Offers a one-time core download prompt for systems missing from an existing profile.
     void OfferCoreMigrationIfNeeded();
     bool core_migration_waiting{false};
     /// Ends the program and starts it again (Settings › Cores, for an update of a loaded core).

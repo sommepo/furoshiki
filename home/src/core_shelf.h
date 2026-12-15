@@ -68,6 +68,12 @@ struct CoreRow {
     QString pending; ///< What waits for a restart: "update", "remove", "rollback"
     bool crashed{};  ///< It was being started when the program stopped last
 
+    bool removed{}; ///< Explicitly removed from this profile, still available for manual installation.
+
+    [[nodiscard]] bool Suggest() const {
+        return !installed && !removed && pending.isEmpty() && listed && download_size > 0 && needs_program.isEmpty();
+    }
+
     [[nodiscard]] bool Update() const { return installed && !built_in && listed && !local && latest > revision && pending.isEmpty(); }
 };
 

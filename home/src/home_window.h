@@ -328,6 +328,12 @@ public:
     void SetScripts(ScriptShelf* shelf);
     /// The Cores page and its work (core_shelf.h); none, and there is no such page.
     void SetCores(CoreShelf* shelf);
+    // The engine can be recognised before its core can tell us the title or game ID.
+    void SetCoreHints(const QSet<QString>& systems) {
+        core_hints = systems;
+        update();
+    }
+    [[nodiscard]] const QSet<QString>& CoreHints() const { return core_hints; }
     /// The name of the core that plays a game of the app `app` from `path`, as core.json names it,
     /// found without loading a core; empty where no core plays it.
     void SetCoreName(std::function<QString(const QString& app, const QString& path)> find) {
@@ -1131,6 +1137,7 @@ private:
     std::shared_ptr<Wizard> wizard; ///< Adding a title: what was chosen so far
     bool wizard_on{};
     bool dry_welcome_off{};
+    QSet<QString> core_hints;
     QImage own_picture;    ///< This window as it was when the wizard opened (the stand-in window list)
     double wizard_at{};    ///< 0 what is under it, 1 the wizard
     QString shelf_want;    ///< A title just added: chosen on the shelf once it is listed

@@ -166,11 +166,6 @@ void CoresPanel::Reload() {
         shelf->Refresh();
     }
     all = shelf->Cores();
-#ifdef HOME_PUBLIC
-    // A published build lists the consoles' cores alone, whatever the published list holds. Take
-    // this out in the release that first offers a PC engine's core.
-    all.removeIf([](const CoreRow& row) { return row.pc_engine; });
-#endif
     QSet<QString> present;
     for (const CoreRow& row : all) {
         present.insert(row.id);
@@ -502,7 +497,7 @@ void CoresPanel::AskRemoveMany(const QStringList& ids) {
         return;
     }
     Play(1);
-    ask(QStringLiteral("Remove %1 cores?").arg(todo.size()), {QStringLiteral("REMOVE"), QStringLiteral("CANCEL")}, 1,
+    ask(QStringLiteral("Remove %1 cores?").arg(todo.size()), {QStringLiteral("Remove"), QStringLiteral("Cancel")}, 1,
         [this, todo](int chosen) {
             if (chosen == 0) {
                 marked.clear();
@@ -519,7 +514,7 @@ void CoresPanel::AskRemove(const CoreRow& row) {
     }
     Play(1);
     const QString id = row.id;
-    ask(QStringLiteral("Remove the %1 core?").arg(row.system), {QStringLiteral("REMOVE"), QStringLiteral("CANCEL")}, 1,
+    ask(QStringLiteral("Remove the %1 core?").arg(row.system), {QStringLiteral("Remove"), QStringLiteral("Cancel")}, 1,
         [this, id](int chosen) {
             if (chosen == 0) {
                 marked.remove(id);
@@ -537,7 +532,7 @@ void CoresPanel::AskRollBack(const CoreRow& row) {
     Play(1);
     const QString id = row.id;
     const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the previous revision");
-    ask(QStringLiteral("Roll back %1 core to %2?").arg(row.system, to), {QStringLiteral("ROLL BACK"), QStringLiteral("CANCEL")}, 0,
+    ask(QStringLiteral("Roll back %1 core to %2?").arg(row.system, to), {QStringLiteral("Roll back"), QStringLiteral("Cancel")}, 0,
         [this, id](int chosen) {
             if (chosen == 0) {
                 shelf->RollBack(id);
@@ -560,7 +555,7 @@ void CoresPanel::AskFile(const QString& zip) {
     const QString what = revision > 0 ? QStringLiteral("%1 r%2").arg(name.isEmpty() ? system : name).arg(revision)
                                       : (name.isEmpty() ? system : name);
     ask(QStringLiteral("Install the %1 core (%2) from %3?").arg(system, what, QFileInfo(zip).fileName()),
-        {QStringLiteral("INSTALL"), QStringLiteral("CANCEL")}, 1,
+        {QStringLiteral("Install"), QStringLiteral("Cancel")}, 1,
         [this, zip](int chosen) {
             if (chosen == 0) {
                 shelf->InstallFile(zip);

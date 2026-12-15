@@ -54,6 +54,12 @@ class CoreStoreTest {
         assertEquals("0.9.0", old.needsProgram)
         assertEquals(5, CoreStore.pick(core, "android-arm64", "dev").release?.revision)
         assertNull(CoreStore.pick(core, "android-x64", "dev").release)
+        for (version in listOf("0.7.0-beta1", "0.7.0-rc.2")) {
+            assertEquals(4, CoreStore.pick(core, "android-arm64", version).release?.revision)
+            assertFalse(CoreStore.supportsCore(version, "0.7.1"))
+            assertTrue(Releases.newer("0.7.0", version))
+        }
+        assertFalse(CoreStore.supportsCore("0.7.0-alpha1", "0.7.0"))
         assertTrue(CoreStore.programAtLeast("0.10.0", "0.9.2"))
         assertFalse(CoreStore.programAtLeast("0.7.0-beta1", "0.7.1"))
         assertFalse(CoreStore.programAtLeast("0.7.0-beta1", "0.7.0"))
@@ -64,6 +70,63 @@ class CoreStoreTest {
         assertFalse(CoreStore.programAtLeast("v0.7.0", "0.8.0"))
         assertFalse(CoreStore.programAtLeast("0.7.0", "v0.8.0"))
         assertFalse(CoreStore.programAtLeast("0.7.0", "not-a-version"))
+    }
+
+    @Test
+    fun aLockedBackupDoesNotReplaceTheActiveCoreOnRemoval() {
+        val cores = Files.createTempDirectory("cores").toFile()
+        try {
+            val before = File(cores, "ps1.prev").apply { mkdirs() }
+            File(before, "file").writeText("busy")
+            val active = File(cores, "ps1").apply { mkdirs() }
+            before.setWritable(false, false)
+            if (!before.canWrite()) {
+                try {
+                    CoreStore.remove(cores, "ps1")
+                    fail("removal must report an error")
+                } catch (_: CoreStore.CoreError) {
+                    assertTrue(active.isDirectory)
+                }
+            }
+        } finally {
+            cores.walkBottomUp().forEach { it.setWritable(true) }
+            cores.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun partialDownloadsStayOpenUntilTheFailedCoreIsRetried() {
+        for (failedFirst in listOf(true, false)) {
+            val batch = CoreInstallBatch()
+            batch.request(listOf("station", "ppsspp"))
+            for (failed in listOf(failedFirst, !failedFirst)) {
+                if (failed) batch.complete("station", "Cancelled Station") else batch.complete("ppsspp", null)
+            }
+            assertFalse(batch.ready(setOf("ppsspp")))
+            assertFalse(batch.ready(setOf("ppsspp", "station")))
+            assertEquals("Cancelled Station", batch.message("Installed PSP"))
+            assertEquals(setOf("station"), batch.failedIds)
+            batch.request(listOf("station"))
+            batch.complete("station", null)
+            assertFalse(batch.ready(setOf("ppsspp")))
+            assertTrue(batch.ready(setOf("ppsspp", "station")))
+        }
+    }
+
+    @Test
+    fun upgradeSuggestsJustMissingSystemsAndRespectsRemoval() {
+        val cores = Files.createTempDirectory("migration").toFile()
+        try {
+            val ps1 = CoreStore.parseIndex(index()).single().copy(id = "station", console = "ps1")
+            val psp = ps1.copy(id = "ppsspp", console = "psp")
+            val wanted = setOf("ps1", "psp")
+            assertFalse(CoreStore.suggest(cores, ps1, wanted, installed = true))
+            assertTrue(CoreStore.suggest(cores, psp, wanted, installed = false))
+            File(cores, "ppsspp.disabled").createNewFile()
+            assertFalse(CoreStore.suggest(cores, psp, wanted, installed = false))
+        } finally {
+            cores.deleteRecursively()
+        }
     }
 
     private fun zip(entries: Map<String, String>): File {

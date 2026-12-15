@@ -36,6 +36,7 @@
 #include "core_library.h"
 #include "core_manifest.h"
 #include "core_store.h"
+#include "core_shelf.h"
 #include "ed25519.h"
 #include "pad_shortcuts.h"
 #include "core_session.h"
@@ -599,6 +600,17 @@ void TestCoreStoreExamples() {
 void TestCoreStore(const Home::Core& core, const QString& built) {
     namespace C = Home::Cores;
     TestCoreStoreExamples();
+    {
+        Home::CoreRow missing;
+        missing.listed = true;
+        missing.download_size = 100;
+        CHECK(missing.Suggest());
+        missing.installed = true;
+        CHECK(!missing.Suggest());
+        missing.installed = false;
+        missing.removed = true;
+        CHECK(!missing.Suggest());
+    }
     // The index: a newer format refused, releases picked by interface, platform and program.
     {
         QList<C::IndexCore> cores;
@@ -624,6 +636,12 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         CHECK(pick.release != nullptr && pick.release->revision == 3);
         pick = C::PickRelease(cores[0], QStringLiteral("android-arm64"), 1, QStringLiteral("dev"));
         CHECK(pick.release == nullptr && pick.needs_program.isEmpty());
+        for (const auto& version : {QStringLiteral("0.7.0-beta1"), QStringLiteral("0.7.0-rc.2")}) {
+            pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, version);
+            CHECK(pick.release && pick.release->revision == 2);
+            CHECK(!C::SupportsCore(version, QStringLiteral("0.7.1")));
+        }
+        CHECK(!C::SupportsCore(QStringLiteral("0.7.0-alpha1"), QStringLiteral("0.7.0")));
         CHECK(C::ProgramAtLeast(QStringLiteral("0.7.12"), QStringLiteral("0.7.2")));
         CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.1-beta1"), QStringLiteral("0.7.2")));
         CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-beta1"), QStringLiteral("0.7.0")));
@@ -816,6 +834,11 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         prev_child.close();
         QFile(sc + QStringLiteral("/upd.prev/sub")).setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner);
         if (!QFileInfo(sc + QStringLiteral("/upd.prev/sub")).isWritable()) {
+            bool later = false;
+            QString why;
+            CHECK(!C::Remove(sc, QStringLiteral("upd"), false, later, why));
+            CHECK(QFileInfo(sc + QStringLiteral("/upd")).isDir());
+            QDir().mkpath(sc + QStringLiteral("/upd.staged"));
             const QStringList log = C::ApplyPending(sc);
             CHECK(!log.isEmpty() && C::PendingOf(sc, QStringLiteral("upd")) == QStringLiteral("update"));
         }

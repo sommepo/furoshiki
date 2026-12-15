@@ -148,8 +148,10 @@ class ScanService : Service() {
                 "cue" !in types || it.extension.lowercase() != "bin" ||
                     !File(it.parentFile, it.nameWithoutExtension + ".cue").isFile
             }
+        var needsEngine = false
         for (game in paths) {
-            val shared = runCatching { GameNative.readId(game.path) }.getOrDefault(arrayOf("unknown"))
+            val shared = runCatching { GameNative.readId(game.path) }.getOrDefault(arrayOf("error"))
+            if (!installed && engineCandidate(key, game, shared[0])) needsEngine = true
             saidOf[game.path] = when (shared[0]) {
                 "found" -> { read++; if (shared[1] == key) arrayOf(shared[2], shared[3]) else null }
                 "none" -> { read++; null }
@@ -159,7 +161,11 @@ class ScanService : Service() {
                 } else null
             }
         }
-        Log.i("Furoshiki", "$key: ${read + asked} files, $read read without the core, $asked asked of it")
+        if (Places.isPcEngine(key)) {
+            val hint = Places.engineHint(this, key)
+            if (needsEngine) hint.createNewFile() else hint.delete()
+        }
+        Log.i("Furoshiki", "${read + asked} files, $read read without the core, $asked asked of it")
         installScripts(saidOf.values.mapNotNull { it?.getOrNull(0) }.toSet())
         val titles = ReaderCatalog.games(this).associate { it.titleId to it.title }
         for (game in paths) {
@@ -260,7 +266,14 @@ class ScanService : Service() {
             "3ds" to listOf("3ds", "cci", "cxi", "app"),
             "nds" to listOf("nds"),
             "psvita" to listOf("vpk", "zip"),
+            "system4" to listOf("ain"),
+            "bgi" to listOf("exe"),
         )
+
+        // The shared reader returns "none" for ordinary executables. Only an Ethornell
+        // program with sysprg.arc beside it is left for the BGI core to identify.
+        internal fun engineCandidate(key: String, game: File, result: String): Boolean =
+            result == "unknown" && Places.isPcEngine(key) && game.extension.lowercase() in sharedTypes.getValue(key)
 
         fun addIdentified(last: JSONArray, found: JSONArray): JSONArray {
             val ids = HashSet<String>()

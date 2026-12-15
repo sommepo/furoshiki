@@ -567,6 +567,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onDestroy() {
         // This page's look goes on in the next page that asks for one (scan()).
         if (Scans.owner === this) {
+            Scans.active = false
             Scans.owner = null
             Scans.inFlight = null
         }
@@ -632,7 +633,7 @@ class HomeActivity : AppCompatActivity() {
         }
         backFromScripts()
         resumePendingPlay()
-        prefetchCoreIndexIfNeeded()
+        if (installedCoreCount() == 0) prefetchCoreIndexIfNeeded()
     }
 
     private fun resumePendingPlay() {
@@ -694,7 +695,7 @@ class HomeActivity : AppCompatActivity() {
             }.getOrDefault(false)
             val savesDir = java.io.File(Places.console(this, key, "saves"))
             val hasSaves = savesDir.isDirectory && !savesDir.listFiles().isNullOrEmpty()
-            if (hasGames || hasSaves) found.add(key)
+            if (hasGames || hasSaves || Places.engineHint(this, key).isFile) found.add(key)
         }
         return found
     }
@@ -704,7 +705,8 @@ class HomeActivity : AppCompatActivity() {
         val index = loadCachedCoreIndex()
         val program = Updater.mine.ifEmpty { BuildConfig.VERSION_NAME }
         val platform = CoreStore.platform()
-        val wantedConsoles = existingGameOrSaveConsoles()
+        val wantedConsoles = existingGameOrSaveConsoles().toMutableSet()
+        val cores = CoreStore.folder(this)
         val needed = JSONArray()
         var totalBytes = 0L
         var availableCount = 0
@@ -714,7 +716,8 @@ class HomeActivity : AppCompatActivity() {
                 availableCount++
                 val file = Places.CORES[entry.console]
                 val hasCore = file != null && java.io.File(Places.corePath(this, file)).isFile
-                if (!hasCore && entry.console in wantedConsoles) {
+                if (CoreStore.suggest(cores, entry, wantedConsoles, hasCore)) {
+                    wantedConsoles.remove(entry.console)
                     needed.put(
                         org.json.JSONObject()
                             .put("id", entry.id)
@@ -731,15 +734,13 @@ class HomeActivity : AppCompatActivity() {
             .put("needed", needed)
             .put("totalBytes", totalBytes)
             .put("availableCount", availableCount)
+            .put("scanning", Scans.active)
             .put("fetched", coreIndexFetched)
             .put("offline", coreIndexOffline)
     }
 
     private fun prefetchCoreIndexIfNeeded() {
-        if (installedCoreCount() > 0 || coreIndexFetching || coreIndexFetched) {
-            if (installedCoreCount() == 0 && coreIndexFetched) offerCoreMigrationIfNeeded()
-            return
-        }
+        if (coreIndexFetching || coreIndexFetched) return
         coreIndexFetching = true
         Thread {
             val dir = java.io.File(filesDir, "core-index").apply { mkdirs() }
@@ -770,62 +771,11 @@ class HomeActivity : AppCompatActivity() {
             fetchOne(CoreStore.INDEX_URL, java.io.File(dir, "public.json"), signed = true)
             runOnUiThread {
                 coreIndexFetching = false
-                coreIndexFetched = true
                 coreIndexOffline = offline && loadCachedCoreIndex().isEmpty()
-                if (!isFinishing && !isDestroyed) {
-                    offerCoreMigrationIfNeeded()
-                }
+                coreIndexFetched = true
+                callPage("window.Front?.coresChanged()")
             }
         }.start()
-    }
-
-    private fun offerCoreMigrationIfNeeded() {
-        if (installedCoreCount() > 0 || isFinishing || isDestroyed) return
-        val prefs = getSharedPreferences("home", MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_CORES_MIGRATION_OFFERED, false)) return
-        val existingConsoles = existingGameOrSaveConsoles()
-        if (existingConsoles.isEmpty()) return
-        val offer = coresOfferJson()
-        val needed = offer.optJSONArray("needed") ?: JSONArray()
-        val totalBytes = offer.optLong("totalBytes", 0L)
-        prefs.edit().putBoolean(KEY_CORES_MIGRATION_OFFERED, true).apply()
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
-            .setNegativeButton("Not now", null)
-        if (needed.length() > 0 && totalBytes > 0L) {
-            val ids = ArrayList<String>()
-            val systems = ArrayList<String>()
-            for (i in 0 until needed.length()) {
-                val item = needed.getJSONObject(i)
-                ids.add(item.getString("id"))
-                systems.add(item.optString("system"))
-            }
-            val mb = if (totalBytes < (1L shl 20)) "1 MB" else "${(totalBytes + (1L shl 19)) shr 20} MB"
-            val label = if (ids.size == 1) "the ${systems.first()} core" else "the ${ids.size} cores"
-            val getBtn = if (ids.size == 1) "Get ${systems.first()} · $mb" else "Get ${ids.size} cores · $mb"
-            dialog.setMessage("Furoshiki now downloads cores on their own. Get $label for your games · $mb?")
-                .setPositiveButton(getBtn) { _, _ ->
-                    scriptsBefore = scriptsStamp()
-                    scriptsOpened = true
-                    startActivity(
-                        Intent(this, CoresActivity::class.java)
-                            .putStringArrayListExtra(CoresActivity.EXTRA_AUTO_INSTALL, ids)
-                            .putExtra(CoresActivity.EXTRA_RETURN_ON_INSTALL, true)
-                    )
-                }
-                .setNeutralButton("Open cores") { _, _ ->
-                    scriptsBefore = scriptsStamp()
-                    scriptsOpened = true
-                    startActivity(Intent(this, CoresActivity::class.java))
-                }
-        } else {
-            dialog.setMessage("Furoshiki now downloads cores on their own. Open Settings › Cores to install them?")
-                .setPositiveButton("Open cores") { _, _ ->
-                    scriptsBefore = scriptsStamp()
-                    scriptsOpened = true
-                    startActivity(Intent(this, CoresActivity::class.java))
-                }
-        }
-        dialog.show()
     }
 
     /** Back from the scripts: the games they read are listed, where a script came or went. */
@@ -1126,6 +1076,7 @@ class HomeActivity : AppCompatActivity() {
      * consoles to one scan process. A look asked for while one goes on comes after it.
      */
     private object Scans {
+        @Volatile var active = false
         val queue = ArrayDeque<String>()
         var inFlight: String? = null
         var owner: HomeActivity? = null
@@ -1178,6 +1129,7 @@ class HomeActivity : AppCompatActivity() {
         // Refused while the app is not in front: the next look does it.
         runCatching { startService(Intent(this, AppSetupService::class.java)) }
         Scans.quiet = quiet
+        Scans.active = true
         Scans.queue.addAll(Places.CORES.keys)
         scanNext()
     }
@@ -1223,7 +1175,10 @@ class HomeActivity : AppCompatActivity() {
                 Scans.again = false
                 Scans.againQuiet = true
                 scan(quiet = nextQuiet)
+                if (Scans.inFlight != null) return
             }
+            Scans.active = false
+            callPage("window.Front?.coresChanged()")
             return
         }
         Scans.inFlight = key
@@ -1236,7 +1191,8 @@ class HomeActivity : AppCompatActivity() {
             Scans.inFlight = null
             Scans.owner = null
             Scans.quiet = false
-            callPage("Front.scanning('')")
+            Scans.active = false
+            callPage("Front.scanning(''); Front.coresChanged()")
             return
         }
         // A look whose process never answers (it died) does not hold the others up.
@@ -2271,7 +2227,10 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setupSteps(): String {
             val asked = getSharedPreferences("home", MODE_PRIVATE).getBoolean(KEY_OFFERED, false) || setUpByItself()
-            val needCores = !asked && installedCoreCount() == 0
+            // Both upgrades and new profiles use the same skippable step. Older builds
+            // recorded their separate upgrade prompt in preferences.
+            val needCores = !setUpByItself() &&
+                !getSharedPreferences("home", MODE_PRIVATE).getBoolean(KEY_CORES_MIGRATION_OFFERED, false)
             return JSONArray(
                 listOfNotNull(
                     "folders",
@@ -2284,7 +2243,10 @@ class HomeActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun coresOffer(): String = coresOfferJson().toString()
+        fun coresOffer(): String {
+            runOnUiThread { prefetchCoreIndexIfNeeded() }
+            return coresOfferJson().toString()
+        }
 
         @JavascriptInterface
         fun installCores(idsCsv: String) {

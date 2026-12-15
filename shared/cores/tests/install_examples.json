@@ -56,6 +56,10 @@
      "after": ["ps1.disabled"], "installed": 0},
     {"name": "a removed core stays removed", "before": ["ps1.disabled"], "act": "start", "after": ["ps1.disabled"], "installed": 0},
 
+    {"name": "an orphaned backup after removal stays inactive", "before": ["ps1.disabled", "ps1.prev=1"], "act": "start",
+     "after": ["ps1.disabled", "ps1.prev=1"], "installed": 0},
+    {"name": "an update after reinstallation can still recover", "before": ["ps1.disabled", "ps1.prev=2", "ps1.new=3"], "act": "start",
+     "after": ["ps1.disabled", "ps1=2"], "installed": 2},
     {"name": "a packaged core can be removed", "before": [], "act": "remove", "after": ["ps1.disabled"], "installed": 0},
     {"name": "a new install works after removal", "before": ["ps1.disabled", "ps1.new=3"], "act": "place",
      "after": ["ps1.disabled", "ps1=3"], "installed": 3},

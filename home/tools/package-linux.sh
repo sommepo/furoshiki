@@ -65,7 +65,7 @@ eden=""
 if [ "${READER_HOME_NO_CORES:-0}" = 1 ]; then
   cores_wanted=""
 else
-  cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)}"
+  cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)$([ "$public" != 1 ] && [ -f "$forks/openbgi/build-core/out/reader_core_openbgi.so" ] && echo " openbgi" || true)}"
 fi
 if [ "$public" = 1 ] && [ "$edenbuild" != 1 ] && [[ " $cores_wanted " == *" eden "* ]]; then
   echo "package-linux: Eden's core is never in a published package" >&2
@@ -94,6 +94,7 @@ core_file() {
     vita3k) echo "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ;;
     xsystem4) echo "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
     xsystem4_rancex) echo "$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
+    openbgi) echo "$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
     *) echo "package-linux: no core called $1" >&2; return 1 ;;
   esac
 }
@@ -315,6 +316,7 @@ if [ "$public" = 1 ]; then
   [ -f "$out/cores/reader_core_vita3k.so" ] && lic Vita3K-COPYING.txt "$src/vita3k/COPYING.txt"
   [ -f "$out/cores/reader_core_xsystem4.so" ] && lic xsystem4-COPYING.txt "$src/xsystem4-upstream/COPYING"
   [ -f "$out/cores/reader_core_xsystem4_rancex.so" ] && lic xsystem4-rancex-COPYING.txt "$src/xsystem4/COPYING"
+  [ -f "$out/cores/reader_core_openbgi.so" ] && lic OpenBGI-LICENSE.txt "$src/openbgi/LICENSE"
   [ -f "$out/hooks/frida-COPYING.txt" ] && lic Frida-COPYING.txt "$out/hooks/frida-COPYING.txt"
   # Every library in lib: its package's licence and texts (licenses/LIBRARIES.txt and
   # licenses/libraries/), from where it came from; a library with none found stops the package.

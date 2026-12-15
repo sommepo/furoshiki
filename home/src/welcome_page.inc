@@ -42,14 +42,13 @@ bool HasSavedConsoleData(const QString& shared_folder) {
     return false;
 }
 
-WelcomeCorePlan PlanWelcomeCores(const Library& library, CoreShelf* cores) {
+WelcomeCorePlan PlanWelcomeCores(const Library& library, CoreShelf* cores, QSet<QString> needed_consoles) {
     WelcomeCorePlan plan;
     if (cores == nullptr) {
         return plan;
     }
     plan.offline = cores->Offline();
     plan.problem = cores->IndexProblem();
-    QSet<QString> needed_consoles;
     const QString prefix = QStringLiteral("reader-home-");
     for (const Game& game : library.games) {
         if (game.app.startsWith(prefix)) {
@@ -62,7 +61,7 @@ WelcomeCorePlan PlanWelcomeCores(const Library& library, CoreShelf* cores) {
         }
         if (row.listed && row.download_size > 0 && row.needs_program.isEmpty()) {
             ++plan.available;
-            if (!row.installed && needed_consoles.contains(row.console)) {
+            if (row.Suggest() && needed_consoles.remove(row.console)) {
                 plan.ids.append(row.id);
                 plan.systems.append(row.system.isEmpty() ? row.id : row.system);
                 plan.bytes += row.download_size;
@@ -85,6 +84,8 @@ void HomeWindow::OpenWelcomeAt(int step) {
     OpenWizard();
     Wizard& w = *wizard;
     w.welcome = true;
+    // Setup has its own Cores step. Do not ask a second time on the next launch.
+    QSettings().setValue(QStringLiteral("cores/migration_offered"), true);
     w.welcome_step = std::clamp(step, 0, 3);
     w.welcome_add = false;
     w.welcome_dict_started = false;
@@ -135,7 +136,7 @@ int HomeWindow::WelcomeRows() const {
         return 3; // Add game folder, Add game another way, Continue / Not now
     }
     if (w.welcome_step == 1) {
-        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores);
+        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores, core_hints);
         return !plan.ids.isEmpty() ? 3 : 2;
     }
     if (w.welcome_step == 2) {
@@ -198,7 +199,7 @@ void HomeWindow::WelcomeAccept() {
         return;
     }
     if (w.welcome_step == 1) {
-        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores);
+        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores, core_hints);
         if (!plan.ids.isEmpty() && w.row == 0) {
             if (cores != nullptr) {
                 cores->Install(plan.ids);
@@ -357,7 +358,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
                                : (any_folder ? QStringLiteral("NEXT") : QStringLiteral("SKIP"));
     } else if (w.welcome_step == 1) {
         question = QStringLiteral("CORES");
-        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores);
+        const WelcomeCorePlan plan = PlanWelcomeCores(library, cores, core_hints);
         const bool offline = plan.offline || !plan.problem.isEmpty();
         const QString installed_label = plan.installed == 0 ? QStringLiteral("NONE INSTALLED")
                                                             : plan.installed == 1 ? QStringLiteral("1 INSTALLED")

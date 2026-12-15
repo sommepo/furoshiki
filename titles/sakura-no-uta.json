@@ -1,0 +1,21 @@
+{
+ "title": "サクラノ詩－櫻の森の上を舞う－",
+ "english": "Sakura no Uta -Sakura no Mori no Ue o Mau-",
+ "ids": [
+  "SAKURANOUTA"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v562",
+ "jiten": 139,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 3.26,
+  "words": 533415,
+  "decks": [
+   139
+  ],
+  "fetched": "2026-12-12"
+ }
+}

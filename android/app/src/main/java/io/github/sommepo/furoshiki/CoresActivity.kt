@@ -204,7 +204,7 @@ class CoresActivity : ReaderScreen() {
     private var returnOnInstall = false
     private var autoInstall: List<String> = emptyList()
     private var autoInstallStarted = false
-    private var installedAny = false
+    private val batch = CoreInstallBatch()
 
     private fun back() {
         if (open != null && details == null) {
@@ -382,7 +382,7 @@ class CoresActivity : ReaderScreen() {
     private fun folderSize(folder: File) = folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /** Every row again, from the disk and the index (on the worker). */
-    private fun readRows() {
+    private fun readRows(after: () -> Unit = {}) {
         val installed = CoreStore.installed(cores)
         Places.refreshCores(this, installed.values)
         val records = runCatching { ScanService.records(this) }.getOrDefault(emptyMap())
@@ -431,13 +431,11 @@ class CoresActivity : ReaderScreen() {
                 crashed = CoreStore.crashed(cores, id),
                 games = games.sortedBy { it.optString("title") } + notOwned.sortedBy { it.optString("title") },
             )
-        }.filter {
-            // A published build lists the consoles' cores alone, whatever the index holds. Take
-            // this out in the release that first offers a PC engine's core.
-            BuildConfig.READER_SAVE_SYNC || !it.pcEngine
         }.sortedWith(compareBy({ it.pcEngine }, { it.system.lowercase() }))
         post {
             rows = found
+            after()
+            if (isFinishing) return@post
             details?.let { console -> if (open == null) open = found.firstOrNull { it.key == console }?.id }
             show()
         }
@@ -679,7 +677,11 @@ class CoresActivity : ReaderScreen() {
         val assetSize = asset?.let { megabytes(it.size) }.orEmpty()
         when {
             working == r.id -> actions.addView(button("Cancel", strong = true) { cancelWork() })
-            r.id in queue -> actions.addView(button("Cancel", strong = true) { queue.remove(r.id); show() })
+            r.id in queue -> actions.addView(button("Cancel", strong = true) {
+                queue.remove(r.id)
+                batch.complete(r.id, "Cancelled " + r.system)
+                show()
+            })
             r.update && asset != null -> actions.addView(
                 button(if (assetSize.isNotEmpty()) "Update to r${r.latest} · $assetSize" else "Update to r${r.latest}", strong = true) { install(listOf(r.id)) }
             )
@@ -772,6 +774,8 @@ class CoresActivity : ReaderScreen() {
     // ---- Work ----
 
     private fun install(ids: List<String>) {
+        if (working == null && !returnOnInstall) batch.clear()
+        batch.request(ids)
         for (id in ids) if (id != working && id !in queue) queue.addLast(id)
         next()
         show()
@@ -779,6 +783,7 @@ class CoresActivity : ReaderScreen() {
 
     private fun cancelWork() {
         cancel = true
+        for (id in queue) batch.complete(id, "Cancelled " + (rows.firstOrNull { it.id == id }?.system ?: id))
         queue.clear()
         show()
     }
@@ -789,52 +794,49 @@ class CoresActivity : ReaderScreen() {
         val row = rows.firstOrNull { it.id == id }
         val release = row?.pick?.release
         val asset = row?.pick?.asset
+        working = id
+        workDone = 0
+        workTotal = asset?.size ?: 0L
+        cancel = false
+        said = batch.message("")
         if (row != null && (release == null || asset == null) && row.builtInDisabled) {
-            working = id
-            workDone = 0
-            workTotal = 0
-            cancel = false
-            said = ""
             submit {
-                val result = try {
-                    CoreStore.locked(cores) { File(cores, "${row.id}.disabled").delete() }
-                    "Installed the ${row.system} core"
+                try {
+                    CoreStore.locked(cores) {
+                        if (!File(cores, "$id.disabled").delete()) throw CoreStore.CoreError("couldn't enable the core")
+                    }
+                    finished("Installed the ${row.system} core", success = true)
                 } catch (e: Exception) {
-                    "Couldn't install the ${row.system} core: ${e.message ?: e.javaClass.simpleName}"
+                    finished("Couldn't install the ${row.system} core: ${e.message ?: e.javaClass.simpleName}")
                 }
-                finished(result)
             }
             return
         }
-        if (row == null || release == null || asset == null) return next()
-        working = id
-        workDone = 0
-        workTotal = asset.size
-        cancel = false
-        said = ""
+        if (row == null || release == null || asset == null) {
+            finished("No download available for " + (row?.system ?: id))
+            return
+        }
         submit { runInstall(row, release, asset) }
     }
 
-    private fun finished(text: String) = post {
+    private fun finished(text: String, success: Boolean = false) = post {
+        val id = working ?: return@post
+        batch.complete(id, if (success) null else text)
         working = null
-        said = text
-        if (text.startsWith("Installed ")) installedAny = true
-        next()
-        submit {
-            readRows()
-            if (returnOnInstall && working == null && queue.isEmpty()) {
-                val targetConsole = details
-                val ready = if (!targetConsole.isNullOrEmpty()) {
-                    Places.CORES[targetConsole]?.let { File(Places.corePath(this, it)).isFile } == true
-                } else {
-                    installedAny
-                }
-                if (ready) {
-                    post {
-                        if (!isFinishing && !isDestroyed) {
-                            setResult(RESULT_OK)
-                            finish()
-                        }
+        said = batch.message(text)
+        if (queue.isNotEmpty()) {
+            next()
+        } else {
+            submit {
+                readRows {
+                    if (working != null || queue.isNotEmpty()) return@readRows
+                    // Keep partial results visible and select only the unfinished downloads for retry.
+                    marked.addAll(batch.failedIds)
+                    val installed = rows.filter { it.installed != null || it.builtIn }
+                    val targetReady = details.isNullOrEmpty() || installed.any { it.key == details }
+                    if (returnOnInstall && targetReady && batch.ready(installed.map { it.id }.toSet())) {
+                        setResult(RESULT_OK)
+                        finish()
                     }
                 }
             }
@@ -871,10 +873,10 @@ class CoresActivity : ReaderScreen() {
                 CoreStore.place(cores, row.id)
             }
             part.delete()
-            finished("Installed the ${row.system} core, r${release.revision}")
+            finished("Installed the ${row.system} core, r${release.revision}", success = true)
         } catch (e: CoreStore.Cancelled) {
             part.delete()
-            finished("Cancelled")
+            finished("Cancelled " + row.system)
         } catch (e: Exception) {
             part.delete()
             fresh.deleteRecursively()
@@ -949,6 +951,8 @@ class CoresActivity : ReaderScreen() {
                         show()
                         return@setPositiveButton
                     }
+                    if (!returnOnInstall) batch.clear()
+                    batch.request(listOf(about.id))
                     working = about.id
                     workDone = 0
                     workTotal = 0
@@ -962,7 +966,7 @@ class CoresActivity : ReaderScreen() {
                                 CoreStore.markLocal(fresh)
                                 CoreStore.place(cores, about.id)
                             }
-                            finished("Installed the $system core$revision from $name")
+                            finished("Installed the $system core$revision from $name", success = true)
                         } catch (e: Exception) {
                             fresh.deleteRecursively()
                             finished("Couldn't install the $system core: ${e.message ?: e.javaClass.simpleName}")
@@ -1068,4 +1072,30 @@ class CoresActivity : ReaderScreen() {
         /** Core ids to queue for download automatically once the index loads. */
         const val EXTRA_AUTO_INSTALL = "auto_install"
     }
+}
+
+
+/** Main-thread results for a group of installs. A retry replaces only that core's result. */
+internal class CoreInstallBatch {
+    private val requested = mutableSetOf<String>()
+    private val failures = linkedMapOf<String, String>()
+    val failedIds: Set<String> get() = failures.keys
+
+    fun clear() {
+        requested.clear()
+        failures.clear()
+    }
+
+    fun request(ids: Collection<String>) {
+        requested.addAll(ids)
+    }
+
+    fun complete(id: String, error: String?) {
+        if (error == null) failures.remove(id) else failures[id] = error
+    }
+
+    fun message(fallback: String) = failures.values.joinToString(" · ").ifEmpty { fallback }
+
+    fun ready(installed: Set<String>) =
+        requested.isNotEmpty() && failures.isEmpty() && installed.containsAll(requested)
 }

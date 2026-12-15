@@ -1538,43 +1538,7 @@ function runSetup() {
       setTimeout(runSetup, 350);
     }, state.setupNote(), {cancel: false});
   } else if (step === 'cores') {
-    const offer = (() => {
-      try { return JSON.parse(host.coresOffer?.() || '{}'); } catch (e) { return {}; }
-    })();
-    if ((offer.installed || 0) > 0) {
-      next();
-      state.setupPassed = [...(state.setupPassed || []), step];
-      state.setupAsked = null;
-      setTimeout(runSetup, 50);
-      return;
-    }
-    const needed = Array.isArray(offer.needed) ? offer.needed : [];
-    const total = offer.totalBytes || 0;
-    const fmtMb = b => b < (1 << 20) ? '1 MB' : `${Math.round(b / (1 << 20))} MB`;
-    if (needed.length > 0 && total > 0) {
-      const label = needed.length === 1
-        ? `Get ${needed[0].system} · ${fmtMb(total)}`
-        : `Get ${needed.length} cores · ${fmtMb(total)}`;
-      const systems = needed.map(c => c.system).filter(Boolean).join(', ');
-      pick(title, [label, 'Choose cores…', 'Not now'], 0, at => {
-        if (at === 2) { next(); setTimeout(runSetup, 350); return; }
-        state.setupAsked = null;
-        if (at === 0 && host.installCores) host.installCores(needed.map(c => c.id).join(','));
-        else host.open('cores');
-      }, systems, {cancel: false});
-    } else if (offer.offline) {
-      pick(title, ['Open cores…', 'Continue'], 1, at => {
-        if (at === 1) { next(); setTimeout(runSetup, 350); return; }
-        state.setupAsked = null;
-        host.open('cores');
-      }, "Couldn't load the core list. You can install cores later in Settings › Cores.", {cancel: false});
-    } else {
-      pick(title, ['Choose cores…', 'Not now'], 0, at => {
-        if (at === 1) { next(); setTimeout(runSetup, 350); return; }
-        state.setupAsked = null;
-        host.open('cores');
-      }, 'Install cores for the systems you play, or add them later in Settings › Cores.', {cancel: false});
-    }
+    showCoreStep(title, next);
   } else if (step === 'dictionaries') {
     // Done once a dictionary is installed, or when it is skipped: not by opening the screen.
     if (host.hasDictionary?.()) {
@@ -1602,6 +1566,50 @@ function runSetup() {
       if (at === 0) host.addFolder();
     }, 'To list your GameNative games here and start them directly: in GameNative, open Settings › Interface › Frontend Sync, turn it on and choose a folder (a new one such as Games/GameNative). Then add that same folder here.', {cancel: false});
   }
+}
+
+// Only the active Cores picker listens for new results. A completed or dismissed
+// step stays closed. Keep the selected action when a download row appears above it.
+function showCoreStep(title, next, focus) {
+  let offer = {};
+  try { offer = JSON.parse(host.coresOffer?.() || '{}'); } catch (e) { /* manual choice still works */ }
+  const needed = Array.isArray(offer.needed) ? offer.needed : [];
+  const loading = offer.fetched === false || offer.scanning;
+  if (!loading && offer.installed > 0 && !needed.length && !offer.offline) {
+    next();
+    state.setupAsked = null;
+    setTimeout(runSetup, 50);
+    return;
+  }
+  const total = offer.totalBytes || 0;
+  const actions = ['choose', 'skip'];
+  const labels = ['Choose cores…', 'Not now'];
+  let note = 'Install cores for the systems you play, or add them later in Settings › Cores.';
+  if (needed.length && total > 0) {
+    const size = Math.max(1, Math.round(total / (1 << 20)));
+    const what = needed.length === 1 ? needed[0].system : needed.length + ' cores';
+    actions.unshift('get');
+    labels.unshift('Get ' + what + ' · ' + size + ' MB');
+    note = needed.map(c => c.system).filter(Boolean).join(', ');
+  } else if (offer.offline) {
+    note = "Couldn't load the core list. You can install cores later in Settings › Cores.";
+    labels[0] = 'Open cores…';
+    labels[1] = 'Continue';
+    focus ||= 'skip';
+  } else if (loading) {
+    note = offer.scanning ? 'Looking for games…' : 'Checking for cores…';
+  }
+  pick(title, labels, Math.max(0, actions.indexOf(focus)), at => {
+    if (actions[at] === 'skip') { next(); setTimeout(runSetup, 350); return; }
+    state.setupAsked = null;
+    if (actions[at] === 'get' && host.installCores) host.installCores(needed.map(c => c.id).join(','));
+    else host.open('cores');
+  }, note, {cancel: false});
+  state.picking.refreshCores = () => {
+    const selected = actions[state.picking.at];
+    closePick();
+    showCoreStep(title, next, selected);
+  };
 }
 
 function closePick() {
@@ -3033,6 +3041,7 @@ function swipes() {
 }
 
 const Front = {
+  coresChanged() { state.picking?.refreshCores?.(); },
   /** A line from the app, said along the foot. */
   said(text) { say(text); },
   /** Reads everything the page shows again; `games` is the game list where it was just read. */

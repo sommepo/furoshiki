@@ -244,6 +244,7 @@ struct GameSearch {
     QStringList played; ///< Files of games played here (games.json)
     std::map<std::string, ::Cores::Identified> known; ///< identified.json's entries of the core, by canonical path
     QList<GameFile> files;
+    bool needs_engine{};
 };
 
 /// The title a game's profile gives it ("-- reader: title 弟切草 蘇生篇"), or empty.
@@ -1619,10 +1620,10 @@ MainWindow::MainWindow() {
             };
             QStringList choices;
             if (can_get) {
-                choices.append(QStringLiteral("GET %1 · %2").arg(system.toUpper(), format_mb(matched.download_size)));
+                choices.append(QStringLiteral("Get %1 · %2").arg(system, format_mb(matched.download_size)));
             }
-            choices.append(QStringLiteral("OPEN CORES"));
-            choices.append(QStringLiteral("CANCEL"));
+            choices.append(QStringLiteral("Open cores"));
+            choices.append(QStringLiteral("Cancel"));
             home->Ask(QStringLiteral("Needs the %1 core to play.").arg(system), choices,
                       [this, path, app, key, found_row, can_get, id = matched.id](int choice) {
                           if (can_get && choice == 0) {
@@ -1992,7 +1993,7 @@ void MainWindow::CoresChanged() {
 }
 
 void MainWindow::OfferCoreMigrationIfNeeded() {
-    if (!installed_cores.isEmpty() || core_shelf == nullptr || current != nullptr) {
+    if (core_shelf == nullptr || current != nullptr) {
         return;
     }
     QSettings settings;
@@ -2000,7 +2001,7 @@ void MainWindow::OfferCoreMigrationIfNeeded() {
         return;
     }
     // Collect consoles that already have games or saves in this profile.
-    QSet<QString> needed_consoles;
+    QSet<QString> needed_consoles = home->CoreHints();
     const QString prefix = QStringLiteral("reader-home-");
     for (const Game& game : Load(SharedFolder()).games) {
         if (game.app.startsWith(prefix)) {
@@ -2013,6 +2014,9 @@ void MainWindow::OfferCoreMigrationIfNeeded() {
         if (saves.exists() && !saves.entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).isEmpty()) {
             needed_consoles.insert(entry);
         }
+    }
+    for (const auto& [id, manifest] : manifests) {
+        needed_consoles.remove(manifest.key);
     }
     if (needed_consoles.isEmpty()) {
         return;
@@ -2038,36 +2042,25 @@ void MainWindow::OfferCoreMigrationIfNeeded() {
     QStringList systems;
     qint64 bytes = 0;
     for (const Home::CoreRow& row : core_shelf->Cores()) {
-        if (!row.installed && row.listed && row.download_size > 0 && row.needs_program.isEmpty() &&
-            needed_consoles.contains(row.console)) {
+        if (row.Suggest() && needed_consoles.remove(row.console)) {
             ids.append(row.id);
             systems.append(row.system.isEmpty() ? row.id : row.system);
             bytes += row.download_size;
         }
     }
-    settings.setValue(QStringLiteral("cores/migration_offered"), true);
     if (!ids.isEmpty()) {
+        settings.setValue(QStringLiteral("cores/migration_offered"), true);
         const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
         const QString size = mb < 10.0 ? QStringLiteral("%1 MB").arg(mb, 0, 'f', 1) : QStringLiteral("%1 MB").arg(qRound(mb));
-        const QString count_label = ids.size() == 1 ? QStringLiteral("the %1 core").arg(systems.first())
-                                                    : QStringLiteral("the %1 cores").arg(ids.size());
         const QString get_button = ids.size() == 1
-            ? QStringLiteral("GET %1 · %2").arg(systems.first().toUpper(), size)
-            : QStringLiteral("GET %1 CORES · %2").arg(ids.size()).arg(size);
-        home->Ask(QStringLiteral("Furoshiki now downloads cores on their own. Get %1 for your games · %2?")
-                      .arg(count_label, size),
-                  {get_button, QStringLiteral("OPEN CORES"), QStringLiteral("NOT NOW")}, [this, ids](int choice) {
+            ? QStringLiteral("Get %1 · %2").arg(systems.first(), size)
+            : QStringLiteral("Get %1 cores · %2").arg(ids.size()).arg(size);
+        home->Ask(QStringLiteral("Download cores for your games?"),
+                  {get_button, QStringLiteral("Open cores"), QStringLiteral("Not now")}, [this, ids](int choice) {
                       if (choice == 0) {
                           core_shelf->Install(ids);
                           home->ShowCores();
                       } else if (choice == 1) {
-                          home->ShowCores();
-                      }
-                  });
-    } else {
-        home->Ask(QStringLiteral("Furoshiki now downloads cores on their own. Open Settings › Cores to install them?"),
-                  {QStringLiteral("OPEN CORES"), QStringLiteral("NOT NOW")}, [this](int choice) {
-                      if (choice == 0) {
                           home->ShowCores();
                       }
                   });
@@ -5371,6 +5364,8 @@ void MainWindow::FindGames() {
         {"3ds", {"3ds", "cci", "cxi", "app"}},
         {"nds", {"nds"}},
         {"psvita", {"vpk", "zip"}},
+        {"system4", {"ain"}},
+        {"bgi", {"exe"}},
     };
     for (const auto& [key, types] : readable) {
         if (!ManifestOf(key)) {
@@ -5383,7 +5378,11 @@ void MainWindow::FindGames() {
         const std::string cache = (ProgramFolder() + QStringLiteral("/identified.json")).toStdString();
         (void)kept.Load(cache);
         std::map<QString, QList<OwnGame>> found;
+        QSet<QString> hints;
         for (const GameSearch& search : done) {
+            if (search.needs_engine && !ManifestOf(search.key)) {
+                hints.insert(search.key);
+            }
             std::map<std::string, ::Cores::Identified> files;
             if (search.core.isEmpty()) {
                 if (search.files.isEmpty() || ManifestOf(search.key)) {
@@ -5430,6 +5429,7 @@ void MainWindow::FindGames() {
         if (!kept.Save(cache)) {
             qWarning("Couldn't write %s", cache.c_str());
         }
+        home->SetCoreHints(hints);
         ShowFoundGames(found);
     };
     // In a thread of Qt's pool: the folders are looked through while the window goes on.
@@ -5515,6 +5515,10 @@ void MainWindow::FindGames() {
                     file.title = QString::fromStdString(game.title);
                 }
             }
+            if (search.core.isEmpty() && !file.known &&
+                (search.key == QStringLiteral("system4") || search.key == QStringLiteral("bgi"))) {
+                search.needs_engine = true;
+            }
             if (!search.core.isEmpty() || !file.id.isEmpty()) {
                 search.files.append(file);
             }
@@ -5566,17 +5570,19 @@ void MainWindow::FindGames() {
                 if (result == Identify::Result::NotAGame) {
                     continue;
                 }
-                // In a folder found by itself (a Games folder may hold installed PC games) only
-                // what the shared reader identifies is listed, or what a core identified before:
-                // no core is loaded and started to be asked about the rest.
-                if (result != Identify::Result::Found && found_roots.contains(root) &&
+                // The shared reader rejects ordinary executables. Only a recognised BGI
+                // program or a System 4 file may start a PC engine in an automatic folder.
+                const bool engine = result == Identify::Result::Unknown &&
+                                    (suffix == QStringLiteral("ain") || suffix == QStringLiteral("exe"));
+                if (!engine && result != Identify::Result::Found && found_roots.contains(root) &&
                     std::none_of(takers.cbegin(), takers.cend(), [&canonical](const GameSearch* search) {
                         return search->known.find(canonical.toStdString()) != search->known.end();
                     })) {
                     continue;
                 }
-                const QString console = result == Identify::Result::Found ? QString::fromStdString(game.console)
-                                                                          : QString::fromStdString(Identify::ConsoleOfExtension(suffix.toStdString()));
+                const QString console = engine ? (suffix == QStringLiteral("ain") ? QStringLiteral("system4") : QStringLiteral("bgi"))
+                                         : result == Identify::Result::Found ? QString::fromStdString(game.console)
+                                         : QString::fromStdString(Identify::ConsoleOfExtension(suffix.toStdString()));
                 for (GameSearch* search : std::as_const(takers)) {
                     if (!console.isEmpty() && search->key != console) {
                         continue;

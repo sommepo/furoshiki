@@ -1,0 +1,77 @@
+"B0 83" (the caption of message boxes without one) and "B0 86" (the product ID dialog) are added.
+Both were read in Ao no Kanata no Four Rhythm's 蒼の彼方のフォーリズム.exe (BGI 1.602), whose boot
+program uses them before anything else is shown:
+- B0 83, the handler at 0x46c9d0, keeps a copy of a text that MessageBox then takes as its caption
+  in place of "Ethornell - BURIKO General Interpreter". Here every box has a caption of its own, so
+  the text is popped and nothing else is done.
+- B0 86, the handler at 0x46cae0 and its dialog procedure at 0x453100, shows resource 0x7D: the
+  caption, a prompt and four edit boxes of maxLen characters, and on OK writes the four joined by
+  '-' (0 on cancel). The game asks there for the ID printed with it, "IDを入力してください。", the
+  first time it starts, and checks it against system.arc's mcdata._cd (which needs 81 EA,
+  bgi-1602-sys81-machine-and-md5.patch). Here it is OpenBGI's one-field input dialog, under the
+  prompt, long enough for four groups and their dashes; the game's check also takes the 16
+  characters without dashes.
+Without them the game stopped at its start with "Opcode $B083 of engine version 1.599 is not
+implemented yet".
+Differs from upstream: Cytlan/openbgi e6e9e24 has neither in any profile. Kept here, not sent
+upstream; test the game again at each update (../../AGENTS.md).
+Game: Ao no Kanata no Four Rhythm (Sprite, 2014; product name AoNoKanataNoFourRhythm).
+
+--- a/src/vm/ops_ext0.c
++++ b/src/vm/ops_ext0.c
+@@ -435,12 +435,44 @@
+ 	return Ext0_AskYesNo(o, t, text, defaultYes);
+ }
+ 
++/* the caption of the message boxes that have none of their own: the
++ * original keeps a copy of the text and gives it to MessageBox in place of
++ * "Ethornell - BURIKO General Interpreter".  Every box here has a caption
++ * of its own, so the text is taken and nothing else is done. */
++static int Opcode_Ext0_MsgBoxSetCaption(OpenBGI_t* o, Thread_t* t) // B0 83 (1.602): caption →
++{
++	PopPtr(o, t);
++	return 0;
++}
++
+ // a dialog's request: its answer is the instruction's result
+ static int Ext0_AskDialog(OpenBGI_t* o, Thread_t* t, uint32_t req)
+ {
+ 	return WaitAsk_Begin(o, WaitAsk_New(o, t, sizeof(WaitAsk_t), "WaitDialog", NULL, NULL), req);
+ }
+ 
++/* the product ID dialog: the original has four boxes of maxLen characters
++ * (at most 0x20) and writes them joined by '-' into out; 1 ok, 0
++ * cancelled.  Here it is one field of four groups and three dashes, under
++ * the prompt; the game's own check takes the ID with or without the
++ * dashes.  The top operand is popped and not used. */
++static int Opcode_Ext0_DialogProductId(OpenBGI_t* o, Thread_t* t) // B0 86 (1.602): out, caption, prompt, maxLen, x → ok
++{
++	int maxLen;
++	const char* prompt;
++	char* out;
++	Thread_Pop(t);
++	maxLen = (int)Thread_Pop(t);
++	if(maxLen < 0)
++		maxLen = -maxLen;
++	if(maxLen < 1 || maxLen > 0x20)
++		maxLen = 0x20;
++	prompt = (const char*)PopPtr(o, t);
++	PopPtr(o, t); // caption
++	out = (char*)PopPtr(o, t);
++	return Ext0_AskDialog(o, t, Dialog_AskInput1(o, out, prompt, "", maxLen * 4 + 3));
++}
++
+ /* a dialog with one text field of at most maxLen characters, preset to
+  * `initial` (from 1.616 on a negative maxLen: a digits-only field of
+  * -maxLen); `out` (0x100 bytes) receives the entry.  1 ok, 0 cancelled. */
+@@ -687,8 +719,10 @@
+ 		{0x80, Opcode_Ext0_MsgBoxNotice, GEN_FIRST, GEN_LAST},
+ 		{0x81, Opcode_Ext0_MsgBoxYesNo, GEN_FIRST, GEN_LAST},
+ 		{0x82, Opcode_Ext0_MsgBoxConfirm, GEN_FIRST, GEN_LAST},
++		{0x83, Opcode_Ext0_MsgBoxSetCaption, GEN_1_599, GEN_LAST},
+ 		{0x84, Opcode_Ext0_DialogInput1, GEN_FIRST, GEN_LAST},
+ 		{0x85, Opcode_Ext0_DialogInput2, GEN_FIRST, GEN_LAST},
++		{0x86, Opcode_Ext0_DialogProductId, GEN_1_599, GEN_LAST},
+ 		{0x87, Opcode_Ext0_DialogInput2Ex, GEN_1_573, GEN_LAST},
+ 		{0x8C, Opcode_Ext0_DialogSelect, GEN_1_616, GEN_LAST},
+ 		{0x8F, Opcode_Ext0_DialogProfile, GEN_FIRST, GEN_LAST},

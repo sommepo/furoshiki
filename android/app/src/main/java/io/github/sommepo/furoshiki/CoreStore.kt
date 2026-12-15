@@ -100,6 +100,11 @@ object CoreStore {
     fun platform(): String =
         if (Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") "android-x64" else "android-arm64"
 
+    /** Only automatic offers respect a previous removal. Explicit installs remain available. */
+    fun suggest(cores: File, entry: IndexCore, wanted: Set<String>, installed: Boolean): Boolean =
+        !installed && entry.console in wanted &&
+            !File(cores, "${entry.id}.disabled").isFile && !File(cores, "${entry.id}.remove").isFile
+
     fun coreFile(id: String) = "libreader_core_$id.so"
 
     // ---- The index ----
@@ -212,6 +217,12 @@ object CoreStore {
         return a.pre.size >= b.pre.size
     }
 
+    // The first downloadable cores also run on the 0.7.0 betas and release candidates.
+    private val preview = Regex("""[vV]?0\.7\.0-(?:beta|rc)(?:\.?[0-9]+)?(?:\+[^ ]+)?""")
+
+    fun supportsCore(program: String, minimum: String): Boolean =
+        programAtLeast(program, minimum) || (minimum == "0.7.0" && preview.matches(program))
+
     /**
      * The release of `core` to install here: the newest of this interface with a download for
      * `platform` that `program` runs; else none, with the Furoshiki the newest one needs.
@@ -221,7 +232,7 @@ object CoreStore {
         for (release in core.releases) {
             if (release.apiVersion != API_VERSION) continue
             val asset = release.platforms[platform] ?: continue
-            if (!programAtLeast(program, release.minProgram)) {
+            if (!supportsCore(program, release.minProgram)) {
                 if (needs.isEmpty()) needs = release.minProgram
                 continue
             }
@@ -383,6 +394,11 @@ object CoreStore {
             if (!before.isDirectory || !before.name.endsWith(".prev")) continue
             val id = before.name.removeSuffix(".prev")
             if (!usableId(id) || File(cores, id).exists() || !holdsCore(before, id)) continue
+            if (File(cores, "$id.remove").exists()) continue
+            // A stale backup from a removal is not an interrupted update or rollback.
+            if (File(cores, "$id.disabled").exists() && listOf("new", "drop", "dropped").none {
+                    File(cores, "$id.$it").exists()
+                }) continue
             done += if (before.renameTo(File(cores, id))) {
                 "restored previous $id core after an incomplete update"
             } else {
@@ -586,7 +602,7 @@ object CoreStore {
             throw CoreError(if (about.apiVersion > API_VERSION) "This core needs a newer version of Furoshiki." else "This core needs an older version of Furoshiki.")
         }
         if (!File(folder, coreFile(about.id)).isFile) throw CoreError("it has no ${coreFile(about.id)}. It may be for another device")
-        if (!programAtLeast(program, about.minProgram)) throw CoreError("it needs Furoshiki ${about.minProgram} or newer. Update Furoshiki first")
+        if (!supportsCore(program, about.minProgram)) throw CoreError("it needs Furoshiki ${about.minProgram} or newer. Update Furoshiki first")
         return about
     }
 
@@ -623,9 +639,9 @@ object CoreStore {
         val mark = File(cores, "$id.remove")
         val askedBefore = mark.isFile
         if (!askedBefore && runCatching { mark.writeText("") }.isFailure) throw CoreError("couldn't write in the cores folder")
-        File(cores, "$id.new").deleteRecursively()
-        File(cores, "$id.prev").deleteRecursively()
-        if (!File(cores, id).deleteRecursively()) {
+        // Stop before touching the active copy if its backup cannot be removed.
+        if (!File(cores, "$id.new").deleteRecursively() || !File(cores, "$id.prev").deleteRecursively() ||
+            !File(cores, id).deleteRecursively()) {
             // Still installed: a removal asked for now is given up.
             if (!askedBefore) mark.delete()
             throw CoreError("couldn't remove it. Close any game and try again")

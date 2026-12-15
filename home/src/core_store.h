@@ -75,6 +75,9 @@ struct IndexCore {
 /// no release ("dev") is newer than every version.
 [[nodiscard]] bool ProgramAtLeast(const QString& have, const QString& need);
 
+/// Core compatibility is independent of app update ordering.
+[[nodiscard]] bool SupportsCore(const QString& program, const QString& minimum);
+
 /// The release of `core` to install here: the newest whose interface version is this program's,
 /// with a download for `platform`, that `program` runs. None (`release` null) when there is none;
 /// `needs_program` then says which Furoshiki the newest one for this platform needs, if one
