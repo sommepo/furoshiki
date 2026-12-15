@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-14T22:42:20Z",
+ "generated": "2026-12-15T18:44:29Z",
  "cores": [
   {
    "id": "armsx2",
@@ -406,33 +406,33 @@
    "id": "openbgi",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r1/openbgi-r1-android-arm64.zip",
-       "size": 17693313,
-       "unpacked_size": 30154814,
-       "sha256": "05514d09f2d61a53c57e215c6cf9c61235b051f422b1c9f2b494234a9f06e5f4"
-      },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r1/openbgi-r1-linux-x64.zip",
-       "size": 17729371,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r2/openbgi-r2-linux-x64.zip",
+       "size": 17729374,
        "unpacked_size": 30973740,
-       "sha256": "9c114997bfee7a2363042d52f2bf8c3664d8fae924465c59cc16c5fd61a8a154"
+       "sha256": "614326e0f71fd027ca3e573e2b14e5cd025091370f9b21a07e348ba862f4f586"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r1/openbgi-r1-windows-x64.zip",
-       "size": 18702554,
-       "unpacked_size": 32579879,
-       "sha256": "222faf9c47ad7b4c478c9def2c6829542ea774880313173c06cf70c608c6a253"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r2/openbgi-r2-windows-x64.zip",
+       "size": 18704152,
+       "unpacked_size": 32581927,
+       "sha256": "eff26497d5706537a065b46d9ff9b385b7fe11a46990f1651d326e89d7f3743e"
+      },
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r2/openbgi-r2-android-arm64.zip",
+       "size": 17693315,
+       "unpacked_size": 30154814,
+       "sha256": "2e53032f8f505ea1f0deb6da73f51ba320f18830bae49bb486d06a2203ee1364"
       }
      },
      "upstream_version": "OpenBGI",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-openbgi-r1",
-     "notes": "BGI (Ethornell) core from OpenBGI, revision 1. Plays Subarashiki Hibi 10th and Sakura no Uta from their installed game files."
+     "source_commit": "8feaecb2b778a639c90803c2a734db7f7a6bb478",
+     "source_tag": "cores-openbgi-r2",
+     "notes": "BGI (Ethornell) core from OpenBGI, revision 2. Games in folders with Japanese names now start on Windows, so Sakura no Uta plays there. Plays Subarashiki Hibi 10th and Sakura no Uta from their installed game files."
     }
    ],
    "console": "bgi",
