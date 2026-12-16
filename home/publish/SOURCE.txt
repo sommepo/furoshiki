@@ -1,9 +1,11 @@
 Furoshiki @VERSION@: where its source code is
 
-This package is free software, but for a few files that are only redistributable: on Windows
-d3dcompiler_47.dll and WebView2Loader.dll, which are Microsoft's and are given with the program
-under Microsoft's terms, with no source. NOTICES.txt says which licence covers each part, and
-licenses/ has their texts.
+This package is free software, but for one file that is given without source: on Windows
+WebView2Loader.dll, which is Microsoft's and is given with the program under Microsoft's terms.
+NOTICES.txt says which licence covers each part, and licenses/ has their texts.
+
+The package carries no cores. Each core that Furoshiki downloads (Settings > Cores) has a
+SOURCE.txt of its own, which names the commit that core was built from, and its own licence.
 
 The source code of everything else is the repository
 
@@ -13,7 +15,7 @@ at the commit @COMMIT@ (the tag v@VERSION@), with the Git submodules its .gitmod
 names, at the commits that commit records (each in its own project's repository). Some parts
 come from other projects' sources at the versions the build names: the libraries the build
 fetches (Qt, SDL, SQLite, QuaZip, Opus, zlib: addresses in the CMake files), the prebuilt
-libraries some emulators are built with (PCSX2's Windows dependencies, Vita3K's FFmpeg and
+libraries some cores are built with (PCSX2's Windows dependencies, Vita3K's FFmpeg and
 OpenSSL), Frida's frida-inject, and the compiler's runtime (GCC, MinGW-w64). NOTICES.txt, "Source
 code", says where each is.
 

@@ -25,6 +25,16 @@ Fonts (xsystem4/fonts beside the core)
 Shaders (xsystem4/shaders beside the core): xsystem4's own, under its
 licence (COPYING).
 
+The libretro front end (reader/libretro/deps)
+
+  libretro.h, retro_common_api.h and libco.h (the libretro API's headers)
+    Copyright (C) 2010-2020 The RetroArch team
+    License: MIT
+
+  libco (the coroutine library the engine runs in)
+    byuu and the libretro team
+    License: public domain, as each of its files says
+
 Libraries built into the core or carried beside it
 
   Which libraries a build has depends on its platform: on Windows and

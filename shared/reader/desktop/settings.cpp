@@ -51,6 +51,7 @@ const QString ReaderSettings::KeyDictionaryNames = QStringLiteral("reader_dictio
 const QString ReaderSettings::KeyDictionaryCss = QStringLiteral("reader_dictionary_css");
 const QString ReaderSettings::KeyDictionaryFolds = QStringLiteral("reader_dictionary_folds");
 const QString ReaderSettings::KeyPopupWidth = QStringLiteral("reader_popup_width");
+const QString ReaderSettings::KeyPointerHoverDelay = QStringLiteral("reader_hover_delay_ms");
 const QString ReaderSettings::KeyHoverLookup = QStringLiteral("reader_hover_lookup");
 const QString ReaderSettings::KeyCursorButton = QStringLiteral("reader_cursor_button");
 const QString ReaderSettings::KeyStatsButton = QStringLiteral("reader_stats_button");
@@ -62,8 +63,10 @@ const QString ReaderSettings::KeyCursorToggle = QStringLiteral("reader_cursor_to
 const QString ReaderSettings::KeyReadStart = QStringLiteral("reader_read_start");
 const QString ReaderSettings::KeyReadHints = QStringLiteral("reader_read_hints");
 const QString ReaderSettings::KeyReadSkipRank = QStringLiteral("reader_read_skip_rank");
+const QString ReaderSettings::KeyReadStepSkipRank = QStringLiteral("reader_read_step_skip_rank");
 const QString ReaderSettings::KeyReadMinReviews = QStringLiteral("reader_read_min_reviews");
 const QString ReaderSettings::KeyReadMark = QStringLiteral("reader_read_mark");
+const QString ReaderSettings::KeyReadInputShown = QStringLiteral("reader_read_input_shown");
 const QString ReaderSettings::KeyCursorSpeed = QStringLiteral("reader_cursor_speed");
 const QString ReaderSettings::KeyCursorFrame = QStringLiteral("reader_cursor_frame");
 const QString ReaderSettings::KeyCursorHome = QStringLiteral("reader_cursor_home");
@@ -310,7 +313,7 @@ QString ReaderSettings::PopupCss() const {
     return String(KeyPopupCss, {});
 }
 QString ReaderSettings::PopupTheme() const {
-    return ResolvePopupTheme(String(KeyPopupTheme, QStringLiteral("auto")));
+    return ResolvePopupTheme(String(KeyPopupTheme, QStringLiteral("kon")));
 }
 QHash<QString, QString> ReaderSettings::DictionaryKinds() const {
     static const QStringList known{QStringLiteral("word"), QStringLiteral("grammar"), QStringLiteral("kanji"),
@@ -517,6 +520,10 @@ QString ReaderSettings::PopupLookups() const {
     return value == QStringLiteral("off") || value == QStringLiteral("where") ? value
                                                                               : QStringLiteral("count");
 }
+int ReaderSettings::PointerHoverDelayMs() const {
+    return Int(KeyPointerHoverDelay, 100, 0, 700);
+}
+
 QString ReaderSettings::HoverLookup() const {
     // Pointing at a word looks it up unless the user chose otherwise.
     const QString value = String(KeyHoverLookup, QStringLiteral("always"));
@@ -575,8 +582,14 @@ bool ReaderSettings::ReadMark() const {
 bool ReaderSettings::ReadHints() const {
     return Bool(KeyReadHints, true);
 }
+bool ReaderSettings::ReadInputShown() const {
+    return Bool(KeyReadInputShown, false);
+}
 int ReaderSettings::ReadSkipRank() const {
     return Int(KeyReadSkipRank, 1000, 0, 100000);
+}
+int ReaderSettings::ReadStepSkipRank() const {
+    return Int(KeyReadStepSkipRank, 250, 0, 100000);
 }
 
 int ReaderSettings::ReadMinReviews() const {

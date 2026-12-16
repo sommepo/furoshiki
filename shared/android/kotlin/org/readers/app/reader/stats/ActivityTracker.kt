@@ -71,7 +71,9 @@ class ActivityTracker(
         // Coming back from a pause in reading: time before this line is not reading time.
         val resuming = sessionId == null || now - lastActivity > idleTimeoutMs
         val id = ensureSession(now)
-        if (isRepeat(line)) {
+        val fresh = if (line.isChoice) characters else
+            ReadingRules.countCharacters(ReadingRules.withoutOverlap(line.text, recentTexts))
+        if (isRepeat(line) || fresh == 0) {
             // Shown again (a menu closed over it, a save loaded, the game repeating itself):
             // the reader is still there, and nothing new was read.
             lastActivity = now
@@ -84,16 +86,16 @@ class ActivityTracker(
         } else {
             hasNarrative = true
             ReadingCounters(
-                characters = characters.toLong(),
-                uniqueCharacters = if (reread) 0 else characters.toLong(),
-                rereadCharacters = if (reread) characters.toLong() else 0,
+                characters = fresh.toLong(),
+                uniqueCharacters = if (reread) 0 else fresh.toLong(),
+                rereadCharacters = if (reread) fresh.toLong() else 0,
                 lines = 1
             )
         }
         add(now, delta)
         lastActivity = now
         if (resuming || lastHeartbeat == 0L) lastHeartbeat = now
-        return LineAccounting(characters, reread, counted = true, sessionId = id)
+        return LineAccounting(fresh, reread, counted = true, sessionId = id)
     }
 
     /** True when [line] was counted in this session already; notes it when it was not. */

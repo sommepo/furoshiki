@@ -15,6 +15,41 @@ import java.time.ZoneId
  * Counts describe text presented during reading, not comprehension.
  */
 object ReadingRules {
+    private const val OVERLAP = 12
+    private const val WINDOW = 12
+
+    /** Match desktop ReadingRules::WithoutOverlap. Compare UTF-16 offsets before counting kana and kanji. */
+    fun withoutOverlap(text: String, recent: List<String>): String {
+        if (text.length < OVERLAP || recent.isEmpty()) return text
+        var fresh = text
+        repeat(8) {
+            var longest = OVERLAP - 1
+            var start = -1
+            for (index in maxOf(0, recent.size - WINDOW) until recent.size) {
+                val previous = recent[index]
+                if (previous.length <= longest) continue
+                var i = 0
+                while (i + longest < fresh.length) {
+                    // Compare in place so scrolling text creates no temporary prefix strings.
+                    var j = previous.indexOf(fresh[i])
+                    while (j >= 0 && j + longest < previous.length) {
+                        if (fresh.regionMatches(i, previous, j, longest + 1)) {
+                            start = i
+                            longest++
+                            while (i + longest < fresh.length && j + longest < previous.length &&
+                                fresh[i + longest] == previous[j + longest]) longest++
+                        }
+                        j = previous.indexOf(fresh[i], j + 1)
+                    }
+                    i++
+                }
+            }
+            if (start < 0) return fresh
+            fresh = fresh.replaceRange(start, start + longest, "\n")
+        }
+        return fresh
+    }
+
     /** A reading day starts at 04:01 local time; 04:00:59 still belongs to the previous day. */
     const val DAY_START_MINUTES = 4 * 60 + 1
 

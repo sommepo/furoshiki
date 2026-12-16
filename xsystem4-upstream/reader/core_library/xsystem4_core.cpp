@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // xsystem4 as a core of Furoshiki (cores/reader_core.h at the top of the repository): AliceSoft's
-// System 4 games (Rance X, Rance 01 and the rest of the engine's games) through xsystem4's
+// System 4 games (Rance 01, Rance 02 and the other games the engine supports) through xsystem4's
 // libretro build (reader/libretro/libretro_xsystem4.c), with the libretro host every
 // libretro-made core shares (cores/libretro/libretro_core.*) as its frontend. This file is the
 // fork's part: the description of the "console", where the engine's own files are, and how a
@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #ifdef _WIN32
 #include <windows.h>
@@ -23,6 +24,7 @@
 
 #include "libretro.h"
 #include "libretro_core.h"
+#include "save_watch.h"
 
 extern "C" {
 void xsystem4_lr_set_data_dir(const char* dir);
@@ -100,8 +102,8 @@ reader_core_info MakeInfo() {
     info.button_right = RETRO_DEVICE_ID_JOYPAD_RIGHT;
     info.button_press_ms = 80;
     info.pick_step_ms = 220;
-    // A profile's places in the game's own pixels; Rance X's view, which most of the engine's
-    // later games share. The text's places come from the engine itself, in its view's size.
+    // A profile's places in the game's own pixels; the view most of the engine's later games
+    // have. The text's places come from the engine itself, in its view's size.
     info.screen_width = 1920.0f;
     info.screen_height = 1080.0f;
     // No processor: the reader's hooks are the engine's own calls, not addresses.
@@ -211,7 +213,7 @@ std::string Utf8FromPath(const std::filesystem::path& path) {
 #endif
 }
 
-/// A game's ID (its boot name, upper case: RANCE10, RANCE01) and its title (its game name).
+/// A game's ID (its boot name, upper case: RANCE01) and its title (its game name).
 bool GameOf(const std::string& path, std::string& id, std::string& title) {
     std::error_code error;
     const std::filesystem::path file = PathFromUtf8(path);
@@ -262,8 +264,7 @@ bool GameOf(const std::string& path, std::string& id, std::string& title) {
             }
         }
     }
-    // The games the main xsystem4 project lists as unsupported, which the Rance X fork's core
-    // (xsystem4/, reader_core_xsystem4_rancex) plays instead.
+    // Games the xsystem4 project lists as unsupported: this core does not take them.
     if (id == "RANCE10" || id == "RANCE03") {
         return false;
     }
@@ -290,62 +291,64 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
 
 // ---- Saves ----
 
-/// The running game's ID, for saves_written.
+/// The running game's ID and its save folder (UTF-8). The engine's thread sets them when a game
+/// starts and ends and reads them every frame; the program asks for them from its own thread
+/// (SaveLocations).
+std::mutex g_game_mutex;
 std::string g_game_id;
+std::string g_save_folder;
+
+void SetGame(const std::string& id) {
+    const char* folder = id.empty() ? nullptr : xsystem4_lr_save_dir();
+    const std::lock_guard<std::mutex> lock{g_game_mutex};
+    g_game_id = id;
+    g_save_folder = folder != nullptr ? folder : "";
+}
 
 /// The engine writes its save files itself (save data, the game's settings, message skip marks)
-/// with no one place to hear it from, so the folder is looked at every two seconds: a file added,
-/// taken away or changed is a write. All in the engine's thread.
-struct SavesSeen {
-    std::chrono::steady_clock::time_point next{};
-    std::filesystem::file_time_type newest{};
-    size_t count = 0;
-    uintmax_t bytes = 0;
-    bool known = false;
-} g_saves_seen;
+/// with no one place to hear it from, so the folder is watched, the folders in it too. Called
+/// from the engine's C code: nothing may be thrown out of it.
+ReaderLibretro::SaveWatch g_save_watch{true};
 
 void WatchSaves() {
-    if (g_game_id.empty() || !READER_LIBRETRO_HOST_HAS(saves_written)) {
+    if (!READER_LIBRETRO_HOST_HAS(saves_written)) {
         return;
     }
-    const auto now = std::chrono::steady_clock::now();
-    if (now < g_saves_seen.next) {
-        return;
-    }
-    g_saves_seen.next = now + std::chrono::seconds(2);
-    SavesSeen seen;
-    std::error_code error;
-    const char* folder = xsystem4_lr_save_dir();
-    if (folder == nullptr || *folder == '\0') {
-        return;
-    }
-    for (const auto& entry : std::filesystem::directory_iterator(PathFromUtf8(folder), error)) {
-        if (!entry.is_regular_file(error)) {
-            continue;
+    try {
+        std::string id, folder;
+        {
+            const std::lock_guard<std::mutex> lock{g_game_mutex};
+            id = g_game_id;
+            folder = g_save_folder;
         }
-        ++seen.count;
-        seen.bytes += entry.file_size(error);
-        seen.newest = std::max(seen.newest, entry.last_write_time(error));
-    }
-    const bool changed = g_saves_seen.known &&
-                         (seen.count != g_saves_seen.count || seen.bytes != g_saves_seen.bytes ||
-                          seen.newest != g_saves_seen.newest);
-    g_saves_seen.newest = seen.newest;
-    g_saves_seen.count = seen.count;
-    g_saves_seen.bytes = seen.bytes;
-    g_saves_seen.known = true;
-    if (changed) {
-        Host()->saves_written(Host()->user, g_game_id.c_str(), folder, READER_CORE_WRITE_GAME);
+        if (id.empty() || folder.empty()) {
+            return;
+        }
+        if (g_save_watch.ChangedUtf8(folder.c_str())) {
+            Host()->saves_written(Host()->user, id.c_str(), folder.c_str(), READER_CORE_WRITE_GAME);
+        }
+    } catch (...) {
     }
 }
 
 /// Only the running game's folder is known: it is named after the game's .ain file.
 int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context) {
-    if (game_id == nullptr || g_game_id != game_id || each == nullptr) {
+    if (game_id == nullptr || *game_id == '\0' || each == nullptr) {
+        return -1;
+    }
+    std::string folder;
+    {
+        const std::lock_guard<std::mutex> lock{g_game_mutex};
+        if (g_game_id.empty() || g_game_id != game_id) {
+            return -1;
+        }
+        folder = g_save_folder;
+    }
+    if (folder.empty()) {
         return -1;
     }
     const reader_core_save_location where{sizeof(reader_core_save_location), READER_CORE_SAVE_FOLDER, game_id,
-                                          xsystem4_lr_save_dir()};
+                                          folder.c_str()};
     each(context, &where);
     return 1;
 }
@@ -373,7 +376,7 @@ void GameLoaded() {
     }
     std::string id, title;
     GameOf(xsystem4_lr_game_path(), id, title);
-    g_game_id = id;
+    SetGame(id);
     // The engine libraries the game uses, as its modules: an engine script names the ones it
     // reads (SACT2 and MsgLogManager for the System 4.0 games), so a game with no script of its
     // own is read by its era's.
@@ -385,7 +388,7 @@ void GameLoaded() {
             },
             const_cast<reader_core_host*>(host));
     }
-    g_saves_seen = SavesSeen{};
+    g_save_watch.Reset();
     // The engine first reads its saves on its first frame, after this: save sync puts the
     // newest save in the folder now, and the program waits for the service meanwhile.
     if (READER_LIBRETRO_HOST_HAS(saves_opening) && !id.empty()) {
@@ -404,6 +407,10 @@ void GameLoaded() {
     }
 }
 
+void GameUnloading() {
+    SetGame({});
+}
+
 ReaderLibretro::Glue MakeGlue() {
     ReaderLibretro::Glue glue;
     glue.info = MakeInfo();
@@ -412,6 +419,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.identify = &Identify;
     glue.before_load = &BeforeLoad;
     glue.game_loaded = &GameLoaded;
+    glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
     glue.one_frame_a_run = true;
     return glue;

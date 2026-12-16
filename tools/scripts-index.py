@@ -13,6 +13,11 @@ the script and of every data file it asks for with reader.data("name") (<ID>.nam
 it). A script whose data file is not in the folder (a character table made from the game,
 which is not published) is left out of the list and named on standard error.
 
+An engine script (engine-<name>.lua, with a line "-- reader: engine <name>") is listed apart,
+under "engines": its name, what it reads, the modules a game must have for it to fit
+("-- reader: modules A B") and the IDs it lists ("-- reader: games ID ID"). The scripts
+repository's tools/index.py lists them the same way.
+
 A game's names dictionary (names-<title>.zip, made by tools/titles.py: docs/titles.md) beside
 the scripts is named in the entry of every script its index.json's furoshikiScope has ("names"),
 and the apps install it with the script. A zip no listed script names is left out of the list
@@ -46,6 +51,9 @@ ENGINE_CONSOLES = {"system4", "bgi"}
 HEADER = re.compile(r"^--\s*reader:\s*(\S+)\s+(.*?)\s*$")
 DATA = re.compile(r"""reader\.data\(\s*["']([A-Za-z0-9_.-]+)["']\s*\)""")
 NAMES = re.compile(r"^names-[a-z0-9][a-z0-9-]*\.zip$")
+# An engine script: one script for every game of an engine, which reads a game that has no
+# script of its own.
+ENGINE = re.compile(r"^engine-([a-z0-9][a-z0-9-]*)\.lua$")
 
 
 def names_scopes(files):
@@ -116,7 +124,25 @@ def make(files, system):
         if game in names:
             entry["names"] = file_entry(names[game], files[names[game]])
         scripts.append(entry)
-    return {"format": FORMAT, "system": system, "scripts": scripts}, left_out
+    made = {"format": FORMAT, "system": system, "scripts": scripts}
+    engines = []
+    for name in sorted(files):
+        match = ENGINE.match(name)
+        if not match:
+            continue
+        said = header(files[name].decode("utf-8"))
+        if said.get("engine") != match.group(1):
+            continue
+        entry = {"engine": match.group(1), "reads": said.get("reads", ""), "api": int(said.get("api", "1")),
+                 **file_entry(name, files[name])}
+        for key in ("modules", "games"):
+            if said.get(key):
+                entry[key] = said[key].split()
+        engines.append(entry)
+    if engines:
+        # Only a console that has engine scripts gets the key, so every other list stays as it was.
+        made["engines"] = engines
+    return made, left_out
 
 
 def text(index):

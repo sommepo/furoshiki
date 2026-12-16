@@ -8,8 +8,9 @@
 # with the reading layer on (BGI_READER), and they are linked with the shared libretro host
 # (cores/libretro) and this core's glue into one DLL with no DLLs of its own.
 #
-# The compiler is the other forks' MinGW (READER_MINGW). FreeType, Vorbis and Ogg are the static
-# MSYS2 libraries that xsystem4's tools/reader/setup-windows.sh fetches (XSYSTEM4_WINDOWS_PREFIX).
+# The compiler is the other forks' MinGW: READER_MINGW, or where home/tools/env.sh finds it.
+# FreeType, Vorbis and Ogg are the static MSYS2 libraries that
+# xsystem4-upstream/tools/reader/setup-windows.sh fetches (XSYSTEM4_WINDOWS_PREFIX).
 # FFmpeg is built once by OpenBGI's own `make ffmpeg` (tools/mkffmpeg.py: its pinned release,
 # checked against its SHA-256, with only the decoders the games' movies need), kept in
 # OPENBGI_WINDOWS_FFMPEG, by default ~/.local/share/openbgi-reader/ffmpeg/win32-x86_64.
@@ -18,12 +19,13 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 top="$(cd "$root/.." && pwd)"
 host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
 windows="${XSYSTEM4_WINDOWS_PREFIX:-$HOME/.local/share/xsystem4-reader/windows}/root/mingw64"
-mingw="${READER_MINGW:-$HOME/.local/share/eden-reader/mingw/root/usr}"
+mingw="${READER_MINGW:-$(env -i HOME="$HOME" bash -c '. "$1" >/dev/null 2>&1; echo "${READER_MINGW:-}"' _ "$top/home/tools/env.sh")}"
 build="${READER_CORE_WINDOWS_BUILD:-$root/build-core-windows}"
 ffmpeg="${OPENBGI_WINDOWS_FFMPEG:-$HOME/.local/share/openbgi-reader/ffmpeg/win32-x86_64}"
 jobs="${READER_JOBS:-4}"
-[ -f "$windows/lib/libfreetype.a" ] || { echo "no Windows libraries: run xsystem4/tools/reader/setup-windows.sh" >&2; exit 1; }
+[ -f "$windows/lib/libfreetype.a" ] || { echo "no Windows libraries: run xsystem4-upstream/tools/reader/setup-windows.sh" >&2; exit 1; }
 t="$mingw/bin/x86_64-w64-mingw32-"
+[ -x "${t}gcc-posix" ] || { echo "no MinGW compiler at $mingw: set READER_MINGW" >&2; exit 1; }
 cc="${t}gcc-posix"
 cxx="${t}g++-posix"
 export PATH="$host/bin:$mingw/bin:$PATH"
@@ -36,8 +38,8 @@ limit=(systemd-run --user --scope -q -p "MemoryMax=${READER_BUILD_MEMORY_MAX:-4G
 
 src="$build/tree"
 mkdir -p "$src"
-rsync -a --checksum --delete --exclude /build-core --exclude /build-core-windows --exclude /reader \
-  --exclude /obj --exclude /bin --exclude /deps "$root/" "$src/"
+rsync -a --checksum --delete --exclude /build-core --exclude /build-core-windows --exclude /build-core-android \
+  --exclude /reader --exclude /obj --exclude /bin --exclude /deps "$root/" "$src/"
 for patch in "$root"/reader/patches/*.patch; do
   [ -e "$patch" ] || continue
   patch -s -p1 -d "$src" < "$patch"

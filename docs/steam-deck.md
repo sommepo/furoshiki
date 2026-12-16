@@ -2,16 +2,16 @@
 
 [Back to README](../README.md) · [General setup](setup.md)
 
-Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.6.6-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
+Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.7.0-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
 
 ## 1. Download and install
 
 1. Switch to **Desktop Mode** (`Steam` button › *Power* › *Switch to Desktop*).
-2. Download [Furoshiki-0.6.6-steamdeck.tar.gz](../../../releases/download/v0.6.6/Furoshiki-0.6.6-steamdeck.tar.gz).
+2. Download [Furoshiki-0.7.0-steamdeck.tar.gz](../../../releases/download/v0.7.0/Furoshiki-0.7.0-steamdeck.tar.gz).
 3. Extract it into your home folder (for example `~/Applications` via Dolphin's *Extract here*, or in Konsole):
    ```bash
    mkdir -p ~/Applications
-   tar -xzf ~/Downloads/Furoshiki-0.6.6-steamdeck.tar.gz -C ~/Applications
+   tar -xzf ~/Downloads/Furoshiki-0.7.0-steamdeck.tar.gz -C ~/Applications
    ```
 4. With **Steam running**, run `~/Applications/Furoshiki/install.sh` (right-click › *Run in Konsole*, or run it from Konsole).
    - `install.sh` adds Furoshiki to your desktop application menu and registers it in Steam's **Non-Steam** library with custom cover/banner artwork.
@@ -25,9 +25,10 @@ Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.6.6-steamdeck.tar.gz`
 
 Desktop Mode is easiest for your very first setup because folder and file pickers use a keyboard (in Game Mode, press `Steam + X` whenever you need the on-screen keyboard).
 
-1. Launch Furoshiki and follow the 3-step Setup wizard (or open **Settings** anytime):
-   - **Dictionaries:** Download [Jitendex](https://jitendex.org) directly in-app or import your own Yomitan `.zip` dictionaries.
+1. Launch Furoshiki and follow the 4-step Setup wizard (or open **Settings** anytime):
    - **Game folders:** Add your game folders from internal storage or your microSD card (mounted at `/run/media/<user>/<label>` or `/run/media/mmcblk0p1`).
+   - **Cores:** Download the cores your games need (the package comes without any), or get them later under **Settings › Cores**. This step needs an internet connection.
+   - **Dictionaries:** Download [Jitendex](https://jitendex.org) directly in-app or import your own Yomitan `.zip` dictionaries.
    - **Game scripts:** Open **Settings › Game scripts** to download scripts and VNDB character name dictionaries for your titles.
 2. Place required console BIOS/firmware files under `~/.local/share/Furoshiki/program/consoles/<console>/system`:
 
@@ -77,7 +78,7 @@ Once configured, launching Furoshiki in **Game Mode** automatically starts Anki 
 
 ## 5. Supported consoles & performance
 
-The Steam Deck package bundles six emulator cores: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), and **PS Vita** (Vita3K), all using Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
+The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), and the **System 4** (xsystem4) and **BGI** (OpenBGI) cores for visual novels made for Windows. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
 
 ## 6. Steam launch options
 

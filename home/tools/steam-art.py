@@ -7,7 +7,7 @@ Writes the pictures Steam takes from its grid folder for a shortcut, named as in
 them (<appid> put in front by it): p.png (the library's tile, 600x900), .png (the wide tile,
 920x430), _hero.png (the header behind the game's page, 1920x620), _logo.png (the logo over that
 header, the mark alone on transparent, 640x640) and _icon.png (256x256). The mark and its colours
-are icon/icon.json's default (the maintainer's, 2026-11-30: "the white on indigo logo"), drawn by
+are icon/icon.json's default (white on indigo), drawn by
 tools/icon.py's own code. Plain Python, no libraries.
 """
 

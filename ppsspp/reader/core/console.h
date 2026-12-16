@@ -29,7 +29,7 @@ inline constexpr bool GamePageWithoutHyphens = false;
 
 /// The published list of game scripts, and the system it names.
 inline constexpr char ScriptIndexUrl[] =
-    "https://raw.githubusercontent.com/sommepo/ppsspp-reader/main/assets/reader/profiles/index.json";
+    "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/psp/index.json";
 inline constexpr char ScriptSystem[] = "psp";
 
 /// The console's buttons the reader presses, by their bit in the PSP's button word: going on

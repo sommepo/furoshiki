@@ -64,6 +64,21 @@ class ActivityTrackerTest {
         ruby = emptyList(), sourceId = id, meta = emptyMap(), timestamp = 0
     )
 
+    @Test
+    fun scrollingDialogueOnlyCreditsNewCharacters() {
+        val store = FakeStore()
+        val reader = tracker(store)
+        val start = "あいうえおかきくけこさし"
+        assertEquals(12, reader.onLine(line(start, "1"), t0).characters)
+        assertEquals(3, reader.onLine(line(start + "すせそ", "2"), t0 + second).characters)
+        assertFalse(reader.onLine(line(start + "すせそ", "3"), t0 + 2 * second).counted)
+        assertEquals(15L, reader.session!!.characters)
+        assertEquals(15L, reader.session!!.uniqueCharacters)
+        assertEquals(12, reader.onLine(line(start.take(11) + "た", "4"), t0 + 3 * second).characters)
+        assertEquals(13, reader.onLine(line(start + "て", "5", "choice"), t0 + 4 * second).characters)
+        assertEquals(13L, reader.session!!.choiceCharacters)
+    }
+
     private val day = "2026-10-01"
     private val t0 = 1_000_000_000L
     private val second = 1000L

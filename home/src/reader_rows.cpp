@@ -60,6 +60,7 @@ const QList<Entry>& Entries() {
                    {{QStringLiteral("Off"), QStringLiteral("off")},
                     {QStringLiteral("While holding Shift"), QStringLiteral("shift")},
                     {QStringLiteral("Always"), QStringLiteral("always")}}),
+            Number("Pointer hover delay", Settings::KeyPointerHoverDelay, &Settings::PointerHoverDelayMs, 0, 700, 50, " ms"),
             Chosen("Mark the word looked up", Settings::KeyWordMark, text(&Settings::WordMark),
                    {{QStringLiteral("Outline"), QStringLiteral("outline")},
                     {QStringLiteral("Underline"), QStringLiteral("underline")},
@@ -167,9 +168,16 @@ const QList<Entry>& Entries() {
             // The shoulder buttons pass over a word this common (WordWalk::New). Typed, or
             // changed by a hundred with the arrows; 0 passes no word over.
             Number("Frequency threshold for Lookup mode", Settings::KeyReadSkipRank, &Settings::ReadSkipRank, 0, 100000, 100, ""),
+            // The d-pad passes over a word this common, in Anki or not (WordWalk::Common). Typed,
+            // or changed by a hundred with the arrows; 250 by default, 0 passes no word over.
+            Number("D-pad frequency threshold for Lookup mode", Settings::KeyReadStepSkipRank, &Settings::ReadStepSkipRank, 0, 100000, 100, ""),
             // The shoulder buttons stop on a word whose cards were reviewed fewer times than this,
             // as on one not in Anki; 0 is off.
             Number("Reviews threshold for Lookup mode", Settings::KeyReadMinReviews, &Settings::ReadMinReviews, 0, 1000, 1, ""),
+#ifndef HOME_PUBLIC
+            // The buttons pressed, drawn under the mark in Lookup mode (MainWindow::ShowReadHud).
+            Switch("Show controller input", Settings::KeyReadInputShown, &Settings::ReadInputShown),
+#endif
             Number("Pointer speed", Settings::KeyCursorSpeed, &Settings::CursorSpeed, 25, 300, 5, "%"),
             Switch("Frame the character pointed at", Settings::KeyCursorFrame, &Settings::CursorFrame),
             Switch("Pointer jumps to each new line", Settings::KeyCursorHome, &Settings::CursorHome),
@@ -225,7 +233,7 @@ QString Value(const Settings& settings, const QString& name) {
         if (entry->key == Settings::KeyReadMinReviews && now == QStringLiteral("0")) {
             return QStringLiteral("OFF");
         }
-        if (entry->key == Settings::KeyReadSkipRank) {
+        if (entry->key == Settings::KeyReadSkipRank || entry->key == Settings::KeyReadStepSkipRank) {
             // A rank: "1,000", and no rank at all is off.
             return now == QStringLiteral("0") ? QStringLiteral("OFF") : QLocale(QLocale::English).toString(now.toInt());
         }
@@ -334,7 +342,8 @@ bool SetNumber(Settings& settings, const QString& name, int value) {
 
 bool IsTyped(const QString& name) {
     const Entry* entry = Find(name);
-    return entry != nullptr && entry->kind == Entry::Number && entry->key == Settings::KeyReadSkipRank;
+    return entry != nullptr && entry->kind == Entry::Number &&
+           (entry->key == Settings::KeyReadSkipRank || entry->key == Settings::KeyReadStepSkipRank);
 }
 
 bool IsNumber(const QString& name) {

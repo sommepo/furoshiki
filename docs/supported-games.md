@@ -2,9 +2,9 @@
 
 [Back to README](../README.md)
 
-## Consoles
+## Consoles and engines
 
-| Console | Emulator | Windows & Linux | Android |
+| Console or engine | Core made from | Windows & Linux | Android |
 | --- | --- | --- | --- |
 | PlayStation | [DuckStation](https://github.com/stenzek/duckstation) | Yes | Yes |
 | PlayStation 2 | [PCSX2](https://github.com/PCSX2/pcsx2) ([ARMSX2](https://github.com/ARMSX2/ARMSX2) on Android) | Yes | Yes |
@@ -13,10 +13,14 @@
 | Nintendo 3DS | [Azahar](https://github.com/azahar-emu/azahar) | Yes | Yes |
 | PS Vita | [Vita3K](https://github.com/Vita3K/Vita3K) | Yes | Yes |
 | Nintendo DS | [melonDS](https://github.com/melonDS-emu/melonDS) | Not yet | Yes |
+| System 4 (AliceSoft) | [xsystem4](https://github.com/nunuhara/xsystem4) | Yes | Yes |
+| BGI (Ethornell) | [OpenBGI](https://github.com/Cytlan/openbgi) | Yes | Yes |
 
-Emulators are built in as cores (similar to RetroArch), so there's nothing extra to install. Core and video settings can be configured globally, per console, or per game.
+Each emulator or engine program comes as a core (similar to RetroArch). Furoshiki itself comes without cores, and you download the ones you need from **Settings › Cores**. During setup it offers the cores for the games in your folders with their download sizes, and starting a game whose core is not installed offers to open Settings › Cores. You can update, roll back, or remove each core on its own, or install one from a file (*From file…*). Core and video settings can be configured globally, per console, or per game.
 
-## Supported games (60 games)
+The System 4 and BGI cores play visual novels made for Windows from their installed game files. A disc image has to be installed or unpacked first.
+
+## Supported games (67 games)
 
 Each game script is a small Lua file targeting a specific Japanese release (check the ID below). All scripts live in [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts), organized by console and game. Furoshiki downloads and verifies them automatically under **Settings › Game scripts**, and new games can be added by pull request using a coding agent (see [Adding a game](adding-a-game.md)).
 
@@ -128,5 +132,28 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | Zero Escape: Virtue's Last Reward | 極限脱出ADV 善人シボウデス | PCSG00020 | Dialogue and speakers |
 
 </details>
+
+<details><summary><b>System 4</b> (4 games)</summary>
+
+| Game | Japanese title | ID | What is read |
+| --- | --- | --- | --- |
+| Rance 01: Quest for Hikari | ランス01 光をもとめて | RANCE01 | Dialogue, speakers and narration |
+| Rance 02: The Rebellious Maidens | ランス02 反逆の少女たち | RANCE02 | Dialogue, speakers and narration |
+| Rance VI: Collapse of Zeth | ランス6 ゼス崩壊 | RANCE6 | Dialogue, speakers and narration |
+| Sengoku Rance | 戦国ランス | RANCE7 | Dialogue, speakers and narration |
+
+</details>
+
+<details><summary><b>BGI</b> (3 games)</summary>
+
+| Game | Japanese title | ID | What is read |
+| --- | --- | --- | --- |
+| Subarashiki Hibi ~Furenzoku Sonzai~ | 素晴らしき日々～不連続存在～ (10th Anniversary) | SUBARASHIKIHIBI10TH | Dialogue, speakers and narration |
+| Sakura no Uta -Sakura no Mori no Ue o Mau- | サクラノ詩－櫻の森の上を舞う－ | SAKURANOUTA | Dialogue, speakers and narration |
+| Ao no Kanata no Four Rhythm (experimental) | 蒼の彼方のフォーリズム | AONOKANATANOFOURRHYTHM | The disc edition starts and asks for the ID printed with the game. Reading past that prompt has not been confirmed. |
+
+</details>
+
+A PC game has no serial, so its ID is the name the core gives it. A game of one of these engines that has no script of its own may still be read by the engine's general script, where the core plays it.
 
 For the latest up-to-date list of scripts (including newly merged community scripts), see [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).

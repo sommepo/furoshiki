@@ -62,9 +62,6 @@ constexpr qreal ClickSlop = 8.0;
 // (reader/core/console.h), as are its buttons.
 constexpr qint64 LongPressMs = 500;
 constexpr int MaxPickPresses = 48;
-/// Trigger hover lookups immediately; a 0 ms timer still coalesces back-to-back mouse move events
-/// so only the final word under the pointer is queried.
-constexpr int HoverMs = 0;
 constexpr int CaptureRetryMs = 60;
 constexpr int CaptureTimeoutMs = 2500;
 
@@ -180,7 +177,6 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
     read_worker.setMaxThreadCount(1);
 
     hover_timer.setSingleShot(true);
-    hover_timer.setInterval(HoverMs);
     connect(&hover_timer, &QTimer::timeout, this, [this] {
         if (resting && resting->kind == DownKind::Character) {
             // Quietly: a pointer resting on a comma is no reason to say that a comma is no
@@ -1257,6 +1253,7 @@ void ReaderController::SetReading(bool on) {
         return;
     }
     reading = on;
+    qInfo("lookup mode: %s", on ? "on" : "off");
     read_pointer_known = false;
     read_in_popup = false;
     read_at = -1;
@@ -1267,6 +1264,10 @@ void ReaderController::SetReading(bool on) {
     read_words.clear();
     read_timer.stop();
     if (on) {
+        hover_timer.stop();
+        resting.reset();
+        hovered_line = -1;
+        hovered_offset = -1;
         RefreshPlaced();
     } else {
         lookups->Close();
@@ -1412,14 +1413,17 @@ void ReaderController::ReadRebuild() {
         // made or the setting changes it).
         if (line->unknown.size() != line->spans.size() || now - line->known_at > 2000) {
             line->unknown.clear();
+            line->common.clear();
             const int skip_rank = ReaderSession::Instance().Settings().ReadSkipRank();
+            const int step_skip_rank = ReaderSession::Instance().Settings().ReadStepSkipRank();
             for (int i = 0; i < line->spans.size(); ++i) {
                 const ReaderApp::LookupResult& head = line->heads.at(i);
                 const bool not_in_anki = !head.expression.isEmpty() &&
                                          lookups->NotInAnki(text.presented, head, line->spans.at(i).first,
                                                             line->spans.at(i).last) == 1;
-                line->unknown.append(ReaderApp::WordWalk::New(
-                    not_in_anki, ReaderApp::DictionaryLookup::HarmonicRank(head.frequencies), skip_rank));
+                const std::optional<qint64> rank = ReaderApp::DictionaryLookup::ShownRank(head.frequencies);
+                line->unknown.append(ReaderApp::WordWalk::New(not_in_anki, rank, skip_rank));
+                line->common.append(ReaderApp::WordWalk::Common(rank, step_skip_rank));
             }
             line->known_at = now;
         }
@@ -1447,7 +1451,7 @@ void ReaderController::ReadRebuild() {
                     place = place.united(glyph.drawn);
                 }
             }
-            words.append(Word{t, span, place, line->unknown.at(i)});
+            words.append(Word{t, span, place, line->unknown.at(i), line->common.at(i)});
         }
     }
     read_words = words;
@@ -1592,15 +1596,18 @@ QString ReaderController::ReadingSaid() const {
     if (read_at >= 0 && read_at < read_words.size()) {
         const ReaderApp::WordWalk::Word& word = read_words.at(read_at);
         int unknown = 0;
+        int common = 0;
         for (const ReaderApp::WordWalk::Word& each : read_words) {
             unknown += each.unknown ? 1 : 0;
+            common += each.common ? 1 : 0;
         }
-        said += QStringLiteral(", word %1 of %2 \"%3\"%4, %5 new, popup %6")
+        said += QStringLiteral(", word %1 of %2 \"%3\"%4, %5 new, %6 common, popup %7")
                     .arg(read_at + 1)
                     .arg(read_words.size())
                     .arg(placed.at(word.text).presented.line.text.mid(word.span.first, word.span.last - word.span.first + 1),
-                         word.unknown ? QStringLiteral(" (new)") : QString())
+                         word.unknown ? QStringLiteral(" (new)") : word.common ? QStringLiteral(" (common)") : QString())
                     .arg(unknown)
+                    .arg(common)
                     .arg(lookups->IsOpen() ? QStringLiteral("open") : QStringLiteral("closed"));
     }
     return said;
@@ -1858,7 +1865,7 @@ void ReaderController::HoverAt(const QPointF& position) {
         return;
     }
     RefreshPlaced();
-    RestOn(position);
+    RestOn(position, 0); // Coalesce mouse events without waiting for the controller pointer.
 }
 
 bool ReaderController::KeptByPopup(const QPointF& position, const PlacedText::Hit& hit) const {
@@ -1877,13 +1884,15 @@ bool ReaderController::KeptByPopup(const QPointF& position, const PlacedText::Hi
     return ReaderApp::KeptByPopup(position, hit, popups_word, box, anchor_rows);
 }
 
-void ReaderController::RestOn(const QPointF& position) {
+void ReaderController::RestOn(const QPointF& position, int delay_ms) {
     const PlacedText::Hit hit = HitAt(position);
     if (KeptByPopup(position, hit)) {
         // The popup's own word, a word under the popup and the gap between them are the
         // popup's: nothing there is looked up.
         hover_timer.stop();
         resting.reset();
+        hovered_line = -1;
+        hovered_offset = -1;
         return;
     }
     if (hit.kind != PlacedText::HitKind::Character) {
@@ -1911,7 +1920,7 @@ void ReaderController::RestOn(const QPointF& position) {
     target.near_x = hit.glyph->drawn.left();
     target.position = position;
     resting = target;
-    hover_timer.start();
+    hover_timer.start(delay_ms);
 }
 
 // ---- The cursor, for a controller ----
@@ -2021,11 +2030,14 @@ void ReaderController::OnCursorMoved(bool by_player) {
         popup->isVisible() &&
         popup->geometry().contains(render_window->mapToGlobal(position.toPoint()));
     PointerOver(position, over_popup);
-    if (!cursor_pointed || over_popup) {
+    if (!cursor_pointed || over_popup || reading) {
         hover_timer.stop();
+        resting.reset();
+        hovered_line = -1;
+        hovered_offset = -1;
         return;
     }
-    RestOn(position);
+    RestOn(position, ReaderSession::Instance().Settings().PointerHoverDelayMs());
 }
 
 /// A click at the cursor, for whatever of the reader's is there: a word, the popup's box, or

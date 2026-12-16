@@ -34,7 +34,7 @@ object ReaderStyle {
     const val TEXT_DIM = 0xFF8A93B5.toInt()
     const val TEXT_REREAD = 0xFF8A93B5.toInt()
     const val ACCENT = 0xFFD9472B.toInt()
-    // Word selection highlight and outline stay yellow regardless of the active console look.
+    // Fallback for a word mark using the surface colour. Explicit highlight colours take precedence.
     const val HIGHLIGHT = 0x66FFD54F
 
     /** The button boxes of the popup: a shade lighter than the popup, and opaque. */

@@ -108,8 +108,9 @@ static uint64_t now_ms(void)
  * for the time asked; older systems fall back to Sleep. */
 static void sleep_ms(uint32_t ms)
 {
-	static HANDLE timer;
-	static bool tried;
+	// One timer a thread: a waitable timer shared by two waiting threads would wake the wrong one.
+	static _Thread_local HANDLE timer;
+	static _Thread_local bool tried;
 	if (!tried) {
 		tried = true;
 		timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);

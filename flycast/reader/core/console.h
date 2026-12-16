@@ -31,7 +31,7 @@ inline constexpr bool GamePageWithoutHyphens = false;
 
 /// The published list of game scripts, and the system it names.
 inline constexpr char ScriptIndexUrl[] =
-    "https://raw.githubusercontent.com/sommepo/flycast-reader/main/reader/profiles/index.json";
+    "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/dreamcast/index.json";
 inline constexpr char ScriptSystem[] = "dreamcast";
 
 /// The console's buttons the reader presses, by their bit in the first controller's button

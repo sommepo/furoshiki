@@ -30,6 +30,10 @@ else
                             command : ['sh', '-c', 'echo "{ global: reader_core_get; local: *; };" > @OUTPUT@'])
     platform_link_args = ['-Wl,--version-script=' + exports.full_path(), '-Wl,--no-undefined',
                           '-Wl,-Bsymbolic']
+    if host_machine.system() == 'android'
+        # Android 15 devices with 16 KB memory pages load only libraries aligned to them.
+        platform_link_args += ['-Wl,-z,max-page-size=16384']
+    endif
 endif
 
 core = shared_module('reader_core_xsystem4',

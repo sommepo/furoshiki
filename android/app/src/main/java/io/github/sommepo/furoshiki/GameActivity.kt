@@ -64,15 +64,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         path = intent.getStringExtra(EXTRA_PATH).orEmpty()
         gameId = intent.getStringExtra(EXTRA_GAME).orEmpty()
         val key = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
-        // A game on several discs (its list's entry, ScanService.oneEntryAGame): started on the disc
-        // it was left on, else its first, the others given to it for the menu's "Change disc". A
-        // PSP game always on its first: Grisaia starts from disc 1 only ("set disc 1" from disc 2),
-        // and asks for disc 2 later, which the player puts in with "Change disc".
+        // Restore a remembered disc unless this set must boot from its install disc.
         discPaths = runCatching { ScanService.discsOf(JSONArray(Places.gamesFile(this, key).readText()), path) }
             .getOrDefault(listOf(path)).filter { File(it).isFile }.ifEmpty { listOf(path) }
         if (discPaths.size > 1) {
             path = getSharedPreferences(DISC_PREFS, MODE_PRIVATE).getString(KEY_DISC + Discs.groupKey(path), null)
-                ?.takeIf { it in discPaths && key != FIRST_DISC_ONLY } ?: discPaths[0]
+                ?.takeIf { it in discPaths && !GameNative.requiresBootDisc(gameId) } ?: discPaths[0]
             discPaths = listOf(path) + discPaths.filter { it != path }
         }
         HomeScreen.setPlaying(this, path, key, gameId)
@@ -1909,6 +1906,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun dispatchKeyEvent(raw: KeyEvent): Boolean {
         // The face buttons by place, whatever the device's letters (FaceButtons).
         val event = FaceButtons.byPlace(raw, nintendoFace)
+        // What is held, for the input drawn in lookup mode (nothing is kept unless that is on).
+        if (event.repeatCount == 0 && (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)) {
+            io.github.sommepo.furoshiki.reader.cursor.ReadMode.Input.key(event.keyCode, event.action == KeyEvent.ACTION_DOWN)
+        }
         // Volume buttons advance text (the game menu): a tap's going on, and no change of volume.
         // The settings kept for the buttons, not new ones: this runs for every press, repeat and release.
         val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
@@ -2022,6 +2023,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return super.dispatchGenericMotionEvent(event)
+        io.github.sommepo.furoshiki.reader.cursor.ReadMode.Input.motion(
+            event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y),
+            event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ),
+            maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)),
+            maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)),
+            event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+        )
         val stickMapped = stickMapped()
         if (stickMapped) stickToReader(event)
         if (ReaderGlue.onMotion(event)) return true
@@ -2130,8 +2138,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         private const val KEY_PAD_MAP = "pad_map"
         private const val KEY_DISC = "disc:"
         private const val DISC_PREFS = "discs"
-        /** The console whose games always start on their first disc (above). */
-        private const val FIRST_DISC_ONLY = "psp"
 
         /**
          * The old "Buttons" dialog of the game's menu kept one map for every console ("home",

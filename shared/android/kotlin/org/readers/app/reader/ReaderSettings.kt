@@ -96,10 +96,10 @@ class ReaderSettings(context: Context) {
     /**
      * Active popup visual theme: "console" (console accent colours), one of [POPUP_THEMES]
      * ("furoshiki", "yomitan-dark", "paper", etc.), or "classic" (legacy native renderer).
-     * Defaults to "auto", which derives the theme from the home shelf theme
+     * Defaults to Kon. The explicit "auto" option derives the theme from the home shelf theme
      * ([shelfTheme], [popupThemeOfShelf]).
      */
-    val popupTheme: String get() = themeOf(preferences.getString(KEY_POPUP_THEME, POPUP_THEME_AUTO))
+    val popupTheme: String get() = themeOf(preferences.getString(KEY_POPUP_THEME, "kon"))
 
     /** Resolves a popup theme preference value to its effective theme name. */
     fun themeOf(value: String?): String = when (value) {
@@ -275,11 +275,20 @@ class ReaderSettings(context: Context) {
     /** Show controller hints along the bottom while walking words with the controller. */
     val readHints get() = preferences.getBoolean(KEY_READ_HINTS, true)
 
+    /** Draw the controller's input under the status badge in lookup mode (a row of dev builds only). */
+    val readInputShown get() = preferences.getBoolean(KEY_READ_INPUT_SHOWN, false)
+
     /**
      * In lookup mode the shoulder buttons pass over a word whose frequency rank is this or lower
      * (1 is the most common word); 0: no word is passed over for being common.
      */
     val readSkipRank get() = (preferences.getString(KEY_READ_SKIP_RANK, null)?.toIntOrNull() ?: 1000).coerceIn(0, 100_000)
+
+    /**
+     * In lookup mode the d-pad passes over a word whose frequency rank is this or lower, in Anki
+     * or not; 250 by default, 0: no word is passed over. Matches the desktop's ReadStepSkipRank.
+     */
+    val readStepSkipRank get() = (preferences.getString(KEY_READ_STEP_SKIP_RANK, null)?.toIntOrNull() ?: 250).coerceIn(0, 100_000)
 
     /**
      * Lookup mode's Next new word stops on a word whose cards were reviewed fewer times than
@@ -730,7 +739,7 @@ class ReaderSettings(context: Context) {
         const val WORD_MARK_WEAK_DEFAULT = 0xFFD08700.toInt()
         const val WORD_MARK_NEW_DEFAULT = 0xFFA566EF.toInt()
         const val KEY_POPUP_THEME = "reader_popup_theme"
-        /** The popup theme's value for "the home page's theme's look" (the default). */
+        /** The popup theme value for following the home page. */
         const val POPUP_THEME_AUTO = "auto"
         const val KEY_SHELF_THEME = "reader_shelf_theme"
         const val KEY_DICTIONARY_KINDS = "reader_dictionary_kinds"
@@ -776,8 +785,10 @@ class ReaderSettings(context: Context) {
         const val KEY_CURSOR_BUTTON = "reader_cursor_button"
         const val KEY_READ_BUTTON = "reader_read_button"
         const val KEY_READ_MARK = "reader_read_mark"
+        const val KEY_READ_INPUT_SHOWN = "reader_read_input_shown"
         const val KEY_READ_HINTS = "reader_read_hints"
         const val KEY_READ_SKIP_RANK = "reader_read_skip_rank"
+        const val KEY_READ_STEP_SKIP_RANK = "reader_read_step_skip_rank"
         const val KEY_READ_MIN_REVIEWS = "reader_read_min_reviews"
         const val KEY_CURSOR_TOGGLE = "reader_cursor_toggle"
         const val KEY_CURSOR_SPEED = "reader_cursor_speed"

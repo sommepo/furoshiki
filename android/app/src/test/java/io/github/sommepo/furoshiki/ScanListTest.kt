@@ -44,6 +44,14 @@ class ScanListTest {
     }
 
     @Test
+    fun anEntryWithoutAnIdDoesNotStopTheList() {
+        val damaged = JSONObject().put("path", "$inside/old.iso").put("title", "old.iso")
+        val last = JSONArray().put(damaged).put(entry("$inside/b.iso", "ULJM00002")).put("not an entry")
+        val found = JSONArray().put(JSONObject().put("path", "$inside/unnamed.iso")).put(entry("$inside/new.iso", "ULJM00003"))
+        assertEquals(listOf("$inside/old.iso", "$inside/b.iso", "$inside/new.iso"), paths(ScanService.addIdentified(last, found)))
+    }
+
+    @Test
     fun gamesOnACardThatIsNotThereStayListed() {
         val last = JSONArray().put(entry("$inside/a.iso")).put(entry("$inside/deleted.iso")).put(entry("$card/b.iso"))
         val found = JSONArray().put(entry("$inside/a.iso")).put(entry("$inside/new.iso"))

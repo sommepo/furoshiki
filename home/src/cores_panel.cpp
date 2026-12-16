@@ -595,6 +595,13 @@ bool CoresPanel::Key(int key) {
         const CoreRow* row = RowOf(open);
         switch (key) {
         case Qt::Key_Escape:
+            // While this core is being installed Esc cancels it, as the hint says (ESC CANCEL).
+            if (const CoreWork work = shelf != nullptr ? shelf->Work() : CoreWork{}; work.busy && work.id == open) {
+                Play(2);
+                shelf->Cancel();
+                return true;
+            }
+            [[fallthrough]];
         case Qt::Key_Backspace:
         case Qt::Key_Left:
             Play(2);

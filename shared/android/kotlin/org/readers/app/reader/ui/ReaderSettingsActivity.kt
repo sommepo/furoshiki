@@ -618,6 +618,20 @@ class ReaderSettingsActivity : ReaderScreen() {
                     if (rank == 0) getString(R.string.reader_pref_read_skip_rank_off) else rank.toString()
                 }
             }
+            // The d-pad's own frequency rank, typed: 250 by default, 0 passes no word over.
+            findPreference<EditTextPreference>(ReaderSettings.KEY_READ_STEP_SKIP_RANK)?.apply {
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_NUMBER
+                    it.selectAll()
+                }
+                setOnPreferenceChangeListener { _, value ->
+                    (value as? String)?.toIntOrNull()?.let { it in 0..100_000 } == true
+                }
+                summaryProvider = androidx.preference.Preference.SummaryProvider<EditTextPreference> { preference ->
+                    val rank = preference.text?.toIntOrNull() ?: 250
+                    if (rank == 0) getString(R.string.reader_pref_read_skip_rank_off) else rank.toString()
+                }
+            }
             // A number of reviews, typed: 0 is off.
             findPreference<EditTextPreference>(ReaderSettings.KEY_READ_MIN_REVIEWS)?.apply {
                 setOnBindEditTextListener {
@@ -738,10 +752,10 @@ class ReaderSettingsActivity : ReaderScreen() {
             }
             if (!ReaderSettings.hasController(context)) {
                 hidden += listOf(
-                    ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_READ_MARK, ReaderSettings.KEY_READ_HINTS,
-                    ReaderSettings.KEY_READ_SKIP_RANK, ReaderSettings.KEY_READ_MIN_REVIEWS,
+                    ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_READ_MARK, ReaderSettings.KEY_READ_HINTS, ReaderSettings.KEY_READ_INPUT_SHOWN,
+                    ReaderSettings.KEY_READ_SKIP_RANK, ReaderSettings.KEY_READ_STEP_SKIP_RANK, ReaderSettings.KEY_READ_MIN_REVIEWS,
                     ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
-                    ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,
+                    ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,
                 )
             }
             return hidden

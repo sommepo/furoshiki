@@ -32,6 +32,7 @@
 #include "core_json.h"
 #include "core_session.h"
 #include "game_id.h"
+#include "install_discs.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
@@ -959,6 +960,10 @@ JNIEXPORT jlong JNICALL GAME(stateSaved)(JNIEnv*, jobject, jint slot) {
     }
     const auto info = g_session->StateInfo(slot);
     return !info ? -1 : info->exists ? static_cast<jlong>(std::max<int64_t>(info->saved_ms, 1)) : 0;
+}
+
+JNIEXPORT jboolean JNICALL GAME(requiresBootDisc)(JNIEnv* env, jobject, jstring id) {
+    return InstallDiscs::For(FromJava(env, id)) != nullptr;
 }
 
 JNIEXPORT jint JNICALL GAME(discCount)(JNIEnv*, jobject) {

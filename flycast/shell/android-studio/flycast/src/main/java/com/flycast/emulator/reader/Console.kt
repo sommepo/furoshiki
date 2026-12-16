@@ -49,7 +49,7 @@ object Console {
 
     /** The published list of game scripts. */
     const val SCRIPT_INDEX_URL =
-        "https://raw.githubusercontent.com/sommepo/flycast-reader/main/reader/profiles/index.json"
+        "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/dreamcast/index.json"
 
     /** The console's buttons the reader presses, by their bit in the first controller's button word. */
     const val BUTTON_YES = 2

@@ -37,11 +37,16 @@ static void NoTime(void* user, OpenBGI_DateTime_t* out)
 	memset(out, 0, sizeof *out);
 }
 
-/* `dir` a native path of the game's folder with its separator at the
- * end.  1 with `product` (UTF-8, may be "") and `hash` (16 hex digits)
- * filled, 0 when the folder holds no BGI programs. */
+/* `dir` the game's folder in UTF-8, as the frontend names it, with its
+ * separator at the end.  It is made the engine's native path here, as
+ * retro_load_game makes the game's (UTF-8 on POSIX; on Windows Shift-JIS
+ * through UTF-16, never the system's code page, which cannot spell a
+ * Japanese folder name on most systems).  1 with `product` (UTF-8, may be
+ * "") and `hash` (16 hex digits) filled, 0 when the folder holds no BGI
+ * programs. */
 int bgi_reader_identify(const char* dir, char* product, size_t productSize, char* hash, size_t hashSize)
 {
+	char native[2048];
 	OpenBGI_Host_t host;
 	OpenBGI_t* o;
 	DetectSet_t set;
@@ -55,11 +60,14 @@ int bgi_reader_identify(const char* dir, char* product, size_t productSize, char
 	host.perfNs = NoPerf;
 	host.localTime = NoTime;
 	host.files = OsCommon_Files();
+	if(!dir || !dir[0])
+		return 0;
+	OS_Utf8ToNative(dir, native, sizeof native);
 	o = OpenBGI_New(&host);
 	if(!o)
 		return 0;
 	DetectSet_Init(&set);
-	if(DetectSet_LoadDirectory(o, &set, dir) > 0 && Detect_Game(o, &set, NULL, "", &r) != DETECT_NONE)
+	if(DetectSet_LoadDirectory(o, &set, native) > 0 && Detect_Game(o, &set, NULL, "", &r) != DETECT_NONE)
 	{
 		snprintf(product, productSize, "%s", r.product);
 		snprintf(hash, hashSize, "%s", r.hash);

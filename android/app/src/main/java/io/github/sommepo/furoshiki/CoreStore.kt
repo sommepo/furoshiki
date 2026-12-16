@@ -241,6 +241,19 @@ object CoreStore {
         return Pick(null, null, needs)
     }
 
+    /**
+     * The core to offer for `console` here. Several cores may name one console (one for the
+     * desktop, one for Android): the first with a download that `platform` and `program` can use
+     * is taken; where none has one, the first that names the console, with why it has none.
+     */
+    fun forConsole(index: List<IndexCore>, console: String, platform: String, program: String): Pair<IndexCore, Pick>? {
+        val picks = index.filter { it.console == console }.map { it to pick(it, platform, program) }
+        return picks.firstOrNull { it.second.release != null && it.second.asset != null } ?: picks.firstOrNull()
+    }
+
+    /** This program's version as the index's `min_program` is compared with: a build of no release is "dev". */
+    fun program(): String = BuildConfig.FUROSHIKI_RELEASE.ifEmpty { "dev" }
+
     /** Reads up to `limit` bytes from `input`; throws CoreError if the stream exceeds `limit`. */
     private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()

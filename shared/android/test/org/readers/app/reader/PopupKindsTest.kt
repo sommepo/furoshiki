@@ -99,10 +99,23 @@ class PopupKindsTest {
     }
 
     @Test
-    fun thePopupThemeFollowsTheHomeThemeUnlessChosen() {
+    fun konIsIndependentOfTheShelfUntilMatchThemeIsChosen() {
         val settings = ReaderSettings(ApplicationProvider.getApplicationContext())
         settings.preferences.edit().clear().commit()
-        assertEquals("console", settings.popupTheme) // no home page: the console's colours
+        settings.preferences.edit().putString(ReaderSettings.KEY_SHELF_THEME, "paper").commit()
+        assertEquals("kon", settings.popupTheme)
+        assertEquals(80, settings.popupOpacity)
+        assertEquals(12, settings.popupRadius)
+        assertEquals("white", settings.wordMarkColour)
+        settings.preferences.edit().putString(ReaderSettings.KEY_WORD_MARK_COLOUR, "blue")
+            .putString(ReaderSettings.KEY_POPUP_THEME, "auto")
+            .putString(ReaderSettings.KEY_POPUP_RADIUS, "0")
+            .putString(ReaderSettings.KEY_POPUP_OPACITY, "90")
+            .putInt(ReaderSettings.KEY_HOVER_DELAY, 450).commit()
+        assertEquals("blue", settings.wordMarkColour)
+        assertEquals(0, settings.popupRadius)
+        assertEquals(90, settings.popupOpacity)
+        assertEquals(450, settings.hoverDelayMs)
         for ((shelf, popup) in listOf("kon" to "kon", "solarized" to "solarized-dark", "paper" to "paper", "mono" to "kumihan")) {
             settings.preferences.edit().putString(ReaderSettings.KEY_SHELF_THEME, shelf).commit()
             assertEquals(popup, settings.popupTheme)

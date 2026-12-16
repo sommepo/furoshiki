@@ -33,13 +33,13 @@ Plug in or pair an Xbox, PlayStation, Switch, 8BitDo, or Steam Controller. On fi
 
 For pointer control on a gamepad, the Steam Controller trackpad works automatically; on other controllers, bind any button to *Pointer (hold)* under Settings › Controls › Button mapping so the analog sticks move the cursor while held.
 
-On the desktop (Windows and Linux), you can also read without a pointer at all, in Lookup mode. Tap `Select` in-game to drop a cursor onto the first new word in the current line (or the first word of the line) and open its popup:
+On the desktop (Windows and Linux), you can also read without a pointer at all, in Lookup mode. Tap `Select` in-game to drop a cursor onto the first new word in the current line (or its first word that is not very common) and open its popup:
 
 | Button | Action |
 | --- | --- |
-| D-pad Left / Right | Previous / next word (hold to repeat) |
-| D-pad Up / Down | Line above / below (swapped in vertical text) |
-| `LB` / `RB` | Previous / next new word: one that is not in Anki and is not among the most common words (Settings › Controls › *Frequency threshold for Lookup mode*, 1,000 by default) |
+| D-pad Left / Right | Previous / next word (hold to repeat). Particles and other very common words are passed over, in Anki or not (Settings › Controls › *D-pad frequency limit*, 250 by default, 0 for off). When every word that way is that common, the D-pad goes to the next word anyway. Both limits compare the rank the popup shows |
+| D-pad Up / Down | Line above / below (swapped in vertical text), to its nearest word that is not that common when it has one |
+| `LB` / `RB` | Previous / next new word: one that is not in Anki and is not among the most common words (Settings › Controls › *Lookup frequency limit*, 1,000 by default) |
 | Right stick Left / Right | Shorten / lengthen word selection by one character |
 | Right stick Up / Down | Scroll popup |
 | `LT` / `RT` | Previous / next popup tab (*Words*, *Grammar*, *Kanji*, *Names*) |

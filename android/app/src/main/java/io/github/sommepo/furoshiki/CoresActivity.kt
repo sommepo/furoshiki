@@ -74,7 +74,7 @@ class CoresActivity : ReaderScreen() {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val cores by lazy { CoreStore.folder(this) }
-    private val program = BuildConfig.FUROSHIKI_RELEASE.ifEmpty { "dev" }
+    private val program = CoreStore.program()
     private val platform = CoreStore.platform()
 
     @Volatile private var index: List<CoreStore.IndexCore> = emptyList()
@@ -176,6 +176,7 @@ class CoresActivity : ReaderScreen() {
         details = intent.getStringExtra(EXTRA_CONSOLE)
         returnOnInstall = intent.getBooleanExtra(EXTRA_RETURN_ON_INSTALL, false)
         autoInstall = intent.getStringArrayListExtra(EXTRA_AUTO_INSTALL)?.filter { it.isNotBlank() }.orEmpty()
+        autoInstallStarted = savedInstanceState?.getBoolean("autoInstallStarted") ?: false
         submit {
             CoreStore.locked(cores) { CoreStore.cleanUp(cores) }
             readRows()
@@ -186,6 +187,9 @@ class CoresActivity : ReaderScreen() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         open?.let { outState.putString("open", it) }
+        // The intent's cores to install are given again when the screen is made anew: started
+        // once, they are not started a second time.
+        outState.putBoolean("autoInstallStarted", autoInstallStarted)
     }
 
     override fun onDestroy() {
@@ -312,29 +316,11 @@ class CoresActivity : ReaderScreen() {
         indexNote = ""
         status.text = "Checking for updates…"
         submit {
-            val kept = File(filesDir, "core-index").apply { mkdirs() }
+            // The home page's process keeps the same copy: read and written through CoreIndexCache.
+            val kept = CoreIndexCache.of(filesDir)
             var note = ""
-            fun one(address: String, copy: File, signed: Boolean): List<CoreStore.IndexCore> = try {
-                val sigCopy = File(copy.parentFile, "${copy.name}.sig")
-                if (signed) {
-                    val fetched = CoreStore.fetchSignedIndex(address)
-                    if (fetched == null) {
-                        copy.writeText(CoreStore.EMPTY_INDEX)
-                        sigCopy.delete()
-                        emptyList()
-                    } else {
-                        val (bytes, sig) = fetched
-                        val parsed = CoreStore.parseIndex(bytes.toString(Charsets.UTF_8))
-                        copy.writeBytes(bytes)
-                        sigCopy.writeText(sig + "\n")
-                        parsed
-                    }
-                } else {
-                    val text = CoreStore.fetchText(address)
-                    val parsed = CoreStore.parseIndex(text)
-                    copy.writeText(text)
-                    parsed
-                }
+            fun one(address: String, signed: Boolean): List<CoreStore.IndexCore> = try {
+                if (signed) kept.fetchPublic(address) else kept.fetchExtra(address)
             } catch (e: CoreStore.CoreError) {
                 note = e.message.orEmpty()
                 emptyList()
@@ -343,16 +329,7 @@ class CoresActivity : ReaderScreen() {
                 // No connection at all is "offline"; a server that answered with an error is not.
                 val offline = e is java.net.UnknownHostException || e is java.net.ConnectException ||
                     e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException
-                val last = runCatching {
-                    val bytes = copy.readBytes()
-                    val text = bytes.toString(Charsets.UTF_8)
-                    val empty = text.trim() == CoreStore.EMPTY_INDEX
-                    if (signed && !empty) {
-                        val sig = File(copy.parentFile, "${copy.name}.sig").readText()
-                        if (!CoreStore.verifyIndex(bytes, sig)) return@runCatching null
-                    }
-                    CoreStore.parseIndex(text)
-                }.getOrNull()
+                val last = if (signed) kept.keptPublic() else kept.keptExtra()
                 if (note.isEmpty()) note = when {
                     !offline -> "Couldn't load the list of cores. Try again later"
                     last != null -> "Offline · showing the cores last listed"
@@ -360,9 +337,9 @@ class CoresActivity : ReaderScreen() {
                 }
                 last ?: emptyList()
             }
-            var found = one(CoreStore.INDEX_URL, File(kept, "public.json"), signed = true)
+            var found = one(CoreStore.INDEX_URL, signed = true)
             val extra = extraIndexAddress()
-            if (extra.isNotEmpty()) found = CoreStore.merge(found, one(extra, File(kept, "extra.json"), signed = false))
+            if (extra.isNotEmpty()) found = CoreStore.merge(found, one(extra, signed = false))
             post {
                 index = found
                 indexNote = note
@@ -696,10 +673,13 @@ class CoresActivity : ReaderScreen() {
                 button("Install", strong = true) { install(listOf(r.id)) }
             )
         }
-        if (r.previous != null && working != r.id) {
+        // Not while this core installs or waits to: the install would put back what was removed,
+        // or replace what was rolled back.
+        val idle = working != r.id && r.id !in queue
+        if (r.previous != null && r.installed != null && idle) {
             actions.addView(button(if (r.previous > 0) "Roll back to r${r.previous}" else "Roll back", strong = false) { askRollBack(r) })
         }
-        if ((r.installed != null || r.builtIn) && working != r.id) {
+        if ((r.installed != null || r.builtIn) && idle) {
             actions.addView(button("Remove…", strong = false) { askRemove(r) })
         }
         if (actions.childCount > 0) column.addView(HorizontalScrollView(this).apply { addView(actions) })

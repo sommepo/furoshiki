@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
@@ -19,6 +20,9 @@ namespace Home::Discs {
 [[nodiscard]] QString GroupKey(const QString& path);
 /// A title without its "(Disc N)".
 [[nodiscard]] QString WithoutDisc(const QString& title);
+/// Select a boot image from a numbered set. Never restore another title's disc.
+[[nodiscard]] QStringList ForLaunch(const QStringList& files, const QString& chosen, const QString& remembered,
+                                    const QHash<QString, QString>& ids, const QHash<QString, QString>& titles);
 /// Every disc of the game `path` is one of, in their order, `path` among them; only `path` for
 /// a game on one disc. Discs are files of the same kind beside it.
 [[nodiscard]] QStringList Of(const QString& path);

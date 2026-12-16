@@ -112,13 +112,16 @@ public:
     /// value) or "where" (with when and in which game first).
     [[nodiscard]] QString PopupLookups() const;
     /// Popup theme: "console" (console colours), "furoshiki", "yomitan-dark", "paper",
-    /// "paper-dark", etc., or "classic" (native Qt renderer). Defaults to "auto", which follows
+    /// "paper-dark", etc., or "classic" (native Qt renderer). Defaults to Kon. The explicit "auto" choice follows
     /// the app's shelf theme via SetPopupThemeDefault (or "console" in apps without a shelf).
     [[nodiscard]] QString PopupTheme() const;
     // These four are here in the header, as PopupThemes is: Furoshiki's pages use them without
     // the reader's library.
-    /// `value` as a look: "auto" and anything unknown are the shelf's look (PopupThemeDefault).
+    /// An absent theme starts on Kon. "auto" follows the shelf.
     [[nodiscard]] static QString ResolvePopupTheme(const QString& value) {
+        if (value.isEmpty()) {
+            return QStringLiteral("kon");
+        }
         if (value == QStringLiteral("classic") || value == QStringLiteral("console") || PopupThemes().contains(value)) {
             return value;
         }
@@ -237,6 +240,8 @@ public:
     /// Looking a word up by resting the mouse pointer on it: "off", "shift" (while Shift is
     /// held) or "always".
     [[nodiscard]] QString HoverLookup() const;
+    /// Dwell time for the controller pointer only. Mouse hover, taps and lookup mode are independent.
+    [[nodiscard]] int PointerHoverDelayMs() const;
 
     // ---- Cursor ----
     /// The emulated button (a NativeButton number) that, held, lets the sticks steer a cursor
@@ -262,9 +267,15 @@ public:
     /// The state mark ("LOOKUP MODE") and the hint bar over the game while reading that way.
     [[nodiscard]] bool ReadMark() const;
     [[nodiscard]] bool ReadHints() const;
+    /// A small controller drawn under the mark in Lookup mode, its pressed buttons lit (off by
+    /// default; a row of development builds only).
+    [[nodiscard]] bool ReadInputShown() const;
     /// The shoulder buttons pass over a word whose frequency rank is this or lower (1 is the
     /// most common word); 0: no word is passed over for being common.
     [[nodiscard]] int ReadSkipRank() const;
+    /// The d-pad passes over a word whose frequency rank is this or lower, whether it is in Anki
+    /// or not (WordWalk::Common); 250 by default, 0: no word is passed over.
+    [[nodiscard]] int ReadStepSkipRank() const;
     /// Lookup mode's Next new word stops on a word whose cards have been reviewed fewer times
     /// than this, as on a word not in Anki (WordWalk::New); 0 for off.
     [[nodiscard]] int ReadMinReviews() const;
@@ -457,6 +468,7 @@ public:
     static const QString KeyDictionaryFolds;
     static const QString KeyPopupWidth;
     static const QString KeyHoverLookup;
+    static const QString KeyPointerHoverDelay;
     static const QString KeyCursorButton;
     static const QString KeyStatsButton;
     static const QString KeyMenuButton;
@@ -469,8 +481,10 @@ public:
     static const QString KeyReadStart;
     static const QString KeyReadHints;
     static const QString KeyReadSkipRank;
+    static const QString KeyReadStepSkipRank;
     static const QString KeyReadMinReviews;
     static const QString KeyReadMark;
+    static const QString KeyReadInputShown;
     static const QString KeyCursorSpeed;
     static const QString KeyCursorFrame;
     static const QString KeyCursorHome;

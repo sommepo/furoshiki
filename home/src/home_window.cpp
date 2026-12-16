@@ -62,7 +62,6 @@
 #include <QPainterPath>
 #include <QScreen>
 #include <QSettings>
-#include <QStyle>
 #include <QWheelEvent>
 #include "app_icon.h"
 #include "home_window.h"
@@ -247,6 +246,7 @@ constexpr SettingRow SettingRows[] = {
     // What a click or the pointer on the game's text does.
     {"Click words in the game's text", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Look up by pointing", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+    {"Pointer hover delay", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Mark the word looked up", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Mark colour", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
 #ifndef READER_NO_EXPLAIN
@@ -318,6 +318,10 @@ constexpr SettingRow SettingRows[] = {
     {"Lookup mode hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"More", "", nullptr, 0, 0, 0, 0, "Controls", 0, false},
     {"Frequency threshold for Lookup mode", "", nullptr, 0, 0, 0, 0, "Controls", 3, true},
+    {"D-pad frequency threshold for Lookup mode", "skip common words particles", nullptr, 0, 0, 0, 0, "Controls", 3, true},
+#ifndef HOME_PUBLIC
+    {"Show controller input", "buttons pressed lookup mode", nullptr, 0, 0, 0, 0, "Controls", 1, true},
+#endif
     {"Reviews threshold for Lookup mode", "Anki reviews next new word", nullptr, 0, 0, 0, 0, "Controls", 3, true},
     {"Frame the character pointed at", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
     {"Pointer jumps to each new line", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
@@ -375,6 +379,8 @@ constexpr SettingRow SettingRows[] = {
     {"CRT picture", "", nullptr, 0, 0, 0, 0, "Display", 2, false},
     {"Backlog font", "", nullptr, 0, 0, 0, 0, "Display", 1, false},
     {"Full screen", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
+    {"Window size", "monitor remember", nullptr, 0, 0, 0, 0, "Display", 0, false},
+    {"Fit window to game", "aspect ratio", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"Menu sounds", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     // Statistics: reading clock, goals, in-game stats, and storage.
     {"Pause the reading clock", "", nullptr, 0, 0, 0, 0, "Statistics", 1, false},
@@ -498,6 +504,7 @@ constexpr RowLabel RowLabels[] = {
     {"Set up this controller again", "Re-run controller setup"},
     {"Lookup mode with", "Lookup mode trigger"},
     {"Frequency threshold for Lookup mode", "Lookup frequency limit"},
+    {"D-pad frequency threshold for Lookup mode", "D-pad frequency limit"},
     {"Reviews threshold for Lookup mode", "Lookup review limit"},
     {"Pointer button: press once", "Pointer button toggles"},
     {"Frame the character pointed at", "Highlight character under pointer"},
@@ -853,16 +860,12 @@ struct HomeWindow::Card {
     int slider{-1}; ///< Value: a setting's slider drawn under it
 };
 
-void PlaceFirst(QWidget* window) {
-    if (QGuiApplication::platformName() == QStringLiteral("offscreen") ||
-        qEnvironmentVariableIsSet("READER_DESKTOP_CONTROL")) {
-        return;
+void HomeWindow::PlaceFirst() {
+    // The control scripts use a fixed canvas for their clicks and screenshots.
+    if (QGuiApplication::platformName() != QStringLiteral("offscreen") &&
+        !qEnvironmentVariableIsSet("READER_DESKTOP_CONTROL")) {
+        sizing.PlaceFirst(window());
     }
-    const QRect room = window->screen()->availableGeometry();
-    const int title = window->style()->pixelMetric(QStyle::PM_TitleBarHeight);
-    const QSize size = FirstWindowSize(room.size() - QSize(0, title));
-    window->resize(size);
-    window->move(room.x() + (room.width() - size.width()) / 2, room.y() + (room.height() - size.height() - title) / 2);
 }
 
 HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
@@ -870,7 +873,7 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     setMinimumSize(640, 360);
     resize(1280, 720);
     if (parent == nullptr) {
-        PlaceFirst(this);
+        PlaceFirst();
     }
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -1432,7 +1435,11 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             } else if (name == QStringLiteral("Menu sounds")) {
                 value = sound_on ? QStringLiteral("ON") : QStringLiteral("OFF");
             } else if (name == QStringLiteral("Full screen")) {
-                value = full_screen ? QStringLiteral("ON") : QStringLiteral("OFF");
+                value = window()->isFullScreen() ? QStringLiteral("ON") : QStringLiteral("OFF");
+            } else if (name == QStringLiteral("Window size")) {
+                value = sizing.Remember() ? QStringLiteral("REMEMBER LAST SIZE") : QStringLiteral("AUTOMATIC");
+            } else if (name == QStringLiteral("Fit window to game")) {
+                value = sizing.AutomaticFit() ? QStringLiteral("ON") : QStringLiteral("OFF");
             } else if (name == QStringLiteral("Sort by")) {
                 value = SortNames().value(SortFirst());
             } else if (name == QStringLiteral("Game titles")) {
@@ -1486,6 +1493,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                                 name == QStringLiteral("Look") || name == QStringLiteral("Library layout") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz") ||
                                 name == QStringLiteral("Daily goal") || name == QStringLiteral("Sort by") ||
                                 name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") ||
+                                name == QStringLiteral("Window size") || name == QStringLiteral("Fit window to game") ||
                                 name == QStringLiteral("Find game folders") ||
                                 name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
                                 name == QStringLiteral("Box art from public collections") ||
@@ -1696,7 +1704,7 @@ QString HomeWindow::ReadSaid(const Game& game) const {
 QString HomeWindow::CoreShown(const Game& game) const {
     static const QString own = QStringLiteral("reader-home-");
     if (game.app.startsWith(own) && IsPcEngine(game.app.mid(own.size()))) {
-        // core.json's name, "xsystem4 (Rance X)", said as "XSYSTEM4 · RANCE X".
+        // core.json's name with what it is for in brackets, "name (games)", said as "NAME · GAMES".
         QString name = core_name ? core_name(game.app, game.path) : QString();
         if (name.isEmpty()) {
             return {};
@@ -2401,6 +2409,16 @@ void HomeWindow::Key(int key) {
             Changed();
             return;
         }
+        if (IsSetting(srow, "Window size") || IsSetting(srow, "Fit window to game")) {
+            if (IsSetting(srow, "Window size")) {
+                sizing.SetRemember(!sizing.Remember());
+            } else {
+                sizing.SetAutomaticFit(!sizing.AutomaticFit());
+            }
+            sounds.Play(Sound::Move);
+            Changed();
+            return;
+        }
         if (IsSetting(srow, "Find game folders")) {
             // The usual places for games looked through by themselves, or only the folders added.
             find_folders = !find_folders;
@@ -2539,7 +2557,7 @@ void HomeWindow::Key(int key) {
         Say(QStringLiteral("Library refreshed"));
         return;
     case Qt::Key_F11:
-        full_screen = !full_screen;
+        full_screen = !window()->isFullScreen();
         QSettings().setValue(QStringLiteral("full_screen"), full_screen);
         window_forced = false; // asked for here: --window no longer holds
         ShowAsSet();
@@ -2650,6 +2668,7 @@ void HomeWindow::Accept() {
                 sounds.Play(Sound::Select);
             }
         } else if (name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") ||
+                   name == QStringLiteral("Window size") || name == QStringLiteral("Fit window to game") ||
                    name == QStringLiteral("Find game folders")) {
             Key(Qt::Key_Right);
             return;

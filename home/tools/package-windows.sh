@@ -107,6 +107,14 @@ for plugin in platforms/qwindows.dll styles/qmodernwindowsstyle.dll \
 done
 # Core DLLs loaded by Furoshiki (each statically links or bundles its own dependencies).
 # Eden's core is dev-only and must never be included in a published package.
+# How release-check.py looks at the package: a build with Eden's core has its own rules, and a
+# package made without cores must hold none.
+check_mode=()
+if [ "$edenbuild" = 1 ]; then
+  check_mode=(--eden)
+elif [ "${READER_HOME_NO_CORES:-0}" = 1 ]; then
+  check_mode=(--no-cores)
+fi
 # READER_HOME_NO_CORES=1 builds a zero-core package (users download cores from Settings > Cores).
 if [ "${READER_HOME_NO_CORES:-0}" != 1 ]; then
 for core in "$forks"/station/build-core-windows/bin/reader_core_*.dll \
@@ -228,8 +236,8 @@ if [ "$public" = 1 ]; then
   if [ -f "$out/cores/reader_core_vita3k.dll" ]; then
     lic OpenSSL-LICENSE.txt "$forks/vita3k/build-core-windows/external/openssl/LICENSE.txt"
   fi
-  "$READER_HOST_PREFIX/bin/python3" "$here/release-check.py" $([ "$edenbuild" = 1 ] && echo --eden) --folder "$out"
+  "$READER_HOST_PREFIX/bin/python3" "$here/release-check.py" "${check_mode[@]}" --folder "$out"
 fi
 (cd "$out/.." && rm -f "$name-windows.zip" && "$READER_HOST_PREFIX/bin/python3" -m zipfile -c "$name-windows.zip" "$name")
-[ "$public" = 1 ] && "$READER_HOST_PREFIX/bin/python3" "$here/release-check.py" $([ "$edenbuild" = 1 ] && echo --eden) "$out/../$name-windows.zip"
+[ "$public" = 1 ] && "$READER_HOST_PREFIX/bin/python3" "$here/release-check.py" "${check_mode[@]}" "$out/../$name-windows.zip"
 du -sh "$out" "$out/../$name-windows.zip"

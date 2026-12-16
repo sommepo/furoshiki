@@ -646,27 +646,18 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** Looks up a console's core in the locally cached core index, if any. */
-    private fun cachedCoreForConsole(console: String): Pair<CoreStore.IndexCore, CoreStore.Pick>? {
-        val index = loadCachedCoreIndex()
-        val entry = index.firstOrNull { it.console == console } ?: return null
-        val program = Updater.mine.ifEmpty { BuildConfig.VERSION_NAME }
-        return entry to CoreStore.pick(entry, CoreStore.platform(), program)
-    }
+    /**
+     * Looks up a console's core in the locally cached core index, if any: the one this device
+     * can download, where several cores name the console.
+     */
+    private fun cachedCoreForConsole(console: String): Pair<CoreStore.IndexCore, CoreStore.Pick>? =
+        CoreStore.forConsole(loadCachedCoreIndex(), console, CoreStore.platform(), CoreStore.program())
+
+    private val coreIndexCache by lazy { CoreIndexCache.of(filesDir) }
 
     /** Loads the last cached public (and dev extra) core index without hitting the network. */
     private fun loadCachedCoreIndex(): List<CoreStore.IndexCore> {
-        val dir = java.io.File(filesDir, "core-index")
-        var found = runCatching {
-            val file = java.io.File(dir, "public.json")
-            val bytes = file.readBytes()
-            val text = bytes.toString(Charsets.UTF_8)
-            if (text.trim() != CoreStore.EMPTY_INDEX) {
-                val sig = java.io.File(dir, "public.json.sig").readText()
-                if (!CoreStore.verifyIndex(bytes, sig)) return@runCatching emptyList()
-            }
-            CoreStore.parseIndex(text)
-        }.getOrDefault(emptyList())
+        var found = coreIndexCache.keptPublic().orEmpty()
         return found
     }
 
@@ -693,8 +684,9 @@ class HomeActivity : AppCompatActivity() {
             val hasGames = runCatching {
                 gamesFile.isFile && JSONArray(gamesFile.readText()).length() > 0
             }.getOrDefault(false)
-            val savesDir = java.io.File(Places.console(this, key, "saves"))
-            val hasSaves = savesDir.isDirectory && !savesDir.listFiles().isNullOrEmpty()
+            // A save file, not a folder: the cores make their empty folders at every start, and
+            // nothing is made here for a console that was never played.
+            val hasSaves = Places.holdsFiles(Places.savesPlace(this, key))
             if (hasGames || hasSaves || Places.engineHint(this, key).isFile) found.add(key)
         }
         return found
@@ -703,7 +695,7 @@ class HomeActivity : AppCompatActivity() {
     private fun coresOfferJson(): org.json.JSONObject {
         val installed = installedCoreCount()
         val index = loadCachedCoreIndex()
-        val program = Updater.mine.ifEmpty { BuildConfig.VERSION_NAME }
+        val program = CoreStore.program()
         val platform = CoreStore.platform()
         val wantedConsoles = existingGameOrSaveConsoles().toMutableSet()
         val cores = CoreStore.folder(this)
@@ -735,46 +727,24 @@ class HomeActivity : AppCompatActivity() {
             .put("totalBytes", totalBytes)
             .put("availableCount", availableCount)
             .put("scanning", Scans.active)
-            .put("fetched", coreIndexFetched)
-            .put("offline", coreIndexOffline)
+            .put("fetched", coreIndexFetch.finished)
+            // Only while there is no list to show: one kept from before, or fetched since by the
+            // Cores screen, is offered whatever the last fetch here came to.
+            .put("offline", coreIndexFetch.failed && index.isEmpty())
     }
 
+    /**
+     * Fetches the list of cores for the setup's offer: once, and again (not at once) while the
+     * last fetch failed, so that a start without a network does not leave the offer empty for
+     * as long as the app runs.
+     */
     private fun prefetchCoreIndexIfNeeded() {
-        if (coreIndexFetching || coreIndexFetched) return
-        coreIndexFetching = true
+        if (!coreIndexFetch.begin(android.os.SystemClock.elapsedRealtime())) return
         Thread {
-            val dir = java.io.File(filesDir, "core-index").apply { mkdirs() }
-            var offline = false
-            fun fetchOne(address: String, out: java.io.File, signed: Boolean) {
-                try {
-                    val sigOut = java.io.File(out.parentFile, "${out.name}.sig")
-                    if (signed) {
-                        val fetched = CoreStore.fetchSignedIndex(address)
-                        if (fetched == null) {
-                            out.writeText(CoreStore.EMPTY_INDEX)
-                            sigOut.delete()
-                        } else {
-                            val (bytes, sig) = fetched
-                            CoreStore.parseIndex(bytes.toString(Charsets.UTF_8))
-                            out.writeBytes(bytes)
-                            sigOut.writeText(sig + "\n")
-                        }
-                    } else {
-                        val text = CoreStore.fetchText(address)
-                        CoreStore.parseIndex(text)
-                        out.writeText(text)
-                    }
-                } catch (_: Exception) {
-                    offline = true
-                }
-            }
-            fetchOne(CoreStore.INDEX_URL, java.io.File(dir, "public.json"), signed = true)
-            runOnUiThread {
-                coreIndexFetching = false
-                coreIndexOffline = offline && loadCachedCoreIndex().isEmpty()
-                coreIndexFetched = true
-                callPage("window.Front?.coresChanged()")
-            }
+            var failed = false
+            runCatching { coreIndexCache.fetchPublic() }.onFailure { failed = true }
+            coreIndexFetch.end(android.os.SystemClock.elapsedRealtime(), failed)
+            runOnUiThread { callPage("window.Front?.coresChanged()") }
         }.start()
     }
 
@@ -856,9 +826,7 @@ class HomeActivity : AppCompatActivity() {
 
     private data class PendingPlay(val path: String, val console: String, val game: String)
     private var pendingPlay: PendingPlay? = null
-    @Volatile private var coreIndexFetching = false
-    @Volatile private var coreIndexFetched = false
-    @Volatile private var coreIndexOffline = false
+    private val coreIndexFetch = CoreIndexFetch()
     @Volatile private var scriptsOpened = false
     private var scanWhenResumed = false
 
@@ -2577,6 +2545,10 @@ class HomeActivity : AppCompatActivity() {
                         // Back to the shelf: its second display's page again (made anew if the shelf
                         // let it go meanwhile), and the shelf in front, so the controller works it.
                         if (onLower == target) onLower = null
+                        // The shelf was not paused while that screen was on the second display, so
+                        // it is not resumed either: the cores that screen installed or removed are
+                        // read here, before the page asks for them.
+                        if (scriptsOpened) Places.refreshCores(this@HomeActivity)
                         // The page reads again what that screen may have changed (and its setup goes on).
                         callPage("if (window.Front) Front.reload()")
                         backFromScripts()

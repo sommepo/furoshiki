@@ -112,6 +112,7 @@ private:
     QTimer frames;
     bool leaving{};
     qint64 left_at{};
+    qint64 stepped_at{-1000}; ///< when up or down last moved the choice (clock), for wrapping
 };
 
 } // namespace Home

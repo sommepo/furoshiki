@@ -28,13 +28,16 @@
 #include "Core/FileLoaders/LocalFileLoader.h"
 #include "Core/FileSystems/BlockDevices.h"
 #include "Core/FileSystems/ISOFileSystem.h"
+#include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/Loaders.h"
+#include "Core/HLE/sceUmd.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
 
 #include "libretro.h"
 #include "libretro_core.h"
+#include "install_discs.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
 
@@ -114,7 +117,8 @@ const char* const AspectLabels[] = {"Automatic", "4:3", "16:9", "Stretch"};
 const char* const LanguageLabels[] = {"Japanese", "English", "Automatic"};
 const char* const ConfirmLabels[] = {"Circle", "Cross"};
 const char* const FilterLabels[] = {"Automatic", "Nearest", "Linear", "Automatic (best quality)"};
-const char* const CpuLabels[] = {"JIT", "IR JIT", "Interpreter"};
+// PPSSPP's "IR JIT" option is its IR interpreter (CPUCore::IR_INTERPRETER in libretro.cpp), no JIT.
+const char* const CpuLabels[] = {"JIT", "IR interpreter", "Interpreter"};
 const char* const* const SettingLabels[] = {nullptr,        RendererLabels, AspectLabels, nullptr,   nullptr, LanguageLabels,
                                             ConfirmLabels,  FilterLabels,   CpuLabels,    nullptr,   nullptr};
 static_assert(std::size(SettingLabels) == std::size(Settings));
@@ -181,7 +185,7 @@ reader_core_info MakeInfo() {
     info.setting_choice_labels = SettingLabels;
     // Supported core features: CWCheat codes via libretro cheats, per-game SAVEDATA save sync
     // (using the saves folder as the memory stick root), single controller, and multi-UMD disc
-    // swapping (e.g. Grisaia no Kajitsu) via libretro disk control / Swap UMD.
+    // swapping via libretro disk control / Swap UMD.
     info.features = READER_CORE_HAS_CODES | READER_CORE_HAS_SAVE_SYNC | READER_CORE_HAS_DISCS;
     info.port_count = 1;
     return info;
@@ -453,6 +457,24 @@ bool g_has_main = false;
 /// The running game's ID, for its saves' moments (PPSSPP's files call without it).
 std::mutex g_game_mutex;
 std::string g_game_id;
+// Set at executable load, consumed once on the emulated CPU thread. Further
+// permits after insertion must never cycle the drive back to the boot disc.
+const InstallDiscs::Pair* g_install = nullptr;
+unsigned g_install_check = 0;
+
+// A replacement permit can also precede installation. The installer writes
+// PARAM.SFO last but can create it even if a data file failed to copy.
+bool InstallReady(const InstallDiscs::Pair& discs) {
+    const std::string folder = "ms0:/PSP/SAVEDATA/" + std::string(discs.data_folder) + "/";
+    if (!pspFileSystem.GetFileInfo(folder + "PARAM.SFO").exists) return false;
+    const auto files = pspFileSystem.GetDirListing("disc0:/PSP_GAME/INSDIR");
+    if (files.empty()) return false;
+    for (const auto& file : files) {
+        const auto installed = pspFileSystem.GetFileInfo(folder + file.name);
+        if (!installed.exists || installed.size != file.size) return false;
+    }
+    return true;
+}
 
 } // namespace
 
@@ -479,6 +501,7 @@ void UpdateAnyHooks() {
 namespace Reader::Emu {
 
 void OnGameLoading() {
+    g_install = nullptr;
     g_has_main = false;
     if (const reader_core_host* host = Host(); host != nullptr && host->game_loading != nullptr) {
         host->game_loading(host->user);
@@ -507,6 +530,9 @@ void OnExecLoaded() {
         return;
     }
     const std::string game_id = g_paramSFO.GetDiscID();
+    const auto* discs = InstallDiscs::For(game_id);
+    g_install = discs && game_id == discs->boot ? discs : nullptr;
+    g_install_check = 0;
     const std::string title = g_paramSFO.GetValueString("TITLE");
     {
         std::scoped_lock lock{g_game_mutex};
@@ -554,6 +580,16 @@ void OnStateLoaded() {
 }
 
 void OnFrame() {
+    if (g_install && getUMDReplacePermit()) {
+        if (g_install_check > 0) {
+            --g_install_check;
+        } else if (InstallReady(*g_install)) {
+            ReaderLibretro::RequestPlayDisc(std::string(g_install->play));
+            g_install = nullptr;
+        } else {
+            g_install_check = 60; // Bound storage access while the installer is running.
+        }
+    }
     // A profile's places are in the 480x272 screen.
     if (const reader_core_host* host = Host(); host != nullptr && host->frame != nullptr) {
         host->frame(host->user, 480, 272);

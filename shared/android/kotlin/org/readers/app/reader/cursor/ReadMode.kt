@@ -32,6 +32,8 @@ object ReadMode {
 
     interface Host {
         fun onReadModeChanged()
+        /** The controller's input changed while it is drawn ([showInput], [Input]). */
+        fun onReadInput() {}
         fun onReadKey(key: Key): Boolean
         fun onReadScroll(dy: Int)
         fun hasReadableText(): Boolean
@@ -50,6 +52,14 @@ object ReadMode {
     var skipRank: Int = 1000
         private set
 
+    /**
+     * The d-pad passes over a word whose frequency rank is this or lower, in Anki or not (1 is the
+     * most common word); 250 by default, 0: no word is passed over ([WordWalk.isCommon]).
+     */
+    @Volatile
+    var stepSkipRank: Int = 250
+        private set
+
     /** Whether to show the top-left reading status badge. */
     @Volatile
     var showMark: Boolean = true
@@ -59,6 +69,65 @@ object ReadMode {
     @Volatile
     var showHints: Boolean = true
         private set
+
+    /** Whether to draw the controller's input under the status badge (a setting of dev builds only). */
+    @Volatile
+    var showInput: Boolean = false
+        private set
+
+    /**
+     * What the controller is doing, for the input drawn under the badge: the keys held (KeyEvent
+     * codes, the face buttons by place), the sticks from -1 to 1 (down and right positive) and the
+     * triggers from 0 to 1. The game's activity tells it; the hosts hear of a change only while it
+     * is drawn, and only when a key or a stick's tenth of its travel changes.
+     */
+    object Input {
+        @Volatile
+        var keys: Set<Int> = emptySet()
+            private set
+        /** Left x, left y, right x, right y, left trigger, right trigger, in tenths. */
+        @Volatile
+        var tenths: IntArray = IntArray(6)
+            private set
+        private var hat = IntArray(2)
+        private val hatCodes = intArrayOf(
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+        )
+
+        fun key(code: Int, down: Boolean) {
+            if (!showInput) return
+            val now = if (down) keys + code else keys - code
+            if (now != keys) {
+                keys = now
+                changed()
+            }
+        }
+
+        fun motion(leftX: Float, leftY: Float, rightX: Float, rightY: Float, leftTrigger: Float, rightTrigger: Float, hatX: Float, hatY: Float) {
+            if (!showInput) return
+            val next = floatArrayOf(leftX, leftY, rightX, rightY, leftTrigger, rightTrigger)
+                .map { Math.round(it.coerceIn(-1f, 1f) * 10) }.toIntArray()
+            val nextHat = intArrayOf(if (hatX < -0.5f) -1 else if (hatX > 0.5f) 1 else 0, if (hatY < -0.5f) -1 else if (hatY > 0.5f) 1 else 0)
+            if (next.contentEquals(tenths) && nextHat.contentEquals(hat)) return
+            tenths = next
+            if (!nextHat.contentEquals(hat)) {
+                // A d-pad that comes as a hat is drawn as its keys.
+                var held = keys - hatCodes.toSet()
+                if (nextHat[0] < 0) held = held + hatCodes[0]
+                if (nextHat[0] > 0) held = held + hatCodes[1]
+                if (nextHat[1] < 0) held = held + hatCodes[2]
+                if (nextHat[1] > 0) held = held + hatCodes[3]
+                keys = held
+                hat = nextHat
+            }
+            changed()
+        }
+
+        private fun changed() {
+            if (active) hosts.forEach { it.onReadInput() }
+        }
+    }
 
     /** True while reading mode is active. */
     @Volatile
@@ -130,7 +199,14 @@ object ReadMode {
     private val hatDown = BooleanArray(4)
     private val triggerDown = BooleanArray(2)
 
-    fun configure(button: Int, showMark: Boolean = true, showHints: Boolean = true, skipRank: Int = 1000) {
+    fun configure(
+        button: Int,
+        showMark: Boolean = true,
+        showHints: Boolean = true,
+        skipRank: Int = 1000,
+        stepSkipRank: Int = 250,
+        showInput: Boolean = false,
+    ) {
         if (button != this.button) {
             selectPending = false
         }
@@ -138,6 +214,8 @@ object ReadMode {
         this.showMark = showMark
         this.showHints = showHints
         this.skipRank = skipRank
+        this.stepSkipRank = stepSkipRank
+        this.showInput = showInput
         if (button < 0 && active) stop() else notifyHosts()
     }
 

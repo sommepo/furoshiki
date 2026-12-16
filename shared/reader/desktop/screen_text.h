@@ -199,6 +199,8 @@ struct Word {
     QRectF place;
     /// A word the shoulder buttons stop at (New): not in Anki yet, and not passed over as common.
     bool unknown{};
+    /// A word the d-pad passes over (Common): within the d-pad's own frequency threshold.
+    bool common{};
 };
 
 enum class Way { Left, Right, Up, Down };
@@ -218,15 +220,26 @@ enum class Way { Left, Right, Up, Down };
  * `skip_rank` 0 passes no word over.
  */
 [[nodiscard]] bool New(bool not_in_anki, std::optional<qint64> rank, int skip_rank);
-/// Where the cursor waits when a line comes: its first new word (New), else its first word,
-/// among those of the text `text` (every text for -1). -1: no word.
+/**
+ * True for a word the d-pad passes over: its `rank` in the frequency dictionaries is
+ * `skip_rank` or lower, whether it is in Anki or not. A word without a rank is never common, and
+ * `skip_rank` 0 passes no word over.
+ */
+[[nodiscard]] bool Common(std::optional<qint64> rank, int skip_rank);
+/// Where the cursor waits when a line comes: its first new word (New), else its first word that
+/// is not common (Common), else its first word, among those of the text `text` (every text for
+/// -1). -1: no word.
 [[nodiscard]] int Landing(const QList<Word>& words, int text = -1);
-/// The next (by 1) or previous (-1) word that is drawn; `at` where there is none.
+/**
+ * The next (by 1) or previous (-1) word that is drawn and not common; when every drawn word that
+ * way is common, the next drawn word, so the d-pad never stops while there is a word that way.
+ * `at` where there is none.
+ */
 [[nodiscard]] int Step(const QList<Word>& words, int at, int by);
 /// The same among the new words (New).
 [[nodiscard]] int StepUnknown(const QList<Word>& words, int at, int by);
 /// The drawn word nearest to `at` in the picture that way: in the nearest line that way, the
-/// one closest across. `at` where there is none.
+/// one closest across that is not common, else the one closest across. `at` where there is none.
 [[nodiscard]] int Nearest(const QList<Word>& words, int at, Way way);
 /**
  * Where the d-pad's `way` leads from `at`. Text in rows: left and right are the previous and

@@ -1,21 +1,22 @@
 # Furoshiki: licences and notices
 
-Furoshiki (the program, `Furoshiki.exe`) and its cores are distributed together under the
-**GNU General Public License, version 3** (`COPYING`). The parts and their terms:
+Furoshiki (the program, `Furoshiki.exe`) is distributed under the **GNU General Public License,
+version 3** (`COPYING`).
+
+Since version 0.7 the packages carry no cores. Each core is a download of its own, which Furoshiki
+fetches from this repository's releases when you choose it in Settings › Cores, and each is
+distributed under its own licence ("The cores" below). A core's zip has that licence as
+`COPYING.txt`, a `SOURCE.txt` that names the commit it was built from, and the licences of the
+libraries in it under `licenses/`. Furoshiki keeps them in the core's folder.
+
+The program's parts and their terms:
 
 | Part | Where | Licence | Its text |
 | --- | --- | --- | --- |
-| Furoshiki, the reader layer, the cores' interface | `home/`, `shared/`, `cores/` | GPL-2.0-or-later files, distributed as GPL-3.0 | `COPYING` |
+| Furoshiki, the reader layer, the cores' interface | `home/`, `shared/`, `cores/` | GPL-2.0-or-later files, distributed as GPL-3.0 in the program (a core that is built with them is distributed under that core's licence) | `COPYING` |
 | ONNX Runtime's C interface (a header), which the built-in OCR is compiled against. ONNX Runtime itself and meikiocr's models are not in the package: Settings › OCR downloads them from their publishers (`shared/ocr/engines.json`: the runtime from its PyPI release, the models, LGPL-3.0, from rtr46's pages on Hugging Face) | `shared/ocr/third_party/onnxruntime` | MIT | `licenses/ONNXRuntime-LICENSE.txt` |
 | The VOCR6 reader (`shared/ocr/vocr_reader.cpp`, and `VocrReader.kt` on Android), a port of vita-vn-ocr's ONNX reader (bee-san, `https://github.com/bee-san/vita-vn-ocr`). Its model is not in the package: Settings › OCR downloads it, with its attribution file, from that project's releases when VOCR6 is chosen. The model is for non-commercial use only | `shared/ocr/vocr_reader.*` | GPL-3.0-or-later (the port); non-commercial (the model) | `COPYING` |
 | The Screen AI, OneOCR and Google Lens readers (`shared/ocr/screen_ai.*`, `one_ocr.*`, `google_lens.*`), Furoshiki's own code that calls them. None of their libraries is in the package. Screen AI's library and models are Google's, part of Chrome: Settings › OCR downloads them from Chrome's package server when Screen AI is chosen, under Google's own terms. OneOCR's library and model are Microsoft's, part of Windows 11's Snipping Tool: Settings › OCR copies them from the Snipping Tool installed on the same computer. Google Lens is Google's service: each text area is sent to it when it is chosen | `shared/ocr` | GPL-2.0-or-later (Furoshiki's code); the vendors' own terms (their libraries and service) | `COPYING` |
-| PlayStation core: DuckStation (a 2021 version, below) with the reader | `station/` | GPL-3.0 | `licenses/DuckStation-LICENSE.txt` |
-| PlayStation 2 core: PCSX2 with the reader | `pcsx2/` | GPL-3.0-or-later | `licenses/PCSX2-COPYING.GPLv3.txt`, `licenses/PCSX2-ThirdPartyLicenses.html` |
-| PSP core: PPSSPP with the reader | `ppsspp/` | GPL-2.0-or-later | `licenses/PPSSPP-LICENSE.txt` |
-| Dreamcast core: Flycast with the reader | `flycast/` | GPLv2 text, distributed as GPL-3.0 (below) | `licenses/Flycast-LICENSE.txt` |
-| 3DS core: Azahar with the reader | `azahar/` | GPL-2.0-or-later | `licenses/Azahar-license.txt` |
-| PS Vita core: Vita3K with the reader, with OpenSSL's two DLLs | `vita3k/` | GPL-2.0-or-later (OpenSSL: Apache-2.0) | `licenses/Vita3K-COPYING.txt`, `licenses/OpenSSL-LICENSE.txt` |
-| FFmpeg, built into the PS Vita core (Vita3K's prebuilt libraries, `vita3k/external/ffmpeg`, from `https://github.com/Vita3K/ffmpeg-core`) | in the core | LGPL-2.1-or-later | `licenses/FFmpeg-LGPL-2.1.txt` |
 | Qt 6 (Core, Gui, Widgets, Multimedia, Network), as its own DLLs | the package's `Qt6*.dll` and plugins | LGPL-3.0 | `licenses/LGPL-3.0.txt` with `COPYING` |
 | Qt's WebP picture plugin, with libwebp built into it | `imageformats/qwebp.dll` | LGPL-3.0 (Qt), BSD-3-Clause (libwebp) | `licenses/LGPL-3.0.txt`, `licenses/libwebp-COPYING.txt` |
 | SDL 2, as its own DLL | `SDL2.dll` | zlib | `licenses/SDL2-LICENSE.txt` |
@@ -23,7 +24,6 @@ Furoshiki (the program, `Furoshiki.exe`) and its cores are distributed together 
 | The compiler's runtime (GCC) | `libstdc++-6.dll`, `libgcc_s_seh-1.dll`, `libssp-0.dll` | GPL-3.0 with the GCC Runtime Library Exception 3.1 | `COPYING`, `licenses/GCC-Runtime-Library-Exception-3.1.txt` |
 | MinGW-w64's winpthreads | `libwinpthread-1.dll` | MIT and BSD-3-Clause | `licenses/winpthreads-COPYING.txt` |
 | WebView2's loader (Microsoft's WebView2 SDK), which draws the dictionary popup | `WebView2Loader.dll` | BSD-3-Clause (Microsoft's) | `licenses/WebView2-LICENSE.txt` |
-| Direct3D's shader compiler (Microsoft), which the PlayStation and PS2 cores load | `d3dcompiler_47.dll` | Microsoft's redistributable code (below), not free software | |
 | Frida's `frida-inject`, which runs Agent's hook scripts, as Frida releases it | `hooks/frida-inject.exe` | wxWindows Library Licence 3.1 (below) | `hooks/frida-COPYING.txt` |
 | Lua 5.4 | built in | MIT | below |
 | SQLite | built in | public domain | |
@@ -32,46 +32,112 @@ Furoshiki (the program, `Furoshiki.exe`) and its cores are distributed together 
 | zlib | built in | zlib | |
 | libchdr, which reads CHD discs to find a game's console and ID, with the zstd and LZMA SDK code it bundles | built in | BSD-3-Clause (libchdr, zstd), public domain (LZMA SDK) | `licenses/libchdr-LICENSE.txt`, `licenses/zstd-LICENSE.txt`, `licenses/LZMA-SDK-LICENSE.txt` |
 | DotGothic16, Zen Kaku Gothic New, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
-| PPSSPP's typefaces beside its core: Roboto Condensed, Inconsolata | `cores/ppsspp/*.ttf` | SIL Open Font License 1.1 | `licenses/PPSSPP-font-*.txt` |
 | The titles' names data, made from VNDB's (`https://vndb.org`) | `titles/`, built in | Open Database License 1.0, contents under the Database Contents License 1.0 | `titles/LICENSE`, `licenses/Names-data-ODbL-DbCL.txt` |
 | Japanese game summaries, shortened from the opening of each game's Japanese Wikipedia article by Wikipedia's contributors | `titles/summaries-ja/`, built in | Creative Commons Attribution-ShareAlike 4.0 International (`https://creativecommons.org/licenses/by-sa/4.0/`) | `licenses/Japanese-summaries-CC-BY-SA-4.0.txt` (Android: `credits/japanese-summaries.txt`) |
 
-Each emulator brings third-party libraries of its own, built into its core. Their licence files
-are in the emulator's folder of the source (`station/dep`, `pcsx2/3rdparty`, `ppsspp/ext`,
-`flycast/core/deps`, `azahar/externals`, `vita3k/external`, and the submodules `.gitmodules`
-names), and the packages carry them: `licenses/third-party/<emulator>.txt` has every library its
-folder bundles, with its licence files, or the notice in its source where it has no file
-(`home/tools/licences.py` writes them when a package is made). PCSX2's own list is
-`licenses/PCSX2-ThirdPartyLicenses.html`. PCSX2's core uses libraries of PCSX2's own Windows
-dependencies (SDL 3, zstd, libpng, libjpeg, libwebp, FreeType, HarfBuzz, shaderc and others)
-beside it in `cores/`; that list covers them.
-
-The PlayStation core is DuckStation at its commit `9ee96b3647` of 2021-06-07 ("Android: Add quick
-load/save touchscreen buttons"), when DuckStation was under the GPL version 3 (its `LICENSE`, in
-`station/`). DuckStation's later code, under other terms since 2024, is not in it.
-
-`d3dcompiler_47.dll` is Microsoft's, from the Windows SDK's redistributable files, which may be
-given with a program that uses them; it is not free software and its source is not offered.
-Windows 8.1 and later have their own copy. `WebView2Loader.dll` is Microsoft's too, from the
+`WebView2Loader.dll` is Microsoft's, from the
 WebView2 SDK, under the BSD-style terms in `licenses/WebView2-LICENSE.txt`. `frida-inject.exe` is
 Frida's release build, unchanged (`https://github.com/frida/frida`, the version
 `home/tools/fetch-hooks.sh` names): the wxWindows Library Licence lets its object code be given
 under these terms; it contains libraries of Frida's own build (GLib and others under the LGPL 2.1
 or later, and others under permissive licences), whose source is Frida's at that version.
 
+## The cores
+
+A core is an emulator or a game engine program with Furoshiki's reading layer, built as one
+library that Furoshiki loads. None is in the program's packages: each is its own zip, a
+distribution of its own under the licence in this table, with that licence's text as
+`COPYING.txt`.
+
+| Core | Where | Its project's licence | Distributed under | In its zip |
+| --- | --- | --- | --- | --- |
+| PlayStation: DuckStation (a 2021 version, below) | `station/` | GPL-3.0 | GPL-3.0 | `licenses/third-party/station.txt` |
+| PlayStation 2 on Windows and Linux: PCSX2 | `pcsx2/` | GPL-3.0-or-later | GPL-3.0 | `licenses/PCSX2-ThirdPartyLicenses.html`; PCSX2's resources and typefaces (Roboto, Roboto Mono, Font Awesome, PromptFont) with their notices |
+| PlayStation 2 on Android: ARMSX2 (PCSX2 for Android) | `armsx2/` | GPL-3.0-or-later | GPL-3.0 | `licenses/ARMSX2-ThirdPartyLicenses.html`, `licenses/FontAwesome-LICENSE.txt`, `licenses/third-party/armsx2.txt`; the same typefaces |
+| PSP: PPSSPP | `ppsspp/` | GPL-2.0-or-later | GPL-3.0 | `licenses/third-party/ppsspp.txt`; PPSSPP's typefaces (Roboto Condensed and SemiCondensed, Inconsolata) with `licenses/PPSSPP-font-*.txt` |
+| Dreamcast: Flycast | `flycast/` | GPLv2 text with no version stated ("Flycast under version 3" below) | GPL-3.0 | `licenses/third-party/flycast.txt` |
+| Nintendo 3DS: Azahar | `azahar/` | GPL-2.0-or-later | GPL-3.0 | `licenses/third-party/azahar.txt` |
+| PS Vita: Vita3K, with FFmpeg built into it (Vita3K's prebuilt libraries, `vita3k/external/ffmpeg`, from `https://github.com/Vita3K/ffmpeg-core`, LGPL-2.1-or-later) and, on Windows, OpenSSL's two DLLs (Apache-2.0) | `vita3k/` | GPL-2.0-or-later | GPL-3.0 | `licenses/FFmpeg-LGPL-2.1.txt`, `licenses/OpenSSL-LICENSE.txt`, `licenses/third-party/vita3k.txt` |
+| Nintendo DS (Android): melonDS, with its own free replacement BIOS and firmware, so no file of Nintendo's | `melonds/` | GPL-3.0-or-later | GPL-3.0 | `licenses/third-party/melonds.txt` |
+| System 4 (AliceSoft's engine): xsystem4 (`https://github.com/nunuhara/xsystem4`) | `xsystem4-upstream/` | GPL-2.0-or-later | GPL-2.0-or-later | `licenses/third-party/xsystem4.txt`, `licenses/LIBRARIES.txt`, the two typefaces and their licences |
+| BGI (Ethornell): OpenBGI (`https://github.com/Cytlan/openbgi`) | `openbgi/` | GPL-2.0-only | GPL-2.0-only | `licenses/third-party/openbgi.txt`, `licenses/LIBRARIES.txt` |
+
+Each project brings third-party libraries of its own, built into its core. Their licence files
+are in the project's folder of the source (`station/dep`, `pcsx2/3rdparty`, `ppsspp/ext`,
+`flycast/core/deps`, `azahar/externals`, `vita3k/external`, `xsystem4-upstream/subprojects`, and
+the submodules `.gitmodules` names), and each core's zip carries them:
+`licenses/third-party/<core>.txt` has every library its folder bundles, with its licence files, or
+the notice in its source where it has no file (`home/tools/licences.py` writes them when the zip
+is made). PCSX2's own list is `licenses/PCSX2-ThirdPartyLicenses.html`. PCSX2's core for Windows
+has libraries of PCSX2's own Windows dependencies (SDL 3, zstd, libpng, libjpeg, libwebp,
+FreeType, HarfBuzz, shaderc and others) beside it in its zip; that list covers them.
+
+The PlayStation core is DuckStation at its commit `9ee96b3647` of 2021-06-07 ("Android: Add quick
+load/save touchscreen buttons"), when DuckStation was under the GPL version 3 (its `LICENSE`, in
+`station/`). DuckStation's later code, under other terms since 2024, is not in it.
+
+The PlayStation and PS2 cores for Windows use Direct3D's shader compiler, `d3dcompiler_47.dll`,
+which is Microsoft's and part of Windows since 8.1. No package or core zip of 0.7 carries a copy.
+
+### The System 4 core
+
+xsystem4 is under the GPL version 2 or any later version (`xsystem4-upstream/COPYING`), and the
+core is distributed under those terms. `xsystem4-upstream/reader/NOTICES` is the whole list of
+what it carries and links, and it is at the head of `licenses/third-party/xsystem4.txt` in the
+zip. In short:
+
+- **Typefaces**, as files beside the core: VL Gothic (its own BSD-style licence, with the M+
+  Fonts licence for the glyphs taken from M+) and Hanazono Mincho A (the Hanazono Font License,
+  or the SIL Open Font License 1.1). Their licences are `licenses/xsystem4-font-VL-Gothic.txt`
+  and `licenses/xsystem4-font-HanaMinA.txt`.
+- **Built from source with it**: libsys4, the System 4 file formats' library
+  (GPL-2.0-or-later), cglm (MIT), libco (public domain) and the libretro API's headers (MIT).
+- **Libraries it links**: SDL 2 (zlib), FreeType (the FreeType License or GPL-2.0), HarfBuzz
+  (MIT) and Graphite2 (LGPL-2.1-or-later, MPL-2.0 or GPL-2.0-or-later) on Windows, libpng,
+  libjpeg-turbo, libwebp, zlib, libdeflate, libffi (MIT), GLEW, libsndfile (LGPL-2.1-or-later),
+  libogg and libvorbis (BSD-3-Clause), FLAC, Opus, mpg123 (LGPL-2.1-only), LAME
+  (LGPL-2.0-or-later), brotli, bzip2, PCRE2, and gettext's libintl and libiconv
+  (LGPL-2.1-or-later). On Linux they are separate files in the zip's `lib/`; on Windows and
+  Android they are linked into the core. `licenses/LIBRARIES.txt` in the zip lists them, and
+  `licenses/libraries/<package>/` has their texts.
+
+### The BGI core
+
+OpenBGI is under the GPL version 2, with no later version offered (`openbgi/LICENSE`; its files
+say `GPL-2.0-only`). The core is distributed under the GPL version 2 only, never under version 3.
+The reading layer and the cores' interface that are built into it (`shared/`, `cores/`) are
+GPL-2.0-or-later files, used here under version 2. `openbgi/NOTICES` is the whole list of what
+the core carries and links, with the licence texts, and it is at the head of
+`licenses/third-party/openbgi.txt` in the zip. In short:
+
+- **Typefaces**, built into the core: BIZ UDGothic, BIZ UDPGothic, BIZ UDMincho and BIZ
+  UDPMincho (SIL Open Font License 1.1).
+- **Shaders**, built into the core: Anime4K 4.0.1, unchanged (`https://github.com/bloc97/Anime4K`,
+  MIT; its two AutoDownscalePre files are public domain under the Unlicense).
+- **FFmpeg**, linked into the core, for the games' films (LGPL-2.1-or-later): release 7.1.5 on
+  Windows, Vita3K's FFmpeg libraries on Linux and Android.
+- stb_vorbis 1.22 (MIT or public domain), the libretro API's header (MIT), FreeType 2.13.3 (used
+  under the GPL version 2), libogg 1.3.5 and libvorbis 1.3.7 (BSD-3-Clause).
+- **On Windows** the core is one file, and MSYS2's static FreeType and Vorbis bring the libraries
+  they are built on into it: HarfBuzz (MIT), GLib (LGPL-2.1-or-later), Graphite2
+  (LGPL-2.1-or-later, MPL-2.0 or GPL-2.0-or-later), libpng, zlib, brotli (MIT), bzip2, PCRE2
+  (BSD-3-Clause with the PCRE2 exception), and gettext's libintl and libiconv
+  (LGPL-2.1-or-later). `licenses/LIBRARIES.txt` in the zip lists them, and `licenses/libraries/`
+  has their texts.
+
+The LGPL libraries in both cores are linked into a work under the GPL, as the LGPL allows. Their
+source, and each core's, is in this repository at the commit the core's `SOURCE.txt` names.
+
 ## The Android app
 
-Furoshiki for Android carries the same reader layer and these cores, built for Android, under the
-same terms: PPSSPP, Flycast, Azahar and DuckStation as above; **ARMSX2** (`armsx2/`, PCSX2 for
-Android, GPL-3.0-or-later, `armsx2/COPYING.GPLv3`) for the PS2; **Vita3K** (`vita3k/`, GPL-2.0-or-later,
-`vita3k/COPYING.txt`) for the PS Vita; **melonDS** (`melonds/`, GPL-3.0-or-later, `melonds/LICENSE`,
-with its own free replacement BIOS and firmware, so no file of Nintendo's) for the Nintendo DS. Their third-party libraries' licences are in their folders
-and submodules as above, and in the app's `licenses/third-party/`. The app's own libraries from
-AndroidX, Google's Material Components, Kotlin and kotlinx.coroutines are Apache-2.0
-(`licenses/Apache-2.0.txt`); Lua, SQLite, zlib and libchdr are built in as in the program. Its typefaces are
-the program's (OFL, as above), with PCSX2's Roboto and Roboto Mono (Apache-2.0) and Font Awesome
-(`licenses/FontAwesome-LICENSE.txt`). Settings › About › Open-source licences shows these notices
-and every licence text the app carries.
+Furoshiki for Android carries the same reader layer under the same terms. Since 0.7 its APK
+carries no cores either: Settings › Cores downloads the Android builds of the cores above
+(PPSSPP, Flycast, Azahar, DuckStation, ARMSX2 for the PS2, Vita3K, melonDS, and the System 4 and
+BGI cores), each a zip with its own `COPYING.txt`, `SOURCE.txt` and `licenses/`. The app's own
+libraries from AndroidX, Google's Material Components, Kotlin and kotlinx.coroutines are
+Apache-2.0 (`licenses/Apache-2.0.txt`); Lua, SQLite, zlib and libchdr are built in as in the
+program. Its typefaces are the program's (OFL, as above). Settings › About › Open-source licences
+shows these notices and every licence text the app carries.
 
 Its OCR on the device runs **meikiocr**'s models (rtr46, `https://huggingface.co/rtr46/meiki.text.detect.v0`
 and `meiki.txt.recognition.v0`, LGPL-3.0, downloaded on demand from Hugging Face under Settings › OCR,
@@ -89,8 +155,8 @@ reader, GPL-3.0-or-later.
 
 ## The Linux package
 
-The Linux package (`Furoshiki-linux.tar.gz`) carries the same program and cores, built for
-Linux, under the same terms, with these differences:
+The Linux package (`Furoshiki-linux.tar.gz`) carries the same program, built for Linux, under
+the same terms and without cores, with these differences:
 
 - Qt 6 comes as its own libraries in `lib/` (LGPL-3.0, `licenses/LGPL-3.0.txt`), with **Qt
   WebEngine** for the dictionary popup: its helper `libexec/QtWebEngineProcess` and its
@@ -98,15 +164,17 @@ Linux, under the same terms, with these differences:
   third-party code, which Qt WebEngine's documentation lists.
 - SDL 2 is sdl2-compat over SDL 3, both under the zlib licence (`licenses/SDL2-LICENSE.txt`,
   `licenses/SDL3-LICENSE.txt`).
-- `lib/` holds the other libraries the program and the cores load, each as its own file, taken
+- `lib/` holds the other libraries the program loads, each as its own file, taken
   from the build machine's conda-forge environments and, for NSS and NSPR (which Qt WebEngine
   loads) and libjpeg-turbo, from Ubuntu's packages. **`licenses/LIBRARIES.txt` lists every one
   with its package, version and licence**, and `licenses/libraries/<package>/` has the texts
   that package ships. They are under permissive licences (MIT, BSD, zlib, Apache-2.0 for
   OpenSSL 3 and shaderc, MPL-2.0 for NSS and NSPR, the Unicode licence for ICU), the LGPL
   (glib, libiconv, libsndfile, LAME, mpg123, keyutils, libudev) or the GPL-3.0 with the GCC
-  Runtime Library Exception (libstdc++, libgcc_s, libatomic). rapidyaml (MIT) and shaderc
-  (Apache-2.0) are PCSX2's own builds: `licenses/PCSX2-ThirdPartyLicenses.html` has their texts.
+  Runtime Library Exception (libstdc++, libgcc_s, libatomic). A core for Linux that needs
+  libraries of its own has them in its zip's `lib/`, listed the same way in the zip's
+  `licenses/LIBRARIES.txt`. PCSX2's rapidyaml (MIT) and shaderc (Apache-2.0) are PCSX2's own
+  builds: `licenses/PCSX2-ThirdPartyLicenses.html` in its zip has their texts.
 - `hooks/frida-inject` is Frida's (the wxWindows Library Licence 3.1,
   `licenses/Frida-COPYING.txt`), as in the Windows package.
 - The C library, the graphics drivers, X11, the sound servers' libraries, D-Bus, fontconfig and
@@ -130,12 +198,15 @@ Free Software Foundation."* So all of Flycast's code may be used under the GPL v
 is distributed here, with the rest, under it. One file makes it so in any case:
 `core/achievements/achievements.cpp` is DuckStation's code under "GPL-3.0 OR CC-BY-NC-ND-4.0",
 used here under the GPL version 3, so Flycast with that file can only be distributed under
-version 3.
+version 3. This section is about Flycast alone: the BGI core is under version 2 only ("The BGI
+core" above).
 
 ## Source code
 
 The source code of what is free software in the packages is this repository at the release's
-tag (`https://github.com/sommepo/furoshiki`, the tag `vX.Y.Z` of the release), with:
+tag (`https://github.com/sommepo/furoshiki`, the tag `vX.Y.Z` of the release). A core's source is
+this repository at the tag of the core's own release (`cores-...`), the commit its `SOURCE.txt`
+names. Both come with:
 
 - the submodules its `.gitmodules` names, at the commits that tag records, each in its own
   project's repository;
@@ -145,13 +216,17 @@ tag (`https://github.com/sommepo/furoshiki`, the tag `vX.Y.Z` of the release), w
 - the prebuilt libraries some cores are built with, each from its project at the version its
   build names: PCSX2's Windows dependencies (`pcsx2/.github/workflows/scripts/windows/build-dependencies.bat`
   lists their sources), Vita3K's FFmpeg (`vita3k/external/ffmpeg`: Vita3K's ffmpeg-core, built
-  from FFmpeg's source with its `ffmpeg.patch`), OpenSSL 4.0.1 for Vita3K;
+  from FFmpeg's source with its `ffmpeg.patch`), OpenSSL 4.0.1 for Vita3K, the BGI core's
+  FFmpeg (on Windows the FFmpeg release that OpenBGI's `make ffmpeg` names and checks by its
+  SHA-256; on Linux and Android Vita3K's, as above), and the System 4 and BGI cores' linked
+  libraries, which their `licenses/LIBRARIES.txt` names (conda-forge's packages on Linux, MSYS2's
+  mingw64 packages and SDL 2's own release on Windows, the releases that
+  `xsystem4-upstream/tools/reader/setup-android.sh` builds on Android);
 - Frida's source for `frida-inject` (`https://github.com/frida/frida` at its version), and the
   GCC and MinGW-w64 sources of the compiler's runtime (Debian's `gcc-mingw-w64` and `mingw-w64`).
 
-Two files are not free software and have no source: `d3dcompiler_47.dll` and the WebView2 loader
-are Microsoft's, given with the program under Microsoft's terms (above). `SOURCE.txt` in the
-package names the exact commit. For three years from a release, anyone who received the package
+One file has no source: the WebView2 loader is Microsoft's, given with the program under
+Microsoft's terms (above). `SOURCE.txt` in the package names the exact commit. For three years from a release, anyone who received the package
 may also ask for the source by opening an issue in that repository; it will be provided there at
 no charge beyond the cost of hosting.
 
@@ -211,5 +286,5 @@ from any source distribution.
 
 ## Not included
 
-No BIOS, firmware, keys, games or character tables made from games are in the package or the
-repository. Eden (the Switch) is not part of Furoshiki's published builds.
+No BIOS, firmware, keys, games or character tables made from games are in the packages, the
+cores' zips or the repository. Eden (the Switch) is not part of Furoshiki's published builds.

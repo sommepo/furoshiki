@@ -15,7 +15,9 @@ libreader_core_<id>.so), and on Linux its lib/ and data folders (tools/core-fold
 one). FILE is the core's core.json as the program writes it (the core-json tool, or a kept
 program/core-info/<id>.json, whose "core" is taken). The zip gets:
   core.json   the core's, with its revision, versions, licence and source added
-  COPYING.txt the fork's licence (tools/licences.py's FORKS), or --copying
+  COPYING.txt the licence the core is distributed under: the fork's own file (tools/licences.py's
+              FORKS), or the GPL version 3's text where the core is GPL-3.0 and the fork's file
+              is version 2's (that file is then in licenses/), or --copying
   SOURCE.txt  where its source is: the repository, the tag cores-<id>-r<N> and the commit
   licenses/   the fork's other licence texts, and third-party/<id>.txt (tools/licences.py), or
               --third-party; with --libraries, every file under DIR as well (the licence texts
@@ -121,8 +123,17 @@ def main() -> int:
     if args.copying:
         members["COPYING.txt"] = args.copying
     elif fork:
-        source, _ = fork["licences"][0]
-        members["COPYING.txt"] = args.forks / source
+        source, own_name = fork["licences"][0]
+        own = args.forks / source
+        gpl3 = HERE.parent / "COPYING"
+        if licence == "GPL-3.0" and "Version 3, 29 June 2007" not in own.read_text(encoding="utf-8", errors="replace")[:2000]:
+            # The project's own file is the GPL version 2's text ("or any later version"), and the
+            # core is distributed under version 3: the zip has version 3's text as its licence and
+            # the project's file beside the other licence texts.
+            members["COPYING.txt"] = gpl3
+            members[f"licenses/{own_name}"] = own
+        else:
+            members["COPYING.txt"] = own
         for other, name in fork["licences"][1:]:
             members[f"licenses/{name}"] = args.forks / other
     else:
@@ -139,11 +150,14 @@ def main() -> int:
                 members[f"licenses/{path.relative_to(args.libraries).as_posix()}"] = path
     if args.id == "vita3k" and args.platform == "windows-x64":
         openssl_lic = args.forks / "vita3k/build-core-windows/external/openssl/LICENSE.txt"
-        if openssl_lic.is_file():
-            members["licenses/OpenSSL-LICENSE.txt"] = openssl_lic
+        if not openssl_lic.is_file():
+            print(f"core-zip: no OpenSSL licence at {openssl_lic}: the Vita3K core for Windows links OpenSSL "
+                  "and its zip must carry the licence (build the core first)", file=sys.stderr)
+            return 1
+        members["licenses/OpenSSL-LICENSE.txt"] = openssl_lic
     if args.id == "ppsspp" and args.platform in ("windows-x64", "linux-x64"):
         for font in sorted((args.forks / "ppsspp/assets").glob("*.ttf")):
-            members[f"licenses/PPSSPP-font-{font.stem}.txt"] = licences.font_notice(font, args.forks).encode()
+            members[f"licenses/PPSSPP-font-{font.stem}.txt"] = licences.font_notice(font, HERE.parents[1]).encode()
     if args.id == "armsx2" and args.platform.startswith("android"):
         import html as html_mod
         import re as re_mod

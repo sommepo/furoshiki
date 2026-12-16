@@ -123,7 +123,7 @@ endif()
 
 # Use standard main() directly rather than Qt's Windows entry point (which previously hung on
 # startup); -mwindows suppresses the console window on Windows.
-add_executable(reader-home src/main.cpp src/home_window.cpp src/home_window.h
+add_executable(reader-home src/window_sizing.cpp src/window_sizing.h src/main.cpp src/home_window.cpp src/home_window.h
 	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/scripts_panel.cpp src/scripts_panel.h
 	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h src/ocr_panel.cpp src/ocr_panel.h
 	src/look_paint.cpp src/look_paint.h
@@ -228,6 +228,8 @@ if(HOME_TESTS)
 	add_executable(core-hooks tests/core_hooks_tool.cpp)
 	target_link_libraries(core-hooks PRIVATE home_core)
 	add_executable(reader-home-tests tests/tests.cpp)
+	add_executable(reader-window-tests tests/window_sizing_test.cpp src/window_sizing.cpp)
+	target_link_libraries(reader-window-tests PRIVATE home_core Qt6::Widgets)
 	target_link_libraries(reader-home-tests PRIVATE home_core)
 	# CRT shader layer pipeline and shared preset table.
 	target_sources(reader-home-tests PRIVATE src/crt_layers.cpp ../shared/reader/core/crt.cpp)
@@ -504,7 +506,9 @@ if(HOME_CORES)
 
 	add_executable(reader-home-cores-tests tests/cores_test.cpp
 		# Controller map bindings and setup shortcuts.
-		src/controller_map.cpp src/controller_map.h src/pad_shortcuts.cpp src/pad_shortcuts.h)
+		src/controller_map.cpp src/controller_map.h src/pad_shortcuts.cpp src/pad_shortcuts.h
+		# Settings › Cores' shelf, tested against a list served on this computer.
+		src/core_shelf.cpp src/core_shelf.h)
 	qt_add_resources(reader-home-cores-tests "controllers" PREFIX "/controllers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/controllers" FILES ../shared/controllers/controllers.json)
 	# reader_desktop provides controller word-stepping logic (screen_text.h).
 	target_link_libraries(reader-home-cores-tests PRIVATE home_cores reader_desktop QuaZip::QuaZip)

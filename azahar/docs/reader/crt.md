@@ -18,8 +18,7 @@ once.
 | Colour | Warmth, Colour, Contrast | The tube's white from bluish to amber, the strength of its colours. |
 | Signal | Convergence, Grain, Flicker | Red and blue landing apart, snow, a hum bar wandering up the picture and lines that tremble. |
 
-The looks: **Old tube, strong** (the values a new install has, which the maintainer chose on
-their own screen: 240 thick lines, a plain slot mask, a strong bulge, much glow, a little
+The looks: **Old tube, strong** (the values a new install has: 240 thick lines, a plain slot mask, a strong bulge, much glow, a little
 snow and flicker), **Warm anime, soft** (the gentle one, with the console's own number of
 lines), **Trinitron**, **Old television**, **Arcade cabinet**, **Studio monitor** and
 **Scan lines only**. Moving a slider makes the picture "My own".
@@ -59,7 +58,7 @@ for each window size and setting, then only drawn), under the word's mark and th
 it needs nothing of the emulator's renderers. It is shown while the reader is reading the
 game. The looks leave it as it is.
 
-**On Android** (2026-10-16, the maintainer: "Android builds should also have crt frame updates"):
+**On Android** (2026-10-16):
 the same drawing, moved out of Qt into `reader/core/crt_frame.h` (header only, so no build lists
 it), which the computer's `reader_crt_frame.cpp` now calls too. `crt_jni.h` hands it to the apps
 (`CrtNative.frame`, `CrtNative.revision`) and `ui/CrtFrameView.kt` draws it: the first child of the
@@ -76,7 +75,7 @@ One shader, one pass, the same text in every reader fork and for every graphics 
 `shared/reader/core/crt_shader.glsl`, written in what GLSL ES 1.00, GLSL 3.30, Vulkan GLSL and HLSL have
 in common. It was written here; what it does follows the CRT filters of
 [michadame](https://github.com/Morgawr/michadame) (its two tube filters, its glass and its
-cathode interference), which the maintainer asked to be the model, and its phosphor patterns
+cathode interference), which were taken as the model, and its phosphor patterns
 follow Timothy Lottes' public-domain CRT shader, as michadame's do.
 
 | File | |

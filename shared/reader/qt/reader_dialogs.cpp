@@ -1410,6 +1410,7 @@ void ReaderSettingsDialog(QWidget* parent) {
             {Tr("While holding Shift"), QStringLiteral("shift")},
             {Tr("Always"), QStringLiteral("always")}},
            settings.HoverLookup());
+    spin(text, Tr("Pointer hover delay"), Settings::KeyPointerHoverDelay, settings.PointerHoverDelayMs(), 0, 700, Tr(" ms"));
     spin(text, Tr("Maximum popup height"), Settings::KeyPopupHeight,
          settings.PopupHeightPercent(), 10, 80, Tr(" % of screen"));
     spin(text, Tr("Auto-close popup after"), Settings::KeyPopupAutoHide,
@@ -1473,10 +1474,11 @@ void ReaderSettingsDialog(QWidget* parent) {
             {Tr("Notebook"), QStringLiteral("notebook")},
             {Tr("Ki"), QStringLiteral("ki")},
             {Tr("Classic"), QStringLiteral("classic")}},
-           // "auto" (the default) stays itself here: the look of Furoshiki's shelf theme.
+           // Preserve an explicit choice to follow the shelf.
            [&settings] {
                const QString chosen = settings.Value(Settings::KeyPopupTheme).toString();
-               return chosen.isEmpty() || ReaderApp::ReaderSettings::ResolvePopupTheme(chosen) != chosen
+               if (chosen.isEmpty()) return settings.PopupTheme();
+               return ReaderApp::ReaderSettings::ResolvePopupTheme(chosen) != chosen
                           ? QStringLiteral("auto") : chosen;
            }());
     QSpinBox* opacity_box = spin(look, Tr("Popup opacity"), Settings::KeyPopupOpacity, settings.PopupOpacity(), 0, 100,

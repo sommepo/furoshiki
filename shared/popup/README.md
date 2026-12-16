@@ -5,10 +5,9 @@ console's own theme (`base.css`), the script that draws it (`popup.js`) and the 
 (`themes/*.css`). Since 2026-10-24.
 
 **The looks** (`reader_popup_theme`): `console` (base.css in the console's own colours), `furoshiki`,
-`yomitan-dark`, `paper`, `paper-dark`, and since 2026-11-09 (the maintainer: "several more
-dictionary layout presets to make the dictionary quality rival Hachidori") `solarized-dark`,
+`yomitan-dark`, `paper`, `paper-dark`, and since 2026-11-09 `solarized-dark`,
 `solarized-light`, `glass` (see-through, two thirds solid by itself), `dense` (everything run on
-in lines, after Nazeka), `kuro` (a black sheet at 85 %, a block per dictionary, after JL),
+in lines), `kuro` (a black sheet at 85 %, a block per dictionary),
 `shoin` (a ruled serif page, senses numbered in the margin), `ookii` (large type) and `kumihan`
 (組版: type and hairlines only, one accent), and `kon` (cream on indigo: a white headword in Gothic
 with its furigana at 64%, unknown words lightly tinted, white accent and top edge, 24 px card
@@ -17,8 +16,8 @@ buttons, and 12.5 px frequency tags).
 `kon`, Solarized → `solarized-dark`, Paper → `paper`, Mono → `kumihan`; the console's colours in
 an app without one. A look the user chose wins. Android keeps the home page's theme as
 `reader_shelf_theme` (HomeActivity reads it from the page as it leaves the front);
-Furoshiki on a computer from its shelf theme (`ReaderSettings::SetPopupThemeDefault`). The new ones are set, not decorated (the maintainer,
-2026-11-09: a refined, typographic look): hierarchy by size, weight and tracked small capitals,
+Furoshiki on a computer from its shelf theme (`ReaderSettings::SetPopupThemeDefault`). The looks added on 2026-11-09 are set, not decorated (a refined,
+typographic look): hierarchy by size, weight and tracked small capitals,
 hairlines where a box would be, and **every colour a variable** (`--ground`, `--text`, `--dim`,
 `--accent`, `--rule`), so the user's own CSS re-colours a whole look in one `:root { … }`. A look
 is one CSS file; **a new one is its file here and its name in the lists**: `ReaderSettings::
@@ -64,7 +63,7 @@ After any change here: `tools/popup.py inc` (and `tools/popup.py check` says whe
 
 ## Dictionary layout, styles, and pictures (2026-11-22)
 
-To match Yomitan, Hoshi, and Hachidori's CSS rendering without forcing a compact layout:
+To draw each dictionary's own CSS as Yomitan does, without forcing a compact layout:
 
 - **Every sense has `content`**, its full glossary (Yomitan strings, `{"type":"text"}`,
   structured content, and `{"type":"image"}`), and the page lays it out as the dictionary defined,
@@ -128,7 +127,7 @@ hard), made to need no setting up. All three are the page's; the apps only pass 
   tapping an expanded name collapses it, and manual toggles last until the page reloads. A
   collapsed dictionary's senses are not built until expanded. Expanding uses the same growth
   animation and controller button as "more" (`Reader.toggleMore`, marked on the first collapsed
-  dictionary). With a controller (the maintainer, 2026-12-05), D-pad left and right move between
+  dictionary). With a controller (since 2026-12-05), D-pad left and right move between
   dictionaries of the chosen word outside the Kanji tab (`Reader.kanjiStep` falls back to
   `stepDictionary`; `.dictionary-name.pad-at` tints the selected header with the east button
   mark): pressing east expands or collapses that dictionary, while up and down still move between
@@ -173,7 +172,7 @@ side of a hover 41 → 3 ms with the dictionary engine, 5 ms with SQLite.
 
 ## Tabs by kind (since 2026-11-17)
 
-The maintainer's choice ("Tabs by kind", with the buttons marked subtly): the results are grouped
+The results are grouped
 into **WORDS, GRAMMAR, KANJI, NAMES**, a tab each with its count, only the kinds that have
 results, and no tab row for one kind. The popup opens on the best match's kind (the first
 entry's first sense). Each sense says its dictionary's `kind` (`"word"`, `"grammar"`, `"kanji"`;
@@ -227,8 +226,8 @@ An entry from the running game's names dictionary (a dictionary whose `furoshiki
 the game: `docs/titles.md`) has `"name": true`, and so has each of its senses; the page tags it
 名前 (`labels.name` may say it otherwise), and its senses do not say 名前 again.
 
-**A name's card** (2026-11-09; the maintainer, of a name whose entry was a catchphrase run on
-after its reading: "it should say the character name and ideally a portrait too"). Such an
+**A name's card** (2026-11-09): a name's entry says who the character is, with a portrait where
+there is one, where it used to run a catchphrase on after the reading. Such an
 entry also has `"card"`, read from its dictionary's one glossary item (`Names::CardOf`,
 `NamesDictionaries.cardOf`; `tools/titles.py card_gloss` writes it):
 
@@ -244,8 +243,8 @@ part, the romaji and what part it has, its other names, a sentence about it. `im
 picture from the dictionary's zip (`img/<id>.jpg`, the dev line's dictionaries only) as a data
 address, read once and kept (`Names::Picture`, `NamesDictionaries.picture`: the zip is the one
 `Ensure`/`ensure` was last asked about); without one the card has no picture. Other dictionaries'
-senses of the same word follow the card as ever. `look.cards: false` keeps the card out (an app
-that says who a name is in a place of its own: Furochibi's pane).
+senses of the same word follow the card as ever. `look.cards: false` keeps the card out (for an
+app that says who a name is in a place of its own).
 
 **The look's own settings** (`"look"`, 2026-11-09), each a reader setting on both platforms and,
 in Furoshiki, a layered one (`popup.opacity`…) with the rest of the popup's:
@@ -278,8 +277,8 @@ Then `Reader.setBox(index, state)` (`add`, `working`, `inDeck`, `checking`, `awa
 
 ## The definition first (2026-11-20)
 
-The maintainer, of a popup whose tabs, lookup history and dictionary name left the meaning at its
-bottom edge: "this should never be possible". Since then:
+The tabs, the lookup history and the dictionary's name must never push the meaning to the
+popup's bottom edge. So:
 
 - **The order of an entry**: headline, the name's card, the senses, the other forms, then how often
   it was looked up (`.lookups`, one line, cut with an ellipsis) and the card buttons. A
@@ -371,9 +370,7 @@ text size.
 
 ## Motion: the tab's ink, the entry's panel, the kanji card (2026-11-27)
 
-The maintainer chose these from live mock-ups (`https://claude.ai/artifact/WXom8ZCojiJkWcqD9zi5Kz`:
-tabs "B", entries "B and C at the same time", the kanji rail "B", "no edge line"), as elegant as
-Furochibi's rail. `popup.js`, "The marks that move":
+`popup.js`, "The marks that move":
 - **The tab shown is turned over**: one block of `--text` under it (`.tab-ink`) slides and
   stretches to the next tab, its leading edge on a quick spring (0.78 / 620) and its trailing edge
   on a slow one (0.86 / 260), and a word takes the ground's colour once the block covers most of
@@ -412,7 +409,7 @@ motion itself only on a device.
   popup unchanged. Mining a word looked up inside a meaning keeps the game's sentence and marks
   the original word. `look.inside: "off"` disables this; plain-text clicks are ignored while a
   controller (`pad`) is active.
-- **Hover lookup with a mouse** (the maintainer, 2026-12-05: "yes add hover"). `model.hover` uses
+- **Hover lookup with a mouse** (2026-12-05). `model.hover` uses
   the app's hover setting (`"always"`, `"shift"`, or `"off"`; sent by desktop only so touch
   screens still tap). Resting the mouse for 180 ms on Japanese text inside a meaning triggers a
   lookup, skipping dictionary links (which still require a click). After each new result, the

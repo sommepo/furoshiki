@@ -856,6 +856,10 @@ QString PlatformOfSystem(const QString& system) {
 
 } // namespace
 
+QString HomeWindow::TitleRecordKey(const QString& id) {
+    return RecordOf(id).key;
+}
+
 QColor HomeWindow::ReadColour(ReadBy way) const {
     return way == ReadBy::None ? shelf_look->accent : way == ReadBy::Script ? shelf_look->ink : shelf_look->muted;
 }
@@ -1592,7 +1596,8 @@ void HomeWindow::PutFoot(QPainter& p, const QFont& font, const QString& keys) {
     PutPadHints(p, font, ShelfRight, 674, hints, l.muted, l.muted, l.ground, nullptr);
 }
 
-void HomeWindow::PaintReadingHud(QPainter& p, const QRectF& picture, const QString& mark, const QList<QPair<QStringList, QString>>& hints) {
+void HomeWindow::PaintReadingHud(QPainter& p, const QRectF& picture, const QString& mark, const QList<QPair<QStringList, QString>>& hints,
+                                 const std::optional<PadInput>& input) {
     if (shelf_look == nullptr || !picture.isValid()) {
         return;
     }
@@ -1614,6 +1619,63 @@ void HomeWindow::PaintReadingHud(QPainter& p, const QRectF& picture, const QStri
         p.setBrush(ground);
         p.drawRoundedRect(box, 12, 12);
         Put(p, tiny, box.left() + 12, box.bottom() - 8, mark, ink);
+    }
+    if (input) {
+        // A small controller under the mark, each button filled while it is held: the shoulders
+        // and triggers along its top, the d-pad and the face buttons at its sides, Select, the
+        // guide button and Start between them, the sticks below with their dots where they lean.
+        const QRectF box(14, mark.isEmpty() ? 12 : 44, 132, 74);
+        p.setPen(Qt::NoPen);
+        p.setBrush(ground);
+        p.drawRoundedRect(box, 12, 12);
+        const auto held = [&](int sdl) { return (input->buttons & (1U << sdl)) != 0; };
+        const QColor line(muted.red(), muted.green(), muted.blue(), 150);
+        const auto part = [&](const QRectF& rect, bool on, double radius) {
+            p.setPen(on ? Qt::NoPen : QPen(line, 1.0));
+            p.setBrush(on ? QBrush(ink) : Qt::NoBrush);
+            p.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+        };
+        const auto trigger = [&](const QRectF& rect, float amount) {
+            part(rect, false, 2);
+            if (amount > 0.02F) {
+                const double high = rect.height() * std::clamp(amount, 0.0F, 1.0F);
+                p.setPen(Qt::NoPen);
+                p.setBrush(ink);
+                p.drawRoundedRect(QRectF(rect.left(), rect.bottom() - high, rect.width(), high), 2, 2);
+            }
+        };
+        const double x = box.left();
+        const double y = box.top();
+        // SDL's numbers: A 0, B 1, X 2, Y 3, Back 4, Guide 5, Start 6, L3 7, R3 8, LB 9, RB 10,
+        // up 11, down 12, left 13, right 14.
+        trigger(QRectF(x + 10, y + 7, 9, 9), input->left_trigger);
+        part(QRectF(x + 22, y + 9, 24, 7), held(9), 3);
+        part(QRectF(x + 86, y + 9, 24, 7), held(10), 3);
+        trigger(QRectF(x + 113, y + 7, 9, 9), input->right_trigger);
+        const QPointF pad(x + 28, y + 36);
+        const double arm = 7;
+        part(QRectF(pad.x() - 3.5, pad.y() - arm - 4, 7, 8), held(11), 1.5);
+        part(QRectF(pad.x() - 3.5, pad.y() + arm - 4, 7, 8), held(12), 1.5);
+        part(QRectF(pad.x() - arm - 4, pad.y() - 3.5, 8, 7), held(13), 1.5);
+        part(QRectF(pad.x() + arm - 4, pad.y() - 3.5, 8, 7), held(14), 1.5);
+        const QPointF face(x + 104, y + 36);
+        const auto button = [&](QPointF at, int sdl) { part(QRectF(at.x() - 4.5, at.y() - 4.5, 9, 9), held(sdl), 4.5); };
+        button(face + QPointF(0, 8), 0);
+        button(face + QPointF(8, 0), 1);
+        button(face + QPointF(-8, 0), 2);
+        button(face + QPointF(0, -8), 3);
+        part(QRectF(x + 51, y + 31, 9, 5), held(4), 2.5);
+        part(QRectF(x + 62, y + 29, 8, 8), held(5), 4);
+        part(QRectF(x + 72, y + 31, 9, 5), held(6), 2.5);
+        const auto stick = [&](QPointF at, float lean_x, float lean_y, int sdl) {
+            part(QRectF(at.x() - 9, at.y() - 9, 18, 18), held(sdl), 9);
+            const QPointF dot = at + QPointF(std::clamp(lean_x, -1.0F, 1.0F) * 5.5, std::clamp(lean_y, -1.0F, 1.0F) * 5.5);
+            p.setPen(Qt::NoPen);
+            p.setBrush(held(sdl) ? ground : ink);
+            p.drawEllipse(dot, 3, 3);
+        };
+        stick(QPointF(x + 48, y + 57), input->left_x, input->left_y, 7);
+        stick(QPointF(x + 84, y + 57), input->right_x, input->right_y, 8);
     }
     QList<PadHint> list;
     for (const auto& [caps, action] : hints) {

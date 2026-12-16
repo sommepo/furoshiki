@@ -353,6 +353,19 @@ class DictionaryLookup(
             return Math.round(ranks.size / ranks.sumOf { 1.0 / it })
         }
 
+        /**
+         * The rank the popup shows for a term: each rank-based dictionary's smallest figure for it
+         * (a list may rank a term once per form or reading), then the harmonic mean across those
+         * dictionaries. Lookup mode compares this with its frequency limits.
+         */
+        fun shownRank(frequencies: List<Frequency>): Long? {
+            val smallest = frequencies.filter { it.rankBased && it.value != null && it.value > 0 }
+                .groupBy { it.dictionary }
+                .map { (_, ranks) -> ranks.minOf { it.value!! } }
+            if (smallest.isEmpty()) return null
+            return maxOf(1L, Math.round(smallest.size / smallest.sumOf { 1.0 / it }))
+        }
+
         /** For a dictionary cross-reference link (`whole == true`), keeps only exact matches when any exist. */
         fun filterWholeMatch(results: List<LookupResult>, text: String): List<LookupResult> =
             results.filter { it.matchedText == text || it.expression == text || it.reading == text }.ifEmpty { results }

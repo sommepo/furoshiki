@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "discs.h"
+#include "../../cores/install_discs.h"
 
 #include <algorithm>
 #include <QDir>
@@ -34,6 +35,29 @@ QString WithoutDisc(const QString& title) {
     QString out = title;
     out.remove(Pattern());
     return out.trimmed();
+}
+
+QStringList ForLaunch(const QStringList& files, const QString& chosen, const QString& remembered,
+                      const QHash<QString, QString>& ids, const QHash<QString, QString>& titles) {
+    const QString id = ids.value(chosen);
+    const QString title = titles.value(id);
+    const auto* pair = InstallDiscs::For(id.toStdString());
+    QString boot;
+    QStringList discs;
+    for (const QString& path : files) {
+        const QString other = ids.value(path);
+        if (pair) {
+            if (InstallDiscs::For(other.toStdString()) != pair) continue;
+            if (other.toStdString() == pair->boot) boot = path;
+        } else if (!title.isEmpty() && !other.isEmpty() && titles.value(other) != title) {
+            continue;
+        }
+        discs.append(path);
+    }
+    if (boot.isEmpty()) boot = discs.contains(remembered) ? remembered : chosen;
+    discs.removeAll(boot);
+    discs.prepend(boot);
+    return discs;
 }
 
 QStringList Of(const QString& path) {

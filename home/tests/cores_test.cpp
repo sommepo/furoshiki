@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -20,11 +21,15 @@
 #include <vector>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <quazip.h>
 #include <quazipfile.h>
@@ -210,6 +215,32 @@ void TestWordWalk() {
         word.unknown = false;
     }
     CHECK(Landing(placed) == 0 && Landing(placed, 1) == 7 && Landing({}) == -1);
+
+    // The d-pad's own threshold: a word ranked 1 to the limit is common, in Anki or not.
+    CHECK(Common(1, 500) && Common(500, 500) && !Common(501, 500));
+    CHECK(!Common(std::nullopt, 500) && !Common(1, 0) && !Common(0, 500));
+    // w1 and w2 common: left and right pass over them, up and down prefer the others.
+    QList<Word> passing = placed;
+    passing[1].common = true;
+    passing[2].common = true;
+    passing[5].common = true;
+    CHECK(Step(passing, 0, 1) == 3 && Step(passing, 3, -1) == 0);
+    CHECK(Move(passing, 0, Way::Right, false) == 3);
+    CHECK(Nearest(passing, 2, Way::Down) == 4); // w5 is nearer but common
+    CHECK(Nearest(passing, 4, Way::Up) == 0);   // w1 and w2 common: w0
+    CHECK(Landing(passing) == 0);
+    passing[0].common = true;
+    CHECK(Landing(passing) == 3); // no new word: the first that is not common
+    // Every word that way common: the next word all the same, never stuck.
+    passing[3].common = true;
+    passing[4].common = true;
+    passing[6].common = true;
+    passing[7].common = true;
+    CHECK(Step(passing, 0, 1) == 1 && Step(passing, 5, 1) == 7 && Step(passing, 7, 1) == 7);
+    CHECK(Nearest(passing, 2, Way::Down) == 5);
+    CHECK(Landing(passing) == 0); // every word common: the first
+    passing[2].unknown = true;
+    CHECK(Landing(passing) == 2 && StepUnknown(passing, 0, 1) == 2); // a new word comes first
 
     // Text in columns, read down and from the right column to the left:
     //   column 2 (x 100)   column 1 (x 140)
@@ -1394,6 +1425,171 @@ void TestSaveWatch() {
     CHECK(!all.Changed({}, later()));
 }
 
+/// Settings › Cores' shelf against a list served on this computer: a list kept from before stays
+/// when the address answers 404, a removed core with no copy on the disk is not said to be
+/// installed, the cores folder stays locked for the whole of a download, and ending the program
+/// during a download tells the page nothing more.
+void TestCoreShelf() {
+    namespace C = Home::Cores;
+    QTemporaryDir home;
+    const QString program = home.filePath(QStringLiteral("program"));
+    const QString app = home.filePath(QStringLiteral("app"));
+    const QString cores = program + QStringLiteral("/cores");
+    QDir().mkpath(cores);
+    QDir().mkpath(app + QStringLiteral("/cores/packed"));
+    {
+        QFile packed(app + QStringLiteral("/cores/packed/reader_core_packed.") + QFileInfo(QStringLiteral(HOME_TEST_CORE)).suffix());
+        CHECK(packed.open(QIODevice::WriteOnly));
+    }
+
+    QTcpServer server;
+    CHECK(server.listen(QHostAddress::LocalHost));
+    const QString address = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
+    int index_status = 200;
+    int downloads_open = 0;
+    const QByteArray index = QByteArrayLiteral(R"({"format":1,"cores":[{"id":"listed","console":"test","system":"Test Console","releases":[)"
+                                               R"({"revision":1,"api_version":)") +
+                             QByteArray::number(READER_CORE_API_VERSION) + QByteArrayLiteral(R"(,"platforms":{")") + C::Platform().toUtf8() +
+                             QByteArrayLiteral(R"(":{"url":")") + address.toUtf8() +
+                             QByteArrayLiteral(R"(/core.zip","size":1000000,"sha256":")") + QByteArray(64, 'a') + QByteArrayLiteral(R"("}}}]}]})");
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        while (QTcpSocket* socket = server.nextPendingConnection()) {
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray request = socket->readAll();
+                if (request.contains("/core.zip")) {
+                    // A download that never ends: the head and a little of the file.
+                    ++downloads_open;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: 1000000\r\n\r\n" + QByteArray(100, 'z'));
+                    socket->flush();
+                    return;
+                }
+                if (index_status == 200) {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(index.size()) + "\r\nConnection: close\r\n\r\n" + index);
+                } else {
+                    socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                }
+                socket->disconnectFromHost();
+            });
+        }
+    });
+
+    const QByteArray index_before = qgetenv("READER_HOME_CORES_INDEX");
+    const QByteArray key_before = qgetenv("READER_HOME_CORES_PUBKEY");
+    const QByteArray cores_before = qgetenv("READER_HOME_CORES");
+    qputenv("READER_HOME_CORES_INDEX", (address + QStringLiteral("/index.json")).toUtf8());
+    qunsetenv("READER_HOME_CORES_PUBKEY");
+    qunsetenv("READER_HOME_CORES");
+    const auto wait = [](const std::function<bool()>& done) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < 8000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return done();
+    };
+    const auto row_of = [](Home::CoreShelf& shelf, const QString& id) {
+        for (const Home::CoreRow& row : shelf.Cores()) {
+            if (row.id == id) {
+                return row;
+            }
+        }
+        return Home::CoreRow{};
+    };
+    const auto kept_cores = [&] {
+        QFile kept(program + QStringLiteral("/core-index/public.json"));
+        QList<C::IndexCore> parsed;
+        QString why;
+        return kept.open(QIODevice::ReadOnly) && C::ParseIndex(kept.readAll(), parsed, why) ? static_cast<int>(parsed.size()) : -1;
+    };
+    const auto locked = [&] {
+        QLockFile probe(cores + QStringLiteral("/.lock"));
+        probe.setStaleLockTime(0);
+        return !probe.tryLock(0);
+    };
+
+    QStringList said;
+    std::unique_ptr<Home::CoreShelf> shelf = Home::MakeCoreShelf(program, app, {});
+    shelf->say = [&](const QString& text) { said.append(text); };
+
+    // The list is fetched and kept.
+    shelf->Refresh();
+    CHECK(wait([&] { return shelf->Fetched(); }));
+    CHECK(!shelf->Offline());
+    CHECK(kept_cores() == 1);
+    CHECK(row_of(*shelf, QStringLiteral("listed")).listed);
+
+    // The address answers 404 for once: the kept list stays, and the page says it is offline.
+    index_status = 404;
+    shelf->Refresh();
+    CHECK(wait([&] { return shelf->Fetched(); }));
+    CHECK(shelf->Offline());
+    CHECK(kept_cores() == 1);
+    CHECK(row_of(*shelf, QStringLiteral("listed")).listed);
+
+    // A core removed here that came with the program is put back; one with no copy on the disk
+    // and none to download keeps its mark and is not said to be installed.
+    const QString packed_mark = cores + QStringLiteral("/packed.disabled");
+    const QString gone_mark = cores + QStringLiteral("/gone.disabled");
+    for (const QString& mark : {packed_mark, gone_mark}) {
+        QFile file(mark);
+        CHECK(file.open(QIODevice::WriteOnly));
+    }
+    CHECK(row_of(*shelf, QStringLiteral("packed")).built_in_available);
+    said.clear();
+    shelf->Install({QStringLiteral("gone")});
+    CHECK(QFile::exists(gone_mark));
+    CHECK(said.size() == 1 && said.first().startsWith(QStringLiteral("Couldn't install")));
+    said.clear();
+    shelf->Install({QStringLiteral("packed")});
+    CHECK(!QFile::exists(packed_mark));
+    CHECK(said.size() == 1 && said.first().startsWith(QStringLiteral("Installed")));
+    CHECK(!locked());
+
+    // While a core downloads the cores folder is locked, and putting another core back waits
+    // for the download instead of taking the lock from it.
+    {
+        QFile file(packed_mark);
+        CHECK(file.open(QIODevice::WriteOnly));
+    }
+    shelf->Install({QStringLiteral("listed")});
+    CHECK(wait([&] { return shelf->Work().busy && downloads_open == 1; }));
+    CHECK(locked());
+    shelf->Install({QStringLiteral("packed")});
+    CHECK(locked());
+    CHECK(QFile::exists(packed_mark));
+    CHECK(shelf->Work().busy);
+
+    // The program ends during the download: the page hears nothing more, and the lock is let go.
+    said.clear();
+    int changes = 0;
+    shelf->changed = [&] { ++changes; };
+    shelf.reset();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    CHECK(said.isEmpty());
+    CHECK(changes == 0);
+    CHECK(!locked());
+
+    // With nothing kept, a 404 still means no list is published yet: no cores, not offline.
+    QDir(program + QStringLiteral("/core-index")).removeRecursively();
+    shelf = Home::MakeCoreShelf(program, app, {});
+    shelf->Refresh();
+    CHECK(wait([&] { return shelf->Fetched(); }));
+    CHECK(!shelf->Offline());
+    CHECK(kept_cores() == 0);
+    shelf.reset();
+
+    const auto put_back = [](const char* name, const QByteArray& value) {
+        if (value.isEmpty()) {
+            qunsetenv(name);
+        } else {
+            qputenv(name, value);
+        }
+    };
+    put_back("READER_HOME_CORES_INDEX", index_before);
+    put_back("READER_HOME_CORES_PUBKEY", key_before);
+    put_back("READER_HOME_CORES", cores_before);
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
@@ -1407,6 +1603,7 @@ int main(int argc, char** argv) {
     TestRecording();
     TestRecordingTwoHandlers();
     TestSaveWatch();
+    TestCoreShelf();
 
     // Found by its name, loaded, checked.
     const QString built = QStringLiteral(HOME_TEST_CORE);

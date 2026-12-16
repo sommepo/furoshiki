@@ -604,7 +604,8 @@ class ReaderScreensTest {
         assertTrue(ReaderSettings.KEY_VOLUME_ADVANCE in keys)
         // No controller, no second display under the test.
         assertFalse(ReaderSettings.KEY_CURSOR_SPEED in keys)
-        assertFalse(ReaderSettings.KEY_HOVER_DELAY in keys)
+        assertTrue(ReaderSettings.KEY_HOVER_DELAY in keys)
+        assertEquals(1, ReaderSettingsActivity.find(context, "Pointer hover delay").size)
         assertFalse(ReaderSettings.KEY_SECOND_SCREEN in keys)
         assertFalse(ReaderSettings.KEY_PANEL_DISPLAY in keys)
         assertTrue(ReaderSettings.KEY_TOUCH_BUTTONS in keys)
@@ -642,7 +643,7 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_SCAN_REPLACEMENTS,
                 ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_SOURCES, ReaderSettings.KEY_WORD_AUDIO_LOCAL,
                 ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR,
-                ReaderSettings.KEY_POPUP_AUTOHIDE,
+                ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_AUTOHIDE,
                 // Cards
                 "reader_open_anki", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
                 ReaderSettings.KEY_CARD_CONTEXT_LINES, ReaderSettings.KEY_CAPTURE_AUDIO, ReaderSettings.KEY_AUDIO_MAX,

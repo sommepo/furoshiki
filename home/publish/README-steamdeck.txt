@@ -7,6 +7,10 @@ Install (in Desktop Mode)
 3. Back to Game Mode. Leave Steam's controller layout for Furoshiki as it is: Furoshiki reads
    the back grips and the trackpads itself.
 
+Cores
+- The package comes without emulator cores. Setup offers the ones your games need, and
+  Settings > Cores lists them all. Downloading one needs an internet connection.
+
 Where things go
 - Settings, dictionaries, saves and the log: ~/.local/share/Furoshiki
 - BIOS and keys: ~/.local/share/Furoshiki/program/consoles/<console>/system

@@ -126,7 +126,7 @@ private:
 [[nodiscard]] QStringList TypeRoles();
 [[nodiscard]] QStringList RequiredValues();
 
-/// The window's first size: the Switch's picture, 1920×1080, or as much of it as `room` holds.
+/// The library fits inside 90% of the desktop's usable width and height.
 [[nodiscard]] QSize FirstWindowSize(QSize room);
 
 } // namespace Home

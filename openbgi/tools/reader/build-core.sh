@@ -40,8 +40,8 @@ limit=(systemd-run --user --scope -q -p "MemoryMax=${READER_BUILD_MEMORY_MAX:-4G
 # files' times when their content is the same.
 src="$build/tree"
 mkdir -p "$src"
-rsync -a --checksum --delete --exclude /build-core --exclude /reader --exclude /obj --exclude /bin \
-  --exclude /deps "$root/" "$src/"
+rsync -a --checksum --delete --exclude /build-core --exclude /build-core-windows --exclude /build-core-android \
+  --exclude /reader --exclude /obj --exclude /bin --exclude /deps "$root/" "$src/"
 for patch in "$root"/reader/patches/*.patch; do
   [ -e "$patch" ] || continue
   patch -s -p1 -d "$src" < "$patch"

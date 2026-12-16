@@ -214,10 +214,10 @@ void Pad::SetDefaultControllerConfig(SettingsInterface& si)
 	MapController(si, 0, InputManager::GetGenericBindingMapping("Keyboard"));
 
 #ifndef READER_NO_SAVE_SYNC
-	// Reader fork: the maintainer's own builds (those with save sync) start with the mapping they
-	// made on their PC (2026-10-23): the buttons and sticks on SDL-0, the controller Windows
-	// reports first there, and Select and Start on SDL-2, the reader's Steam Controller gamepad
-	// there. A published build keeps the keyboard above: the slots are that PC's.
+	// Reader fork: builds with save sync start with a mapping made for one Windows PC: the
+	// buttons and sticks on SDL-0, the controller Windows reports first there, and Select and
+	// Start on SDL-2, the reader's Steam Controller gamepad there. A published build keeps the
+	// keyboard above, as those slots are that PC's.
 	static constexpr const char* own_mapping[][2] = {
 		{"Up", "SDL-0/DPadUp"}, {"Right", "SDL-0/DPadRight"}, {"Down", "SDL-0/DPadDown"},
 		{"Left", "SDL-0/DPadLeft"}, {"Triangle", "SDL-0/FaceNorth"}, {"Circle", "SDL-0/FaceEast"},

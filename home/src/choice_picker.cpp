@@ -279,12 +279,18 @@ bool ChoicePicker::Key(int key) {
     const int page = std::max(1, Visible() - 1);
     switch (key) {
     case Qt::Key_Up:
-        Show(chosen - 1);
-        return true;
     case Qt::Key_Down:
-    case Qt::Key_Tab:
-        Show(chosen + 1);
+    case Qt::Key_Tab: {
+        // A fresh press past either end goes round to the other end; a held key (its repeats
+        // come every 85 ms or faster) stops there, so holding down does not loop for ever.
+        const qint64 at = clock.elapsed();
+        const bool fresh = at - stepped_at > 250;
+        stepped_at = at;
+        const int last = static_cast<int>(choices.size()) - 1;
+        const int next = chosen + (key == Qt::Key_Up ? -1 : 1);
+        Show(fresh && next < 0 ? last : fresh && next > last ? 0 : next);
         return true;
+    }
     case Qt::Key_PageUp:
     case Qt::Key_Q:
     case Qt::Key_Left:

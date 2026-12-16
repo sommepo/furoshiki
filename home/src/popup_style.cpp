@@ -137,7 +137,7 @@ QList<PlaySetting> Settings(const QString& folder) {
     theme.label = QStringLiteral("Popup theme");
     theme.kind = PlaySetting::Choice;
     // "auto" matches the current shelf theme (ReaderSettings::PopupThemeOfShelf).
-    theme.default_value = QStringLiteral("auto");
+    theme.default_value = QStringLiteral("kon");
     theme.choices = {QStringLiteral("auto"), QStringLiteral("console")};
     theme.choices += ReaderApp::ReaderSettings::PopupThemes();
     theme.choices.append(QStringLiteral("classic"));

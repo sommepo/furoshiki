@@ -241,7 +241,7 @@ private:
     void SyncWindows();
     void HoverAt(const QPointF& position);
     /// Looks up the word at `position`, at once, unless it is the open popup's (KeptByPopup).
-    void RestOn(const QPointF& position);
+    void RestOn(const QPointF& position, int delay_ms);
     /// The pointer (the mouse, or the controller's cursor) is at `position` of the picture,
     /// or on the popup: tells the lookups whether that is on the open popup or its word.
     void PointerOver(const QPointF& position, bool on_popup);
@@ -351,6 +351,8 @@ private:
         QList<ReaderApp::LookupResult> heads;
         /// Which of them are not in Anki, and when that was asked.
         QList<bool> unknown;
+        /// Which of them the d-pad passes over as common (WordWalk::Common), asked with `unknown`.
+        QList<bool> common;
         qint64 known_at{};
         bool walked{};
         int request{};

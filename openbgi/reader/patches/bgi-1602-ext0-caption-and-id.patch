@@ -51,8 +51,8 @@ Game: Ao no Kanata no Four Rhythm (Sprite, 2014; product name AoNoKanataNoFourRh
 +	char* out;
 +	Thread_Pop(t);
 +	maxLen = (int)Thread_Pop(t);
-+	if(maxLen < 0)
-+		maxLen = -maxLen;
++	if(maxLen < 0 && maxLen >= -0x20)
++		maxLen = -maxLen; // (never the least int, whose negative does not exist)
 +	if(maxLen < 1 || maxLen > 0x20)
 +		maxLen = 0x20;
 +	prompt = (const char*)PopPtr(o, t);

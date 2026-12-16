@@ -20,6 +20,7 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/Reporting.h"
+#include "Core/Config.h"  // Reader fork
 #include "Core/Core.h"
 #include "Core/System.h"
 #include "Core/ELF/ParamSFO.h"
@@ -1008,7 +1009,9 @@ static void __LoadInternalFonts() {
 		WARN_LOG(Log::sceFont, "Classic font overrides active, ignoring NAND: %s", fontOverridePath.c_str());
 	} else if (g_RemasterHLEFonts) {
 		INFO_LOG(Log::sceFont, "Not using the NAND's fonts for this HD remaster");
-	} else if (!NandFontsComplete()) {
+	} else if (!NandFontsComplete() && g_Config.bAutoUpgradeFirmware) {
+		// Reader fork: only where installing firmware from game discs is on. Upstream unpacks the
+		// disc updater's fonts into the memory stick's NAND whatever that setting says.
 		InstallFontsFromDiscUpdater();
 	}
 

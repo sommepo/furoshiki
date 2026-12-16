@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: Readers contributors
    SPDX-License-Identifier: GPL-2.0-or-later
-   Yomitan dark, after the maintainer's screenshot: black, serif glosses, glowing tag boxes,
+   Yomitan dark: black, serif glosses, glowing tag boxes,
    furigana over the headword, a blue triangle beside it. */
 :root { --font: "Noto Serif JP", "Yu Mincho", serif; --dim: #c8c8d8; --ground: #0b0b0b; --radius: 8px; --text: #f2f2f2; --accent: #6aa0ff; }
 .popup { border: 1px solid #555; padding: 10px 14px 10px 18px; color: #f2f2f2; }

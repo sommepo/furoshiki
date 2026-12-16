@@ -1,16 +1,13 @@
 # Titles: one record per game or show, and its names
 
-The maintainer, 2026-11-08: a proper-names dictionary for every game (as
-characterdictionary.tokyo makes them), a Notebook of people, places and things, Furochibi's
-playthrough guides, and "new games added to reader forks need to have their proper names added
-to the dictionary from VNDB and this notebook page filled out too". The plan:
-`https://claude.ai/artifact/3tJMjHaAxoNmwqxV8iEaHb`.
+Every game has a proper-names dictionary made from VNDB, and a record that says which game it
+is to each program that reads it. A new game gets both when its script is added.
 
 Four things name a game differently: Furoshiki by disc serial or title ID (one per disc),
 Furochibi by an OCR game's id or `tv-<hash>` for a show, VNDB by `v2002`, the guides by a slug.
 A **title record** ties them together. This file is the format every reader of it follows:
-`tools/titles.py`, the shared engine's name dictionaries, Furochibi's Notebook (Furochibi only: the maintainer, 2026-11-08),
-Furochibi's service and guides.
+`tools/titles.py`, the shared engine's name dictionaries, Furochibi's Notebook, service and
+guides.
 
 ## `titles/<key>.json`
 
@@ -31,10 +28,9 @@ Furochibi's service and guides.
 
 - `english` (2026-11-10): the title in Latin letters, as it is known in English or else in
   romaji (`Danganronpa V3: Killing Harmony`, `Kamaitachi no Yoru`), written by hand. Furoshiki 3's
-  shelf sets every title in one display face, which has no Japanese (the maintainer: "if the
-  japanese titles wont show in the same font, just show english titles"), so a title without it
+  shelf sets every title in one display face, which has no Japanese, so a title without it
   stands there in the Japanese text face instead. A new title gets one with its record.
-- `jiten` (2026-11-10): the title's deck on Jiten (`113260`), which is how the maintainer's study
+- `jiten` (2026-11-10): the title's deck on Jiten (`113260`), which is how the study
   tracker names it; Furoshiki 3 asks the tracker what was read of the title by that number
   (`home/docs/furoshiki-3.md`, "The study tracker"). `tracker_title` instead, the tracker's own
   `originalTitle` exactly, for a title the tracker has that Jiten does not. Set by hand, or by an
@@ -88,9 +84,8 @@ Furochibi's service and guides.
 - `aliases` (optional): other exact names of the title, searched for and matched like `english`.
 
 **Box pictures** (2026-11-10; not in Git, as they are not ours to publish). **A spine or a cover
-is only ever the box of the console the game is played on** (the maintainer, of a Switch shelf
-with Muv-Luv's Xbox 360 spine and Trails in the Sky FC's Vita one: "important the console spine
-and cover is not wrong"): a title has one of each for every console its `ids` are of, named by
+is only ever the box of the console the game is played on** (never another console's edition,
+such as an Xbox 360 spine on a Switch shelf): a title has one of each for every console its `ids` are of, named by
 that console as `spine_platform()` says it (`swi`, `ps1`, `ps2`, `psp`, `psv`, `drc`, `n3d`), and
 none where that console's box is not found; another console's is never taken in its place.
 `tools/titles.py spines [KEY...]` makes `titles/build/spines/<key>.<console>.jpg` (1000 high) from
@@ -102,8 +97,8 @@ else libretro-thumbnails' box art of that console. A VNDB release of that consol
 before one also of another; a VNDB entry's own picture, which is no console's box, is never
 taken. Japan's box comes first: where ScreenScraper has only another country's, libretro's
 Japanese file or VNDB's Japanese release of that console is taken instead; another country's
-box of the right console is better than none. Both need ffmpeg; ScreenScraper needs the
-maintainer's account in `home/private/screenscraper.json` (in a worktree, the main checkout's);
+box of the right console is better than none. Both need ffmpeg; ScreenScraper needs an
+account in `home/private/screenscraper.json` (in a worktree, the main checkout's);
 libretro needs `gh`. A picture already there is kept: delete it to fetch it again. Furoshiki
 builds both folders in and shows a game the pictures of its own console.
 - `lines` (2026-11-10, optional, `true`): the title is also read from lines in Furoshiki (another
@@ -338,5 +333,4 @@ is replaced, switched on or off as the user had it). Where the zips come from:
   themselves. A title none of whose games is in the list (each held back, or needing a character
   table Git has not) has no zip there: its names stay out of the public tree as its scripts do.
 
-The Notebook is Furochibi's (the maintainer, 2026-11-08: "notebook should be in furochibi, not
-furoshiki"): its service reads `titles/` itself (`furochibi/server/console_ocr/titles.py`).
+The Notebook belongs to Furochibi: its service reads `titles/` itself (`furochibi/server/console_ocr/titles.py`).

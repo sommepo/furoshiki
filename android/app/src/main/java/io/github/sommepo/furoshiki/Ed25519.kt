@@ -107,10 +107,17 @@ object Ed25519 {
     private fun decodeHex(hex: String, expectedBytes: Int): ByteArray? {
         val s = hex.trim()
         if (s.length != expectedBytes * 2) return null
+        // ASCII hex only: Character.digit also takes the digits of other scripts.
+        fun nibble(c: Char): Int = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'a'..'f' -> c - 'a' + 10
+            in 'A'..'F' -> c - 'A' + 10
+            else -> -1
+        }
         val out = ByteArray(expectedBytes)
         for (i in 0 until expectedBytes) {
-            val hi = Character.digit(s[i * 2], 16)
-            val lo = Character.digit(s[i * 2 + 1], 16)
+            val hi = nibble(s[i * 2])
+            val lo = nibble(s[i * 2 + 1])
             if (hi < 0 || lo < 0) return null
             out[i] = ((hi shl 4) or lo).toByte()
         }

@@ -90,6 +90,49 @@ class ReadModeTest {
     }
 
     @Test
+    fun dpadPassesOverCommonWords() {
+        // The d-pad's own threshold: a word ranked 1 to the limit is common, in Anki or not.
+        assertTrue(WordWalk.isCommon(1, 500))
+        assertTrue(WordWalk.isCommon(500, 500))
+        assertFalse(WordWalk.isCommon(501, 500))
+        assertFalse(WordWalk.isCommon(null, 500))
+        assertFalse(WordWalk.isCommon(1, 0))
+        assertFalse(WordWalk.isCommon(0, 500))
+        assertEquals(250, ReaderSettings(context).readStepSkipRank) // the default
+        preferences.edit().putString(ReaderSettings.KEY_READ_STEP_SKIP_RANK, "0").commit()
+        assertEquals(0, ReaderSettings(context).readStepSkipRank) // 0 is allowed: off
+
+        // Two rows: [w0][w1][w2] above [w3][w4][w5]; w1, w2 and w4 are common.
+        fun row(y: Float, x: Float, width: Float = 20f) = Area(x, y, x + width, y + 20f)
+        val base = listOf(
+            WordWalk.Word(0, WordWalk.Span(0, 0), row(0f, 0f)),
+            WordWalk.Word(0, WordWalk.Span(1, 1), row(0f, 22f), common = true),
+            WordWalk.Word(0, WordWalk.Span(2, 2), row(0f, 44f), common = true),
+            WordWalk.Word(0, WordWalk.Span(3, 3), row(30f, 0f)),
+            WordWalk.Word(0, WordWalk.Span(4, 4), row(30f, 22f), common = true),
+            WordWalk.Word(0, WordWalk.Span(5, 5), row(30f, 44f)),
+        )
+        // Left and right pass over the common words, also over the row's end.
+        assertEquals(3, WordWalk.move(base, 0, WordWalk.Way.RIGHT, vertical = false))
+        assertEquals(5, WordWalk.move(base, 3, WordWalk.Way.RIGHT, vertical = false))
+        assertEquals(3, WordWalk.move(base, 5, WordWalk.Way.LEFT, vertical = false))
+        // Up and down: the nearest word of that row that is not common, else the nearest.
+        assertEquals(3, WordWalk.move(base, 1, WordWalk.Way.DOWN, vertical = false))
+        assertEquals(0, WordWalk.move(base, 4, WordWalk.Way.UP, vertical = false))
+        // Landing with no new word: the first that is not common.
+        assertEquals(0, WordWalk.landing(base))
+        assertEquals(3, WordWalk.landing(base.mapIndexed { i, w -> if (i == 0) w.copy(common = true) else w }))
+        // A new word still comes first, common or not.
+        assertEquals(2, WordWalk.landing(base.mapIndexed { i, w -> if (i == 2) w.copy(unknown = true) else w }))
+        // Every word that way common: the next word all the same, so the d-pad never sticks.
+        val allCommon = base.map { it.copy(common = true) }
+        assertEquals(1, WordWalk.move(allCommon, 0, WordWalk.Way.RIGHT, vertical = false))
+        assertEquals(4, WordWalk.move(allCommon, 1, WordWalk.Way.DOWN, vertical = false))
+        assertEquals(0, WordWalk.landing(allCommon))
+        assertEquals(5, WordWalk.move(allCommon, 5, WordWalk.Way.RIGHT, vertical = false))
+    }
+
+    @Test
     fun selectTapTogglesAndSelectStartOpensMenu() {
         var menuOpened = false
         ReadMode.onMenuChord = { menuOpened = true }

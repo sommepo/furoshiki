@@ -410,11 +410,16 @@ bool New(bool not_in_anki, std::optional<qint64> rank, int skip_rank) {
     if (!not_in_anki) {
         return false;
     }
-    return !(skip_rank > 0 && rank && *rank >= 1 && *rank <= skip_rank);
+    return !Common(rank, skip_rank);
+}
+
+bool Common(std::optional<qint64> rank, int skip_rank) {
+    return skip_rank > 0 && rank && *rank >= 1 && *rank <= skip_rank;
 }
 
 int Landing(const QList<Word>& words, int text) {
     int first = -1;
+    int plain = -1;
     for (int i = 0; i < words.size(); ++i) {
         if (text >= 0 && words.at(i).text != text) {
             continue;
@@ -425,17 +430,27 @@ int Landing(const QList<Word>& words, int text) {
         if (first < 0) {
             first = i;
         }
+        if (plain < 0 && !words.at(i).common) {
+            plain = i;
+        }
     }
-    return first;
+    return plain >= 0 ? plain : first;
 }
 
 int Step(const QList<Word>& words, int at, int by) {
+    int any = at;
     for (int i = at + by; by != 0 && i >= 0 && i < words.size(); i += by) {
-        if (Drawn(words.at(i))) {
+        if (!Drawn(words.at(i))) {
+            continue;
+        }
+        if (!words.at(i).common) {
             return i;
         }
+        if (any == at) {
+            any = i;
+        }
     }
-    return at;
+    return any;
 }
 
 int StepUnknown(const QList<Word>& words, int at, int by) {
@@ -477,25 +492,30 @@ int Nearest(const QList<Word>& words, int at, Way way) {
     if (nearest_line < 0) {
         return at;
     }
-    int best = at;
-    qreal best_aside = 0;
-    qreal best_far = 0;
-    for (int i = 0; i < words.size(); ++i) {
-        if (i == at || !Drawn(words.at(i))) {
-            continue;
+    // The closest across in that line, first among its words that are not common.
+    const auto closest = [&](bool skip_common) {
+        int best = at;
+        qreal best_aside = 0;
+        qreal best_far = 0;
+        for (int i = 0; i < words.size(); ++i) {
+            if (i == at || !Drawn(words.at(i)) || (skip_common && words.at(i).common)) {
+                continue;
+            }
+            const qreal far = along(words.at(i).place);
+            if (far <= thick * 0.5 || far > nearest_line + thick * 0.5) {
+                continue; // not that way, or a line further on
+            }
+            const qreal off = aside(words.at(i).place);
+            if (best == at || off < best_aside || (off == best_aside && far < best_far)) {
+                best = i;
+                best_aside = off;
+                best_far = far;
+            }
         }
-        const qreal far = along(words.at(i).place);
-        if (far <= thick * 0.5 || far > nearest_line + thick * 0.5) {
-            continue; // not that way, or a line further on
-        }
-        const qreal off = aside(words.at(i).place);
-        if (best == at || off < best_aside || (off == best_aside && far < best_far)) {
-            best = i;
-            best_aside = off;
-            best_far = far;
-        }
-    }
-    return best;
+        return best;
+    };
+    const int best = closest(true);
+    return best != at ? best : closest(false);
 }
 
 int Move(const QList<Word>& words, int at, Way way, bool vertical) {

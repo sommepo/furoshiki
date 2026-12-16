@@ -278,6 +278,8 @@ object ReaderSession {
             prefs.readMark,
             prefs.readHints,
             prefs.readSkipRank,
+            prefs.readStepSkipRank,
+            prefs.readInputShown,
         )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
         CrtSettings.switchOffOnce(app)
@@ -391,6 +393,8 @@ object ReaderSession {
             prefs.readMark,
             prefs.readHints,
             prefs.readSkipRank,
+            prefs.readStepSkipRank,
+            prefs.readInputShown,
         )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
         applyTextHookSettings()

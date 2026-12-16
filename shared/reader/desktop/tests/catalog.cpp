@@ -95,6 +95,16 @@ TEST_CASE("Settings: pointing at a word looks it up unless switched off", "[read
     QTemporaryDir folder;
     ReaderSettings settings(folder.filePath(QStringLiteral("reader.ini")));
     REQUIRE(settings.HoverLookup() == QStringLiteral("always"));
+    REQUIRE(settings.PointerHoverDelayMs() == 100);
+    settings.SetValue(ReaderSettings::KeyPointerHoverDelay, 450);
+    REQUIRE(settings.PointerHoverDelayMs() == 450);
+    settings.SetValue(ReaderSettings::KeyPointerHoverDelay, 999);
+    REQUIRE(settings.PointerHoverDelayMs() == 700);
+    settings.SetValue(ReaderSettings::KeyPointerHoverDelay, 0);
+    REQUIRE(settings.PointerHoverDelayMs() == 0);
+    REQUIRE(settings.PopupTheme() == QStringLiteral("kon"));
+    settings.SetValue(ReaderSettings::KeyPopupTheme, QStringLiteral("auto"));
+    REQUIRE(settings.PopupTheme() == ReaderSettings::PopupThemeDefault());
     settings.SetValue(ReaderSettings::KeyHoverLookup, QStringLiteral("shift"));
     REQUIRE(settings.HoverLookup() == QStringLiteral("shift"));
     settings.SetValue(ReaderSettings::KeyHoverLookup, QStringLiteral("off"));

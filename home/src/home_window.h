@@ -33,6 +33,7 @@
 #include "play_settings.h"
 #include "sounds.h"
 #include "steam_pad.h"
+#include "window_sizing.h"
 
 #include "dictionary_panel.h"
 #include "box_art_box.h"
@@ -47,10 +48,6 @@ namespace Art {
 class Finder;
 struct Want;
 }
-
-/// A top-level window's first size and place, in the middle of its screen. A test run stays at
-/// 1280×720: its pictures and clicks are made for that.
-void PlaceFirst(QWidget* window);
 
 class ChoicePicker;
 
@@ -79,6 +76,8 @@ public:
     }
     /// Shows the window as the setting (and --window) say.
     void ShowAsSet();
+    void PlaceFirst();
+    WindowSizing& Sizing() { return sizing; }
     /// What the shelf calls a title, and the front of its box (else its own picture's file):
     /// the companion's head (companion_window.h).
     [[nodiscard]] QString ShelfNameOf(const QString& id, const QString& title) const;
@@ -152,6 +151,7 @@ public:
     /// The window's look, for the settings window: its themes' names, the chosen one, the fuzz,
     /// the moving cursor; a change is kept and shown at once.
     [[nodiscard]] QStringList ThemeNames() const;
+    [[nodiscard]] static QString TitleRecordKey(const QString& id);
     [[nodiscard]] int ThemeIndex() const {
         return theme_index;
     }
@@ -484,7 +484,16 @@ public:
     /// Reading with a controller over a game (main_window.cpp's PollPads): the state mark at the
     /// picture's top and the hints along its foot, in the feet's own caps. `picture` is where the
     /// game is drawn in the painter's window; a hint is its buttons, then what they do.
-    void PaintReadingHud(QPainter& p, const QRectF& picture, const QString& mark, const QList<QPair<QStringList, QString>>& hints);
+    /// What the controller is doing, for the input drawn under the mark: SDL's buttons as bits
+    /// (1 << SDL_CONTROLLER_BUTTON_*), the sticks from -1 to 1 (down and right positive) and the
+    /// triggers from 0 to 1.
+    struct PadInput {
+        uint32_t buttons{};
+        float left_x{}, left_y{}, right_x{}, right_y{};
+        float left_trigger{}, right_trigger{};
+    };
+    void PaintReadingHud(QPainter& p, const QRectF& picture, const QString& mark, const QList<QPair<QStringList, QString>>& hints,
+                         const std::optional<PadInput>& input = std::nullopt);
     /// A page script's word run from elsewhere (the control channel's `page WORD ...`).
     bool ScriptCommand(const QString& word, const QString& rest) {
         return script_commands && script_commands(word, rest);
@@ -1204,6 +1213,7 @@ private:
     QString notice;
     qint64 notice_until{};
     bool sound_on{true};
+    WindowSizing sizing;
     bool full_screen{};
     bool games_windowed{}; ///< Games start in a window of a size of ours, not full screen
     int place_tries{};     ///< Looks still to be taken for the started app's window

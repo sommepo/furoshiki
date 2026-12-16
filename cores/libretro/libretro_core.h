@@ -116,6 +116,9 @@ const std::string& SystemFolder();
 /// The folder the core's own library is in (where a package puts files a core brings along).
 std::string CoreFolder();
 
+/// Queue a verified transition from the boot disc. Leave an open tray or a manual change alone.
+void RequestPlayDisc(const std::string& id);
+
 /// The program's log (any thread).
 void Log(uint32_t level, const std::string& message);
 

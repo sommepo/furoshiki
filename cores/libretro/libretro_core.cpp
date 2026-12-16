@@ -2389,7 +2389,7 @@ void InitRetro() {
     retro_set_input_state(&InputState);
     retro_init();
     g_retro_initialised = true;
-    // The program ends without calling shutdown (cores/README.md): the game is stopped and the
+    // The program ends without calling shutdown: the game is stopped and the
     // libretro core taken down as the process ends, before the emulator's own static objects
     // go (PPSSPP's worker threads abort the process if destroyed while they run).
     // Not on Windows: a DLL's exit code runs after the process's other threads are gone, so
@@ -3001,6 +3001,30 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
 reader_core_api g_api{};
 
 } // namespace
+
+void RequestPlayDisc(const std::string& id) {
+#ifdef RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE
+    // The emulated CPU may be on a different thread. Use the same queue as the disc picker.
+    RunLater([id] {
+        if (!g_has_discs || !g_glue->identify || !g_disc_ext.get_image_path || !g_disc.get_image_index ||
+            !g_disc.get_num_images || !g_disc.get_eject_state || g_disc.get_eject_state() ||
+            g_disc.get_image_index() != 0) {
+            return;
+        }
+        for (unsigned i = 1; i < g_disc.get_num_images(); ++i) {
+            char file[4096]{};
+            char candidate[128]{};
+            if (g_disc_ext.get_image_path(i, file, sizeof(file)) &&
+                g_glue->identify(file, candidate, sizeof(candidate), nullptr, 0) == 0 && id == candidate) {
+                Log(READER_CORE_LOG_INFO, "Inserting play disc " + id);
+                ChangeDisc(static_cast<int32_t>(i));
+                return;
+            }
+        }
+        Log(READER_CORE_LOG_INFO, "Play disc unavailable: " + id);
+    });
+#endif
+}
 
 const reader_core_api* MakeApi(const Glue& glue) {
     if (g_api.struct_size != 0) {

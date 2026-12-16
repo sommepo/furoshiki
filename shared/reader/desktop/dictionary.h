@@ -266,6 +266,14 @@ public:
      */
     [[nodiscard]] static std::optional<qint64> HarmonicRank(const QList<Frequency>& frequencies);
 
+    /**
+     * The rank the popup shows for a term: each rank-based dictionary's smallest figure for it
+     * (a list may rank a term once per form or reading), then the harmonic mean across those
+     * dictionaries. Lookup mode compares this with its frequency limits, so that a word passed
+     * over is one whose shown rank is within the limit.
+     */
+    [[nodiscard]] static std::optional<qint64> ShownRank(const QList<Frequency>& frequencies);
+
     /// For a dictionary cross-reference link (`whole` true), keeps only matches covering the whole
     /// link text when any exist, falling back to `results` otherwise.
     [[nodiscard]] static QList<LookupResult> FilterWholeMatch(const QList<LookupResult>& results,

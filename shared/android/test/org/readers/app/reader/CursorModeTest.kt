@@ -423,6 +423,25 @@ class CursorModeTest {
     }
 
     @Test
+    fun pointerDelayDoesNotDelayClicksOrReplaceTheirLookup() {
+        PreferenceManager.getDefaultSharedPreferences(activity).edit()
+            .putInt(ReaderSettings.KEY_HOVER_DELAY, 700)
+            .putString(ReaderSettings.KEY_WORD_MARK_COLOUR, "blue").commit()
+        overlay.refresh()
+        installDictionary()
+        showInGame()
+        hold()
+        assertEquals("blue", layer.markColour)
+        centreOf(5).let { (x, y) -> bringCursorTo(x, y) }
+        pass(500)
+        assertEquals(View.GONE, popup().visibility)
+        centreOf(9).let { (x, y) -> tap(x, y) }
+        awaitPopup("stroll")
+        pass(800)
+        assertTrue(TestSupport.allText(popup()).contains("stroll"))
+    }
+
+    @Test
     fun theWordTheCursorRestsOnIsLookedUp() {
         installDictionary()
         showInGame()

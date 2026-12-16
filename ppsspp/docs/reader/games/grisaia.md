@@ -15,10 +15,10 @@ is not on either disc as a part of its own**. The script of the whole game is in
 program (it is in memory from the start, every route's scenes in it). Disc 2 started first
 says 「DISC1をセットして下さい。」. In PPSSPP that is *Swap UMD* in the pause menu, once the
 game asks.
-In Furoshiki the two discs are one entry, always started on disc 1; when the game asks for
-disc 2, the player chooses Disc 2 with the Game menu's *Change disc* (the core's disc control,
-`libretro/libretro.cpp`). Until the move to PPSSPP 2.0 the core also put disc 2 in by itself
-when the game permitted a change; that was taken out with the move.
+In Furoshiki, keep the two images together with matching names ending in `(Disc 1)` and
+`(Disc 2)`. Start from the single library entry. The updated PSP core switches from the
+install disc to the play disc once the game permits it and installation is complete.
+It checks PARAM.SFO, the installed file sizes and the second disc's ID before switching. With an older core, use *Game → Change disc → Disc 2* at the prompt.
 
 **The two programs are one program built twice**: the two `EBOOT.BIN`s differ, but the code
 in memory is the same word for word and so are the places of everything a profile reads

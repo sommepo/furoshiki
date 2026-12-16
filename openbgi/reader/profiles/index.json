@@ -9,8 +9,8 @@
       "version": "BGI.exe 1.614.1 (the disc, without the 1.00 update)",
       "api": 1,
       "file": "SAKURANOUTA.lua",
-      "size": 505,
-      "sha256": "3cdde11231b77be3f146bf81ec256e43bf84b57beeaaa34f8bd207fb4d6b6f20",
+      "size": 468,
+      "sha256": "05532c057e828771692877be6fea47267b1ba89729d92f12065a298c51e3d7d6",
       "names": {
         "file": "names-sakura-no-uta.zip",
         "size": 9233,
@@ -31,6 +31,19 @@
         "size": 8050,
         "sha256": "68119dcb24cbb2e1f15adf9a07e7ab74c174f73ecc748367c61bae31dde83679"
       }
+    }
+  ],
+  "engines": [
+    {
+      "engine": "bgi",
+      "reads": "Dialogue, speakers and narration",
+      "api": 1,
+      "file": "engine-bgi.lua",
+      "size": 7804,
+      "sha256": "44722975863c2a363b7558aa836d28e842077602586225f4d1884107de55d89d",
+      "modules": [
+        "BGI"
+      ]
     }
   ]
 }

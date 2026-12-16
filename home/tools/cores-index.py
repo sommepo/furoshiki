@@ -33,6 +33,18 @@ PC_ENGINES = {"system4", "bgi"}
 NEVER_PUBLIC = {"eden", "xsystem4_rancex"}
 
 
+# Where each console's game scripts are listed: the scripts repository, as the program reads it
+# (ScriptListOf in src/core_session.cpp). A core built before the scripts moved there still names
+# its emulator's old repository in its core.json, so the index never takes that address.
+SCRIPT_LISTS = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/%s/index.json"
+SCRIPT_FOLDERS = {"psp": "psp", "dc": "dreamcast", "ps2": "ps2", "ps1": "ps1", "3ds": "3ds", "nds": "nds",
+                  "psvita": "vita", "system4": "system4", "bgi": "bgi"}
+
+
+def script_list(console: str, given: str) -> str:
+    return SCRIPT_LISTS % SCRIPT_FOLDERS[console] if console in SCRIPT_FOLDERS else given
+
+
 def load(path: pathlib.Path) -> dict:
     if path.is_file():
         return json.loads(path.read_text(encoding="utf-8"))
@@ -75,7 +87,7 @@ def add(args) -> int:
         "system": core.get("system", ""),
         "short_name": core.get("short", ""),
         "file_types": core.get("types", []),
-        "script_index_url": core.get("script_index_url", ""),
+        "script_index_url": script_list(core["key"], core.get("script_index_url", "")),
         "licence": core.get("licence", ""),
         "source_url": core.get("source_url", ""),
     })
@@ -109,6 +121,8 @@ def add(args) -> int:
         asset["max_glibc"] = args.max_glibc
     release["platforms"][args.platform] = asset
     entry["releases"] = prune(entry["releases"])
+    for other in index["cores"]:  # entries of cores added before the scripts repository
+        other["script_index_url"] = script_list(other.get("console", ""), other.get("script_index_url", ""))
     index["cores"].sort(key=lambda c: (c.get("kind") == "pc engine", c["id"]))
     index["generated"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     args.index.parent.mkdir(parents=True, exist_ok=True)
@@ -132,6 +146,9 @@ def check(args) -> int:
         ids.add(core["id"])
         if core["id"] in NEVER_PUBLIC:
             problems.append(f"{core['id']}: never in the public index")
+        listed = core.get("script_index_url", "")
+        if listed != script_list(core["console"], listed):
+            problems.append(f"{core['id']}: its scripts are listed at {listed}, not in the scripts repository")
         revisions = [r.get("revision", 0) for r in core.get("releases", [])]
         if revisions != sorted(revisions, reverse=True):
             problems.append(f"{core['id']}: releases not newest first")

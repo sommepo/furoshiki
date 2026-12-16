@@ -45,6 +45,15 @@ class ReadingRulesTest {
     }
 
     @Test
+    fun overlapUsesTwelveRecentLinesAndRemovesSeparateRuns() {
+        val a = "あいうえおかきくけこさし"
+        val b = "たちつてとなにぬねのはひ"
+        assertEquals("\n新\n", ReadingRules.withoutOverlap(a + "新" + b, listOf(a, b)))
+        assertEquals(a, ReadingRules.withoutOverlap(a, listOf(a) + List(12) { "古い文" }))
+        assertEquals("\n", ReadingRules.withoutOverlap(a, listOf(a) + List(11) { "古い文" }))
+    }
+
+    @Test
     fun speedNeedsASecondOfReading() {
         assertNull(ReadingRules.charactersPerHour(500, 999))
         assertEquals(3600.0, ReadingRules.charactersPerHour(1, 1000)!!, 0.0001)

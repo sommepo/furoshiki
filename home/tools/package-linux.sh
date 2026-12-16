@@ -340,8 +340,15 @@ fi
   tar --owner=0 --group=0 -czf Furoshiki-linux.tar.gz Furoshiki &&
   sha256sum Furoshiki-linux.tar.gz > Furoshiki-linux.tar.gz.sha256)
 if [ "$public" = 1 ]; then
-  "$python" "$here/release-check.py" $([ "$edenbuild" = 1 ] && echo --eden) --folder "$out"
-  "$python" "$here/release-check.py" $([ "$edenbuild" = 1 ] && echo --eden) "$out/../Furoshiki-linux.tar.gz"
+  # A build with Eden's core has its own rules; a package made without cores must hold none.
+  check_mode=()
+  if [ "$edenbuild" = 1 ]; then
+    check_mode=(--eden)
+  elif [ "${READER_HOME_NO_CORES:-0}" = 1 ]; then
+    check_mode=(--no-cores)
+  fi
+  "$python" "$here/release-check.py" "${check_mode[@]}" --folder "$out"
+  "$python" "$here/release-check.py" "${check_mode[@]}" "$out/../Furoshiki-linux.tar.gz"
 fi
 cat "$out/VERSION"
 du -sh "$out" "$out/../Furoshiki-linux.tar.gz"

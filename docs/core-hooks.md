@@ -1,7 +1,6 @@
 # Games of our cores read by hook (LunaHook's and Agent's knowledge)
 
-The maintainer, 2026-11-13: "add a title for core games without direct support via hook (luna and
-agent do also hook emulated games too so they should be supported by hook)". A game played in one
+A game played in one
 of our cores that has no script of ours can be read with what LunaHook (LunaTranslator's hook
 engine) or 0xDC00's Agent scripts know of it on an emulator: an address of the game's own code,
 the register its text's pointer is in at that address, the encoding, and the text's filters.
@@ -57,8 +56,8 @@ decided, what is built and what was proven.
 
 Neither project's data is put in this repository. LunaHook's tables are GPL-3.0: a description
 made from them is a work based on them, which this GPL-2.0-or-later repository could only carry
-by becoming GPL-3.0 as a whole, and the maintainer did not ask for that. So, as `docs/hooks.md`
-decided for the engines, they are **fetched when the user asks**, into the user's own data folder
+by becoming GPL-3.0 as a whole, which it has not done. So, as for the hook engines
+themselves, they are **fetched when the user asks**, into the user's own data folder
 (`<shared folder>/program/hooks/luna-tables`, four source files and LunaTranslator's licence;
 `scripts/` for Agent's, the kit that exists already), and converted there on the user's machine;
 the descriptions written for a game carry the source's name and licence in their first lines.
@@ -142,8 +141,7 @@ not read 18, others 16; five scripts converted in part. `core-hooks count` (buil
    is known (`AGENT · 2 HOOKS`, `LUNAHOOK · 1 HOOK`, `NO HOOK KNOWN`). The first time, the last
    row, *Fetch LunaHook's and Agent's hooks* (0.5 MB of LunaHook's tables, 1.5 MB of Agent's
    scripts, into `program/hooks`), fetches them and converts them into `program/hooks/core-hooks.json`.
-3. Enter on the game: its description (Agent's first, the maintainer's "agent scripts take
-   priority") is written as `program/reader/profiles/<ID>.lua`; the games are looked for again and
+3. Enter on the game: its description (Agent's first: Agent's scripts take priority) is written as `program/reader/profiles/<ID>.lua`; the games are looked for again and
    it stands on the shelf like a scripted game. A description never replaces a script of ours or
    the user's (`Install` refuses one that is not by hook).
 

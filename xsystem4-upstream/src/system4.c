@@ -244,6 +244,13 @@ static void read_user_config_file(const char *path, const char *basedir)
 
 static void read_user_config(void)
 {
+#ifdef XSYS4_LIBRETRO
+	// Reader fork: a core takes its settings from its front end alone. The .xsys4rc files of
+	// a standalone xsystem4 (in its home folder or the game's) would change the fonts, the
+	// encoding or the save format without the front end knowing.
+	(void)read_user_config_file;
+	return;
+#else
 	char *path;
 
 	// global config
@@ -256,6 +263,7 @@ static void read_user_config(void)
 	path = gamedir_path(".xsys4rc");
 	read_user_config_file(path, config.game_dir);
 	free(path);
+#endif
 }
 
 static char *get_xsystem4_home(void)

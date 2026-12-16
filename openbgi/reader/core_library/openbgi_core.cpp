@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <exception>
+#include <mutex>
 #include <string>
 #ifdef _WIN32
 #include <windows.h>
@@ -179,15 +180,12 @@ std::string Utf8FromPath(const std::filesystem::path& path) {
 #endif
 }
 
-/// The native form of a folder's path, as OpenBGI's file layer takes it: UTF-8 on Linux and
-/// Android, the ANSI code page on Windows (the engine's paths are Shift-JIS there).
-std::string NativeFolder(const std::filesystem::path& folder) {
+/// A folder's path in UTF-8 with its separator at the end, as bgi_reader_identify takes it. The
+/// identify step makes the engine's native path from it (UTF-8 on Linux and Android, Shift-JIS on
+/// Windows whatever the system's code page is).
+std::string FolderUtf8(const std::filesystem::path& folder) {
 #ifdef _WIN32
-    const std::wstring wide = folder.wstring() + L"\\";
-    const int length = WideCharToMultiByte(CP_ACP, 0, wide.c_str(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(std::max(length, 0)), '\0');
-    WideCharToMultiByte(CP_ACP, 0, wide.c_str(), static_cast<int>(wide.size()), out.data(), length, nullptr, nullptr);
-    return out;
+    return Utf8FromPath(folder) + "\\";
 #else
     return folder.string() + "/";
 #endif
@@ -214,7 +212,7 @@ bool GameOf(const std::string& path, std::string& id, std::string& title) {
     }
     char product[256] = {};
     char hash[32] = {};
-    if (bgi_reader_identify(NativeFolder(folder).c_str(), product, sizeof product, hash, sizeof hash) == 0) {
+    if (bgi_reader_identify(FolderUtf8(folder).c_str(), product, sizeof product, hash, sizeof hash) == 0) {
         return false;
     }
     id.clear();
@@ -256,28 +254,63 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
 
 // ---- Saves ----
 
+/// The running game's ID and its save folder (UTF-8). The engine's thread sets them when a game
+/// starts and ends and reads them every frame; the program asks for them from its own thread
+/// (SaveLocations). The engine's own answer, bgi_reader_game_save_dir, is written into one
+/// buffer at each call, so it is only called from the engine's thread and a copy is kept here.
+std::mutex g_game_mutex;
 std::string g_game_id;
+std::string g_save_folder;
+
+void SetGame(const std::string& id) {
+    const char* folder = id.empty() ? nullptr : bgi_reader_game_save_dir();
+    const std::lock_guard<std::mutex> lock{g_game_mutex};
+    g_game_id = id;
+    g_save_folder = folder != nullptr ? folder : "";
+}
 
 /// The engine writes its save files itself, with no one place to hear it from, so its folder is
 /// watched, the folders in it too. Called from the engine's C code: nothing may be thrown out of it.
 ReaderLibretro::SaveWatch g_save_watch{true};
 
 void WatchSaves() {
-    if (g_game_id.empty() || !READER_LIBRETRO_HOST_HAS(saves_written)) {
+    if (!READER_LIBRETRO_HOST_HAS(saves_written)) {
         return;
     }
-    const char* folder = bgi_reader_game_save_dir();
-    if (folder != nullptr && g_save_watch.ChangedUtf8(folder)) {
-        Host()->saves_written(Host()->user, g_game_id.c_str(), folder, READER_CORE_WRITE_GAME);
+    try {
+        std::string id, folder;
+        {
+            const std::lock_guard<std::mutex> lock{g_game_mutex};
+            id = g_game_id;
+            folder = g_save_folder;
+        }
+        if (id.empty() || folder.empty()) {
+            return;
+        }
+        if (g_save_watch.ChangedUtf8(folder.c_str())) {
+            Host()->saves_written(Host()->user, id.c_str(), folder.c_str(), READER_CORE_WRITE_GAME);
+        }
+    } catch (...) {
     }
 }
 
 int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context) {
-    if (game_id == nullptr || g_game_id != game_id || each == nullptr) {
+    if (game_id == nullptr || *game_id == '\0' || each == nullptr) {
+        return -1;
+    }
+    std::string folder;
+    {
+        const std::lock_guard<std::mutex> lock{g_game_mutex};
+        if (g_game_id.empty() || g_game_id != game_id) {
+            return -1;
+        }
+        folder = g_save_folder;
+    }
+    if (folder.empty()) {
         return -1;
     }
     const reader_core_save_location where{sizeof(reader_core_save_location), READER_CORE_SAVE_FOLDER, game_id,
-                                          bgi_reader_game_save_dir()};
+                                          folder.c_str()};
     each(context, &where);
     return 1;
 }
@@ -303,7 +336,7 @@ void StartingNow() {
     const reader_core_host* host = Host();
     std::string id, title;
     GameOf(bgi_reader_game_path(), id, title);
-    g_game_id = id;
+    SetGame(id);
     g_save_watch.Reset();
     const char* folder = bgi_reader_game_save_dir();
     if (host == nullptr || !READER_LIBRETRO_HOST_HAS(saves_opening) || id.empty() || folder == nullptr ||
@@ -335,7 +368,7 @@ void GameLoaded() {
     }
     std::string id, title;
     GameOf(bgi_reader_game_path(), id, title);
-    g_game_id = id;
+    SetGame(id);
     g_save_watch.Reset();
     // The engine as the game's module: an engine script that names BGI reads every BGI game that
     // has no script of its own. Told before the game, which is when the script is chosen.
@@ -348,7 +381,7 @@ void GameLoaded() {
 }
 
 void GameUnloading() {
-    g_game_id.clear();
+    SetGame({});
 }
 
 ReaderLibretro::Glue MakeGlue() {

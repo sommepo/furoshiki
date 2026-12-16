@@ -1577,6 +1577,9 @@ function showCoreStep(title, next, focus) {
   const loading = offer.fetched === false || offer.scanning;
   if (!loading && offer.installed > 0 && !needed.length && !offer.offline) {
     next();
+    // Passed by itself in this run: not looked at again, also where nothing can be kept (as the
+    // dictionaries step), or it would be asked for ever.
+    state.setupPassed = [...(state.setupPassed || []), 'cores'];
     state.setupAsked = null;
     setTimeout(runSetup, 50);
     return;

@@ -50,7 +50,7 @@ std::string Manifest(const std::string& id, const std::string& extra = {}) {
 void TestFileNames() {
     CHECK(Cores::CoreIdOfFile("reader_core_pcsx2.dll") == "pcsx2");
     CHECK(Cores::CoreIdOfFile("libreader_core_armsx2.so") == "armsx2");
-    CHECK(Cores::CoreIdOfFile("reader_core_xsystem4_rancex.so") == "xsystem4_rancex");
+    CHECK(Cores::CoreIdOfFile("reader_core_xsystem4_second.so") == "xsystem4_second");
     CHECK(Cores::CoreIdOfFile("reader-home").empty());
     CHECK(Cores::CoreIdOfFile("reader_core_.so").empty());
     const auto folders = Cores::CoreFolders("", "/p", "/app");
@@ -62,9 +62,9 @@ void TestFinding(const fs::path& root) {
     const fs::path user = root / "program/cores";
     const fs::path app = root / "app";
     Write(user / "xsystem4" / ("reader_core_xsystem4" + Suffix), "");
-    Write(user / ".xsystem4_rancex.download" / ("reader_core_xsystem4_rancex" + Suffix), "");
+    Write(user / ".xsystem4_second.download" / ("reader_core_xsystem4_second" + Suffix), "");
     Write(app / "cores" / "xsystem4" / ("reader_core_xsystem4" + Suffix), ""); // the user's copy wins
-    Write(app / "cores" / "xsystem4_rancex" / ("reader_core_xsystem4_rancex" + Suffix), "");
+    Write(app / "cores" / "xsystem4_second" / ("reader_core_xsystem4_second" + Suffix), "");
     Write(app / "cores" / "armsx2" / ("libreader_core_armsx2" + Suffix), ""); // Android's file name
     Write(app / "cores" / ("reader_core_ppsspp" + Suffix), "");
     Write(app / "cores" / ("reader_core_ppsspp.stripped" + Suffix), "");
@@ -74,7 +74,7 @@ void TestFinding(const fs::path& root) {
     for (const auto& core : cores) {
         ids.push_back(core.id);
     }
-    CHECK((ids == std::vector<std::string>{"xsystem4", "armsx2", "xsystem4_rancex", "ppsspp"}));
+    CHECK((ids == std::vector<std::string>{"xsystem4", "armsx2", "xsystem4_second", "ppsspp"}));
     CHECK(cores.size() == 4 && cores[0].user_data && !cores[1].user_data);
     CHECK(cores.size() == 4 && cores[0].binary.find("program/cores") != std::string::npos);
 }
@@ -115,13 +115,13 @@ void TestScriptApi() {
 void TestCache(const fs::path& root) {
     // The text the program wrote before the core manager (Qt's compact JSON) is read as it is.
     Cores::IdentifiedCache cache;
-    CHECK(cache.LoadText(R"({"xsystem4_rancex":{"core":"10:20","files":{"/g/RanceX/Rance10.ain":)"
-                         R"({"id":"RANCE10","stamp":"5:6","title":"ランス10"},"/g/Rance01/Rance01.ain":{"id":"","stamp":"7:8","title":""}}}})"));
-    CHECK(cache.Find("xsystem4_rancex", "/g/RanceX/Rance10.ain").value_or(Cores::Identified{}).title == "ランス10");
-    CHECK(cache.Find("xsystem4_rancex", "/g/RanceX/Rance10.ain", "5:6").has_value());
-    CHECK(!cache.Find("xsystem4_rancex", "/g/RanceX/Rance10.ain", "5:7").has_value());
-    CHECK(cache.FilesOf("xsystem4_rancex", "10:20").size() == 2);
-    CHECK(cache.FilesOf("xsystem4_rancex", "10:21").empty());
+    CHECK(cache.LoadText(R"({"xsystem4_second":{"core":"10:20","files":{"/g/Second/Second.ain":)"
+                         R"({"id":"SECOND","stamp":"5:6","title":"二つ目"},"/g/Rance01/Rance01.ain":{"id":"","stamp":"7:8","title":""}}}})"));
+    CHECK(cache.Find("xsystem4_second", "/g/Second/Second.ain").value_or(Cores::Identified{}).title == "二つ目");
+    CHECK(cache.Find("xsystem4_second", "/g/Second/Second.ain", "5:6").has_value());
+    CHECK(!cache.Find("xsystem4_second", "/g/Second/Second.ain", "5:7").has_value());
+    CHECK(cache.FilesOf("xsystem4_second", "10:20").size() == 2);
+    CHECK(cache.FilesOf("xsystem4_second", "10:21").empty());
     cache.Set("xsystem4", "1:2", {{"/g/Rance01/Rance01.ain", {"7:8", "RANCE01", "ランス01"}}});
     fs::create_directories(root);
     const fs::path file = root / "identified.json";
@@ -138,18 +138,18 @@ void TestCache(const fs::path& root) {
 }
 
 void TestChoosing(const fs::path& root) {
-    Cores::CoreManifest upstream, rancex, ppsspp, flycast;
+    Cores::CoreManifest upstream, second, ppsspp, flycast;
     std::string error;
     CHECK(Cores::ParseCoreJson(Manifest("xsystem4"), upstream, error));
-    CHECK(Cores::ParseCoreJson(Manifest("xsystem4_rancex"), rancex, error));
+    CHECK(Cores::ParseCoreJson(Manifest("xsystem4_second"), second, error));
     ppsspp.id = "ppsspp", ppsspp.key = "psp", ppsspp.app = "ppsspp-reader", ppsspp.types = {"iso", "cso"};
     flycast.id = "flycast", flycast.key = "dc", flycast.app = "flycast-reader", flycast.types = {"gdi", "cdi"};
-    const std::vector<const Cores::CoreManifest*> cores{&upstream, &rancex, &ppsspp, &flycast};
+    const std::vector<const Cores::CoreManifest*> cores{&upstream, &second, &ppsspp, &flycast};
 
-    Write(root / "RanceX/Rance10.ain", "x");
+    Write(root / "Second/Second.ain", "x");
     Write(root / "Rance01/Rance01.ain", "x");
-    const Cores::GameFile x{(root / "RanceX/Rance10.ain").string(), (root / "RanceX/Rance10.ain").string(),
-                            Cores::FileStamp((root / "RanceX/Rance10.ain").string())};
+    const Cores::GameFile x{(root / "Second/Second.ain").string(), (root / "Second/Second.ain").string(),
+                            Cores::FileStamp((root / "Second/Second.ain").string())};
     const Cores::GameFile one{(root / "Rance01/Rance01.ain").string(), (root / "Rance01/Rance01.ain").string(),
                               Cores::FileStamp((root / "Rance01/Rance01.ain").string())};
 
@@ -158,7 +158,7 @@ void TestChoosing(const fs::path& root) {
     const auto ask_for = [&](const Cores::GameFile& file) {
         return [&asked, &file](std::size_t core) {
             asked.push_back(core);
-            const bool is_x = file.path.find("Rance10") != std::string::npos;
+            const bool is_x = file.path.find("Second.ain") != std::string::npos;
             return core == 1 ? is_x : !is_x;
         };
     };
@@ -174,7 +174,7 @@ void TestChoosing(const fs::path& root) {
 
     // The cache answers without loading a core, while the file is the same.
     Cores::IdentifiedCache cache;
-    cache.Set("xsystem4_rancex", "c", {{x.canonical, {x.stamp, "RANCE10", ""}}, {one.canonical, {one.stamp, "", ""}}});
+    cache.Set("xsystem4_second", "c", {{x.canonical, {x.stamp, "SECOND", ""}}, {one.canonical, {one.stamp, "", ""}}});
     cache.Set("xsystem4", "c", {{one.canonical, {one.stamp, "RANCE01", ""}}, {x.canonical, {x.stamp, "", ""}}});
     asked.clear();
     CHECK(Cores::ChooseCore(cores, "xsystem4", x, "", cache, ask_for(x)) == 1u);
@@ -192,7 +192,7 @@ void TestChoosing(const fs::path& root) {
     CHECK(Cores::ChooseCore(cores, "xsystem4", x, "", empty, {}, {false, false}) == 0u);
 
     // The core stored with the library entry comes first, while it is installed.
-    CHECK(Cores::ChooseCore(cores, "xsystem4", one, "xsystem4_rancex", cache, ask_for(one)) == 1u);
+    CHECK(Cores::ChooseCore(cores, "xsystem4", one, "xsystem4_second", cache, ask_for(one)) == 1u);
     CHECK(Cores::ChooseCore(cores, "xsystem4", one, "gone", cache, ask_for(one)) == 0u);
 
     // One candidate: no question.

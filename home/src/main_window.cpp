@@ -589,7 +589,7 @@ MainWindow::MainWindow() {
     pages->addWidget(screen);
     setCentralWidget(pages);
     resize(1280, 720);
-    PlaceFirst(this);
+    home->PlaceFirst();
     setStyleSheet(QStringLiteral("QMainWindow { background: black; }"));
 
     sound = new SoundOut;
@@ -953,8 +953,10 @@ MainWindow::MainWindow() {
         if (ReaderRows::IsNumber(row) && step == 0) {
             if (ReaderRows::IsTyped(row)) {
                 bool ok = false;
-                const int typed = QInputDialog::getInt(this, row, QStringLiteral("Frequency rank (0 for off)"),
-                                                       settings.ReadSkipRank(), 0, 100000, 100, &ok);
+                const int now = row == QStringLiteral("D-pad frequency threshold for Lookup mode") ? settings.ReadStepSkipRank()
+                                                                                                    : settings.ReadSkipRank();
+                const int typed = QInputDialog::getInt(this, row, QStringLiteral("Frequency rank (0 for off)"), now, 0,
+                                                       100000, 100, &ok);
                 if (ok) {
                     ReaderRows::SetNumber(settings, row, typed);
                 }
@@ -1888,8 +1890,8 @@ void MainWindow::FindCores() {
             continue;
         }
         // A console may have several cores, each playing the games it says are its own (its
-        // identify: System 4's main core and the one kept for Rance X). The console, its settings
-        // and its folders are the first core's; a game goes to the core that took it (CoreFor).
+        // identify). The console, its settings and its folders are the first core's; a game goes
+        // to the core that took it (CoreFor).
         const bool first_of_console = ManifestOf(manifest.key) == nullptr;
         manifests.emplace(core.id, manifest);
         installed_cores.append(core);
@@ -2835,7 +2837,7 @@ void MainWindow::ShowSettingsPages() {
         pages->setCurrentWidget(home);
         home->SetPlaying(false);
         home->setFocus();
-        home->OpenPages([this] {
+        home->OpenPages([this, previous_shape = picture_settings, fit = home->Sizing().AutomaticFit()] {
             const QString menu_row = std::exchange(menu_return_row, QString());
             anki_from_menu = false;
             if (current == nullptr) {
@@ -2845,6 +2847,10 @@ void MainWindow::ShowSettingsPages() {
             home->SetPlaying(true);
             ReaderUi::SetScreenShown(true);
             screen->setFocus();
+            // The core may not draw the new aspect until the settings pages close.
+            if (previous_shape != picture_settings || fit != home->Sizing().AutomaticFit()) {
+                home->Sizing().AspectChanged();
+            }
             if (menu_row.isEmpty()) {
                 ReaderUi::ProgramPaused(false);
                 return;
@@ -3069,7 +3075,17 @@ void MainWindow::ApplyPlaySettings(const QString& game) {
                     values.emplace_back(name, value.toStdString());
                 }
             }
+            QStringList shape;
+            for (const auto& [name, value] : values) {
+                if (name == READER_CORE_SETTING_ASPECT || name == "ps2.wide") {
+                    shape.append(QString::fromStdString(name + "=" + value));
+                }
+            }
             current->session->ApplySettings(values);
+            if (picture_settings != shape) {
+                picture_settings = shape;
+                home->Sizing().AspectChanged();
+            }
             const QList<reader_core_device> devices = Devices(*current->core.info);
             for (uint32_t port = 0; port < PortCount(*current->core.info) && !devices.isEmpty(); ++port) {
                 bool ok = false;
@@ -3187,16 +3203,23 @@ bool MainWindow::Plays(const QString& app) {
 }
 
 bool MainWindow::Play(const QString& chosen, const QString& app, QString& error) {
-    // A game on several discs starts on the disc it was left on (kept by the menu's "Change disc").
     QString path = chosen;
     QStringList discs = Discs::Of(chosen);
     if (discs.size() > 1) {
         const QString kept = QSettings().value(QStringLiteral("discs/") + Discs::GroupKey(chosen)).toString();
-        if (discs.contains(kept) && QFileInfo::exists(kept)) {
-            path = kept;
+        QHash<QString, QString> ids, titles;
+        QString selected = chosen;
+        for (const QString& file : std::as_const(discs)) {
+            if (QFileInfo(file) == QFileInfo(chosen)) selected = file;
+            Identify::Game game;
+            if (Identify::IdentifyFile(file.toStdString(), game) == Identify::Result::Found) {
+                const QString id = QString::fromStdString(game.id);
+                ids.insert(file, id);
+                titles.insert(id, HomeWindow::TitleRecordKey(id));
+            }
         }
-        discs.removeAll(path);
-        discs.prepend(path);
+        discs = Discs::ForLaunch(discs, selected, kept, ids, titles);
+        path = discs.first();
     }
     // A file that is not there (a link to a folder since moved) is said here, before a game
     // that plays is stopped, an add-on started or a core handed a file it can only log.
@@ -3368,6 +3391,15 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
         ShowGame(false);
         return false;
     }
+    const QString system = QString::fromUtf8(info.key);
+    home->Sizing().BeginGame([this, system]() -> QRect {
+        if (!current || !current->session || !current->session->Running() || pages->currentWidget() != screen ||
+            system == QStringLiteral("3ds") || system == QStringLiteral("nds")) {
+            return {};
+        }
+        const auto rect = current->session->PictureRect();
+        return {rect.x, rect.y, rect.width, rect.height};
+    });
     // Its other discs, for the menu's "Change disc".
     playing_discs = discs;
     for (qsizetype i = 1; i < discs.size(); ++i) {
@@ -5701,7 +5733,8 @@ void MainWindow::ShowFoundGames(const std::map<QString, QList<OwnGame>>& found) 
         QStringList groups; // beside `once`: each row's disc group, or empty
         for (OwnGame game : std::as_const(readable)) {
             const int disc = Discs::Number(QFileInfo(game.path).fileName());
-            const QString group = disc > 0 ? Discs::GroupKey(game.path) : QString();
+            const QString group = disc > 0 ? Discs::GroupKey(game.path) + QChar::Null + HomeWindow::TitleRecordKey(game.id)
+                                           : QString();
             if (disc > 0) {
                 game.title = Discs::WithoutDisc(game.title);
                 if (const qsizetype at = groups.indexOf(group); at >= 0) {
@@ -6041,6 +6074,9 @@ void MainWindow::WriteOwnFile(const QString& key, bool stats, bool scanned) {
 }
 
 void MainWindow::ShowGame(bool shown) {
+    if (!shown) {
+        home->Sizing().EndGame();
+    }
     pages->setCurrentWidget(shown ? static_cast<QWidget*>(screen) : static_cast<QWidget*>(home));
     // The page under the game takes no keys while it plays; the Steam Controller is the game's.
     home->SetPlaying(shown);
@@ -6562,6 +6598,13 @@ void MainWindow::PollPads() {
         }
         was_always = read_always;
         if (!can_read) {
+            if (start_mask != 0 && (start_down & ~start_held) != 0) {
+                // Said in the log, so that a press that does nothing can be told apart from one
+                // that never arrived.
+                qInfo("lookup mode: start pressed but not possible now (game %s, page %s, session %s)",
+                      current != nullptr ? "running" : "none", pages->currentWidget() == screen ? "game" : "settings or library",
+                      ReaderUi::ReaderSession::Instance().IsActive() ? "active" : "not active");
+            }
             if (reader != nullptr && reader->Reading()) {
                 reader->SetReading(false);
             }
@@ -6745,6 +6788,19 @@ void MainWindow::PollPads() {
             if (open_popup != nullptr && open_popup->Popup() != nullptr) {
                 open_popup->Popup()->RefreshPad();
             }
+        }
+        // What the controller does now, for the input drawn in Lookup mode (ShowReadHud).
+        read_input_buttons = 0;
+        for (int sdl = 0; sdl <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT; ++sdl) {
+            read_input_buttons |= button(sdl) ? 1U << sdl : 0;
+        }
+        static constexpr SDL_GameControllerAxis input_axes[] = {
+            SDL_CONTROLLER_AXIS_LEFTX,  SDL_CONTROLLER_AXIS_LEFTY,        SDL_CONTROLLER_AXIS_RIGHTX,
+            SDL_CONTROLLER_AXIS_RIGHTY, SDL_CONTROLLER_AXIS_TRIGGERLEFT, SDL_CONTROLLER_AXIS_TRIGGERRIGHT};
+        for (int i = 0; i < 6; ++i) {
+            const int from_pad = pad != nullptr ? SDL_GameControllerGetAxis(pad, input_axes[i]) : 0;
+            const int from_steam = steam_axes[i];
+            read_input_axes[i] = static_cast<float>(std::abs(from_steam) > std::abs(from_pad) ? from_steam : from_pad) / 32767.0F;
         }
         ShowReadHud();
         static uint32_t popup_held = 0;
@@ -7690,9 +7746,25 @@ void MainWindow::ShowReadHud() {
             hints.append({upper, QStringLiteral("STOP")});
         }
     }
+    std::optional<HomeWindow::PadInput> input;
+#ifndef HOME_PUBLIC
+    if (said && settings.ReadInputShown()) {
+        input = HomeWindow::PadInput{read_input_buttons,       read_input_axes[0], read_input_axes[1], read_input_axes[2],
+                                     read_input_axes[3],       std::max(0.0F, read_input_axes[4]),
+                                     std::max(0.0F, read_input_axes[5])};
+    }
+#endif
     QString shown = mark;
     for (const auto& [caps, action] : std::as_const(hints)) {
         shown += QLatin1Char('|') + caps.join(QLatin1Char(' ')) + QLatin1Char(' ') + action;
+    }
+    if (input) {
+        // Drawn again when a button or a stick (to a tenth of its travel) changes.
+        const auto tenth = [](float value) { return QString::number(std::lround(value * 10)); };
+        shown += QStringLiteral("|input %1").arg(input->buttons);
+        for (const float value : {input->left_x, input->left_y, input->right_x, input->right_y, input->left_trigger, input->right_trigger}) {
+            shown += QLatin1Char(' ') + tenth(value);
+        }
     }
     if (shown == read_hud_shown) {
         return;
@@ -7702,8 +7774,8 @@ void MainWindow::ShowReadHud() {
         reader->Overlay()->SetHud(nullptr);
         return;
     }
-    reader->Overlay()->SetHud([this, reader, mark, hints](QPainter& painter, const QRect&) {
-        home->PaintReadingHud(painter, reader->PictureArea(), mark, hints);
+    reader->Overlay()->SetHud([this, reader, mark, hints, input](QPainter& painter, const QRect&) {
+        home->PaintReadingHud(painter, reader->PictureArea(), mark, hints, input);
     });
 }
 
@@ -8123,6 +8195,9 @@ void MainWindow::OpenMenu(const QString& at) {
     add(QStringLiteral("Full screen  ·  %1").arg(on_off(isFullScreen())), [this] {
         ToggleFullScreen();
     });
+    if (home->Sizing().CanFit()) {
+        add(QStringLiteral("Fit window to game"), [this] { home->Sizing().Fit(); });
+    }
     // The session's figures in the corner over the game, the same switch as the setting.
     const bool stats_shown = ReaderUi::ReaderSession::Instance().Settings().SessionHud();
     add(stats_shown ? QStringLiteral("Hide stats") : QStringLiteral("Show stats"), [stats_shown] {
@@ -8682,7 +8757,7 @@ void MainWindow::OpenDiscPicker() {
             if (current != nullptr && !current->session->InsertDisc(static_cast<int32_t>(i))) {
                 ReaderUi::Notify(QStringLiteral("Couldn't change disc"));
             } else if (i < static_cast<uint32_t>(playing_discs.size())) {
-                // The game starts on this disc next time.
+                // Restore this disc on the next launch where the set allows it.
                 QSettings().setValue(QStringLiteral("discs/") + Discs::GroupKey(playing_discs[i]), playing_discs[i]);
             }
         });

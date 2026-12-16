@@ -100,7 +100,10 @@ static int CharLen(OpenBGI_t* o, const char* p)
 	if(!*p)
 		return 0;
 	if(o->enc.textUtf8)
-		return Utf8_SeqLen((const uint8_t*)p);
+	{ // Utf8_SeqLen is 0 for an ASCII byte and for a byte that starts no sequence: one byte
+		int n = Utf8_SeqLen((const uint8_t*)p);
+		return n ? n : 1;
+	}
 	return Sjis_IsLead((uint8_t)p[0]) && p[1] ? 2 : 1;
 }
 

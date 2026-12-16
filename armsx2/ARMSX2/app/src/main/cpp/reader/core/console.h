@@ -30,7 +30,7 @@ inline constexpr bool GamePageWithoutHyphens = true;
 
 /// The published list of game scripts (PCSX2 Reader's: the same scripts), and the system it names.
 inline constexpr char ScriptIndexUrl[] =
-    "https://raw.githubusercontent.com/sommepo/pcsx2-reader/main/reader/profiles/index.json";
+    "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/ps2/index.json";
 inline constexpr char ScriptSystem[] = "ps2";
 
 /// The first controller's inputs the reader presses, by the emulator's numbers

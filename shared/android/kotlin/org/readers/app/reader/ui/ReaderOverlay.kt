@@ -18,6 +18,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -1105,7 +1106,7 @@ class ReaderOverlay(
     }
 
     /**
-     * Looks up the word under the cursor, at once, unless it is the open popup's (its own word,
+     * Looks up the word after the pointer rests, unless it is the open popup's (its own word,
      * a word under it, the gap between them: [keptByPopup]).
      */
     private fun hover() {
@@ -1114,8 +1115,8 @@ class ReaderOverlay(
         val target = under(x, y)
         val kept = keptByPopup(x, y, target)
         lookups.cursorMoved(kept)
-        if (!pointed || lookups.isAsking || kept) {
-            removeCallbacks(hoverLookup)
+        if (!pointed || lookups.isAsking || kept || ReadMode.active) {
+            cancelHover()
             return
         }
         if (target?.key == hovered) return
@@ -1164,7 +1165,14 @@ class ReaderOverlay(
         return null
     }
 
+    private fun cancelHover() {
+        removeCallbacks(hoverLookup)
+        hovered = null
+        resting = null
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelHover()
         if (clicking) return super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // The line's panel and an open popup on the trackpad's display are tapped as themselves:
@@ -1373,13 +1381,20 @@ class ReaderOverlay(
     /** Whether lookup mode was on at its last change: going into the popup and out is no new start. */
     private var readModeWasOn = false
 
+    override fun onReadInput() {
+        if (!secondary) postInvalidateOnAnimation()
+    }
+
     override fun onReadModeChanged() {
         if (secondary) return
         val started = ReadMode.active && !readModeWasOn
         readModeWasOn = ReadMode.active
         if (ReadMode.active) {
             // Only a new start lands on the line's first word; into the popup and back keeps the word in hand.
-            if (started) rebuildReadWords(resetPosition = true)
+            if (started) {
+                cancelHover()
+                rebuildReadWords(resetPosition = true)
+            }
         } else {
             removeCallbacks(readLookup)
             readWords = emptyList()
@@ -1451,7 +1466,7 @@ class ReaderOverlay(
 
     private fun scheduleReadLookup() {
         removeCallbacks(readLookup)
-        postDelayed(readLookup, 100L)
+        post(readLookup) // Coalesce steps in one event loop without a pointer dwell.
     }
 
     private fun rebuildReadWords(resetPosition: Boolean) {
@@ -1495,9 +1510,10 @@ class ReaderOverlay(
                     val known = if (first != null) miner.knownNow(placed.presented, first, span.first..span.last) else null
                     val notInAnki = known != null &&
                         (known.answer == AnkiIndex.Answer.ABSENT || known.answer == AnkiIndex.Answer.PRESENT && known.reviewed == false)
-                    val rank = first?.let { org.readers.app.reader.dict.DictionaryLookup.harmonicRank(it.frequencies) }
+                    val rank = first?.let { org.readers.app.reader.dict.DictionaryLookup.shownRank(it.frequencies) }
                     val unknown = WordWalk.isNew(notInAnki, rank, ReadMode.skipRank)
-                    built.add(WordWalk.Word(ti, span, mark, unknown))
+                    val common = WordWalk.isCommon(rank, ReadMode.stepSkipRank)
+                    built.add(WordWalk.Word(ti, span, mark, unknown, common))
                 }
             }
             post {
@@ -1523,6 +1539,63 @@ class ReaderOverlay(
         textSize = dp(11f).toFloat()
         letterSpacing = 0.12f
         isFakeBoldText = true
+    }
+
+    private val inputLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x96C4C9D1.toInt() }
+    private val inputFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F4F2.toInt() }
+    private val inputBox = RectF()
+
+    /**
+     * A small controller at (left, top), each held button filled: the shoulders and triggers along
+     * its top, the d-pad and the face buttons at its sides, Select, Home and Start between them, the
+     * sticks below with a dot where each leans (ReadMode.Input). Drawn in units of 132 by 74, as the
+     * desktop's.
+     */
+    private fun drawPadInput(canvas: Canvas, left: Float, top: Float) {
+        val unit = dp(1f).toFloat()
+        val keys = ReadMode.Input.keys
+        val tenths = ReadMode.Input.tenths
+        fun held(code: Int) = code in keys
+        inputLine.strokeWidth = unit
+        inputBox.set(left, top, left + 132 * unit, top + 74 * unit)
+        canvas.drawRoundRect(inputBox, 12 * unit, 12 * unit, readHudBg)
+        fun part(x: Float, y: Float, w: Float, h: Float, on: Boolean, radius: Float) {
+            inputBox.set(left + x * unit, top + y * unit, left + (x + w) * unit, top + (y + h) * unit)
+            if (on) canvas.drawRoundRect(inputBox, radius * unit, radius * unit, inputFill)
+            else {
+                inputBox.inset(unit / 2, unit / 2)
+                canvas.drawRoundRect(inputBox, radius * unit, radius * unit, inputLine)
+            }
+        }
+        fun trigger(x: Float, code: Int, tenth: Int) {
+            val amount = if (held(code)) 1f else (tenth / 10f).coerceIn(0f, 1f)
+            part(x, 7f, 9f, 9f, false, 2f)
+            if (amount > 0f) part(x, 7f + 9f * (1 - amount), 9f, 9f * amount, true, 2f)
+        }
+        trigger(10f, KeyEvent.KEYCODE_BUTTON_L2, tenths[4])
+        part(22f, 9f, 24f, 7f, held(KeyEvent.KEYCODE_BUTTON_L1), 3f)
+        part(86f, 9f, 24f, 7f, held(KeyEvent.KEYCODE_BUTTON_R1), 3f)
+        trigger(113f, KeyEvent.KEYCODE_BUTTON_R2, tenths[5])
+        part(24.5f, 25f, 7f, 8f, held(KeyEvent.KEYCODE_DPAD_UP), 1.5f)
+        part(24.5f, 39f, 7f, 8f, held(KeyEvent.KEYCODE_DPAD_DOWN), 1.5f)
+        part(17f, 32.5f, 8f, 7f, held(KeyEvent.KEYCODE_DPAD_LEFT), 1.5f)
+        part(31f, 32.5f, 8f, 7f, held(KeyEvent.KEYCODE_DPAD_RIGHT), 1.5f)
+        // The face buttons by place: A the bottom, B the right, X the left, Y the top.
+        part(99.5f, 39.5f, 9f, 9f, held(KeyEvent.KEYCODE_BUTTON_A), 4.5f)
+        part(107.5f, 31.5f, 9f, 9f, held(KeyEvent.KEYCODE_BUTTON_B), 4.5f)
+        part(91.5f, 31.5f, 9f, 9f, held(KeyEvent.KEYCODE_BUTTON_X), 4.5f)
+        part(99.5f, 23.5f, 9f, 9f, held(KeyEvent.KEYCODE_BUTTON_Y), 4.5f)
+        part(51f, 31f, 9f, 5f, held(KeyEvent.KEYCODE_BUTTON_SELECT), 2.5f)
+        part(62f, 29f, 8f, 8f, held(KeyEvent.KEYCODE_BUTTON_MODE), 4f)
+        part(72f, 31f, 9f, 5f, held(KeyEvent.KEYCODE_BUTTON_START), 2.5f)
+        fun stick(cx: Float, cy: Float, x: Int, y: Int, code: Int) {
+            part(cx - 9, cy - 9, 18f, 18f, held(code), 9f)
+            val dotX = left + (cx + x / 10f * 5.5f) * unit
+            val dotY = top + (cy + y / 10f * 5.5f) * unit
+            canvas.drawCircle(dotX, dotY, 3 * unit, if (held(code)) readHudBg else inputFill)
+        }
+        stick(48f, 57f, tenths[0], tenths[1], KeyEvent.KEYCODE_BUTTON_THUMBL)
+        stick(84f, 57f, tenths[2], tenths[3], KeyEvent.KEYCODE_BUTTON_THUMBR)
     }
 
     private fun drawReadMode(canvas: Canvas) {
@@ -1563,6 +1636,11 @@ class ReaderOverlay(
             val top = dp(12f).toFloat()
             canvas.drawRoundRect(left, top, left + tw + padX * 2, top + boxH, dp(4f).toFloat(), dp(4f).toFloat(), readHudBg)
             canvas.drawText(label, left + padX, top + padY - fm.ascent, readHudText)
+        }
+        if (ReadMode.showInput) {
+            val fm = readHudText.fontMetrics
+            val markBottom = dp(12f) + (fm.descent - fm.ascent) + dp(6f) * 2
+            drawPadInput(canvas, dp(12f).toFloat(), if (ReadMode.showMark) markBottom + dp(6f) else dp(12f).toFloat())
         }
         // Bottom controller hints.
         if (ReadMode.showHints && !choices) {

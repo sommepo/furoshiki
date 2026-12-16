@@ -80,7 +80,7 @@ object Places {
     fun extraCore(key: String) = registry.extra[key]
 
     fun refreshCores(context: Context, installed: Collection<CoreStore.Installed> = CoreStore.installed(CoreStore.folder(context)).values) {
-        registry = Registry(installed, BuildConfig.FUROSHIKI_RELEASE.ifEmpty { "dev" })
+        registry = Registry(installed, CoreStore.program())
     }
 
     /** Include games already scanned for systems whose core has since been removed. */
@@ -166,6 +166,23 @@ object Places {
             else -> saves
         }
     }
+
+    /**
+     * Where [key]'s save files are, for a look that must leave the disk as it is: unlike
+     * [console] and [savedata], no folder is made.
+     */
+    fun savesPlace(context: Context, key: String): File = savesPlace(root(context), key, chosenSaves(context, key))
+
+    /** [savesPlace] under the app's files folder [root], with the folder chosen for the saves, if any. */
+    fun savesPlace(root: File, key: String, chosen: String?): File = when {
+        // Vita3K's own memory card, in the core's data folder ([savedata]).
+        key == "psvita" -> File(root, "consoles/$key/data/fs/ux0/user/00/savedata")
+        chosen != null -> File(chosen)
+        else -> File(root, "consoles/$key/saves")
+    }
+
+    /** Whether [folder] has a file anywhere in it: folders alone, however many, are not saves. */
+    fun holdsFiles(folder: File): Boolean = folder.isDirectory && folder.walkTopDown().any { it.isFile }
 
     fun corePath(context: Context, file: String): String {
         // A core installed into the app's own files folder (cores/<id>/, as downloaded cores will

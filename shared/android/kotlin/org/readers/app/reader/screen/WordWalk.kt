@@ -18,13 +18,15 @@ object WordWalk {
 
     /**
      * One word on screen, with its source text index, span and drawn bounds. [unknown] is true
-     * for a word the shoulder buttons stop at ([isNew]).
+     * for a word the shoulder buttons stop at ([isNew]), [common] for one the d-pad passes over
+     * ([isCommon]).
      */
     data class Word(
         val text: Int,
         val span: Span,
         val place: Area?,
         val unknown: Boolean = false,
+        val common: Boolean = false,
     )
 
     enum class Way { LEFT, RIGHT, UP, DOWN }
@@ -68,32 +70,51 @@ object WordWalk {
      */
     fun isNew(notInAnki: Boolean, rank: Long?, skipRank: Int): Boolean {
         if (!notInAnki) return false
-        return !(skipRank > 0 && rank != null && rank >= 1 && rank <= skipRank)
+        return !isCommon(rank, skipRank)
     }
 
     /**
-     * Initial word index when a line appears: the first new word ([isNew]), else the first
-     * word, restricted to [text] when non-negative. Returns -1 if there is no word.
+     * True for a word the d-pad passes over: its [rank] in the frequency dictionaries is
+     * [skipRank] or lower, whether it is in Anki or not. A word without a rank is never common,
+     * and [skipRank] 0 passes no word over.
+     */
+    fun isCommon(rank: Long?, skipRank: Int): Boolean =
+        skipRank > 0 && rank != null && rank >= 1 && rank <= skipRank
+
+    /**
+     * Initial word index when a line appears: the first new word ([isNew]), else the first word
+     * that is not common ([isCommon]), else the first word, restricted to [text] when
+     * non-negative. Returns -1 if there is no word.
      */
     fun landing(words: List<Word>, text: Int = -1): Int {
         var first = -1
+        var plain = -1
         for (i in words.indices) {
             if (text >= 0 && words[i].text != text) continue
             if (words[i].unknown) return i
             if (first < 0) first = i
+            if (plain < 0 && !words[i].common) plain = i
         }
-        return first
+        return if (plain >= 0) plain else first
     }
 
-    /** Next ([by] = 1) or previous ([by] = -1) drawn word; returns [at] if none exists. */
+    /**
+     * Next ([by] = 1) or previous ([by] = -1) drawn word that is not common; when every drawn
+     * word that way is common, the next drawn word, so the d-pad never stops while there is a
+     * word that way. Returns [at] if none exists.
+     */
     fun step(words: List<Word>, at: Int, by: Int): Int {
         if (by == 0) return at
+        var any = at
         var i = at + by
         while (i in words.indices) {
-            if (drawn(words[i])) return i
+            if (drawn(words[i])) {
+                if (!words[i].common) return i
+                if (any == at) any = i
+            }
             i += by
         }
-        return at
+        return any
     }
 
     /** Next or previous drawn word that is new ([isNew]); returns [at] if none exists. */
@@ -107,7 +128,10 @@ object WordWalk {
         return at
     }
 
-    /** Nearest drawn word on the adjacent line/column in direction [way]; returns [at] if none. */
+    /**
+     * Nearest drawn word on the adjacent line/column in direction [way], one that is not common
+     * when that line has one; returns [at] if none.
+     */
     fun nearest(words: List<Word>, at: Int, way: Way): Int {
         if (at !in words.indices || !drawn(words[at])) return at
         val from = words[at].place!!
@@ -144,21 +168,26 @@ object WordWalk {
         }
         if (nearestLine < 0f) return at
 
-        var best = at
-        var bestAside = 0f
-        var bestFar = 0f
-        for (i in words.indices) {
-            if (i == at || !drawn(words[i])) continue
-            val far = along(words[i].place!!)
-            if (far <= thick * 0.5f || far > nearestLine + thick * 0.5f) continue
-            val off = aside(words[i].place!!)
-            if (best == at || off < bestAside || (off == bestAside && far < bestFar)) {
-                best = i
-                bestAside = off
-                bestFar = far
+        // The closest across in that line, first among its words that are not common.
+        fun closest(skipCommon: Boolean): Int {
+            var best = at
+            var bestAside = 0f
+            var bestFar = 0f
+            for (i in words.indices) {
+                if (i == at || !drawn(words[i]) || (skipCommon && words[i].common)) continue
+                val far = along(words[i].place!!)
+                if (far <= thick * 0.5f || far > nearestLine + thick * 0.5f) continue
+                val off = aside(words[i].place!!)
+                if (best == at || off < bestAside || (off == bestAside && far < bestFar)) {
+                    best = i
+                    bestAside = off
+                    bestFar = far
+                }
             }
+            return best
         }
-        return best
+        val best = closest(skipCommon = true)
+        return if (best != at) best else closest(skipCommon = false)
     }
 
     /** Moves from [at] in direction [way], swapping axes for [vertical] text. */

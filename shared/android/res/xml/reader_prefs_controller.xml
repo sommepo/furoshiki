@@ -82,6 +82,12 @@
             app:defaultValue="1000"
             app:title="@string/reader_pref_read_skip_rank"
             app:iconSpaceReserved="false" />
+        <!-- In lookup mode the d-pad skips words this common or more, in Anki or not (WordWalk.isCommon); 250 by default, 0 is off. -->
+        <EditTextPreference
+            app:key="reader_read_step_skip_rank"
+            app:defaultValue="250"
+            app:title="@string/reader_pref_read_step_skip_rank"
+            app:iconSpaceReserved="false" />
         <!-- In lookup mode the shoulder buttons stop on words with fewer Anki reviews than this; 0 is off. -->
         <EditTextPreference
             app:key="reader_read_min_reviews"

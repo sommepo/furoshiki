@@ -517,6 +517,18 @@ TEST_CASE("Dictionary: frequencies and pitch are those of the right reading",
     REQUIRE(DictionaryLookup::HarmonicRank(
                 {Frequency{QStringLiteral("a"), QStringLiteral("800"), 800.0, true},
                  Frequency{QStringLiteral("b"), QStringLiteral("1500"), 1500.0, true}}) == 1043);
+    // The rank the popup shows: one list's smallest figure (it ranks the word once per reading),
+    // then the mean across lists. Averaging every figure would give 467 and pass a limit of 250.
+    const QList<Frequency> basho{Frequency{QStringLiteral("JPDB"), QStringLiteral("242"), 242.0, true},
+                                 Frequency{QStringLiteral("JPDB"), QStringLiteral("6500"), 6500.0, true}};
+    REQUIRE(DictionaryLookup::HarmonicRank(basho) == 467);
+    REQUIRE(DictionaryLookup::ShownRank(basho) == 242);
+    REQUIRE(DictionaryLookup::ShownRank(
+                {Frequency{QStringLiteral("a"), QStringLiteral("800"), 800.0, true},
+                 Frequency{QStringLiteral("a"), QStringLiteral("9000"), 9000.0, true},
+                 Frequency{QStringLiteral("b"), QStringLiteral("1500"), 1500.0, true},
+                 Frequency{QStringLiteral("c"), QStringLiteral("high"), std::nullopt, false}}) == 1043);
+    REQUIRE_FALSE(DictionaryLookup::ShownRank(kau.frequencies).has_value());
 }
 
 TEST_CASE("Dictionary: of two words of the same length, the more common comes first",

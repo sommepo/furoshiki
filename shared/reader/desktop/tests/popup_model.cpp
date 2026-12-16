@@ -219,7 +219,7 @@ TEST_CASE("PopupModel: pitch accents with their readings, and a glossary's pictu
             QStringLiteral("data:image/png;base64,AAAA"));
 }
 
-TEST_CASE("ReaderSettings: the popup's look follows the shelf's theme unless chosen", "[reader][popup]") {
+TEST_CASE("ReaderSettings: Kon stays independent of the shelf unless Match theme is selected", "[reader][popup]") {
     REQUIRE(ReaderSettings::PopupThemeOfShelf(QStringLiteral("kon")) == QStringLiteral("kon"));
     REQUIRE(ReaderSettings::PopupThemeOfShelf(QStringLiteral("solarized")) == QStringLiteral("solarized-dark"));
     REQUIRE(ReaderSettings::PopupThemeOfShelf(QStringLiteral("paper")) == QStringLiteral("paper"));
@@ -232,6 +232,7 @@ TEST_CASE("ReaderSettings: the popup's look follows the shelf's theme unless cho
     REQUIRE(ReaderSettings::ResolvePopupTheme(QStringLiteral("console")) == QStringLiteral("console"));
     ReaderSettings::SetPopupThemeDefault(QStringLiteral("console"));
     REQUIRE(ReaderSettings::ResolvePopupTheme(QStringLiteral("auto")) == QStringLiteral("console"));
+    REQUIRE(ReaderSettings::ResolvePopupTheme(QString()) == QStringLiteral("kon"));
 }
 
 TEST_CASE("ReaderSettings: a dictionary's kind is given and taken back", "[reader][popup]") {

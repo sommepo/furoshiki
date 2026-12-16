@@ -8,14 +8,14 @@
 <a href="COPYING"><img src="https://img.shields.io/github/license/sommepo/furoshiki?label=license&color=dfb317" alt="License"></a>
 </p>
 
-<p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck, and Android with built-in emulators, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
+<p align="center"><b>A Japanese game launcher for Windows, Linux, Steam Deck, and Android with downloadable emulator cores, direct text extraction, dictionary popups, and Anki sentence mining.</b><br>
 Point at, tap, or step through exact in-game text with a controller, look up words on screen, and send cards straight to Anki.</p>
 
-<p align="center"><b>Latest release (0.6.6):</b>
-<a href="../../releases/download/v0.6.6/Furoshiki-0.6.6-android.apk">Android 0.6.6</a> ·
-<a href="../../releases/download/v0.6.6/Furoshiki-0.6.6-windows.zip">Windows 0.6.6</a> ·
-<a href="../../releases/download/v0.6.6/Furoshiki-0.6.6-linux.tar.gz">Linux 0.6.6</a> ·
-<a href="../../releases/download/v0.6.6/Furoshiki-0.6.6-steamdeck.tar.gz">Steam Deck 0.6.6</a> ·
+<p align="center"><b>Latest release (0.7.0):</b>
+<a href="../../releases/download/v0.7.0/Furoshiki-0.7.0-android.apk">Android 0.7.0</a> ·
+<a href="../../releases/download/v0.7.0/Furoshiki-0.7.0-windows.zip">Windows 0.7.0</a> ·
+<a href="../../releases/download/v0.7.0/Furoshiki-0.7.0-linux.tar.gz">Linux 0.7.0</a> ·
+<a href="../../releases/download/v0.7.0/Furoshiki-0.7.0-steamdeck.tar.gz">Steam Deck 0.7.0</a> ·
 <a href="#scoop-windows">Scoop (Windows)</a> ·
 <a href="../../releases">all releases</a></p>
 
@@ -31,7 +31,7 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="docs/supported-games.md">Supported games</a>
 </p>
 
-<p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Looking up 風呂敷 with the mouse in Subarashiki Hibi (PC) on the desktop: the popup opens over the word and goes through its Words, Grammar and Kanji tabs"></p>
+<p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Looking up 風呂敷 with the mouse in Subarashiki Hibi (BGI) on the desktop: the popup opens over the word and goes through its Words, Grammar and Kanji tabs"></p>
 
 ## Scoop (Windows)
 
@@ -53,7 +53,9 @@ Settings, dictionaries and saves are kept outside Scoop's folder, so updating ke
 
 ## Game scripts
 
-Furoshiki reads exact Japanese text and character positions straight from emulator RAM using lightweight Lua **game scripts** ([sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts)). Seven emulator cores on Android (PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, DS) and six on Windows and Linux are built into one app alongside local Yomitan dictionaries, VNDB character name cards, and one-press Anki sentence mining (word, sentence, screenshot, and line audio).
+Furoshiki reads exact Japanese text and character positions straight from the game's memory using lightweight Lua **game scripts** ([sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts)). Cores for seven consoles on Android (PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, DS) and six on Windows and Linux, and for two visual novel engines on all three (AliceSoft's System 4 and BGI), play the games inside one app alongside local Yomitan dictionaries, VNDB character name cards, and one-press Anki sentence mining (word, sentence, screenshot, and line audio).
+
+Furoshiki itself comes without cores. It offers the ones your games need during setup, and you can add, update, roll back, or remove each one under **Settings › Cores**.
 
 - **Exact text, no OCR errors:** Scripts read dialogue, speakers, furigana, and choices directly from game memory, placing interactive hitboxes over every character on screen.
 - **Character name cards:** Supported titles include [VNDB](https://vndb.org)-backed character dictionaries prioritised ahead of general dictionaries.
@@ -65,7 +67,7 @@ Furoshiki reads exact Japanese text and character positions straight from emulat
 <p align="center"><img src="home/publish/media/game-scripts.png" width="760" alt="Settings › Game scripts on the desktop in the Kon theme listing supported games by console with script, names, library, cover, and spine status"></p>
 
 <details>
-<summary><b>Currently supported games (60 games across 7 consoles)</b></summary>
+<summary><b>Currently supported games (67 games across 7 consoles and 2 visual novel engines)</b></summary>
 
 | Console | Game | Japanese title | ID |
 | --- | --- | --- | --- |
@@ -129,10 +131,17 @@ Furoshiki reads exact Japanese text and character positions straight from emulat
 | PS Vita | [WHITE ALBUM 2: Shiawase no Mukougawa](https://vndb.org/v7771) | WHITE ALBUM 2 幸せの向こう側 | PCSG00249 |
 | PS Vita | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない | PCSG00299 |
 | PS Vita | [Zero Escape: Virtue's Last Reward](https://vndb.org/v7809) | 極限脱出ADV 善人シボウデス | PCSG00020 |
+| System 4 | [Rance 01: Quest for Hikari](https://vndb.org/v14022) | ランス01 光をもとめて | RANCE01 |
+| System 4 | [Rance 02: The Rebellious Maidens](https://vndb.org/v18970) | ランス02 反逆の少女たち | RANCE02 |
+| System 4 | [Rance VI: Collapse of Zeth](https://vndb.org/v2047) | ランス6 ゼス崩壊 | RANCE6 |
+| System 4 | [Sengoku Rance](https://vndb.org/v487) | 戦国ランス | RANCE7 |
+| BGI | [Subarashiki Hibi ~Furenzoku Sonzai~](https://vndb.org/v3144) | 素晴らしき日々～不連続存在～ (10th Anniversary) | SUBARASHIKIHIBI10TH |
+| BGI | [Sakura no Uta -Sakura no Mori no Ue o Mau-](https://vndb.org/v562) | サクラノ詩－櫻の森の上を舞う－ | SAKURANOUTA |
+| BGI | [Ao no Kanata no Four Rhythm](https://vndb.org/v12849) (experimental) | 蒼の彼方のフォーリズム | AONOKANATANOFOURRHYTHM |
 
 </details>
 
-See [Consoles and supported games](docs/supported-games.md) for emulator details and what each script reads, and [Adding a game](docs/adding-a-game.md) to add your own.
+See [Consoles and supported games](docs/supported-games.md) for each core and what each script reads, and [Adding a game](docs/adding-a-game.md) to add your own.
 
 ## Controller-first experience
 
@@ -158,7 +167,7 @@ Furoshiki keeps a searchable session **Backlog** of every line read (from game s
 
 ## Steam Deck
 
-Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.6.6-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
+Furoshiki is supported and tested on the **Steam Deck** (SteamOS 3) with a dedicated portable package (`Furoshiki-0.7.0-steamdeck.tar.gz`) that installs into Steam's Game Mode with custom artwork, requires no root password, and leaves SteamOS untouched.
 
 - **Native back grips and trackpads:** Leave Steam's controller layout at default. Furoshiki reads `L4`/`L5`/`R4`/`R5` directly (Pause game, Pause stats, Game menu, Backlog) and drives the right trackpad as a pointer (with haptics) and the left trackpad for scrolling.
 - **60 fps GPU popup & background Anki:** Popups are GPU-accelerated on the Deck, and Anki (with AnkiConnect) can auto-launch in the background during Game Mode and sync on exit.
@@ -201,7 +210,7 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 | --- | --- |
 | [Setup and installation](docs/setup.md) | Downloads, dependencies, Windows/Linux/Android setup, BIOS folders, dictionary import, and Syncthing statistics sharing |
 | [Steam Deck setup guide](docs/steam-deck.md) | Portable SteamOS install, Game Mode artwork, back grips, trackpads, background AnkiConnect, and launch options |
-| [Consoles and supported games](docs/supported-games.md) | Built-in emulator cores and the full list of scripted games by console |
+| [Consoles and supported games](docs/supported-games.md) | The cores Furoshiki can download and the full list of scripted games by console and engine |
 | [Reading, popups, and controller controls](docs/reading.md) | Dictionary lookups, VNDB character names, Anki cards, backlog, keyboard shortcuts, and full controller reading bindings |
 | [Offline word audio](docs/word-audio.md) | Setting up local Japanese word audio (`android.db` or `entries.db`) from Anki's Local Audio Server add-on on desktop and Android |
 | [Desktop features, OCR, themes, and settings](docs/desktop.md) | Windows PC game hooks, OCR built in (meikiocr, VOCR6, Screen AI, OneOCR, Google Lens), library themes, CRT filter, and Settings |
@@ -213,7 +222,7 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 
 Report bugs or ask questions in [Issues](../../issues). Please do not report Furoshiki issues to upstream emulator projects. Furoshiki is not affiliated with them, or with Sony, Sega, or Nintendo.
 
-Furoshiki and its cores are free software under the [GNU General Public License, version 3](COPYING) (also included in `home/`, `cores/`, and `shared/`). Each bundled emulator retains its own licence and notices in its folder; see [NOTICES.md](NOTICES.md) for full attributions, [titles/LICENSE](titles/LICENSE) for VNDB character name data (ODbL), and each script's header for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
+Furoshiki is free software under the [GNU General Public License, version 3](COPYING) (also included in `home/`, `cores/`, and `shared/`). Each core is a separate download that keeps its own licence and notices, in its folder here and inside its download: the console cores are distributed under the GPL version 3, the System 4 core (xsystem4) under the GPL version 2 or later, and the BGI core (OpenBGI) under the GPL version 2 only. See [NOTICES.md](NOTICES.md) for full attributions, [titles/LICENSE](titles/LICENSE) for VNDB character name data (ODbL), and each script's header for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
 
 ## Acknowledgements
 
@@ -229,4 +238,4 @@ Furoshiki takes inspiration from projects across the language learning and emula
 - [meikiocr](https://github.com/rtr46/meikiocr), [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (VOCR6), Microsoft OneOCR, Chrome Screen AI and Google Lens for making games without dedicated scripts readable.
 - [VNDB](https://vndb.org/) for the character data behind Furoshiki's in-game name lookups.
 
-A special thank you to the developers of the emulators Furoshiki builds on. Their years of work make this project possible.
+A special thank you to the developers of the emulators and engine programs Furoshiki builds on, [xsystem4](https://github.com/nunuhara/xsystem4) and [OpenBGI](https://github.com/Cytlan/openbgi) among them. Their years of work make this project possible.

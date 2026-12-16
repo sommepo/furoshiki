@@ -278,14 +278,17 @@ class ScanService : Service() {
         fun addIdentified(last: JSONArray, found: JSONArray): JSONArray {
             val ids = HashSet<String>()
             val out = JSONArray()
+            // An entry without an id (a list written by hand, or cut off) stays as it is and stops
+            // nothing; a newly found one without an id cannot be told from the others and is left out.
             for (i in 0 until last.length()) {
-                val game = last.getJSONObject(i)
-                ids.add(game.getString("id"))
+                val game = last.optJSONObject(i) ?: continue
+                game.optString("id").takeIf { it.isNotEmpty() }?.let { ids.add(it) }
                 out.put(game)
             }
             for (i in 0 until found.length()) {
-                val game = found.getJSONObject(i)
-                if (ids.add(game.getString("id"))) out.put(game)
+                val game = found.optJSONObject(i) ?: continue
+                val id = game.optString("id")
+                if (id.isNotEmpty() && ids.add(id)) out.put(game)
             }
             return out
         }

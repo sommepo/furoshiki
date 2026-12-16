@@ -394,9 +394,10 @@
     <string name="reader_pref_read_hints">Lookup mode hints</string>
     <string name="reader_pref_read_skip_rank">Lookup frequency limit</string>
     <string name="reader_pref_read_skip_rank_off">Off</string>
+    <string name="reader_pref_read_step_skip_rank">D-pad frequency limit</string>
     <string name="reader_pref_read_min_reviews">Lookup review limit</string>
     <string name="reader_pref_cursor_speed">Pointer speed</string>
-    <string name="reader_pref_hover_delay">Popup delay</string>
+    <string name="reader_pref_hover_delay">Pointer hover delay</string>
     <string name="reader_pref_cursor_frame">Snap to characters</string>
     <string name="reader_pref_cursor_home">Jump to start of new lines</string>
     <string name="reader_pref_panel_enabled">Text panel</string>

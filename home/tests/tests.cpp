@@ -402,6 +402,7 @@ int main(int argc, char** argv) {
                                              QString::fromLatin1(game));
         };
         CHECK(!layered("reader_popup_theme").has_value());
+        CHECK(settings.Value(popup[0], {}, {}).value == QStringLiteral("kon"));
         settings.Set(QStringLiteral("popup.theme"), QStringLiteral("paper"));
         settings.Set(QStringLiteral("popup.theme"), QStringLiteral("yomitan-dark"), QStringLiteral("ps2"));
         settings.Set(QStringLiteral("popup.design"), mine.name, QStringLiteral("ps2"), QStringLiteral("SLPM-65550"));
@@ -666,11 +667,12 @@ int main(int argc, char** argv) {
         }
     }
 
-    // The window's first size: the Switch's picture, smaller only where the screen is.
-    CHECK(Home::FirstWindowSize(QSize(2560, 1400)) == QSize(1920, 1080));
-    CHECK(Home::FirstWindowSize(QSize(1920, 1080)) == QSize(1920, 1080));
-    CHECK(Home::FirstWindowSize(QSize(1920, 1009)) == QSize(1793, 1009));
-    CHECK(Home::FirstWindowSize(QSize(1280, 770)) == QSize(1280, 720));
+    // Logical desktop area after the taskbar and frame. No fixed ceiling on larger displays.
+    CHECK(Home::FirstWindowSize(QSize(2560, 1400)) == QSize(2240, 1260));
+    CHECK(Home::FirstWindowSize(QSize(3440, 1400)) == QSize(2240, 1260));
+    CHECK(Home::FirstWindowSize(QSize(1920, 1000)) == QSize(1600, 900));
+    CHECK(Home::FirstWindowSize(QSize(3840, 2100)) == QSize(3360, 1890));
+    CHECK(Home::FirstWindowSize(QSize(1280, 770)) == QSize(1152, 648));
 
 #ifndef READER_NO_SAVE_SYNC
     // A pairing link (docs/pairing.md), as server.py pair writes it, and its https form.
@@ -2281,6 +2283,15 @@ function handler(regs, index) {
         CHECK(found.size() == 3);
         CHECK(found.value(0).endsWith(QStringLiteral("(Disc 1).cue")) && found.value(2).endsWith(QStringLiteral("(Disc 3).cue")));
         CHECK(Home::Discs::GroupKey(found.value(0)) == Home::Discs::GroupKey(found.value(2)));
+        const QStringList pair = found.mid(0, 2);
+        const QString first = pair.first(), second = pair.last();
+        const QHash<QString, QString> install{{first, "ULJM06232"}, {second, "ULJM06233"}};
+        CHECK(Home::Discs::ForLaunch(pair, first, second, install, {}) == pair);
+        CHECK(Home::Discs::ForLaunch(pair, second, second, install, {}) == pair);
+        const QHash<QString, QString> distinct{{first, "A"}, {second, "B"}};
+        CHECK(Home::Discs::ForLaunch(pair, first, second, distinct, {{"A", "one"}, {"B", "two"}}) == QStringList{first});
+        CHECK(Home::Discs::ForLaunch(pair, first, second, distinct, {{"A", "one"}, {"B", "one"}}).first() == second);
+        CHECK(Home::Discs::ForLaunch(pair, first, {}, {{first, "ULJM06232"}, {second, "B"}}, {}) == QStringList{first});
         CHECK(Home::Discs::Of(QStringLiteral("/x/One (Japan).iso")) == QStringList{QStringLiteral("/x/One (Japan).iso")});
     }
 

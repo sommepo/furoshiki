@@ -5,17 +5,19 @@
 #   tools/reader/build-core-windows.sh [ninja targets...]
 #
 # The libraries come from tools/reader/setup-windows.sh (XSYSTEM4_WINDOWS_PREFIX); the compiler
-# is the other forks' MinGW (READER_MINGW, as melonds/tools/reader/env.sh names it); meson,
+# is the other forks' MinGW (READER_MINGW, or where home/tools/env.sh finds it); meson,
 # ninja, pkg-config, flex and bison come from the Linux build's conda prefix (its pkg-config
 # itself, not the wrapper that adds the prefix's own libraries). cglm is built from upstream's wrap.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
 windows="${XSYSTEM4_WINDOWS_PREFIX:-$HOME/.local/share/xsystem4-reader/windows}/root"
-mingw="${READER_MINGW:-$HOME/.local/share/eden-reader/mingw/root/usr}"
+top="$(cd "$root/.." && pwd)"
+mingw="${READER_MINGW:-$(env -i HOME="$HOME" bash -c '. "$1" >/dev/null 2>&1; echo "${READER_MINGW:-}"' _ "$top/home/tools/env.sh")}"
 build="${READER_CORE_WINDOWS_BUILD:-$root/build-core-windows}"
 jobs="${READER_JOBS:-4}"
 [ -f "$windows/mingw64/lib/libSDL2.a" ] || { echo "no Windows libraries: run tools/reader/setup-windows.sh" >&2; exit 1; }
+[ -x "$mingw/bin/x86_64-w64-mingw32-gcc-posix" ] || { echo "no MinGW compiler at $mingw: set READER_MINGW" >&2; exit 1; }
 export PATH="$host/bin:$PATH"
 # The compiler was unpacked from its packages, not installed: it finds its libraries here.
 export LD_LIBRARY_PATH="$mingw/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

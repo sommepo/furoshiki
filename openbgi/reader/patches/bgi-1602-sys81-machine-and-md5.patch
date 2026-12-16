@@ -18,23 +18,28 @@ Game: Ao no Kanata no Four Rhythm (Sprite, 2014; product name AoNoKanataNoFourRh
 
 --- a/src/vm/ops_sys81.c
 +++ b/src/vm/ops_sys81.c
-@@ -87,6 +87,101 @@
+@@ -87,6 +87,108 @@
  
  // ---- the 1.529 family -----------------------------------------------------------------
  
 +/* the user's and the computer's names, as GetUserNameA (up to 0x101
 + * bytes) and GetComputerNameA (up to 0x10) write them into out.  A fixed
 + * name is written instead: a game that mixes them into what it keeps
-+ * keeps the same on every device, and nothing of the machine is read. */
++ * keeps the same on every device, and nothing of the machine is read.
++ * An address of 0 is written to by neither. */
 +static int Opcode_Sys81_UserName(OpenBGI_t* o, Thread_t* t) // 81 08 (1.602): out →
 +{
-+	strcpy((char*)PopPtr(o, t), "OpenBGI");
++	char* out = (char*)PopPtr(o, t);
++	if(out)
++		strcpy(out, "OpenBGI");
 +	return 0;
 +}
 +
 +static int Opcode_Sys81_ComputerName(OpenBGI_t* o, Thread_t* t) // 81 09 (1.602): out →
 +{
-+	strcpy((char*)PopPtr(o, t), "OPENBGI");
++	char* out = (char*)PopPtr(o, t);
++	if(out)
++		strcpy(out, "OPENBGI");
 +	return 0;
 +}
 +
@@ -65,14 +70,15 @@ Game: Ao no Kanata no Four Rhythm (Sprite, 2014; product name AoNoKanataNoFourRh
 +	static const uint8_t R[16] = {7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21};
 +	uint32_t h[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
 +	uint64_t total = (uint64_t)len * 8;
-+	uint32_t blocks = (len + 8) / 64 + 1, b, i;
++	uint64_t blocks = ((uint64_t)len + 8) / 64 + 1, b; // 64 bits: len + 8 may not fit in 32
++	uint32_t i;
 +	for(b = 0; b < blocks; b++)
 +	{
 +		uint8_t chunk[64];
 +		uint32_t m[16], a = h[0], bb = h[1], c = h[2], d = h[3];
 +		for(i = 0; i < 64; i++)
 +		{
-+			uint64_t at = (uint64_t)b * 64 + i;
++			uint64_t at = b * 64 + i;
 +			if(at < len)
 +				chunk[i] = data[at];
 +			else if(at == len)
@@ -107,20 +113,21 @@ Game: Ao no Kanata no Four Rhythm (Sprite, 2014; product name AoNoKanataNoFourRh
 +		out[i] = (uint8_t)(h[i / 4] >> (8 * (i % 4)));
 +}
 +
-+// the MD5 of len bytes of data into out (16 bytes)
++// the MD5 of len bytes of data into out (16 bytes); nothing is written where out is 0, or data is 0 with bytes to read
 +static int Opcode_Sys81_Md5(OpenBGI_t* o, Thread_t* t) // 81 EA (1.602): out, data, len →
 +{
 +	uint32_t len = Thread_Pop(t);
 +	const uint8_t* data = (const uint8_t*)PopPtr(o, t);
 +	uint8_t* out = (uint8_t*)PopPtr(o, t);
-+	Sys81_Md5(data, len, out);
++	if(out && (data || !len))
++		Sys81_Md5(data, len, out);
 +	return 0;
 +}
 +
  // the processor brand string (0x40 bytes, runs of spaces collapsed) into out; ok 1 when the CPUID leaves exist
  static int Opcode_Sys81_CpuBrand(OpenBGI_t* o, Thread_t* t) // 81 0A: out → ok
  {
-@@ -781,7 +876,11 @@
+@@ -781,7 +883,11 @@
  		{0x3A, Opcode_Sys81_BrowseFolder, GEN_1_69_472, GEN_LAST},
  		{0x02, Opcode_Sys81_SetUiLanguage, GEN_1_662, GEN_LAST},
  		{0x03, Opcode_Sys81_GetUiLanguage, GEN_1_662, GEN_LAST},

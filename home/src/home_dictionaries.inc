@@ -483,7 +483,7 @@ void HomeWindow::ShowScripts(const QString& console) {
 
 void HomeWindow::ShowLibraryConsole(const QString& console, const QString& system) {
     const QStringList sections = ShelfSections();
-    const bool pc = console == QStringLiteral("system4") || console == QStringLiteral("openbgi") || console == QStringLiteral("pc");
+    const bool pc = IsPcEngine(console) || console == QStringLiteral("pc");
     int found = -1;
     for (int i = 0; i < sections.size(); ++i) {
         const QString& sec = sections[i];

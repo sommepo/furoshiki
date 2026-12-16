@@ -1300,6 +1300,28 @@ std::optional<qint64> DictionaryLookup::HarmonicRank(const QList<Frequency>& fre
     return static_cast<qint64>(std::llround(count / sum));
 }
 
+std::optional<qint64> DictionaryLookup::ShownRank(const QList<Frequency>& frequencies) {
+    QHash<QString, double> smallest;
+    for (const Frequency& frequency : frequencies) {
+        if (frequency.rank_based && frequency.value && *frequency.value > 0) {
+            const auto it = smallest.find(frequency.dictionary);
+            if (it == smallest.end()) {
+                smallest.insert(frequency.dictionary, *frequency.value);
+            } else if (*frequency.value < *it) {
+                *it = *frequency.value;
+            }
+        }
+    }
+    if (smallest.isEmpty()) {
+        return std::nullopt;
+    }
+    double sum = 0.0;
+    for (const double rank : std::as_const(smallest)) {
+        sum += 1.0 / rank;
+    }
+    return std::max<qint64>(1, static_cast<qint64>(std::llround(smallest.size() / sum)));
+}
+
 QList<LookupResult> DictionaryLookup::FilterWholeMatch(const QList<LookupResult>& results,
                                                        const QString& text) {
     QList<LookupResult> exact;

@@ -392,6 +392,21 @@ class DictionaryTest {
             1043L,
             DictionaryLookup.harmonicRank(listOf(Frequency("a", "800", 800.0, true), Frequency("b", "1500", 1500.0, true)))
         )
+        // The rank the popup shows: one list's smallest figure (it ranks the word once per reading),
+        // then the mean across lists. Averaging every figure would give 467 and pass a limit of 250.
+        val basho = listOf(Frequency("JPDB", "242", 242.0, true), Frequency("JPDB", "6500", 6500.0, true))
+        assertEquals(467L, DictionaryLookup.harmonicRank(basho))
+        assertEquals(242L, DictionaryLookup.shownRank(basho))
+        assertEquals(
+            1043L,
+            DictionaryLookup.shownRank(
+                listOf(
+                    Frequency("a", "800", 800.0, true), Frequency("a", "9000", 9000.0, true),
+                    Frequency("b", "1500", 1500.0, true), Frequency("c", "high", null, false)
+                )
+            )
+        )
+        assertNull(DictionaryLookup.shownRank(lookup.lookup("買う")[0].frequencies))
     }
 
     @Test

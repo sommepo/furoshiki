@@ -60,8 +60,18 @@ public:
     ~ReaderCoreShelf() override {
         alive_flag->store(false);
         cancel_flag->store(true);
-        if (reply != nullptr) {
-            reply->abort();
+        // Nothing of the page or the window is told from here on, and no queued core is started:
+        // abort() answers `finished` at once, in this call, while the window is being taken down.
+        cancelled = true;
+        queue.clear();
+        reenable_waiting.clear();
+        say = nullptr;
+        changed = nullptr;
+        hooks = {};
+        if (QNetworkReply* open = reply; open != nullptr) {
+            reply = nullptr;
+            open->disconnect(&context);
+            open->abort();
         }
     }
 
@@ -229,8 +239,11 @@ public:
                     } else {
                         pending_texts.insert(item.name, got->readAll());
                     }
-                } else if (!item.is_sig && got->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404) {
+                } else if (!item.is_sig && got->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404 &&
+                           !KeptHasCores(item.name)) {
                     // No index published at the address yet: no cores to download, not an error.
+                    // Where an index with cores is kept from before, a 404 is a failed fetch like
+                    // any other (below), and the kept index and its signature stay.
                     pending_texts.insert(item.name, QByteArrayLiteral(R"({"format":1,"cores":[]})"));
                     pending_empty.insert(item.name);
                 } else {
@@ -313,29 +326,16 @@ public:
             }
         }
         if (!reenable.isEmpty()) {
-            if (Lock(reenable.size() == 1 ? reenable.first() : QStringLiteral("selected cores"))) {
-                int enabled = 0;
-                QString one_system;
+            if (work.busy) {
+                // A download or an unpack holds the cores folder's lock: these wait for it to end
+                // (Next), so the lock in use is never replaced or let go under it.
                 for (const QString& id : reenable) {
-                    for (const CoreRow& row : Cores()) {
-                        if (row.id == id) {
-                            one_system = row.system;
-                            break;
-                        }
-                    }
-                    if (QFile::remove(cores_folder + QLatin1Char('/') + id + QStringLiteral(".disabled"))) {
-                        ++enabled;
+                    if (!reenable_waiting.contains(id)) {
+                        reenable_waiting.append(id);
                     }
                 }
-                Unlock();
-                if (enabled > 0) {
-                    Say(enabled == 1 ? QStringLiteral("Installed the %1 core").arg(one_system.isEmpty() ? reenable.first() : one_system)
-                                     : QStringLiteral("Installed %1 cores").arg(enabled));
-                    if (hooks.cores_changed) {
-                        hooks.cores_changed();
-                    }
-                    Changed();
-                }
+            } else {
+                Reenable(reenable);
             }
         }
         if (!work.busy && !queue.isEmpty()) {
@@ -383,8 +383,60 @@ public:
         Finish(id, installed.manifest.system, zip, {}, 512LL * 1024 * 1024, true);
     }
 
+    /// Puts back cores removed from this profile whose copy came with the program: the
+    /// `<id>.disabled` mark is taken away. Only where that copy is really on the disk; a core
+    /// with none (a package without cores, a core only ever downloaded) keeps its mark and is not
+    /// said to be installed. Never called while a core is being installed.
+    void Reenable(const QStringList& ids) {
+        const QList<CoreRow> rows = Cores();
+        QStringList with_copy;
+        QHash<QString, QString> system_of;
+        for (const QString& id : ids) {
+            bool has_copy = false;
+            QString needs_program;
+            for (const CoreRow& row : rows) {
+                if (row.id == id) {
+                    has_copy = row.built_in_available;
+                    needs_program = row.needs_program;
+                    system_of.insert(id, row.system.isEmpty() ? id : row.system);
+                    break;
+                }
+            }
+            const QString system = system_of.value(id, id);
+            if (has_copy) {
+                with_copy.append(id);
+            } else if (!needs_program.isEmpty()) {
+                Say(QStringLiteral("The %1 core needs Furoshiki %2 or newer. Update Furoshiki first").arg(system, needs_program));
+            } else {
+                Say(QStringLiteral("Couldn't install the %1 core. Check the connection and try again").arg(system));
+            }
+        }
+        if (with_copy.isEmpty()) {
+            return;
+        }
+        if (!Lock(with_copy.size() == 1 ? system_of.value(with_copy.first(), with_copy.first()) : QStringLiteral("selected cores"))) {
+            return;
+        }
+        int enabled = 0;
+        for (const QString& id : with_copy) {
+            if (QFile::remove(cores_folder + QLatin1Char('/') + id + QStringLiteral(".disabled"))) {
+                ++enabled;
+            }
+        }
+        Unlock();
+        if (enabled > 0) {
+            Say(enabled == 1 ? QStringLiteral("Installed the %1 core").arg(system_of.value(with_copy.first(), with_copy.first()))
+                             : QStringLiteral("Installed %1 cores").arg(enabled));
+            if (hooks.cores_changed) {
+                hooks.cores_changed();
+            }
+            Changed();
+        }
+    }
+
     void Cancel() override {
         queue.clear();
+        reenable_waiting.clear();
         if (work.busy) {
             cancelled = true;
             cancel_flag->store(true);
@@ -501,6 +553,17 @@ private:
         return program_folder + QStringLiteral("/core-index/") + name + QStringLiteral(".json.sig");
     }
 
+    /// Whether an index with cores in it is kept under `name` from an earlier fetch.
+    bool KeptHasCores(const QString& name) const {
+        QFile file(KeptFile(name));
+        if (!file.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QList<C::IndexCore> parsed;
+        QString why;
+        return C::ParseIndex(file.readAll(), parsed, why) && !parsed.isEmpty();
+    }
+
     void Keep(const QString& name, const QByteArray& text, const QByteArray& sig = {}) {
         QDir().mkpath(program_folder + QStringLiteral("/core-index"));
         QSaveFile out(KeptFile(name));
@@ -571,6 +634,12 @@ private:
     }
 
     bool Lock(const QString& system) {
+        if (lock) {
+            // Held by a download or an unpack of this program: making another here would let
+            // go of the one in use.
+            Say(QStringLiteral("Couldn't install the %1 core: a core is being installed. Try again when it's done").arg(system));
+            return false;
+        }
         QDir().mkpath(cores_folder);
         lock = std::make_unique<QLockFile>(cores_folder + QStringLiteral("/.lock"));
         lock->setStaleLockTime(0);
@@ -627,6 +696,11 @@ private:
             }
             Download(offered.id, system, pick.release->revision, asset);
             return;
+        }
+        if (!reenable_waiting.isEmpty()) {
+            const QStringList waiting = reenable_waiting;
+            reenable_waiting.clear();
+            Reenable(waiting);
         }
         Changed();
     }
@@ -840,6 +914,7 @@ private:
     bool fetched_now{};
     bool offline{};
     QStringList queue;
+    QStringList reenable_waiting; ///< Cores to put back (Reenable) once the running install ends
     CoreWork work;
     QNetworkReply* reply{};
     bool cancelled{};

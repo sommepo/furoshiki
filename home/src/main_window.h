@@ -269,6 +269,7 @@ private:
     /// A game played here is kept in program/games.json, so that it stays listed.
     void RememberGame(const QString& key, const QString& id, const QString& path);
     void ShowGame(bool shown);
+    QStringList picture_settings;
     void SendWindow();
     void PollPads();
     /// Reading with the controller's d-pad (docs/furoshiki-3.md, 31): what a test says in place
@@ -290,6 +291,10 @@ private:
     /// What starts reading, as the settings have it, in the controller's words.
     [[nodiscard]] QStringList ReadStartCaps() const;
     QString read_hud_shown;
+    /// The controller as PollPads last saw it, for the input drawn in Lookup mode: SDL's buttons
+    /// as bits, then the sticks and triggers in SteamBridge::Axis order, from -1 to 1.
+    uint32_t read_input_buttons{};
+    std::array<float, 6> read_input_axes{};
     /// The dictionary popup that is open (over the game, the OCR overlay or the line strip), or none.
     [[nodiscard]] ReaderUi::LookupFlow* OpenPopup() const;
     /// The Game menu over the game (closed again where it is open), at the row labelled `at`

@@ -74,6 +74,7 @@ object GameNative {
     /** Returns the timestamp (ms) when savestate [slot] was written, `0` if empty, or `-1` if unsupported. */
     external fun stateSaved(slot: Int): Long
 
+    external fun requiresBootDisc(id: String): Boolean
     external fun discCount(): Int
     external fun discCurrent(): Int
     external fun discLabel(index: Int): ByteArray

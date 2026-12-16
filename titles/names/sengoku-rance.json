@@ -3,7 +3,7 @@
   "vndb": "v487",
   "fetched": "2026-12-14"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c735",
@@ -194,14 +194,13 @@
    "id": "c120757",
    "kind": "person",
    "name": "3G",
+   "reading": "さんじい",
    "romaji": "3G",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "c120758",
@@ -755,9 +754,9 @@
    "name": "高坂 義風",
    "family": "高坂",
    "given": "義風",
-   "reading": "こうさか よしかげ",
+   "reading": "こうさか よしかぜ",
    "family_reading": "こうさか",
-   "given_reading": "よしかげ",
+   "given_reading": "よしかぜ",
    "romaji": "Kousaka Yoshikage",
    "aliases": [],
    "role": "side",
@@ -799,8 +798,8 @@
    "name": "島津 ヨシヒサ",
    "family": "島津",
    "given": "ヨシヒサ",
-   "reading": "しまず ヨシヒサ",
-   "family_reading": "しまず",
+   "reading": "しまづ ヨシヒサ",
+   "family_reading": "しまづ",
    "given_reading": "ヨシヒサ",
    "romaji": "Shimazu Yoshihisa",
    "aliases": [],
@@ -1069,14 +1068,13 @@
    "id": "c96984",
    "kind": "person",
    "name": "カスミ K. 香澄",
+   "reading": "カスミ ケー かすみ",
    "romaji": "Kasumi K. Kasumi",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "c12240",

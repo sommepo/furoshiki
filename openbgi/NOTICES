@@ -20,7 +20,8 @@ Anime4K 4.0.1 (the shader files in shaders/anime4k/, unchanged; https://github.c
   Copyright (c) 2019-2021 bloc97
   License: MIT License (Anime4K_AutoDownscalePre_x2.glsl and _x4.glsl: public domain, the Unlicense)
 
-FFmpeg 7.1.5
+FFmpeg 7.1.5 (in Furoshiki's core: 7.1.5 in the Windows build; the Linux and Android builds link
+FFmpeg 7.1.1 from Vita3K's prebuilt libraries, https://github.com/Vita3K/ffmpeg-core)
   Copyright (c) 2000-2026 the FFmpeg developers
   License: GNU Lesser General Public License, version 2.1 or later
 
@@ -35,6 +36,28 @@ libogg 1.3.5
 libvorbis 1.3.7
   Copyright (c) 2002-2020 Xiph.org Foundation
   License: BSD 3-Clause License
+
+Libraries linked into the Windows build of Furoshiki's OpenBGI core
+(reader_core_openbgi.dll)
+
+  The core for Windows is one file: MSYS2's static FreeType and Vorbis
+  are linked into it, and with them the libraries they are built on.
+  Their licence texts are in licenses/libraries/ of the core's zip.
+
+  HarfBuzz                MIT
+  GLib                    LGPL-2.1-or-later
+  Graphite2               LGPL-2.1-or-later or MPL-2.0 or GPL-2.0-or-later
+  libpng                  libpng License (PNG Reference Library License v2)
+  zlib                    zlib
+  brotli                  MIT
+  bzip2                   bzip2-1.0.6 licence (BSD-like)
+  PCRE2                   BSD-3-Clause with the PCRE2 exception
+  gettext's libintl and
+  libiconv                LGPL-2.1-or-later
+
+  The LGPL libraries are linked into a work under the GPL, as the LGPL
+  allows; their source, and the core's, is in the repository and at the
+  commit that SOURCE.txt names.
 
 ======================================================================
 SIL Open Font License, Version 1.1
