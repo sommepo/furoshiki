@@ -34,6 +34,8 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 
 <p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Looking up 風呂敷 with the mouse in Subarashiki Hibi (BGI) on the desktop: the popup opens over the word and goes through its Words, Grammar and Kanji tabs"></p>
 
+<p align="center"><img src="home/publish/media/shelf.gif" width="760" alt="Moving along the Furoshiki library on the desktop in two layouts: game spines that turn to show their covers under the pointer, then a ring of game cases, with a click in each that opens the game's page as its box flies in"></p>
+
 ## Scoop (Windows)
 
 Furoshiki has its own [Scoop](https://scoop.sh) bucket. Adding a bucket needs Git, so install it first if Scoop does not have it yet:
@@ -61,6 +63,8 @@ Furoshiki is **core-based** (similar to RetroArch): the app itself is the launch
 - **Safe updates and rollback:** Update, roll back, or remove any core individually, or install one from a local `.zip` file (*From file…*). Every core download is Ed25519-signed and SHA-256 verified, and your saves and Resume states stay intact when changing cores.
 
 See [Cores and PC engine games](docs/cores.md) for a full walkthrough of the **Settings › Cores** menu and step-by-step instructions for adding supported PC games on desktop and Android.
+
+<p align="center"><img src="home/publish/media/cores.jpg" width="760" alt="Settings › Cores on the desktop in the Kon theme listing console and PC engine cores with their versions, sizes, library counts, and install or update controls"></p>
 
 ## Game scripts
 
@@ -156,8 +160,6 @@ See [Consoles and supported games](docs/supported-games.md) for each core and wh
 
 Furoshiki is built to be used from a sofa or handheld with just a controller, and is now supported and tested on the **Steam Deck** alongside Windows, Linux, and Android. Library browsing, statistics, settings, in-game menus, dictionary popups, and Anki card creation all work without a keyboard or mouse (mouse and keyboard work everywhere too).
 
-<p align="center"><img src="home/publish/media/shelf.gif" width="760" alt="Moving along the Furoshiki library on the desktop in two layouts: game spines that turn to show their covers under the pointer, then a ring of game cases, with a click in each that opens the game's page as its box flies in"></p>
-
 On the desktop, tap `Select` in-game to start Lookup mode, which drops a cursor onto the first new word in the current line. Words already in Anki and the most common words are passed over, and you choose how common with *Frequency threshold for Lookup mode*. Step word by word with the D-pad, jump between new words with `LB`/`RB`, switch tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, send a card with `X` (with the line's audio) or `Y` (without), and advance dialogue with `A`.
 
 <p align="center"><img src="home/publish/media/lookup-mode.gif" width="760" alt="Lookup mode with a controller in CLANNAD (PS2) on the desktop: in each new line the cursor goes straight to a rarer word, 気合いを入れる, 校門, HR, 切り替わる and ヘナヘナ, passing over the common words before it"></p>
@@ -190,10 +192,6 @@ On Android, Furoshiki supports touch, controllers, and dual-screen handhelds suc
 <p align="center"><img src="home/publish/media/thor-shelf.jpg" width="620" alt="Furoshiki's library on the AYN Thor: the PS1 games' spines and Twilight Syndrome: Search's case on the top display, its cover, figures and last line on the lower display"></p>
 
 <p align="center"><img src="home/publish/media/thor-popup.jpg" width="620" alt="撮影 looked up in STEINS;GATE (PSP) on the AYN Thor: the popup at 80% opacity over the blurred game, the lower display as the trackpad"></p>
-
-<p align="center"><img src="home/publish/media/thor-popup-kanji.jpg" width="620" alt="The Kanji tab for 撮 in STEINS;GATE (PSP) on the AYN Thor, from 旺文社漢字典"></p>
-
-<p align="center"><img src="home/publish/media/thor-menu.jpg" width="620" alt="The game menu over STEINS;GATE (PSP) on the AYN Thor, with the lower display's keys"></p>
 
 For games without a script, **on-device OCR** ([meikiocr](https://github.com/rtr46/meikiocr) by default, plus optional [VOCR6](https://github.com/bee-san/vita-vn-ocr) and Google Lens) is built into Android and downloaded on demand under **Settings › OCR**. Furoshiki also integrates with [GameNative](https://github.com/utkarshdalal/GameNative) (and any other Android app) so you can launch Windows/Steam games on Android and read them with screen-capture OCR.
 
