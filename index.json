@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-16T16:16:02Z",
+ "generated": "2026-12-16T16:16:57Z",
  "cores": [
   {
    "id": "armsx2",
@@ -454,33 +454,33 @@
    "id": "xsystem4",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r1/xsystem4-r1-android-arm64.zip",
-       "size": 18413221,
-       "unpacked_size": 35771919,
-       "sha256": "ffa6eb12c6bef2a38c186e4ac0d4de4b8d2de38605141f971bd87ca6e3987d82"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r2/xsystem4-r2-android-arm64.zip",
+       "size": 18415037,
+       "unpacked_size": 35788754,
+       "sha256": "ed648f63d388bde13b896a6958fd7cecee238bb6e2d421d3ff0634cb15491deb"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r1/xsystem4-r1-linux-x64.zip",
-       "size": 19419205,
-       "unpacked_size": 38927345,
-       "sha256": "4e1e84d27a8fbf40ecfd2156537194e52234ead06ead5d75be618306f68afc92"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r2/xsystem4-r2-linux-x64.zip",
+       "size": 19420883,
+       "unpacked_size": 38927700,
+       "sha256": "aa2bd7a6815651a551c5f6e2068307a41c301a66f0734e2e56721333c650b19f"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r1/xsystem4-r1-windows-x64.zip",
-       "size": 20787863,
-       "unpacked_size": 41256605,
-       "sha256": "03991050e6cba1863f06a5a20fe0211ff29448aa71f976b64428c54fc6aa4a74"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r2/xsystem4-r2-windows-x64.zip",
+       "size": 20788647,
+       "unpacked_size": 41258976,
+       "sha256": "68ac84832e4fd293091f44ed8dcc4bbdf22d5ac7ac36f85d482c564eff9b8fb0"
       }
      },
      "upstream_version": "xsystem4",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-xsystem4-r1",
-     "notes": "AliceSoft System 4 core, revision 1. Plays Rance 01, Rance 02, Rance VI and Sengoku Rance from their installed game files."
+     "source_commit": "e823526c125adcd9e485be26b71b19b7173474bd",
+     "source_tag": "cores-xsystem4-r2",
+     "notes": "AliceSoft System 4 core, revision 2. The core no longer reads a .xsys4rc file from your user folder, it is told when a game ends, and it notices saves written in subfolders. Plays Rance 01, Rance 02, Rance VI and Sengoku Rance from their installed game files."
     }
    ],
    "console": "system4",
