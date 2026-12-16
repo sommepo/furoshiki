@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-16T16:16:57Z",
+ "generated": "2026-12-16T16:17:57Z",
  "cores": [
   {
    "id": "armsx2",
@@ -245,33 +245,33 @@
    "id": "ppsspp",
    "releases": [
     {
-     "revision": 2,
+     "revision": 3,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r2/ppsspp-r2-android-arm64.zip",
-       "size": 14239210,
-       "unpacked_size": 25641714,
-       "sha256": "b26467c34c5f100d74838e21841433bb002e3a4713ea3642144521b0826a169b"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r3/ppsspp-r3-android-arm64.zip",
+       "size": 14252740,
+       "unpacked_size": 25681792,
+       "sha256": "b3f2fcfd0af6e6b1fdbbfc06076b1c516bdade1e651f1b917e9b281aea774a79"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r2/ppsspp-r2-linux-x64.zip",
-       "size": 19875250,
-       "unpacked_size": 40174316,
-       "sha256": "547bc08954253d5ab38c307229c90f020a38454aad1cddd42d6fe594c79ddc1c"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r3/ppsspp-r3-linux-x64.zip",
+       "size": 19889248,
+       "unpacked_size": 40213562,
+       "sha256": "48f04ab41230a81643c7c8b74d55a69fbe775e8d29931e7be6b70d20e7c37a9c"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r2/ppsspp-r2-windows-x64.zip",
-       "size": 20421025,
-       "unpacked_size": 42082838,
-       "sha256": "30e926cb46001d586b8589b018079dac6563fd5f23f36e923149635309443122"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r3/ppsspp-r3-windows-x64.zip",
+       "size": 20434353,
+       "unpacked_size": 42122596,
+       "sha256": "0fc237aa2b3c059da3c17f6e912bde055bb2caa796f1e3c0ae96ce9e248ea865"
       }
      },
      "upstream_version": "2.0",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-ppsspp-r2",
-     "notes": "PlayStation Portable core, revision 2. Moves the core to PPSSPP 2.0."
+     "source_commit": "e823526c125adcd9e485be26b71b19b7173474bd",
+     "source_tag": "cores-ppsspp-r3",
+     "notes": "PlayStation Portable core, revision 3. The core no longer unpacks fonts from a game disc's updater, and the CPU setting names the IR interpreter."
     }
    ],
    "console": "psp",
