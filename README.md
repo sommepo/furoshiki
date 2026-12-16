@@ -20,6 +20,7 @@ Point at, tap, or step through exact in-game text with a controller, look up wor
 <a href="../../releases">all releases</a></p>
 
 <p align="center">
+<a href="#core-based">Core-based</a> ·
 <a href="#game-scripts">Game scripts</a> ·
 <a href="#controller-first-experience">Controller reading</a> ·
 <a href="#backlog">Backlog</a> ·
@@ -51,11 +52,19 @@ scoop update furoshiki
 
 Settings, dictionaries and saves are kept outside Scoop's folder, so updating keeps them.
 
+## Core-based
+
+Furoshiki is **core-based** (similar to RetroArch): the app itself is the launcher and reading layer, and each console emulator or PC visual novel engine is a standalone **core** downloaded on demand from **Settings › Cores**.
+
+- **Smaller, modular downloads:** Furoshiki ships without bundled cores. Setup scans your game folders first and offers only the cores your games need, or you can install a core on the spot when launching a game.
+- **Console and native PC cores:** Download console cores (PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, and DS on Android) alongside native visual novel engine cores (**System 4** and **BGI / Ethornell**) that play supported Windows visual novels directly on Windows, Linux, Steam Deck, and Android with no Wine or external text hooker.
+- **Safe updates and rollback:** Update, roll back, or remove any core individually, or install one from a local `.zip` file (*From file…*). Every core download is Ed25519-signed and SHA-256 verified, and your saves and Resume states stay intact when changing cores.
+
+See [Cores and PC engine games](docs/cores.md) for a full walkthrough of the **Settings › Cores** menu and step-by-step instructions for adding supported PC games on desktop and Android.
+
 ## Game scripts
 
-Furoshiki reads exact Japanese text and character positions straight from the game's memory using lightweight Lua **game scripts** ([sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts)). Cores for seven consoles on Android (PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, DS) and six on Windows and Linux, and for two visual novel engines on all three (AliceSoft's System 4 and BGI), play the games inside one app alongside local Yomitan dictionaries, VNDB character name cards, and one-press Anki sentence mining (word, sentence, screenshot, and line audio).
-
-Furoshiki itself comes without cores. It offers the ones your games need during setup, and you can add, update, roll back, or remove each one under **Settings › Cores**.
+Furoshiki reads exact Japanese text and character positions straight from the game's memory using lightweight Lua **game scripts** ([sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts)). Every console and PC engine core plays inside one app alongside local Yomitan dictionaries, VNDB character name cards, and one-press Anki sentence mining (word, sentence, screenshot, and line audio).
 
 - **Exact text, no OCR errors:** Scripts read dialogue, speakers, furigana, and choices directly from game memory, placing interactive hitboxes over every character on screen.
 - **Character name cards:** Supported titles include [VNDB](https://vndb.org)-backed character dictionaries prioritised ahead of general dictionaries.
@@ -209,6 +218,7 @@ Statistics are stored as per-device JSON files (`<device-id>.json`, plus `goals.
 | Guide | What it covers |
 | --- | --- |
 | [Setup and installation](docs/setup.md) | Downloads, dependencies, Windows/Linux/Android setup, BIOS folders, dictionary import, and Syncthing statistics sharing |
+| [Cores and PC engine games](docs/cores.md) | How Furoshiki's modular cores work, using **Settings › Cores** (install, update, roll back, remove, from file), and adding supported PC games |
 | [Steam Deck setup guide](docs/steam-deck.md) | Portable SteamOS install, Game Mode artwork, back grips, trackpads, background AnkiConnect, and launch options |
 | [Consoles and supported games](docs/supported-games.md) | The cores Furoshiki can download and the full list of scripted games by console and engine |
 | [Reading, popups, and controller controls](docs/reading.md) | Dictionary lookups, VNDB character names, Anki cards, backlog, keyboard shortcuts, and full controller reading bindings |
