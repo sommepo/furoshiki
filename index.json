@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-15T18:44:29Z",
+ "generated": "2026-12-16T16:16:02Z",
  "cores": [
   {
    "id": "armsx2",
@@ -40,7 +40,7 @@
     "gz",
     "elf"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/pcsx2-reader/main/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/ps2/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -95,7 +95,7 @@
     "elf",
     "axf"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/azahar/src/android/app/src/main/assets/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/3ds/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -147,7 +147,7 @@
     "cue",
     "iso"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/flycast-reader/main/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/dreamcast/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -183,7 +183,7 @@
    "file_types": [
     "nds"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/melonds/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nds/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -234,7 +234,7 @@
     "gz",
     "elf"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/pcsx2-reader/main/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/ps2/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -287,7 +287,7 @@
     "elf",
     "prx"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/ppsspp-reader/main/assets/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/psp/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -345,7 +345,7 @@
     "exe",
     "psexe"
    ],
-   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki/main/station/reader/profiles/index.json",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/ps1/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -395,7 +395,7 @@
     "zip",
     "bin"
    ],
-   "script_index_url": "",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/vita/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -406,33 +406,33 @@
    "id": "openbgi",
    "releases": [
     {
-     "revision": 2,
+     "revision": 3,
      "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r3/openbgi-r3-android-arm64.zip",
+       "size": 17696594,
+       "unpacked_size": 30162004,
+       "sha256": "7c42f5a2e8a8160a031b4a929477fc523522ee2dd80a9f193a8551c6566cfcc9"
+      },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r2/openbgi-r2-linux-x64.zip",
-       "size": 17729374,
-       "unpacked_size": 30973740,
-       "sha256": "614326e0f71fd027ca3e573e2b14e5cd025091370f9b21a07e348ba862f4f586"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r3/openbgi-r3-linux-x64.zip",
+       "size": 17735106,
+       "unpacked_size": 30983090,
+       "sha256": "f054c9ed8ed60436abc8e8a6b015722d3753cd8a87b0ca5cb87427a22a4117bf"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r2/openbgi-r2-windows-x64.zip",
-       "size": 18704152,
-       "unpacked_size": 32581927,
-       "sha256": "eff26497d5706537a065b46d9ff9b385b7fe11a46990f1651d326e89d7f3743e"
-      },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r2/openbgi-r2-android-arm64.zip",
-       "size": 17693315,
-       "unpacked_size": 30154814,
-       "sha256": "2e53032f8f505ea1f0deb6da73f51ba320f18830bae49bb486d06a2203ee1364"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r3/openbgi-r3-windows-x64.zip",
+       "size": 18705261,
+       "unpacked_size": 32586125,
+       "sha256": "4ef0878b7da5b2bd52122637f7b1857bc0def706b1ca17d07d377432ba0336ff"
       }
      },
      "upstream_version": "OpenBGI",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "8feaecb2b778a639c90803c2a734db7f7a6bb478",
-     "source_tag": "cores-openbgi-r2",
-     "notes": "BGI (Ethornell) core from OpenBGI, revision 2. Games in folders with Japanese names now start on Windows, so Sakura no Uta plays there. Plays Subarashiki Hibi 10th and Sakura no Uta from their installed game files."
+     "source_commit": "e823526c125adcd9e485be26b71b19b7173474bd",
+     "source_tag": "cores-openbgi-r3",
+     "notes": "BGI (Ethornell) core from OpenBGI, revision 3. Games in folders with Japanese or other non-English names are recognised on Windows, and the fixes for games made with BGI 1.602 are safer. Plays Subarashiki Hibi 10th and Sakura no Uta from their installed game files."
     }
    ],
    "console": "bgi",
@@ -443,7 +443,7 @@
    "file_types": [
     "exe"
    ],
-   "script_index_url": "",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/bgi/index.json",
    "licence": "GPL-2.0-only",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
@@ -491,7 +491,7 @@
    "file_types": [
     "ain"
    ],
-   "script_index_url": "",
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/system4/index.json",
    "licence": "GPL-2.0-or-later",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
