@@ -410,6 +410,7 @@ private:
      */
     bool cursor_pointed{true};
     QList<qint64> placed_lines;
+    QRectF last_picture;
 };
 
 } // namespace ReaderUi

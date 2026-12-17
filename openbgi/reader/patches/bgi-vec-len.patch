@@ -1,0 +1,39 @@
+"44" (vec_len) in the main opcode table: pops three signed 32-bit coordinates (x, y, z) and
+pushes their 3D Euclidean length floor(sqrt(x*x + y*y + z*z)). In Ao no Kanata no Four Rhythm
+(engine 1.685), mtnmngrfc._bp calls opcode $44 at IP $0260 (and two other sites) to compute
+the length of a 3-component motion vector before clamping and rescaling each component via
+muldiv. opset.c enables $44 from GEN_1_573 onward and opnames.c names it "vec_len", but
+ops_base.c never registered a handler, so the VM halted with "Opcode $44 of engine version
+1.685 is not implemented yet".
+Differs from upstream: Cytlan/openbgi leaves $44 unregistered in Vm_OptableMainInit. Kept
+here, not sent upstream; test the game again at each update (../../AGENTS.md).
+Game: Ao no Kanata no Four Rhythm ULTIMATE EDITION (sprite, 2019; AONOKANATANOFOURRHYTHMUEDL).
+
+--- a/src/vm/ops_base.c
++++ b/src/vm/ops_base.c
+@@ -463,6 +463,17 @@
+ 	return 0;
+ }
+ 
++/* 3D Euclidean vector length: floor(sqrt(x*x + y*y + z*z)) in double so the
++ * intermediate squares do not overflow 32-bit integers. */
++static int Opcode_VecLen(OpenBGI_t* o, Thread_t* t) // 44: x, y, z → len
++{
++	double z = (double)(int32_t)Thread_Pop(t);
++	double y = (double)(int32_t)Thread_Pop(t);
++	double x = (double)(int32_t)Thread_Pop(t);
++	Thread_Push(t, (uint32_t)(int32_t)sqrt(x * x + y * y + z * z));
++	return 0;
++}
++
+ /* the 64-bit arithmetic of "50" .. "54" (1.69 build 472 on): *dst = *a op *b
+  * on three script pointers to 64-bit values stored as two little-endian
+  * dwords each.  `op` is 0 add, 1 subtract, 2 multiply, 3 divide, 4
+@@ -1408,6 +1419,7 @@
+ 		{0x40, Opcode_Select, GEN_FIRST, GEN_LAST},
+ 		{0x42, Opcode_Muldiv, GEN_FIRST, GEN_LAST},
+ 		{0x43, Opcode_Atan2, GEN_1_69_472, GEN_LAST},
++		{0x44, Opcode_VecLen, GEN_1_573, GEN_LAST},
+ 		{0x47, Opcode_MuldivStore, GEN_1_492, GEN_1_492}, // (1.662 on has another instruction under the number)
+ 		{0x48, Opcode_Sin, GEN_FIRST, GEN_LAST},
+ 		{0x49, Opcode_Cos, GEN_FIRST, GEN_LAST},

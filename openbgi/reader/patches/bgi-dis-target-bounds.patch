@@ -1,0 +1,38 @@
+Check in.target < d->size before indexing d->label[] in Follow() (and off < d->size in
+Label()). Push() already drops offsets outside [0, d->size), but Follow() wrote
+d->label[in.target] |= L_DATA / L_JUMP / L_CALL without checking bounds, causing an
+access violation (0xc0000005) during Detect_Game() / Detect_Opcodes() when scanning a
+game folder containing a script whose decoded target offset lies outside the code area.
+Differs from upstream: Cytlan/openbgi indexes d->label[in.target] without a bounds check.
+Kept here, not sent upstream; test again at each update (../../AGENTS.md).
+Game: BGI games scanned on startup by Detect_Game (discovered on Windows after UTF-8
+Japanese folder path support enabled scanning Japanese-named BGI game folders).
+
+--- a/src/asm/dis.c
++++ b/src/asm/dis.c
+@@ -145,10 +145,11 @@
+ 		{
+ 			// a push_code_off ("06") followed by a call ("16") names a subroutine
+ 			int isCall = in.fam == 0 && in.op == 0x06 && off + in.len < d->size && d->area[off + in.len] == 0x16;
+-			d->label[in.target] |= isCall ? L_CALL : L_JUMP;
++			if(in.target < d->size)
++				d->label[in.target] |= isCall ? L_CALL : L_JUMP;
+ 			Push(d, in.target);
+ 		}
+-		else if(in.targetKind == 2)
++		else if(in.targetKind == 2 && in.target < d->size)
+ 			d->label[in.target] |= L_DATA;
+ 		if(in.fam == 0 && (in.op == 0x02 || in.op == 0x18))
+ 		{ // push_i32 / load_abs: a tagged pointer into the code area refers to data
+@@ -326,6 +327,11 @@
+  * data when a string lies there, "dat_XXXX" for other data */
+ static void Label(Dis_t* d, uint32_t off, char* buf, size_t n)
+ {
++	if(off >= d->size)
++	{
++		snprintf(buf, n, "off_%04x", (unsigned)off);
++		return;
++	}
+ 	uint8_t l = d->label[off];
+ 	const char* prefix = (l & L_CALL) ? "sub" : (l & L_JUMP) ? "loc"
+ 															 : "dat";

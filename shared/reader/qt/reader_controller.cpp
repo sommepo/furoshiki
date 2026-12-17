@@ -2109,9 +2109,14 @@ void ReaderController::SyncWindows() {
                        !top->isMinimized() && dialogs_open == 0;
     const QRect global(render_window->mapToGlobal(QPoint(0, 0)), render_window->size());
     cursor->SetBounds(QRectF(render_window->rect()));
-    if (overlay->geometry() != global) {
+    const bool geometry_changed = overlay->geometry() != global;
+    const QRectF picture = PictureArea();
+    if (geometry_changed) {
         overlay->setGeometry(global);
-        // The picture's place in the window changes with the window's size.
+    }
+    if (geometry_changed || picture != last_picture) {
+        last_picture = picture;
+        // The picture's place in the window changes with the window's size or core layout.
         RefreshPlaced();
         UpdateMarks();
         UpdateSessionLine();

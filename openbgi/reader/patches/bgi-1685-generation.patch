@@ -1,0 +1,3021 @@
+Engine generation 1.685, read from the executable of Ao no Kanata no Four Rhythm ULTIMATE EDITION
+(sprite, 2025 download edition; BGI 1.685.3, 64-bit). Upstream has no build after 1.669 and runs
+none of the compact base instructions that came with 1.667.
+
+- version.h, version.c, opset.c: generation GEN_1_685 with its profile and its opcode set. The
+  set's bits were read from the handler tables in the executable (the main table and the families
+  7F to E0; FF follows 1.669). 1.685 adds 03, 0D, 0E, 13, 36, 37, 3E, 3F and E2..FB to the main table and
+  about fifty family opcodes, and drops B0 B0..B8 and E0 94, E0 96. A games-table line names the
+  game by its programs (81c783cd0dfc252b): it has no product name check.
+- ops_base.c: handlers for the base instructions of 1.685: 03 push_multi, 0D, 0E and 0F stores,
+  12 frame_add (adds a LEB128 to the frame pointer; it is no jump), 13 jmp_rel (rel16), 18..1F
+  local and absolute loads, 2C..2F arithmetic with an immediate, 36 and 37 comparisons with an
+  immediate, 3B jcmp, 3C shift, 3E and 3F compute-and-store, 73 drop. The conditional jump 15
+  reads its condition first and an inline target with bit 3, from 1.667 on.
+  E2..FB are one-byte forms of common sequences: several locals stored or pushed at once, loads
+  and stores through a local pointer or a scaled index, a select, two block copies (EC, ED), and
+  calls by a relative target (EE) or a stored address (EF). In 1.685 EF is that call; OpenBGI's
+  own EF family stays in every other generation.
+- ops_1685.c (new), ops1685.h (new), ops_sys.c, ops_sys81.c, ops_gfx0.c, ops_gfx1.c, ops_ext1.c:
+  the family instructions of 1.685 the game uses. 80 CF decodes an SDC, DSC or CompressedBG buffer
+  (a worker thread in the original). 90 C7 loads a picture into a bitmap from a picture cache
+  first, which 91 04 fills from a buffer it decodes. 91 F8..FA drive a Media Foundation movie
+  player: the movie is passed over as played. 81 2C, 2D, 32, 3E read file times, set them (a
+  no-op), read a file by drive path and answer a drive's power state. C0 C0..C3 make, free, set
+  and sample a curve: a natural cubic spline over evenly spaced points, as the engine's.
+- strutil.c, strutil.h, core.h, openbgi.c, ops_gfx1.c, ops_gfx2.c: the text drawing of 1.685
+  takes UTF-8 or Shift-JIS whatever the script text encoding; a UTF-8 string drawn in Shift-JIS
+  mode is converted to Shift-JIS first (Text_ForDrawing).
+- ops_gfx1.c, font.c, font.h, typeface.c, ftfont.c: from 1.685 a 91 0E entry of all zeros is kept,
+  and its face is sized as CreateFont with a negative height: the em square is the size, the width
+  is the face's own and the baseline is at 7/8 of the size at most. Fonts whose ascent and descent
+  are taller than their em (Ao no Kanata's) were drawn short and wide before.
+- ops_base.c: the sized varint takes its two size bits out of the first byte before the next
+  bytes are added, as the original's reader does (a five-byte value kept its top bits wrong).
+- decode.c, dis.c, opnames.c: the operand forms and names of 1.685, so that detection and the
+  disassembler read its programs (12 no longer ends a flow there, 13 does).
+Differs from upstream: Cytlan/openbgi e6e9e24 has none of this. Kept here, not sent upstream;
+test the game again at each update (../../AGENTS.md).
+Game: Ao no Kanata no Four Rhythm ULTIMATE EDITION.
+
+--- a/src/asm/decode.c
++++ b/src/asm/decode.c
+@@ -188,6 +188,46 @@
+  * optional rel16. */
+ const char* Asm_OperandFormats(int op, EngineGen_t gen)
+ {
++	/* 1.685 (read from its executable): "12" adds a LEB128 immediate to the
++	 * frame pointer and does not jump; "13" is the relative jump, with a
++	 * 16-bit offset from the opcode; "0D", "0E", "36", "37", "3E", "3F" are
++	 * new.  "03" has a variable form that Asm_Decode reads itself. */
++	if(gen == GEN_1_685)
++	{
++		switch(op)
++		{
++			case 0x0d: return "s";
++			case 0x0e: return "Ls";
++			case 0x12: return "s";
++			case 0x13: return "r";
++			case 0x36: return "ks";
++			case 0x37: return "krs";
++			case 0x3e: return "b";
++			case 0x3f: return "bs";
++			case 0xe4:
++			case 0xe5:
++			case 0xe6:
++			case 0xe7: return "Ls";
++			case 0xe8: return "L";
++			case 0xe9: return "Lh";
++			case 0xea: return "Lhs";
++			case 0xec: return "s";
++			case 0xed: return "hs";
++			case 0xee: return "r";
++			case 0xef: return "w";
++			case 0xf0: return "wLs";
++			case 0xf1: return "hLs";
++			case 0xf2: return "hhLs";
++			case 0xf4: return "hwLh";
++			case 0xf5: return "hhhLh";
++			case 0xf7: return "Lhh";
++			case 0xf8: return "whh";
++			case 0xf9: return "hhhh";
++			case 0xfa: return "wLh";
++			case 0xfb: return "hLh";
++			default: break;
++		}
++	}
+ 	switch(op)
+ 	{
+ 		case 0x00: return "b";
+@@ -245,6 +285,13 @@
+ 	}
+ }
+ 
++/* 1 for the bytes E2 .. FB that 1.685 uses as base instructions (EF, the
++ * OpenBGI family elsewhere, is one of them) */
++static int Base685(int op, EngineGen_t gen)
++{
++	return gen == GEN_1_685 && op >= 0xe2 && op <= 0xfb && op != 0xeb && op != 0xf3 && op != 0xf6;
++}
++
+ /* read a signed LEB128 varint (7 bits per byte, bit 7 continues, bit 6 of
+  * the last byte is the sign) from `p`: 1 with the value and the number of
+  * bytes consumed; 0 when no final byte comes within `avail` bytes (or
+@@ -288,7 +335,7 @@
+ 	out->op = area[p++];
+ 	// 7F is the nop of the builds up to 1.662 and a family dispatcher from 1.667 on;
+ 	// under "any" it is read as the one-byte instruction
+-	if(out->op >= 0x80 ? Asm_FamilyName(out->op) != NULL : (out->op == 0x7f && gen != GEN_COUNT && gen >= GEN_1_667))
++	if(out->op >= 0x80 ? Asm_FamilyName(out->op) != NULL && !Base685(out->op, gen) : (out->op == 0x7f && gen != GEN_COUNT && gen >= GEN_1_667))
+ 	{
+ 		out->fam = out->op;
+ 		if(p >= size)
+@@ -303,8 +350,56 @@
+ 		out->len = p - off;
+ 		return 1;
+ 	}
+-	if(out->op >= 0x80 || !Defined(0, out->op, gen))
++	if(out->op >= 0x80 ? !Base685(out->op, gen) : !Defined(0, out->op, gen))
+ 		return 0; // an unknown family byte, or a base opcode the generation lacks
++	if(out->op == 0x03 && gen == GEN_1_685)
++	{ /* "03" of 1.685: a count byte n.  Below 0x80, n + 1 LEB128 values follow;
++		 * 0x80 .. 0x83, one value of 1, 2, 4 or 8 bytes; any other byte, none.
++		 * Only the count byte is kept as an operand. */
++		uint8_t n;
++		static const uint8_t fixed[4] = {1, 2, 4, 8};
++		if(p >= size)
++			return 0;
++		n = area[p++];
++		out->kinds[0] = ASM_OPD_COUNT;
++		out->v[0] = n;
++		out->count = 1;
++		if(n < 0x80)
++		{
++			uint32_t k;
++			for(k = 0; k <= n; k++)
++			{
++				int64_t v;
++				uint32_t len;
++				if(!ReadSleb(area + p, size - p, &v, &len))
++					return 0;
++				p += len;
++			}
++		}
++		else if(!(n & 0x7c))
++		{
++			if(p + fixed[n & 3] > size)
++				return 0;
++			p += fixed[n & 3];
++		}
++		out->len = p - off;
++		return 1;
++	}
++	if((out->op == 0xe2 || out->op == 0xe3) && gen == GEN_1_685)
++	{ // a count byte n, then n + 1 local words; only the count is kept
++		uint32_t n;
++		if(p >= size)
++			return 0;
++		n = area[p++];
++		out->kinds[0] = ASM_OPD_COUNT;
++		out->v[0] = n;
++		out->count = 1;
++		if(p + 2 * (n + 1) > size)
++			return 0;
++		p += 2 * (n + 1);
++		out->len = p - off;
++		return 1;
++	}
+ 	fmt = Asm_OperandFormats(out->op, gen);
+ 	for(i = 0; fmt[i]; i++)
+ 	{
+--- a/src/asm/dis.c
++++ b/src/asm/dis.c
+@@ -84,13 +84,13 @@
+ 	return -1;
+ }
+ 
+-/* 1 when the instruction ends its flow: "14" jmp, "17" ret, "12" jmp_rel,
+- * or a system call the thread never returns from.  A conditional jump
+- * falls through, so it does not. */
++/* 1 when the instruction ends its flow: "14" jmp, "17" ret, "12" jmp_rel
++ * (1.667, 1.669) or "13" (1.685), or a system call the thread never
++ * returns from.  A conditional jump falls through, so it does not. */
+ static int EndsFlow(const AsmInsn_t* in)
+ {
+ 	if(in->fam == 0)
+-		return in->op == 0x14 || in->op == 0x17 || in->op == 0x12;
++		return in->op == 0x14 || in->op == 0x17 || (in->op == 0x12 && in->kinds[0] == ASM_OPD_SLEBREL) || (in->op == 0x13 && in->kinds[0] == ASM_OPD_REL16);
+ 	if(in->fam == 0x80)
+ 		return in->op == 0x45 || in->op == 0x6a || in->op == 0x6b; // exit_thread, quit, reboot
+ 	return 0;
+--- a/src/asm/opnames.c
++++ b/src/asm/opnames.c
+@@ -155,6 +155,7 @@
+ 	{0x80, 0xc1, GEN_FIRST, GEN_LAST, "sdc_decode"},
+ 	{0x80, 0xc4, GEN_FIRST, GEN_LAST, "dcfs_encode_async"},
+ 	{0x80, 0xc5, GEN_FIRST, GEN_LAST, "dcfs_decode"},
++	{0x80, 0xcf, GEN_1_685, GEN_LAST, "decode_data"},
+ 	{0x80, 0xd0, GEN_FIRST, GEN_LAST, "dict_create"},
+ 	{0x80, 0xd1, GEN_FIRST, GEN_LAST, "dict_delete"},
+ 	{0x80, 0xd2, GEN_FIRST, GEN_LAST, "dict_set"},
+@@ -225,6 +226,10 @@
+ 	{0x81, 0x2f, GEN_1_616, GEN_LAST, "dir_writable"},
+ 	{0x81, 0x30, GEN_1_529, GEN_LAST, "load_file_range_raw"},
+ 	{0x81, 0x31, GEN_1_529, GEN_LAST, "http_get"},
++	{0x81, 0x2c, GEN_1_685, GEN_LAST, "file_times"},
++	{0x81, 0x2d, GEN_1_685, GEN_LAST, "file_set_times"},
++	{0x81, 0x32, GEN_1_685, GEN_LAST, "read_drive_file"},
++	{0x81, 0x3e, GEN_1_685, GEN_LAST, "drive_power"},
+ 	{0x81, 0x35, GEN_1_588, GEN_LAST, "file_size_fast"},
+ 	{0x81, 0x38, GEN_1_553, GEN_LAST, "file_dialog_multi"},
+ 	{0x81, 0x3a, GEN_1_69_472, GEN_LAST, "browse_folder"},
+@@ -405,6 +410,7 @@
+ 	{0x90, 0xc3, GEN_1_599, GEN_LAST, "half_size"},
+ 	{0x90, 0xc4, GEN_1_553, GEN_LAST, "bmp_load_picture"},
+ 	{0x90, 0xc5, GEN_1_553, GEN_LAST, "bmp_save_picture"},
++	{0x90, 0xc7, GEN_1_685, GEN_LAST, "bmp_load_cached"},
+ 	{0x90, 0xca, GEN_1_616, GEN_LAST, "fit_bicubic"},
+ 	{0x90, 0xcc, GEN_1_616, GEN_LAST, "tone_curve_register"},
+ 	{0x90, 0xcd, GEN_1_616, GEN_LAST, "tone_curve_apply"},
+@@ -442,6 +448,7 @@
+ 	{0x90, 0xfc, GEN_FIRST, GEN_LAST, "target_hit"},
+ 	{0x90, 0xfd, GEN_FIRST, GEN_LAST, "target_get"},
+ 	{0x91, 0x00, GEN_1_653, GEN_LAST, "set_present_always"},
++	{0x91, 0x04, GEN_1_685, GEN_LAST, "register_bmp"},
+ 	{0x91, 0x06, GEN_1_616, GEN_LAST, "set_global_offset"},
+ 	{0x91, 0x09, GEN_1_653, GEN_LAST, "set_size_limit_select"},
+ 	{0x91, 0x0d, GEN_1_547, GEN_LAST, "set_prop_font_advance"},
+@@ -528,6 +535,9 @@
+ 	{0x91, 0xf5, GEN_FIRST, GEN_LAST, "video_texture_advance"},
+ 	{0x91, 0xf6, GEN_FIRST, GEN_LAST, "video_texture_release2"},
+ 	{0x91, 0xf7, GEN_1_492, GEN_LAST, "video_texture_frame"},
++	{0x91, 0xf8, GEN_1_685, GEN_LAST, "movie_mf_play"},
++	{0x91, 0xf9, GEN_1_685, GEN_LAST, "movie_mf_stop"},
++	{0x91, 0xfa, GEN_1_685, GEN_LAST, "movie_mf_playing"},
+ 	{0x92, 0x00, GEN_FIRST, GEN_LAST, "define_ripple"},
+ 	{0x92, 0x01, GEN_FIRST, GEN_LAST, "define_ripple_ex"},
+ 	{0x92, 0x10, GEN_FIRST, GEN_LAST, "vec_dist_radial"},
+@@ -680,6 +690,10 @@
+ 	{0xc0, 0x4d, GEN_FIRST, GEN_LAST, "rain_set_angles"},
+ 	{0xc0, 0x4e, GEN_FIRST, GEN_LAST, "rain_set_distance"},
+ 	{0xc0, 0x4f, GEN_FIRST, GEN_LAST, "effect_fps"},
++	{0xc0, 0xc0, GEN_1_685, GEN_LAST, "curve_create"},
++	{0xc0, 0xc1, GEN_1_685, GEN_LAST, "curve_free"},
++	{0xc0, 0xc2, GEN_1_685, GEN_LAST, "curve_set"},
++	{0xc0, 0xc3, GEN_1_685, GEN_LAST, "curve_sample"},
+ 	{0xc0, 0xf0, GEN_FIRST, GEN_LAST, "load_bwef"},
+ 	{0xef, 0x00, GEN_FIRST, GEN_LAST, "version"},
+ 	{0xef, 0x01, GEN_FIRST, GEN_LAST, "text_direction"},
+@@ -713,7 +727,40 @@
+ 	{0x0, 0x0f, GEN_FIRST, GEN_LAST, "store_local"},
+ 	{0x0, 0x10, GEN_FIRST, GEN_LAST, "push_fp"},
+ 	{0x0, 0x11, GEN_FIRST, GEN_LAST, "set_fp"},
+-	{0x0, 0x12, GEN_FIRST, GEN_LAST, "jmp_rel"},
++	{0x0, 0x12, GEN_FIRST, GEN_1_669, "jmp_rel"},
++	// 1.685, read from its executable
++	{0x0, 0x03, GEN_1_685, GEN_LAST, "push_multi"},
++	{0x0, 0x0d, GEN_1_685, GEN_LAST, "store_imm"},
++	{0x0, 0x0e, GEN_1_685, GEN_LAST, "store_local_imm"},
++	{0x0, 0x12, GEN_1_685, GEN_LAST, "frame_add"},
++	{0x0, 0x13, GEN_1_685, GEN_LAST, "jmp_rel"},
++	{0x0, 0x36, GEN_1_685, GEN_LAST, "cmp_imm"},
++	{0x0, 0x37, GEN_1_685, GEN_LAST, "jcmp_imm"},
++	{0x0, 0x3e, GEN_1_685, GEN_LAST, "op_store"},
++	{0x0, 0x3f, GEN_1_685, GEN_LAST, "op_store_imm"},
++	{0x0, 0xe2, GEN_1_685, GEN_LAST, "store_locals"},
++	{0x0, 0xe3, GEN_1_685, GEN_LAST, "push_locals"},
++	{0x0, 0xe4, GEN_1_685, GEN_LAST, "load_local_rel"},
++	{0x0, 0xe5, GEN_1_685, GEN_LAST, "load_local_index"},
++	{0x0, 0xe6, GEN_1_685, GEN_LAST, "store_local_add"},
++	{0x0, 0xe7, GEN_1_685, GEN_LAST, "store_local_index"},
++	{0x0, 0xe8, GEN_1_685, GEN_LAST, "select_local"},
++	{0x0, 0xe9, GEN_1_685, GEN_LAST, "store_field"},
++	{0x0, 0xea, GEN_1_685, GEN_LAST, "store_field_imm"},
++	{0x0, 0xec, GEN_1_685, GEN_LAST, "copy"},
++	{0x0, 0xed, GEN_1_685, GEN_LAST, "copy_local"},
++	{0x0, 0xee, GEN_1_685, GEN_LAST, "call_rel"},
++	{0x0, 0xef, GEN_1_685, GEN_LAST, "call_abs"},
++	{0x0, 0xf0, GEN_1_685, GEN_LAST, "store_abs_local"},
++	{0x0, 0xf1, GEN_1_685, GEN_LAST, "move_local_add"},
++	{0x0, 0xf2, GEN_1_685, GEN_LAST, "store_field_local"},
++	{0x0, 0xf4, GEN_1_685, GEN_LAST, "move_local_scaled"},
++	{0x0, 0xf5, GEN_1_685, GEN_LAST, "move_local_scaled2"},
++	{0x0, 0xf7, GEN_1_685, GEN_LAST, "load_field_scaled"},
++	{0x0, 0xf8, GEN_1_685, GEN_LAST, "push_local_scaled"},
++	{0x0, 0xf9, GEN_1_685, GEN_LAST, "push_locals_scaled"},
++	{0x0, 0xfa, GEN_1_685, GEN_LAST, "load_scaled"},
++	{0x0, 0xfb, GEN_1_685, GEN_LAST, "load_local_array"},
+ 	{0x0, 0x14, GEN_FIRST, GEN_LAST, "jmp"},
+ 	{0x0, 0x15, GEN_FIRST, GEN_LAST, "jcc"},
+ 	{0x0, 0x16, GEN_FIRST, GEN_LAST, "call"},
+--- a/src/core/ftfont.c
++++ b/src/core/ftfont.c
+@@ -80,6 +80,7 @@
+ 	int oblique;         // shear the outlines: the face itself is not italic
+ 	int serif;           // the face name asked for the serif (Mincho) class: fallback fonts follow it
+ 	int ascent;          // baseline row inside the cell
++	int emSized;         // opened with a negative height: `height` is the em height, not the cell's
+ 	FT_F26Dot6 emW, emH; // the character size handed to FreeType
+ 	FT_Pos boldStrength; // 26.6 horizontal emboldening, 0 = none
+ };
+@@ -435,6 +436,9 @@
+ 	FT_Pos asc, desc, cell, fullAdv;
+ 	FT_UInt gi;
+ 
++	int emSized = height < 0;
++	if(emSized)
++		height = -height;
+ 	if(!l || height <= 0)
+ 		return NULL;
+ 	if(!ResolveFace(l, face, bold, italic, &file))
+@@ -455,12 +459,24 @@
+ 	f->bold = bold;
+ 	f->italic = italic;
+ 	f->serif = IsSerifName(face);
++	f->emSized = emSized;
+ 
+ 	CellMetrics(ft, &asc, &desc);
+ 	cell = asc + desc;
+-	// vertical: em size such that ascent + descent == height
+-	f->emH = (FT_F26Dot6)(((int64_t)height * 64 * ft->units_per_EM + cell / 2) / cell);
+-	f->ascent = (int)(((int64_t)height * asc + cell / 2) / cell);
++	if(emSized)
++	{ /* the em height (CreateFont's negative height); the 1.685 engine moves the
++	   * glyph up so that the baseline is at 7/8 of the size when the ascent is
++	   * more than that */
++		f->emH = (FT_F26Dot6)height * 64;
++		f->ascent = (int)(((int64_t)height * asc + ft->units_per_EM / 2) / ft->units_per_EM);
++		if(f->ascent > height * 7 / 8)
++			f->ascent = height * 7 / 8;
++	}
++	else
++	{ // vertical: em size such that ascent + descent == height
++		f->emH = (FT_F26Dot6)(((int64_t)height * 64 * ft->units_per_EM + cell / 2) / cell);
++		f->ascent = (int)(((int64_t)height * asc + cell / 2) / cell);
++	}
+ 	/* horizontal: a full-width glyph (U+3042 "あ" as the specimen) must be
+ 	 * 2 * width pixels wide; a font without one is assumed to have
+ 	 * half-width characters of half an em */
+@@ -586,7 +602,7 @@
+ 	}
+ 	CellMetrics(rec->face, &asc, &desc);
+ 	cell = asc + desc;
+-	emH = (FT_F26Dot6)(((int64_t)f->height * 64 * rec->face->units_per_EM + cell / 2) / cell);
++	emH = f->emSized ? f->emH : (FT_F26Dot6)(((int64_t)f->height * 64 * rec->face->units_per_EM + cell / 2) / cell);
+ 	emW = (FT_F26Dot6)((int64_t)emH * f->emW / (f->emH ? f->emH : 1)); // as wide or narrow as the font itself
+ 	FT_Activate_Size(size);
+ 	FT_Set_Char_Size(rec->face, emW, emH, 72, 72);
+--- a/src/core/openbgi.c
++++ b/src/core/openbgi.c
+@@ -18,6 +18,7 @@
+ #include "bgi/fs.h"
+ #include "bgi/host.h"
+ #include "bgi/version.h"
++#include "bgi/strutil.h"
+ #include "bgi/core.h"
+ #include "bgi/engine.h" // PRODUCT_NAME_DEFAULT
+ 
+@@ -223,6 +224,7 @@
+ 	Input_FreeLayers(o);  // the input layers (the base ones the shutdown leaves)
+ 	Engine_FreeGames(o);  // the games table and the input settings of openbgi.json
+ 	Fs_Unmount(o);        // a game's zip
++	Text_FreeDrawCopy(o); // the copy of a string drawn (1.685 on)
+ }
+ 
+ void Engine_FreeRest(OpenBGI_t* o)
+--- a/src/core/strutil.c
++++ b/src/core/strutil.c
+@@ -16,6 +16,9 @@
+ #include "bgi/sjis.h"
+ #include "bgi/core.h"
+ 
++#include <stdlib.h>
++#include <string.h>
++
+ // 1 for the first byte of a double-byte Shift-JIS character (0x80 .. 0x9F, 0xE0 .. 0xFF)
+ int SjisIsLead(uint8_t c)
+ {
+@@ -413,3 +416,28 @@
+ 	}
+ 	return multi ? TEXT_UTF8 : TEXT_RAW;
+ }
++
++const char* Text_ForDrawing(OpenBGI_t* o, const char* s)
++{
++	size_t need;
++	if(!s || o->enc.textUtf8 || o->engine.profile->gen < GEN_1_685 || TextSniff(s) != TEXT_UTF8)
++		return s;
++	need = strlen(s) + 3; // never longer in Shift-JIS, and the converter's room for a code
++	if(need > o->enc.drawCap)
++	{
++		char* p = (char*)realloc(o->enc.drawCopy, need);
++		if(!p)
++			return s;
++		o->enc.drawCopy = p;
++		o->enc.drawCap = need;
++	}
++	Sjis_FromUtf8(s, o->enc.drawCopy, o->enc.drawCap);
++	return o->enc.drawCopy;
++}
++
++void Text_FreeDrawCopy(OpenBGI_t* o)
++{
++	free(o->enc.drawCopy);
++	o->enc.drawCopy = NULL;
++	o->enc.drawCap = 0;
++}
+--- a/src/core/version.c
++++ b/src/core/version.c
+@@ -71,6 +71,7 @@
+ 	{"1.662", GEN_1_662, 172, LAYOUT_D, BOOT_C},
+ 	{"1.667", GEN_1_667, 172, LAYOUT_D, BOOT_C},
+ 	{"1.669", GEN_1_669, 172, LAYOUT_D, BOOT_C},
++	{"1.685", GEN_1_685, 172, LAYOUT_D, BOOT_C},
+ };
+ 
+ const char* OpenBGI_ProfileName(int i)
+@@ -220,6 +221,9 @@
+ 	{"Yumahorome", "1.662", "d3aba0d577667236", NULL},
+ 	{"ArcanaAlchemia", "1.667", "8e07d42f4e3df576", NULL},
+ 	{"HarukaAonoHanayomeni", "1.669", "6a3fd794bb81d38f", NULL},
++	// Ao no Kanata no Four Rhythm ULTIMATE EDITION (sprite, 2025 download edition), 1.685.3:
++	// no product name check in its programs
++	{"AonoKanatanoFourRhythmUE", "1.685", "81c783cd0dfc252b", NULL},
+ };
+ 
+ const char* Engine_ProductName(OpenBGI_t* o)
+--- a/src/gfx/font.c
++++ b/src/gfx/font.c
+@@ -125,7 +125,10 @@
+ 		f->renderW = f->cellW;
+ 	f->ssH = o->font.aaScale * size;
+ 	f->ssW = f->renderW * o->font.aaScale;
+-	f->os = Typeface_Open(o, face, f->ssH, (o->font.aaScale * size * widthPct) / 200, bold, italic);
++	if(Gfx1_FaceEmSized(o, face))
++		f->os = Typeface_Open(o, face, -f->ssH, 0, bold, italic); // the em height, the face's own width
++	else
++		f->os = Typeface_Open(o, face, f->ssH, (o->font.aaScale * size * widthPct) / 200, bold, italic);
+ 	if(!f->os)
+ 		return 0;
+ 	f->ssPitch = (f->ssW + 3) & ~3; // DIB rows are dword aligned
+--- a/src/gfx/typeface.c
++++ b/src/gfx/typeface.c
+@@ -195,10 +195,17 @@
+ 	return t;
+ }
+ 
++/* a negative height is the em height, as CreateFont takes it (FreeType only) */
+ Typeface_t* Typeface_Open(OpenBGI_t* o, const char* face, int height, int width, int bold, int italic)
+ {
+ 	const OpenBGI_FontRenderer_t* r = o->host.fontRenderer;
+ 	char utf[0x200];
++	if(r && height < 0) // a host renderer is given the cell height, as before the em height was asked for
++	{
++		height = -height;
++		if(width == 0)
++			width = height / 2;
++	}
+ 	if(r)
+ 		return Wrap(o, r->open ? r->open(o->host.user, face, height, width, bold, italic) : NULL, NULL);
+ 	Sjis_ToUtf8(face, utf, sizeof utf, o->enc.textUtf8);
+--- a/src/include/bgi/core.h
++++ b/src/include/bgi/core.h
+@@ -126,6 +126,9 @@
+ 		uint32_t kinsokuCodes[64];
+ 		int kinsokuCount;
+ 		int kinsokuMode; // the textUtf8 it was built for, -1 not yet
++		// Text_ForDrawing's converted copy (1.685 on), kept for the next call
++		char* drawCopy;
++		size_t drawCap;
+ 	} enc;
+ 
+ 	// the global memory, the system area and the dynamic blocks (src/core/dynmem.c)
+--- a/src/include/bgi/gfx/font.h
++++ b/src/include/bgi/gfx/font.h
+@@ -37,6 +37,8 @@
+ // ---- antialiasing (instruction "90 0D") -----------------------------------
+ 
+ int Gfx_SetAntialias(OpenBGI_t* o, int level); // 0..3; 1 when applied
++// 1 when the face is sized by its em square (1.685: a 91 0E entry of all zeros; src/vm/ops_gfx1.c)
++int Gfx1_FaceEmSized(OpenBGI_t* o, const char* face);
+ 
+ // ---- the rasteriser: one open font ----------------------------------------
+ typedef struct GlyphSlot // one entry of the glyph cache
+--- a/src/include/bgi/ops1685.h
++++ b/src/include/bgi/ops1685.h
+@@ -0,0 +1,28 @@
++/*
++ * This file is part of OpenBGI (https://openbgi.net).
++ * SPDX-License-Identifier: GPL-2.0-only
++ *
++ * ops1685.h - the family instructions of engine 1.685 (vm/ops_1685.c),
++ *             registered by the families' own tables
++ */
++#ifndef BGI_OPS1685_H_
++#define BGI_OPS1685_H_
++
++#include "bgi/vm.h"
++
++int Opcode_Sys_DecodeData(OpenBGI_t* o, Thread_t* t);       // 80 CF
++int Opcode_Sys81_FileTimes(OpenBGI_t* o, Thread_t* t);      // 81 2C
++int Opcode_Sys81_FileSetTimes(OpenBGI_t* o, Thread_t* t);   // 81 2D
++int Opcode_Sys81_ReadDriveFile(OpenBGI_t* o, Thread_t* t);  // 81 32
++int Opcode_Sys81_DrivePower(OpenBGI_t* o, Thread_t* t);     // 81 3E
++int Opcode_Gfx0_BmpLoadCached(OpenBGI_t* o, Thread_t* t);   // 90 C7
++int Opcode_Gfx1_RegisterBmp(OpenBGI_t* o, Thread_t* t);     // 91 04
++int Opcode_Gfx1_PlayMovieMF(OpenBGI_t* o, Thread_t* t);     // 91 F8
++int Opcode_Gfx1_StopMovieMF(OpenBGI_t* o, Thread_t* t);     // 91 F9
++int Opcode_Gfx1_MovieMFPlaying(OpenBGI_t* o, Thread_t* t);  // 91 FA
++int Opcode_Ext1_CurveCreate(OpenBGI_t* o, Thread_t* t);     // C0 C0
++int Opcode_Ext1_CurveFree(OpenBGI_t* o, Thread_t* t);       // C0 C1
++int Opcode_Ext1_CurveSet(OpenBGI_t* o, Thread_t* t);        // C0 C2
++int Opcode_Ext1_CurveSample(OpenBGI_t* o, Thread_t* t);     // C0 C3
++
++#endif
+--- a/src/include/bgi/strutil.h
++++ b/src/include/bgi/strutil.h
+@@ -66,6 +66,18 @@
+  * to skip a conversion the text does not need. */
+ #define TEXT_RAW 0x80000000u
+ uint32_t TextSniff(const char* s);
++
++/* 1.685 on, the original's text drawing ("91 91", "91 93", "91 9B", "91 9C",
++ * "91 9D", "92 1E", "92 90", "92 91", "92 9C") takes a string in either
++ * encoding: it converts the string to UTF-8 by its bytes, as "81 20" does,
++ * and lays that out, so a UTF-8 game draws its text while the scripts stay
++ * in Shift-JIS mode (Aokana ULTIMATE EDITION never sends "81 00").  Here the
++ * drawing decodes in the script text encoding, so in Shift-JIS mode a string
++ * that is UTF-8 is converted to Shift-JIS first.  The copy is the engine's
++ * and the next call reuses it: only for drawing that lays the text out before
++ * it returns.  Any other string, generation or mode comes back as it is. */
++const char* Text_ForDrawing(OpenBGI_t* o, const char* s);
++void Text_FreeDrawCopy(OpenBGI_t* o);
+ int TextGetCharMode(uint32_t* out, int* wide, const char* s, uint32_t mode); // the decoder with an explicit mode (TEXT_SJIS / TEXT_UTF8 / TEXT_RAW: one byte); *wide as TextIsWide
+ 
+ #endif
+--- a/src/include/bgi/version.h
++++ b/src/include/bgi/version.h
+@@ -62,6 +62,7 @@
+ 	GEN_1_662,    // yumahorome
+ 	GEN_1_667,    // arcana
+ 	GEN_1_669,    // haruyome
++	GEN_1_685,    // Ao no Kanata no Four Rhythm ULTIMATE EDITION (1.685.3, 64-bit)
+ 	GEN_COUNT
+ } EngineGen_t;
+ #define GEN_FIRST GEN_1_58
+--- a/src/vm/ops_1685.c
++++ b/src/vm/ops_1685.c
+@@ -0,0 +1,538 @@
++/*
++ * This file is part of OpenBGI (https://openbgi.net).
++ * SPDX-License-Identifier: GPL-2.0-only
++ *
++ * ops_1685.c - family instructions that first appear in engine 1.685
++ *              (Ao no Kanata no Four Rhythm ULTIMATE EDITION).  The
++ *              handlers are registered by the families' own tables
++ *              (ops_sys.c, ops_sys81.c, ops_gfx0.c, ops_gfx1.c,
++ *              ops_ext1.c) for GEN_1_685 on; bgi/ops1685.h declares them.
++ *
++ * Stack comments as in the other families: "a, b -> r", b on top.
++ *
++ *   80 CF  decode an SDC, DSC or CompressedBG buffer (a worker thread in
++ *          the original; synchronous here)
++ *   81 2C  a file's times as three SYSTEMTIMEs; 81 2D sets them
++ *   81 32  read a file of a drive path whole
++ *   81 3E  a drive's power state
++ *   90 C7  load a picture into a bitmap, from the picture cache first
++ *   91 04  decode a picture buffer into a bitmap and the picture cache
++ *   91 F8  play a movie through Media Foundation; 91 F9 stop; 91 FA state
++ *   C0 C0  create a curve; C0 C1 free; C0 C2 set its points; C0 C3 sample
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "bgi/vm.h"
++#include "bgi/sys.h"
++#include "bgi/file.h"
++#include "bgi/fs.h"
++#include "bgi/gfx.h"
++#include "bgi/codec.h"
++#include "bgi/gfx/bmpops.h"
++#include "bgi/ops1685.h"
++
++// -------------------------------------------------------------------------
++// Decoding a buffer
++// -------------------------------------------------------------------------
++
++/* Decode `src` (`size` bytes as stored) into a new buffer: an SDC file, a
++ * DSC stream or a CompressedBG picture is decoded, anything else copied.
++ * The decoded size in *out; NULL when it does not decode. */
++static uint8_t* DecodeAny(OpenBGI_t* o, const void* src, uint32_t size, uint32_t* out)
++{
++	uint8_t* buf = NULL;
++	uint32_t n = 0;
++	*out = 0;
++	if(!src)
++		return NULL;
++	if(SdcIsFormat(src))
++	{
++		buf = (uint8_t*)BGI_Alloc(SdcOutSize(src) + 0x10);
++		n = SdcDecode(o, buf, src);
++	}
++	else if(BGI_IsDsc(src))
++	{
++		n = BGI_DscOutSize(src);
++		buf = (uint8_t*)BGI_Alloc(n + 0x10);
++		if(BGI_DscDecode(o, src, buf) != n)
++			n = 0;
++	}
++	else if(BGI_IsCbg(src))
++	{
++		n = BGI_CbgOutSize(src);
++		buf = (uint8_t*)BGI_Calloc(n + 0x10);
++		if(BGI_CbgDecode(src, buf) != 0)
++			n = 0;
++	}
++	else if(size > 0)
++	{
++		buf = (uint8_t*)BGI_Alloc(size);
++		memcpy(buf, src, size);
++		n = size;
++	}
++	if(n == 0)
++	{
++		BGI_Free(buf);
++		return NULL;
++	}
++	*out = n;
++	return buf;
++}
++
++// decode src into dst; the decoded size, 0 when it does not decode
++int Opcode_Sys_DecodeData(OpenBGI_t* o, Thread_t* t) // 80 CF: dst, src, size -> n
++{
++	uint32_t size = Thread_Pop(t);
++	const void* src = PopPtr(o, t);
++	void* dst = PopPtr(o, t);
++	uint32_t n = 0;
++	if(dst && src)
++	{
++		uint8_t* buf = DecodeAny(o, src, size, &n);
++		if(buf)
++			memcpy(dst, buf, n);
++		BGI_Free(buf);
++	}
++	Thread_Push(t, n);
++	return 0;
++}
++
++// -------------------------------------------------------------------------
++// The picture cache of 90 C7 and 91 04: decoded pictures kept by archive
++// and name, so that a picture registered from memory loads like a file.
++// -------------------------------------------------------------------------
++
++typedef struct PicEntry
++{
++	OpenBGI_t* owner;
++	char* arc;
++	char* name;
++	uint8_t* data;
++	uint32_t size;
++	struct PicEntry* next;
++} PicEntry_t;
++
++static PicEntry_t* g_pics;
++
++static int SameName(const char* a, const char* b)
++{
++	return strcmp(a ? a : "", b ? b : "") == 0;
++}
++
++static PicEntry_t* PicFind(OpenBGI_t* o, const char* arc, const char* name)
++{
++	PicEntry_t* e;
++	for(e = g_pics; e; e = e->next)
++		if(e->owner == o && SameName(e->arc, arc) && SameName(e->name, name))
++			return e;
++	return NULL;
++}
++
++static void PicAdd(OpenBGI_t* o, const char* arc, const char* name, const uint8_t* data, uint32_t size)
++{
++	PicEntry_t* e = PicFind(o, arc, name);
++	if(!e)
++	{
++		e = (PicEntry_t*)BGI_Calloc(sizeof *e);
++		e->owner = o;
++		e->arc = BGI_Strdup(arc ? arc : "");
++		e->name = BGI_Strdup(name ? name : "");
++		e->next = g_pics;
++		g_pics = e;
++	}
++	BGI_Free(e->data);
++	e->data = (uint8_t*)BGI_Alloc(size + 0x10);
++	memcpy(e->data, data, size);
++	memset(e->data + size, 0, 0x10);
++	e->size = size;
++}
++
++/* a decoded picture (a Windows BMP or the engine's raw image) into a slot:
++ * 0 ok, 1 not a picture of a known kind, 2 the bitmap manager refused it */
++static int PutPicture(OpenBGI_t* o, int slot, const uint8_t* data)
++{
++	int r;
++	if(data[0] == 'B' && data[1] == 'M')
++		return BmpOp_DecodeBmp(o, slot, data) == 0 ? 0 : 1;
++	r = BmpOp_PutRaw(o, slot, data);
++	return r == 0 ? 0 : r == 2 ? 2 : 1;
++}
++
++// load arc:name into the bitmap, from the picture cache when it holds it
++int Opcode_Gfx0_BmpLoadCached(OpenBGI_t* o, Thread_t* t) // 90 C7: bmp, arc, name, keep -> ok
++{
++	uint32_t keep = Thread_Pop(t);
++	const char* name = (const char*)PopPtr(o, t);
++	const char* arc = (const char*)PopPtr(o, t);
++	int bmp = (int)Thread_Pop(t);
++	PicEntry_t* e;
++	int r;
++	(void)keep; // the original keeps a file it loaded in the cache; a file loads again here
++	CheckBitmapNo(o, bmp, t);
++	e = PicFind(o, arc, name);
++	r = e ? PutPicture(o, bmp, e->data) : BmpOp_LoadFile(o, bmp, arc, name);
++	Thread_Push(t, r == 0);
++	return 0;
++}
++
++/* decode the picture buffer src into bitmap `bmp` (none for -1) and keep it
++ * in the picture cache as arc:name when a name is given.  0 ok, 1 not a
++ * picture, 2 the bitmap manager refused it, -1 the buffer did not decode. */
++int Opcode_Gfx1_RegisterBmp(OpenBGI_t* o, Thread_t* t) // 91 04: bmp, src, size, arc, name, flag -> code
++{
++	uint32_t flag = Thread_Pop(t);
++	const char* name = (const char*)PopPtr(o, t);
++	const char* arc = (const char*)PopPtr(o, t);
++	uint32_t size = Thread_Pop(t);
++	const void* src = PopPtr(o, t);
++	int bmp = (int)Thread_Pop(t);
++	uint32_t n = 0;
++	uint8_t* buf = DecodeAny(o, src, size, &n);
++	int32_t r = 0;
++	(void)flag;
++	if(!buf)
++	{
++		Thread_Push(t, (uint32_t)-1);
++		return 0;
++	}
++	if(bmp != -1)
++	{
++		CheckBitmapNo(o, bmp, t);
++		r = PutPicture(o, bmp, buf);
++	}
++	if(r == 0 && name)
++		PicAdd(o, arc, name, buf, n);
++	BGI_Free(buf);
++	Thread_Push(t, (uint32_t)r);
++	return 0;
++}
++
++// -------------------------------------------------------------------------
++// The Media Foundation movie player.  There is none here: the movie is
++// passed over as if it had played to its end, and the player is idle.
++// -------------------------------------------------------------------------
++
++int Opcode_Gfx1_PlayMovieMF(OpenBGI_t* o, Thread_t* t) // 91 F8: arc, name, flags -> code
++{
++	uint32_t flags = Thread_Pop(t);
++	const char* name = (const char*)PopPtr(o, t);
++	const char* arc = (const char*)PopPtr(o, t);
++	(void)o;
++	fprintf(stderr, "openbgi: movie %s:%s (flags %u) passed over\n", arc ? arc : "", name ? name : "", (unsigned)flags);
++	Thread_Push(t, name ? 0u : (uint32_t)-3);
++	return 0;
++}
++
++int Opcode_Gfx1_StopMovieMF(OpenBGI_t* o, Thread_t* t) // 91 F9: -> code
++{
++	(void)o;
++	Thread_Push(t, 0);
++	return 0;
++}
++
++int Opcode_Gfx1_MovieMFPlaying(OpenBGI_t* o, Thread_t* t) // 91 FA: -> f
++{
++	(void)o;
++	Thread_Push(t, 0);
++	return 0;
++}
++
++// -------------------------------------------------------------------------
++// Files by their system path
++// -------------------------------------------------------------------------
++
++// a FILETIME (100 ns since 1601) as a SYSTEMTIME's eight 16-bit words (UTC)
++static void FileTimeToWords(uint32_t lo, uint32_t hi, uint16_t* w)
++{
++	uint64_t ft = ((uint64_t)hi << 32) | lo;
++	uint64_t secs = ft / 10000000u;
++	int64_t days = (int64_t)(secs / 86400u) - 134774; // days since 1970-01-01
++	uint32_t sod = (uint32_t)(secs % 86400u);
++	// the civil date of a day number (proleptic Gregorian calendar)
++	int64_t z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
++	uint32_t doe = (uint32_t)(z - era * 146097);
++	uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
++	uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
++	uint32_t mp = (5 * doy + 2) / 153;
++	uint32_t d = doy - (153 * mp + 2) / 5 + 1;
++	uint32_t m = mp < 10 ? mp + 3 : mp - 9;
++	int64_t y = (int64_t)yoe + era * 400 + (m <= 2);
++	w[0] = (uint16_t)y;
++	w[1] = (uint16_t)m;
++	w[2] = (uint16_t)(((days % 7) + 11) % 7); // 1970-01-01 was a Thursday (4)
++	w[3] = (uint16_t)d;
++	w[4] = (uint16_t)(sod / 3600);
++	w[5] = (uint16_t)(sod / 60 % 60);
++	w[6] = (uint16_t)(sod % 60);
++	w[7] = (uint16_t)((ft / 10000u) % 1000u);
++}
++
++/* the creation, access and write times of a file; the file system keeps
++ * one time, which all three get.  1 done, 0 when it cannot be opened. */
++int Opcode_Sys81_FileTimes(OpenBGI_t* o, Thread_t* t) // 81 2C: created, accessed, written, path -> ok
++{
++	const char* path = (const char*)PopPtr(o, t);
++	uint16_t* written = (uint16_t*)PopPtr(o, t);
++	uint16_t* accessed = (uint16_t*)PopPtr(o, t);
++	uint16_t* created = (uint16_t*)PopPtr(o, t);
++	FsFile_t* f = path ? Fs_FileOpenRead(o, path) : NULL;
++	uint32_t lo = 0, hi = 0;
++	int ok = f && Fs_FileGetTime(f, &lo, &hi);
++	Fs_FileClose(f);
++	if(ok)
++	{
++		uint16_t w[8];
++		FileTimeToWords(lo, hi, w);
++		if(created)
++			memcpy(created, w, sizeof w);
++		if(accessed)
++			memcpy(accessed, w, sizeof w);
++		if(written)
++			memcpy(written, w, sizeof w);
++	}
++	Thread_Push(t, ok ? 1u : 0u);
++	return 0;
++}
++
++// set a file's times: nothing is changed here; 1 when the file is there
++int Opcode_Sys81_FileSetTimes(OpenBGI_t* o, Thread_t* t) // 81 2D: created, accessed, written, path -> ok
++{
++	const char* path = (const char*)PopPtr(o, t);
++	FsFile_t* f;
++	(void)PopPtr(o, t);
++	(void)PopPtr(o, t);
++	(void)PopPtr(o, t);
++	f = path ? Fs_FileOpenRead(o, path) : NULL;
++	Thread_Push(t, f ? 1u : 0u);
++	Fs_FileClose(f);
++	return 0;
++}
++
++/* read the file at a drive path ("x:...") whole, at most max bytes (0: all
++ * of it), into buf and its size into *size.  0 ok, 1 it cannot be opened,
++ * 8 not a drive path. */
++int Opcode_Sys81_ReadDriveFile(OpenBGI_t* o, Thread_t* t) // 81 32: buf, size, path, max -> code
++{
++	uint32_t max = Thread_Pop(t);
++	const char* path = (const char*)PopPtr(o, t);
++	uint32_t* size = (uint32_t*)PopPtr(o, t);
++	uint8_t* buf = (uint8_t*)PopPtr(o, t);
++	uint32_t n = 0;
++	uint8_t* data;
++	char c = path ? path[0] : 0;
++	if(!path || !(((c | 0x20) >= 'a' && (c | 0x20) <= 'z') && path[1] == ':'))
++	{
++		Thread_Push(t, 8);
++		return 0;
++	}
++	data = Fs_LoadFile(o, path, &n);
++	if(!data)
++	{
++		Thread_Push(t, 1);
++		return 0;
++	}
++	if(max != 0 && max < n)
++		n = max;
++	if(buf)
++		memcpy(buf, data, n);
++	if(size)
++		*size = n;
++	free(data);
++	Thread_Push(t, 0);
++	return 0;
++}
++
++// whether the drive of a path is powered: always on
++int Opcode_Sys81_DrivePower(OpenBGI_t* o, Thread_t* t) // 81 3E: out, path -> ok
++{
++	uint32_t* out;
++	(void)PopPtr(o, t);
++	out = (uint32_t*)PopPtr(o, t);
++	if(out)
++		*out = 1;
++	Thread_Push(t, 1);
++	return 0;
++}
++
++// -------------------------------------------------------------------------
++// Curves: up to 100 points of three coordinates, sampled over a number of
++// steps by a natural cubic spline through evenly spaced knots, one for each
++// coordinate (two points: a straight line).
++// -------------------------------------------------------------------------
++
++#define CURVE_POINTS 100
++
++typedef struct Curve
++{
++	OpenBGI_t* owner;
++	uint32_t id;
++	int count;                 // points
++	uint32_t steps;            // the samples it is taken over
++	int32_t p[3][CURVE_POINTS];
++	double b[3][CURVE_POINTS], c[3][CURVE_POINTS + 1], d[3][CURVE_POINTS];
++	struct Curve* next;
++} Curve_t;
++
++static Curve_t* g_curves;
++static uint32_t g_curveLastId;
++
++static Curve_t* CurveFind(OpenBGI_t* o, uint32_t id)
++{
++	Curve_t* c;
++	for(c = g_curves; c; c = c->next)
++		if(c->owner == o && c->id == id)
++			return c;
++	return NULL;
++}
++
++// the spline's coefficients of one coordinate (n + 1 points, n >= 2)
++static void CurveSolve(const int32_t* y, int n, double* b, double* c, double* d)
++{
++	double w[CURVE_POINTS + 1];
++	int i;
++	c[0] = c[n] = 0.0;
++	w[0] = 0.0;
++	for(i = 1; i < n; i++)
++		c[i] = 3.0 * ((double)y[i - 1] - 2.0 * y[i] + y[i + 1]);
++	for(i = 1; i < n; i++)
++	{
++		double k = 4.0 - w[i - 1];
++		c[i] = (c[i] - c[i - 1]) / k;
++		w[i] = 1.0 / k;
++	}
++	for(i = n - 1; i > 0; i--)
++		c[i] -= w[i] * c[i + 1];
++	for(i = 0; i < n; i++)
++	{
++		d[i] = (c[i + 1] - c[i]) / 3.0;
++		b[i] = (double)y[i + 1] - y[i] - c[i] - d[i];
++	}
++}
++
++static int32_t CurveAt(const Curve_t* cv, int k, double f)
++{
++	int n = cv->count - 1;
++	double x = f * n, s;
++	int i = (int)x;
++	if(x < 0)
++		i = 0;
++	if(i >= n)
++		i = n - 1;
++	s = x - i;
++	return (int32_t)(((cv->d[k][i] * s + cv->c[k][i]) * s + cv->b[k][i]) * s + cv->p[k][i]);
++}
++
++int Opcode_Ext1_CurveCreate(OpenBGI_t* o, Thread_t* t) // C0 C0: -> id
++{
++	Curve_t* c = (Curve_t*)BGI_Calloc(sizeof *c);
++	c->owner = o;
++	c->id = ++g_curveLastId;
++	c->next = g_curves;
++	g_curves = c;
++	Thread_Push(t, c->id);
++	return 0;
++}
++
++// 0 freed, 1 no such curve
++int Opcode_Ext1_CurveFree(OpenBGI_t* o, Thread_t* t) // C0 C1: id -> code
++{
++	uint32_t id = Thread_Pop(t);
++	Curve_t** p;
++	for(p = &g_curves; *p; p = &(*p)->next)
++		if((*p)->owner == o && (*p)->id == id)
++		{
++			Curve_t* c = *p;
++			*p = c->next;
++			BGI_Free(c);
++			Thread_Push(t, 0);
++			return 0;
++		}
++	Thread_Push(t, 1);
++	return 0;
++}
++
++/* the curve's points, `count` records of x, y, z 16 bytes apart, and the
++ * steps it is taken over: 0 ok, 1 no such curve, 2 fewer than 2 points,
++ * 3 fewer than 2 steps */
++int Opcode_Ext1_CurveSet(OpenBGI_t* o, Thread_t* t) // C0 C2: id, count, points, steps -> code
++{
++	uint32_t steps = Thread_Pop(t);
++	const uint8_t* pts = (const uint8_t*)PopPtr(o, t);
++	uint32_t count = Thread_Pop(t);
++	uint32_t id = Thread_Pop(t);
++	Curve_t* c;
++	uint32_t i;
++	int k;
++	if(count < 2)
++	{
++		Thread_Push(t, 2);
++		return 0;
++	}
++	if(steps < 2)
++	{
++		Thread_Push(t, 3);
++		return 0;
++	}
++	c = CurveFind(o, id);
++	if(!c)
++	{
++		Thread_Push(t, 1);
++		return 0;
++	}
++	c->count = 0;
++	for(i = 0; i < count && i < CURVE_POINTS; i++)
++	{
++		for(k = 0; k < 3; k++)
++			memcpy(&c->p[k][i], pts + i * 16 + k * 4, 4);
++		c->count++;
++	}
++	if(c->count >= 3)
++		for(k = 0; k < 3; k++)
++			CurveSolve(c->p[k], c->count - 1, c->b[k], c->c[k], c->d[k]);
++	c->steps = steps;
++	Thread_Push(t, 0);
++	return 0;
++}
++
++/* the curve at step `step` as three words at out: 0 ok, 1 no such curve,
++ * 4 a step past its end, -1 a curve without points */
++int Opcode_Ext1_CurveSample(OpenBGI_t* o, Thread_t* t) // C0 C3: out, id, step -> code
++{
++	uint32_t step = Thread_Pop(t);
++	uint32_t id = Thread_Pop(t);
++	int32_t* out = (int32_t*)PopPtr(o, t);
++	Curve_t* c = CurveFind(o, id);
++	int32_t v[3] = {0, 0, 0};
++	int k;
++	if(!c)
++	{
++		Thread_Push(t, 1);
++		return 0;
++	}
++	if(step >= c->steps)
++	{
++		Thread_Push(t, 4);
++		return 0;
++	}
++	if(c->count == 0)
++	{
++		Thread_Push(t, (uint32_t)-1);
++		return 0;
++	}
++	for(k = 0; k < 3; k++)
++	{
++		double f = (double)step / (double)c->steps;
++		if(c->count == 1)
++			v[k] = c->p[k][0];
++		else if(c->count == 2)
++			v[k] = (int32_t)((double)(c->p[k][1] - c->p[k][0]) * f) + c->p[k][0];
++		else
++			v[k] = CurveAt(c, k, f);
++	}
++	if(out)
++		memcpy(out, v, sizeof v);
++	Thread_Push(t, 0);
++	return 0;
++}
+--- a/src/vm/ops_base.c
++++ b/src/vm/ops_base.c
+@@ -1169,6 +1169,710 @@
+ 	return 0;
+ }
+ 
++// ---- the compact instructions of 1.685 ---------------------------------------
++/*
++ * Read from the handler tables of the 1.685.3 executable.  They take
++ * immediates as signed LEB128 varints and name locals by a 16-bit word
++ * whose bits 0..13 are the offset below the frame pointer and bits 14..15
++ * the size code (0 byte, 1 16-bit word, 2 dword, as in Opcode_Load).
++ */
++
++// a signed LEB128 varint from the code stream (7 bits a byte, bit 7 continues, bit 6 of the last byte is the sign)
++static int32_t RdSleb(Thread_t* t)
++{
++	uint32_t v = 0, shift = 0;
++	uint8_t b;
++	do
++	{
++		b = RdU8(t);
++		if(shift < 32)
++			v |= (uint32_t)(b & 0x7f) << shift;
++		shift += 7;
++	} while(b & 0x80);
++	if((b & 0x40) && shift < 32)
++		v |= ~0u << shift;
++	return (int32_t)v;
++}
++
++/* a LEB128 varint whose two low bits are a size code (*sz) and the rest a
++ * signed value.  As in the executable, the size code is taken out after the
++ * first byte and the value shifted down by two before the next bytes are
++ * added, so a five-byte varint fills all 32 bits of the value. */
++static int32_t RdSlebSized(Thread_t* t, uint32_t* sz)
++{
++	uint32_t v = 0, shift = 0, need = 2;
++	uint8_t b;
++	*sz = 0;
++	do
++	{
++		b = RdU8(t);
++		v |= (uint32_t)(b & 0x7f) << (shift & 31);
++		shift += 7;
++		if(need && shift >= need)
++		{
++			*sz = v & 3;
++			v = (uint32_t)((int32_t)v >> 2);
++			shift -= 2;
++			need = 0;
++		}
++	} while(b & 0x80);
++	if((b & 0x40) && shift < 32)
++		v |= ~0u << shift;
++	return (int32_t)v;
++}
++
++// one element of size code sz at p, sign-extended; a code above 2 reads a byte, as in the original
++static uint32_t LoadSized(const uint8_t* p, uint32_t sz)
++{
++	if(sz == 2)
++	{
++		uint32_t v;
++		memcpy(&v, p, 4);
++		return v;
++	}
++	if(sz == 1)
++	{
++		int16_t s;
++		memcpy(&s, p, 2);
++		return (uint32_t)(int32_t)s;
++	}
++	return (uint32_t)(int32_t)(int8_t)p[0];
++}
++
++// the store of 1.685: a size code above 2 writes a byte (StoreSized writes nothing for it)
++static void StoreSized685(uint8_t* p, uint32_t sz, uint32_t v)
++{
++	StoreSized(p, sz > 2 ? 0 : sz, v);
++}
++
++// the local a 16-bit local word names: its pointer, and the size code in *sz
++static uint8_t* LocalPtr(OpenBGI_t* o, Thread_t* t, uint32_t word, uint32_t* sz)
++{
++	*sz = word >> 14;
++	return (uint8_t*)ResolvePtr(o, (Thread_GetFP(t) - (word & 0x3fff)) | VM_TAG_DATA(o), t);
++}
++
++static uint32_t LoadLocal(OpenBGI_t* o, Thread_t* t, uint32_t word)
++{
++	uint32_t sz;
++	const uint8_t* p = LocalPtr(o, t, word, &sz);
++	return LoadSized(p, sz);
++}
++
++// a relative jump target: this instruction's position plus d; one beyond the code area is a script error
++static void JumpRel(OpenBGI_t* o, Thread_t* t, int32_t d)
++{
++	uint32_t a = (uint32_t)((int32_t)Thread_CurOpIP(t) + d);
++	if(a >= t->codeSize)
++	{
++		char msg[0x100];
++		sprintf(msg, MSG_IP_OUT_OF_RANGE, (unsigned)a);
++		ScriptError(o, msg, t);
++	}
++	Thread_SetIP(t, a);
++}
++
++/* the comparisons of 1.685 by number: 0 ==, 1 !=, 2 <, 3 <=, 4 >=, 5 > (signed),
++ * 6 a & b, 7 a | b, 8 a && b, 9 a || b; any other number gives 0 */
++static uint32_t Compare685(uint32_t cc, uint32_t a, uint32_t b)
++{
++	switch(cc)
++	{
++		case 0: return a == b;
++		case 1: return a != b;
++		case 2: return (int32_t)a < (int32_t)b;
++		case 3: return (int32_t)a <= (int32_t)b;
++		case 4: return (int32_t)a >= (int32_t)b;
++		case 5: return (int32_t)a > (int32_t)b;
++		case 6: return a & b;
++		case 7: return a | b;
++		case 8: return a != 0 && b != 0;
++		case 9: return a != 0 || b != 0;
++		default: return 0;
++	}
++}
++
++/* the arithmetic of 1.685 by number: 0 +, 1 -, 2 *, 3 / and 4 % (signed; by 0
++ * gives 0x80000000), 5 &, 6 |, 7 ^, 8 <<, 9 >> (logical), 10 >> (arithmetic);
++ * any other number gives 0x80000000 */
++static uint32_t Arith685(uint32_t op, uint32_t a, uint32_t b)
++{
++	switch(op)
++	{
++		case 0: return a + b;
++		case 1: return a - b;
++		case 2: return a * b;
++		case 3: return (b && !((int32_t)a == INT32_MIN && (int32_t)b == -1)) ? (uint32_t)((int32_t)a / (int32_t)b) : (b ? a : 0x80000000u);
++		case 4: return (b && !((int32_t)a == INT32_MIN && (int32_t)b == -1)) ? (uint32_t)((int32_t)a % (int32_t)b) : (b ? 0 : 0x80000000u);
++		case 5: return a & b;
++		case 6: return a | b;
++		case 7: return a ^ b;
++		case 8: return a << (b & 31);
++		case 9: return a >> (b & 31);
++		case 10: return (uint32_t)((int32_t)a >> (b & 31));
++		default: return 0x80000000u;
++	}
++}
++
++/* push several immediates.  A count byte n below 0x80: n + 1 LEB128 values,
++ * pushed in order; 0x80 .. 0x83: one value of 1, 2 or 4 bytes (sign-extended)
++ * or 8 bytes (the low dword); any other byte pushes nothing. */
++static int Opcode_PushMulti(OpenBGI_t* o, Thread_t* t) // 03: → v...
++{
++	uint8_t n = RdU8(t);
++	BGI_UNUSED(o);
++	if(n < 0x80)
++	{
++		uint32_t i;
++		for(i = 0; i <= n; i++)
++			Thread_Push(t, (uint32_t)RdSleb(t));
++	}
++	else if(!(n & 0x7c))
++	{
++		switch(n & 3)
++		{
++			case 0: Thread_Push(t, (uint32_t)(int32_t)(int8_t)RdU8(t)); break;
++			case 1: Thread_Push(t, (uint32_t)(int32_t)(int16_t)RdU16(t)); break;
++			case 2: Thread_Push(t, RdU32(t)); break;
++			default:
++			{
++				uint32_t lo = RdU32(t);
++				RdU32(t);
++				Thread_Push(t, lo);
++				break;
++			}
++		}
++	}
++	return 0;
++}
++
++// store a sized immediate (a LEB128 varint with its size code) through a pointer
++static int Opcode_StoreImm(OpenBGI_t* o, Thread_t* t) // 0D: ptr →
++{
++	uint32_t sz;
++	int32_t v = RdSlebSized(t, &sz);
++	uint8_t* p = (uint8_t*)PopPtr(o, t);
++	StoreSized685(p, sz, (uint32_t)v);
++	return 0;
++}
++
++/* store a sized immediate in a local: a 16-bit offset below the frame
++ * pointer (all 16 bits; no size code in it), then the varint with its size code */
++static int Opcode_StoreLocalImm(OpenBGI_t* o, Thread_t* t) // 0E: →
++{
++	uint32_t n = RdU16(t), sz;
++	int32_t v = RdSlebSized(t, &sz);
++	uint8_t* p = (uint8_t*)ResolvePtr(o, (Thread_GetFP(t) - n) | VM_TAG_DATA(o), t);
++	StoreSized685(p, sz, (uint32_t)v);
++	return 0;
++}
++
++// store the value on the stack in a local
++static int Opcode_StoreLocal(OpenBGI_t* o, Thread_t* t) // 0F: v →
++{
++	uint32_t word = RdU16(t), sz;
++	uint32_t v = Thread_Pop(t);
++	uint8_t* p = LocalPtr(o, t, word, &sz);
++	StoreSized685(p, sz, v);
++	return 0;
++}
++
++// add a LEB128 immediate to the frame pointer
++static int Opcode_FrameAdd(OpenBGI_t* o, Thread_t* t) // 12: →
++{
++	int32_t d = RdSleb(t);
++	BGI_UNUSED(o);
++	Thread_SetFP(t, (uint32_t)((int32_t)Thread_GetFP(t) + d));
++	return 0;
++}
++
++// jump by the signed 16-bit offset after the opcode, from the opcode's own position
++static int Opcode_JmpRel(OpenBGI_t* o, Thread_t* t) // 13: →
++{
++	JumpRel(o, t, (int16_t)RdU16(t));
++	return 0;
++}
++
++/* the conditional jump of 1.667 on: the condition byte comes first; with
++ * bit 3 a signed 16-bit offset from this instruction follows and is the
++ * target, else the target is popped.  Bits 0..2 test v as Opcode_Jcc does. */
++static int Opcode_Jcc667(OpenBGI_t* o, Thread_t* t) // 15: v [, addr] →
++{
++	uint8_t cc = RdU8(t);
++	uint32_t a;
++	int32_t v;
++	int take;
++	if(cc & 8)
++		a = (uint32_t)((int32_t)Thread_CurOpIP(t) + (int16_t)RdU16(t));
++	else
++		a = Thread_Pop(t);
++	v = (int32_t)Thread_Pop(t);
++	switch(cc & 7)
++	{
++		case 0: take = v != 0; break;
++		case 1: take = v == 0; break;
++		case 2: take = v > 0; break;
++		case 3: take = v >= 0; break;
++		case 4: take = v <= 0; break;
++		case 5: take = v < 0; break;
++		default: take = 0; break;
++	}
++	if(take)
++	{
++		if(a >= t->codeSize)
++		{
++			char msg[0x100];
++			sprintf(msg, MSG_IP_OUT_OF_RANGE, (unsigned)a);
++			ScriptError(o, msg, t);
++		}
++		Thread_SetIP(t, a);
++	}
++	return 0;
++}
++
++/* push an element at an absolute script address: a dword whose bits 30..31
++ * are the size code and the rest the address */
++static int Opcode_LoadAbs(OpenBGI_t* o, Thread_t* t) // 18: → v
++{
++	uint32_t w = RdU32(t);
++	const uint8_t* p = (const uint8_t*)ResolvePtr(o, w & 0x3fffffff, t);
++	Thread_Push(t, LoadSized(p, w >> 30));
++	return 0;
++}
++
++static int Opcode_PushLocal(OpenBGI_t* o, Thread_t* t) // 19: → local
++{
++	Thread_Push(t, LoadLocal(o, t, RdU16(t)));
++	return 0;
++}
++
++static int Opcode_PushLocalAdd(OpenBGI_t* o, Thread_t* t) // 1A: → local + k
++{
++	uint32_t word = RdU16(t);
++	int32_t k = RdSleb(t);
++	Thread_Push(t, LoadLocal(o, t, word) + (uint32_t)k);
++	return 0;
++}
++
++static int Opcode_PushLocalIndex(OpenBGI_t* o, Thread_t* t) // 1B: b → local * k + b
++{
++	uint32_t word = RdU16(t);
++	int32_t k = RdSleb(t);
++	uint32_t b = Thread_Pop(t);
++	Thread_Push(t, LoadLocal(o, t, word) * (uint32_t)k + b);
++	return 0;
++}
++
++// a shift byte s: left by s when s >= 0, else right by -s (arithmetic)
++static int Opcode_PushLocalShl(OpenBGI_t* o, Thread_t* t) // 1C: → local << s
++{
++	uint32_t word = RdU16(t);
++	int8_t s = (int8_t)RdU8(t);
++	int32_t v = (int32_t)LoadLocal(o, t, word);
++	Thread_Push(t, s >= 0 ? (uint32_t)v << (s & 31) : (uint32_t)(v >> (-s & 31)));
++	return 0;
++}
++
++static int Opcode_MulLocal(OpenBGI_t* o, Thread_t* t) // 1D: b → b * local
++{
++	uint32_t word = RdU16(t);
++	uint32_t b = Thread_Pop(t);
++	Thread_Push(t, b * LoadLocal(o, t, word));
++	return 0;
++}
++
++// a local of 0 gives 0x80000000
++static int Opcode_DivLocal(OpenBGI_t* o, Thread_t* t) // 1E: b → b / local
++{
++	uint32_t word = RdU16(t);
++	int32_t b = (int32_t)Thread_Pop(t);
++	int32_t l = (int32_t)LoadLocal(o, t, word);
++	Thread_Push(t, l == 0 ? 0x80000000u : (l == -1 && b == INT32_MIN) ? (uint32_t)b : (uint32_t)(b / l));
++	return 0;
++}
++
++// load the element at a pointer plus a varint offset (with its size code)
++static int Opcode_LoadRel(OpenBGI_t* o, Thread_t* t) // 1F: ptr → v
++{
++	uint32_t sz;
++	int32_t off = RdSlebSized(t, &sz);
++	uint32_t base = Thread_Pop(t);
++	const uint8_t* p = (const uint8_t*)ResolvePtr(o, base + (uint32_t)off, t);
++	Thread_Push(t, LoadSized(p, sz));
++	return 0;
++}
++
++static int Opcode_AddImm(OpenBGI_t* o, Thread_t* t) // 2C: a → a + k
++{
++	int32_t k = RdSleb(t);
++	BGI_UNUSED(o);
++	Thread_Push(t, Thread_Pop(t) + (uint32_t)k);
++	return 0;
++}
++
++static int Opcode_MulImm(OpenBGI_t* o, Thread_t* t) // 2D: a → a * k
++{
++	int32_t k = RdSleb(t);
++	BGI_UNUSED(o);
++	Thread_Push(t, Thread_Pop(t) * (uint32_t)k);
++	return 0;
++}
++
++static int Opcode_MulAddImm(OpenBGI_t* o, Thread_t* t) // 2E: a, b → a + b * k
++{
++	int32_t k = RdSleb(t);
++	uint32_t b = Thread_Pop(t), a = Thread_Pop(t);
++	BGI_UNUSED(o);
++	Thread_Push(t, a + b * (uint32_t)k);
++	return 0;
++}
++
++// an immediate of 0 gives 0x80000000
++static int Opcode_DivImm(OpenBGI_t* o, Thread_t* t) // 2F: a → a / k
++{
++	int32_t k = RdSleb(t);
++	int32_t a = (int32_t)Thread_Pop(t);
++	BGI_UNUSED(o);
++	Thread_Push(t, k == 0 ? 0x80000000u : (k == -1 && a == INT32_MIN) ? (uint32_t)a : (uint32_t)(a / k));
++	return 0;
++}
++
++// compare with an immediate: the condition byte (Compare685, all its bits), then the varint
++static int Opcode_CmpImm(OpenBGI_t* o, Thread_t* t) // 36: a → a cc k
++{
++	uint8_t cc = RdU8(t);
++	int32_t k = RdSleb(t);
++	BGI_UNUSED(o);
++	Thread_Push(t, Compare685(cc, Thread_Pop(t), (uint32_t)k));
++	return 0;
++}
++
++/* compare and jump: a condition byte (bits 0..3 Compare685; bit 7 clear
++ * jumps when the comparison is false), a signed 16-bit offset from this
++ * instruction */
++static int Opcode_Jcmp(OpenBGI_t* o, Thread_t* t) // 3B: a, b →
++{
++	uint8_t cc = RdU8(t);
++	int16_t d = (int16_t)RdU16(t);
++	uint32_t b = Thread_Pop(t), a = Thread_Pop(t);
++	uint32_t r = Compare685(cc & 15, a, b);
++	if(!(cc & 0x80))
++		r = !r;
++	if(r)
++		JumpRel(o, t, d);
++	return 0;
++}
++
++// as "3B", with the right operand a varint after the offset
++static int Opcode_JcmpImm(OpenBGI_t* o, Thread_t* t) // 37: a →
++{
++	uint8_t cc = RdU8(t);
++	int16_t d = (int16_t)RdU16(t);
++	int32_t k = RdSleb(t);
++	uint32_t r = Compare685(cc & 15, Thread_Pop(t), (uint32_t)k);
++	if(!(cc & 0x80))
++		r = !r;
++	if(r)
++		JumpRel(o, t, d);
++	return 0;
++}
++
++// a shift byte s: left by s when s >= 0, else right by -s (arithmetic)
++static int Opcode_ShiftImm(OpenBGI_t* o, Thread_t* t) // 3C: a → a << s
++{
++	int8_t s = (int8_t)RdU8(t);
++	int32_t a = (int32_t)Thread_Pop(t);
++	BGI_UNUSED(o);
++	Thread_Push(t, s >= 0 ? (uint32_t)a << (s & 31) : (uint32_t)(a >> (-s & 31)));
++	return 0;
++}
++
++/* compute and store through a pointer: an operation byte (bits 0..4 the
++ * number; bit 5 picks Compare685, else Arith685; bits 6..7 the size code) */
++static int Opcode_OpStore(OpenBGI_t* o, Thread_t* t) // 3E: ptr, a, b →
++{
++	uint8_t op = RdU8(t);
++	uint32_t b = Thread_Pop(t), a = Thread_Pop(t);
++	uint8_t* p = (uint8_t*)PopPtr(o, t);
++	uint32_t v = (op & 0x20) ? Compare685(op & 0x1f, a, b) : Arith685(op & 0x1f, a, b);
++	StoreSized685(p, op >> 6, v);
++	return 0;
++}
++
++// as "3E", with the right operand a varint after the operation byte
++static int Opcode_OpStoreImm(OpenBGI_t* o, Thread_t* t) // 3F: ptr, a →
++{
++	uint8_t op = RdU8(t);
++	int32_t k = RdSleb(t);
++	uint32_t a = Thread_Pop(t);
++	uint8_t* p = (uint8_t*)PopPtr(o, t);
++	uint32_t v = (op & 0x20) ? Compare685(op & 0x1f, a, (uint32_t)k) : Arith685(op & 0x1f, a, (uint32_t)k);
++	StoreSized685(p, op >> 6, v);
++	return 0;
++}
++
++static int Opcode_Drop(OpenBGI_t* o, Thread_t* t) // 73: v →
++{
++	BGI_UNUSED(o);
++	Thread_Pop(t);
++	return 0;
++}
++
++/* The instructions E2 .. FB of 1.685: compact forms that read and write
++ * locals with fewer instructions, a block copy, and calls by a relative or
++ * stored address.  A "word" names a local as above (offset and size code);
++ * an "offset" is a whole 16-bit offset below the frame pointer, read as a
++ * dword.  The order of the operand reads and pops is the executable's. */
++
++// the dword at a local named by a 16-bit offset below the frame pointer
++static uint32_t* LocalDword(OpenBGI_t* o, Thread_t* t, uint32_t off)
++{
++	return (uint32_t*)ResolvePtr(o, (Thread_GetFP(t) - off) | VM_TAG_DATA(o), t);
++}
++
++static int32_t LocalInt(OpenBGI_t* o, Thread_t* t, uint32_t off)
++{
++	int32_t v;
++	memcpy(&v, LocalDword(o, t, off), 4);
++	return v;
++}
++
++static uint8_t* AtPtr(OpenBGI_t* o, Thread_t* t, uint32_t a)
++{
++	return (uint8_t*)ResolvePtr(o, a, t);
++}
++
++static int Opcode_StoreLocals(OpenBGI_t* o, Thread_t* t) // E2: v... →
++{
++	uint32_t n = RdU8(t) + 1;
++	while(n--)
++	{
++		uint32_t word = RdU16(t), sz;
++		uint8_t* p = LocalPtr(o, t, word, &sz);
++		StoreSized685(p, sz, Thread_Pop(t));
++	}
++	return 0;
++}
++
++static int Opcode_PushLocals(OpenBGI_t* o, Thread_t* t) // E3: → v...
++{
++	uint32_t n = RdU8(t) + 1;
++	while(n--)
++		Thread_Push(t, LoadLocal(o, t, RdU16(t)));
++	return 0;
++}
++
++static int Opcode_LoadLocalRel(OpenBGI_t* o, Thread_t* t) // E4: → [local + k]
++{
++	uint32_t word = RdU16(t), sz;
++	int32_t k = RdSlebSized(t, &sz);
++	uint32_t base = LoadLocal(o, t, word);
++	Thread_Push(t, LoadSized(AtPtr(o, t, base + (uint32_t)k), sz));
++	return 0;
++}
++
++static int Opcode_LoadLocalIndex(OpenBGI_t* o, Thread_t* t) // E5: b → [local * k + b]
++{
++	uint32_t word = RdU16(t), sz;
++	int32_t k = RdSlebSized(t, &sz);
++	uint32_t b = Thread_Pop(t);
++	uint32_t a = LoadLocal(o, t, word) * (uint32_t)k + b;
++	Thread_Push(t, LoadSized(AtPtr(o, t, a), sz));
++	return 0;
++}
++
++static int Opcode_StoreLocalAdd(OpenBGI_t* o, Thread_t* t) // E6: ptr → ; *ptr = local + k
++{
++	uint32_t word = RdU16(t), sz;
++	int32_t k = RdSlebSized(t, &sz);
++	uint8_t* p = (uint8_t*)PopPtr(o, t);
++	uint32_t v = LoadLocal(o, t, word) + (uint32_t)k;
++	StoreSized685(p, sz, v);
++	return 0;
++}
++
++static int Opcode_StoreLocalIndex(OpenBGI_t* o, Thread_t* t) // E7: ptr, b → ; *ptr = local * k + b
++{
++	uint32_t word = RdU16(t), sz;
++	int32_t k = RdSlebSized(t, &sz);
++	uint32_t b = Thread_Pop(t);
++	uint8_t* p = (uint8_t*)PopPtr(o, t);
++	uint32_t v = LoadLocal(o, t, word) * (uint32_t)k + b;
++	StoreSized685(p, sz, v);
++	return 0;
++}
++
++static int Opcode_SelectLocal(OpenBGI_t* o, Thread_t* t) // E8: c, x, y → ; local = c ? x : y
++{
++	uint32_t word = RdU16(t), sz;
++	uint32_t y = Thread_Pop(t), x = Thread_Pop(t), c = Thread_Pop(t);
++	uint8_t* p = LocalPtr(o, t, word, &sz);
++	StoreSized685(p, sz, c ? x : y);
++	return 0;
++}
++
++static int Opcode_StoreField(OpenBGI_t* o, Thread_t* t) // E9: v → ; [local + off] = v
++{
++	uint32_t word = RdU16(t), off = RdU16(t);
++	uint32_t v = Thread_Pop(t);
++	uint32_t base = (uint32_t)LocalInt(o, t, word & 0x3fff);
++	StoreSized685(AtPtr(o, t, base + off), word >> 14, v);
++	return 0;
++}
++
++static int Opcode_StoreFieldImm(OpenBGI_t* o, Thread_t* t) // EA: → ; [local + off] = k
++{
++	uint32_t word = RdU16(t), off = RdU16(t);
++	uint32_t v = (uint32_t)RdSleb(t);
++	uint32_t base = (uint32_t)LocalInt(o, t, word & 0x3fff);
++	StoreSized685(AtPtr(o, t, base + off), word >> 14, v);
++	return 0;
++}
++
++static int Opcode_Copy(OpenBGI_t* o, Thread_t* t) // EC: dst, src → ; n bytes
++{
++	uint32_t n = (uint32_t)RdSleb(t);
++	const void* src = PopPtr(o, t);
++	void* dst = PopPtr(o, t);
++	memmove(dst, src, n);
++	return 0;
++}
++
++static int Opcode_CopyLocal(OpenBGI_t* o, Thread_t* t) // ED: dst → ; n bytes from a local
++{
++	uint32_t off = RdU16(t);
++	uint32_t n = (uint32_t)RdSleb(t);
++	void* dst = PopPtr(o, t);
++	memmove(dst, LocalDword(o, t, off), n);
++	return 0;
++}
++
++// a call to address a; the return address is this instruction's position plus len
++static int CallTo(OpenBGI_t* o, Thread_t* t, uint32_t a, uint32_t len)
++{
++	if(a == 0)
++		ScriptError(o, MSG_JUMP_TO_NULL, t);
++	if(a >= t->codeSize)
++	{
++		char msg[0x100];
++		sprintf(msg, MSG_IP_OUT_OF_RANGE, (unsigned)a);
++		ScriptError(o, msg, t);
++	}
++	if(Thread_GetFP(t) + 4 >= t->dataSize)
++		ScriptError(o, MSG_STACK_FULL, t);
++	FramePush(t, Thread_CurOpIP(t) + len);
++	Thread_SetIP(t, a);
++	return 0;
++}
++
++static int Opcode_CallRel(OpenBGI_t* o, Thread_t* t) // EE: →
++{
++	int32_t d = (int16_t)RdU16(t);
++	return CallTo(o, t, (uint32_t)((int32_t)Thread_CurOpIP(t) + d), 3);
++}
++
++static int Opcode_CallAbs(OpenBGI_t* o, Thread_t* t) // EF: → ; call the address stored at an absolute place
++{
++	uint32_t w = RdU32(t);
++	uint32_t a = LoadSized(AtPtr(o, t, w & 0x3fffffff), w >> 30);
++	return CallTo(o, t, a, 5);
++}
++
++static int Opcode_StoreAbsLocal(OpenBGI_t* o, Thread_t* t) // F0: → ; [addr] = local + k
++{
++	uint32_t a = RdU32(t), word = RdU16(t);
++	int32_t k = RdSleb(t);
++	uint8_t* p = AtPtr(o, t, a);
++	StoreSized685(p, word >> 14, (uint32_t)LocalInt(o, t, word & 0x3fff) + (uint32_t)k);
++	return 0;
++}
++
++static int Opcode_MoveLocalAdd(OpenBGI_t* o, Thread_t* t) // F1: → ; local1 = local2 + k
++{
++	uint32_t dst = RdU16(t), word = RdU16(t);
++	int32_t k = RdSleb(t);
++	uint8_t* p = (uint8_t*)LocalDword(o, t, dst);
++	StoreSized685(p, word >> 14, (uint32_t)LocalInt(o, t, word & 0x3fff) + (uint32_t)k);
++	return 0;
++}
++
++static int Opcode_StoreFieldLocal(OpenBGI_t* o, Thread_t* t) // F2: → ; [local1 + off] = local2 + k
++{
++	uint32_t l1 = RdU16(t), off = RdU16(t), word = RdU16(t);
++	int32_t k = RdSleb(t);
++	uint8_t* p = AtPtr(o, t, (uint32_t)LocalInt(o, t, l1) + off);
++	StoreSized685(p, word >> 14, (uint32_t)LocalInt(o, t, word & 0x3fff) + (uint32_t)k);
++	return 0;
++}
++
++static int Opcode_MoveLocalScaled(OpenBGI_t* o, Thread_t* t) // F4: → ; local1 = local2 * m + base
++{
++	uint32_t dst = RdU16(t), base = RdU32(t), word = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	uint8_t* p = (uint8_t*)LocalDword(o, t, dst);
++	StoreSized685(p, word >> 14, (uint32_t)(LocalInt(o, t, word & 0x3fff) * m) + base);
++	return 0;
++}
++
++static int Opcode_MoveLocalScaled2(OpenBGI_t* o, Thread_t* t) // F5: → ; local1 = local3 * m + d + local2
++{
++	uint32_t dst = RdU16(t), l2 = RdU16(t);
++	int32_t d = (int16_t)RdU16(t);
++	uint32_t word = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	uint8_t* p = (uint8_t*)LocalDword(o, t, dst);
++	uint32_t v = (uint32_t)(LocalInt(o, t, word & 0x3fff) * m + d) + (uint32_t)LocalInt(o, t, l2);
++	StoreSized685(p, word >> 14, v);
++	return 0;
++}
++
++static int Opcode_LoadFieldScaled(OpenBGI_t* o, Thread_t* t) // F7: b → [local + off] * m + b
++{
++	uint32_t word = RdU16(t), off = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	uint32_t b = Thread_Pop(t);
++	uint32_t base = (uint32_t)LocalInt(o, t, word & 0x3fff);
++	uint32_t v = LoadSized(AtPtr(o, t, base + off), word >> 14);
++	Thread_Push(t, v * (uint32_t)m + b);
++	return 0;
++}
++
++static int Opcode_PushLocalScaled(OpenBGI_t* o, Thread_t* t) // F8: → local * m + base
++{
++	uint32_t base = RdU32(t), off = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	Thread_Push(t, (uint32_t)(LocalInt(o, t, off) * m) + base);
++	return 0;
++}
++
++static int Opcode_PushLocalsScaled(OpenBGI_t* o, Thread_t* t) // F9: → local2 * m + local1 + d
++{
++	uint32_t l1 = RdU16(t);
++	int32_t d = (int16_t)RdU16(t);
++	uint32_t l2 = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	Thread_Push(t, (uint32_t)(LocalInt(o, t, l2) * m + LocalInt(o, t, l1) + d));
++	return 0;
++}
++
++static int Opcode_LoadScaled(OpenBGI_t* o, Thread_t* t) // FA: → [local * m + base]
++{
++	uint32_t base = RdU32(t), word = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	uint32_t a = (uint32_t)(LocalInt(o, t, word & 0x3fff) * m) + base;
++	Thread_Push(t, LoadSized(AtPtr(o, t, a), word >> 14));
++	return 0;
++}
++
++static int Opcode_LoadLocalArray(OpenBGI_t* o, Thread_t* t) // FB: → [&local1 + local2 * m]
++{
++	uint32_t l1 = RdU16(t), word = RdU16(t);
++	int32_t m = (int16_t)RdU16(t);
++	uint32_t a = (uint32_t)(LocalInt(o, t, word & 0x3fff) * m) + ((Thread_GetFP(t) - l1) | VM_TAG_DATA(o));
++	Thread_Push(t, LoadSized(AtPtr(o, t, a), word >> 14));
++	return 0;
++}
++
+ // ---- sub-table dispatchers --------------------------------------------------
+ 
+ /*
+@@ -1451,6 +2155,56 @@
+ 		{0xc0, Opcode_Ext1, GEN_FIRST, GEN_LAST},
+ 		{0xff, Opcode_User, GEN_FIRST, GEN_LAST},
+ 		{0x7f, Opcode_Sys7F, GEN_1_667, GEN_LAST},
++		{0x15, Opcode_Jcc667, GEN_1_667, GEN_LAST},
++		// 1.685 (read from its executable)
++		{0x03, Opcode_PushMulti, GEN_1_685, GEN_LAST},
++		{0x0d, Opcode_StoreImm, GEN_1_685, GEN_LAST},
++		{0x0e, Opcode_StoreLocalImm, GEN_1_685, GEN_LAST},
++		{0x0f, Opcode_StoreLocal, GEN_1_685, GEN_LAST},
++		{0x12, Opcode_FrameAdd, GEN_1_685, GEN_LAST},
++		{0x13, Opcode_JmpRel, GEN_1_685, GEN_LAST},
++		{0x18, Opcode_LoadAbs, GEN_1_685, GEN_LAST},
++		{0x19, Opcode_PushLocal, GEN_1_685, GEN_LAST},
++		{0x1a, Opcode_PushLocalAdd, GEN_1_685, GEN_LAST},
++		{0x1b, Opcode_PushLocalIndex, GEN_1_685, GEN_LAST},
++		{0x1c, Opcode_PushLocalShl, GEN_1_685, GEN_LAST},
++		{0x1d, Opcode_MulLocal, GEN_1_685, GEN_LAST},
++		{0x1e, Opcode_DivLocal, GEN_1_685, GEN_LAST},
++		{0x1f, Opcode_LoadRel, GEN_1_685, GEN_LAST},
++		{0x2c, Opcode_AddImm, GEN_1_685, GEN_LAST},
++		{0x2d, Opcode_MulImm, GEN_1_685, GEN_LAST},
++		{0x2e, Opcode_MulAddImm, GEN_1_685, GEN_LAST},
++		{0x2f, Opcode_DivImm, GEN_1_685, GEN_LAST},
++		{0x36, Opcode_CmpImm, GEN_1_685, GEN_LAST},
++		{0x37, Opcode_JcmpImm, GEN_1_685, GEN_LAST},
++		{0x3b, Opcode_Jcmp, GEN_1_685, GEN_LAST},
++		{0x3c, Opcode_ShiftImm, GEN_1_685, GEN_LAST},
++		{0x3e, Opcode_OpStore, GEN_1_685, GEN_LAST},
++		{0x3f, Opcode_OpStoreImm, GEN_1_685, GEN_LAST},
++		{0x73, Opcode_Drop, GEN_1_685, GEN_LAST},
++		{0xe2, Opcode_StoreLocals, GEN_1_685, GEN_LAST},
++		{0xe3, Opcode_PushLocals, GEN_1_685, GEN_LAST},
++		{0xe4, Opcode_LoadLocalRel, GEN_1_685, GEN_LAST},
++		{0xe5, Opcode_LoadLocalIndex, GEN_1_685, GEN_LAST},
++		{0xe6, Opcode_StoreLocalAdd, GEN_1_685, GEN_LAST},
++		{0xe7, Opcode_StoreLocalIndex, GEN_1_685, GEN_LAST},
++		{0xe8, Opcode_SelectLocal, GEN_1_685, GEN_LAST},
++		{0xe9, Opcode_StoreField, GEN_1_685, GEN_LAST},
++		{0xea, Opcode_StoreFieldImm, GEN_1_685, GEN_LAST},
++		{0xec, Opcode_Copy, GEN_1_685, GEN_LAST},
++		{0xed, Opcode_CopyLocal, GEN_1_685, GEN_LAST},
++		{0xee, Opcode_CallRel, GEN_1_685, GEN_LAST},
++		{0xef, Opcode_CallAbs, GEN_1_685, GEN_LAST},
++		{0xf0, Opcode_StoreAbsLocal, GEN_1_685, GEN_LAST},
++		{0xf1, Opcode_MoveLocalAdd, GEN_1_685, GEN_LAST},
++		{0xf2, Opcode_StoreFieldLocal, GEN_1_685, GEN_LAST},
++		{0xf4, Opcode_MoveLocalScaled, GEN_1_685, GEN_LAST},
++		{0xf5, Opcode_MoveLocalScaled2, GEN_1_685, GEN_LAST},
++		{0xf7, Opcode_LoadFieldScaled, GEN_1_685, GEN_LAST},
++		{0xf8, Opcode_PushLocalScaled, GEN_1_685, GEN_LAST},
++		{0xf9, Opcode_PushLocalsScaled, GEN_1_685, GEN_LAST},
++		{0xfa, Opcode_LoadScaled, GEN_1_685, GEN_LAST},
++		{0xfb, Opcode_LoadLocalArray, GEN_1_685, GEN_LAST},
+ 		{0x81, Opcode_Sys81, GEN_1_69_451, GEN_LAST},
+ 		{0xd0, Opcode_Eval, GEN_1_535, GEN_LAST},
+ 		{0xe0, Opcode_Ext2, GEN_1_588, GEN_LAST},
+--- a/src/vm/opset.c
++++ b/src/vm/opset.c
+@@ -5,7 +5,9 @@
+  * opset.c - which opcodes each engine generation defines (generated from
+  * the survey of the executables, docs/dev/versions.md; do not edit).  Bit g
+  * of an entry is set when generation g (the order of EngineGen_t) has a
+- * handler for the opcode.  The last family, EF, is not from the survey: it
++ * handler for the opcode.  The 1.685 bits (24) were read from the handler
++ * tables of that build's executable, not from the survey; its family FF is
++ * not read and follows 1.669.  The last family, EF, is not from the survey: it
+  * is OpenBGI's own extension family (src/vm/ops_obgi.c), which every
+  * generation gets, together with its dispatcher byte EF in the main table.
+  */
+@@ -14,461 +16,461 @@
+ const uint32_t kOpSet[OPFAM_COUNT][256] = {
+ 	// main table
+ 	{
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0x000000, // 00
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0xc00000, // 08
+-		0xffffff, 0xffffff, 0xc00000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 10
+-		0xc00000, 0xc00000, 0xc00000, 0xc00000, 0xc00000, 0xc00000, 0xc00000, 0xc00000, // 18
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 20
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xc00000, 0xc00000, 0xc00000, 0xc00000, // 28
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, // 30
+-		0xffffff, 0xffffff, 0xffffff, 0xc00000, 0xc00000, 0x000000, 0x000000, 0x000000, // 38
+-		0xffffff, 0x000000, 0xfffff8, 0xffffe0, 0xfff000, 0xf80000, 0xe00000, 0xe00040, // 40
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0xffffe0, 0xffffe0, 0xffffe0, 0xffffe0, 0xffffe0, 0xfc0000, 0xff0000, 0xff0000, // 50
+-		0xff0000, 0xff0000, 0xff0000, 0xff0000, 0x000000, 0xff0000, 0xff0000, 0xff0000, // 58
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffe000, 0xffe000, 0xffff00, 0xfffffc, // 60
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 68
+-		0xffffff, 0xffffff, 0x000000, 0xc00000, 0xfffff8, 0xfffff8, 0x001000, 0xffffc0, // 70
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffc0, 0xffffff, 0xffffe0, 0xffffff, // 78
+-		0xffffff, 0xfffff0, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0xfffe00, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xffffff, // E8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xfffffc, // F8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, // 00
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1000000, 0x1000000, 0x1c00000, // 08
++		0x1ffffff, 0x1ffffff, 0x1c00000, 0x1000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 10
++		0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, // 18
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 20
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, // 28
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1000000, 0x1000000, // 30
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1c00000, 0x1c00000, 0x0000000, 0x1000000, 0x1000000, // 38
++		0x1ffffff, 0x0000000, 0x1fffff8, 0x1ffffe0, 0x1fff000, 0x1f80000, 0x1e00000, 0x1e00040, // 40
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x1ffffe0, 0x1ffffe0, 0x1ffffe0, 0x1ffffe0, 0x1ffffe0, 0x1fc0000, 0x1ff0000, 0x1ff0000, // 50
++		0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x0000000, 0x1ff0000, 0x1ff0000, 0x1ff0000, // 58
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffe000, 0x1ffe000, 0x1ffff00, 0x1fffffc, // 60
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 68
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x1c00000, 0x1fffff8, 0x1fffff8, 0x0001000, 0x1ffffc0, // 70
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffc0, 0x1ffffff, 0x1ffffe0, 0x1ffffff, // 78
++		0x1ffffff, 0x1fffff0, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x1fffe00, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x1ffe000, 0x0000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, // E0
++		0x1000000, 0x1000000, 0x1000000, 0x0000000, 0x1000000, 0x1000000, 0x1000000, 0x1ffffff, // E8
++		0x1000000, 0x1000000, 0x1000000, 0x0000000, 0x1000000, 0x1000000, 0x0000000, 0x1000000, // F0
++		0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x0000000, 0x0000000, 0x0000000, 0x1fffffc, // F8
+ 	},
+ 	// family 7F
+ 	{
+-		0xc00000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 00
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 08
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 10
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 18
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 20
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 28
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 38
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1c00000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 00
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 08
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 10
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 18
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 38
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x0000000, // 80
++		0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family 80
+ 	{
+-		0xffffff, 0xffffff, 0xffffff, 0xff0000, 0xffffff, 0xffffe0, 0xffff00, 0xffff00, // 00
+-		0xffffff, 0xfff800, 0xfffffc, 0xfffffc, 0xffffff, 0xfffffc, 0xfffffe, 0xffffff, // 08
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 10
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 18
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xfffffc, 0xfffffc, 0xffe000, 0xffffc0, // 20
+-		0xffffff, 0xffffff, 0xffffff, 0xffffe0, 0xffffff, 0xffffff, 0x000000, 0xffffff, // 28
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 30
+-		0xffffff, 0xfffff0, 0xfffffc, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 38
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 40
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, // 48
+-		0xffffff, 0x000000, 0xfffe00, 0xffffc0, 0xffffff, 0x000000, 0x000000, 0x000000, // 50
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffff, 0xfffffc, 0xffffff, 0xffffff, // 58
+-		0xffffff, 0xffffff, 0xffffff, 0xfffff9, 0xffffff, 0xfffffe, 0xffffff, 0xfffffe, // 60
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffff0, 0xfffff8, // 68
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0x000000, 0x000000, 0x000000, // 70
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, // 80
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 90
+-		0xfffffc, 0xfffffc, 0xfffffc, 0x000000, 0xfffffc, 0xfffffc, 0xff8000, 0xfc0000, // 98
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0x000000, 0x000000, 0xfff000, // A8
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xfffff8, 0xfffff8, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xffc000, // C8
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, // D0
+-		0xffffff, 0xffffff, 0xffc000, 0xffc000, 0xffffff, 0xffffff, 0xffc000, 0x000000, // D8
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0xfffffe, 0xffffe0, 0xffff00, 0x000000, 0xff7ffe, 0xff7ff8, 0xff7ff8, 0x007ff8, // E8
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // F0
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, // F8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ff0000, 0x1ffffff, 0x1ffffe0, 0x1ffff00, 0x1ffff00, // 00
++		0x1ffffff, 0x1fff800, 0x1fffffc, 0x1fffffc, 0x1ffffff, 0x1fffffc, 0x1fffffe, 0x1ffffff, // 08
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 10
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 18
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1fffffc, 0x1fffffc, 0x1ffe000, 0x1ffffc0, // 20
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffe0, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, // 28
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 30
++		0x1ffffff, 0x1fffff0, 0x1fffffc, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 38
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 40
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x1ffffff, 0x0000000, 0x1fffe00, 0x1ffffc0, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, 0x1fffffc, 0x1ffffff, 0x1ffffff, // 58
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffff9, 0x1ffffff, 0x1fffffe, 0x1ffffff, 0x1fffffe, // 60
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffff0, 0x1fffff8, // 68
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, // 80
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 90
++		0x1fffffc, 0x1fffffc, 0x1fffffc, 0x0000000, 0x1fffffc, 0x1fffffc, 0x1ff8000, 0x1fc0000, // 98
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x0000000, 0x0000000, 0x1fff000, // A8
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1fffff8, 0x1fffff8, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1ffc000, // C8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x1ffffff, 0x1ffffff, 0x1ffc000, 0x1ffc000, 0x1ffffff, 0x1ffffff, 0x1ffc000, 0x0000000, // D8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x1fffffe, 0x1ffffe0, 0x1ffff00, 0x0000000, 0x1ff7ffe, 0x1ff7ff8, 0x1ff7ff8, 0x0007ff8, // E8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // F0
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, // F8
+ 	},
+ 	// family 81
+ 	{
+-		0xfc0000, 0xf00000, 0xe00000, 0xe00000, 0xff8000, 0x000000, 0x000000, 0xff8000, // 00
+-		0xfff000, 0xfff000, 0xffff00, 0xffff00, 0xffff00, 0xffff00, 0xffff00, 0xffff00, // 08
+-		0xfffff0, 0xffffe0, 0x000000, 0x000000, 0xffff00, 0x000000, 0xff8000, 0xff8000, // 10
+-		0xffc000, 0xffc000, 0x000000, 0xfffc00, 0x000000, 0xfffc00, 0xffff00, 0xfffff0, // 18
+-		0xfc0000, 0xfc0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xfc0000, // 20
+-		0xfffc00, 0xfffc00, 0xfffc00, 0xfff000, 0xfff000, 0xfff000, 0x000000, 0xff8000, // 28
+-		0xffff00, 0xffff00, 0xfff000, 0x000000, 0xe00000, 0xffe000, 0xff8000, 0xff8000, // 30
+-		0xfff800, 0xffe000, 0xffffe0, 0xffffe0, 0xfff000, 0xfff000, 0xfff000, 0x000040, // 38
+-		0x000000, 0x000000, 0x000000, 0x000000, 0xffc000, 0x000000, 0x000000, 0x000000, // 40
+-		0xfc0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0xffffc0, 0xfffc00, 0xffc000, 0xffff00, 0xffff00, 0xffffe0, 0x800000, 0x800000, // 60
+-		0xfffe00, 0xfff000, 0xfffc00, 0xfffc00, 0x800000, 0xff8000, 0xff8000, 0xff8000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xff0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0xc00000, 0xc00000, 0xc00000, 0xc00000, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0xfff000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xfff000, // B0
+-		0xff0000, 0xfe0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0xff0000, 0xff0000, 0xff0000, 0xff0000, 0xff0000, 0xff0000, 0x000000, 0x000000, // D0
+-		0xfc0000, 0x000000, 0xfc0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0xfff000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0xffff00, 0xfff000, 0x000000, 0xfffc00, 0xfffc00, 0x000000, 0x000000, // E8
+-		0x000000, 0x000000, 0xffff00, 0x000000, 0x000000, 0x000000, 0x000000, 0xfff800, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1fc0000, 0x1f00000, 0x1e00000, 0x1e00000, 0x1ff8000, 0x0000000, 0x1000000, 0x1ff8000, // 00
++		0x1fff000, 0x1fff000, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, // 08
++		0x1fffff0, 0x1ffffe0, 0x0000000, 0x0000000, 0x1ffff00, 0x0000000, 0x1ff8000, 0x1ff8000, // 10
++		0x1ffc000, 0x1ffc000, 0x0000000, 0x1fffc00, 0x0000000, 0x1fffc00, 0x1ffff00, 0x1fffff0, // 18
++		0x1fc0000, 0x1fc0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1fc0000, // 20
++		0x1fffc00, 0x1fffc00, 0x1fffc00, 0x1fff000, 0x1fff000, 0x1fff000, 0x0000000, 0x1ff8000, // 28
++		0x1ffff00, 0x1ffff00, 0x1fff000, 0x0000000, 0x1e00000, 0x1ffe000, 0x1ff8000, 0x1ff8000, // 30
++		0x1fff800, 0x1ffe000, 0x1ffffe0, 0x1ffffe0, 0x1fff000, 0x1fff000, 0x1fff000, 0x0000040, // 38
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1ffc000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x1fc0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x1ffffc0, 0x1fffc00, 0x1ffc000, 0x1ffff00, 0x1ffff00, 0x1ffffe0, 0x1800000, 0x1800000, // 60
++		0x1fffe00, 0x1fff000, 0x1fffc00, 0x1fffc00, 0x1800000, 0x1ff8000, 0x1ff8000, 0x1ff8000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ff0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1c00000, 0x1c00000, 0x1c00000, 0x1c00000, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x1fff000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1fff000, // B0
++		0x1ff0000, 0x1fe0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x0000000, 0x0000000, // D0
++		0x1fc0000, 0x0000000, 0x1fc0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x1fff000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x1ffff00, 0x1fff000, 0x0000000, 0x1fffc00, 0x1fffc00, 0x0000000, 0x0000000, // E8
++		0x0000000, 0x0000000, 0x1ffff00, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1fff800, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family 90
+ 	{
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffffe, 0xffff00, 0xffffe0, // 00
+-		0xffffff, 0xffffff, 0xffffff, 0xfffffc, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 08
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffc0, // 10
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 18
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffffe, 0x000000, 0x000000, 0x000000, // 20
+-		0xfffffe, 0xfffff8, 0x000000, 0x000000, 0xfffffc, 0x000000, 0x000000, 0x000000, // 28
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffffe, 0xffffc0, 0xfffff8, // 30
+-		0xffffff, 0xffc000, 0xffffe0, 0x000000, 0xffffff, 0xffffff, 0x000000, 0xffffff, // 38
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 40
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffff, 0xfffff8, 0x000000, 0x000000, // 48
+-		0xffffff, 0xffffff, 0x000000, 0xfffff8, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 50
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffff8, 0xffe000, 0x000000, 0x000000, // 58
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0x000000, // 70
+-		0xffffff, 0xffffff, 0xfffff8, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xffffff, 0xffffff, 0xffffc0, 0xfffffc, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 80
+-		0xffffff, 0xfffffc, 0x000003, 0x000003, 0x000003, 0x000003, 0x000000, 0x000000, // 88
+-		0xffffff, 0xfffff8, 0xffff00, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 90
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffffc, 0xffffff, // 98
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xffffff, // A8
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xfffff8, // B0
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // B8
+-		0xfffc00, 0xff0000, 0xff8000, 0xffc000, 0xfff800, 0xfff800, 0xffc000, 0xffc000, // C0
+-		0xffe000, 0x000000, 0xff8000, 0x000000, 0xff8000, 0xff8000, 0xff0000, 0xfe0000, // C8
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // D0
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // D8
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0x000000, 0x000000, // E0
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffff0, 0xfffff0, 0xfffff0, 0xffffe0, // F0
+-		0xffffff, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, // F8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffe, 0x1ffff00, 0x1ffffe0, // 00
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffc, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 08
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffc0, // 10
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 18
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffe, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x1fffffe, 0x1fffff8, 0x0000000, 0x0000000, 0x1fffffc, 0x0000000, 0x0000000, 0x0000000, // 28
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffe, 0x1ffffc0, 0x1fffff8, // 30
++		0x1ffffff, 0x1ffc000, 0x1ffffe0, 0x0000000, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, // 38
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 40
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, 0x1fffff8, 0x0000000, 0x0000000, // 48
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x1fffff8, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 50
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffff8, 0x1ffe000, 0x0000000, 0x0000000, // 58
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, // 70
++		0x1ffffff, 0x1ffffff, 0x1fffff8, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ffffff, 0x1ffffff, 0x1ffffc0, 0x1fffffc, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 80
++		0x1ffffff, 0x1fffffc, 0x0000003, 0x0000003, 0x0000003, 0x0000003, 0x0000000, 0x0000000, // 88
++		0x1ffffff, 0x1fffff8, 0x1ffff00, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 90
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffc, 0x1ffffff, // 98
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1ffffff, // A8
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffff8, // B0
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // B8
++		0x1fffc00, 0x1ff0000, 0x1ff8000, 0x1ffc000, 0x1fff800, 0x1fff800, 0x1ffc000, 0x1ffc000, // C0
++		0x1ffe000, 0x0000000, 0x1ff8000, 0x0000000, 0x1ff8000, 0x1ff8000, 0x1ff0000, 0x1fe0000, // C8
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // D0
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // D8
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, // E0
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffff0, 0x1fffff0, 0x1fffff0, 0x1ffffe0, // F0
++		0x1ffffff, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family 91
+ 	{
+-		0xfc0000, 0x000000, 0x000000, 0xff8000, 0xf00000, 0x800000, 0xff8000, 0x000000, // 00
+-		0x000000, 0xfc0000, 0xff0000, 0xff8000, 0xfff800, 0xfffc00, 0xffff00, 0xffff00, // 08
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffc0, 0xfff000, // 10
+-		0xfffffc, 0xfffffc, 0xffffe0, 0xffffc0, 0xffffff, 0xffff00, 0xffffff, 0xfffffc, // 18
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 20
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 28
+-		0x000000, 0xfff000, 0x000000, 0xfffff8, 0x000000, 0x000000, 0xffffc0, 0xffffe0, // 30
+-		0xffffe0, 0x000000, 0x000000, 0x000000, 0x000000, 0xffe000, 0xffffc0, 0xffffc0, // 38
+-		0xfffffc, 0xfffffc, 0xfffffc, 0xfffffc, 0xfffffc, 0xfffffc, 0xfffffc, 0xfffffc, // 40
+-		0xfffffc, 0xfffffc, 0xfffffc, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xffff00, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 60
+-		0xfffff8, 0xffff00, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0xffff00, 0xffff00, 0x000000, 0xffff00, 0xffff00, 0xffff00, 0xffff00, 0x000000, // 70
+-		0xffff00, 0xffff00, 0xffff00, 0xffff00, 0xffff00, 0xffff00, 0xfffc00, 0xfffc00, // 78
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0xfffffc, 0xfffffc, 0xfffffc, 0xfffffc, 0xffffff, 0xffffff, 0xffffff, 0x000003, // 88
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xfffffc, 0xffffc0, // 90
+-		0xffffff, 0xffff00, 0xffff00, 0xffffc0, 0xffffff, 0xffffff, 0xffff00, 0xffff00, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0xfffff8, 0x000000, 0xfffff8, 0xffff00, 0x000000, 0x000000, 0x000000, 0xfffffc, // B8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0xfffff0, 0xfffff0, 0xfffff0, 0xffffc0, 0x03ffe0, 0x03ffe0, 0x03ffe0, 0xffffc0, // F0
+-		0xf00000, 0xf00000, 0xf00000, 0xf00000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1fc0000, 0x0000000, 0x0000000, 0x1ff8000, 0x1f00000, 0x1800000, 0x1ff8000, 0x0000000, // 00
++		0x0000000, 0x1fc0000, 0x1ff0000, 0x1ff8000, 0x1fff800, 0x1fffc00, 0x1ffff00, 0x1ffff00, // 08
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffc0, 0x1fff000, // 10
++		0x1fffffc, 0x1fffffc, 0x1ffffe0, 0x1ffffc0, 0x1ffffff, 0x1ffff00, 0x1ffffff, 0x1fffffc, // 18
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x1fff000, 0x0000000, 0x1fffff8, 0x0000000, 0x0000000, 0x1ffffc0, 0x1ffffe0, // 30
++		0x1ffffe0, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1ffe000, 0x1ffffc0, 0x1ffffc0, // 38
++		0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1fffffc, // 40
++		0x1fffffc, 0x1fffffc, 0x1fffffc, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1ffff00, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 60
++		0x1fffff8, 0x1ffff00, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x1ffff00, 0x1ffff00, 0x0000000, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x0000000, // 70
++		0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1ffff00, 0x1fffc00, 0x1fffc00, // 78
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1fffffc, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000003, // 88
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffc, 0x1ffffc0, // 90
++		0x1ffffff, 0x1ffff00, 0x1ffff00, 0x1ffffc0, 0x1ffffff, 0x1ffffff, 0x1ffff00, 0x1ffff00, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x1fffff8, 0x0000000, 0x1fffff8, 0x1ffff00, 0x1000000, 0x1000000, 0x0000000, 0x1fffffc, // B8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x1fffff0, 0x1fffff0, 0x1fffff0, 0x1ffffc0, 0x003ffe0, 0x003ffe0, 0x003ffe0, 0x1ffffc0, // F0
++		0x1f00000, 0x1f00000, 0x1f00000, 0x1f00000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family 92
+ 	{
+-		0xffffff, 0xfffffc, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 00
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xc00000, 0x000000, // 08
+-		0xffffff, 0xffffff, 0xfffe00, 0xffff00, 0xffffc0, 0xffffc0, 0xffff00, 0xffff00, // 10
+-		0xffffff, 0xffffff, 0xffffc0, 0xfe0000, 0xffffff, 0xffffff, 0xffffff, 0xfffffc, // 18
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 20
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 28
+-		0x000000, 0xfe0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000020, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xff0000, 0x000000, 0x000000, // 38
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0xfffffc, 0xfffffc, 0xfffffc, 0x000000, 0xfffffc, 0xfffffc, 0xfffffc, 0x000000, // 88
+-		0xfffffc, 0xfffffc, 0x000000, 0x000000, 0xf00000, 0xf00000, 0x000000, 0xff8000, // 90
+-		0xffe000, 0xfc0000, 0x000000, 0xff0000, 0xfffffc, 0xffff00, 0xffff00, 0xffff00, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0xffff80, 0xfffc00, 0xffff80, 0x000000, 0xfffc00, 0xfff000, 0xfff000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1ffffff, 0x1fffffc, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 00
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1c00000, 0x1000000, // 08
++		0x1ffffff, 0x1ffffff, 0x1fffe00, 0x1ffff00, 0x1ffffc0, 0x1ffffc0, 0x1ffff00, 0x1ffff00, // 10
++		0x1ffffff, 0x1ffffff, 0x1ffffc0, 0x1fe0000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffffc, // 18
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x1fe0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000020, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1ff0000, 0x0000000, 0x0000000, // 38
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x1fffffc, 0x1fffffc, 0x1fffffc, 0x0000000, 0x1fffffc, 0x1fffffc, 0x1fffffc, 0x0000000, // 88
++		0x1fffffc, 0x1fffffc, 0x0000000, 0x0000000, 0x1f00000, 0x1f00000, 0x0000000, 0x1ff8000, // 90
++		0x1ffe000, 0x1fc0000, 0x0000000, 0x1ff0000, 0x1fffffc, 0x1ffff00, 0x1ffff00, 0x1ffff00, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x1ffff80, 0x1fffc00, 0x1ffff80, 0x0000000, 0x1fffc00, 0x1fff000, 0x1fff000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family A0
+ 	{
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 00
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 08
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 10
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xfff800, 0x000000, 0x000000, 0x000000, // 18
+-		0xffffff, 0xffffff, 0xffffff, 0xffff00, 0xffffff, 0xffffff, 0xffffff, 0xfffc00, // 20
+-		0xfffc00, 0x000000, 0x000000, 0x000000, 0xffe000, 0x000000, 0x000000, 0xfff000, // 28
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 38
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0xfffffc, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 00
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 08
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 10
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1fff800, 0x0000000, 0x0000000, 0x0000000, // 18
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffff00, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1fffc00, // 20
++		0x1fffc00, 0x0000000, 0x0000000, 0x0000000, 0x1ffe000, 0x0000000, 0x0000000, 0x1fff000, // 28
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 38
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1fffffc, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family B0
+ 	{
+-		0xffffff, 0x000000, 0xffffe0, 0xfffff0, 0xffffff, 0xfffffc, 0xffff00, 0x000000, // 00
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 08
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffffff, 0xffffff, // 10
+-		0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffe0, 0x000000, 0x000000, 0x000000, // 18
+-		0xffffff, 0xffffe0, 0xffff00, 0xffffe0, 0xffffff, 0xfffffc, 0xffffff, 0xffffff, // 20
+-		0xffffe0, 0xffffe0, 0xff0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 28
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 38
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xffffff, 0xffffff, 0xfffffe, 0xfff000, 0xffffff, 0xffffff, 0xfff000, 0xfff000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0xfff000, 0x000000, 0x000000, 0xfffffc, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0xffe000, 0xffe000, 0xffe000, 0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x800000, 0x800000, 0x000000, 0x000000, 0x800000, 0x000000, 0x000000, 0x000000, // B0
+-		0x800000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0xfffff0, 0xffff00, 0xffffe0, 0xffffc0, 0xffff00, 0xfc0000, 0xfffc00, 0xfffe00, // C0
+-		0xf00000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0xfffffc, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1ffffff, 0x0000000, 0x1ffffe0, 0x1fffff0, 0x1ffffff, 0x1fffffc, 0x1ffff00, 0x0000000, // 00
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 08
++		0x1ffffff, 0x1ffffff, 0x1000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, // 10
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1000000, 0x1ffffe0, 0x0000000, 0x1000000, 0x1000000, // 18
++		0x1ffffff, 0x1ffffe0, 0x1ffff00, 0x1ffffe0, 0x1ffffff, 0x1fffffc, 0x1ffffff, 0x1ffffff, // 20
++		0x1ffffe0, 0x1ffffe0, 0x1ff0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 38
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x1000000, 0x1000000, 0x1000000, 0x1000000, 0x0000000, 0x0000000, 0x1000000, 0x1000000, // 60
++		0x1000000, 0x0000000, 0x1000000, 0x0000000, 0x1000000, 0x1000000, 0x0000000, 0x1000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ffffff, 0x1ffffff, 0x1fffffe, 0x1fff000, 0x1ffffff, 0x1ffffff, 0x1fff000, 0x1fff000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1fff000, 0x0000000, 0x0000000, 0x1fffffc, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x1ffe000, 0x1ffe000, 0x1ffe000, 0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0800000, 0x0800000, 0x0000000, 0x0000000, 0x0800000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0800000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1fffff0, 0x1ffff00, 0x1ffffe0, 0x1ffffc0, 0x1ffff00, 0x1fc0000, 0x1fffc00, 0x1fffe00, // C0
++		0x1f00000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x1fffffc, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family C0
+ 	{
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0xffc000, 0x000000, // 00
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0xffffff, // 08
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 10
+-		0xffffe0, 0x000000, 0xff0000, 0xff0000, 0x000000, 0x000000, 0x000000, 0xffffc0, // 18
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0xffffff, 0xffffff, 0x000000, 0x000000, // 20
+-		0xfffffc, 0xffffc0, 0x000000, 0x000000, 0xfffffc, 0xfffffc, 0x000000, 0x000000, // 28
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 38
+-		0xfffffe, 0xfffffe, 0xfffffe, 0xfffffc, 0xfffffe, 0xfffffe, 0xfffffe, 0xfffffe, // 40
+-		0xfffffe, 0xfffffe, 0xfffffe, 0xfffffe, 0xfffffe, 0xfffffe, 0xfffffe, 0xfffffe, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0xfffe00, 0xfffe00, 0xfffe00, 0xfffe00, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x1ffc000, 0x0000000, // 00
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x1ffffff, // 08
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 10
++		0x1ffffe0, 0x0000000, 0x1ff0000, 0x1ff0000, 0x0000000, 0x0000000, 0x0000000, 0x1ffffc0, // 18
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, // 20
++		0x1fffffc, 0x1ffffc0, 0x0000000, 0x0000000, 0x1fffffc, 0x1fffffc, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 38
++		0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffc, 0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffe, // 40
++		0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffe, 0x1fffffe, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1fffe00, 0x1fffe00, 0x1fffe00, 0x1fffe00, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family D0
+ 	{
+-		0xfffe00, 0xfffe00, 0x000000, 0x000000, 0xfffe00, 0xfffe00, 0x000000, 0x000000, // 00
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 08
+-		0xfffe00, 0xfffe00, 0xfffe00, 0x000000, 0xfffe00, 0xfffe00, 0xfffe00, 0xffe000, // 10
+-		0xffc000, 0x000000, 0x000000, 0x000000, 0x001e00, 0x001e00, 0x001e00, 0x001c00, // 18
+-		0xffe000, 0xffe000, 0xffe000, 0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, // 20
+-		0xffe000, 0x000000, 0x000000, 0x000000, 0xffc000, 0xff8000, 0x000000, 0x000000, // 28
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 38
+-		0xff0000, 0xff0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0xff0000, 0xff0000, 0xff0000, 0xff0000, 0xff0000, 0xff0000, 0xff0000, 0xff0000, // 60
+-		0xff0000, 0xff0000, 0xff0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0xff0000, 0xfc0000, 0xff0000, 0x000000, 0xff0000, 0xff0000, 0x000000, 0x000000, // 70
+-		0xff0000, 0xff0000, 0xff0000, 0xfc0000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xff8000, 0xff8000, 0x000000, 0x000000, 0xff8000, 0x000000, 0x000000, 0xff8000, // 80
+-		0xff8000, 0x000000, 0xff8000, 0x000000, 0xff8000, 0xff8000, 0xff8000, 0x000000, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1fffe00, 0x1fffe00, 0x0000000, 0x0000000, 0x1fffe00, 0x1fffe00, 0x0000000, 0x0000000, // 00
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 08
++		0x1fffe00, 0x1fffe00, 0x1fffe00, 0x0000000, 0x1fffe00, 0x1fffe00, 0x1fffe00, 0x1ffe000, // 10
++		0x1ffc000, 0x0000000, 0x0000000, 0x0000000, 0x0001e00, 0x0001e00, 0x0001e00, 0x0001c00, // 18
++		0x1ffe000, 0x1ffe000, 0x1ffe000, 0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x1ffc000, 0x1ff8000, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 38
++		0x1ff0000, 0x1ff0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1ff0000, // 60
++		0x1ff0000, 0x1ff0000, 0x1ff0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x1ff0000, 0x1fc0000, 0x1ff0000, 0x0000000, 0x1ff0000, 0x1ff0000, 0x0000000, 0x0000000, // 70
++		0x1ff0000, 0x1ff0000, 0x1ff0000, 0x1fc0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ff8000, 0x1ff8000, 0x0000000, 0x0000000, 0x1ff8000, 0x0000000, 0x0000000, 0x1ff8000, // 80
++		0x1ff8000, 0x0000000, 0x1ff8000, 0x0000000, 0x1ff8000, 0x1ff8000, 0x1ff8000, 0x0000000, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1000000, 0x1000000, 0x1000000, 0x0000000, 0x1000000, 0x1000000, 0x1000000, 0x1000000, // C0
++		0x1000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family E0
+ 	{
+-		0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 00
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 08
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 10
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 18
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 20
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 28
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0xc00000, // 38
+-		0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0xffe000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0xfc0000, 0x000000, 0xfc0000, 0x000000, 0xfc0000, 0x000000, 0xfc0000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0xff0000, 0x000000, 0xff0000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 00
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 08
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 10
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 18
++		0x1000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 28
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x1c00000, // 38
++		0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x1ffe000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x1fc0000, 0x1000000, 0x1fc0000, 0x1000000, 0x0fc0000, 0x0000000, 0x0fc0000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x1ff0000, 0x0000000, 0x1ff0000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ 	// family EF (the OpenBGI extensions: every generation)
+ 	{
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, // 00
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, // 08
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 10
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 18
+-		0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, // 20
+-		0xffffff, 0xffffff, 0x000000, 0x000000, 0xffffff, 0xffffff, 0x000000, 0x000000, // 28
+-		0xffffff, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 30
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 38
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 40
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 48
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 50
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 58
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 60
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 68
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 70
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 78
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 80
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 88
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 90
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // 98
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // A8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // B8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // C8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // D8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // E8
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F0
+-		0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, // F8
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 00
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, // 08
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 10
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 18
++		0x1ffffff, 0x1ffffff, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 20
++		0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, 0x1ffffff, 0x1ffffff, 0x0000000, 0x0000000, // 28
++		0x1ffffff, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 30
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 38
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 40
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 48
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 50
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 58
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 60
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 68
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 70
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 78
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 80
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 88
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 90
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // 98
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // A8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // B8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // C8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // D8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // E8
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F0
++		0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, 0x0000000, // F8
+ 	},
+ };
+ 
+ const char* const kGenNames[GEN_COUNT] = {
+-	"1.58", "1.64", "1.66", "1.69/444", "1.69/451", "1.69/472", "1.492", "1.494", "1.529", "1.535", "1.547", "1.553", "1.573", "1.588", "1.599", "1.616", "1.636", "1.640", "1.653", "1.654", "1.659", "1.662", "1.667", "1.669",
++	"1.58", "1.64", "1.66", "1.69/444", "1.69/451", "1.69/472", "1.492", "1.494", "1.529", "1.535", "1.547", "1.553", "1.573", "1.588", "1.599", "1.616", "1.636", "1.640", "1.653", "1.654", "1.659", "1.662", "1.667", "1.669", "1.685",
+ };
+--- a/src/vm/ops_ext1.c
++++ b/src/vm/ops_ext1.c
+@@ -25,6 +25,7 @@
+ #include "bgi/gfx/screens.h"
+ #include "bgi/gfx/bmpops.h"
+ #include "bgi/core.h"
++#include "bgi/ops1685.h"
+ 
+ // raise a script error with a printf-formatted message; never returns
+ #define EXT_ERROR(o, t, ...)        \
+@@ -734,6 +735,10 @@
+ 		{0x4E, Opcode_Ext1_RainSetDistance, GEN_FIRST, GEN_LAST},
+ 		{0x4F, Opcode_Ext1_EffectFps, GEN_FIRST, GEN_LAST},
+ 		{0xF0, Opcode_Ext1_LoadBwef, GEN_FIRST, GEN_LAST},
++		{0xC0, Opcode_Ext1_CurveCreate, GEN_1_685, GEN_LAST},
++		{0xC1, Opcode_Ext1_CurveFree, GEN_1_685, GEN_LAST},
++		{0xC2, Opcode_Ext1_CurveSet, GEN_1_685, GEN_LAST},
++		{0xC3, Opcode_Ext1_CurveSample, GEN_1_685, GEN_LAST},
+ 	};
+ 	Vm_FillTable(o, o->vm.optableC0, OPFAM_C0, ops, BGI_COUNTOF(ops));
+ }
+--- a/src/vm/ops_gfx0.c
++++ b/src/vm/ops_gfx0.c
+@@ -41,6 +41,7 @@
+ #include "bgi/gfx/text.h"
+ #include "bgi/gfx/font.h"
+ #include "bgi/core.h"
++#include "bgi/ops1685.h"
+ 
+ // raise a script error on thread t with a formatted MSG_* text; does not return
+ #define GFX_ERROR(o, t, ...)        \
+@@ -3353,6 +3354,7 @@
+ 		{0xFB, Opcode_Gfx0_TargetRemove, GEN_FIRST, GEN_LAST},
+ 		{0xFC, Opcode_Gfx0_TargetHit, GEN_FIRST, GEN_LAST},
+ 		{0xFD, Opcode_Gfx0_TargetGet, GEN_FIRST, GEN_LAST},
++		{0xC7, Opcode_Gfx0_BmpLoadCached, GEN_1_685, GEN_LAST},
+ 	};
+ 	Vm_FillTable(o, o->vm.optable90, OPFAM_90, ops, BGI_COUNTOF(ops));
+ }
+--- a/src/vm/ops_gfx1.c
++++ b/src/vm/ops_gfx1.c
+@@ -19,6 +19,7 @@
+  * running profile.  The table is declared in bgi/vm.h.
+  */
+ #include "bgi/vm.h"
++#include "bgi/strutil.h"
+ #include "bgi/wait.h"
+ #include "bgi/waitobj.h"
+ #include "bgi/error.h"
+@@ -26,12 +27,14 @@
+ #include "bgi/msg.h"
+ #include "bgi/panel.h"
+ #include "bgi/gfx.h"
++#include "bgi/gfx/font.h"
+ #include "bgi/gfx/dispobj.h"
+ #include "bgi/gfx/gfxmgr.h"
+ #include "bgi/gfx/bmpops.h"
+ #include "bgi/gfx/bmpmgr.h"
+ #include "bgi/gfx/text.h"
+ #include "bgi/core.h"
++#include "bgi/ops1685.h"
+ 
+ // raise a script error with a formatted message; never returns
+ #define GFX_ERROR(o, t, ...)        \
+@@ -124,10 +127,12 @@
+  * (computed as 65536.0 - 2^32 / s in double and truncated, as the original
+  * does; Sen no Hatou's ipl._bp passes an offset of 0x3333 with a scale of
+  * 1.33).  An out-of-range scale or offset is a script error.  Stored only:
+- * the glyph renderer here takes the faces as FreeType gives them. */
++ * the glyph renderer here takes the faces as FreeType gives them.  From 1.685
++ * an entry of all zeros is kept rather than cleared, and it changes how the
++ * face is sized: see Gfx1_FaceEmSized. */
+ typedef struct FaceAdjust
+ {
+-	char face[0x20];        // the face name
++	char face[0x80];        // the face name
+ 	int32_t sx, sy, dx, dy; // scales and offsets (16.16)
+ 	struct FaceAdjust* next;
+ } FaceAdjust_t;
+@@ -139,19 +144,22 @@
+ 	const char* face = (const char*)PopPtr(o, t);
+ 	FaceAdjust_t* a;
+ 	int32_t sxv;
+-	if(sx == 0 && sy == 0 && dx == 0 && dy == 0)
++	if(sx == 0 && sy == 0 && dx == 0 && dy == 0 && o->engine.profile->gen < GEN_1_685)
+ 	{ // all zero clears the entry (1.588 on; 1.529 rejects it as a bad scale)
+ 		for(a = o->ops.faceAdjust; a; a = a->next)
+ 			if(strcmp(a->face, face) == 0)
+ 				a->sx = a->sy = a->dx = a->dy = 0;
+ 		return 0;
+ 	}
+-	// from 1.588 a zero x scale stands for the y scale
+-	if((sx != 0 && (sx < 0x10000 || sx > 0x20000)) || sy < 0x10000 || sy > 0x20000)
+-		GFX_ERROR(o, t, MSG_BAD_FACE_SCALE, (unsigned)sx, (unsigned)sy);
+-	sxv = sx ? sx : sy;
+-	if(dx > (int32_t)(65536.0 - 4294967296.0 / sxv) || dy > (int32_t)(65536.0 - 4294967296.0 / sy))
+-		GFX_ERROR(o, t, MSG_BAD_FACE_COORDS, (unsigned)dx, (unsigned)dy);
++	if(sx != 0 || sy != 0 || dx != 0 || dy != 0) // 1.685 keeps an entry of all zeros
++	{
++		// from 1.588 a zero x scale stands for the y scale
++		if((sx != 0 && (sx < 0x10000 || sx > 0x20000)) || sy < 0x10000 || sy > 0x20000)
++			GFX_ERROR(o, t, MSG_BAD_FACE_SCALE, (unsigned)sx, (unsigned)sy);
++		sxv = sx ? sx : sy;
++		if(dx > (int32_t)(65536.0 - 4294967296.0 / sxv) || dy > (int32_t)(65536.0 - 4294967296.0 / sy))
++			GFX_ERROR(o, t, MSG_BAD_FACE_COORDS, (unsigned)dx, (unsigned)dy);
++	}
+ 	for(a = o->ops.faceAdjust; a; a = a->next)
+ 		if(strcmp(a->face, face) == 0)
+ 			break;
+@@ -169,6 +177,22 @@
+ 	return 0;
+ }
+ 
++/* 1 when the face is sized by its em square: from 1.685, a face given a 91 0E
++ * entry of all zeros is opened as CreateFont with a negative height (the em
++ * height), its natural width and its baseline at 7/8 of the size at most.
++ * Every other face keeps GDI's cell height, the cell being the face's ascent
++ * and descent. */
++int Gfx1_FaceEmSized(OpenBGI_t* o, const char* face)
++{
++	FaceAdjust_t* a;
++	if(!face || o->engine.profile->gen < GEN_1_685)
++		return 0;
++	for(a = o->ops.faceAdjust; a; a = a->next)
++		if(strcmp(a->face, face) == 0)
++			return a->sx == 0 && a->sy == 0 && a->dx == 0 && a->dy == 0;
++	return 0;
++}
++
+ /* 91 0F (1.529 on): fontNo, size, width, bold, a, b →
+  * Open the font in the cache ahead of use and store two values on it: the
+  * extra width (and fixed-pitch advance) of its glyphs when drawn upright
+@@ -558,7 +582,7 @@
+ {
+ 	int prop = (int)Thread_Pop(t), bold = (int)Thread_Pop(t), widthPct = (int)Thread_Pop(t);
+ 	int size = (int)Thread_Pop(t), fontNo = (int)Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	int32_t* out = (int32_t*)PopPtr(o, t);
+ 	int font = 0;
+ 	int r = BmpOp_FontOpen(o, &font, fontNo, size, widthPct, bold);
+@@ -1165,7 +1189,7 @@
+ 	int32_t style[5];
+ 	int hang = (int)Thread_Pop(t), parseTags = (int)Thread_Pop(t);
+ 	uint32_t colour = Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	uint32_t h = Thread_Pop(t);
+ 	Text_GetStyle(o, style);
+ 	Gfx1_DrawTextResult(o, t, GfxCall_WindowDrawText(o, h, str, parseTags, hang, colour, colour, style));
+@@ -1178,7 +1202,7 @@
+ 	int32_t style[5];
+ 	int hang = (int)Thread_Pop(t), parseTags = (int)Thread_Pop(t), plainStyle = (int)Thread_Pop(t);
+ 	uint32_t colour = Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	uint32_t h = Thread_Pop(t);
+ 	if(plainStyle)
+ 		Text_MakeStyle(o, style, 0, 0, 0, 0, 0);
+@@ -1280,7 +1304,7 @@
+ 	int widthPct = (int)Thread_Pop(t), size = (int)Thread_Pop(t), fontNo = (int)Thread_Pop(t);
+ 	const char* tags = (const char*)PopPtr(o, t);
+ 	int parseTags = (int)Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	int y = (int)Thread_Pop(t), x = (int)Thread_Pop(t), bmp = (int)Thread_Pop(t), r;
+ 	CheckBitmapNo(o, bmp, t);
+ 	CheckFontNo(o, fontNo, t);
+@@ -1304,7 +1328,7 @@
+ 	int widthPct = (int)Thread_Pop(t), size = (int)Thread_Pop(t), fontNo = (int)Thread_Pop(t);
+ 	const char* tags = (const char*)PopPtr(o, t);
+ 	int parseTags = (int)Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	int y = (int)Thread_Pop(t), x = (int)Thread_Pop(t), bmp = (int)Thread_Pop(t), r;
+ 	CheckBitmapNo(o, bmp, t);
+ 	CheckFontNo(o, fontNo, t);
+@@ -1463,6 +1487,10 @@
+ 		{0xBA, Opcode_Gfx1_SprPanelStart, GEN_FIRST, GEN_LAST},
+ 		{0xBF, Opcode_Gfx1_SetKeyMap, GEN_FIRST, GEN_LAST},
+ 		{0xDB, Opcode_Gfx1_KnobDragHandle, GEN_1_588, GEN_LAST},
++		{0x04, Opcode_Gfx1_RegisterBmp, GEN_1_685, GEN_LAST},
++		{0xF8, Opcode_Gfx1_PlayMovieMF, GEN_1_685, GEN_LAST},
++		{0xF9, Opcode_Gfx1_StopMovieMF, GEN_1_685, GEN_LAST},
++		{0xFA, Opcode_Gfx1_MovieMFPlaying, GEN_1_685, GEN_LAST},
+ 	};
+ 	Vm_FillTable(o, o->vm.optable91, OPFAM_91, ops, BGI_COUNTOF(ops));
+ }
+--- a/src/vm/ops_gfx2.c
++++ b/src/vm/ops_gfx2.c
+@@ -19,6 +19,7 @@
+  * are exported because the 1.58 .. 1.64 tables of ops_gfx1.c share them.
+  */
+ #include "bgi/vm.h"
++#include "bgi/strutil.h"
+ #include "bgi/wait.h"
+ #include "bgi/waitobj.h"
+ #include "bgi/error.h"
+@@ -198,7 +199,7 @@
+ 	uint32_t colour = Thread_Pop(t);
+ 	int spacing = (int)Thread_Pop(t), bold = (int)Thread_Pop(t), size = (int)Thread_Pop(t);
+ 	int fontNo = (int)Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	int y = (int)Thread_Pop(t), x = (int)Thread_Pop(t), bmp = (int)Thread_Pop(t);
+ 	CheckBitmapNo(o, bmp, t);
+ 	CheckFontNo(o, fontNo, t);
+@@ -322,7 +323,7 @@
+ 	uint32_t rubyColour = Thread_Pop(t);
+ 	int rubyOn = (int)Thread_Pop(t);
+ 	uint32_t colour = Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	uint32_t h = Thread_Pop(t);
+ 	int r;
+ 	Text_MakeStyle(o, style, shadowOn, shadowDx, shadowDy, shadowColour, shadowLevel);
+@@ -348,7 +349,7 @@
+ 	uint32_t rubyColour = Thread_Pop(t);
+ 	int parseTags = (int)Thread_Pop(t);
+ 	uint32_t colour = Thread_Pop(t);
+-	const char* str = (const char*)PopPtr(o, t);
++	const char* str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	uint32_t h = Thread_Pop(t);
+ 	int r;
+ 	Text_MakeStyle(o, style, shadowOn, shadowDx, shadowDy, shadowColour, shadowLevel);
+@@ -390,7 +391,7 @@
+ 	tags = (const char*)PopPtr(o, t);
+ 	parseTags = (int)Thread_Pop(t);
+ 	colour = Thread_Pop(t);
+-	str = (const char*)PopPtr(o, t);
++	str = Text_ForDrawing(o, (const char*)PopPtr(o, t));
+ 	y = (int)Thread_Pop(t);
+ 	x = (int)Thread_Pop(t);
+ 	bmp = (int)Thread_Pop(t);
+--- a/src/vm/ops_sys81.c
++++ b/src/vm/ops_sys81.c
+@@ -32,6 +32,7 @@
+ #include "bgi/sjis.h"
+ #include "bgi/host.h"
+ #include "bgi/core.h"
++#include "bgi/ops1685.h"
+ 
+ // whether the auto-repeat of virtual key vk counts as presses; pushes the previous setting
+ static int Opcode_Sys81_KeyRepeatNew(OpenBGI_t* o, Thread_t* t) // 81 10: vk, on → old
+@@ -930,6 +931,10 @@
+ 		{0x6B, Opcode_Sys81_KeptError, GEN_1_547, GEN_LAST},
+ 		{0xE9, Opcode_Sys81_HashBuffer, GEN_1_529, GEN_LAST},
+ 		{0x65, Opcode_Sys81_LockWindowPos, GEN_1_69_472, GEN_LAST},
++		{0x2C, Opcode_Sys81_FileTimes, GEN_1_685, GEN_LAST},
++		{0x2D, Opcode_Sys81_FileSetTimes, GEN_1_685, GEN_LAST},
++		{0x32, Opcode_Sys81_ReadDriveFile, GEN_1_685, GEN_LAST},
++		{0x3E, Opcode_Sys81_DrivePower, GEN_1_685, GEN_LAST},
+ 	};
+ 	Vm_FillTable(o, o->vm.optable81, OPFAM_81, ops, BGI_COUNTOF(ops));
+ }
+--- a/src/vm/ops_sys.c
++++ b/src/vm/ops_sys.c
+@@ -49,6 +49,7 @@
+ #include "bgi/codec.h"
+ #include "bgi/request.h"
+ #include "bgi/host.h"
++#include "bgi/ops1685.h"
+ #include "bgi/core.h"
+ 
+ /* raise a script error with a printf-style message (formatted into a local
+@@ -2677,6 +2678,7 @@
+ 		{0xFC, Opcode_Sys_RegisterAssoc, GEN_FIRST, GEN_LAST},
+ 		{0xFD, Opcode_Sys_GetLauncherMode, GEN_FIRST, GEN_LAST},
+ 		{0xFE, Opcode_Sys_CheckCom, GEN_FIRST, GEN_LAST},
++		{0xCF, Opcode_Sys_DecodeData, GEN_1_685, GEN_LAST},
+ 	};
+ 	Vm_FillTable(o, o->vm.optable80, OPFAM_80, ops, BGI_COUNTOF(ops));
+ }

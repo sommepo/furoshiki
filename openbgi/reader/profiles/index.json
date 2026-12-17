@@ -3,6 +3,21 @@
   "system": "bgi",
   "scripts": [
     {
+      "id": "AONOKANATANOFOURRHYTHMUEDL",
+      "title": "蒼の彼方のフォーリズム ULTIMATE EDITION",
+      "reads": "Dialogue, speakers and narration",
+      "version": "BGI 1.685.3 (64-bit), the download edition of 2025",
+      "api": 1,
+      "file": "AONOKANATANOFOURRHYTHMUEDL.lua",
+      "size": 526,
+      "sha256": "4933132d076bddde6ab58f851f348c6883e9390751cc5d04511f1c00906d3a7a",
+      "names": {
+        "file": "names-aokana.zip",
+        "size": 5789,
+        "sha256": "d2fb13cd467d0add0c5dfe08a909a462a5a15bf545ae6117a9bee1006566d4c0"
+      }
+    },
+    {
       "id": "SAKURANOUTA",
       "title": "サクラノ詩－櫻の森の上を舞う－",
       "reads": "Dialogue, speakers and narration",

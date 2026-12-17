@@ -503,11 +503,14 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
     font.setFamilies(Style::JapaneseFamilies());
 
     if ((!session_line.isEmpty() || session_paused) && session_picture.isValid()) {
-        painter.save();
-        painter.setRenderHint(QPainter::Antialiasing);
-        DrawSessionLine(painter, session_line, session_paused, session_picture, HeldSessionTheme(),
-                        HeldSessionPopup(), session_scale);
-        painter.restore();
+        const QRectF visible_picture = session_picture.intersected(QRectF(rect()));
+        if (visible_picture.isValid()) {
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing);
+            DrawSessionLine(painter, session_line, session_paused, visible_picture,
+                            HeldSessionTheme(), HeldSessionPopup(), session_scale);
+            painter.restore();
+        }
     }
 
     if (!message.isEmpty() && message_picture.isValid() && HeldSessionTheme().active) {
