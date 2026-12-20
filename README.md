@@ -1,10 +1,7 @@
-<p align="center"><img src="home/publish/media/logo.svg" width="128" alt="Furoshiki logo"></p>
-
-<h1 align="center">Furoshiki</h1>
+<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="home/publish/media/logo-dark.svg"><img src="home/publish/media/logo.svg" width="320" alt="Furoshiki"></picture></h1>
 
 <p align="center">
 <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/sommepo/furoshiki?label=release&color=e05d44" alt="Latest release"></a>
-<a href="../../releases"><img src="https://img.shields.io/github/downloads/sommepo/furoshiki/total?label=downloads&color=4c1" alt="Downloads"></a>
 <a href="COPYING"><img src="https://img.shields.io/github/license/sommepo/furoshiki?label=license&color=dfb317" alt="License"></a>
 </p>
 
@@ -238,6 +235,7 @@ Furoshiki takes inspiration from projects across the language learning and emula
 
 - [GameSentenceMiner](https://github.com/bpwhelan/GameSentenceMiner) and [Kimochi](https://github.com/hamstu/kimochi) for their approaches to learning languages and mining sentences while playing games.
 - [Hoshi Reader](https://github.com/Manhhao/Hoshi-Reader), [Hoshi Reader Android](https://github.com/HuangAntimony/Hoshi-Reader-Android) and [Hachidori](https://github.com/bee-san/hachidori) for ideas about reading Japanese, looking up words and tracking reading progress.
+- [Jiten](https://jiten.moe/) for helping us build our name dictionaries and providing additional data through its API.
 - [Yomitan](https://github.com/yomidevs/yomitan) for its dictionary format and popup lookups, and everyone who creates and maintains dictionaries for it.
 - [Anki](https://github.com/ankitects/anki), [AnkiDroid](https://github.com/ankidroid/Anki-Android) and [AnkiConnect](https://ankiweb.net/shared/info/2055492159) for making it possible to create and review cards across devices.
 - [RetroArch](https://github.com/libretro/RetroArch) for the idea of bringing multiple emulator cores together under one interface.
