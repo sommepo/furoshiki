@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Furoshiki's dictionary engine (docs/dictionary-engine.md): Yomitan dictionaries imported into
+// Furoshiki's dictionary engine: Yomitan dictionaries imported into
 // files of its own, a folder each, and looked up through one index of the whole library.
 // Plain C++ (no Qt), for the desktop, Android (through JNI) and the PS Vita alike. Every text
 // is UTF-8.
@@ -45,6 +45,9 @@ struct DictionaryInfo {
     std::int64_t metas = 0;
     std::int64_t media = 0;
     std::int64_t kanji = 0; ///< characters of a kanji bank
+    /// The mode most of its meta rows have ("freq", "pitch", "ipa"...), from a sample of them when
+    /// it is opened; empty for a dictionary without any. Yomitan's index says no kind, its rows do.
+    std::string meta_mode;
 };
 
 struct ImportOptions {

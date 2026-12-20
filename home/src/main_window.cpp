@@ -5,6 +5,7 @@
 #include <utility>
 #include <algorithm>
 #include <memory>
+#include <csignal>
 #include <cstdlib>
 #include <QPointer>
 #include <QApplication>
@@ -45,6 +46,7 @@
 #include <SDL.h>
 #include <QClipboard>
 #include "discs.h"
+#include "edition.h"
 #include "home_window.h"
 #include "shared_stats.h"
 #include "hook_processes.h"
@@ -113,6 +115,10 @@
 #include "reader/desktop/popup_model.h"
 #include "reader/qt/popup_web.h"
 #include "crt_layers.h"
+#include "crt_menus.h"
+#include "crt_page.h"
+#include "preview_shots.h"
+#include "hdr_display.h"
 #include "popup_style.h"
 #include "reader/desktop/word_audio.h"
 #include "reader/qt/reader_crt_page.h"
@@ -129,6 +135,10 @@
 namespace Home {
 
 namespace {
+
+/// Where the Steam Controller's letters are kept (pad_layouts): this program reads it itself, so
+/// it has none of SDL's keys.
+const QString SteamPadKey = QStringLiteral("steam-controller");
 
 /// The models a line can be explained with (Ctrl+E), the first the one it starts with.
 QStringList ExplainModels() {
@@ -499,7 +509,7 @@ void GameScreen::keyPressEvent(QKeyEvent* event) {
         emit ReadAskedWanted(); // the boxes read only on request, of a game read by OCR
         return;
     }
-    if ((event->modifiers() & Qt::ControlModifier) != 0 && event->key() >= Qt::Key_A && event->key() <= Qt::Key_Z &&
+    if (ReadingMode() && (event->modifiers() & Qt::ControlModifier) != 0 && event->key() >= Qt::Key_A && event->key() <= Qt::Key_Z &&
         ReaderUi::Shortcut('a' + (event->key() - Qt::Key_A))) {
         return;
     }
@@ -708,10 +718,10 @@ MainWindow::MainWindow() {
     // The popup's settings in the layers come before the reader's own: for the game playing
     // and its console, or all consoles' on the page.
     ReaderUi::ReaderSession::Instance().Settings().SetLayered([this](const QString& key) -> std::optional<QString> {
-        // The CRT picture: for the game playing, its console, all consoles (crt_layers.h).
+        // The CRT filter: for the game playing, its console, all consoles (crt_layers.h).
         if (key == CrtLayers::ReaderKey) {
             const bool running = current != nullptr;
-            return CrtLayers::Join(CrtLayers::Resolved(play_settings, CrtBase(),
+            return CrtLayers::Join(CrtLayers::Resolved(play_settings,
                                                        running ? QString::fromUtf8(current->core.info->key) : QString(),
                                                        running ? playing_id : QString()));
         }
@@ -740,9 +750,12 @@ MainWindow::MainWindow() {
             return false;
         }
         const bool running = current != nullptr;
+        if (running && !CrtLayers::Takes(QString::fromUtf8(current->core.info->key))) {
+            return true; // always off there: nothing to keep, and all consoles' stays as it is
+        }
         const CrtLayers::Layer layer = CrtLayers::Target(play_settings, running ? QString::fromUtf8(current->core.info->key) : QString(),
                                                          running ? playing_id : QString());
-        CrtLayers::Store(play_settings, CrtBase(), CrtLayers::Parse(value.toString()), layer.console, layer.game);
+        CrtLayers::Store(play_settings, CrtLayers::Parse(value.toString()), layer.console, layer.game);
         play_settings.Save();
         return true;
     });
@@ -818,7 +831,11 @@ MainWindow::MainWindow() {
     // The Reader settings' popup page opens this program's customiser (the settings window's Popup tab).
     ReaderUi::PopupCustomiser() = [this] { OpenSettings(QStringLiteral("Popup")); };
     // Query the paired save sync service for configured companion services shortly after startup.
-    QTimer::singleShot(4000, this, [this] { AskHomeServer(false); });
+    QTimer::singleShot(4000, this, [this] {
+        if (ReadingMode()) {
+            AskHomeServer(false);
+        }
+    });
     // Route line explanations to the configured Furochibi service when available (services.h).
     ReaderUi::ExplainService() = [] { return Home::Services::Of(QStringLiteral("furochibi")); };
     // Fall back to a remote Anki service when no local Anki instance responds (services.h).
@@ -881,10 +898,10 @@ MainWindow::MainWindow() {
             reader.Sync();
             ++changed;
         }
-        for (const auto& [console, game] : play_settings.LayersWith(CrtLayers::Key)) {
-            const QString kept = play_settings.Raw(CrtLayers::Key, console, game);
+        for (const auto& [console, game] : play_settings.LayersWith(CrtLayers::OldKey)) {
+            const QString kept = play_settings.Raw(CrtLayers::OldKey, console, game);
             if (const QString off = CrtLayers::Off(kept); off != kept) {
-                play_settings.Set(CrtLayers::Key, off, console, game);
+                play_settings.Set(CrtLayers::OldKey, off, console, game);
                 play_changed = true;
                 ++changed;
             }
@@ -892,11 +909,19 @@ MainWindow::MainWindow() {
         if (play_changed) {
             play_settings.Save();
         }
-        if (changed > 0) {
-            ReaderCrtPage::Load(reader);
-        }
         program.setValue(QStringLiteral("crt_switched_off_once"), true);
         qInfo("CRT picture switched off once: %d kept settings changed", changed);
+    }
+    // One-time migration: the settings from before there were kinds of screen become the nearest
+    // of today's, beside the old ones, which an earlier version still reads.
+    if (QSettings program; !program.contains(QStringLiteral("crt_screens_carried_over"))) {
+        auto& reader = ReaderUi::ReaderSession::Instance().Settings();
+        const int carried = CrtLayers::CarryOver(play_settings, reader.FileValue(CrtLayers::ReaderKey).toString());
+        if (carried == 0 || play_settings.Save()) {
+            program.setValue(QStringLiteral("crt_screens_carried_over"), true);
+        }
+        ReaderCrtPage::Load(reader);
+        qInfo("CRT filter: %d kept settings carried over", carried);
     }
     // One-time migration: tidy reading time for older sessions recorded before automatic cleanup
     // on game exit (ReaderDatabase::TidyReadingTime; reversible or repeatable from the Reading
@@ -917,16 +942,31 @@ MainWindow::MainWindow() {
             home->LeavePagesForGame();
         }
     };
-    home->over_key = [this](int key) { return anki_box && anki_box->Key(key); };
-    home->over_open = [this] { return anki_box && anki_box->isVisible(); };
+    SetUpCrt();
+    home->over_key = [this](int key) { return (crt_page && crt_page->IsOpen() && crt_page->Key(key)) || (anki_box && anki_box->Key(key)); };
+    home->over_open = [this] { return (anki_box && anki_box->isVisible()) || (crt_page && crt_page->IsOpen()); };
     home->page_dressed = [this](const Home::DictionaryPanel::Style& style) {
         if (anki_box) {
             anki_box->SetStyle(style);
+        }
+        if (crt_page) {
+            crt_page->SetStyle(style);
         }
     };
     home->script_more = [this](const QString& word, const QString& rest) {
         // For page scripts: anki-open, anki-click X Y (the box's own measures), anki-key NAME,
         // anki-set WHAT VALUE (a value as if typed: url, key, tags, deck, model, field:NAME).
+        if (crt_page && word == QStringLiteral("crt-open")) {
+            OpenCrtPage();
+            return true;
+        }
+        if (crt_page && word == QStringLiteral("crt-click")) {
+            const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (parts.size() >= 2) {
+                crt_page->ClickAt(QPointF(parts[0].toDouble(), parts[1].toDouble())); // the window's units, 1280 by 720
+            }
+            return true;
+        }
         if (!anki_box || !word.startsWith(QStringLiteral("anki-"))) {
             return false;
         }
@@ -1046,7 +1086,10 @@ MainWindow::MainWindow() {
                 SetStoredLayout(PadKey(pad), order[((at + step) % 3 + 3) % 3]);
             }
         } else if (row == QStringLiteral("Set up this controller again")) {
-            if (SDL_GameController* pad = ActivePad(); pad != nullptr && !steam_last) {
+            if (SteamInHand()) {
+                SetStoredLayout(SteamPadKey, -1);
+                OpenPadSetup(SteamPadKey, PadInUseName(), Home::PadNames::Xbox);
+            } else if (SDL_GameController* pad = ActivePad(); pad != nullptr) {
                 const QString key = PadKey(pad);
                 SetStoredLayout(key, -1);
                 pad_setup_skipped.remove(key);
@@ -1055,7 +1098,7 @@ MainWindow::MainWindow() {
                 home->Say(QStringLiteral("No controller found. Connect one and press a button on it."));
             }
         } else if (row == QStringLiteral("CRT picture")) {
-            OpenSettings(QStringLiteral("CRT"));
+            OpenCrtPage();
         } else if (row == QStringLiteral("Tidy reading time")) {
             OpenSettings(QStringLiteral("Reading"));
         } else if (row == QStringLiteral("Dictionaries")) {
@@ -1279,6 +1322,13 @@ MainWindow::MainWindow() {
                 settings.CursorButton() < 0);
     });
     home->SetSettingValue([this](const QString& row) -> QString {
+        if (row == QStringLiteral("CRT picture")) {
+            QStringList keys;
+            for (const PlayConsole& console : std::as_const(consoles)) {
+                keys.append(console.key);
+            }
+            return CrtLayers::Summary(play_settings, keys);
+        }
         if (row == QStringLiteral("Lookup mode")) {
             // The Keys page's row: what Settings, Controls has for it, in the controller's words.
             const QStringList caps = ReadStartCaps();
@@ -1430,6 +1480,17 @@ MainWindow::MainWindow() {
                       [] { ReaderUi::LookupPopup::SetPadInUse(false); });
     // The titles read from lines, listed as a console's games are; the page's own commands for them.
     home->SetLinesChanged([this] { WriteLinesFile(); });
+    ReaderUi::ReaderBridge::SetReading(ReadingMode());
+    home->SetReadingChanged([this] {
+        // The library as it is with reading or without it; a game stopped for the settings takes
+        // or leaves its script at once.
+        ReaderUi::ReaderBridge::SetReading(ReadingMode());
+        if (current != nullptr && current->session && current->session->Running()) {
+            ReaderUi::ReaderBridge::ReloadProfile();
+        }
+        StartCoreOcr();
+        FindGames();
+    });
     home->SetHookStop([this](const QString& process, const QString& id) {
         if (hook == nullptr || !hook->Running() || hook->Of().process.compare(process, Qt::CaseInsensitive) != 0 ||
             (!id.isEmpty() && hook->GameId() != id)) {
@@ -1458,7 +1519,11 @@ MainWindow::MainWindow() {
         // pad-setup [NAME]: a controller's first-use setup, for pictures (nothing is kept);
         // pad-setup-press south: a button pressed in it, by place. controller-map: the map.
         if (word == QStringLiteral("pad-setup")) {
-            OpenPadSetup({}, rest.trimmed().isEmpty() ? QStringLiteral("8BitDo Pro 2") : rest.trimmed(), Home::PadNames::Xbox);
+            // "pad-setup steam": the Steam Controller's, its answer kept as from the settings row.
+            const QString name = rest.trimmed();
+            const bool steam = name == QStringLiteral("steam");
+            OpenPadSetup(steam ? SteamPadKey : QString(), steam ? QStringLiteral("Steam Controller") : name.isEmpty() ? QStringLiteral("8BitDo Pro 2") : name,
+                         Home::PadNames::Xbox);
             return true;
         }
         if (word == QStringLiteral("pad-setup-press")) {
@@ -1652,7 +1717,11 @@ MainWindow::MainWindow() {
         return true;
     });
 
-    connect(screen, &GameScreen::Resized, this, [this] { SendWindow(); });
+    connect(screen, &GameScreen::Resized, this, [this] {
+        if (!OwnWindowGame()) {
+            SendWindow();
+        }
+    });
     connect(screen, &GameScreen::MenuWanted, this, [this] { OpenMenu(); });
     connect(screen, &GameScreen::ReadAskedWanted, this, [this] { ReadAskedBoxes(); });
     home->SetCoreOcrAdder([this](const QString& console, const QString& path) { return AddCoreOcrGame(console, path); });
@@ -1754,6 +1823,10 @@ MainWindow::MainWindow() {
     pads_timer.setInterval(8);
     connect(&pads_timer, &QTimer::timeout, this, [this] { PollPads(); });
     pads_timer.start();
+    if (TheEdition().present) {
+        TellReadingMode();
+        ListenForSignals();
+    }
 #ifndef READER_NO_SAVE_SYNC
     // The statistics every few minutes of a game, as every reader app sends them (and soon
     // after a game starts, and when it stops: StartGame, SetGameStopped).
@@ -2609,7 +2682,7 @@ namespace {
 
 /// The PC engine cores whose games are synced here, with their saves folders: the "pc" naming's
 /// games (SaveSync::Pc::EngineGames). BGI's only: System 4's saves are not sent from the desktop
-/// yet (see ../xsystem4/AGENTS.md, "For now the Thor only receives").
+/// yet.
 std::vector<std::pair<std::string, std::filesystem::path>> g_engine_saves;
 
 bool SyncedEngineCore(const std::string& key) {
@@ -3023,15 +3096,148 @@ void MainWindow::AddPopupSettings() {
     }
 }
 
-QString MainWindow::CrtBase() const {
-    return ReaderUi::ReaderSession::Instance().Settings().FileValue(CrtLayers::ReaderKey).toString();
+void MainWindow::SetUpCrt() {
+    crt_menus = new Home::CrtMenus(home);
+    home->setGraphicsEffect(crt_menus);
+    home->over_frame_ms = [this] { return crt_menus ? crt_menus->FrameMs() : 0.0; };
+    crt_page = new Home::CrtPage(home, play_settings);
+    crt_menus->clear = [this] {
+        // The page's own preview, while the filter is what it shows.
+        return crt_page && crt_page->IsOpen() ? crt_page->PreviewArea() : QRect();
+    };
+    crt_page->sound = [this](int which) { home->PlayPageSound(which); };
+    crt_page->changed = [this] {
+        ReaderCrtPage::Load(ReaderUi::ReaderSession::Instance().Settings());
+        ApplyCrtMenus();
+    };
+    crt_page->in_menus = [] { return QSettings().value(QStringLiteral("crt_in_menus"), false).toBool(); };
+    crt_page->set_in_menus = [this](bool on) {
+        QSettings().setValue(QStringLiteral("crt_in_menus"), on);
+        ApplyCrtMenus();
+    };
+    crt_page->closed = [this] {
+        home->setFocus();
+        home->update();
+        ApplyCrtMenus();
+    };
+    crt_shots = new Home::Art::PreviewShots(SharedFolder(), this);
+    connect(crt_shots, &Home::Art::PreviewShots::Changed, this, [this] {
+        if (crt_page && crt_page->IsOpen()) {
+            crt_page->SourceChanged();
+        }
+    });
+    crt_page->another = [this](const Home::CrtPage::Target& target) {
+        crt_shots->Another(target.console.isEmpty() ? QString() : Home::Art::PlatformOfConsole(target.console), home->PreviewGames());
+    };
+    crt_page->nsfw = &Home::Art::PreviewShots::Nsfw;
+    crt_page->set_nsfw = [this](bool on) { crt_shots->SetNsfw(on); };
+    crt_page->source_of = [this](const Home::CrtPage::Target& target) { return CrtPreview(target); };
+    home->SetSubRows(QStringLiteral("CRT picture"), {[this] {
+        QList<HomeWindow::SubRow> rows;
+        for (const Home::CrtPage::Target& target : CrtTargets()) {
+            // Its own screen, or the one it takes from the layers under it.
+            const QString own = play_settings.IsSet(CrtLayers::Key, target.console, target.game)
+                                    ? play_settings.Raw(CrtLayers::Key, target.console, target.game) : QString();
+            rows.append({target.name, CrtLayers::ScreenName(play_settings, target.console, target.game),
+                         target.console.isEmpty() || CrtLayers::Parse(own).contains(QStringLiteral("screen"))});
+        }
+        return rows;
+    }, [this](int row) { OpenCrtPage(row); }, {}});
+    // Once the window is there: its display and its pointer's events are then known.
+    QTimer::singleShot(0, this, [this] { ApplyCrtMenus(); });
+}
+
+void MainWindow::ApplyCrtMenus() {
+    if (!crt_menus) {
+        return;
+    }
+    Reader::Crt::Values values = CrtLayers::ForCrt(CrtLayers::Resolved(play_settings, {}));
+    if (!QSettings().value(QStringLiteral("crt_in_menus"), false).toBool()) {
+        values[Reader::Crt::kScreen] = Reader::Crt::ScreenOff;
+    }
+    crt_menus->SetValues(values);
+}
+
+QList<Home::CrtPage::Target> MainWindow::CrtTargets() const {
+    QList<Home::CrtPage::Target> targets{{QStringLiteral("All consoles"), {}, {}}};
+    for (const PlayConsole& console : std::as_const(consoles)) {
+        if (CrtLayers::Takes(console.key)) {
+            targets.append({console.name, console.key, {}});
+        }
+    }
+    if (current != nullptr && !playing_id.isEmpty()) {
+        if (const QString key = QString::fromUtf8(current->core.info->key); CrtLayers::Takes(key)) {
+            const QString title = ProfileTitle(playing_id);
+            targets.append({title.isEmpty() ? playing_id : title, key, playing_id});
+        }
+    }
+    return targets;
+}
+
+void MainWindow::OpenCrtPage(int at) {
+    const QList<Home::CrtPage::Target> targets = CrtTargets();
+    const bool over_game = current != nullptr && CrtLayers::Takes(QString::fromUtf8(current->core.info->key));
+    if (at < 0 && over_game) {
+        // Over a game, the settings its picture comes from now.
+        const CrtLayers::Layer layer = CrtLayers::Target(play_settings, QString::fromUtf8(current->core.info->key), playing_id);
+        for (int i = 0; i < targets.size(); ++i) {
+            if (targets[i].console == layer.console && targets[i].game == layer.game) {
+                at = i;
+            }
+        }
+    }
+    at = std::max(at, 0);
+    crt_game_picture = QImage();
+    crt_shots->Opened();
+    crt_page->SetHdrDisplay(Home::HdrDisplayOf(this).on);
+    if (!crt_page->Open(targets, at)) {
+        home->PlayPageSound(3);
+        return;
+    }
+    home->PlayPageSound(1);
+    if (over_game) {
+        // The game's own picture as it stands, without the filter.
+        ReaderUi::GrabPicture(1920, [this](const QImage& picture) {
+            crt_game_picture = picture;
+            if (crt_page && crt_page->IsOpen()) {
+                crt_page->SourceChanged();
+            }
+        });
+    }
+}
+
+Home::CrtPage::Source MainWindow::CrtPreview(const Home::CrtPage::Target& target) const {
+    const auto of = [](const QImage& picture, const QString& platform) {
+        const Home::Art::PreviewPlatform how = Home::Art::PreviewPlatformOf(platform);
+        const double shape = picture.height() > 0 ? picture.width() / static_cast<double>(picture.height()) : 4.0 / 3.0;
+        // A home console's pixels are not square: its picture is a television's. A handheld's are.
+        Home::CrtPage::Source out;
+        out.picture = picture;
+        out.aspect = how.square || shape > 1.6 ? shape : 4.0 / 3.0;
+        out.lines = how.lines;
+        return out;
+    };
+    const QString playing_on = current != nullptr ? QString::fromUtf8(current->core.info->key) : QString();
+    if (!crt_game_picture.isNull() && (target.console.isEmpty() || target.console == playing_on)) {
+        return of(crt_game_picture, Home::Art::PlatformOfConsole(playing_on));
+    }
+    const Home::Art::PreviewShots::Shot shot =
+        crt_shots->Of(target.console.isEmpty() ? QString() : Home::Art::PlatformOfConsole(target.console), home->PreviewGames());
+    Home::CrtPage::Source out = shot.picture.isNull() ? Home::CrtPage::Source() : of(shot.picture, shot.platform);
+    out.screenshots = Home::Art::LoadSources().vndb;
+    out.loading = shot.loading;
+    out.failed = shot.failed;
+    return out;
 }
 
 void MainWindow::ApplyPlaySettings(const QString& game) {
     if (current == nullptr || !current->session) {
         return;
     }
-    // The CRT picture of this game's layers, to the core and the frame (they follow its revision).
+    const Home::HdrDisplay display = Home::HdrDisplayOf(this);
+    Reader::Crt::Set("hdr_white", display.white);
+    Reader::Crt::Set("hdr_peak", display.peak > 0 ? display.peak : 1000.f);
+    // The CRT filter of this game's layers, to the core and the frame (they follow its revision).
     ReaderCrtPage::Load(ReaderUi::ReaderSession::Instance().Settings());
     const QString key = QString::fromUtf8(current->core.info->key);
     for (const PlayConsole& console : std::as_const(consoles)) {
@@ -3339,7 +3545,8 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
                 }
                 ApplyPlaySettings(id);
             }
-            if (!ocr_pending.isEmpty() && ocr_pending == playing) {
+            const bool added = !ocr_pending.isEmpty() && ocr_pending == playing;
+            if (added) {
                 // The wizard's game: it says which it is now, and goes on the shelf read by OCR.
                 ocr_pending.clear();
                 if (HasScript(id)) {
@@ -3352,6 +3559,7 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
             }
             RememberGame(key, id, playing);
             StartCoreOcr();
+            AskWhereText(added);
             if (slot_pending >= 0) {
                 // A state chosen on the Saves page: loaded once the game is under way.
                 // A core may refuse a state in a game's first seconds (PCSX2 while
@@ -3383,14 +3591,33 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
             }
         });
     });
+    if (const QStringList& before = TheEdition().before_game; !before.isEmpty()) {
+        // The edition's own step before a game (a save fetched, say), given a moment at most.
+        QProcess step;
+        step.setStandardOutputFile(QProcess::nullDevice());
+        step.setStandardErrorFile(QProcess::nullDevice());
+        step.start(before.first(), before.mid(1) + QStringList{QString::fromUtf8(info.key), playing_id, path});
+        if (!step.waitForFinished(12000)) {
+            qWarning("before the game: %s did not end in time", qPrintable(before.first()));
+            step.kill();
+            step.waitForFinished(1000);
+        }
+    }
     ShowGame(true);
-    SendWindow();
+    if ((current->session->Features() & READER_CORE_HAS_OWN_WINDOW) != 0) {
+        ReaderUi::SetScreenShown(false); // nothing of the program is drawn over another's window
+    } else {
+        SendWindow();
+    }
     std::string why;
     if (!current->session->LoadGame(path.toStdString(), why)) {
         error = QString::fromStdString(why);
         ShowGame(false);
         return false;
     }
+    NotePlayed(chosen);
+    TellPlaying(chosen);
+    play_started = QDateTime::currentMSecsSinceEpoch();
     const QString system = QString::fromUtf8(info.key);
     home->Sizing().BeginGame([this, system]() -> QRect {
         if (!current || !current->session || !current->session->Running() || pages->currentWidget() != screen ||
@@ -3410,6 +3637,9 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
 }
 
 bool MainWindow::StartAddons(const QString& console_key, const QString& game) {
+    if (!ReadingMode()) {
+        return false;
+    }
     bool scripts = false;
     for (const Addon& addon : std::as_const(addons)) {
         if (!addon.For(console_key, game)) {
@@ -3483,7 +3713,7 @@ void MainWindow::InstallReader() {
         this);
 }
 
-// ---- Titles read from lines (docs/furoshiki-3.md, "Sources") ----
+// ---- Titles read from lines ----
 
 bool MainWindow::ReadLines(const QString& path, QString& error) {
     const Lines::Sources sources = Lines::Load(SharedFolder());
@@ -3503,6 +3733,9 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
     }
     if ((!by_ocr && lines != nullptr && lines->Running() && lines->GameId() == title->id && lines->By() == title->by) ||
         (by_ocr && ocr != nullptr && ocr->Running() && ocr->GameId() == title->id)) {
+        if (by_ocr && ocr->WindowHandle() == 0) {
+            StartOcrProgram(*title); // still waiting for its window: start the game, unless it runs
+        }
         StartCompanion(*title);
         return true;
     }
@@ -3550,6 +3783,39 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
             }
         });
         connect(ocr, &OcrSource::ScreenChanged, this, [this] { PlaceOverlay(); });
+        // The program whose window is read, kept with the title the first time the window is
+        // seen, so that the library starts the game next time instead of waiting for it.
+        auto looked = std::make_shared<QString>(); // the title and window looked at last: once each
+        connect(ocr, &OcrSource::StatusChanged, this, [this, looked] {
+            if (ocr == nullptr || !ocr->Running() || ocr->WindowHandle() == 0 || !ocr->WindowCertain()) {
+                return;
+            }
+            const Lines::Title of = ocr->Of();
+            const QString seen = of.id + QLatin1Char('@') + QString::number(ocr->WindowHandle());
+            if (*looked == seen) {
+                return;
+            }
+            *looked = seen;
+            if (!of.process.isEmpty() || !Lines::EmulatorConsole(of.window, true).isEmpty()) {
+                return; // known already, or an emulator's window (its program is no game)
+            }
+            const Hooks::Program program = Hooks::ProgramOfWindow(Hooks::Programs(), ocr->WindowHandle(), ocr->WindowTitle());
+            if (program.name.isEmpty() || !Lines::EmulatorConsole(program.name, false).isEmpty()) {
+                return;
+            }
+            const QString shared = SharedFolder();
+            Lines::Sources sources = Lines::Load(shared);
+            for (Lines::Title& known : sources.titles) {
+                if (known.id == of.id && known.process != program.name) {
+                    known.process = program.name;
+                    known.path = program.path;
+                    Lines::Save(shared, sources);
+                    ocr->SetProgram(known.process, known.path);
+                    qInfo("ocr: %s's program is %s", qPrintable(known.title), qPrintable(program.path.isEmpty() ? program.name : program.path));
+                    break;
+                }
+            }
+        });
         // The boxes read only on request (a menu, a status screen): R on the strip, and
         // Ctrl+Shift+R from anywhere, the game's own window too, where the system gives a key.
         const auto read_asked = [this] {
@@ -3582,6 +3848,9 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
         if (!ocr->Start(*title, OcrInUse(sources.ocr), error)) {
             return false;
         }
+        if (!ocr->WindowThere()) {
+            StartOcrProgram(*title); // its window is not open: start the game, as a hooked one is
+        }
     } else if (!lines->Start(title->by, title->id, title->title, sources.address, error)) {
         return false;
     }
@@ -3596,7 +3865,38 @@ bool MainWindow::ReadLines(const QString& path, QString& error) {
     return true;
 }
 
-// ---- Titles read by a hook Furoshiki starts itself (docs/hooks.md) ----
+void MainWindow::StartOcrProgram(const Lines::Title& title) {
+    if (!Lines::EmulatorConsole(title.window, true).isEmpty()) {
+        return; // an emulator's window: its program is no game
+    }
+    Lines::Title start = title;
+    if (start.process.isEmpty()) {
+        // A title added before its program was kept: asked once, then kept with it.
+        const QString file = QFileDialog::getOpenFileName(home, QStringLiteral("Where is %1?").arg(title.title), QDir::homePath(),
+                                                          QStringLiteral("Programs (*.exe);;All files (*)"));
+        if (file.isEmpty()) {
+            home->Notify(QStringLiteral("Start %1 yourself and Furoshiki will read it.").arg(title.title));
+            return;
+        }
+        start.process = QFileInfo(file).fileName();
+        start.path = file;
+        const QString shared = SharedFolder();
+        Lines::Sources sources = Lines::Load(shared);
+        for (Lines::Title& known : sources.titles) {
+            if (known.id == title.id) {
+                known.process = start.process;
+                known.path = start.path;
+                Lines::Save(shared, sources);
+                ocr->SetProgram(known.process, known.path); // its window is found by it from now on
+                qInfo("ocr: %s's program is %s", qPrintable(known.title), qPrintable(file));
+                break;
+            }
+        }
+    }
+    StartPcProgram(start);
+}
+
+// ---- Titles read by a hook Furoshiki starts itself ----
 
 bool MainWindow::ReadHook(const Lines::Title& title, QString& error) {
     if (hook != nullptr && hook->Running() && hook->GameId() == title.id) {
@@ -3836,7 +4136,7 @@ void MainWindow::WatchHooks() {
 
 QString MainWindow::GameWindow() const {
     if (ocr != nullptr && ocr->Running()) {
-        return ocr->Of().window;
+        return ocr->WindowTitle();
     }
     if (hook != nullptr && hook->Running()) {
         if (const auto program = Hooks::ProgramNamed(hook->Of().process)) {
@@ -3906,10 +4206,18 @@ void MainWindow::CardsFromWindow() {
     }
 }
 
-// ---- A core's game without a script, read by OCR (docs/furoshiki-3.md, "A core's game read by OCR") ----
+// ---- A core's game without a script, read by OCR ----
 
 bool MainWindow::HasScript(const QString& id) {
     return ReaderUi::ReaderBridge::HasBundledProfile(id) || ReaderUi::ReaderBridge::HasUserProfile(id);
+}
+
+bool MainWindow::PlayingHasScript() const {
+    if (HasScript(playing_id)) {
+        return true;
+    }
+    const auto& engine = Reader::Engine::Instance();
+    return current != nullptr && !playing_id.isEmpty() && engine.HasProfile() && engine.GameId() == playing_id.toStdString();
 }
 
 bool MainWindow::AddCoreOcrGame(const QString& console, const QString& path) {
@@ -3975,11 +4283,11 @@ void MainWindow::StopCoreOcr() {
 
 void MainWindow::StartCoreOcr() {
     StopCoreOcr();
-    if (current == nullptr || playing_id.isEmpty()) {
+    if (!ReadingMode() || current == nullptr || playing_id.isEmpty()) {
         return;
     }
     // A game a script reads is read by OCR only in the text areas drawn for it, beside the script.
-    const bool scripted = HasScript(playing_id);
+    const bool scripted = PlayingHasScript();
     Lines::Sources sources = Lines::Load(SharedFolder());
     const Lines::CoreGame* game = Lines::GameOf(sources, playing_id);
     if (game == nullptr && scripted) {
@@ -4003,24 +4311,25 @@ void MainWindow::StartCoreOcr() {
         if (game == nullptr) {
             return;
         }
-        ReaderUi::Notify(QStringLiteral("No game script found; using OCR. Press Esc › Set OCR text area to choose a custom region."));
     }
     if (!game->on || (scripted && !Lines::HasAreas(*game))) {
         return;
     }
     if (!Lines::HasAreas(*game) && OcrWhere(sources.ocr) != Lines::OcrBuiltIn) {
-        ReaderUi::Notify(QStringLiteral("OCR enabled. Press Esc › Set OCR text area when text appears."));
+        ReaderUi::Notify(QStringLiteral("OCR is on. Choose Set OCR text area in the Game menu when text is on the screen"));
         return;
     }
     if (core_ocr == nullptr) {
         core_ocr = new CoreOcr(this);
+        connect(&ReaderUi::ReaderSession::Instance(), &ReaderUi::ReaderSession::LinePresented, this,
+                [this](const ReaderApp::PresentedLine& presented) { AreaAtFirstLine(presented.line.text); });
         connect(core_ocr, &CoreOcr::StatusChanged, this, [this] {
             // What the helper says, over the game, each state once ("reading · http://…").
             const QString status = core_ocr->Status();
             const QString state = status.section(QStringLiteral(" · "), 0, 0);
             if (core_ocr->Running() && !state.isEmpty() && state != ocr_said && state != QStringLiteral("idle") && state != QStringLiteral("answers")) {
                 ocr_said = state;
-                if (state == QStringLiteral("reading") && HasScript(playing_id)) {
+                if (state == QStringLiteral("reading") && PlayingHasScript()) {
                     return; // the game script reads it; its text areas need no word over the game
                 }
                 ReaderUi::Notify(state == QStringLiteral("reading") ? QStringLiteral("OCR active") : core_ocr->Said());
@@ -4058,6 +4367,110 @@ void MainWindow::SetCoreOcrOn(bool on) {
     }
 }
 
+namespace {
+/// The games whose text area was asked for once (a setting).
+bool AreaAsked(const QString& id) {
+    return QSettings().value(QStringLiteral("ocr/area_asked")).toStringList().contains(id);
+}
+/// A picture with nothing on it: none at all, or one colour all over (a game still starting).
+bool Plain(const QImage& picture) {
+    int darkest = 255, lightest = 0;
+    for (int y = 0; y < picture.height(); y += 4) {
+        for (int x = 0; x < picture.width(); x += 4) {
+            const int grey = qGray(picture.pixel(x, y));
+            darkest = std::min(darkest, grey);
+            lightest = std::max(lightest, grey);
+        }
+    }
+    return lightest - darkest < 24;
+}
+void KeepAreaAsked(const QString& id) {
+    QSettings settings;
+    QStringList asked = settings.value(QStringLiteral("ocr/area_asked")).toStringList();
+    if (!asked.contains(id)) {
+        settings.setValue(QStringLiteral("ocr/area_asked"), asked << id);
+    }
+}
+} // namespace
+
+void MainWindow::AskWhereText(bool added) {
+    area_on_text.clear();
+    if (!ReadingMode() || current == nullptr || playing_id.isEmpty() || PlayingHasScript() || (!added && AreaAsked(playing_id))) {
+        return;
+    }
+    const Lines::Sources sources = Lines::Load(SharedFolder());
+    const Lines::CoreGame* known = Lines::GameOf(sources, playing_id);
+    if (known != nullptr ? !known->on || Lines::HasAreas(*known) : !sources.ocr.auto_games) {
+        return; // it has its areas, or the player wants no OCR for it
+    }
+    // Once the game shows something (not a black or plain screen), and nothing else is open over it.
+    auto* wait = new QTimer(this);
+    wait->setInterval(1500);
+    auto looking = std::make_shared<bool>(false);
+    connect(wait, &QTimer::timeout, this, [this, wait, looking, id = playing_id] {
+        if (current == nullptr || playing_id != id || PlayingHasScript()) { // a script may come in after the start
+            wait->deleteLater();
+            return;
+        }
+        if (*looking || pages->currentWidget() != screen || MenuOverGame()) {
+            return;
+        }
+        *looking = true;
+        ReaderUi::GrabPicture(160, [this, looking, id, waiting = QPointer<QTimer>(wait)](const QImage& picture) {
+            *looking = false;
+            if (!waiting || current == nullptr || playing_id != id || pages->currentWidget() != screen || MenuOverGame() || Plain(picture)) {
+                return;
+            }
+            waiting->stop();
+            waiting->deleteLater();
+            ShowWhereText(id);
+        });
+    });
+    wait->start();
+}
+
+void MainWindow::ShowWhereText(const QString& id) {
+    const Lines::Helper use = OcrInUse(Lines::Load(SharedFolder()).ocr);
+    const bool engine = !use.address.isEmpty() && (use.address != Lines::BuiltInAddress || LocalOcr::Ready());
+    const bool reads = engine && core_ocr != nullptr && core_ocr->Running();
+    // Text is seldom on the screen this early: waiting for it comes first where OCR can see it.
+    QStringList choices;
+    if (reads) {
+        choices.append(QStringLiteral("Choose it when text appears"));
+    }
+    choices.append(QStringLiteral("Choose it now"));
+    choices.append(QStringLiteral("Not now"));
+    const auto later = std::make_shared<bool>(false); // asked for again should the game end before any text
+    OpenPickerOverlay(QStringLiteral("Where is the game's text?"), choices, -1, [this, id, reads, later](int index) {
+        if (playing_id != id) {
+            return;
+        }
+        const int choice = reads ? index : index + 1;
+        if (choice == 0) {
+            area_on_text = id;
+            *later = true;
+            if (const auto& line = ReaderUi::ReaderSession::Instance().Current(); line && core_ocr != nullptr && core_ocr->Handed() > 0) {
+                AreaAtFirstLine(line->line.text); // some stands there already
+            }
+        } else if (choice == 1) {
+            KeepAreaAsked(id);
+            AskCoreArea();
+        } else {
+            KeepAreaAsked(id);
+            ReaderUi::Notify(QStringLiteral("Set OCR text area is in the Game menu"));
+        }
+    }, reads    ? QStringLiteral("OCR reads the lower third of the picture until you choose a text area.")
+       : engine ? QStringLiteral("This game has no game script. OCR can read it once you choose a text area.")
+                : QStringLiteral("This game has no game script. OCR can read it once you choose an engine and a text area."));
+    // Closed without an answer: not asked again by itself.
+    connect(game_picker, &QObject::destroyed, this, [id, later] {
+        if (!*later) {
+            KeepAreaAsked(id);
+        }
+    });
+    qInfo("ocr: asked where %s's text is", qPrintable(id));
+}
+
 void MainWindow::AskCoreArea() {
     if (current == nullptr || playing_id.isEmpty() || pages->currentWidget() != screen) {
         return;
@@ -4080,7 +4493,7 @@ void MainWindow::AskCoreArea() {
         pages->setCurrentWidget(home);
         home->SetPlaying(false);
         home->setFocus();
-        home->AskCoreArea(game.title, picture, boxes, HasScript(id), [this, id](bool taken, const QList<Lines::Box>& drawn) {
+        home->AskCoreArea(game.title, picture, boxes, PlayingHasScript(), [this, id](bool taken, const QList<Lines::Box>& drawn) {
             if (current == nullptr || playing_id != id) {
                 return;
             }
@@ -4101,6 +4514,20 @@ void MainWindow::AskCoreArea() {
             StartCoreOcr();
         });
     });
+}
+
+void MainWindow::AreaAtFirstLine(const QString& text) {
+    if (area_on_text.isEmpty() || area_on_text != playing_id || text.trimmed().size() < 4) {
+        return;
+    }
+    if (pages->currentWidget() != screen || MenuOverGame()) {
+        // Something is over the game (the question itself, closing): once it has gone.
+        QTimer::singleShot(500, this, [this, text] { AreaAtFirstLine(text); });
+        return;
+    }
+    KeepAreaAsked(area_on_text);
+    area_on_text.clear();
+    AskCoreArea(); // the text is on the screen: pictured as it stands
 }
 
 void MainWindow::ReadAskedBoxes() {
@@ -4286,7 +4713,7 @@ QWidget* MainWindow::CompanionBacklog(QWidget* parent, double text, const QColor
         if (companion != nullptr && companion_on) {
             companion->Say(said);
         }
-    }, Home::CompanionWindow::PauseInk());
+    }, Home::CompanionWindow::PauseInk(ground));
     companion_backlog = list;
     return list;
 }
@@ -4412,22 +4839,10 @@ void MainWindow::StartCompanion(const Lines::Title& title) {
                          : info.state == CompanionWindow::Info::Fault ? QStringLiteral("STOPPED")
                                                                       : QStringLiteral("WAITING FOR %1").arg(program.toUpper());
             const QString script = hook->Of().script;
-            const Lines::Helper ocr_cfg = Lines::Load(SharedFolder()).ocr;
-            QString ocr_label;
-            if (OcrWhere(ocr_cfg) == Lines::OcrOnService) {
-                const QString addr = OcrInUse(ocr_cfg).address;
-                ocr_label = addr.isEmpty() ? QStringLiteral("Off (OCR service not set)")
-                                           : QStringLiteral("OCR service (%1)").arg(QUrl(addr).authority());
-            } else {
-                const QString name = LocalOcr::EngineName(ocr_cfg.builtin_engine);
-                ocr_label = LocalOcr::Ready(nullptr, ocr_cfg.builtin_engine)
-                                ? name
-                                : QStringLiteral("%1 (not installed)").arg(name);
-            }
             info.rows = {{QStringLiteral("Program"), program},
                          {QStringLiteral("Script"), script.isEmpty() ? hook->Label() : script},
                          {QStringLiteral("Text hook"), runner.Running() ? runner.Status() : hook->Said()},
-                         {QStringLiteral("Text position"), ocr_label},
+                         {QStringLiteral("Text position"), OcrEngineShown()},
                          {QStringLiteral("Lines"), QString::number(hook->Handed())}};
             info.said = runner.Said();
             if (!runner.Fault().isEmpty() && !info.said.contains(runner.Fault())) {
@@ -4438,7 +4853,10 @@ void MainWindow::StartCompanion(const Lines::Title& title) {
             const bool waiting = said.startsWith(QStringLiteral("Waiting"));
             info.state = waiting ? CompanionWindow::Info::Waiting : CompanionWindow::Info::Reading;
             info.words = waiting ? QStringLiteral("WAITING FOR THE WINDOW") : QStringLiteral("READING BY OCR");
-            info.rows = {{QStringLiteral("Window"), ocr->Of().window}, {QStringLiteral("OCR"), ocr->Status()}};
+            const auto areas = 1 + ocr->Of().more.size();
+            info.rows = {{QStringLiteral("Window"), ocr->WindowTitle()},
+                         {QStringLiteral("OCR engine"), OcrEngineShown()},
+                         {QStringLiteral("Text areas"), QString::number(areas)}};
             info.said = {said};
         } else if (lines != nullptr && lines->Running()) {
             info.state = CompanionWindow::Info::Reading;
@@ -4479,6 +4897,10 @@ void MainWindow::StartCompanion(const Lines::Title& title) {
     };
     actions.library_shown = [this] { return isVisible() && !isMinimized(); };
     actions.back_to_game = [this] {
+        if (companion_step) {
+            home->LeaveStep(); // an OCR step opened from the companion; leaving it comes back here
+            return;
+        }
         // The library gives way and the game, the window under it, is in front again.
         hide();
         if (companion != nullptr && companion_on) {
@@ -4490,79 +4912,40 @@ void MainWindow::StartCompanion(const Lines::Title& title) {
     actions.stop_label = by_hook ? QStringLiteral("STOP HOOK") : QStringLiteral("STOP READING");
     actions.restart_label = by_hook ? QStringLiteral("RELOAD SCRIPT") : by_ocr ? QStringLiteral("RESTART") : QStringLiteral("RECONNECT");
     if (by_hook) {
-        actions.source_extra_label = QStringLiteral("CHANGE OCR");
-        actions.source_extra = [this](const QPoint& global) {
-            Lines::Sources sources = Lines::Load(SharedFolder());
-            const bool on_service = OcrWhere(sources.ocr) == Lines::OcrOnService;
-            const QString current_engine = OcrEngines::Chosen(sources.ocr.builtin_engine);
-            auto apply_ocr = [this](const Lines::Helper& updated, const QString& label) {
-                Lines::Sources all = Lines::Load(SharedFolder());
-                all.ocr = updated;
-                Lines::Save(SharedFolder(), all);
-                const Lines::Helper use = OcrInUse(all.ocr);
-                if (use.address == Lines::BuiltInAddress) {
-                    LocalOcr::UseReader(all.ocr.builtin_engine);
+        const auto use = [this](const Lines::Helper& now) {
+            if (!now.address.isEmpty() && (now.address != Lines::BuiltInAddress || LocalOcr::Ready())) {
+                if (overlay == nullptr) {
+                    overlay = new OcrOverlay(this);
+                    connect(&overlay->Lookups(), &ReaderUi::LookupFlow::Opened, this, [this] { companion_lookups_last = false; });
+                    overlay->SetAccent(home->LookOfStrip().accent);
                 }
-                if (!use.address.isEmpty() && (use.address != Lines::BuiltInAddress || LocalOcr::Ready())) {
-                    if (overlay == nullptr) {
-                        overlay = new OcrOverlay(this);
-                        connect(&overlay->Lookups(), &ReaderUi::LookupFlow::Opened, this, [this] { companion_lookups_last = false; });
-                        overlay->SetAccent(home->LookOfStrip().accent);
-                    }
-                    if (placer == nullptr) {
-                        placer = new OcrClient(this);
-                    }
-                    placer->Set(use);
-                    placer->Choose();
-                    place_area = QRectF(0, 0, 1, 1);
-                    if (const auto& cur = ReaderUi::ReaderSession::Instance().Current()) {
-                        PlaceHooked(*cur);
-                    }
-                } else if (placer != nullptr) {
-                    placer->Set({});
+                if (placer == nullptr) {
+                    placer = new OcrClient(this);
                 }
-                if (companion != nullptr) {
-                    companion->Say(QStringLiteral("Text position OCR: %1").arg(label));
-                    companion->update();
+                placer->Set(now);
+                placer->Choose();
+                place_area = QRectF(0, 0, 1, 1);
+                if (const auto& line = ReaderUi::ReaderSession::Instance().Current()) {
+                    PlaceHooked(*line);
                 }
-            };
-            QMenu menu(companion);
-            const QStringList engines = {OcrEngines::MeikiOcr, OcrEngines::Vocr, OcrEngines::ScreenAi, OcrEngines::OneOcr, OcrEngines::GoogleLens};
-            for (const QString& id : engines) {
-                if (!OcrEngines::Offered(id)) {
-                    continue;
-                }
-                const bool ready = LocalOcr::Ready(nullptr, id);
-                const QString name = LocalOcr::EngineName(id);
-                QAction* act = menu.addAction(ready ? name : QStringLiteral("%1 (not installed)").arg(name));
-                act->setCheckable(true);
-                act->setChecked(!on_service && current_engine == id);
-                act->setEnabled(ready);
-                connect(act, &QAction::triggered, this, [apply_ocr, id, name] {
-                    Lines::Helper h = Lines::Load(SharedFolder()).ocr;
-                    h.where = Lines::OcrBuiltIn;
-                    h.builtin_engine = id;
-                    apply_ocr(h, name);
-                });
+            } else if (placer != nullptr) {
+                placer->Set({});
             }
-            const QString service_addr = !sources.ocr.service_address.isEmpty() ? sources.ocr.service_address : KnownOcrService();
-            if (!service_addr.isEmpty()) {
-                menu.addSeparator();
-                QAction* svc = menu.addAction(QStringLiteral("OCR service (%1)").arg(QUrl(service_addr).authority()));
-                svc->setCheckable(true);
-                svc->setChecked(on_service);
-                connect(svc, &QAction::triggered, this, [apply_ocr, service_addr] {
-                    Lines::Helper h = Lines::Load(SharedFolder()).ocr;
-                    h.where = Lines::OcrOnService;
-                    apply_ocr(h, QStringLiteral("OCR service"));
-                });
-            }
-            menu.addSeparator();
-            QAction* settings_act = menu.addAction(QStringLiteral("OCR settings…"));
-            connect(settings_act, &QAction::triggered, this, [this] {
-                PagesFromCompanion([this] { home->ShowSettingsSection(QStringLiteral("OCR")); });
-            });
-            menu.exec(global);
+        };
+        actions.changes = {{QStringLiteral("Text position"), QStringLiteral("CHANGE"), [this, use] { return CompanionEngines(use); }, {}, {}, {}}};
+    } else if (by_ocr) {
+        actions.changes = {
+            {QStringLiteral("Window"), QStringLiteral("CHANGE"), [this] { return CompanionWindows(); }, {}, QStringLiteral("No windows are open"), QStringLiteral("CHOOSE WINDOW")},
+            {QStringLiteral("OCR engine"), QStringLiteral("CHANGE"),
+             [this] {
+                 return CompanionEngines([this](const Lines::Helper& now) {
+                     if (ocr != nullptr && ocr->Running()) {
+                         ocr->Change(ocr->Of(), now);
+                     }
+                 });
+             },
+             {}, {}, {}},
+            {QStringLiteral("Text areas"), QStringLiteral("EDIT"), {}, [this] { AskWindowArea(); }, {}, {}},
         };
     }
     actions.restart = [this, title] {
@@ -4747,6 +5130,201 @@ void MainWindow::PagesFromCompanion(const std::function<void()>& open) {
     raise();
     activateWindow();
     qInfo("companion: the settings pages opened from its menu");
+}
+
+QString MainWindow::OcrEngineShown() const {
+    const Lines::Helper ocr_now = Lines::Load(SharedFolder()).ocr;
+    if (OcrWhere(ocr_now) == Lines::OcrOnService) {
+        const QString address = OcrInUse(ocr_now).address;
+        return address.isEmpty() ? QStringLiteral("OCR service (no address set)") : QStringLiteral("OCR service (%1)").arg(QUrl(address).authority());
+    }
+    const QString name = LocalOcr::EngineName(ocr_now.builtin_engine);
+    return LocalOcr::Ready(nullptr, ocr_now.builtin_engine) ? name : QStringLiteral("%1 (not installed)").arg(name);
+}
+
+QList<CompanionWindow::Actions::Option> MainWindow::CompanionEngines(const std::function<void(const Lines::Helper& now)>& use) {
+    const Lines::Helper ocr_now = Lines::Load(SharedFolder()).ocr;
+    const bool on_service = OcrWhere(ocr_now) == Lines::OcrOnService;
+    const QString chosen = OcrEngines::Chosen(ocr_now.builtin_engine);
+    // Saved, then read with at once.
+    const auto take = [this, use](const Lines::Helper& wanted, const QString& said) {
+        Lines::Sources sources = Lines::Load(SharedFolder());
+        sources.ocr = wanted;
+        if (!Lines::Save(SharedFolder(), sources)) {
+            companion->Say(QStringLiteral("Couldn't save the OCR settings"));
+            return;
+        }
+        const Lines::Helper now = OcrInUse(sources.ocr);
+        if (now.address == Lines::BuiltInAddress) {
+            LocalOcr::UseReader(sources.ocr.builtin_engine);
+        }
+        use(now);
+        companion->Say(QStringLiteral("OCR reads with %1").arg(said));
+        qInfo("companion: OCR reads with %s", qUtf8Printable(said));
+    };
+    QList<CompanionWindow::Actions::Option> options;
+    for (const QString& id : {OcrEngines::MeikiOcr, OcrEngines::Vocr, OcrEngines::ScreenAi, OcrEngines::OneOcr, OcrEngines::GoogleLens}) {
+        if (!OcrEngines::Offered(id)) {
+            continue;
+        }
+        const QString name = LocalOcr::EngineName(id), needs = HomeWindow::EngineNeeds(id);
+        const QString side = !needs.isEmpty() ? needs : id == OcrEngines::GoogleLens ? QStringLiteral("Sends each text area to Google") : QString();
+        options.append({name, side, !on_service && chosen == id, [this, take, id, name, needs, before = ocr_now] {
+                            Lines::Helper wanted = Lines::Load(SharedFolder()).ocr;
+                            wanted.where = Lines::OcrBuiltIn;
+                            wanted.builtin_engine = id;
+                            if (needs.isEmpty()) {
+                                take(wanted, name);
+                                return;
+                            }
+                            // Downloaded on the library's own step, then back here.
+                            StepFromCompanion([this, take, id, name, wanted, before] {
+                                home->AskEngine(id, [this, take, id, name, wanted, before] {
+                                    if (!BackToCompanion()) {
+                                        return;
+                                    }
+                                    if (LocalOcr::Ready(nullptr, id)) {
+                                        take(wanted, name);
+                                        return;
+                                    }
+                                    // Left before it was there: the engine used until now stays.
+                                    take(before, OcrWhere(before) == Lines::OcrOnService ? QStringLiteral("the OCR service")
+                                                                                        : LocalOcr::EngineName(before.builtin_engine));
+                                });
+                            });
+                        }});
+    }
+    const QString service = !ocr_now.service_address.isEmpty() ? ocr_now.service_address : KnownOcrService();
+    if (!service.isEmpty()) {
+        options.append({QStringLiteral("OCR service"), QUrl(service).authority(), on_service, [take] {
+                            Lines::Helper wanted = Lines::Load(SharedFolder()).ocr;
+                            wanted.where = Lines::OcrOnService;
+                            take(wanted, QStringLiteral("the OCR service"));
+                        }});
+    }
+    return options;
+}
+
+bool MainWindow::ChangeReadWindow(const std::function<void(Lines::Title& title)>& change) {
+    if (ocr == nullptr || !ocr->Running()) {
+        return false;
+    }
+    Lines::Sources sources = Lines::Load(SharedFolder());
+    for (Lines::Title& known : sources.titles) {
+        if (known.id != ocr->GameId()) {
+            continue;
+        }
+        change(known);
+        if (!Lines::Save(SharedFolder(), sources)) {
+            companion->Say(QStringLiteral("Couldn't save the game's OCR settings"));
+            return false;
+        }
+        ocr->Change(known, OcrInUse(sources.ocr));
+        return true;
+    }
+    return false;
+}
+
+QList<CompanionWindow::Actions::Option> MainWindow::CompanionWindows() {
+    QList<CompanionWindow::Actions::Option> options;
+    if (ocr == nullptr || !ocr->Running()) {
+        return options;
+    }
+    const QList<Hooks::Program> programs = Hooks::Programs();
+    const Windows::Entry& read = ocr->Window();
+    for (const Windows::Entry& window : Windows::List()) {
+        const Hooks::Program program = Hooks::ProgramOfWindow(programs, window.handle, window.title);
+        const bool chosen = ocr->WindowThere() && window.handle == read.handle && window.title == read.title;
+        options.append({window.title, program.name, chosen, [this, window, program] {
+                            const bool changed = ChangeReadWindow([&](Lines::Title& title) {
+                                title.window = window.title;
+                                // An emulator is no game's program: its window goes by its title alone.
+                                const bool game = Lines::EmulatorConsole(window.title, true).isEmpty() && Lines::EmulatorConsole(program.name, false).isEmpty();
+                                title.process = game ? program.name : QString();
+                                title.path = game ? program.path : QString();
+                            });
+                            if (changed) {
+                                companion->Say(QStringLiteral("Reading %1").arg(window.title));
+                                qInfo("ocr: the window to read was chosen: \"%s\" (%s)", qUtf8Printable(window.title), qUtf8Printable(program.name));
+                            }
+                        }});
+    }
+    return options;
+}
+
+void MainWindow::AskWindowArea() {
+    if (ocr == nullptr || !ocr->Running() || companion == nullptr) {
+        return;
+    }
+    const Windows::Entry window = ocr->Window();
+    if (!ocr->WindowThere() || Windows::Grab(window).isNull()) {
+        companion->Say(QStringLiteral("Open the game's window first"));
+        return;
+    }
+    QList<Lines::Box> boxes{{ocr->Of().area, false}};
+    boxes += ocr->Of().more;
+    const QString id = ocr->GameId();
+    StepFromCompanion([this, window, boxes, id] {
+        home->AskWindowArea(window, boxes, [this, id](bool taken, const QList<Lines::Box>& drawn) {
+            if (!BackToCompanion() || ocr == nullptr || !ocr->Running() || ocr->GameId() != id) {
+                return;
+            }
+            if (!taken || drawn.isEmpty()) {
+                // The step asked the OCR service to read its own test area: the game's again.
+                ocr->Change(ocr->Of(), OcrInUse(Lines::Load(SharedFolder()).ocr));
+                return;
+            }
+            const bool changed = ChangeReadWindow([&drawn](Lines::Title& title) {
+                title.area = Lines::CleanArea(drawn.first().rect);
+                title.more.clear();
+                for (const Lines::Box& box : drawn.mid(1)) {
+                    if (const QRectF clean = Lines::CleanArea(box.rect); clean.isValid()) {
+                        title.more.append({clean, box.ask});
+                    }
+                }
+            });
+            if (changed) {
+                companion->Say(drawn.size() == 1 ? QStringLiteral("Text area saved") : QStringLiteral("Text areas saved"));
+            }
+        });
+    });
+}
+
+void MainWindow::StepFromCompanion(const std::function<void()>& open) {
+    if (companion == nullptr || !companion_on) {
+        return;
+    }
+    if (companion_step || home->Adding()) {
+        raise(); // a step is open already: that one first
+        activateWindow();
+        return;
+    }
+    pages->setCurrentWidget(home);
+    ReadingHeld(true); // no reading time while the step stands over the game
+    companion_step = true;
+    open();
+    if (!companion_step) {
+        return; // done at once: nothing to show
+    }
+    home->ShowAsSet();
+    raise();
+    activateWindow();
+    qInfo("companion: an OCR step opened from it");
+}
+
+bool MainWindow::BackToCompanion() {
+    companion_step = false;
+    ReadingHeld(false);
+    // The reading ended meanwhile: the library stays.
+    if (companion == nullptr || !companion_on) {
+        return false;
+    }
+    hide();
+    companion->SetOpen(true);
+    companion->SetTab(CompanionWindow::Source);
+    companion->raise();
+    qInfo("companion: back from an OCR step");
+    return true;
 }
 
 void MainWindow::ReadingHeld(bool held) {
@@ -5274,7 +5852,16 @@ void MainWindow::GuideDone() {
 #endif
 }
 
+void MainWindow::BackFromOwnWindow() {
+    home->ShowAsSet();
+    raise();
+    activateWindow();
+    home->setFocus();
+    home->Refresh();
+}
+
 void MainWindow::EndGame() {
+    const bool own_window = OwnWindowGame();
     fast_forward = false; // the next game starts at the console's own speed
 #ifndef READER_NO_SAVE_SYNC
     if (guide_overlay != nullptr) {
@@ -5290,6 +5877,9 @@ void MainWindow::EndGame() {
         Rumble(port, 0, 0);
     }
     ShowGame(false);
+    if (own_window) {
+        BackFromOwnWindow();
+    }
 }
 
 void MainWindow::RememberGame(const QString& key, const QString& id, const QString& path) {
@@ -5335,6 +5925,7 @@ void MainWindow::RememberGame(const QString& key, const QString& id, const QStri
 }
 
 void MainWindow::FindGames() {
+    game_lists = {}; // read again: the front end may have written them since
     // What each core said of each file is kept (identified.json, by the file's size and time),
     // so that a core is loaded only for files it has not been asked about: a start with the
     // same games as the last loads none. A console whose folders were just changed is asked
@@ -5540,7 +6131,10 @@ void MainWindow::FindGames() {
                 file.known = true;
                 file.id = QString::fromStdString(known->second.id);
                 file.title = QString::fromStdString(known->second.title);
-            } else if (const auto& [result, game] = read_file(canonical); result != Identify::Result::Unknown) {
+            } else if (const auto& [result, game] = read_file(canonical);
+                       result != Identify::Result::Unknown && (readable.contains(search.key) || search.key == QStringLiteral("switch"))) {
+                // Said only for the consoles the shared reader knows: another console's disc is no
+                // game to it, and its core is asked.
                 file.known = true;
                 if (result == Identify::Result::Found && QString::fromStdString(game.console) == search.key) {
                     file.id = QString::fromStdString(game.id);
@@ -5702,6 +6296,12 @@ void MainWindow::ShowFoundGames(const std::map<QString, QList<OwnGame>>& found) 
         }
         unscripted[key].clear();
         for (OwnGame game : games) {
+            if (TheEdition().gamelists) {
+                // Named as the front end's own list has it, where it does.
+                if (const ListedGame listed = game_lists.Of(game.path); !listed.name.isEmpty()) {
+                    game.title = listed.name;
+                }
+            }
             // Offered to be read by hook (wizard_core_hooks.inc), once a game.
             if (!HasScript(game.id) &&
                 std::none_of(unscripted[key].cbegin(), unscripted[key].cend(), [&](const OwnGame& other) { return other.id == game.id; })) {
@@ -5755,13 +6355,16 @@ void MainWindow::ShowFoundGames(const std::map<QString, QList<OwnGame>>& found) 
         WriteOwnFile(key, false, true);
         ShowConsoleGames(key);
     }
-    home->SetUnreadGames(unread);
+    home->SetUnreadGames(ReadingMode() ? unread : QList<HomeWindow::UnreadGame>());
     ShelveOcrGames(); // one read by OCR whose file is in no folder looked through
     home->Refresh();
     // The games found that no script reads: the published scripts of those that have
     // one are installed without being asked (ScriptShelf::InstallFound), and the games
     // are looked for again once they are here.
     bool looking = false;
+    if (!ReadingMode()) {
+        unread.clear();
+    }
     if (script_shelf && !unread.isEmpty()) {
         QStringList ids;
         for (const HomeWindow::UnreadGame& game : std::as_const(unread)) {
@@ -6029,6 +6632,11 @@ void MainWindow::WriteOwnFile(const QString& key, bool stats, bool scanned) {
                 }
             }
         }
+        if (TheEdition().gamelists) {
+            if (const ListedGame listed = game_lists.Of(game.path); !listed.cover.isEmpty()) {
+                return listed.cover;
+            }
+        }
         for (const Game& listed : library.games) {
             if (listed.id == game.id && !listed.cover.isEmpty() && (!manifest || !listed.app.startsWith(QStringLiteral("reader-home-"))) &&
                 QFileInfo::exists(listed.cover)) {
@@ -6172,15 +6780,84 @@ void MainWindow::ShowPopupPreview() {
     popup_preview->Call(QStringLiteral("Reader.show(%1)").arg(QString::fromUtf8(QJsonDocument(model).toJson(QJsonDocument::Compact))));
 }
 
+#ifndef _WIN32
+namespace {
+/// Asked by another program (the box's exit shortcut) to end the running game, or to quit.
+volatile std::sig_atomic_t end_game_asked = 0;
+volatile std::sig_atomic_t quit_asked = 0;
+} // namespace
+
+void MainWindow::ListenForSignals() {
+    std::signal(SIGUSR1, [](int) { end_game_asked = 1; });
+    std::signal(SIGTERM, [](int) { quit_asked = 1; });
+}
+
+void MainWindow::AnswerSignals() {
+    if (quit_asked != 0) {
+        quit_asked = 0;
+        qInfo("quitting: asked to by the system");
+        quit_answered = true; // nobody is asked: a game that can keeps its place
+        close();
+        return;
+    }
+    if (end_game_asked == 0) {
+        return;
+    }
+    end_game_asked = 0;
+    if (home->StopOther() || current == nullptr || !current->session || !current->session->Running() ||
+        pages->currentWidget() != screen) {
+        return;
+    }
+    qInfo("game: asked to end from outside");
+    if (game_picker != nullptr && game_picker->isVisible()) {
+        CloseGamePicker();
+    }
+    EndGame();
+}
+#else
+void MainWindow::ListenForSignals() {}
+void MainWindow::AnswerSignals() {}
+#endif
+
+bool MainWindow::OwnWindowGame() const {
+    return current != nullptr && current->session && pages->currentWidget() == screen &&
+           (current->session->Features() & READER_CORE_HAS_OWN_WINDOW) != 0;
+}
+
+void MainWindow::NotePlayEnd() {
+    TellPlaying({});
+    if (play_started > 0) {
+        AddPlayTime(playing, QDateTime::currentMSecsSinceEpoch() - play_started);
+        play_started = 0;
+    }
+}
+
 void MainWindow::PollPads() {
+    AnswerSignals();
+    if (OwnWindowGame() && !current->session->Ended()) {
+        // Its controllers and its window are its own. This window goes once the game's had time to
+        // come up, so that nothing but the game is seen.
+        if (isVisible() && play_started > 0 && QDateTime::currentMSecsSinceEpoch() - play_started > 1500) {
+            hide();
+        }
+        return;
+    }
     // The game ended (by itself, or it never started): Furoshiki's page again.
     if (current != nullptr && current->session && current->session->Ended() && pages->currentWidget() == screen) {
+        NotePlayEnd();
+        const bool own_window = OwnWindowGame();
         ShowGame(false);
+        if (own_window) {
+            BackFromOwnWindow();
+        }
         // A start the core gave up on (keys missing, a file it cannot read) is said on the page:
         // without this the window came back to the library with nothing said.
         if (const std::string problem = current->session->TakeStartProblem(); !problem.empty()) {
             qWarning("game: it did not start: %s", problem.c_str());
             home->Say(QStringLiteral("Couldn't start the game. %1").arg(QString::fromStdString(problem)));
+        } else if (const std::string reason = current->session->TakeStopProblem(); !reason.empty()) {
+            qWarning("game: it stopped: %s", reason.c_str());
+            home->Say(QStringLiteral("The game stopped. %1").arg(QString::fromStdString(reason)));
         }
     }
 
@@ -6361,7 +7038,7 @@ void MainWindow::PollPads() {
         }
         return false;
     };
-    const bool select_held = game_shown && button(SDL_CONTROLLER_BUTTON_BACK) && !button(SDL_CONTROLLER_BUTTON_START);
+    const bool select_held = ReadingMode() && game_shown && button(SDL_CONTROLLER_BUTTON_BACK) && !button(SDL_CONTROLLER_BUTTON_START);
     const bool guide_toggle = select_held && button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) && !mapped(109, 102);
     const bool guide_done = select_held && button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) && !mapped(109, 103);
     if (guide_toggle && !guide_toggle_held) {
@@ -6483,6 +7160,46 @@ void MainWindow::PollPads() {
         ReleasePcFaceClick();
         return;
     }
+    // The step that draws an OCR text area has the controller to itself (HomeWindow::AreaPad). The
+    // Steam Controller then gives its buttons and sticks instead of the page's keys.
+    static bool area_was_on = false;
+    static uint32_t page_held = 0; // the page's buttons as they were (below)
+    const bool area_on = home->AreaPadOn() && pages->currentWidget() == home && QApplication::activePopupWidget() == nullptr &&
+                         QApplication::activeModalWidget() == nullptr &&
+                         (QApplication::activeWindow() == this || !OtherProgramRead());
+    if (area_on != area_was_on) {
+        area_was_on = area_on;
+        steam_buttons = 0;
+        std::fill(std::begin(steam_axes), std::end(steam_axes), 0);
+        home->Steam().SetGameMode(area_on || (current != nullptr && pages->currentWidget() == screen));
+    }
+    if (area_on) {
+        uint32_t down = 0;
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) {
+            down |= button(b) ? 1U << b : 0;
+        }
+        const auto stick = [&](SDL_GameControllerAxis sdl_axis, int steam_axis) {
+            const int from_sdl = pad != nullptr ? SDL_GameControllerGetAxis(pad, sdl_axis) : 0;
+            const int from_steam = steam_axes[steam_axis];
+            return static_cast<float>(std::abs(from_steam) > std::abs(from_sdl) ? from_steam : from_sdl) / 32767.0F;
+        };
+        const float left_x = stick(SDL_CONTROLLER_AXIS_LEFTX, ReaderApp::SteamBridge::LeftX), left_y = stick(SDL_CONTROLLER_AXIS_LEFTY, ReaderApp::SteamBridge::LeftY);
+        const float right_x = stick(SDL_CONTROLLER_AXIS_RIGHTX, ReaderApp::SteamBridge::RightX), right_y = stick(SDL_CONTROLLER_AXIS_RIGHTY, ReaderApp::SteamBridge::RightY);
+        if ((down != 0 || std::max({std::abs(left_x), std::abs(left_y), std::abs(right_x), std::abs(right_y)}) > 0.5F) &&
+            !ReaderUi::LookupPopup::PadInUse()) {
+            SetPopupKeys();
+            ReaderUi::LookupPopup::SetPadInUse(true);
+            home->update(); // its foot shows the controller's buttons now
+        }
+        home->AreaPad(down, left_x, left_y, right_x, right_y);
+        // What is held as the step ends is neither the page's nor the game's until it is let go.
+        page_held = down;
+        popup_swallow |= down;
+        std::scoped_lock lock{pads_mutex};
+        std::fill(std::begin(gamepads), std::end(gamepads), reader_core_pad{});
+        ReleasePcFaceClick();
+        return;
+    }
     if (menu_was_open) {
         menu_was_open = false;
         menu_held = 0;
@@ -6542,8 +7259,7 @@ void MainWindow::PollPads() {
             ReaderUi::LookupPopup::SetPadInUse(true);
             home->update(); // its feet show the controller's buttons now
         }
-        // Reading with the d-pad, no pointer (docs/furoshiki-3.md, 31; the cursor and its words are
-        // ReaderController's). On the text the d-pad goes from word to word and line to line, the
+        // ReaderController owns the reading cursor. The d-pad moves between words and lines, the
         // bumpers to the next word not in Anki, the right stick makes the match shorter or longer
         // and scrolls the popup, north and west make cards (west's with the line's audio), east opens
         // or closes the chosen entry's "more", R3 goes into the popup (L3 where R3 starts reading;
@@ -6555,9 +7271,9 @@ void MainWindow::PollPads() {
         ReaderUi::ReaderController* const reader = ReaderUi::GameController();
         const auto bit = [](int sdl) { return 1U << sdl; };
         const QString read_start = ReaderUi::ReaderSession::Instance().Settings().ReadStart();
-        const bool read_always = read_start == QStringLiteral("always");
+        const bool read_always = ReadingMode() && read_start == QStringLiteral("always");
         const uint32_t start_mask =
-            read_always                                  ? 0
+            read_always || !ReadingMode()                ? 0
             : read_start == QStringLiteral("l3")         ? bit(SDL_CONTROLLER_BUTTON_LEFTSTICK)
             : read_start == QStringLiteral("r3")         ? bit(SDL_CONTROLLER_BUTTON_RIGHTSTICK)
             : read_start == QStringLiteral("select+a")   ? bit(SDL_CONTROLLER_BUTTON_BACK) | bit(SDL_CONTROLLER_BUTTON_A)
@@ -6573,7 +7289,7 @@ void MainWindow::PollPads() {
         // nor goes into the popup (L3 as a rule), in the popup only.
         const int say_button = say_pad_button = SayButton(start_mask);
         const uint32_t say_bit = say_button >= 0 ? bit(say_button) : 0;
-        const bool can_read = reader != nullptr && game_shown && ReaderUi::ReaderSession::Instance().IsActive();
+        const bool can_read = ReadingMode() && reader != nullptr && game_shown && ReaderUi::ReaderSession::Instance().IsActive();
         static uint32_t start_held = 0;
         static bool start_tap = false;
         static qint64 start_since = 0;
@@ -6884,7 +7600,6 @@ void MainWindow::PollPads() {
     // Start take, B goes back, the bumpers change page, Y reads the apps again. A press counts
     // when it comes, so what was held as a game ended does nothing here.
     {
-        static uint32_t page_held = 0;
         static int stick_x = 0;
         static int stick_y = 0;
         const std::pair<int, int> page_keys[] = {
@@ -6893,6 +7608,8 @@ void MainWindow::PollPads() {
             {SDL_CONTROLLER_BUTTON_A, Qt::Key_Return},         {SDL_CONTROLLER_BUTTON_START, Qt::Key_Return},
             {SDL_CONTROLLER_BUTTON_B, Qt::Key_Escape},         {SDL_CONTROLLER_BUTTON_Y, Qt::Key_F5},
             {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Qt::Key_Q},   {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Qt::Key_E},
+            // The music program's key in the library, where the edition has one (edition.h).
+            {SDL_CONTROLLER_BUTTON_X, TheEdition().music.command.isEmpty() ? 0 : Qt::Key_M},
         };
         // Where a key goes: an open popup or dialog's focused widget, else the page.
         const auto send = [this](int key) {
@@ -6913,13 +7630,13 @@ void MainWindow::PollPads() {
         // PC game would otherwise trigger library navigation in the background. Only route SDL
         // input to the page while this window or one of its dialogs is active.
         const bool page_in_front = QApplication::activeWindow() == this || QApplication::activeModalWidget() != nullptr;
-        const bool page_shown = !game_shown && pad != nullptr && !steam_last && open_popup == nullptr && (page_in_front || !OtherProgramRead());
+        const bool page_shown = !game_shown && isVisible() && pad != nullptr && !steam_last && open_popup == nullptr && (page_in_front || !OtherProgramRead());
         uint32_t now_held = 0;
         for (const auto& [sdl, key] : page_keys) {
             const uint32_t mask = 1U << sdl;
             if (button(sdl)) {
                 now_held |= mask;
-                if (page_shown && (page_held & mask) == 0) {
+                if (page_shown && key != 0 && (page_held & mask) == 0) {
                     send(key);
                 }
             }
@@ -7090,7 +7807,7 @@ void MainWindow::PollPads() {
                 } else {
                     // The reader's own buttons (its cursor's, its menu's) never reach the game,
                     // for as long as they are held.
-                    const bool kept = role.filter >= 0 && filter.OnButton(device, static_cast<std::size_t>(role.filter), down);
+                    const bool kept = ReadingMode() && role.filter >= 0 && filter.OnButton(device, static_cast<std::size_t>(role.filter), down);
                     taken = kept ? taken | mask : taken & ~mask;
                 }
             }
@@ -7285,6 +8002,10 @@ SDL_GameController* MainWindow::ActivePad() const {
     return sdl_pads.empty() ? nullptr : sdl_pads.front();
 }
 
+bool MainWindow::SteamInHand() const {
+    return home->Steam().Connected() && (steam_last || sdl_pads.empty());
+}
+
 namespace {
 
 Home::PadNames::Kind KindOf(SDL_GameControllerType type) {
@@ -7373,7 +8094,11 @@ bool MainWindow::OtherProgramRead() const {
 Home::PadNames::Names MainWindow::NamesInUse() const {
     SDL_GameController* pad = ActivePad();
     if (pad == nullptr || steam_last) {
-        return Home::PadNames::Of({}); // the Steam Controller, or none: Select and Start, A B X Y
+        // The Steam Controller, or none: Select and Start, A B X Y, or the letters its setup was
+        // given; a PC game's own marks are always the Xbox ones.
+        const Home::PadNames::Names steam = Home::PadNames::Of({});
+        const int layout = SteamInHand() && !OtherProgramRead() ? StoredLayout(SteamPadKey) : -1;
+        return layout >= 0 ? Home::PadNames::WithLayout(steam, layout) : steam;
     }
     const Home::PadNames::Names names = Home::PadNames::Of({KindOf(SDL_GameControllerGetType(pad)), SDL_GameControllerGetVendor(pad),
                                                             SDL_GameControllerGetProduct(pad), PadName(pad)});
@@ -7463,7 +8188,9 @@ void MainWindow::OpenPadSetup(const QString& key, const QString& name, int repor
     QWidget* over = over_game ? static_cast<QWidget*>(pages) : static_cast<QWidget*>(home);
     // What its buttons are called by its kind (Select, LB); the setup sets the face letters.
     Home::PadNames::Names base = Home::PadNames::Of({Home::PadNames::Kind::XboxOne, 0x045E, 0x02E0, name});
-    if (SDL_GameController* pad = ActivePad(); pad != nullptr && !key.isEmpty()) {
+    if (key == SteamPadKey) {
+        base = Home::PadNames::Of({});
+    } else if (SDL_GameController* pad = ActivePad(); pad != nullptr && !key.isEmpty()) {
         base = Home::PadNames::Of({KindOf(SDL_GameControllerGetType(pad)), SDL_GameControllerGetVendor(pad),
                                    SDL_GameControllerGetProduct(pad), PadName(pad)});
     }
@@ -7573,12 +8300,12 @@ void MainWindow::OpenPadSetup(const QString& key, const QString& name, int repor
 }
 
 QString MainWindow::PadInUseName() const {
-    if (steam_last && home->Steam().Connected()) {
+    if (SteamInHand()) {
         return QStringLiteral("Steam Controller");
     }
     SDL_GameController* pad = ActivePad();
     if (pad == nullptr) {
-        return home->Steam().Connected() ? QStringLiteral("Steam Controller") : QString();
+        return {};
     }
     const QString name = PadName(pad);
     return name.isEmpty() ? QStringLiteral("Controller") : name;
@@ -8087,6 +8814,10 @@ void MainWindow::OpenReadingMenu() {
     if (current == nullptr) {
         return;
     }
+    if (!ReadingMode()) {
+        OpenMenu();
+        return;
+    }
     const auto trigger_reader = [](const char* name) {
         if (QMenu* reader = ReaderUi::Menu()) {
             if (auto* act = reader->findChild<QAction*>(QString::fromLatin1(name))) {
@@ -8159,11 +8890,14 @@ void MainWindow::OpenMenu(const QString& at) {
     const uint32_t features = current->session->Features();
     const reader_core_info& info = *current->core.info;
     add(QStringLiteral("Resume"), [] {});
-    add(QStringLiteral("Backlog"), [this] { OpenBacklogOverlay(); });
+    const bool reading = ReadingMode();
+    if (reading) {
+        add(QStringLiteral("Backlog"), [this] { OpenBacklogOverlay(); });
+    }
     // The newest line read since the game started, counted or taken out of the statistics as
     // the backlog's Counted does (ReaderSession::SetLineCounted keeps the tracker and `seen` right).
     auto& reader = ReaderUi::ReaderSession::Instance();
-    if (const std::optional<ReaderApp::PresentedLine>& last = reader.Current(); last && last->backlog_id > 0) {
+    if (const std::optional<ReaderApp::PresentedLine>& last = reader.Current(); reading && last && last->backlog_id > 0) {
         std::optional<ReaderApp::BacklogEntry> entry;
         try {
             entry = reader.Database().LineById(last->backlog_id);
@@ -8198,28 +8932,30 @@ void MainWindow::OpenMenu(const QString& at) {
     if (home->Sizing().CanFit()) {
         add(QStringLiteral("Fit window to game"), [this] { home->Sizing().Fit(); });
     }
-    // The session's figures in the corner over the game, the same switch as the setting.
-    const bool stats_shown = ReaderUi::ReaderSession::Instance().Settings().SessionHud();
-    add(stats_shown ? QStringLiteral("Hide stats") : QStringLiteral("Show stats"), [stats_shown] {
-        auto& session = ReaderUi::ReaderSession::Instance();
-        session.Settings().SetValue(ReaderApp::ReaderSettings::KeySessionHud, !stats_shown);
-        session.Settings().Sync();
-        session.OnSettingsChanged();
-    });
-    add_page(QStringLiteral("Popup"), [this] {
-        ShowSettingsPages();
-        home->ShowSettingsSection(QStringLiteral("Popup"));
-    });
-    // The Anki setup (anki_box.h) over the Anki settings page; putting it away goes back to the game.
-    add_page(QStringLiteral("Anki"), [this] {
-        ShowSettingsPages();
-        home->ShowSettingsSection(QStringLiteral("Anki"));
-        OpenAnkiFromMenu(10);
-    });
-    add_page(QStringLiteral("Dictionaries"), [this] {
-        ShowSettingsPages();
-        home->ShowDictionaries();
-    });
+    if (reading) {
+        // The session's figures in the corner over the game, the same switch as the setting.
+        const bool stats_shown = ReaderUi::ReaderSession::Instance().Settings().SessionHud();
+        add(stats_shown ? QStringLiteral("Hide stats") : QStringLiteral("Show stats"), [stats_shown] {
+            auto& session = ReaderUi::ReaderSession::Instance();
+            session.Settings().SetValue(ReaderApp::ReaderSettings::KeySessionHud, !stats_shown);
+            session.Settings().Sync();
+            session.OnSettingsChanged();
+        });
+        add_page(QStringLiteral("Popup"), [this] {
+            ShowSettingsPages();
+            home->ShowSettingsSection(QStringLiteral("Popup"));
+        });
+        // The Anki setup (anki_box.h) over the Anki settings page; putting it away goes back to the game.
+        add_page(QStringLiteral("Anki"), [this] {
+            ShowSettingsPages();
+            home->ShowSettingsSection(QStringLiteral("Anki"));
+            OpenAnkiFromMenu(10);
+        });
+        add_page(QStringLiteral("Dictionaries"), [this] {
+            ShowSettingsPages();
+            home->ShowDictionaries();
+        });
+    }
     // This game's own settings: the Consoles page at its console and game.
     if (!playing_id.isEmpty()) {
         add_page(QStringLiteral("Game settings"), [this] {
@@ -8245,7 +8981,9 @@ void MainWindow::OpenMenu(const QString& at) {
     // Read by OCR from the core's own picture (core_ocr.h). A game no script reads: the game's own
     // switch, and where its text is. A game a script reads: only its text areas, for what the
     // script does not read, set in the same step; they are read once they are kept.
-    if (!playing_id.isEmpty() && HasScript(playing_id)) {
+    if (!reading) {
+        // Nothing is read.
+    } else if (!playing_id.isEmpty() && HasScript(playing_id)) {
         // Not before the menu has closed and let the game go on: the area step stops it itself.
         add(QStringLiteral("Set OCR text area…"), [this] { QTimer::singleShot(0, this, [this] { AskCoreArea(); }); });
     } else if (!playing_id.isEmpty()) {
@@ -8266,7 +9004,7 @@ void MainWindow::OpenMenu(const QString& at) {
 #ifndef READER_NO_SAVE_SYNC
     // The game's playthrough guide where it stands, ticked there (guide_window.h): where the
     // device knows Furochibi's service.
-    if (!Home::Services::Of(QStringLiteral("furochibi")).isEmpty()) {
+    if (reading && !Home::Services::Of(QStringLiteral("furochibi")).isEmpty()) {
         add(QStringLiteral("Guide…"), [this] {
             const QString service = Home::Services::Of(QStringLiteral("furochibi"));
             if (service.isEmpty() || current == nullptr) {
@@ -8281,7 +9019,7 @@ void MainWindow::OpenMenu(const QString& at) {
     }
 #endif
     // The page of the game's add-on's companion (addons.h), in the browser.
-    if (const Addon* addon = PlayingCompanion()) {
+    if (const Addon* addon = reading ? PlayingCompanion() : nullptr) {
         add(QStringLiteral("Open %1 companion").arg(addon->name), [this] {
             if (const Addon* now = PlayingCompanion()) {
                 QDesktopServices::openUrl(QUrl(now->url));
@@ -8290,7 +9028,7 @@ void MainWindow::OpenMenu(const QString& at) {
     }
     // The companion window beside the game (companion_window.h): its backlog, cards and figures.
     // Not under gamescope, which shows one window at a time.
-    if (!X11::Gamescope() && !playing_id.isEmpty() && (!companion_on || companion_core)) {
+    if (reading && !X11::Gamescope() && !playing_id.isEmpty() && (!companion_on || companion_core)) {
         add(companion_core ? QStringLiteral("Close companion") : QStringLiteral("Open companion"), [this] { OpenCoreCompanion(); });
     }
     const bool resumes = (current->session->Features() & READER_CORE_HAS_STATES) != 0 && ResumeOn();
@@ -8334,10 +9072,13 @@ void MainWindow::OpenMenu(const QString& at) {
     // Out of the program altogether, the game stopped as on closing the window (its last save
     // sent): where a front end such as EmulationStation started the game, the way back to it
     // from the controller.
-    add(QStringLiteral("Quit Furoshiki"), [this] {
-        qInfo("quitting: Quit Furoshiki in the Game menu");
-        close();
-    });
+    // An edition that runs the machine has its ways out in the library.
+    if (TheEdition().power.isEmpty()) {
+        add(QStringLiteral("Quit Furoshiki"), [this] {
+            qInfo("quitting: Quit Furoshiki in the Game menu");
+            close();
+        });
+    }
     const int start_row = at.isEmpty() ? 0 : std::max<int>(0, static_cast<int>(labels.indexOf(at)));
     OpenPickerOverlay(QStringLiteral("Game menu"), labels, start_row, [actions = std::move(actions)](int index) {
         if (index >= 0 && index < static_cast<int>(actions.size())) {
@@ -8535,6 +9276,7 @@ void MainWindow::LoadChosenState() {
 }
 
 void MainWindow::StopGame() {
+    NotePlayEnd();
     pc_face_click.Reset();
     slot_pending = -1;
     chosen_slot = -1;

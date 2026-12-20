@@ -94,6 +94,7 @@ object Services {
         return false
     }
 
+
     /** Asks the paired service which services there are. True when it answered. Never on the main thread. */
     fun ask(context: Context): Boolean {
         return false

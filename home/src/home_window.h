@@ -44,9 +44,13 @@ class CoresPanel;
 class SavesPanel;
 class OcrPanel;
 class CoreShelf;
+namespace Windows {
+struct Entry;
+}
 namespace Art {
 class Finder;
 struct Want;
+struct PreviewGame;
 }
 
 class ChoicePicker;
@@ -111,6 +115,23 @@ public:
         }
         console_layer = next_layer;
         core_page = find_key(prev_core);
+        // Each console's own folders of games under the folders for all of them.
+        SetSubRows(QStringLiteral("Group: Game folders"), {[this] {
+            QList<SubRow> rows;
+            for (const PlayConsole& console : std::as_const(consoles)) {
+                const qsizetype n = play != nullptr ? play->Folders(console.key).size() : 0;
+                rows.append({console.name, n == 0 ? QStringLiteral("None") : n == 1 ? QStringLiteral("1 folder") : QStringLiteral("%1 folders").arg(n), n > 0});
+            }
+            return rows;
+        }, [this](int row) {
+            if (row < consoles.size()) {
+                GameFolders(consoles[row].key, consoles[row].name, false);
+            }
+        }, [this](int row) {
+            if (row < consoles.size()) {
+                GameFolders(consoles[row].key, consoles[row].name, true);
+            }
+        }});
         Clamp();
         Changed();
     }
@@ -196,6 +217,21 @@ public:
     /// Rows of the Settings pages that do nothing just now because of another setting, left off
     /// their page meanwhile (Maximum height while Fit height to entry is on).
     void SetRowIdle(std::function<bool(const QString& row)> idle);
+    /// A row of the program's under a group of the settings: a console, the game playing.
+    struct SubRow {
+        QString name;
+        QString value;
+        bool own{}; ///< Its value is its own, not one it takes from all consoles
+    };
+    struct SubRows {
+        std::function<QList<SubRow>()> rows;
+        std::function<void(int row)> open;
+        std::function<void(int row)> reset; ///< Backspace, where it does something
+    };
+    /// The rows under a group, after the table's own, by the group's name.
+    void SetSubRows(const QString& group, SubRows rows) {
+        sub_rows.insert(group, std::move(rows));
+    }
     /// Callbacks to query whether a host-managed setting has an explicit override and to reset it
     /// to its default, plus stepping an external setting row via left/right arrows.
     void SetSettingReset(std::function<bool(const QString& row)> is_set, std::function<void(const QString& row)> reset) {
@@ -208,6 +244,10 @@ public:
     /// A box of the program's over the pages (the Anki setup, anki_box.h): its keys first,
     /// whether it is up, the pages' look when that changes, and script words the pages do not know.
     std::function<bool(int key)> over_key;
+    /// What is drawn over each finished frame costs this many milliseconds more (the CRT filter).
+    std::function<double()> over_frame_ms;
+    /// The library's games as the CRT filter's preview looks for a screenshot of one (preview_shots.h).
+    [[nodiscard]] QList<Art::PreviewGame> PreviewGames() const;
     std::function<bool()> over_open;
     std::function<void(const DictionaryPanel::Style& style)> page_dressed;
     std::function<bool(const QString& word, const QString& rest)> script_more;
@@ -435,8 +475,23 @@ public:
     /// boxes taken (the first the text's own), or `taken` false when it was left.
     /// `scripted`: a game script reads the game too, so any area may be read only on request, the
     /// first included, and a new first area is.
+    /// The step that draws a text area is shown: the controller is all its own (AreaPad), by its
+    /// buttons and sticks rather than as a keyboard's keys.
+    [[nodiscard]] bool AreaPadOn() const;
+    /// The controller as it is: the buttons down by SDL's numbers, the sticks -1 to 1.
+    void AreaPad(uint32_t buttons, float left_x, float left_y, float right_x, float right_y);
     void AskCoreArea(const QString& title, const QImage& picture, const QList<Lines::Box>& boxes, bool scripted,
                      std::function<void(bool taken, const QList<Lines::Box>& boxes)> done);
+    /// The same for a game read in a window of its own: the picture is the window's, as it goes on.
+    void AskWindowArea(const Windows::Entry& window, const QList<Lines::Box>& boxes,
+                       std::function<void(bool taken, const QList<Lines::Box>& boxes)> done);
+    /// The OCR engine step for `engine` (an OcrEngines id), its download begun; `done` once the
+    /// step is left, whether it can read by then or not.
+    void AskEngine(const QString& engine, std::function<void()> done);
+    /// What choosing an engine brings, where it is not ready: "Download · 59 MB"; empty where it is.
+    [[nodiscard]] static QString EngineNeeds(const QString& engine);
+    /// Leaves the step that is open, as Back does.
+    void LeaveStep();
     /// Where a WebSocket's lines come from (ws://host:port); said on the page when it is no such address.
     void SetLinesAddress(const QString& address);
     /// Called when the titles read from lines changed: the program writes their file with what
@@ -449,6 +504,11 @@ public:
     void SetUnscriptedGames(std::function<QList<UnscriptedGame>(const QString& console)> games) {
         unscripted_games = std::move(games);
     }
+    void SetReadingChanged(std::function<void()> changed) {
+        reading_changed = std::move(changed);
+    }
+    /// Ends the program the library started (RunMusic), where one runs; false where none does.
+    bool StopOther();
     void SetLinesChanged(std::function<void()> changed) {
         lines_changed = std::move(changed);
     }
@@ -652,7 +712,7 @@ private:
     void DrawGlow(QPainter& p, double seconds, const QRectF& box) const;
     static void PaintGlow(QPainter& p, const QColor& colour, double strength, const QRectF& box);
 
-    // Furoshiki 3's page, the shelf (shelf_page.inc; docs/furoshiki-3.md): every title a spine,
+    // Furoshiki 3's page, the shelf (shelf_page.inc): every title a spine,
     // the one in hand open. Shown instead of the save menu while `shelf_on`.
     struct ShelfLook;
     struct ShelfTitle {
@@ -752,6 +812,18 @@ private:
     /// until art is fetched or the library is reloaded.
     [[nodiscard]] bool ArtMissing(const Game& game);
     QHash<QString, bool> art_missing;
+    /// How wide a game's spine and cover are to their height, read from the pictures' heads: the
+    /// shelf needs every game's, and loads only the pictures it shows.
+    struct CaseShape {
+        double spine{0}, cover{0}; ///< 0: there is no picture
+    };
+    QHash<QString, CaseShape> case_shapes;
+    const CaseShape& CaseShapeOf(const Game& game);
+    [[nodiscard]] QSize PictureSize(const QString& path) const;
+    /// A spine as it stands on the Neo shelf, with its light, round corners and reflection, at the
+    /// screen's pixels: made once, so a frame only copies it.
+    QHash<QString, QPixmap> neo_resting;
+    QPixmap NeoResting(const Game& game, const QSizeF& size, const QColor& plastic, bool light_ground, double device);
     /// Fetches box art for the selected title (art_fetch.h) and displays it once found.
     void FindArt();
     /// Fetches box art for the given title ID, name, console, and file path.
@@ -786,6 +858,14 @@ private:
     void SetShelfSection(int section);
     /// A shelf's games as they are listed (0: every console's), unsorted; none past the last.
     [[nodiscard]] QList<Game> SectionGames(int section) const;
+    /// The sections and their games while one frame is painted (PaintShelf): a page asks for each
+    /// console's count several times, and each answer goes through the whole library.
+    struct FrameLists {
+        bool on{false};
+        std::optional<QStringList> sections;
+        QHash<int, QList<Game>> games;
+    };
+    mutable FrameLists frame_lists;
     /// The shelf as it stands, drawn into a picture: what leaves as the lift goes to another.
     QImage ShelfSnapshot();
     // The shelf's order (S): keys in priority, each up or down; kept as shelf/sort.
@@ -955,7 +1035,17 @@ private:
     int goal_kept{0};      ///< The goal last confirmed, for its mark
     qint64 goal_painted_ms{0};
     QHash<int, double> goal_beads;
-    bool dots_on{true};    ///< Animated dot-matrix background (Display › Animated dots)
+    /// What moves behind the pages (Display › Background): "off", "dots", "tea" (cycle through all
+    /// six colours) or one flavour key from tea_check.h. `dots_on` is whether it is anything but off.
+    QString background{QStringLiteral("dots")};
+    bool dots_on{true};
+    double tea_time{0};    ///< Seconds the tea check has run, by the clock
+    /// The choices of Display › Background, as {kept, shown}.
+    [[nodiscard]] QList<QPair<QString, QString>> Backgrounds() const;
+    /// The background drawn with the theme in use: the tea check is Paper's, off on any other.
+    [[nodiscard]] QString BackgroundShown() const;
+    void SetBackground(const QString& key, bool keep);
+    void PaintTeaCheck(QPainter& p);
     bool show_stats_tab{true}; ///< Statistics tab in top bar (Display › Show statistics tab)
     bool overlay_blur{true};   ///< Translucent 80% + blurred in-game overlays (Display › Translucent overlays)
     int shelf_layout{0};   ///< Library layout: 0 Spine shelf, 1 Case stage, 2 Cover flow
@@ -963,7 +1053,11 @@ private:
     double dots_time{0};   ///< Elapsed animation phase in seconds
     /// The dot matrix as last drawn, at the screen's pixels, and what it was drawn for: it is
     /// drawn again at most thirty times a second, from a dot of each size drawn once (dot_sprites).
-    QImage dots_layer;
+    struct Dot {
+        float x, y, alpha; // the sheet's units
+        int size;          // of dot_sprites
+    };
+    QList<Dot> dots;
     double dots_layer_time{-1};
     QString dots_layer_key;
     QList<QImage> dot_sprites;
@@ -1029,6 +1123,8 @@ private:
     double neo_stage_elapsed{1.0};
     bool neo_stage_opening{true};
     QImage neo_stage_bg;
+    QPixmap neo_stage_back; ///< The same at the screen's pixels, with the wash over it
+    QString neo_stage_back_key;
     // The Neo game page's summary shown whole (MORE): the game it is for, its first line in sight,
     // and the last first line that still fills the column (set as it is drawn).
     bool neo_about_full{};
@@ -1091,6 +1187,21 @@ private:
     bool pages_visited{};  ///< They were shown before in this run: they open where they were left
     QHash<QString, QPair<QString, QString>> elsewhere; ///< A game's ID: the device, the day
     QSet<QString> more_open; ///< The settings pages whose More is opened
+    QHash<QString, SubRows> sub_rows;
+    /// A line of a settings page: a row of the table, or with `sub` one of the program's rows
+    /// under that group.
+    struct SettingLine {
+        int setting{-1};
+        int sub{-1};
+    };
+    [[nodiscard]] QList<SettingLine> SettingLines(const Item& item) const;
+    [[nodiscard]] QString SettingSaid(int index);  ///< A row's value
+    [[nodiscard]] QString GroupSaid(int index);    ///< What a group's row says, open or closed
+    void OpenGroup(const Item& item, int group, bool open);
+    /// Which row of the settings' table a page's `row` is, or -1 (also for a row under another).
+    [[nodiscard]] int SettingOf(const Item& item, int row) const;
+    /// The program's row a page's `row` is, or one with no setting.
+    [[nodiscard]] SettingLine SubOf(const Item& item, int row) const;
     QString find_text;       ///< What is typed to find a setting; null while nothing is looked for
     int find_choice{};       ///< Which of the found is in hand
     // The pages under the mouse (shelf_page.inc): the list scrolls by the wheel apart from the
@@ -1105,6 +1216,7 @@ private:
     bool shelf_busy{};           ///< Something of the pages or the wizard is still moving
     bool shelf_gliding{};        ///< A glide of PaintShelf's own was not at its end after the last frame
     int pages_first{};           ///< The first row shown
+    int pages_show_to{-1};   ///< The last row of a group just opened, to be seen
     double pages_first_at{};     ///< Where the list stands on its way there
     double pages_bar_at{};       ///< Animated highlight position of the selected row, in rows
     double page_t{1};            ///< Page transition progress: 0 to 1
@@ -1260,6 +1372,8 @@ private:
     mutable std::optional<QSet<QString>> resume_states;
     [[nodiscard]] bool ResumeStateKept(const Game& game) const;
     std::function<void()> lines_changed;
+    /// Reading mode was switched (Settings › Library).
+    std::function<void()> reading_changed;
     std::function<void(const QString&, const QString&)> hook_stop;
     std::function<bool(const QString&, const QString&)> script_commands;
     std::function<int()> pad_style;
@@ -1275,6 +1389,17 @@ private:
     [[nodiscard]] bool CoreOptionsMode() const {
         return shelf_on && cores != nullptr;
     }
+    /// Whether the Statistics tab is in the top bar: as set, and only with Reading mode on.
+    [[nodiscard]] bool StatsTab() const;
+    /// How many spines add a game at the shelf's end: one, or none with Reading mode off and
+    /// games on the shelf.
+    [[nodiscard]] int AddSpine() const;
+    /// Settings › Library at Game folders.
+    void OpenGameFolders();
+    /// Starts the edition's music program (edition.h) as another program, and comes back as it ends.
+    void RunMusic();
+    /// Asks before leaving the program; the edition's own ways out (turning the machine off) with it.
+    void AskQuit(const char* from);
     [[nodiscard]] bool HiddenItem(const Item& item) const {
         return item.kind == Item::Consoles && CoreOptionsMode();
     }

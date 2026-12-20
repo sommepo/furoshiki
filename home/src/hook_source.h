@@ -3,13 +3,8 @@
 
 #pragma once
 
-// A title read by a hook Furoshiki starts itself (docs/hooks.md; docs/furoshiki-3.md, 9): a
-// reading source as line_source.h is, whose lines come from an engine run against the game's
-// process (hook_runner.h). The title remembers its engine, its script or hook codes, its
-// program's name and the threads that are its dialogue (line_titles.h). While it is read the
-// program is looked for; when it runs it is hooked, and hooked again when it was closed and
-// started anew. The chosen threads' lines go through the lines' rules (line_feed.h), each
-// thread by itself, and then the way a core's lines go.
+// Attach the configured hook when the game starts and reattach after a restart.
+// Filter each selected dialogue thread independently before forwarding its lines.
 
 #include <QHash>
 #include <QTimer>

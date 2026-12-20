@@ -3,35 +3,12 @@
 
 #pragma once
 
-// The reading layer of the Vita apps (PS1 Reader, Adrenaline Reader), all but its drawing:
-// where the game's text is on the screen (from the script's layouts), a word looked up where
-// it is, and what that puts over the game (scene.h, drawn by scene_draw.c).
-//
-// - A tap on the front screen on a character looks up the word that begins there; a tap
-//   anywhere else closes the popup.
-// - The rear touch pad is a trackpad, as the Thor's second display is (the Android apps'
-//   ReaderOverlay): a finger moves the pointer by as much as it moves, wherever it touches,
-//   and the word under the pointer is looked up as it comes onto another character (the
-//   desktop's hover); a short tap on the pad looks up where the pointer is. The pointer shows
-//   while it moves and goes after a moment still. A short tap of two fingers on the pad
-//   switches it off and on (on at first); an app may give a button for that too
-//   (TogglePointer), as PS1 Reader does with L + R.
-// - A double tap on the rear pad puts the current line as raw text on a filled box over the
-//   game's own text, a size larger, the rest of the game showing (the plain view), as a manga
-//   reader's overlay does; another double tap or ○ or × takes it away. It has the line as the game
-//   last gave it, and its characters stand on a grid of this layer's own: tapped or pointed at, a
-//   word is found there however far a script's layout is from the picture. With no place for the
-//   text at all the box stands in the middle of the screen. Up and down go through the lines before
-//   it, the last 200 the game gave: the reader's backlog, each line tappable and a card as any other. It is modal like the popup, the line
-//   stays while the game goes on, and the pad's pointer works in it even if switched off.
-// - While the popup is up it is modal: the app keeps the controller from the game (Modal), the
-//   left stick scrolls the popup, ○ or × closes it, △ asks for a card of the word (Pad, TakeCard).
-//   A button held when the popup goes stays the popup's until it is let go.
-// - Lookups run on a thread of their own (a read from the memory card costs milliseconds), so
-//   the game never waits for the dictionary.
-//
-// Touches come in as plain points and times (Touch), so that all of it runs on a computer too
-// (tests/lookup_layer_test.cpp). Every function may be called from any thread.
+// Map touches to script text and run dictionary lookups off the game thread.
+// The rear pad moves the pointer. A two-finger tap toggles it and a double tap opens
+// plain text with its own hit grid for missing or inaccurate layouts.
+// Modal views consume controller input until each held button is released.
+// Touch accepts coordinates and timestamps for deterministic replay in tests.
+// All methods are thread-safe.
 
 #include <condition_variable>
 #include <cstdint>

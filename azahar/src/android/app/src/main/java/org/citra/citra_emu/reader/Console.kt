@@ -72,9 +72,6 @@ object Console {
     /** Whether Reader settings has a page of this app's own (Section.CONSOLE, reader_prefs_console.xml): the game list's. */
     const val CONSOLE_PAGE = true
 
-    /** The CRT picture's first look on this app, or null for the shared table's (off until switched on here). */
-    val CRT_FIRST_LOOK: String? = null
-
     /** The advance button's setting as saved (reader_advance_button) at first. */
     const val ADVANCE_DEFAULT = "700"
 

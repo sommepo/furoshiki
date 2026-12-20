@@ -166,7 +166,8 @@ CoreSession::~CoreSession() {
 }
 
 bool CoreSession::Start(const reader_core_paths& paths, std::string& error) {
-    ApplyConsole(*core.info);
+    // The console is not made the reader's here: a core is also started to identify files while
+    // another console's game runs (MainWindow::FindGames).
     if (started) {
         return true;
     }
@@ -188,6 +189,7 @@ bool CoreSession::LoadGame(const std::string& game, std::string& error) {
     {
         std::scoped_lock lock{mutex};
         last_error.clear();
+        stop_problem.clear();
         loaded_since_start = false;
         start_failed = false;
     }
@@ -207,6 +209,11 @@ std::string CoreSession::TakeStartProblem() {
     }
     start_failed = false;
     return last_error.empty() ? std::string("The game failed to start") : last_error;
+}
+
+std::string CoreSession::TakeStopProblem() {
+    std::scoped_lock lock{mutex};
+    return std::exchange(stop_problem, {});
 }
 
 std::string CoreSession::MissingGame(const std::string& game) {
@@ -423,6 +430,7 @@ void CoreSession::OnLog(void* user, uint32_t level, const char* message) {
         CoreSession& session = *From(user);
         std::scoped_lock lock{session.mutex};
         session.last_error = Or(message, "");
+        session.last_error_at = std::chrono::steady_clock::now();
     }
 }
 
@@ -445,6 +453,7 @@ void CoreSession::OnGameLoaded(void* user, const char* game_id, const char* titl
         std::scoped_lock lock{session.mutex};
         session.title = Or(title, "");
         session.loaded_since_start = true;
+        session.last_error.clear(); // what went before the start is not why the game stops later
     }
     Reader::Engine& engine = Reader::Engine::Instance();
     engine.OnGameLoaded(id);
@@ -474,6 +483,12 @@ void CoreSession::OnGameStopped(void* user) {
     {
         std::scoped_lock lock{session.mutex};
         session.start_failed = !session.loaded_since_start;
+        // A core says why it ends a running game right before it does. An older error is not why.
+        session.stop_problem.clear();
+        if (session.loaded_since_start && !session.last_error.empty() &&
+            std::chrono::steady_clock::now() - session.last_error_at < std::chrono::seconds(60)) {
+            session.stop_problem = session.last_error;
+        }
     }
     session.running = false;
     session.ended = true;

@@ -8,7 +8,7 @@
 // PARAM.SFO, a 3DS or DS cartridge's header, a Vita package's param.sfo. Each ID is the one the
 // console's core reports for the game (reader_core_api.identify), so the two can stand in for
 // each other. Plain C++ with libchdr: the desktop program and the Android app build the same
-// files (home/docs/cores.md, "How a game is tied to its core").
+// files.
 
 #include <string>
 

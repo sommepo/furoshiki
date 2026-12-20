@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Furoshiki contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""A stand-in for the Windows hook engines, for tests and pictures (docs/hooks.md).
+"""A stand-in for the Windows hook engines, for tests and pictures.
 
     hook_standin.py textractor            as TextractorCLI.exe: commands in and sentences out
                                           in UTF-16LE, "[handle:pid:addr:ctx:ctx2:name:code] text"

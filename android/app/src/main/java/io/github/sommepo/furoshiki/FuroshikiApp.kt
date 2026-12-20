@@ -24,6 +24,7 @@ class FuroshikiApp : Application() {
         super.onCreate()
         preferJapaneseForms()
         Places.refreshCores(this)
+        CrtMenus.install(this)
         // Use the app-level Anki tag prefix instead of the active core key (e.g. "ppsspp-reader").
         ReaderSettings.ankiTagsDefault = "furoshiki {source}"
         if (getProcessName().endsWith(":game")) {

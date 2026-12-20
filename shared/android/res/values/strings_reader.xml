@@ -6,8 +6,6 @@
     <string name="reader_back">Back</string>
     <string name="reader_crt">CRT filter</string>
     <string name="reader_crt_summary">Scanlines, phosphor, curvature</string>
-    <string name="reader_crt_preset">Preset</string>
-    <string name="reader_crt_custom">Custom</string>
     <string name="reader_crt_unavailable">Couldn\'t load the CRT filter. Start a game and open Settings from its Game menu.</string>
     <string name="reader_home_description">Settings, dictionaries, Anki, game scripts</string>
     <string name="reader_stats_home_title">Reading statistics</string>

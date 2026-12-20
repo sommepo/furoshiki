@@ -2079,13 +2079,20 @@
     return `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${alpha})`;
   }
   function seeThroughGround(root, opacityVal) {
-    if (supportsColorMix) return;
     // Reader.setStyle calls this with nothing: the page's own style, and the opacity as it is set.
     root = root || document.documentElement.style;
     if (opacityVal === undefined) opacityVal = root.getPropertyValue("--opacity").trim();
     const key = styleEpoch + ":" + (opacityVal || "");
     if (key === groundCacheKey) return;
     groundCacheKey = key;
+    // The ground without its alpha, for the outline round the text (base.css, --halo): text on a
+    // see-through popup keeps its contrast over a light scene. Set here rather than in CSS, as
+    // WebView 109 cannot take the alpha out of a colour.
+    const solid = parseRgb(getComputedStyle(popup).getPropertyValue("--ground").trim()
+      || getComputedStyle(document.documentElement).getPropertyValue("--ground").trim());
+    if (solid) root.setProperty("--halo", seeThrough([solid[0], solid[1], solid[2], 1], 1));
+    else root.removeProperty("--halo");
+    if (supportsColorMix) return;
     const opacity = opacityVal ? Number(opacityVal) : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--opacity")) || 1);
     const alpha = Math.min(1, Math.max(0, opacity));
     const popStyle = getComputedStyle(popup);

@@ -84,7 +84,12 @@ class OcrWatch(
     /** Under this share from one look to the next the area stands still. */
     private val stillChange: Float = 0.004f,
     /** Moving without a rest for this long (a film behind the text): read anyway. */
-    private val longestWaitMs: Long = 4000
+    private val longestWaitMs: Long = 4000,
+    /**
+     * Still for this long, short of [settleMs]: worth reading ahead ([Verdict.EARLY]), so that the
+     * read is done by the time the area has settled. 0 or less: never.
+     */
+    private val earlyMs: Long = 0
 ) {
     enum class Verdict {
         /** Nothing to do: the area is as it was read, or still changing. */
@@ -94,14 +99,25 @@ class OcrWatch(
         CHANGED,
 
         /** The area changed and stands still: read it now. */
-        READ
+        READ,
+
+        /**
+         * The area changed and has been still for a moment, not yet for long enough to read: it
+         * may be read ahead, and that read used at [READ] if the area still looks the same ([same]).
+         */
+        EARLY
     }
 
     private var read: OcrSignature? = null
     private var last: OcrSignature? = null
     private var stillSince = 0L
+    @Volatile
     private var movingSince = -1L
     private var toldChanged = false
+    private var earlyFor = -1L
+
+    /** Whether the area is changing or settling now: worth looking at more often. */
+    val busy: Boolean get() = movingSince >= 0
 
     /** When the current change began (same clock as `now`), or -1 while idle. */
     val changeStartedAt: Long get() = movingSince
@@ -143,8 +159,15 @@ class OcrWatch(
             toldChanged = true
             return Verdict.CHANGED
         }
+        if (earlyMs > 0 && now - stillSince >= earlyMs && earlyFor != stillSince) {
+            earlyFor = stillSince
+            return Verdict.EARLY
+        }
         return Verdict.WAIT
     }
+
+    /** Whether [a] and [b] look alike, as two looks at an area that stands still do. */
+    fun same(a: OcrSignature, b: OcrSignature): Boolean = a.changedShare(b) <= stillChange
 
     /** The area is read at its next look, whatever it shows (the areas were changed, the engine too). */
     fun forget() {

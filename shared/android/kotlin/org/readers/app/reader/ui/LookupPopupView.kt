@@ -91,15 +91,25 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     var dictionaryKinds: Map<String, String> = emptyMap()
 
     /**
-     * A controller is the input: the page marks its buttons (L and R by the tabs, △ and ○ on the
-     * card buttons). Never on touch.
+     * A controller is the input: the page marks its buttons (L and R by the tabs, the top and the
+     * left button on the card buttons), by the names the controller in the hand has (PadNames).
+     * Never on touch.
      */
     var pad = false
         set(value) {
             if (field == value) return
             field = value
-            page?.call("Reader.setPad($value)")
+            page?.call(if (value) "Reader.setPad(true, ${padKeys()})" else "Reader.setPad(false)")
         }
+
+    /** The names of the buttons for the page's marks, as the controller in the hand has them. */
+    private fun padKeys(): String =
+        PadNames.popupKeys(PadNames.current(context), org.readers.app.reader.cursor.ReadMode.active).toString()
+
+    /** The controller's buttons are called otherwise now: the marks shown say so. */
+    fun padNamesChanged() {
+        if (pad) page?.call("Reader.setPad(true, ${padKeys()})")
+    }
 
     /** The next tab of the page (1) or the one before (-1): a controller's R1 and L1. */
     fun tab(step: Int) {
@@ -393,6 +403,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         )
         model.remove("entries")
         model.put("pad", pad)
+        model.put("keys", org.json.JSONObject(padKeys()))
         if (pictures.length() > 0) model.put("pictures", pictures)
         if (forgetPictures) {
             model.put("forgetPictures", true)

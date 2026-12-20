@@ -48,6 +48,8 @@ struct DictionaryInfo {
     /// dictionary that does not say it can be updated.
     QString index_url;
     QString download_url;
+    /// The mode most of its frequency and pitch rows have ("freq", "pitch"; the engine's only).
+    QString meta_mode;
 };
 
 /// One dictionary row for a term. `glossary_json` is the entry's glossary array as JSON.
@@ -105,12 +107,12 @@ public:
     static constexpr const char* FileName = "reader_dict.db";
 
     /// Opens (and creates) the database file, or ":memory:". "engine:FOLDER" opens the
-    /// dictionary engine's library in FOLDER instead (docs/dictionary-engine.md), where it is
+    /// dictionary engine's library in FOLDER instead, where it is
     /// built (READER_DICT_ENGINE).
     explicit DictionaryDatabase(const QString& path);
     /**
      * The dictionary engine's library in `library_folder` where the engine is built
-     * (READER_DICT_ENGINE; docs/dictionary-engine.md): `sqlite_path` is not read. Without the
+     * (READER_DICT_ENGINE): `sqlite_path` is not read. Without the
      * engine, the SQLite file at `sqlite_path`.
      */
     DictionaryDatabase(const QString& sqlite_path, const QString& library_folder);

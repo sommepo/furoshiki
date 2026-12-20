@@ -122,7 +122,7 @@ if (NOT MSVC)
     target_compile_options(reader_desktop PRIVATE -Wno-shadow -Wno-conversion)
 endif()
 
-# The dictionary engine (docs/dictionary-engine.md, phase 2): what Furoshiki keeps its
+# The dictionary engine: what Furoshiki keeps its
 # dictionaries in, converting the SQLite file's once.
 include(${READER_SHARED}/dict/dict.cmake)
 if(READER_OWN_ZLIB)

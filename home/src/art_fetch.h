@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Automatic box art fetching for titles without bundled art (docs/furoshiki-3.md, 14).
+// Automatic box art fetching for titles without bundled art.
 // Sources checked in order:
 //   - Steam portrait art for Steam-installed PC games (resolved via app manifest or steam_appid.txt).
 //   - ScreenScraper (when configured with personal and developer credentials).
@@ -44,6 +44,11 @@ bool SaveChosenSpine(const QString& shared, const QString& game_id, QImage pictu
 bool SaveChosen(const QString& shared, const QString& game_id, QImage picture);
 /// VNDB's name of a console, as the library names it ("PC" -> "win"); empty for one it has none of.
 [[nodiscard]] QString VndbPlatform(const QString& system);
+/// What VNDB is asked to find a game by its name.
+[[nodiscard]] QJsonObject VndbSearch(const QString& title);
+/// The VNDB entry of such a search's answer whose name is exactly the title's (its own, an alias, or
+/// its English one): never a looser match, which finds another game as readily.
+[[nodiscard]] QString VndbMatch(const QByteArray& body, const QString& title, const QString& english);
 /// Steam's app ID of a game Steam installed: from its path (steamapps/common/<folder>, the
 /// library's appmanifest_*.acf), its steam_appid.txt, or else the Steam libraries of this computer
 /// searched for its program's file. Empty when it is no Steam game.

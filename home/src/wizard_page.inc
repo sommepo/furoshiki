@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Add Game setup wizard (docs/furoshiki-3.md, section 8). Opened from the shelf or Settings,
+// Add Game setup wizard. Opened from the shelf or Settings,
 // presenting side-by-side entry doors: A for games a Furoshiki script reads (a folder of games,
 // one game file, or a supported PC game a PC core plays), B for a text hook or OCR (a game window,
 // or a console game without a script), C for an external texthooker (WebSocket or clipboard). Each
@@ -39,6 +39,9 @@ struct HomeWindow::Wizard {
     /// request, the first included (R), and the first may be removed.
     bool core_script{};
     std::function<void(bool, const QList<Lines::Box>&)> core_done;
+    /// With `core`: the game is a window of its own, pictured again as it goes on.
+    bool live{};
+    std::function<void()> left; ///< Called once when the wizard closes (AskEngine)
     int row{};
     // OCR settings, the service's last connection test, and the engine step: the engine in hand
     // (`field`, an index of WizardEngines()) and its download.
@@ -77,6 +80,10 @@ struct HomeWindow::Wizard {
         return boxes[std::clamp(box, 0, static_cast<int>(boxes.size()) - 1)].rect;
     }
     bool sizing{};
+    // The area moved and sized with a controller (../shared/ocr/area_pad.h).
+    Ocr::AreaPad pad;
+    uint32_t pad_held{~0U}; ///< By SDL's number; what is held as the step opens does nothing
+    qint64 pad_at{};
     QRectF picture_box; ///< Rendered bounds of the captured image on screen
     bool drawing{};
     QPointF draw_from;
@@ -284,6 +291,47 @@ void HomeWindow::AskCoreArea(const QString& title, const QImage& picture, const 
     w.picture = picture;
 }
 
+void HomeWindow::AskWindowArea(const Windows::Entry& window, const QList<Lines::Box>& boxes,
+                               std::function<void(bool, const QList<Lines::Box>&)> done) {
+    AskCoreArea(window.title, Windows::Grab(window), boxes, false, std::move(done));
+    wizard->window = window;
+    wizard->live = true;
+}
+
+void HomeWindow::AskEngine(const QString& engine, std::function<void()> done) {
+    if (!shelf_on) {
+        SetShelf(true, false);
+    }
+    OpenWizard(1);
+    wizard->left = std::move(done);
+    const int at = static_cast<int>(WizardEngines().indexOf(engine));
+    if (at < 0) {
+        CloseWizard();
+        return;
+    }
+    wizard->field = at;
+    WizardUseEngine();
+}
+
+void HomeWindow::LeaveStep() {
+    if (wizard && wizard->download) {
+        wizard->download->Cancel();
+    }
+    CloseWizard();
+}
+
+QString HomeWindow::EngineNeeds(const QString& id) {
+    if (LocalOcr::Ready(nullptr, id)) {
+        return {};
+    }
+    if (id == OcrEngines::OneOcr) {
+        return QStringLiteral("Copy from the Snipping Tool");
+    }
+    const QList<OcrEngines::Engine> engines = OcrEngines::List();
+    const OcrEngines::Engine* engine = OcrEngines::Find(engines, id);
+    return QStringLiteral("Download · %1 MB").arg(qMax<qint64>(1, qRound64((engine ? engine->Size() : 0) / 1048576.0)));
+}
+
 void HomeWindow::CloseWizard() {
     if (!wizard_on) {
         return;
@@ -301,6 +349,11 @@ void HomeWindow::CloseWizard() {
     HookClose();
     setCursor(Qt::ArrowCursor);
     update();
+    if (wizard && wizard->left) {
+        const auto left = std::move(wizard->left);
+        wizard->left = nullptr;
+        left();
+    }
 }
 
 void HomeWindow::WizardGo(int to) {
@@ -407,7 +460,7 @@ void HomeWindow::WizardStep() {
             update();
         }
     }
-    if (w.step == Wizard::Area && w.core) {
+    if (w.step == Wizard::Area && w.core && !w.live) {
         // The emulator is paused behind the wizard; resend its captured frame periodically
         // so the OCR helper stays synced with it.
         if (now - w.pictured_at > (w.client.Taken() == 0 ? 250 : 1500)) {
@@ -956,6 +1009,74 @@ void HomeWindow::WizardArea(const QRectF& area) {
     w.read_ok = false;
     w.read.clear();
     update();
+}
+
+namespace {
+
+/// A controller's buttons by SDL's numbers (SDL_GameControllerButton), by place.
+namespace PadButton {
+enum : int { South = 0, East = 1, West = 2, North = 3, Select = 4, Start = 6, L1 = 9, R1 = 10, Up = 11, Down = 12, Left = 13, Right = 14 };
+}
+
+} // namespace
+
+bool HomeWindow::AreaPadOn() const {
+    return wizard_on && wizard && !wizard->welcome && wizard->step == Wizard::Area;
+}
+
+void HomeWindow::AreaPad(uint32_t buttons, float left_x, float left_y, float right_x, float right_y) {
+    if (!AreaPadOn()) {
+        return;
+    }
+    Wizard& w = *wizard;
+    const qint64 now = clock.elapsed();
+    const auto down = [&](int button) { return (buttons & (1U << button)) != 0; };
+    const auto pressed = [&](int button) { return down(button) && (w.pad_held & (1U << button)) == 0; };
+    const bool back = pressed(PadButton::East), use = pressed(PadButton::South) || pressed(PadButton::Start);
+    const bool previous = pressed(PadButton::L1), next = pressed(PadButton::R1);
+    const bool fresh = pressed(PadButton::West), ask = pressed(PadButton::North), remove = pressed(PadButton::Select);
+    w.pad_held = buttons;
+
+    Ocr::AreaPad::Input input;
+    input.move_x = left_x;
+    input.move_y = left_y;
+    input.size_x = right_x;
+    input.size_y = right_y;
+    input.pad_x = (down(PadButton::Right) ? 1 : 0) - (down(PadButton::Left) ? 1 : 0);
+    input.pad_y = (down(PadButton::Down) ? 1 : 0) - (down(PadButton::Up) ? 1 : 0);
+    const QRectF rect = w.Rect();
+    Ocr::AreaBox area{static_cast<float>(rect.x()), static_cast<float>(rect.y()), static_cast<float>(rect.width()), static_cast<float>(rect.height())};
+    const float seconds = w.pad_at > 0 ? static_cast<float>(now - w.pad_at) / 1000.0F : 0.0F;
+    const float aspect = w.picture.height() > 0 ? static_cast<float>(w.picture.width()) / static_cast<float>(w.picture.height()) : 1.0F;
+    const bool changed = w.pad.Step(input, seconds, aspect, area);
+    w.pad_at = now;
+    if (changed) {
+        WizardArea(QRectF(area.x, area.y, area.width, area.height));
+        update();
+    }
+
+    if (back) {
+        WizardBack();
+    } else if (use) {
+        WizardAccept();
+    } else if (previous || next) {
+        const int count = static_cast<int>(w.boxes.size());
+        if (count > 1) {
+            w.box = (w.box + (next ? 1 : count - 1)) % count;
+            w.read_stale = true;
+            w.read_ok = false;
+            w.read.clear();
+            w.area_at = now - 600;
+            sounds.Play(Sound::Tab);
+            update();
+        }
+    } else if (fresh) {
+        WizardKey(w.core_script ? Qt::Key_M : Qt::Key_N);
+    } else if (ask) {
+        WizardKey(Qt::Key_R);
+    } else if (remove) {
+        WizardKey(Qt::Key_X);
+    }
 }
 
 bool HomeWindow::WizardKey(int key) {
@@ -1522,6 +1643,9 @@ void HomeWindow::PaintWizard(QPainter& p) {
     case Wizard::Area:
         question = QStringLiteral("WHERE IS ITS TEXT?");
         keys = QStringLiteral("DRAG OR ← ↑ ↓ → %1   Q E MOVE / RESIZE   SPACE READ AGAIN   ENTER NEXT   ESC BACK").arg(w.sizing ? QStringLiteral("RESIZE") : QStringLiteral("MOVE"));
+        if (PadStyle() >= 0) {
+            keys = QStringLiteral("PAD-LEFT MOVE   PAD-RIGHT RESIZE   ENTER USE   ESC BACK");
+        }
         key_label = QStringLiteral("USE THIS TEXT AREA");
         break;
     case Wizard::Name:
@@ -1804,7 +1928,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
                                                                                                 {QStringLiteral("OCR RUNS ON"), OcrWhere(w.helper) == Lines::OcrOnService ? QStringLiteral("OCR SERVICE") : QStringLiteral("THIS COMPUTER")}});
         Wrapped(p, body, QRectF(WizardSide, after, ShelfRight - WizardSide, 150),
                 w.row == 0 ? QStringLiteral("ADDS EVERY SUPPORTED GAME IN THE FOLDER. GAME SCRIPTS INSTALL AUTOMATICALLY; VIEW OR UPDATE THEM IN SETTINGS › GAME SCRIPTS.")
-                           : QStringLiteral("ANY GAME. WHEN TEXT APPEARS, PRESS ESC AND CHOOSE \"SET TEXT AREA\"."), l.muted);
+                           : QStringLiteral("ANY GAME. CHOOSE WHERE ITS TEXT IS ONCE IT RUNS."), l.muted);
     } else if (w.step == Wizard::Game) {
         // Show the manual file-picker row first, followed by discovered games without a script.
         const int count = static_cast<int>(unread_games.size()) + 1;
@@ -1983,17 +2107,46 @@ void HomeWindow::PaintWizard(QPainter& p) {
             Put(p, tiny, each.left(), each.top() - 8 < box.top() + 10 ? each.bottom() + 16 : each.top() - 8,
                 w.boxes.size() > 1 ? QStringLiteral("%1  %2").arg(i + 1).arg(kind_of(i)) : kind_of(i), on ? l.accent : l.ink);
         }
-        p.fillRect(QRectF(w.sizing ? area.right() - 4 : area.left() - 4, w.sizing ? area.bottom() - 4 : area.top() - 4, 8, 8), l.accent);
+        const bool with_pad = PadStyle() >= 0;
+        if (!with_pad) {
+            p.fillRect(QRectF(w.sizing ? area.right() - 4 : area.left() - 4, w.sizing ? area.bottom() - 4 : area.top() - 4, 8, 8), l.accent);
+        }
 
         const auto percent = [](double v) { return QStringLiteral("%1").arg(static_cast<int>(std::lround(v * 100)), 2, 10, QLatin1Char('0')); };
-        const double after = facts(WizardTop + 27, {{w.core ? QStringLiteral("GAME") : QStringLiteral("WINDOW"), w.window.title.toUpper()},
+        QList<QPair<QString, QString>> about_area{{w.core ? QStringLiteral("GAME") : QStringLiteral("WINDOW"), w.window.title.toUpper()},
                                                     {QStringLiteral("TEXT AREA"), QStringLiteral("%1 OF %2 · %3").arg(w.box + 1).arg(w.boxes.size()).arg(kind_of(w.box))},
                                                     {QStringLiteral("PICTURE"), w.picture.isNull() ? QStringLiteral("NONE") : QStringLiteral("%1 × %2").arg(w.picture.width()).arg(w.picture.height())},
-                                                    {QStringLiteral("PLACE"), QStringLiteral("X %1  Y %2  W %3  H %4").arg(percent(w.Rect().x()), percent(w.Rect().y()), percent(w.Rect().width()), percent(w.Rect().height()))},
-                                                    {QStringLiteral("ARROWS"), w.sizing ? QStringLiteral("RESIZE") : QStringLiteral("MOVE")}});
-        shelf_hits.append({QRectF(WizardSide, after - 49, ShelfRight - WizardSide, 30), 24, 0});
+                                                    {QStringLiteral("PLACE"), QStringLiteral("X %1  Y %2  W %3  H %4").arg(percent(w.Rect().x()), percent(w.Rect().y()), percent(w.Rect().width()), percent(w.Rect().height()))}};
+        if (!with_pad) {
+            about_area.append({QStringLiteral("ARROWS"), w.sizing ? QStringLiteral("RESIZE") : QStringLiteral("MOVE")});
+        }
+        const double after = facts(WizardTop + 27, about_area);
+        if (!with_pad) {
+            shelf_hits.append({QRectF(WizardSide, after - 49, ShelfRight - WizardSide, 30), 24, 0});
+        }
         // Clickable shortcuts for adding, cycling, and removing OCR boxes.
-        {
+        if (with_pad) {
+            // By the controller's buttons, for what can be done with the area in hand.
+            const int style = PadStyle();
+            QList<PadHint> hints;
+            if (w.boxes.size() < 8) {
+                hints.append(PadHintOf(QStringLiteral("PAD-WEST ADD"), w.core_script ? Qt::Key_M : Qt::Key_N, style));
+            }
+            if (w.box > 0 || w.core_script) {
+                hints.append(PadHintOf(w.boxes[w.box].ask ? QStringLiteral("PAD-NORTH AUTOMATIC") : QStringLiteral("PAD-NORTH ON REQUEST"), Qt::Key_R, style));
+            }
+            if (w.box > 0 || (w.core_script && w.boxes.size() > 1)) {
+                hints.append(PadHintOf(QStringLiteral("PAD-SELECT REMOVE"), Qt::Key_X, style));
+            }
+            if (w.boxes.size() > 1) {
+                hints.append(PadHintOf(QStringLiteral("Q E NEXT"), Qt::Key_Tab, style));
+            }
+            QList<QPair<QRectF, int>> places;
+            PutPadHints(p, tiny, ShelfRight, after + 4, hints, l.ink, l.muted, l.ground, &places);
+            for (const auto& [where, key_of] : places) {
+                shelf_hits.append({where, 26, key_of});
+            }
+        } else {
             double at = WizardSide;
             const QPair<QString, int> words[] = {{QStringLiteral("N ADD AREA"), Qt::Key_N}, {QStringLiteral("M ADD ON REQUEST"), Qt::Key_M},
                                                  {QStringLiteral("R ON REQUEST OR AUTOMATIC"), Qt::Key_R},

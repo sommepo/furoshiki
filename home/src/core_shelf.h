@@ -3,7 +3,7 @@
 
 #pragma once
 
-// The work behind Settings › Cores (home/docs/cores.md, "The screens"): the cores installed here
+// The work behind Settings › Cores: the cores installed here
 // and those the index offers, one row a core, with installs, updates, roll backs and removals.
 // The page (cores_panel.h) draws it; the program's side (core_shelf.cpp) downloads, unpacks and
 // swaps through core_store.h, and tells the program when its cores changed.

@@ -1463,8 +1463,64 @@ RETRO_API void retro_set_input_state(retro_input_state_t cb)
 	gInputState = cb;
 }
 
+#ifdef BGI_READER // Reader fork: BgiReader_RunRows (bgi/reader_text.h), as OsPresent shares out its rows
+#define ROWS_THREADS 4
+typedef struct RowsShare
+{
+	BgiReaderRowsFn_t fn;
+	void* arg;
+	int from, to;
+} RowsShare_t;
+
+static void RowsWork(void* arg)
+{
+	RowsShare_t* s = (RowsShare_t*)arg;
+	s->fn(s->arg, s->from, s->to);
+}
+
+static void RunRows(BgiReaderRowsFn_t fn, void* arg, int rows)
+{
+	static int threads;
+	RowsShare_t share[ROWS_THREADS];
+	OsThread_t* thread[ROWS_THREADS];
+	int n, i;
+	if(!threads)
+	{
+		threads = OS_CpuCount();
+		threads = threads > ROWS_THREADS ? ROWS_THREADS : threads < 1 ? 1 : threads;
+	}
+	n = threads < rows ? threads : rows;
+	if(n <= 1)
+	{
+		if(rows > 0)
+			fn(arg, 0, rows);
+		return;
+	}
+	for(i = 0; i < n; i++)
+	{
+		share[i].fn = fn;
+		share[i].arg = arg;
+		share[i].from = (int)((int64_t)rows * i / n);
+		share[i].to = (int)((int64_t)rows * (i + 1) / n);
+	}
+	for(i = 1; i < n; i++)
+		thread[i] = OS_ThreadStart(RowsWork, &share[i], OS_PRIO_NORMAL);
+	RowsWork(&share[0]);
+	for(i = 1; i < n; i++)
+	{
+		if(thread[i])
+			OS_ThreadJoin(thread[i]);
+		else
+			RowsWork(&share[i]); // no thread to be had: here
+	}
+}
+#endif
+
 RETRO_API void retro_init(void)
 {
+#ifdef BGI_READER // Reader fork: large sprite blends on a few threads
+	BgiReader_RunRows = RunRows;
+#endif
 }
 
 RETRO_API void retro_deinit(void)

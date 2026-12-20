@@ -60,8 +60,24 @@ public:
         std::function<void()> card, undo, library, stop;
         std::function<void()> restart;                 ///< None: the source cannot be started again
         QString restart_label, stop_label;             ///< "RELOAD SCRIPT", "STOP HOOK"
-        std::function<void(const QPoint& global)> source_extra; ///< Optional extra button on the Source tab
-        QString source_extra_label;                    ///< "CHANGE OCR"
+        /// One of the things a row of the Source tab can be set to, listed under it.
+        struct Option {
+            QString label;
+            QString side;                              ///< What choosing it brings: "Download · 59 MB"
+            bool chosen{};
+            std::function<void()> act;
+        };
+        /// A row of the Source tab that can be changed there: the button beside it lists `options`
+        /// under the row, or does `act` at once where it has none.
+        struct Change {
+            QString row;                               ///< The row's label, as Info::rows has it
+            QString button;
+            std::function<QList<Option>()> options;
+            std::function<void()> act;
+            QString none;                              ///< Said in place of an empty list
+            QString waiting;                           ///< The button while the source waits for this row, marked in the accent
+        };
+        QList<Change> changes;
         std::function<void()> explain;                 ///< None in a published build
         QString guide_service, game_id;                ///< No service: no guide tab
         QString game_title;                            ///< The title as its record has it, which the guide service also knows
@@ -135,7 +151,7 @@ public:
     // Sizes at the usual text size: the window is resized by its edges, and the bar grows
     // with the text.
     /// The colour of a paused reading: the pause button, the figures, lines left uncounted.
-    static QColor PauseInk();
+    static QColor PauseInk(const QColor& ground);
     static constexpr int Width = 680;
     static constexpr int BarHeight = 116;
     static constexpr int FiguresHeight = 70;
@@ -213,6 +229,13 @@ private:
     [[nodiscard]] QRectF ContentArea() const;
     /// The frames run for `ms` more (a movement under way).
     void Animate(qint64 ms);
+    /// The amber of a paused reading and the red of a fault, dark enough to read on a light theme.
+    [[nodiscard]] QColor Amber() const {
+        return PauseInk(look.ground);
+    }
+    [[nodiscard]] QColor Red() const;
+    /// The options of the row in hand asked for again.
+    void AskOptions();
     /// How far a movement begun at `at` (the clock's ms) has gone over `ms`, eased: 0 to 1.
     [[nodiscard]] double Progress(qint64 at, double ms) const;
     void Keep();
@@ -241,6 +264,8 @@ private:
     QTimer tick;
     std::vector<Hit> hits;
     QString hovered;
+    QString changing;                ///< The Source tab's row whose options are listed; empty: none
+    QList<Actions::Option> options;  ///< Those options, asked for when opened and each second
     bool dragging{};
     QPoint drag_from, drag_origin;
     int resizing{};          ///< The edges being dragged (EdgesAt), 0: none

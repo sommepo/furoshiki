@@ -43,6 +43,12 @@ object FaceButtons {
      * Identifies the built-in AYN controller ("Odin Controller", vendor 0x2020).
      * Android reports it as an external USB device, so vendor ID and name are checked instead.
      */
+    /** Tells the reader which controller names its buttons by Nintendo letters (the popup's marks, the hints). */
+    fun install(context: Context) {
+        val app = context.applicationContext
+        io.github.sommepo.furoshiki.reader.ui.PadNames.builtInNintendo = { device -> builtIn(device) && nintendo(app) }
+    }
+
     private fun builtIn(device: android.view.InputDevice): Boolean =
         !device.isVirtual && (device.vendorId == AYN_VENDOR || device.name.startsWith("Odin", ignoreCase = true))
 

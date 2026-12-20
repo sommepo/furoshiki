@@ -3,7 +3,7 @@
 
 #pragma once
 
-// The OCR helper's client (docs/furoshiki-3.md, "A window read by OCR"). The helper is
+// The OCR helper's client. The helper is
 // Furochibi's service (../furochibi/server/console_ocr), reached by its own API at an address
 // that is a setting of this device (line_titles.h, Lines::Helper): a copy running beside the
 // program (started from here when it is installed on this computer and does not answer:

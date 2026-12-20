@@ -329,6 +329,12 @@ double BoxArtBox::CaseAspect() const {
     if (s == QStringLiteral("PlayStation") || s == QStringLiteral("Dreamcast")) {
         return 1.0; // a jewel case's front
     }
+    if (s == QStringLiteral("PlayStation 3")) {
+        return 135.0 / 170;
+    }
+    if (s == QStringLiteral("Game Boy Advance") || s == QStringLiteral("PC Engine")) {
+        return 1.0;
+    }
     if (IsPcSystem(s)) {
         return 2.0 / 3;
     }

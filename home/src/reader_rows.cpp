@@ -154,7 +154,7 @@ const QList<Entry>& Entries() {
 #endif
             // Controller
             Switch("Pointer button: press once", Settings::KeyCursorToggle, &Settings::CursorToggle),
-            // Reading with the d-pad (docs/furoshiki-3.md, 31).
+            // Reading with the d-pad.
             Chosen("Lookup mode with", Settings::KeyReadStart, text(&Settings::ReadStart),
                    {{QStringLiteral("Select"), QStringLiteral("select")},
                     {QStringLiteral("L3"), QStringLiteral("l3")},

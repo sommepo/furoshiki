@@ -185,12 +185,14 @@ public:
      * is [first, last]). Where the card's audio is to be asked about, `question` is put
      * first (without one the audio is added). `with_audio`: with the line's audio (true) or
      * without (false), whatever the settings say (the popup's two pluses); none: as they say.
-     * The callback runs on the main thread.
+     * The callback runs on the main thread. `handed_over`, when given, runs on the main thread
+     * as soon as the card is complete and goes to be sent (after any question about its audio),
+     * before Anki has answered; the callback still follows with what Anki said.
      */
     void Mine(const ReaderApp::PresentedLine& presented,
               const std::optional<ReaderApp::LookupResult>& word, int first, int last,
               AudioQuestion question, std::function<void(const Outcome&)> callback,
-              std::optional<bool> with_audio = std::nullopt);
+              std::optional<bool> with_audio = std::nullopt, std::function<void()> handed_over = {});
     /**
      * What this computer's copy of the deck (ReaderApp::AnkiIndex) says about `word` at once,
      * without asking Anki: whether a card made from it now would be one Anki has, by the note

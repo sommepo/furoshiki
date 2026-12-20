@@ -1,11 +1,8 @@
 /* SPDX-FileCopyrightText: Furoshiki contributors
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * Furoshiki's page on a phone, in the look of Furoshiki 3 on a computer (home/docs/furoshiki-3.md,
- * "The rules of the look"): type is the interface, hairlines and no boxes, one filled thing on a
- * screen (the key that acts). A theme is the desktop's own file (home/shelf/<key>.json): six
- * colours, set as variables by front.js. Sizes are the desktop's sheet of 1280x720: --s is what
- * one of its pixels is here.
+ * front.js maps the six desktop theme colours to CSS variables.
+ * --s scales the reference layout from 1280 × 720 to the display.
  *
  * A console page displays games as spines, with the selected game's cover, stats, and action button
  * on the left. Other pages display hairline-separated rows with the selected row's details on the
@@ -27,7 +24,10 @@
   --mono: "Facts", sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); overflow: hidden; }
+html, body { margin: 0; height: 100%; color: var(--ink); overflow: hidden; }
+/* The ground is the root's alone, so that the tea check (tea.js) lies between it and the page. */
+html { background: var(--ground); }
+#tea { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
 body { font-family: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; outline: none; }
 
@@ -1449,3 +1449,54 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 #build-version { position: fixed; right: calc(10 * var(--s)); bottom: calc(6 * var(--s)); z-index: 5; pointer-events: none;
   font: max(9px, calc(8.5 * var(--s))) var(--mono); letter-spacing: .14em; color: var(--muted); opacity: .55; }
 body.lower #build-version, #build-version:empty { display: none; }
+
+/* ---- The CRT filter's page (crt.js): the picture over most of the window, the settings beside it ---- */
+#crt {
+  position: fixed; inset: 0; z-index: 1100;
+  display: grid; grid-template-columns: minmax(0, 1fr) max(25%, calc(320 * var(--s)));
+  background: var(--ground);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#crt[hidden] { display: none; }
+#crt.fresh-page { animation: come .2s ease-out; }
+#crt-view { min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+#crt-picture { display: block; }
+#crt-side {
+  min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: calc(22 * var(--s)) calc(20 * var(--s)) calc(14 * var(--s)); border-left: 1px solid var(--rule);
+}
+#crt-side h2 { margin: 0 0 calc(12 * var(--s)); font: 400 calc(17 * var(--s)) var(--display); letter-spacing: .04em; text-transform: uppercase; }
+#crt-rows { list-style: none; margin: 0; padding: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; border-top: 1px solid var(--rule); }
+#crt-rows::-webkit-scrollbar { display: none; }
+#crt-rows li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 calc(12 * var(--s));
+  min-height: calc(46 * var(--s)); padding: calc(8 * var(--s)) calc(10 * var(--s));
+  border-bottom: 1px solid var(--rule); border-left: 2px solid transparent;
+}
+#crt-rows li.inside { padding-left: calc(22 * var(--s)); }
+body.pad #crt-rows li.on { border-left-color: var(--accent); background: var(--raised); }
+.crt-name { font-size: calc(15 * var(--s)); }
+.crt-value { font: calc(12 * var(--s)) var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.crt-box { width: calc(16 * var(--s)); height: calc(16 * var(--s)); border: 1px solid var(--muted); display: grid; place-items: center; }
+[aria-checked="true"] > .crt-box { background: var(--accent); border-color: var(--accent); }
+[aria-checked="true"] > .crt-box::after {
+  content: ""; width: calc(4 * var(--s)); height: calc(9 * var(--s)); margin-top: calc(-2 * var(--s));
+  border: solid var(--ground); border-width: 0 calc(2 * var(--s)) calc(2 * var(--s)) 0; transform: rotate(45deg);
+}
+.crt-line { grid-column: 1 / -1; height: calc(26 * var(--s)); display: flex; align-items: center; touch-action: none; position: relative; }
+.crt-line::before { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--rule); }
+.crt-line i { position: relative; height: 2px; background: var(--accent); }
+.crt-line i::after {
+  content: ""; position: absolute; right: calc(-6 * var(--s)); top: calc(1px - 8 * var(--s));
+  width: calc(12 * var(--s)); height: calc(16 * var(--s)); background: var(--ink);
+}
+#crt-back { justify-self: start; padding: calc(12 * var(--s)) 0 0; font: calc(11 * var(--s)) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+#crt-back:active { color: var(--ink); }
+@media (orientation: portrait) {
+  #crt { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  #crt-view { height: 75vw; max-height: 50vh; }
+  #crt-side { border-left: 0; border-top: 1px solid var(--rule); }
+}
+/* A list opened from the page (the kinds of screen) stands over it. */
+body:has(#crt:not([hidden])) #pick { z-index: 1150; }
+#crt-rows li[data-key="adjust"] .crt-value { font-size: calc(22 * var(--s)); line-height: 1; }

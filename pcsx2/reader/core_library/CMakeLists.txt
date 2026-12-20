@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0+
 
 # PCSX2 Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of the
-# repository, Reader Home's docs/one-program.md): reader_core_pcsx2.so (.dll), a module Reader
+# repository): reader_core_pcsx2.so (.dll), a module Reader
 # Home loads. PCSX2's emulator (the PCSX2 library, with its GS renderers and the CRT picture)
 # with pcsx2_core.cpp in reader/core/emulator.cpp's place: what pcsx2-gsrunner and the Qt
 # frontend define of PCSX2's Host, without a window, settings file or input of its own. No Qt,

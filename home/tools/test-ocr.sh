@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
-# A window read by OCR, from end to end, without a display (docs/furoshiki-3.md, "A window read
-# by OCR"): a throwaway copy of Furochibi's service (set as the OCR service) on a loopback port, with a
-# pushed picture source and a token made for this run; a stand-in window that shows Furochibi's
-# fake game (tools/fake_window.py); the program, worked by a page script, goes through the
-# wizard (door B: the window, its text's area drawn with the pointer, the test read, its name),
-# reads the title, looks a word up in the strip. The reader's database must hold the fake
-# game's lines, and the pictures show each step.
+# Run a local OCR service against a synthetic game window. Exercise the setup wizard,
+# check the recorded lines and capture screenshots of the lookup.
 #   tools/test-ocr.sh [PORT]              (default 18433; never a deployed service's port)
-#   tools/test-ocr.sh --local-helper [PORT]   (default 18435, and the port after it)
-# With --local-helper nothing is started here and no helper is set: a helper is "installed" in a
-# folder (Furochibi's helper role with this machine's Python, a helper.json as
-# ../furochibi/windows/helper/install.ps1 writes one) that READER_HOME_OCR_HELPER names, and the
-# program must find it at door B with nothing typed, start it, read with it, and stop it as it
-# quits; then the program is started again with the title (--lines ID) and must start it again.
+#   tools/test-ocr.sh --slim [PORT]       test the packaged OCR helper
 # FUROCHIBI_BUILT names the Furochibi checkout whose .venv, dist/reader-bridge and build/state/hf
 # (the OCR model) are used: by default the one beside this folder; in a worktree, the main
 # checkout's. READER_OCR_DICT names a dictionary engine library (a Furoshiki data folder's dictionaries folder) for the lookup (a copy is used).
@@ -28,8 +18,7 @@ built="${FUROCHIBI_BUILT:-$furochibi}"
 local_helper=0
 slim=0
 if [ "${1:-}" = "--local-helper" ]; then
-  # The OCR helper was retired on 2026-12-13 (AGENTS.md, "The OCR helper retired"): the program
-  # never starts one now, so this mode has nothing left to test.
+  # The application no longer launches the legacy helper.
   echo "test-ocr: --local-helper is retired with the OCR helper" >&2
   exit 2
 fi

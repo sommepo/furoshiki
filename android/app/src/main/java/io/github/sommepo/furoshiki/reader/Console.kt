@@ -33,7 +33,6 @@ object Console {
         val right: Int,
         val pressMs: Long,
         val pickStepMs: Long,
-        val crtFirstLook: String?,
         val touchAll: List<String>,
         val touchLeft: Set<String>,
         val touchFace: List<String>,
@@ -54,10 +53,6 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        // CRT filter starts disabled on all consoles; these are the default parameters once enabled.
-        crtFirstLook = "enabled=0;lines=0;scanlines=0.40;beam=0.60;sharpness=0.75;mask=1;mask_strength=0.20;" +
-            "warp=0.20;corners=0.15;vignette=0.20;glass=0;glow=0.15;halation=0.10;bloom=0.30;" +
-            "brightness=0.95;warmth=0.20;colour=1.00;contrast=1.00;convergence=0.05;grain=0.05;flicker=0",
         touchAll = listOf("up", "down", "left", "right", "select", "l", "triangle", "circle", "cross", "square", "start", "r"),
         touchLeft = setOf("up", "down", "left", "right", "select", "l"),
         touchFace = listOf("triangle", "circle", "cross", "square"),
@@ -89,7 +84,6 @@ object Console {
         yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        crtFirstLook = PSP.crtFirstLook,
         touchAll = listOf("up", "down", "left", "right", "y", "a", "b", "x", "start"),
         touchLeft = setOf("up", "down", "left", "right"),
         touchFace = listOf("y", "b", "a", "x"),
@@ -118,7 +112,6 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        crtFirstLook = null,
         touchAll = listOf("up", "down", "left", "right", "l", "r", "y", "a", "b", "x", "select", "start"),
         touchLeft = setOf("up", "down", "left", "right", "l"),
         touchFace = listOf("x", "a", "b", "y"),
@@ -151,7 +144,6 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        crtFirstLook = null,
         touchAll = THREE_DS.touchAll,
         touchLeft = THREE_DS.touchLeft,
         touchFace = THREE_DS.touchFace,
@@ -170,7 +162,6 @@ object Console {
         yes = 13, no = 14, up = 4, down = 6, left = 7, right = 5,
         pressMs = 100L,
         pickStepMs = 250L,
-        crtFirstLook = PSP.crtFirstLook,
         touchAll = listOf(
             "up", "down", "left", "right", "select", "l1", "l2",
             "triangle", "circle", "cross", "square", "start", "r1", "r2",
@@ -210,7 +201,6 @@ object Console {
         yes = 5, no = 6, up = 0, down = 2, left = 3, right = 1,
         pressMs = 100L,
         pickStepMs = 250L,
-        crtFirstLook = PSP.crtFirstLook,
         touchAll = PLAYSTATION.touchAll,
         touchLeft = PLAYSTATION.touchLeft,
         touchFace = PLAYSTATION.touchFace,
@@ -246,7 +236,6 @@ object Console {
         yes = 13, no = 14, up = 4, down = 6, left = 7, right = 5,
         pressMs = 80L,
         pickStepMs = 220L,
-        crtFirstLook = null,
         touchAll = listOf(
             "up", "down", "left", "right", "select", "l1",
             "triangle", "circle", "cross", "square", "start", "r1",
@@ -278,7 +267,6 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        crtFirstLook = null,
         touchAll = listOf("up", "down", "left", "right", "r", "a", "b", "start"),
         touchLeft = setOf("up", "down", "left", "right"),
         touchFace = listOf("r", "a", "b", "start"),
@@ -301,7 +289,6 @@ object Console {
         yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        crtFirstLook = null,
         touchAll = listOf("up", "down", "left", "right", "r", "b", "a", "start"),
         touchLeft = setOf("up", "down", "left", "right"),
         touchFace = listOf("r", "b", "a", "start"),
@@ -331,7 +318,7 @@ object Console {
             gameId = runCatching { Regex(pattern) }.getOrDefault(Regex("[A-Za-z0-9_-]+")),
             scriptExample = "", gamePage = { "" }, scriptIndexUrl = "",
             yes = bit(8), no = bit(0), up = bit(4), down = bit(5), left = bit(6), right = bit(7),
-            pressMs = 80L, pickStepMs = 220L, crtFirstLook = null,
+            pressMs = 80L, pickStepMs = 220L,
             touchAll = THREE_DS.touchAll, touchLeft = THREE_DS.touchLeft, touchFace = THREE_DS.touchFace,
             touchButtons = THREE_DS.touchButtons.mapValues { (_, button) -> button.copy(code = bit(button.code)) },
             pad = pad,
@@ -389,7 +376,6 @@ object Console {
     val TWO_SCREENS get() = current.key == "3ds" || current.key == "nds"
     const val CONSOLE_PAGE = false
 
-    val CRT_FIRST_LOOK get() = current.crtFirstLook
     /** The advance button at first: -1, whichever is yes on the console being played. */
     const val ADVANCE_DEFAULT = "-1"
     fun advanceButton(saved: String?): Int = saved?.toIntOrNull()?.takeIf { it >= 0 }?.let { padBit(it) } ?: BUTTON_YES

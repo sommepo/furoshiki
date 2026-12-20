@@ -3,7 +3,7 @@
 
 #pragma once
 
-// A reading source that is no core (docs/furoshiki-3.md, "Sources"): lines another program
+// A reading source that is no core: lines another program
 // sends over its WebSocket (a texthooker's, such as ws://localhost:6677), or Japanese text
 // copied to the clipboard. Each line goes the way a core's does (ReaderUi::ReadingSource): into
 // the reader's session, and from there to the statistics, the Log, the text server, the popup's

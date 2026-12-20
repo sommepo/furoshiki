@@ -83,7 +83,7 @@ copy_with_deps() {
   done < <("$objdump" -p "$file" | awk '/DLL Name:/ {print $3}')
 }
 copy_with_deps "$exe"
-# Bundle the hook helpers Furoshiki launches (docs/hooks.md): furoshiki-luna-host (built with
+# Bundle the hook helpers Furoshiki launches: furoshiki-luna-host (built with
 # the program) and Frida's frida-inject for Agent scripts (fetched into the build folder by
 # tools/fetch-hooks.sh windows, not stored in git). LunaHook, Textractor, and hook scripts are
 # not bundled; they are downloaded on demand at runtime.

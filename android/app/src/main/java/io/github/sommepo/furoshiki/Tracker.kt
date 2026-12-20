@@ -9,8 +9,7 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * The study tracker's figures of the titles (the desktop's `HomeWindow::TrackerAsk`,
- * home/docs/furoshiki-3.md, 3): how much of a title was read on every device, its whole length,
+ * Track reading progress across devices, including the length of each title,
  * time and pace, Jiten's difficulty and the share known. Its `GET /api/media`, and only ever a
  * GET, as the page comes to the front and no more often than every five minutes; what it said
  * last is kept (`files/tracker.json`) and shown until it answers again. The address is the one

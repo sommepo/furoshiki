@@ -23,17 +23,48 @@ const QRegularExpression& MarkerPattern() {
     return pattern;
 }
 
+/// Escapes Anki cloze openers ("{{c1::") inside substituted marker values so dictionary
+/// definitions containing cloze text are not rejected on non-cloze note types, while
+/// preserving any cloze markup written in the user's own field template.
+QString EscapeAnkiCloze(QString text) {
+    static const QRegularExpression cloze(QStringLiteral("\\{\\{(?=[cC]\\d+::)"));
+    text.replace(cloze, QStringLiteral("&#123;&#123;"));
+    return text;
+}
+
 QString Breaks(QString text) {
     text.replace(u'\n', QStringLiteral("<br>"));
     return text;
 }
 
+/// A line of the game as one line on the card: where the game broke it to fit its text box
+/// (「…』でし / たー」), the card does not. The game and the popup keep the break.
+QString Joined(QString text) {
+    text.remove(u'\r');
+    text.remove(u'\n');
+    return text;
+}
+
+/// The same for a line in Anki's furigana form: a break just before a base with a reading becomes
+/// the space Anki's furigana filter needs to know where that base begins (and hides).
+QString JoinedFurigana(QString text) {
+    static const QRegularExpression before_reading(QStringLiteral("\\n(?=[^ \\[\\n<]*\\[)"));
+    text.replace(before_reading, QStringLiteral(" "));
+    return Joined(text);
+}
+
+/// The same for a line already made HTML (its ruby): the breaks it was given go.
+QString JoinedHtml(QString html) {
+    html.remove(QStringLiteral("<br>"));
+    return html;
+}
+
 /// The line as HTML with [first, last] in bold.
 QString SentenceHtml(const QString& text, int first, int last) {
     if (first < 0 || last < first || last >= text.size()) {
-        return Breaks(EscapeHtml(text));
+        return Joined(EscapeHtml(text));
     }
-    return Breaks(EscapeHtml(text.left(first)) + QStringLiteral("<b>") +
+    return Joined(EscapeHtml(text.left(first)) + QStringLiteral("<b>") +
                   EscapeHtml(text.mid(first, last - first + 1)) + QStringLiteral("</b>") +
                   EscapeHtml(text.mid(last + 1)));
 }
@@ -244,18 +275,18 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
     if (is(u"expression")) {
         // A card of the sentence alone has no word. The line stands in for it, so that a note
         // type made for words (whose first field is the word) still gets a note.
-        return word ? word->expression : Breaks(EscapeHtml(c.line.text));
+        return word ? word->expression : Joined(EscapeHtml(c.line.text));
     }
     if (is(u"reading")) {
         return word ? (word->reading.isEmpty() ? word->expression : word->reading) : QString();
     }
     if (is(u"furigana")) {
         return word ? JapaneseText::AnkiFurigana(word->expression, word->reading)
-                    : Breaks(EscapeHtml(c.line.ToAnkiFurigana()));
+                    : JoinedFurigana(EscapeHtml(c.line.ToAnkiFurigana()));
     }
     if (is(u"furigana-html")) {
         return word ? JapaneseText::RubyHtml(word->expression, word->reading)
-                    : c.line.ToRubyHtml();
+                    : JoinedHtml(c.line.ToRubyHtml());
     }
     if (is(u"glossary")) {
         return word ? GlossaryHtml(*word, c, false) : QString();
@@ -277,7 +308,7 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
         return SentenceHtml(c.line.text, c.word_first, c.word_last);
     }
     if (is(u"sentence-plain")) {
-        return Breaks(EscapeHtml(c.line.text));
+        return Joined(EscapeHtml(c.line.text));
     }
     if (is(u"translation")) {
         return Breaks(EscapeHtml(c.translation));
@@ -285,18 +316,18 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
     if (is(u"context")) {
         QStringList lines;
         for (const QString& line : c.before) {
-            lines.append(Breaks(EscapeHtml(line)));
+            lines.append(Joined(EscapeHtml(line)));
         }
         return lines.join(QStringLiteral("<br>"));
     }
     if (is(u"previous-sentence")) {
-        return c.before.isEmpty() ? QString() : Breaks(EscapeHtml(c.before.last()));
+        return c.before.isEmpty() ? QString() : Joined(EscapeHtml(c.before.last()));
     }
     if (is(u"sentence-furigana")) {
-        return Breaks(EscapeHtml(c.line.ToAnkiFurigana()));
+        return JoinedFurigana(EscapeHtml(c.line.ToAnkiFurigana()));
     }
     if (is(u"sentence-furigana-html")) {
-        return c.line.ToRubyHtml();
+        return JoinedHtml(c.line.ToRubyHtml());
     }
     if (is(u"screenshot")) {
         return c.screenshot_name.isEmpty() ? QString() : CardBuilder::PictureTag(c.screenshot_name);
@@ -424,7 +455,7 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
         const QString cut = is(u"cloze-prefix") ? (has ? text.left(c.word_first) : text)
                             : !has ? QString()
                             : is(u"cloze-body") ? text.mid(c.word_first, c.word_last - c.word_first + 1) : text.mid(c.word_last + 1);
-        return Breaks(EscapeHtml(cut));
+        return Joined(EscapeHtml(cut));
     }
     if (marker.startsWith(QStringLiteral("single-frequency-"))) {
         if (word) {
@@ -699,7 +730,7 @@ QMap<QString, QString> Build(const QMap<QString, QString>& templates, const Card
             const QRegularExpressionMatch match = matches.next();
             value += text.mid(position, match.capturedStart() - position);
             const std::optional<QString> replacement = Value(match.captured(1), context);
-            value += replacement ? *replacement : match.captured(0);
+            value += replacement ? EscapeAnkiCloze(*replacement) : match.captured(0);
             position = match.capturedEnd();
         }
         value += text.mid(position);

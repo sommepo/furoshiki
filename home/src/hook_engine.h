@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Hooks started by Furoshiki (docs/hooks.md): what the three engines say, read into the same
+// Hooks started by Furoshiki: what the three engines say, read into the same
 // things. An engine is a program run against a game's process: frida-inject with a 0xDC00 Agent
 // script, Textractor's CLI, or LunaHook through Furoshiki's small host. Each writes lines; here
 // they become events: a line of text on a *thread* (one stream of text the engine found in the
@@ -67,11 +67,9 @@ struct Event {
 /// script logged. Nothing for a message that is no one's business here.
 [[nodiscard]] std::optional<Event> ReadInjectLine(const QByteArray& line);
 
-/// frida-inject's output as it comes through a terminal (a Windows game under Wine: docs/hooks.md,
-/// "Windows games on Linux"): the terminal's own sequences (the cursor hidden and shown round
-/// every write) taken out of a line, and a long message that the script's host sent in parts
-/// ("furoshiki_part", hooks/agent_host.js) joined again. Take gives the line to read, or nothing
-/// while a message's parts are still coming. A line that is neither comes back as it was.
+/// Strip terminal control sequences from frida-inject output under Wine.
+/// Take buffers numbered furoshiki_part chunks until the whole message arrives
+/// and passes unrelated lines through unchanged.
 class InjectLines {
 public:
     [[nodiscard]] std::optional<QByteArray> Take(const QByteArray& line);

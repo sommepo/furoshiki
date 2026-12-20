@@ -74,7 +74,7 @@ const char* const AspectLabels[] = {"Automatic", "Stretch"};
 const reader_core_setting Settings[] = {
     {READER_CORE_SETTING_ASPECT, nullptr, READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(AspectChoices)},
     {READER_CORE_SETTING_VOLUME, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 100, 5, nullptr, 0},
-    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, READER_CORE_CRT_SCREENS, 0, nullptr, 0},
 };
 const char* const* const SettingLabels[] = {AspectLabels, nullptr, nullptr};
 static_assert(std::size(SettingLabels) == std::size(Settings));

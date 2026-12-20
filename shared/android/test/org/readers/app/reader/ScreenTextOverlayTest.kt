@@ -29,6 +29,7 @@ import org.readers.app.reader.mining.CardMedia
 import org.readers.app.reader.mining.Miner
 import org.readers.app.reader.model.ScreenLayout
 import org.readers.app.reader.model.TextLine
+import org.readers.app.reader.cursor.ReadMode
 import org.readers.app.reader.screen.Area
 import org.readers.app.reader.screen.ScreenGeometry
 import org.readers.app.reader.stats.LineAccounting
@@ -282,6 +283,39 @@ class ScreenTextOverlayTest {
         var current: View = TestSupport.find(root, ReaderTextView::class.java)!!
         while (current.parent !is ReaderOverlay) current = current.parent as View
         return current
+    }
+
+    @Test
+    fun lookupModeFindsTheTextWhereThePictureIsNow() {
+        // The texts were placed while the picture stood lower (the screen turned with the game in
+        // the background); since then it has come back where it is, with nothing placing them again.
+        val lower = ScreenGeometry(1920, 1080, listOf(Area(0f, 400f, 1416f, 1080f)), listOf(bottomArea))
+        var now = lower
+        layer.geometrySource = { now }
+        installDictionary()
+        showInGame()
+        now = geometry
+
+        val armedBefore = ReadMode.armed
+        val choicesBefore = ReadMode.choicesUp
+        ReadMode.armed = { true }
+        ReadMode.choicesUp = { false }
+        try {
+            ReadMode.start()
+            TestSupport.await("lookup mode to mark a word") { layer.marks.isNotEmpty() }
+            val popup = awaitPopup("today")
+            // The word in hand is marked where the game draws it now: 今日 in the first row.
+            val mark = layer.marks.single()
+            assertEquals(scaleY(191f), mark.top, 0.5f)
+            assertEquals(scaleY(212f), mark.bottom, 0.5f)
+            val nextTo = (popup.bottom <= mark.top && mark.top - popup.bottom < 40) ||
+                (popup.top >= mark.bottom && popup.top - mark.bottom < 40)
+            assertTrue("popup (${popup.top} to ${popup.bottom}) is next to the word (${mark.top} to ${mark.bottom})", nextTo)
+        } finally {
+            ReadMode.stop()
+            ReadMode.armed = armedBefore
+            ReadMode.choicesUp = choicesBefore
+        }
     }
 
     @Test
@@ -739,7 +773,7 @@ class ScreenTextOverlayTest {
         val note = stub.received("addNote").single().getJSONObject("params").getJSONObject("note")
         assertEquals("日本語::Mining", note.getString("deckName"))
         assertEquals("天気", note.getJSONObject("fields").getString("Expression"))
-        assertEquals("今日は良い<b>天気</b>だ<br>散歩に行こう", note.getJSONObject("fields").getString("Sentence"))
+        assertEquals("今日は良い<b>天気</b>だ散歩に行こう", note.getJSONObject("fields").getString("Sentence"))
         assertEquals("Anki was asked once more before the note was sent", 2, queries(stub).size)
         assertEquals("the note type's first field was asked for once", 1, stub.received("modelFieldNames").size)
 
@@ -1407,7 +1441,7 @@ class ScreenTextOverlayTest {
         assertFalse("answered: the question is gone", question.isShown)
         TestSupport.await("the note to be sent") { stub.received("addNote").isNotEmpty() }
         assertEquals("", sentNote(stub).getString("SentenceAudio"))
-        assertEquals("今日は良い<b>天気</b>だ<br>散歩に行こう", sentNote(stub).getString("Sentence"))
+        assertEquals("今日は良い<b>天気</b>だ散歩に行こう", sentNote(stub).getString("Sentence"))
         assertTrue("nothing was stored in Anki's media", stub.received("storeMediaFile").isEmpty())
         assertFalse("the clip is removed", clips.made.single().exists())
         TestSupport.await("the book") { bookBox() != null }
@@ -1509,7 +1543,7 @@ class ScreenTextOverlayTest {
         letTheQuestionSettle()
         tapAnswer("With audio")
         TestSupport.await("the note to be sent") { stub.received("addNote").isNotEmpty() }
-        assertEquals("今日は良い天気だ<br>散歩に行こう", sentNote(stub).getString("Expression"))
+        assertEquals("今日は良い天気だ散歩に行こう", sentNote(stub).getString("Expression"))
         assertTrue(sentNote(stub).getString("SentenceAudio").startsWith("[sound:"))
     }
 

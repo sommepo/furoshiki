@@ -152,7 +152,7 @@ void WriteSave(const char* what, uint32_t kind) {
     host->saves_written(host->user, GameId, path.c_str(), kind);
 }
 
-void Run() {
+void Run(bool breaks) {
     host->game_loading(host->user);
     // The save is asked for before the game opens it.
     const std::string folder = SaveFolder().string();
@@ -171,6 +171,10 @@ void Run() {
         }
         if (frame == 2) {
             Put(Text, "テストの行");
+        }
+        if (breaks && frame == 4) {
+            host->log(host->user, READER_CORE_LOG_ERROR, "The test core gave up");
+            break;
         }
         if (frame == 3) {
             WriteSave("saved by the game\n", READER_CORE_WRITE_GAME);
@@ -271,7 +275,8 @@ int32_t LoadGame(const char* game_file) {
         std::fill(memory.begin(), memory.begin() + Settings, 0);
     }
     stopping = false;
-    game = std::thread(Run);
+    // "breaks.test" runs, then ends by itself with an error.
+    game = std::thread(Run, std::strcmp(game_file, "breaks.test") == 0);
     return 0;
 }
 

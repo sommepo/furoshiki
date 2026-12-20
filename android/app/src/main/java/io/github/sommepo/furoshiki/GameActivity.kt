@@ -75,6 +75,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         HomeScreen.setPlaying(this, path, key, gameId)
         Places.refreshCores(this)
         Console.use(key)
+        io.github.sommepo.furoshiki.reader.ui.CrtSettings.never = key == "3ds" || key == "nds"
         // The controller's buttons as this console has them (the mapping screen's layer, ButtonMap).
         ReaderSettings.console = key
         migratePadMap(this)
@@ -142,6 +143,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         ocr = io.github.sommepo.furoshiki.ocr.OcrSource(this, io.github.sommepo.furoshiki.ocr.SurfaceFrames(surface), gameId) { resumedNow && !inMenu && !leaving && started }
         ocr?.onNoEngine = { askForEngine() }
+        ocr?.onTextWithoutArea = { askWhereText() }
         ReaderSession.ocrActive = ocr != null
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onMenuChord = { showMenu() }
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onGuideChord = { shoulder ->
@@ -238,7 +240,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    // ---- Resume reading: the game goes on where it was quit (home/AGENTS.md, "Resume reading") ----
+    // ---- Resume reading: the game goes on where it was quit ----
 
     /** Not for the Switch (Eden has no savestates) nor a core that says it has no slots. */
     private fun resumes(): Boolean = started && hasStates()
@@ -632,11 +634,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The buttons read again: the page may have changed them while the game stood behind it.
         nintendoFace = FaceButtons.nintendo(this)
         FaceButtons.forgetHandSwap(this)
+        FaceButtons.install(this)
         keySettings = ReaderSettings(this)
         chordList = null
         loadPad()
         steam.start()
-        if (started) ReaderSession.onSettingsChanged()
+        if (started) {
+            ReaderSession.onSettingsChanged()
+            // The CRT filter, changed on its page while the game stood behind it.
+            io.github.sommepo.furoshiki.reader.ui.CrtSettings.load(this)
+        }
         ocr?.reload()
         // The menu's button with the on-screen buttons, as they are set now.
         showMenuButton(ReaderGlue.wantsTouchButtons())
@@ -644,6 +651,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         reopenMenu()
         applyPause()
         putDrawerAway(false)
+        // Settings' Toolbar switch, changed while the game was behind them.
+        val toolbar = LowerKeys.wanted(this)
+        if (!ReaderSettings.hasSecondDisplay(this) && toolbar != (drawer != null)) setToolbarShown(toolbar)
     }
 
     override fun onPause() {
@@ -852,6 +862,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private var drawerHandle: android.view.View? = null
     private var drawer: android.view.View? = null
+    private var drawerFrame: FrameLayout? = null
 
     /**
      * Where there is no second display the keys lie over the game's foot, out of sight until the
@@ -859,6 +870,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * where the keys are switched off (the game's menu).
      */
     private fun addDrawer(frame: FrameLayout) {
+        drawerFrame = frame
         val second = ReaderSettings.hasSecondDisplay(this)
         if (second || !LowerKeys.wanted(this)) return
         val density = resources.displayMetrics.density
@@ -883,6 +895,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         })
         drawer = keys
         drawerHandle = handle
+    }
+
+    /**
+     * The Game menu's toolbar row: the same switch as Settings' Toolbar, applied to the game at
+     * once. With it off the Game menu stays on Back and on Select and Start held together.
+     */
+    private fun setToolbarShown(on: Boolean) {
+        LowerKeys.want(this, on)
+        if (on) {
+            if (drawer == null) drawerFrame?.let { addDrawer(it) }
+        } else {
+            drawer?.let { it.animate().cancel(); drawerFrame?.removeView(it) }
+            drawerHandle?.let { drawerFrame?.removeView(it) }
+            drawer = null
+            drawerHandle = null
+            drawerBefore = null
+        }
     }
 
     private fun showDrawer(open: Boolean) {
@@ -1150,6 +1179,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         row(MENU_TOUCH, if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !settings.twoScreens) {
             toggleTouchButtons()
         }
+        // The toolbar along the foot (its handle and drawer), where there is no second display.
+        val toolbar = LowerKeys.wanted(this)
+        row(MENU_TOOLBAR, if (toolbar) R.string.game_menu_toolbar_off else R.string.game_menu_toolbar_on, !ReaderSettings.hasSecondDisplay(this)) {
+            setToolbarShown(!toolbar)
+        }
         // The session's figures in the corner over the game, the same switch as the setting.
         row(MENU_STATS, if (settings.sessionHud) R.string.game_menu_stats_off else R.string.game_menu_stats_on, host != null) {
             settings.sessionHud = !settings.sessionHud
@@ -1343,6 +1377,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    /**
+     * Where the game's text is, asked once for each game no script reads, as its first text stands
+     * on the screen. Until an area is set the lower third is read.
+     */
+    private fun askWhereText() {
+        if (!started || leaving || inMenu || isFinishing || gameId.isBlank()) return
+        val kept = getSharedPreferences("ocr-area-asked", MODE_PRIVATE)
+        if (kept.getBoolean(gameId, false)) return
+        kept.edit().putBoolean(gameId, true).apply()
+        menu(R.string.ocr_where_title).message(getString(R.string.ocr_where))
+            .row(getString(R.string.ocr_where_choose)) { setUpOcr() }
+            .row(getString(R.string.ocr_not_now)) {
+                android.widget.Toast.makeText(this, getString(R.string.ocr_where_later), android.widget.Toast.LENGTH_LONG).show()
+            }
+            .overGame()
+    }
+
     /** Says over the game how the OCR engine's download ended, once. */
     private var ocrDownloadWatch: ((io.github.sommepo.furoshiki.ocr.OcrDownload.Status) -> Unit)? = null
 
@@ -1394,18 +1445,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 applyPause()
                 return@copyFrame
             }
-            io.github.sommepo.furoshiki.ocr.OcrSetup(
+            ocrSetup = io.github.sommepo.furoshiki.ocr.OcrSetup(
                 this, bitmap, rect, source.game,
                 read = { areas -> source.read(bitmap, rect, areas) },
                 // Beside a script, no area left is no OCR at all (never the lower third).
                 onSave = { if (scripted && it.areas.isEmpty()) source.forget() else source.setGame(it) },
                 onClosed = {
+                    ocrSetup = null
                     inMenu = false
                     applyPause()
                     hideBars()
                 },
                 scripted = scripted,
-            ).show()
+            ).also { it.show() }
         }
     }
 
@@ -1903,7 +1955,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** Whether the device's own buttons come by their Nintendo letters (FaceButtons), read as the game comes to the front. */
     private var nintendoFace = false
 
+    /** The screen that sets up text areas, while it is open: the Steam Controller's events come here, and are its. */
+    private var ocrSetup: io.github.sommepo.furoshiki.ocr.OcrSetup? = null
+
     override fun dispatchKeyEvent(raw: KeyEvent): Boolean {
+        ocrSetup?.let { return it.sendKey(raw) }
         // The face buttons by place, whatever the device's letters (FaceButtons).
         val event = FaceButtons.byPlace(raw, nintendoFace)
         // What is held, for the input drawn in lookup mode (nothing is kept unless that is on).
@@ -2022,6 +2078,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        ocrSetup?.let { return it.sendMotion(event) }
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return super.dispatchGenericMotionEvent(event)
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.Input.motion(
             event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y),
@@ -2113,6 +2170,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         private const val MENU_VOLUME = "volume"
         private const val MENU_TOUCH = "touch"
         private const val MENU_STATS = "stats"
+        private const val MENU_TOOLBAR = "toolbar"
         private const val MENU_POPUP = "popup"
         private const val MENU_ANKI = "anki"
         private const val MENU_DICTIONARIES = "dictionaries"

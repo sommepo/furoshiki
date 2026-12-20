@@ -6,25 +6,11 @@ package org.readers.app.reader
 import android.content.SharedPreferences
 
 /**
- * The controller's buttons and what each does: the model of the controller mapping screen, the
- * desktop program's alike (shared/controllers/controllers.json has the actions and the inputs).
- *
- * Buttons are Android's key codes. Two layers, in the reader's preferences:
- *  - all consoles: the settings as they always were (the pointer's, the statistics', the next
- *    choice's, the lookup menu's button), and `reader_button_action_<code>` = an action's id, or
- *    "none", for any other action put on a button;
- *  - one console: the same keys followed by `@<console>` (`reader_cursor_button@ps2`,
- *    `reader_button_action_106@psp`), which win over all consoles' while a game of it plays.
- *
- * Within a layer an action is on one button and a button does one thing: [assign] takes the
- * action off its other buttons and frees the button first. On a console's layer what comes from
- * all consoles is shadowed rather than changed ("-1", "none" there). Beside its button an action
- * may be on one combo, two buttons held together ([setCombo], [chords]).
- *
- * The game's own buttons are here as well, with the desktop's keys: `pad_button_<id>` is the
- * input (south, l2...: the controller's button, by where it lies) that presses the console's
- * button `<id>`; by itself each is its own, "none" is nothing. A console's layer the same way
- * (`pad_button_south@psp`). [assignPad] swaps, so that no two are on one button of the controller.
+ * Controller bindings use Android key codes. Keys suffixed with @<console> override
+ * global bindings without modifying them. Use -1 or "none" to mask an inherited binding.
+ * [assign] enforces one action per button within a layer. A separate two-button chord
+ * can trigger the same action. [assignPad] swaps game inputs to avoid duplicates.
+ * See shared/controllers/controllers.json for the action and input IDs.
  */
 object ButtonMap {
     const val ACTION_PREFIX = "reader_button_action_"

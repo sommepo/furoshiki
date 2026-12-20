@@ -282,8 +282,6 @@ object ReaderSession {
             prefs.readInputShown,
         )
         ReaderNative.setAudioCapture(prefs.captureAudio, prefs.audioHistorySeconds)
-        CrtSettings.switchOffOnce(app)
-        seedCrtLook(app)
         CrtSettings.load(app)
         applyTextHookSettings()
         main.removeCallbacks(heartbeat)
@@ -308,14 +306,6 @@ object ReaderSession {
             media?.cleanFrameSource = keepClean
             setReading(keepReading)
         }
-    }
-
-    /** The CRT picture's first look on this app ([Console.CRT_FIRST_LOOK]), kept once when nothing is kept yet. */
-    private fun seedCrtLook(context: Context) {
-        val look = Console.CRT_FIRST_LOOK ?: return
-        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-        if (prefs.contains(CrtSettings.KEY)) return
-        prefs.edit().putString(CrtSettings.KEY, look).apply()
     }
 
     /** Ends the session and saves pending activity. Main thread. */

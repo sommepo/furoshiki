@@ -1,0 +1,15 @@
+{
+  "about": "The CRT filter's preview (home/src/preview_shots.cpp, android PreviewShots.kt): each platform by VNDB's name, the lines its picture is drawn with, whether its pixels are square (a handheld's or a computer's), and the VNDB screenshot shown where no game of the library has one. A platform without one (the two-screen handhelds) takes no screenshots: its settings show those for all consoles. The pictures are downloaded by the user's device and are in no build.",
+  "first": "drc",
+  "platforms": {
+    "ps1": {"lines": 240, "square": false, "url": "https://t.vndb.org/sf/47/85647.jpg"},
+    "ps2": {"lines": 448, "square": false, "url": "https://t.vndb.org/sf/33/8833.jpg"},
+    "drc": {"lines": 480, "square": false, "url": "https://t.vndb.org/sf/03/18303.jpg"},
+    "psp": {"lines": 272, "square": true, "url": "https://t.vndb.org/sf/90/18890.jpg"},
+    "nds": {"lines": 192, "square": true},
+    "n3d": {"lines": 240, "square": true},
+    "psv": {"lines": 544, "square": true, "url": "https://t.vndb.org/sf/44/112044.jpg"},
+    "swi": {"lines": 720, "square": true, "url": "https://t.vndb.org/sf/11/153211.jpg"},
+    "win": {"lines": 480, "square": true, "url": "https://t.vndb.org/sf/60/1360.jpg"}
+  }
+}

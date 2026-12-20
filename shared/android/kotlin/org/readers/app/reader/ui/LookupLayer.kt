@@ -815,6 +815,11 @@ class LookupLayer(
         popup.pad = pad
     }
 
+    /** The controller's buttons are called otherwise now, or lookup mode moved the tabs to L2 and R2. */
+    fun padNamesChanged() {
+        popup.padNamesChanged()
+    }
+
     /** A step through the open popup (PopupKeys: the left stick). */
     fun entry(step: Int, fallback: Int) {
         if (isOpen) popup.entry(step, fallback)

@@ -32,6 +32,7 @@
 #include "core_json.h"
 #include "core_session.h"
 #include "game_id.h"
+#include "ocr/area_pad.h"
 #include "install_discs.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
@@ -49,7 +50,6 @@
 #include "save_sync_pc.h"
 #endif
 
-#define READER_CRT_NO_FRAME // the host in a core draws the picture, and no tube's frame round it
 #include "reader/core/crt.h"
 #include "reader/core/crt_jni.h"
 
@@ -610,6 +610,13 @@ JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject, jstring core_path, js
         return env->NewStringUTF(error.c_str());
     }
     Reader::Emu::SetSession(g_session.get());
+    // A core from before the kinds of screen draws the older settings that come nearest.
+    const reader_core_info& info = g_session->Info();
+    const auto* const end = info.settings + info.setting_count;
+    const auto* const crt = std::find_if(info.settings, end, [](const reader_core_setting& setting) {
+        return std::string_view(setting.key) == READER_CORE_SETTING_CRT;
+    });
+    Reader::Crt::SetOldCore(crt != end && crt->high < READER_CORE_CRT_SCREENS);
     return nullptr;
 }
 
@@ -717,6 +724,28 @@ JNIEXPORT void JNICALL GAME(pointer)(JNIEnv*, jobject, jint screen, jfloat x, jf
     }
 }
 
+// Placing an OCR text area with a controller (ocr/OcrPad.kt): one at a time, on the UI's thread.
+static Ocr::AreaPad g_area_pad;
+
+JNIEXPORT void JNICALL GAME(areaPadOpen)(JNIEnv*, jobject) {
+    g_area_pad = Ocr::AreaPad{};
+}
+
+JNIEXPORT jfloatArray JNICALL GAME(areaPadStep)(JNIEnv* env, jobject, jfloat move_x, jfloat move_y, jfloat size_x, jfloat size_y,
+                                                jint pad_x, jint pad_y, jfloat seconds, jfloat aspect, jfloat x, jfloat y,
+                                                jfloat width, jfloat height) {
+    Ocr::AreaBox area{x, y, width, height};
+    if (!g_area_pad.Step({move_x, move_y, size_x, size_y, pad_x, pad_y}, seconds, aspect, area)) {
+        return nullptr;
+    }
+    const jfloat values[4]{area.x, area.y, area.width, area.height};
+    const jfloatArray out = env->NewFloatArray(4);
+    if (out != nullptr) {
+        env->SetFloatArrayRegion(out, 0, 4, values);
+    }
+    return out;
+}
+
 JNIEXPORT void JNICALL GAME(mouse)(JNIEnv*, jobject, jfloat x, jfloat y, jboolean left, jboolean right) {
     if (g_session) {
         const uint32_t flags = (left != JNI_FALSE ? READER_CORE_POINTER_PRESSED : 0u) |
@@ -821,10 +850,10 @@ JNIEXPORT jint JNICALL GAME(adoptStates)(JNIEnv* env, jobject, jstring states, j
     return Saves::AdoptOldStates(std::filesystem::path(FromJava(env, states)), FromJava(env, file), FromJava(env, id));
 }
 
-/// The CRT sliders live in this library (the settings page's), the shader's values in the core.
+/// The CRT filter's settings live in this library (the settings page's), the shader's values in the core.
 JNIEXPORT void JNICALL GAME(sendCrt)(JNIEnv*, jobject) {
     static std::string sent;
-    std::string now = Reader::Crt::Serialize();
+    std::string now = Reader::Crt::ForCore();
     if (g_session && now != sent) {
         sent = now;
         g_session->ApplySettings({{READER_CORE_SETTING_CRT, std::move(now)}});

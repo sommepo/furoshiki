@@ -3,7 +3,7 @@
 
 #pragma once
 
-// The engine's files, as written to disk and read back mapped (docs/dictionary-engine.md).
+// The engine's files, as written to disk and read back mapped.
 // Every number is little-endian, as on every machine the apps run on.
 //
 // A dictionary is a folder, written once:

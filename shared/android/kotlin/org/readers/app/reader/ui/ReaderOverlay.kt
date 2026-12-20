@@ -240,19 +240,6 @@ class ReaderOverlay(
                 }
             }
         }
-        // The tube's frame around the picture, under everything else (CrtFrameView). Not on the
-        // second display, which shows no game.
-        if (!secondary) {
-            addView(
-                CrtFrameView(context) {
-                    screenText.screenAreas(ScreenLayout.SCREEN_GAME).firstOrNull()?.let {
-                        android.graphics.RectF(it.left, it.top, it.right, it.bottom)
-                    }
-                },
-                0,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            )
-        }
         addView(screenText, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
@@ -1369,6 +1356,7 @@ class ReaderOverlay(
 
     private val readLookup = Runnable {
         if (!ReadMode.active || ReadMode.choicesUp()) return@Runnable
+        refreshReadTexts()
         val word = readWords.getOrNull(readIndex) ?: return@Runnable
         val text = readTexts.getOrNull(word.text) ?: return@Runnable
         val span = readResizedSpan ?: word.span
@@ -1377,6 +1365,20 @@ class ReaderOverlay(
     }
 
     override fun hasReadableText(): Boolean = screenText.texts.isNotEmpty()
+
+    /**
+     * Where the texts lookup mode walks are drawn now. The game's picture may have moved since
+     * they were taken (the screen turned while the game was in the background), and a popup placed
+     * by the old places covers the line. A tap places them again first; so does every step here.
+     * The words stay as they are: the same lines, only placed again.
+     */
+    private fun refreshReadTexts() {
+        screenText.refresh()
+        val now = screenText.texts
+        if (now.size == readTexts.size && now.indices.all { now[it].presented === readTexts[it].presented }) {
+            readTexts = now
+        }
+    }
 
     /** Whether lookup mode was on at its last change: going into the popup and out is no new start. */
     private var readModeWasOn = false
@@ -1387,6 +1389,8 @@ class ReaderOverlay(
 
     override fun onReadModeChanged() {
         if (secondary) return
+        // The popup's tab marks: L2 and R2 in lookup mode, L1 and R1 outside it.
+        lookups.padNamesChanged()
         val started = ReadMode.active && !readModeWasOn
         readModeWasOn = ReadMode.active
         if (ReadMode.active) {
@@ -1470,6 +1474,8 @@ class ReaderOverlay(
     }
 
     private fun rebuildReadWords(resetPosition: Boolean) {
+        // The picture may have moved since the texts were last placed, as before a tap.
+        screenText.refresh()
         val texts = screenText.texts.toList()
         val token = ++readBuildToken
         if (texts.isEmpty()) {
@@ -1644,13 +1650,11 @@ class ReaderOverlay(
         }
         // Bottom controller hints.
         if (ReadMode.showHints && !choices) {
-            val closeBtn = when (androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getString("furoshiki_pad_layout", "")) {
-                "nintendo" -> "B"
-                "playstation" -> "✕"
-                else -> "A"
-            }
-            val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  L1/R1 TAB  ·  R3 BACK TO TEXT  ·  $closeBtn CLOSE"
-            else "D-PAD WORD  ·  L1/R1 NEXT NEW WORD  ·  L2/R2 TAB  ·  R-STICK RESIZE/SCROLL  ·  R3 POPUP"
+            val names = PadNames.current(context)
+            // The button that steps into the popup and out: R3, or L3 where R3 turns lookup mode on.
+            val into = if (ReadMode.intoPopupButton == android.view.KeyEvent.KEYCODE_BUTTON_THUMBL) names.l3 else names.r3
+            val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  ${names.l1}/${names.r1} TAB  ·  $into BACK TO TEXT  ·  ${names.south} CLOSE"
+            else "D-PAD WORD  ·  ${names.l1}/${names.r1} NEXT NEW WORD  ·  ${names.l2}/${names.r2} TAB  ·  R-STICK RESIZE/SCROLL  ·  $into POPUP"
             val tw = readHudText.measureText(hint)
             val padX = dp(12f).toFloat()
             val padY = dp(6f).toFloat()

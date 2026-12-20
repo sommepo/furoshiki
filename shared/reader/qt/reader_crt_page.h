@@ -12,9 +12,8 @@ class ReaderSettings;
 }
 
 /**
- * The CRT picture's page of the reader's settings: a switch, a choice of ready-made looks
- * and a slider for everything the picture is made of. The same file in every reader fork,
- * and built from the table in reader/core/crt.h: nothing here names a slider.
+ * The CRT filter's page of the reader's settings, built from the table in reader/core/crt.h:
+ * nothing here names a row.
  */
 namespace ReaderCrtPage {
 

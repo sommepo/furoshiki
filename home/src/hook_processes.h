@@ -3,11 +3,11 @@
 
 #pragma once
 
-// The programs running on this computer that a hook could be started against (docs/hooks.md):
+// The programs running on this computer that a hook could be started against:
 // on Windows each program with a window, by its window's title; on Linux this user's processes,
 // each with the title of its window on the X display where it has one (x11_windows.h). A Windows program that Wine or Proton runs on Linux
 // (the Steam Deck) is listed under its Windows name, "game.exe", so that a title finds it as it
-// does on Windows: docs/hooks.md, "Windows games on Linux". READER_HOME_FAKE_PROGRAMS stands in
+// does on Windows. READER_HOME_FAKE_PROGRAMS stands in
 // for them in tests and pictures: "PID|name|window title" separated by ";", a PID of "?" meaning
 // the real process of that name, left out while none runs.
 

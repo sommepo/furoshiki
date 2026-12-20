@@ -1,12 +1,8 @@
 // SPDX-FileCopyrightText: PCSX2 Reader fork contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// PCSX2 Reader as a core of Reader Home, the one program (Reader Home's docs/one-program.md,
-// cores/reader_core.h): PCSX2's emulator (the PCSX2 library, its GS renderers with the CRT
-// picture) without a frontend of its own. Reader Home gives it the window to draw into, the
-// controller and the settings, and reads the game: this file hands it what the fork's own
-// reader/core/emulator.cpp hands the reader's engine in the app (the engine is in the program
-// here), through reader_core_host.
+// Implement the core interface in cores/reader_core.h. The host supplies the window,
+// input and settings. Forward emulator events to the host through reader_core_host.
 //
 // It is that file's twin: PCSX2's files call the same Reader::Emu functions
 // (reader/core/emulator.h, at their "Reader fork" comments), and a core build links this file
@@ -176,7 +172,7 @@ const reader_core_setting CoreSettings[] = {
     // The wide picture (the program's "Wide picture" row too): for a game with a recipe, with the
     // picture's shape left automatic.
     {"ps2.wide", "Ultrawide aspect", READER_CORE_SETTING_CHOICE, "off", 0, 0, 0, READER_CHOICES(WideChoices)},
-    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, READER_CORE_CRT_SCREENS, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
 #undef READER_CHOICES

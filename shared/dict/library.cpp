@@ -237,7 +237,32 @@ struct Library::Loaded {
         if (fs::exists(folder / "zdict.bin", ec) && !ec) {
             trained = ReadFile(folder / "zdict.bin");
         }
+        info.meta_mode = SampledMetaMode();
         return true;
+    }
+
+    /// The mode of most of up to 64 meta rows spread over the table (a kanji dictionary's own
+    /// rows where it has no others).
+    [[nodiscard]] std::string SampledMetaMode() const {
+        const Table<MetaRecord>& rows = metas.count > 0 ? metas : kanji_metas;
+        if (rows.count == 0) {
+            return {};
+        }
+        const std::uint32_t samples = std::min<std::uint32_t>(rows.count, 64);
+        std::vector<std::pair<std::string_view, int>> seen;
+        for (std::uint32_t i = 0; i < samples; ++i) {
+            const std::uint64_t at = static_cast<std::uint64_t>(i) * rows.count / samples;
+            const std::string_view mode = String(rows.records[at].mode);
+            auto it = std::find_if(seen.begin(), seen.end(), [&](const auto& one) { return one.first == mode; });
+            if (it == seen.end()) {
+                seen.emplace_back(mode, 1);
+            } else {
+                ++it->second;
+            }
+        }
+        const auto most = std::max_element(seen.begin(), seen.end(),
+                                           [](const auto& a, const auto& b) { return a.second < b.second; });
+        return std::string(most->first);
     }
 
     /// Items of keys.bin (or meta_keys.bin) with this hash.

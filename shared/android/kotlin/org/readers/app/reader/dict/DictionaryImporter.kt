@@ -107,7 +107,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
     }
 
     /**
-     * The import into the dictionary engine's library (docs/dictionary-engine.md): the engine reads
+     * The import into the dictionary engine's library: the engine reads
      * the zip itself, on several threads, and writes the dictionary's files; it joins the library
      * when whole. The caller compacts the library once a batch is over (DictionaryDatabase.compact).
      */

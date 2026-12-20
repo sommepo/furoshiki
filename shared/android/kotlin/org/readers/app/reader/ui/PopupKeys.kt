@@ -45,6 +45,11 @@ object PopupKeys {
     var padInUse = false
         private set
 
+    /** The controller in the hand is another kind (PadNames): every popup's marks are named again. */
+    fun namesChanged() {
+        layers.mapNotNull { it.get() }.forEach { it.padNamesChanged() }
+    }
+
     /** The input was a controller ([pad]) or a finger: every popup's marks follow. */
     fun inputFrom(pad: Boolean) {
         if (padInUse == pad) return

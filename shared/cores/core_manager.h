@@ -3,8 +3,7 @@
 
 #pragma once
 
-// The core manager: what both apps need to know about the cores installed, without Qt and
-// without loading a core (docs/layout.md, "Cores"; home/docs/cores.md).
+// Inspect installed cores without loading them or linking Qt.
 //
 // - Finding the installed cores in the cores folders, a folder per core or a file per core.
 // - Reading each core's core.json.
@@ -13,8 +12,7 @@
 // - The script interface version: a core says which one it offers, a script which one it was
 //   written for, and a script for another version is refused with a message.
 //
-// The desktop program (home/src) calls it today. The Android app is to call it through its
-// native library (docs/layout.md, "The core manager on Android").
+// Shared by the desktop host and the Android native library.
 
 #include <cstdint>
 #include <filesystem>

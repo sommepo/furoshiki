@@ -38,8 +38,7 @@ class AnkiIndex {
     data class Found(val answer: Answer, val notes: List<Long> = emptyList())
 
     /**
-     * How well a word is known, by its notes' cards (Furochibi's word marks, after Jiten
-     * Reader's states): [ABSENT] no note, [NEW] notes whose cards are not learnt yet, [WEAK]
+     * How well a word is known, by its notes' cards: [ABSENT] no note, [NEW] notes whose cards are not learnt yet, [WEAK]
      * learnt but not as well as [Grading.known] asks, [KNOWN] well known. [NOT_READY] while the
      * deck, or how well its notes are known, has not been read for this source and grading.
      */
@@ -73,7 +72,7 @@ class AnkiIndex {
         return if (notes.isNullOrEmpty()) Found(Answer.ABSENT) else Found(Answer.PRESENT, notes.toList())
     }
 
-    /** How well [value] is known: by the best of its notes (as Jiten Reader takes a word's best card). */
+    /** Use the highest familiarity level among the notes for [value]. */
     @Synchronized
     fun levelOf(source: Source, grading: Grading, value: String): Level {
         if (held != source) return Level.NOT_READY

@@ -95,6 +95,9 @@ core_file() {
     xsystem4) echo "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
     xsystem4_rancex) echo "$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
     openbgi) echo "$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
+    # The cores that use the computer's own emulators (cores/retro/build.sh). The ones with a window of
+    # their own need cores/external/start, which the computer they go to supplies.
+    gba|md|nes|pce|wii|gc|ps3|xbox|app) echo "$root/../cores/retro/build-core/bin/reader_core_$1.so" ;;
     *) echo "package-linux: no core called $1" >&2; return 1 ;;
   esac
 }
@@ -129,7 +132,7 @@ if [ -x "$build/reader-replay" ]; then
   install -m 755 "$build/reader-replay" "$out/furoshiki-replay"
   "$strip" --strip-unneeded "$out/furoshiki-replay"
 fi
-# Frida's frida-inject, which runs Agent's scripts (docs/hooks.md; tools/fetch-hooks.sh linux
+# Frida's frida-inject, which runs Agent's scripts (tools/fetch-hooks.sh linux
 # fetches it into the build folder). Without it the program fetches it at first use.
 if [ -f "$build/hooks/frida-inject" ]; then
   mkdir -p "$out/hooks"

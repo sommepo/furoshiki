@@ -52,6 +52,18 @@ object GameNative {
     /** Sends normalized touch coordinates (`0..1`) to [screen]. */
     external fun pointer(screen: Int, x: Float, y: Float, pressed: Boolean)
 
+    /** Placing an OCR text area with a controller (shared/ocr/area_pad.h): starts again. */
+    external fun areaPadOpen()
+
+    /**
+     * Goes on by [seconds] with the controller as it is: the area's new x, y, width and height,
+     * or null when it has not changed.
+     */
+    external fun areaPadStep(
+        moveX: Float, moveY: Float, sizeX: Float, sizeY: Float, padX: Int, padY: Int,
+        seconds: Float, aspect: Float, x: Float, y: Float, width: Float, height: Float,
+    ): FloatArray?
+
     /** The game's mouse on the first screen: where it is (`0..1`) and which of its buttons are down. */
     external fun mouse(x: Float, y: Float, left: Boolean, right: Boolean)
 

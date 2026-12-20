@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Furoshiki: one front for the reader apps, and (built with HOME_CORES) the one program that
-// plays their games itself, each emulator a core it loads (docs/one-program.md).
+// plays their games itself, each emulator a core it loads.
 //   reader-home [--script FILE] [--dry-run] [--window] [--play FILE | --lines ID] [--pair LINK | LINK]
 // --script runs a test's commands (home_window.h); --dry-run starts no app and says what it
 // would have started; --window keeps it out of full screen whatever the settings say; --play
 // plays a game here at once, with the core whose console's files it is (HOME_CORES); --pair (or
 // the link alone, as a URL handler for readersync: hands it) sets save sync up from a pairing
-// link (docs/pairing.md) and shows the settings window's Save sync tab.
+// link and shows the settings window's Save sync tab.
 
 #include <cstdio>
 #include <mutex>

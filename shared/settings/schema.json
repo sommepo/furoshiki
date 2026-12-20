@@ -34,6 +34,13 @@
     { "key": "picture.crt", "type": "text", "default": "", "layers": ["game", "console", "all"], "carry": "device",
       "was": { "desktop": "program/settings.json picture.crt over program/reader/reader.ini picture/crt", "android": "reader_crt" } },
 
+    { "key": "picture.screen", "type": "text", "default": "", "layers": ["game", "console", "all"], "carry": "device",
+      "about": "The CRT filter. The older picture.crt is read once and kept for earlier versions.",
+      "was": { "desktop": "program/settings.json picture.screen", "android": "reader_crt_screen" } },
+
+    { "key": "picture.screen_in_menus", "type": "bool", "default": false, "layers": ["device"], "carry": "device",
+      "was": { "desktop": "QSettings crt_in_menus", "android": "reader_crt_in_menus" } },
+
     { "key": "popup.theme", "type": "text", "default": "auto", "layers": ["game", "console", "all"], "carry": "device",
       "was": { "desktop": "reader.ini reader_popup_theme, layer popup.theme", "android": "reader_popup_theme" } },
     { "key": "popup.opacity", "type": "int", "low": 0, "high": 100, "default": 80,

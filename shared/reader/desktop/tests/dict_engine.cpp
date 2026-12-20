@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The dictionary engine (docs/dictionary-engine.md) against the SQLite database it is to
+// The dictionary engine against the SQLite database it is to
 // replace, with real dictionaries: every row of every dictionary, then the same lookups.
 //   READER_COMPARE_SQLITE=library.db READER_COMPARE_ENGINE=folder reader_desktop_tests "[.engine-compare]"
 // The ordinary dictionary tests run on the engine too: READER_DICT_BACKEND=engine.
@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <quazip.h>
 #include <quazipfile.h>
+#include <zlib.h>
 #include "dict/format.h"
 #include "dict/library.h"
 #include "dict/zip_reader.h"
@@ -606,4 +607,69 @@ TEST_CASE("Dictionary library: the index files have the bytes they always had", 
     CHECK(metas == expected("meta_keys.bin"));
     CHECK(library.Uncovered() == 0);
     CHECK(library.FindTerms({"三語"}).size() == 1);
+}
+
+TEST_CASE("Dictionary library: a meta dictionary's rows say whether it is pitch or frequency",
+          "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const auto meta = [&](const char* title, const QByteArray& rows) {
+        const QString path = folder.filePath(QString::fromUtf8(title) + QStringLiteral(".zip"));
+        WriteZip(path, {{QStringLiteral("index.json"), IndexJson(title, "r1")},
+                        {QStringLiteral("term_meta_bank_1.json"), rows}});
+        return path.toStdString();
+    };
+    const fs::path root = LibraryFolder(folder);
+    {
+        Dict::Library library(root.string());
+        // Neither title nor description says pitch: the rows do.
+        REQUIRE(library.Import(meta("NHK", R"([["橋","pitch",{"reading":"はし","pitches":[{"position":1}]}],)"
+                                           R"(["箸","pitch",{"reading":"はし","pitches":[{"position":0}]}]])")).ok);
+        REQUIRE(library.Import(meta("Counts", R"([["橋","freq",120],["箸","freq",900]])")).ok);
+        REQUIRE(library.Import(SmallDictionary(folder, "Words", "語").toStdString()).ok);
+        const std::vector<Dict::DictionaryInfo> now = library.Dictionaries();
+        REQUIRE(now.size() == 3);
+        CHECK(now[0].meta_mode == "pitch");
+        CHECK(now[1].meta_mode == "freq");
+        CHECK(now[2].meta_mode.empty());
+    }
+    // Opened again from its files, as an older import is.
+    Dict::Library again(root.string());
+    CHECK(again.Dictionaries()[0].meta_mode == "pitch");
+    CHECK(again.Dictionaries()[1].meta_mode == "freq");
+}
+
+TEST_CASE("Zip: a deflated bank whose recorded CRC is wrong is still read", "[reader][dictionary][library-files]") {
+    // As in two published pitch dictionaries (NHK 2016, 大辞泉): term_meta_bank_1.json inflates to
+    // its stated size and is valid, but the CRC in both headers is another file's.
+    QTemporaryDir folder;
+    const QByteArray bank = R"([["橋","pitch",{"reading":"はし","pitches":[{"position":1}]}]])";
+    const QString path = folder.filePath(QStringLiteral("wrong-crc.zip"));
+    WriteZip(path, {{QStringLiteral("index.json"), IndexJson("WrongCrc", "r1")},
+                    {QStringLiteral("term_meta_bank_1.json"), bank}});
+    QFile file(path);
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    QByteArray bytes = file.readAll();
+    file.close();
+    const quint32 crc = static_cast<quint32>(crc32(0L, reinterpret_cast<const Bytef*>(bank.constData()), bank.size()));
+    const QByteArray right(reinterpret_cast<const char*>(&crc), 4);
+    const quint32 other = crc ^ 0x5A5A5A5Au;
+    const QByteArray wrong(reinterpret_cast<const char*>(&other), 4);
+    REQUIRE(bytes.count(right) >= 2); // the local header, the central directory, any data descriptor
+    bytes.replace(right, wrong);
+    REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(bytes);
+    file.close();
+
+    std::string error;
+    Dict::ZipArchive zip;
+    REQUIRE(zip.Open(path.toStdString(), error));
+    std::string out;
+    REQUIRE(zip.Read(*zip.Find("term_meta_bank_1.json"), out));
+    CHECK(out == bank.toStdString());
+
+    Dict::Library library(LibraryFolder(folder));
+    const Dict::ImportResult result = library.Import(path.toStdString());
+    CHECK(result.ok);
+    CHECK(library.Dictionaries().at(0).meta_mode == "pitch");
 }

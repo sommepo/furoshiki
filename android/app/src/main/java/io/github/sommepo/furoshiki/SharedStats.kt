@@ -14,7 +14,8 @@ import org.json.JSONObject
 
 /**
  * Cross-device reading statistics synchronized through an externally synced folder (e.g.
- * Syncthing), sharing the same format as desktop `home/src/shared_stats.h`. Each device writes
+ * Syncthing) and through the save sync service ([takeFromService]), sharing the same format as
+ * desktop `home/src/shared_stats.h`. Each device writes
  * only its own `<folder>/<device id>.json` to avoid sync conflicts and aggregates all other device
  * files for the Statistics page. Reading goals live in `goals.json` (newest `written` timestamp
  * wins). Files include the save sync `install` ID so `service-<install>.json` snapshots written by
@@ -82,19 +83,74 @@ object SharedStats {
     }.getOrDefault(false)
 
     /**
+     * The other Furoshikis' reading as the save sync service has it (`GET /v1/stats`, each
+     * device's own record), kept as `service-<install>.json` in this app's own storage, in the
+     * folder's format, so that [others] adds them as it adds a synced device's file. The same
+     * as desktop `SharedStats::TakeFromService`: only Furoshiki's records (app "reader-home" and
+     * "furoshi..."), and not this install's own. A file is written only when its reading changed.
+     * Returns how many files changed.
+     */
+    fun takeFromService(context: Context, stats: String): Int =
+        takeFromService(serviceFolder(context), stats, ownInstall(context))
+
+    /** Where [takeFromService] keeps the service's records: this app's own storage, so no access to shared storage is needed. */
+    fun serviceFolder(context: Context) = File(context.filesDir, "stats-service")
+
+    private val INSTALL_FORM = Regex("^[0-9a-f]{8,64}$")
+
+    internal fun takeFromService(folder: File, stats: String, ownInstall: String): Int {
+        val devices = runCatching { JSONObject(stats).optJSONArray("devices") }.getOrNull() ?: return 0
+        if (devices.length() == 0 || (!folder.isDirectory && !folder.mkdirs())) return 0
+        var changed = 0
+        for (i in 0 until devices.length()) {
+            val record = devices.optJSONObject(i) ?: continue
+            val app = record.optString("app")
+            val install = record.optString("id").lowercase()
+            if ((app != "reader-home" && !app.startsWith("furoshi")) || !INSTALL_FORM.matches(install) ||
+                install == ownInstall.lowercase()) continue
+            val days = JSONArray()
+            val source = record.optJSONArray("days") ?: JSONArray()
+            for (d in 0 until source.length()) {
+                val day = source.optJSONObject(d) ?: continue
+                days.put(JSONObject().put("day", day.optString("day")).put("game", day.optString("game"))
+                    .put("chars", day.optLong("chars")).put("active_ms", day.optLong("active_ms")))
+            }
+            val name = record.optString("device").trim()
+            val made = JSONObject().put("format", FORMAT).put("version", 1).put("device", "service-$install")
+                .put("install", install).put("name", name.ifEmpty { app }).put("platform", record.optString("platform"))
+                .put("from", "save sync service").put("games", record.optJSONObject("games") ?: JSONObject())
+                .put("systems", JSONObject()).put("days", days)
+            val file = File(folder, "service-$install.json")
+            val was = runCatching { JSONObject(file.readText()).apply { remove("written") } }.getOrNull()
+            if (was != null && was.toString() == made.toString()) continue
+            val out = JSONObject(made.toString()).put("written", record.optLong("sent"))
+            val part = File(folder, file.name + ".part")
+            if (runCatching { part.writeText(out.toString()); part.renameTo(file) }.getOrDefault(false)) changed++
+        }
+        return changed
+    }
+
+    /**
      * Every other device's reading in the folder, and how many devices that is. Left out:
      * Syncthing's conflict copies (`*.sync-conflict-*`), `service-<this install>.json` (this device
      * as the service has it, written by a desktop), a device's service file when its own file is
      * there too (by the file's "install"), and a device id met twice.
      */
-    fun others(context: Context): Pair<List<Day>, Int> = others(folder(context), deviceId(context), ownInstall(context))
+    fun others(context: Context, withFolder: Boolean = true): Pair<List<Day>, Int> =
+        others(listOfNotNull(if (withFolder) folder(context) else null, serviceFolder(context)), deviceId(context), ownInstall(context))
 
-    internal fun others(folder: File, own: String, ownInstall: String): Pair<List<Day>, Int> {
+    internal fun others(folder: File, own: String, ownInstall: String): Pair<List<Day>, Int> = others(listOf(folder), own, ownInstall)
+
+    /** The same over several folders: the shared one first, then the service's records ([takeFromService]). */
+    internal fun others(folders: List<File>, own: String, ownInstall: String): Pair<List<Day>, Int> {
         val out = ArrayList<Day>()
         var devices = 0
-        val files = folder.listFiles { file ->
-            file.isFile && file.name.endsWith(".json") && !file.name.contains(".sync-conflict-")
-        }?.sortedBy { it.name } ?: return out to 0
+        val files = folders.flatMap { folder ->
+            folder.listFiles { file ->
+                file.isFile && file.name.endsWith(".json") && !file.name.contains(".sync-conflict-")
+            }?.sortedBy { it.name }.orEmpty()
+        }
+        if (files.isEmpty()) return out to 0
         val roots = files.mapNotNull { file ->
             val root = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return@mapNotNull null
             if (root.optString("format") != FORMAT || root.optInt("version") > 1) return@mapNotNull null

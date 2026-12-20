@@ -365,6 +365,9 @@ void ReloadProfile();
 /// The script interface version of the core that plays next (its core.json's script_api, 1 when
 /// it says none). A script written for another version is passed over (Reader::ChooseScript).
 void SetScriptApi(int script_api);
+/// Whether games are read at all (on until said otherwise). Off, no script is chosen, so none
+/// is loaded and no game's code is hooked; the next game loaded, or ReloadProfile, has it.
+void SetReading(bool on);
 /// The script the game `title_id` would be read with but is passed over for its interface
 /// version: its file name and the version it was written for. Nothing when none is. Reads the
 /// files as PrepareFiles does, so it may be asked before a game is loaded.

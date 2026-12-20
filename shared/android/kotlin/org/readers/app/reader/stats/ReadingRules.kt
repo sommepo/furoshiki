@@ -8,9 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Counting rules. Days, sessions and reading time are VN Library's; characters are counted
- * more strictly here (Japanese characters only) and a line shown again within a session is
- * not counted twice.
+ * Count Japanese characters once per distinct line in a reading session.
  *
  * Counts describe text presented during reading, not comprehension.
  */

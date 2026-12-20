@@ -3,7 +3,7 @@
 
 #pragma once
 
-// The one program's settings for playing (docs/one-program.md, "Settings"): one file in Reader
+// The one program's settings for playing: one file in Reader
 // Home's folder, every setting looked up in layers, the first that has it winning:
 //   1. this game          (optional)
 //   2. this console       ("only for the PS2")

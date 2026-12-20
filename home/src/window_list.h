@@ -3,9 +3,7 @@
 
 #pragma once
 
-// The windows open on this computer, and a picture of one (docs/furoshiki-3.md, "A window read
-// by OCR"): what the wizard shows to choose from, and what is sent to the OCR helper four times
-// a second while a title is read from its window.
+// Enumerate windows for the setup wizard and capture the selected window for OCR.
 //
 // On Windows: the visible top-level windows that have a title (EnumWindows), each pictured by
 // PrintWindow, which also gives a window that lies under another. On Linux: the windows of the X
@@ -41,6 +39,18 @@ struct Entry {
 /// The window of that title now: the same one if it is still there (its handle), else the
 /// first of that exact title. Nothing (an empty title) when it is not open.
 [[nodiscard]] Entry Find(const QString& title, quintptr handle = 0);
+/// An open window as FindRenamed weighs it: its title now, and its program's file name where known.
+struct Candidate {
+    QString title;
+    QString program;
+};
+/// The window saved as `saved` after its title changed (a game that shows its chapter or an in-game
+/// date there), as an index of `open`, or -1. Where the game's program is known (`process`), it is
+/// that program's window, the one whose title begins most like the saved one. Where it is not, it is
+/// the only window whose title begins with the same name. A browser shows many pages under one
+/// program, so there both must hold. `others` are the windows of other games in the library, which
+/// are never taken for this one.
+[[nodiscard]] int FindRenamed(const QString& saved, const QString& process, const QList<Candidate>& open, const QStringList& others = {});
 /// Its picture as it is now (its inside, without the frame); null when it cannot be had
 /// (closed, minimized).
 [[nodiscard]] QImage Grab(const Entry& window);

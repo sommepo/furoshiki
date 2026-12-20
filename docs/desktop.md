@@ -47,7 +47,7 @@ Press `F4` to cycle through the five built-in themes: **Mono**, **Paper**, **Kon
 
 ## Display and video
 
-- A CRT filter is available on every console except PS Vita, with presets and sliders for scanlines, phosphor mask, and screen curvature. On Windows HDR displays, lit phosphor highlights can exceed SDR white on Dreamcast, PSP, and PS2.
+- A CRT filter is available on every console except PS Vita, DS, and 3DS (**Settings › Display › CRT filter**). Choose a kind of screen, such as a television or a Trinitron, see it at once on a screenshot, and adjust its strength and frame, for all consoles or one. On Windows HDR displays, lit phosphor highlights can exceed SDR white on Dreamcast, PSP, and PS2.
 - Resolution scaling and per-core graphics options can be set globally, per console, or per game.
 
 <p align="center"><img src="../home/publish/media/lookup-remember11.gif" width="760" alt="Remember11 on PS2 on Windows with the optional CRT filter enabled while hovering words for dictionary popups"></p>

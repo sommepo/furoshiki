@@ -47,7 +47,7 @@ class OcrSource(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Ocr").apply { priority = Thread.MIN_PRIORITY + 1 } }
     private val areas = OcrAreas(File(activity.filesDir, "ocr-areas.json"))
-    private val watch = OcrWatch()
+    private val watch = OcrWatch(earlyMs = EARLY_MS)
     private val backoff = OcrBackoff()
 
     /**
@@ -84,6 +84,12 @@ class OcrSource(
     var onNoEngine: () -> Boolean = { false }
     private var toldNoEngine = false
 
+    /**
+     * Text was read by itself in a game with no script and no text area of its own yet (from the
+     * lower third): it stands on the screen now, so its area can be asked for.
+     */
+    var onTextWithoutArea: () -> Unit = {}
+
     /** An engine was found ready since the settings were last read: not looked for again until they change. */
     private var engineReady = false
 
@@ -118,6 +124,15 @@ class OcrSource(
     /** What was read as the newest line, its places among it. */
     private var lastRead: OcrRead? = null
     private var placed = false
+
+    /** A read made ahead ([OcrWatch.Verdict.EARLY]) of what the areas looked like then. */
+    private class Ahead(val seen: OcrSignature, val read: OcrRead)
+
+    @Volatile
+    private var ahead: Ahead? = null
+
+    /** Whether the device's engine was loaded and given a first read before the game's text came. */
+    private var warmed = false
 
     private var settings = OcrSettings.read(activity)
     private var device: DeviceOcr? = null
@@ -157,6 +172,8 @@ class OcrSource(
             settings = now
             backoff.answered()
             watch.forget()
+            ahead = null
+            warmed = false
             movingSeen = -1L
             audioBegan = -1L
         }
@@ -168,6 +185,7 @@ class OcrSource(
         game = areas.of(gameId)
         recorded = true
         watch.forget()
+        ahead = null
         movingSeen = -1L
         audioBegan = -1L
         lastText = ""
@@ -180,6 +198,7 @@ class OcrSource(
         game = OcrGame()
         recorded = false
         watch.forget()
+        ahead = null
         lastText = ""
         clearPlacement()
     }
@@ -202,7 +221,8 @@ class OcrSource(
     private val tick = object : Runnable {
         override fun run() {
             if (stopped) return
-            main.postDelayed(this, LOOK_MS)
+            // Looked at more often while the text changes, so that it is read soon after it stops.
+            main.postDelayed(this, if (watch.busy) LOOK_BUSY_MS else LOOK_MS)
             // A script found late (a PS2 game boots for longer than the wait) takes over from OCR.
             if (scripted != true && ReaderSession.profileStatus.loaded) scripted = true
             if (!wanted() || !running() || !ReaderSession.isActive || reading) return
@@ -211,6 +231,10 @@ class OcrSource(
             if (!hasEngine()) {
                 if (!toldNoEngine) toldNoEngine = onNoEngine()
                 return
+            }
+            if (!warmed) {
+                warmed = true
+                if (engine() == OcrEngine.DEVICE) worker.execute { warm() }
             }
             val picture = frames.picture() ?: return
             frames.copy(LOOK_WIDTH) { copied ->
@@ -223,11 +247,12 @@ class OcrSource(
                 val over = drawn()
                 val hidden = if (over.isEmpty()) null else hiddenCells(picture, look, over)
                 worker.execute {
-                    val verdict = try {
-                        watch.see(signature(bitmap, picture, look), now, hidden)
+                    val seen = try {
+                        signature(bitmap, picture, look)
                     } finally {
                         bitmap.recycle()
                     }
+                    val verdict = watch.see(seen, now, hidden)
                     val startedAt = watch.changeStartedAt
                     if (startedAt >= 0L && startedAt != movingSeen) {
                         // Record where the game's sound was when the text box first began changing
@@ -250,14 +275,23 @@ class OcrSource(
                             val startAudio = if (audioBegan >= 0L) audioBegan else audioAtLook
                             movingSeen = -1L
                             audioBegan = -1L
+                            // A read made ahead of a look like this one is what would be read now.
+                            val done = ahead?.takeIf { watch.same(it.seen, seen) }
+                            ahead = null
                             main.post {
                                 when {
                                     // The app's own marks lie over the text: read once they are gone.
                                     hidden?.any { it } == true && overText(picture, look) -> watch.forget()
+                                    done != null -> present(done.read, startAudio, asked = false)
                                     backoff.mayAsk(SystemClock.uptimeMillis()) -> copyAndRead(look, asked = false, startAudio = startAudio)
                                     else -> watch.forget()
                                 }
                             }
+                        }
+                        // Read on the device while the area settles: the engine is not asked
+                        // twice for a service or Google Lens.
+                        OcrWatch.Verdict.EARLY -> if (hidden?.any { it } != true) main.post {
+                            if (!reading && engine() == OcrEngine.DEVICE) copyAndRead(look, asked = false, readAhead = seen)
                         }
                         OcrWatch.Verdict.WAIT -> Unit
                     }
@@ -323,8 +357,12 @@ class OcrSource(
 
     // ---- Reading ----
 
-    /** A copy of the whole picture, then [look] read in it. Main thread. */
-    private fun copyAndRead(look: List<OcrArea>, asked: Boolean, startAudio: Long = -1L) {
+    /**
+     * A copy of the whole picture, then [look] read in it. Main thread. With [readAhead], the look
+     * of the areas the read is made for, the read is kept for the look that settles ([ahead]) and
+     * not presented.
+     */
+    private fun copyAndRead(look: List<OcrArea>, asked: Boolean, startAudio: Long = -1L, readAhead: OcrSignature? = null) {
         if (reading || stopped || look.isEmpty()) return
         val picture = frames.picture() ?: return
         reading = true
@@ -339,12 +377,18 @@ class OcrSource(
             worker.execute {
                 try {
                     val read = read(bitmap, picture, look)
+                    if (readAhead != null) {
+                        ahead = Ahead(readAhead, read)
+                        return@execute
+                    }
                     main.post {
                         if (backoff.answered()) say(activity.getString(R.string.ocr_back))
                         present(read, audio, asked)
                     }
                 } catch (e: Exception) {
                     Log.w("Furoshiki", "OCR: ${e.message}")
+                    // A read ahead that failed is made again when the area settles.
+                    if (readAhead != null) return@execute
                     main.post {
                         if (backoff.failed(SystemClock.uptimeMillis())) say(activity.getString(R.string.ocr_failed, e.message ?: e.javaClass.simpleName))
                         // What was not read is read once the engine answers again.
@@ -448,6 +492,28 @@ class OcrSource(
         return deviceEngineFor(activity).also { device = it; deviceKind = kind }
     }
 
+    /**
+     * The device's engine loaded and given one read of a made-up picture: its first read is the
+     * slowest (ONNX Runtime prepares its buffers), and is better spent before the game's first line.
+     */
+    private fun warm() {
+        if (stopped) return
+        try {
+            val width = 960
+            val height = 96
+            val stripes = IntArray(width * height) { i ->
+                val x = i % width
+                val y = i / width
+                if (x in 100..400 && y in 30..60 && x % 7 < 3) 0xFF000000.toInt() else -1
+            }
+            val started = SystemClock.uptimeMillis()
+            deviceEngine().read(OcrPicture(width, height, stripes), width, height)
+            Log.i("Furoshiki", "OCR: the device's engine is ready (${SystemClock.uptimeMillis() - started} ms)")
+        } catch (e: Exception) {
+            Log.w("Furoshiki", "OCR: the device's engine did not load ahead: ${e.message}")
+        }
+    }
+
     private fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
     private fun jpeg(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
@@ -488,6 +554,7 @@ class OcrSource(
         if (places != null) line.put("window", WINDOW)
         Log.i("Furoshiki", "OCR: a line of ${text.codePointCount(0, text.length)} characters, ${read.boxes?.size ?: 0} places" + if (places == null) " (not placed)" else "")
         ReaderSession.onNativeEvent(line.toString())
+        if (!asked && !recorded && scripted == false && text.length >= 4) onTextWithoutArea()
         place(read)
     }
 
@@ -534,6 +601,10 @@ class OcrSource(
 
     companion object {
         private const val LOOK_MS = 250L
+        private const val LOOK_BUSY_MS = 100L
+
+        /** Still this long, a read is made ahead ([OcrWatch.Verdict.EARLY]); [OcrWatch]'s settle is 350 ms. */
+        private const val EARLY_MS = 150L
         private const val LOOK_WIDTH = 480
         private const val FULL_WIDTH = 1920
         private const val NO_SCRIPT_AFTER_MS = 4000L
@@ -558,7 +629,10 @@ class OcrSource(
             if (kind == OcrSettings.MEIKIOCR) return meiki()
             return try {
                 val (spotter, reader) = OcrModels.readVocr(context) ?: throw IllegalStateException(context.getString(R.string.ocr_no_models))
-                Vocr(spotter, reader)
+                // One thread: VOCR6's models are small, and a read on one thread is the fastest
+                // (18 ms against 29 ms on two, the lower third of a 1920 by 1080 frame on a
+                // Snapdragon 8 Gen 2), and leaves the other processors to the game.
+                Vocr(spotter, reader, threads = 1)
             } catch (e: Exception) {
                 if (!OcrModels.available(context)) throw e
                 android.util.Log.w("Furoshiki", "OCR: VOCR6 did not load (${e.message}); meikiocr reads")

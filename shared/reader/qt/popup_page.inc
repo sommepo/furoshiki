@@ -49,6 +49,12 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
   font-size: calc(13px * var(--scale));
   line-height: 1.35;
 }
+/* A one-pixel outline in the look's own ground round all the popup's text, as subtitles have: on a
+   see-through popup over a light scene the text keeps its contrast. Invisible on a solid popup.
+   --halo is the ground without its alpha (popup.js, seeThroughGround). */
+.popup { text-shadow: 1px 0 var(--halo, transparent), -1px 0 var(--halo, transparent),
+  0 1px var(--halo, transparent), 0 -1px var(--halo, transparent); }
+.key-mark, .tab.inked, .card { text-shadow: none; }
 .popup.translucent {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
@@ -83,7 +89,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    that is not solid, whatever the theme's ground is. */
 .entry > .head { position: sticky; top: var(--pin, 0px); z-index: 2; }
 .headword { font-size: calc(17px * var(--scale)); font-weight: 600; ruby-position: over; ruby-align: center; }
-.headword rt { display: none; font-size: 0.62em; font-weight: 400; color: var(--dim); }
+/* The reading in the text's own colour, as the headword: small kana in a muted colour fades into
+   the scene behind a see-through popup. */
+.headword rt { display: none; font-size: 0.62em; font-weight: 400; color: var(--text); }
 .reading, .frequency, .lookups, .number, .notes, .dictionary-name, .pitch { color: var(--dim); font-size: calc(11px * var(--scale)); }
 .reasons, .pitch { color: var(--accent); font-size: calc(11px * var(--scale)); }
 .entry.unknown .headword {
@@ -255,8 +263,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .popup.pad .tabs .key-mark { align-self: center; margin: 0 calc(4px * var(--scale)); }
 .popup.pad .tabs .key-mark.right { margin-left: auto; }
 .popup.pad .card { overflow: visible; }
+/* z-index: the mark reaches past its button's corner, and the next button in the row would
+   otherwise be drawn over it. */
 .popup.pad .card .key-mark {
-  position: absolute; right: calc(-6px * var(--scale)); bottom: calc(-6px * var(--scale));
+  position: absolute; right: calc(-6px * var(--scale)); bottom: calc(-6px * var(--scale)); z-index: 1;
   box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
 }
 /* The entry the d-pad is on (Reader.entry): a hairline in the accent down its side, and only its
@@ -553,7 +563,7 @@ html.android .popup:not(.pad) .dictionary-name[data-fold]:active { background: c
 /* Its controller button (L3), at its corner as on the card buttons; on the chosen entry only. */
 .popup.pad .say { position: relative; overflow: visible; }
 .popup.pad .say .key-mark {
-  position: absolute; right: calc(-8px * var(--scale)); bottom: calc(-6px * var(--scale));
+  position: absolute; right: calc(-8px * var(--scale)); bottom: calc(-6px * var(--scale)); z-index: 1;
   box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
 }
 .popup.pad.choosing .entry:not(.chosen) .say .key-mark { display: none; }
@@ -2647,13 +2657,20 @@ html.android .popup:not(.pad) .dictionary-name[data-fold]:active { background: c
     return `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${alpha})`;
   }
   function seeThroughGround(root, opacityVal) {
-    if (supportsColorMix) return;
     // Reader.setStyle calls this with nothing: the page's own style, and the opacity as it is set.
     root = root || document.documentElement.style;
     if (opacityVal === undefined) opacityVal = root.getPropertyValue("--opacity").trim();
     const key = styleEpoch + ":" + (opacityVal || "");
     if (key === groundCacheKey) return;
     groundCacheKey = key;
+    // The ground without its alpha, for the outline round the text (base.css, --halo): text on a
+    // see-through popup keeps its contrast over a light scene. Set here rather than in CSS, as
+    // WebView 109 cannot take the alpha out of a colour.
+    const solid = parseRgb(getComputedStyle(popup).getPropertyValue("--ground").trim()
+      || getComputedStyle(document.documentElement).getPropertyValue("--ground").trim());
+    if (solid) root.setProperty("--halo", seeThrough([solid[0], solid[1], solid[2], 1], 1));
+    else root.removeProperty("--halo");
+    if (supportsColorMix) return;
     const opacity = opacityVal ? Number(opacityVal) : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--opacity")) || 1);
     const alpha = Math.min(1, Math.max(0, opacity));
     const popStyle = getComputedStyle(popup);
@@ -3802,7 +3819,7 @@ static const PopupTheme PopupThemes[] = {
 .popup { border: 1px solid #cfc0a3; padding: calc(9px * var(--scale)) calc(12px * var(--scale)); box-shadow: 0 8px 20px rgba(46, 36, 27, 0.18); }
 .entry + .entry { border-top-color: #d8cab0; }
 .headword { color: #2e241b; font-weight: 500; font-size: calc(19px * var(--scale)); }
-.headword rt { display: revert; color: #756554; }
+.headword rt { display: revert; color: var(--text); }
 .reading { display: none; }
 .tag { font-family: "Noto Sans JP", sans-serif; background: rgba(46, 36, 27, 0.07); color: #4f3f31; border: 1px solid #c4b394; border-radius: 3px; padding: 0 5px; }
 .tag.frequency { background: rgba(156, 90, 45, 0.12); color: #7d4520; border-color: rgba(156, 90, 45, 0.28); }
@@ -3895,7 +3912,7 @@ static const PopupTheme PopupThemes[] = {
 .entry + .entry { border-top-color: var(--rule); padding-top: 8px; }
 .head { gap: 0 0.8em; }
 .headword { font-weight: 600; font-size: calc(22px * var(--scale)); letter-spacing: 0.02em; }
-.headword rt { display: revert; color: var(--dim); letter-spacing: 0.1em; }
+.headword rt { display: revert; color: var(--text); letter-spacing: 0.1em; }
 .reading { display: none; }
 .reasons, .pitch, .tag, .dictionary-name, .lookups, .romaji { font-size: calc(10.5px * var(--scale)); letter-spacing: 0.08em; color: var(--dim); }
 .tag, .dictionary-name { text-transform: uppercase; }
@@ -3942,7 +3959,7 @@ static const PopupTheme PopupThemes[] = {
 .popup { border: 1px solid #cdd9cc; padding: calc(9px * var(--scale)) calc(12px * var(--scale)); box-shadow: 0 8px 22px rgba(31, 43, 34, 0.14); }
 .entry + .entry { border-top-color: #dce6db; }
 .headword { color: #1f2b22; font-weight: 500; font-size: calc(19px * var(--scale)); }
-.headword rt { display: revert; color: #5e7062; }
+.headword rt { display: revert; color: var(--text); }
 .reading { display: none; }
 .tag { background: #e6eee4; color: #334d39; border: 1px solid #bfd0bc; border-radius: 3px; padding: 0 5px; }
 .tag.frequency { background: rgba(74, 124, 89, 0.14); color: #2e5c3c; border-color: rgba(74, 124, 89, 0.30); }
@@ -3961,7 +3978,7 @@ static const PopupTheme PopupThemes[] = {
 .popup { border: 1px solid rgba(236, 229, 211, 0.28); padding: calc(9px * var(--scale)) calc(12px * var(--scale)); box-shadow: 0 12px 30px rgba(5, 9, 24, 0.6); }
 .entry + .entry { border-top-color: rgba(236, 229, 211, 0.16); }
 .headword { color: #ece5d3; font-weight: 600; font-size: calc(19px * var(--scale)); }
-.headword rt { display: revert; color: #8a93b5; }
+.headword rt { display: revert; color: var(--text); }
 .reading { display: none; }
 .tag { background: rgba(236, 229, 211, 0.08); color: #d8d1bf; border: 1px solid rgba(236, 229, 211, 0.20); border-radius: 0; padding: 0 5px; }
 .tag.frequency { background: rgba(217, 71, 43, 0.16); color: #f2927e; border-color: rgba(217, 71, 43, 0.34); }
@@ -3993,7 +4010,7 @@ static const PopupTheme PopupThemes[] = {
 .head { gap: 0 0.9em; align-items: baseline; }
 .headword { font-size: calc(25px * var(--scale)); font-weight: 600; letter-spacing: 0.02em; line-height: 1.3; color: var(--headword);
   font-family: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif; }
-.headword rt { display: revert; font-size: 0.64em; color: var(--dim); letter-spacing: 0.1em; }
+.headword rt { display: revert; font-size: 0.64em; color: var(--text); letter-spacing: 0.1em; }
 .reading { display: none; }
 .reasons, .pitch, .lookups, .tag, .dictionary-name, .romaji, .more {
   font-size: calc(10px * var(--scale)); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim);
@@ -4066,7 +4083,7 @@ static const PopupTheme PopupThemes[] = {
 .entry + .entry { border-top: 1px solid var(--rule); padding-top: calc(10px * var(--scale)); }
 .head { gap: 0 0.9em; align-items: baseline; }
 .headword { font-size: calc(26px * var(--scale)); font-weight: 500; letter-spacing: 0.02em; line-height: 1.7; }
-.headword rt { display: revert; font-size: 0.4em; color: var(--dim); letter-spacing: 0.12em; }
+.headword rt { display: revert; font-size: 0.4em; color: var(--text); letter-spacing: 0.12em; }
 .reading { display: none; }
 .reasons, .pitch, .lookups, .tag, .dictionary-name, .romaji, .more {
   font-size: calc(10px * var(--scale)); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim);
@@ -4193,7 +4210,7 @@ static const PopupTheme PopupThemes[] = {
 .entry + .entry { border-top: 1px solid var(--rule); padding-top: 12px; }
 .head { gap: 0 1em; }
 .headword { font-size: calc(36px * var(--scale)); font-weight: 700; letter-spacing: 0.02em; line-height: 1.6; }
-.headword rt { display: revert; font-size: 0.38em; color: var(--dim); font-weight: 400; letter-spacing: 0.12em; }
+.headword rt { display: revert; font-size: 0.38em; color: var(--text); font-weight: 400; letter-spacing: 0.12em; }
 .reading { display: none; }
 .reasons, .pitch, .lookups, .tag, .notes, .dictionary-name, .romaji, .more { font-size: calc(12px * var(--scale)); letter-spacing: 0.08em; color: var(--dim); }
 .tag, .dictionary-name { text-transform: uppercase; }
@@ -4261,7 +4278,7 @@ static const PopupTheme PopupThemes[] = {
 .entry + .entry { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 8px; }
 .head { gap: 0 0.9em; }
 .headword { font-size: calc(26px * var(--scale)); font-weight: 600; letter-spacing: 0.05em; }
-.headword rt { display: revert; color: var(--dim); letter-spacing: 0.14em; font-size: 0.4em; }
+.headword rt { display: revert; color: var(--text); letter-spacing: 0.14em; font-size: 0.4em; }
 .reading { display: none; }
 .reasons { color: var(--dim); font-style: italic; }
 .pitch { color: var(--dim); }
@@ -4300,7 +4317,7 @@ static const PopupTheme PopupThemes[] = {
 .popup { border: 1px solid #586e75; padding: calc(9px * var(--scale)) calc(12px * var(--scale)); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
 .entry + .entry { border-top-color: #073642; }
 .headword { color: #eee8d5; font-weight: 700; font-size: calc(20px * var(--scale)); }
-.headword rt { display: revert; color: #839496; }
+.headword rt { display: revert; color: var(--text); }
 .reading { display: none; }
 .reasons { color: #cb4b16; }
 .pitch { color: #6c71c4; }
@@ -4335,7 +4352,7 @@ static const PopupTheme PopupThemes[] = {
 .popup { border: 1px solid #d3cbb7; padding: calc(9px * var(--scale)) calc(12px * var(--scale)); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); }
 .entry + .entry { border-top-color: #eee8d5; }
 .headword { color: #073642; font-weight: 700; font-size: calc(20px * var(--scale)); }
-.headword rt { display: revert; color: #93a1a1; }
+.headword rt { display: revert; color: var(--text); }
 .reading { display: none; }
 .reasons { color: #cb4b16; }
 .pitch { color: #6c71c4; }

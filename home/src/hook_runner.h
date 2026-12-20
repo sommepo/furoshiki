@@ -3,7 +3,7 @@
 
 #pragma once
 
-// One hook engine against one process (docs/hooks.md): the engine as a child process of
+// One hook engine against one process: the engine as a child process of
 // Furoshiki (frida-inject with an Agent script's bundle, Textractor's CLI, Furoshiki's LunaHook
 // host), its output read into threads and their lines (hook_engine.h). The wizard runs one to
 // show the threads; a title read by a hook runs one for as long as its game does.
@@ -29,7 +29,7 @@ struct Plan {
 };
 
 /// How frida-inject is started against a Windows game that Wine or Proton runs (Linux, the Steam
-/// Deck; docs/hooks.md, "Windows games on Linux"): Windows' frida-inject.exe by the game's own
+/// Deck): Windows' frida-inject.exe by the game's own
 /// Wine, in the game's prefix and environment, so that a script meets the game as it does on
 /// Windows. The game is named, not numbered: a process's number in Wine is not Linux's. `wrapper`
 /// (READER_HOME_WINE_INJECT) is a program put in front of the whole command, for a Wine that must

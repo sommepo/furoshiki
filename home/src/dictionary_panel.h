@@ -31,6 +31,7 @@ public:
     struct Style {
         QColor ground, raised, ink, muted, accent, rule;
         QFont row, mono, mono_small, head;
+        QFont heading; ///< The look's own face, for a page's name
         double scale{1}; ///< The window's pixels for one of the sheet's
     };
 

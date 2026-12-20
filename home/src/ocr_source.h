@@ -3,14 +3,11 @@
 
 #pragma once
 
-// A window of this computer read by OCR, as a reading source (docs/furoshiki-3.md, "A window
-// read by OCR"): the chosen window's picture goes to the OCR helper about four times a second
-// (window_list.h, ocr_client.h), and the lines the helper reads in the title's area come back
-// and go the way a core's do (ReaderUi::ReadingSource): counted, kept for the Log, looked up,
-// made into cards. The helper has already made them lines (its stabiliser waits for the text to
-// stand still, its cleaner drops furigana, repeats and what is not Japanese, and a line read
-// while the game was still writing it is replaced by the whole one: that one is taken back here).
+// Capture the selected window at about four frames per second.
+// Forward stable OCR lines to the reader and retract partial lines when the
+// helper replaces them with the complete text.
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QTimer>
 #include "line_titles.h"
@@ -33,6 +30,12 @@ public:
     /// with `error`, when no helper's address is set or the title names no window.
     bool Start(const Lines::Title& title, const Lines::Helper& helper, QString& error);
     void Stop();
+    /// Goes on reading the same title with another window, other text areas or another engine,
+    /// as `title` and `helper` now have them.
+    void Change(const Lines::Title& title, const Lines::Helper& helper);
+    /// The program whose window it is, learned while it is read: the window is found by it after
+    /// its title changed.
+    void SetProgram(const QString& process, const QString& path);
     [[nodiscard]] bool Running() const {
         return running;
     }
@@ -57,6 +60,22 @@ public:
     /// Whether that line is on the screen now, as far as the helper knows.
     [[nodiscard]] bool OnScreen() const {
         return on_screen;
+    }
+    /// Whether its window is open now.
+    [[nodiscard]] bool WindowThere() const {
+        return running && window_there;
+    }
+    /// The window's title now; the one it was saved with while it is not open.
+    [[nodiscard]] QString WindowTitle() const {
+        return window.title.isEmpty() ? title.window : window.title;
+    }
+    [[nodiscard]] const Windows::Entry& Window() const {
+        return window;
+    }
+    /// Whether the window is certainly the game's: by its saved title or its program, not only by a
+    /// title that begins the same.
+    [[nodiscard]] bool WindowCertain() const {
+        return window_certain;
     }
     /// What the system knows the window read by (a HWND on Windows); 0 for none or a stand-in.
     [[nodiscard]] quintptr WindowHandle() const {
@@ -83,6 +102,9 @@ signals:
 
 private:
     void Tick();
+    /// Finds the window again: the same one, else by its saved title, else after its title changed.
+    void Look();
+    void Watch();
 
     OcrClient client;
     OcrGate::Gate gate;
@@ -92,6 +114,8 @@ private:
     Windows::Entry window;
     bool running{};
     bool window_there{};
+    bool window_certain{};
+    QElapsedTimer looked; ///< Since the open windows were last searched for a renamed one
     qint64 sequence{};
     qint64 began_seen{-1};
     qint64 audio_began{-1};

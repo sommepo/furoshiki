@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Furoshiki contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# Furoshiki's dictionary engine (shared/dict, docs/dictionary-engine.md) and zstd, which it
+# Furoshiki's dictionary engine (shared/dict) and zstd, which it
 # compresses definitions with. A fork's list includes this file after its zlib is known (QuaZip
 # finds one) and links `reader_dict`. Plain C and C++: no Qt.
 

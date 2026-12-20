@@ -16,8 +16,6 @@
 #ifndef READER_NO_SAVE_SYNC
 #include "jni/save_sync_glue.h"
 #endif
-// Reader fork: the 3DS shows two screens, on one display on a phone: no tube frame here.
-#define READER_CRT_NO_FRAME
 #include "reader/core/crt_jni.h"
 
 namespace ReaderJni {

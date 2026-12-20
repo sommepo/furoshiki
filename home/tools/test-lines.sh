@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A title read from lines, from end to end, without a display (docs/furoshiki-3.md, "Sources"):
+# A title read from lines, from end to end, without a display:
 # a throwaway WebSocket server on a loopback port (tools/lines_server.py) sends lines as a
 # texthooker does; the program, worked by a page script, adds a title read by WebSocket, reads
 # it, looks a word up in the text strip, then a title read from the clipboard; the reader's

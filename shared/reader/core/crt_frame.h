@@ -64,37 +64,48 @@ struct Plastic {
     V3 fresh;
     V3 aged;
     float ageing;
+    float shine; ///< How much of the picture's light it sends back
+    float dust;  ///< How much dust shows on it
 };
 inline Plastic PlasticOf(int colour) {
     switch (colour) {
     case 2: // black
-        return {{0.058f, 0.058f, 0.064f}, {0.085f, 0.083f, 0.080f}, 0.35f};
+        return {{0.058f, 0.058f, 0.064f}, {0.085f, 0.083f, 0.080f}, 0.35f, 0.30f, 0.10f};
     case 3: // beige, the putty of a 90s office monitor
-        return {{0.67f, 0.64f, 0.57f}, {0.76f, 0.70f, 0.48f}, 1.0f};
+        return {{0.67f, 0.64f, 0.57f}, {0.76f, 0.70f, 0.48f}, 1.0f, 0.70f, 0.35f};
     default: // charcoal
-        return {{0.150f, 0.150f, 0.158f}, {0.180f, 0.174f, 0.166f}, 0.5f};
+        return {{0.150f, 0.150f, 0.158f}, {0.180f, 0.174f, 0.166f}, 0.5f, 0.42f, 0.16f};
     }
 }
 
 struct FrameLook {
     int colour = 0;
     bool dark = false;
-    float wear = 0.5f;
-    float warp = 0.f;
+    float wear = 0.3f;
+    float curve[2] = {0.f, 0.f};
     float corners = 0.f;
+    /// The core leaves room for the frame and sends the picture's light onto it: the frame is
+    /// clear in the recess to the degree that its plastic shines back. Otherwise the opening is
+    /// the whole picture and the recess has a steady light of its own.
+    bool live = false;
 };
 
-inline FrameLook FrameLookNow() {
+/// The frame those values ask for; `live`: whatever draws the picture leaves room for it.
+inline FrameLook FrameLookOf(const Values& values, bool live) {
     FrameLook look;
-    if (!Reader::Crt::Enabled()) {
+    const int screen = static_cast<int>(std::lround(values[kScreen]));
+    if (screen == ScreenOff || !Applies(kFrame, screen)) {
         return look;
     }
-    look.colour = static_cast<int>(std::lround(Reader::Crt::Get("frame")));
-    look.dark = Reader::Crt::Get("frame_room") >= 0.5f;
-    look.wear = Reader::Crt::Get("frame_wear");
-    look.warp = Reader::Crt::Get("warp");
-    look.corners = Reader::Crt::Get("corners");
+    look.colour = static_cast<int>(std::lround(values[kFrame]));
+    look.live = live;
+    Curve(values, false, look.curve);
+    look.corners = 0.5f * std::min(1.f, values[kCurvature] * 2.f);
     return look;
+}
+
+inline FrameLook FrameLookNow() {
+    return FrameLookOf(Now(), !OldCore());
 }
 
 /// Rows `first` to `last` of the frame, into `out` (W by H words, a row after another): michadame's fs_retro_frame, sections 3 to 11, with the
@@ -124,7 +135,7 @@ inline void DrawFrameRows(std::uint32_t* out, int W, int H, float pic_left, floa
     }();
     // The picture's light where it meets the frame: a steady, soft, slightly warm grey.
     const V3 picture_light{0.36f, 0.35f, 0.33f};
-    const float ambient_glow = 0.6f;
+    const float ambient_glow = look.live ? 0.f : 0.6f;
 
     for (int y = first; y < last; ++y) {
         std::uint32_t* line = out + static_cast<std::size_t>(y) * static_cast<std::size_t>(W);
@@ -133,13 +144,16 @@ inline void DrawFrameRows(std::uint32_t* out, int W, int H, float pic_left, floa
             // Where this is on the bulging glass, as the CRT shader reckons it.
             const float cx = (fx - pic_left) / pw * 2 - 1;
             const float cy = (fy - pic_top) / ph * 2 - 1;
-            const float wx = cx * (1 + look.warp * 0.062f * cy * cy) * aspect;
-            const float wy = cy * (1 + look.warp * 0.082f * cx * cx);
+            const float wx = cx * (1 + look.curve[0] * cy * cy) * aspect;
+            const float wy = cy * (1 + look.curve[1] * cx * cx);
             const float qx = std::abs(wx) - (aspect - inset - corner);
             const float qy = std::abs(wy) - (1 - inset - corner);
             const float mqx = std::max(qx, 0.f), mqy = std::max(qy, 0.f);
             const float lmq = std::sqrt(mqx * mqx + mqy * mqy);
             const float d_ap = (std::min(std::max(qx, qy), 0.f) + lmq - corner) * half;
+            // How far it is beyond the picture's own edge, which the opening covers.
+            const float tx = std::abs(wx) - (aspect - tube_corner), ty = std::abs(wy) - (1 - tube_corner);
+            const float d_tube = (std::min(std::max(tx, ty), 0.f) + std::hypot(std::max(tx, 0.f), std::max(ty, 0.f)) - tube_corner) * half;
             float nx, ny;
             if (lmq > 0.0001f) {
                 nx = mqx / lmq;
@@ -229,7 +243,7 @@ inline void DrawFrameRows(std::uint32_t* out, int W, int H, float pic_left, floa
                 const float profile = Saturate(t_bevel / 0.09f) * std::pow(Saturate((1 - t_bevel) / 0.16f), 0.55f);
                 const float drift = Noise(fx / 40, up / 40), silt = Noise((fx + 85.3f) / 12, (up + 32.7f) / 12);
                 const float rx = fx * 0.866f - up * 0.5f, ry = fx * 0.5f + up * 0.866f;
-                const float density = inlet * gravity * profile * (0.65f + 0.25f * drift + 0.10f * silt) * 1.6f * wear * 2;
+                const float density = inlet * gravity * profile * (0.65f + 0.25f * drift + 0.10f * silt) * 1.6f * wear * 2 * plastic_kind.dust;
                 if (density > 0.002f) {
                     const float gx = Noise((rx + 0.8f) / 3.2f, ry / 3.2f) - Noise((rx - 0.8f) / 3.2f, ry / 3.2f);
                     const float gy = Noise(rx / 3.2f, (ry + 0.8f) / 3.2f) - Noise(rx / 3.2f, (ry - 0.8f) / 3.2f);
@@ -252,7 +266,15 @@ inline void DrawFrameRows(std::uint32_t* out, int W, int H, float pic_left, floa
 
             // Over the glass only the shadow; the frame itself is solid.
             const float coverage = Smooth(-0.75f, 0.75f, d_ap);
-            const float alpha = coverage + shadow_alpha * (1 - coverage);
+            float alpha = coverage + shadow_alpha * (1 - coverage);
+            if (look.live && premultiplied && d_ap < bevel_w) {
+                // What the core sends from under the recess shines through it: most beside the
+                // glass, nothing at the case. Where the picture itself goes on under the frame the
+                // frame is solid, or its edge would show. A colour is never above its alpha.
+                const float shine = coverage * plastic_kind.shine * Smooth(1.5f * scale, 12.f * scale, d_tube) * std::pow(1 - t_bevel, 1.4f);
+                const float most = std::max(frame.r, std::max(frame.g, frame.b)) * coverage;
+                alpha = std::max(alpha - shine, std::min(alpha, most));
+            }
             // 0xAARRGGBB, premultiplied (Qt) or straight (Android's bitmaps); the shadow is black.
             const int a = static_cast<int>(Saturate(alpha) * 255.f + 0.5f);
             const float un = premultiplied || alpha <= 0.0001f ? 1.f : 1.f / Saturate(alpha);
@@ -265,9 +287,9 @@ inline void DrawFrameRows(std::uint32_t* out, int W, int H, float pic_left, floa
     }
 }
 
-/// Whether a frame is wanted at all: the CRT picture on and a frame chosen.
+/// Whether a frame is wanted at all: a screen that stands in one, and a frame chosen.
 inline bool Wanted() {
-    return Reader::Crt::Enabled() && std::lround(Reader::Crt::Get("frame")) > 0;
+    return FrameLookNow().colour > 0;
 }
 
 /// The frame for a W by H screen around the picture at (left, top, width, height), as the CRT
@@ -277,6 +299,12 @@ inline std::vector<std::uint32_t> Draw(int W, int H, float left, float top, floa
                                        bool premultiplied, const FrameLook& look = FrameLookNow()) {
     if (look.colour <= 0 || W <= 0 || H <= 0 || width < 16 || height < 16) {
         return {};
+    }
+    if (look.live) {
+        left += width * (1 - FramedSize) / 2;
+        top += height * (1 - FramedSize) / 2;
+        width *= FramedSize;
+        height *= FramedSize;
     }
     std::vector<std::uint32_t> out(static_cast<std::size_t>(W) * static_cast<std::size_t>(H));
     const int threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 1, 6);

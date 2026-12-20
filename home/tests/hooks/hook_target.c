@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// A stand-in for a game, for the hook runner's test (tools/test-hooks.sh, docs/hooks.md): it has
+// A stand-in for a game, for the hook runner's test (tools/test-hooks.sh): it has
 // one function that is handed each line of its made-up story as the "game" writes it, and a
 // second one handed a speaker's name, as a visual novel's engine has. A script hooks them.
 // Nothing here is a game's.

@@ -21,7 +21,7 @@
 .head { gap: 0 0.9em; align-items: baseline; }
 .headword { font-size: calc(25px * var(--scale)); font-weight: 600; letter-spacing: 0.02em; line-height: 1.3; color: var(--headword);
   font-family: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif; }
-.headword rt { display: revert; font-size: 0.64em; color: var(--dim); letter-spacing: 0.1em; }
+.headword rt { display: revert; font-size: 0.64em; color: var(--text); letter-spacing: 0.1em; }
 .reading { display: none; }
 .reasons, .pitch, .lookups, .tag, .dictionary-name, .romaji, .more {
   font-size: calc(10px * var(--scale)); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim);

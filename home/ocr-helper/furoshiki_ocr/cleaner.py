@@ -48,11 +48,8 @@ class OcrLine:
 
 
 def drop_doubles(lines: list[OcrLine]) -> list[OcrLine]:
-    """Drops a line the engine gave twice, the second time starting further out (the user,
-    2026-11-06: over a see-through box meikiocr gave ちょっとアタシが歌うから and, in the same
-    place, ゃで「ちょっとアタシが歌うから, the grass before it read as text, and both were
-    joined): of two lines on the same row, one inside the other (by 80 % of its width) and its
-    text in the other's, the inner one is kept."""
+    """Keep the inner line when overlapping boxes repeat its text on the same row.
+    Background details can add stray characters to the wider box."""
     gone: set[int] = set()
     for i, inner in enumerate(lines):
         for j, outer in enumerate(lines):
@@ -87,11 +84,7 @@ def drop_furigana(lines: list[OcrLine]) -> list[OcrLine]:
 
 
 def _kana_only(text: str) -> bool:
-    """Kana and nothing else Japanese: the engine's stray marks, digits and letters aside (the
-    user, 2026-11-05: Ocarina of Time Remake's いっしょ　えんそう over a see-through box read as
-    いっしょう、えんそう, and a ruby with a comma in it was taken for a line). ー read as 一
-    counts as kana, and from four characters one in four may be a kanji misread (がっき も as
-    がっま打る4の)."""
+    """Allow OCR noise in kana readings, including 一 for the long vowel mark ー."""
     japanese = "".join(JAPANESE.findall(text)).replace("一", "ー")  # ー is often read as 一
     if not japanese:
         return False
@@ -267,13 +260,9 @@ def _found_in(key: str, others: list[str], block: int) -> float:
 
 def scrolled(lines: list[tuple[int, str, int]], window: int = 8, seconds: float = 120, block: int = 3,
              share: float = 0.9, shortest: int = 6) -> list[int]:
-    """Of lines (id, text, time in ms) in order, the ids of those whose text is all in the
-    lines around them (the user, 2026-10-28: text scrolling up the screen read again at each
-    step): within `window` lines and `seconds` either side, `share` of its characters found
-    in their text in runs of `block` or more. A step's read that is a piece of another (the
-    box cut mid-scroll) or spans two others (the end of one, the start of the next) goes; the
-    shortest first, each against the lines still kept, so whatever goes is kept elsewhere.
-    Lines under `shortest` characters only by `duplicates`: はい inside はい、行こう is a line."""
+    """Return IDs of overlapping OCR reads captured during scrolling.
+    Compare shorter lines first against the remaining neighbours in the time window.
+    Only count matching runs of at least `block` characters towards `share`."""
     keys = [(line_id, _key(text), at) for line_id, text, at in lines]
     kept = [bool(key) for _, key, _ in keys]
     drop: list[int] = []
@@ -331,13 +320,8 @@ def _covered(pairs: list[str], by: set[str]) -> float:
 
 
 def like(pattern: str, text: str, share: float = 0.6, back: float = 0.4) -> bool:
-    """Whether `text` is a line like `pattern`, one the user chose to ignore (the user,
-    2026-10-28: Fire Emblem's battle forecast, 攻撃必殺命中命中必殺攻撃一10, read from the same
-    place as the dialogue): `share` of its pairs of characters are the pattern's, and `back`
-    of the pattern's are its. Pairs, not characters, or an ignored sentence's kana would match
-    other sentences; both ways, or a short line found inside a long pattern would. On 672
-    real lines one forecast matched 27 forecasts with other words and numbers, and no
-    dialogue."""
+    """Match ignored lines by adjacent character pairs in both directions.
+    Requiring coverage of both strings avoids matching short fragments."""
     lines, wanted = _pairs(text), _pairs(pattern)
     if not lines or not wanted:
         return False
@@ -382,15 +366,8 @@ def _span(short: str, long: str, block: int = 3) -> tuple[float, int, int, int]:
 
 
 def _round_it(a: str, b: str, shortest: int = 6, found: float = 0.9, slack: float = 0.15) -> Verdict | None:
-    """The previous line `a` read again with stray characters before it, or `b` that again
-    with fewer (the user, 2026-11-05: a see-through text box over a moving scene, whose grass
-    and cloth gave で, がの, がに before the same line at each read). The same line when the
-    shorter's characters are all but a tenth in the longer, and the longer has no more than
-    `slack` of the shorter's length (one character at least) before it and nothing after it;
-    the reading with fewer strays is kept, but not one that only lost a character inside the
-    line. More after it is the line carrying on (行こう, 行こうか), not strays: three characters
-    or more replace the previous line, fewer are left to `compare`'s other rules. Under
-    `shortest` characters nothing is said: その and その先 are other lines."""
+    """Recognise repeated reads with stray leading characters from the background.
+    Prefer the cleaner reading and leave short suffixes to the other comparison rules."""
     if len(a) >= shortest and len(b) > len(a):
         share, before, after, inside = _span(a, b)
         allowed = max(1, int(slack * len(a)))

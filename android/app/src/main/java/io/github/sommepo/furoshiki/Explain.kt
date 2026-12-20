@@ -20,12 +20,8 @@ import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 /**
- * Explain: the line being read put into English and taken apart (the desktop's
- * `shared/reader/desktop/explain.*`, Furochibi's 解説). Asked of Furochibi's service, which the
- * paired save sync service names (`POST /api/explain`, `{text, before, game, game_id}`): there
- * is no Claude Code on a handheld to ask instead, so a device that knows no such service has no
- * Explain. An answer is kept by its line (`files/explanations.json`, the desktop's form: the
- * SHA-1 of the trimmed line, the oldest of more than 4000 dropped), so a line is asked once.
+ * Request a translation and grammar breakdown from the paired explanation service.
+ * Cache up to 4000 answers by SHA-1 of the trimmed line in files/explanations.json.
  */
 object Explain {
     private const val KEPT = 4000

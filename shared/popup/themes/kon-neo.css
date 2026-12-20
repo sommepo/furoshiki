@@ -9,7 +9,7 @@
 .popup { border: 1px solid rgba(236, 229, 211, 0.28); padding: calc(9px * var(--scale)) calc(12px * var(--scale)); box-shadow: 0 12px 30px rgba(5, 9, 24, 0.6); }
 .entry + .entry { border-top-color: rgba(236, 229, 211, 0.16); }
 .headword { color: #ece5d3; font-weight: 600; font-size: calc(19px * var(--scale)); }
-.headword rt { display: revert; color: #8a93b5; }
+.headword rt { display: revert; color: var(--text); }
 .reading { display: none; }
 .tag { background: rgba(236, 229, 211, 0.08); color: #d8d1bf; border: 1px solid rgba(236, 229, 211, 0.20); border-radius: 0; padding: 0 5px; }
 .tag.frequency { background: rgba(217, 71, 43, 0.16); color: #f2927e; border-color: rgba(217, 71, 43, 0.34); }

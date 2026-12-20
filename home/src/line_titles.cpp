@@ -136,6 +136,11 @@ Sources Load(const QString& folder) {
         if (title.by == QStringLiteral("ocr") && !title.area.isValid()) {
             continue; // a window read by OCR is nothing without its area
         }
+        if (title.by == QStringLiteral("ocr")) {
+            // The program whose window it is, once seen: Continue starts it.
+            title.process = entry.value(QStringLiteral("process")).toString();
+            title.path = entry.value(QStringLiteral("path")).toString();
+        }
         for (const QJsonValue& other : entry.value(QStringLiteral("areas")).toArray()) {
             const QJsonArray rect = other.toObject().value(QStringLiteral("rect")).toArray();
             const QRectF box = rect.size() == 4 ? CleanArea(QRectF(rect[0].toDouble(), rect[1].toDouble(), rect[2].toDouble(), rect[3].toDouble())) : QRectF();
@@ -177,6 +182,12 @@ bool Save(const QString& folder, const Sources& sources) {
             }
             if (!areas.isEmpty()) {
                 entry.insert(QStringLiteral("areas"), areas);
+            }
+            if (!title.process.isEmpty()) {
+                entry.insert(QStringLiteral("process"), title.process);
+            }
+            if (!title.path.isEmpty()) {
+                entry.insert(QStringLiteral("path"), title.path);
             }
         }
         if (title.by == QStringLiteral("hook")) {

@@ -4,18 +4,14 @@
 package org.readers.app.reader.anki
 
 /**
- * Where a learnt word stops being weak and becomes well known, and what counts as learnt: the
- * rule behind the word marks (Furochibi underlines the words of a line by how well Anki has
- * them, after Jiten Reader). It is turned into searches in Anki's own syntax ([gradingOf]), so
- * R (`prop:r`, from FSRS), intervals, reviews and lapses are Anki's own numbers.
- *
- * Each of the limits is left out of the rule when 0 (or, for [maxLapses], below 0). [search],
- * when not blank, is used as the rule instead of them all.
+ * [gradingOf] builds Anki searches so Anki evaluates recall probability, intervals,
+ * reviews and lapses. Zero disables a threshold (negative for [maxLapses]).
+ * A nonblank [search] overrides the thresholds.
  */
 data class WordMarkRule(
     /** R (recall probability now) at least this, in percent; Anki's `prop:r`. */
     val minRetrievability: Int = 75,
-    /** The interval at least this many days; 21 is Anki's (and Jiten's) "mature". */
+    /** The interval at least this many days; 21 is Anki's "mature". */
     val minInterval: Int = 21,
     /** At least this many reviews. */
     val minReviews: Int = 0,

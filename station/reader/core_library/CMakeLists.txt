@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Station Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-# the repository, Reader Home's docs/one-program.md): reader_core_station.so (.dll), a module
+# the repository): reader_core_station.so (.dll), a module
 # Reader Home loads. DuckStation's emulator (core, common, frontend-common's OpenGL display and
 # sound) with station_core.cpp in reader/core/emulator.cpp's place, and the CRT picture's
 # table (reader/core/crt.cpp) that its display draws with. No frontend, no Qt, no SDL, no

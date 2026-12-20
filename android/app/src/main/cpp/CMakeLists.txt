@@ -44,6 +44,7 @@ add_library(furoshiki SHARED
 	${HOME}/src/core_session.cpp
 	${HOME}/src/core_json.cpp
 	${HOME}/src/reader_emu.cpp
+	${READER_SHARED}/ocr/area_pad.cpp
 	${LUA_SOURCES})
 
 # Save sync: shared engine and per-console host (home/src/save_sync_host.cpp).
@@ -67,7 +68,7 @@ target_include_directories(furoshiki PRIVATE
 target_compile_options(furoshiki PRIVATE -fvisibility=hidden -fexceptions -frtti)
 target_link_libraries(furoshiki PRIVATE aaudio android log dl)
 
-# The dictionary engine (shared/dict, docs/dictionary-engine.md), for the Kotlin layer's
+# The dictionary engine (shared/dict), for the Kotlin layer's
 # dict/DictionaryNative.kt (dictionary_jni.cpp).
 include("${READER_SHARED}/dict/dict.cmake")
 target_link_libraries(furoshiki PRIVATE reader_dict)

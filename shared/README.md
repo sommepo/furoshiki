@@ -19,10 +19,17 @@ copied into each of the others by `flycast/tools/reader/shared.py`; their histor
 | `android/kotlin/`, `android/test/`, `android/res/` | The Android reading layer, its JVM tests and its resources, in the package `org.readers.app.reader` |
 | `popup/` | The dictionary popup as a web page, its script and themes: Furoshiki's web engines and the Android apps' WebView draw it (`popup/README.md`; `tools/popup.py` makes its desktop form) |
 | `cores/` | The core manager, plain C++ (`core_manager.*`, `cores.cmake`): the installed cores, core.json, choosing a game's core when a console has several, the identified-games cache, the script interface version. The desktop calls it; Android is to (`../docs/layout.md`). Tests: `tests/core_manager_test.cpp` (`reader-cores-tests` in Furoshiki's build) |
+| `dict/` | The dictionary storage engine, plain C++20 and zstd (no Qt), shared by desktop, Android, and PS Vita (`dict/README.md`) |
+| `saves/` | Plain C++ save-folder indexing for the Saves screen, shared by desktop and Android |
 | `settings/schema.json` | The settings schema both apps are to read: one key, type and default each (`../docs/layout.md`, "One settings schema") |
 | `identify/` | A game file's console and ID without a core, with libchdr for CHD images |
 | `reader.cmake` | What a fork's CMake includes |
 | `android/reader.gradle` | What an Android app's Gradle file applies |
+
+New cross-platform logic added to `shared/` is written in plain, Qt-free C++20 (following `dict/`,
+`cores/`, `identify/`, and `saves/`) so desktop, Android, and other platforms can build the same
+code without pulling in Qt or platform APIs. UI shells, OS transports (HTTP, AnkiDroid, audio
+encoders, file pickers), and Android multi-process plumbing remain platform-native.
 
 ## How a fork builds it
 

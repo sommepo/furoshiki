@@ -35,6 +35,15 @@ constexpr KnownSystem KnownSystems[] = {
     {"Nintendo Switch", "SWITCH"}, {"Nintendo 3DS", "3DS"},        {"PlayStation", "PS1"},
     {"PlayStation Portable", "PSP"}, {"PlayStation Vita", "PS VITA"}, {"PlayStation 2", "PS2"},
     {"Dreamcast", "DREAMCAST"},      {"Nintendo DS", "DS"},
+    {"Nintendo Wii", "WII"},
+    {"Nintendo GameCube", "GAMECUBE"},
+    {"Xbox", "XBOX"},
+    {"PlayStation 3", "PS3"},
+    {"Game Boy Advance", "GBA"},
+    {"Mega Drive", "MEGA DRIVE"},
+    {"Famicom", "FAMICOM"},
+    {"PC Engine", "PC ENGINE"},
+    {"Programs", "PROGRAMS"},
 };
 constexpr int KnownCount = static_cast<int>(sizeof(KnownSystems) / sizeof(KnownSystems[0]));
 
@@ -450,6 +459,15 @@ QString ConsoleFull(const QString& key, const QString& otherwise) {
         {QStringLiteral("psp"), QStringLiteral("PSP")},           {QStringLiteral("psvita"), QStringLiteral("PS Vita")},
         {QStringLiteral("3ds"), QStringLiteral("Nintendo 3DS")},  {QStringLiteral("nds"), QStringLiteral("Nintendo DS")},
         {QStringLiteral("dc"), QStringLiteral("Dreamcast")},      {QStringLiteral("switch"), QStringLiteral("Nintendo Switch")},
+        {QStringLiteral("wii"), QStringLiteral("Nintendo Wii")},
+        {QStringLiteral("gc"), QStringLiteral("Nintendo GameCube")},
+        {QStringLiteral("xbox"), QStringLiteral("Xbox")},
+        {QStringLiteral("ps3"), QStringLiteral("PlayStation 3")},
+        {QStringLiteral("gba"), QStringLiteral("Game Boy Advance")},
+        {QStringLiteral("md"), QStringLiteral("Mega Drive")},
+        {QStringLiteral("nes"), QStringLiteral("Famicom")},
+        {QStringLiteral("pce"), QStringLiteral("PC Engine")},
+        {QStringLiteral("app"), QStringLiteral("Programs")},
     };
     for (const auto& [known_key, name] : known) {
         if (key == known_key) {

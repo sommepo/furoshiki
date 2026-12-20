@@ -21,6 +21,7 @@ struct DictionaryEntry {
     QString frequency_mode; ///< Its index.json's frequencyMode, where it has one
     qint64 terms{};
     qint64 metas{};  ///< Frequency and pitch entries
+    QString meta_mode; ///< What most of those rows are: "freq", "pitch"; empty where unknown
     qint64 media{};  ///< Pictures its entries show
     bool enabled{};
     bool names{}; ///< A game's names dictionary, which Furoshiki installs and keeps up to date itself

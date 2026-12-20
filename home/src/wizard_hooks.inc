@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Text-hook steps for the Add Game wizard (docs/furoshiki-3.md, docs/hooks.md).
+// Text-hook steps for the Add Game wizard.
 // Supports built-in engines started against a local process (0xDC00 Agent scripts via Frida,
 // LunaHook, and Textractor, with Agent scripts prioritized) as well as external sources
 // (WebSocket texthooker or clipboard). Built-in engines step through script selection (for

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Flycast Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-// the repository, Reader Home's docs/one-program.md): Flycast's libretro build, with the
+// the repository): Flycast's libretro build, with the
 // libretro host every libretro-made core shares (cores/libretro/libretro_core.*) as its
 // frontend. This file is the fork's part: it is reader/core/emulator.cpp's twin for the core
 // (Flycast's files call the same Reader::Emu functions; the reader hears of a game through
@@ -110,7 +110,7 @@ const reader_core_setting Settings[] = {
     {"dc.widescreen", "Widescreen", READER_CORE_SETTING_CHOICE, "0", 0, 0, 0, READER_CHOICES(WidescreenChoices)},
     {"dc.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "default", 0, 0, 0, READER_CHOICES(FilterChoices)},
     {"dc.hle_bios", "Built-in BIOS", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0},
-    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, READER_CORE_CRT_SCREENS, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
 // The choices' names as the pages show them, one list per row of Settings (null: none).

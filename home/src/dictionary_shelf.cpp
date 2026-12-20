@@ -759,8 +759,8 @@ private:
             for (const ReaderApp::DictionaryInfo& info : Database().Dictionaries()) {
                 updatable = updatable || (info.scope.isEmpty() && WebAddress(info.index_url));
                 DictionaryEntry entry{info.id, info.title, info.revision, info.author, info.description, info.frequency_mode,
-                                      info.term_count, info.meta_count, info.media, info.enabled, !info.scope.isEmpty(),
-                                      info.kanji_count};
+                                      info.term_count, info.meta_count, info.meta_mode, info.media, info.enabled,
+                                      !info.scope.isEmpty(), info.kanji_count};
                 // The popup's own rule (PopupModel::KindOf), so that the page says what the popup does.
                 const QString by_title = ReaderApp::PopupModel::KindOfTitle(info.title);
                 entry.kind_auto = !info.scope.isEmpty() ? QStringLiteral("name") : by_title.isEmpty() ? QStringLiteral("word") : by_title;

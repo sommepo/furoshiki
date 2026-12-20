@@ -9,6 +9,7 @@
 // console.h and registers.h, which the running core's description fills (ApplyConsole).
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -43,7 +44,7 @@ public:
     CoreSession(const CoreSession&) = delete;
     CoreSession& operator=(const CoreSession&) = delete;
 
-    /// Makes its console the reader's (ApplyConsole) and starts the core with these folders.
+    /// Starts the core with these folders. Its console becomes the reader's when a game loads (LoadGame).
     bool Start(const reader_core_paths& paths, std::string& error);
     void SetProfileSource(ProfileSource source) {
         profiles = std::move(source);
@@ -227,6 +228,9 @@ public:
     /// Why the game LoadGame started never got going: the core's last error before it stopped,
     /// when it stopped without saying the game was loaded. Empty otherwise, and once read.
     [[nodiscard]] std::string TakeStartProblem();
+    /// Why a running game ended by itself: the core's error from right before it stopped. Empty
+    /// when it gave none, and once read.
+    [[nodiscard]] std::string TakeStopProblem();
 
 private:
     class EngineHost;
@@ -281,6 +285,8 @@ private:
     std::function<void(uint32_t, int32_t, int32_t, const std::string&)> state_done;
     std::function<void(const std::string&, const std::string&)> notify;
     std::string last_error;       ///< The core's last error since LoadGame
+    std::chrono::steady_clock::time_point last_error_at; ///< When last_error was said
+    std::string stop_problem;     ///< See TakeStopProblem
     std::atomic<bool> loaded_since_start{false}; ///< game_loaded or a frame came since LoadGame
     bool start_failed = false;    ///< game_stopped came before game_loaded
     PlaySink play_sink;

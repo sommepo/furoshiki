@@ -79,6 +79,12 @@ extern void (*BgiReader_OnFrame)(int viewW, int viewH);
 /* set by the frontend's glue: called once a game is about to start, before the engine opens any
    file of its own (its saves among them), on the engine's thread */
 extern void (*BgiReader_OnStarting)(void);
+/* set by the host (src/host/libretro/core.c): runs fn(arg, from, to) over the rows 0 .. rows - 1,
+   shared out in bands of whole rows to a few threads, and returns once every band is done; when
+   NULL, the caller runs fn(arg, 0, rows) itself.  Only for work whose every row is written by the
+   one call that has it (Blit_Xform's sprite blend, reader/patches/bgi-xform-rows.patch). */
+typedef void (*BgiReaderRowsFn_t)(void* arg, int from, int to);
+extern void (*BgiReader_RunRows)(BgiReaderRowsFn_t fn, void* arg, int rows);
 size_t BgiReader_Read(uint64_t address, void* buffer, size_t size);
 uint64_t BgiReader_Size(void);
 void BgiReader_Reset(void);

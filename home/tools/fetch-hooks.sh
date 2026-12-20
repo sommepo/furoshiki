@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Frida's frida-inject for a build's package (docs/hooks.md): the program that runs 0xDC00's
+# Frida's frida-inject for a build's package: the program that runs 0xDC00's
 # Agent scripts in a game for Furoshiki. Downloaded from Frida's own release into the build
 # folder's hooks/ (never into Git), where the package scripts take it from; with Frida's licence
 # beside it (the wxWindows Library Licence 3.1, which lets its binaries be passed on).

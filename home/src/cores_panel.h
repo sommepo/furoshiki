@@ -17,7 +17,7 @@ class QLineEdit;
 namespace Home {
 
 /**
- * Settings › Cores (home/docs/cores.md, "The screens"), drawn as the Dictionaries and Game
+ * Settings › Cores, drawn as the Dictionaries and Game
  * scripts pages are: every core installed or offered, one row a core, filtered by kind and
  * state; a core's own page with its install, update, roll back and removal, and its games.
  */

@@ -1,12 +1,8 @@
 // SPDX-FileCopyrightText: Station Reader fork contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Station Reader as a core of Reader Home, the one program (Reader Home's docs/one-program.md,
-// cores/reader_core.h): DuckStation's emulator (src/core, with frontend-common's OpenGL display
-// and sound) without a frontend of its own. Reader Home gives it the window to draw into, the
-// controller and the settings, and reads the game: this file hands it what the fork's own
-// reader/core/emulator.cpp hands the reader's engine in the app (the engine is in the program
-// here), through reader_core_host.
+// Implement the core interface in cores/reader_core.h. The host supplies the window,
+// input and settings. Forward emulator events to the host through reader_core_host.
 //
 // It is that file's twin: DuckStation's files call the same Reader::Emu functions
 // (reader/core/emulator.h, at their "Reader fork" comments), and a core build links this file
@@ -130,7 +126,7 @@ const reader_core_setting CoreSettings[] = {
     {"ps1.fast_boot", "Skip startup screen", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
     {"ps1.region", "Region", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(RegionChoices)},
     {"ps1.cd_speed", "Disc read speed", READER_CORE_SETTING_CHOICE, "1", 0, 0, 0, READER_CHOICES(CdSpeedChoices)},
-    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, READER_CORE_CRT_SCREENS, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
 // The choices' names as the pages show them, one list per row of CoreSettings (null: none).

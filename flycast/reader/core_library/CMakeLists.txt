@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Flycast Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-# the repository, Reader Home's docs/one-program.md): Flycast's libretro build (LIBRETRO), with
+# the repository): Flycast's libretro build (LIBRETRO), with
 # the libretro host every libretro-made core shares (cores/libretro) and this fork's glue
 # (flycast_core.cpp, in reader/core/emulator.cpp's place), as reader_core_flycast.so (.dll).
 # Only reader_core_get leaves it. Built by tools/reader/build-core.sh (READER_CORE).

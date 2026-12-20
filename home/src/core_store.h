@@ -3,8 +3,7 @@
 
 #pragma once
 
-// Cores a user installs, updates, rolls back and removes (home/docs/cores.md, "Where cores come
-// from", "Safe installs, updates, rollback, locking, and crash recovery"). The index of cores
+// Cores a user installs, updates, rolls back and removes. The index of cores
 // published for download, and every step of an install that touches the disk: the checksum, a
 // safe unpack into <id>.new, the swap that keeps <id>.prev, and the markers applied at the next
 // start for a core that is loaded. No network and no windows here: the Cores page

@@ -1,0 +1,187 @@
+Large CompressedBG version 2 pictures, and the streamed BF_Movie frames that use the same codec,
+are decoded faster, with the same pixels. In Ao no Kanata no Four Rhythm a full-screen streamed
+movie (the speed lines behind a close-up while flying) is decoded every frame: that took 22 ms of
+a 26 ms frame on a Linux desktop, all on the engine's thread, so the game ran at about two thirds speed.
+- Each 8-pixel band of a frame has its own offset, bit streams and DC predictor and writes only
+  its own rows, so Cbg2_Frame hands the bands to Cbg2_Bands, which has a coefficient buffer of
+  its own for each call.
+- A picture of 65536 pixels or more has its bands shared out by the host (BgiReader_RunRows in
+  bgi/reader_text.h, set in src/host/libretro/core.c), as bgi-xform-rows.patch does for sprite
+  blends. The alpha plane is decoded afterwards on the calling thread, as before.
+
+--- a/src/base/cbg2.c
++++ b/src/base/cbg2.c
+@@ -40,6 +40,9 @@
+  */
+ #include "bgi/codec.h"
+ #include "bgi/bytes.h"
++#ifdef BGI_READER
++#include "bgi/reader_text.h"
++#endif
+ 
+ #define DC_SYMBOLS 16
+ #define AC_SYMBOLS 176
+@@ -473,17 +476,84 @@
+ 
+ // ---- the decoder ------------------------------------------------------------------------------
+ 
++/* What every band of a frame needs.  A band has its own offset, bit
++ * streams and DC predictor and writes only its own 8 rows of buf, so bands
++ * can be decoded in any order and on several threads at once. */
++typedef struct Cbg2Bands
++{
++	const uint8_t* stream;
++	const uint8_t* end;
++	const uint8_t* offsets;
++	uint32_t len, cols, bmBytes, bandCoefs, padW;
++	const CbgNode_t *dcNodes, *acNodes;
++	int dcRoot, acRoot;
++	const float (*q)[64];
++	uint8_t* buf;
++} Cbg2Bands_t;
++
++// bands [from, to) of the frame, with a coefficient buffer of their own
++static void Cbg2_Bands(void* arg, int from, int to)
++{
++	const Cbg2Bands_t* j = (const Cbg2Bands_t*)arg;
++	const uint8_t* stream = j->stream;
++	const uint8_t* end = j->end;
++	const uint8_t* offsets = j->offsets;
++	uint32_t len = j->len, cols = j->cols, bmBytes = j->bmBytes, bandCoefs = j->bandCoefs, padW = j->padW, r, c;
++	int16_t* coef = (int16_t*)BGI_Alloc(bandCoefs * sizeof(int16_t));
++	for(r = (uint32_t)from; r < (uint32_t)to; r++)
++	{
++		uint32_t off = Le32(offsets + r * 4), next = Le32(offsets + (r + 1) * 4), count, used, planeCoefs, k = 0;
++		const uint8_t* band = stream + off;
++		const uint8_t* bitmap = band;
++		Bits_t b;
++		uint8_t plane[3][64];
++		if(off >= len || len - off <= bmBytes)
++			continue; // the band is not there
++		if(next < off || next > len)
++			next = len; // (the last band of a 24-bit image is followed by 0xffffffff)
++		count = ReadVarint(band + bmBytes, end, &used);
++		if(count > bandCoefs)
++			count = bandCoefs;
++		planeCoefs = count / 8 / 3 * 8; // the blocks the band holds are the ones its bitmap names: Y, then Cb, then Cr of them
++		memset(coef, 0, bandCoefs * sizeof(int16_t));
++		b.p = band + bmBytes + used;
++		b.len = next > off + bmBytes + used ? next - off - bmBytes - used : 0;
++		b.pos = 0;
++		b.bit = 0;
++		if(j->dcRoot >= 0)
++			DecodeDc(coef, count, &b, j->dcNodes, (uint32_t)j->dcRoot);
++		if(j->acRoot >= 0)
++		{
++			b.p += b.pos;
++			b.len = b.len > b.pos ? b.len - b.pos : 0;
++			b.pos = 0;
++			DecodeAc(coef, count, &b, j->acNodes, (uint32_t)j->acRoot);
++		}
++		for(c = 0; c < cols && (k + 1) * 64 <= planeCoefs; c++)
++		{
++			int p;
++			if(!(bitmap[c >> 3] & (1u << (c & 7))))
++				continue; // not in this frame: the block stays as it is
++			for(p = 0; p < 3; p++)
++				Idct(plane[p], coef + (uint32_t)p * planeCoefs + k * 64, j->q[p ? 1 : 0]);
++			ToBgr(j->buf + ((size_t)r * 8 * padW + (size_t)c * 8) * 4, (int)padW * 4, plane[0], plane[1], plane[2]);
++			k++;
++		}
++	}
++	BGI_Free(coef);
++}
++
+ int Cbg2_Frame(const uint8_t* stream, uint32_t len, const uint8_t* quant, uint32_t w, uint32_t hgt, int alpha, uint8_t* buf)
+ {
+ 	const uint8_t* end = stream + len;
+-	uint32_t weights[AC_SYMBOLS], n, i, r, c;
++	uint32_t weights[AC_SYMBOLS], n, i;
+ 	uint32_t padW = (w + 7) & ~7u, padH = (hgt + 7) & ~7u, cols = padW / 8, rows = padH / 8;
+ 	uint32_t bmBytes = (cols + 7) / 8, bandCoefs = cols * 3 * 64, bufLen = padW * padH * 4;
+ 	const uint8_t* offsets;
+ 	float q[2][64];
+ 	CbgNode_t *dcNodes, *acNodes;
+ 	int dcRoot, acRoot, ok = 1;
+-	int16_t* coef;
++	Cbg2Bands_t bands;
+ 
+ 	for(i = 0; i < 64; i++)
+ 	{
+@@ -515,48 +585,26 @@
+ 		BGI_Free(dcNodes);
+ 		return 0;
+ 	}
+-	coef = (int16_t*)BGI_Alloc(bandCoefs * sizeof(int16_t));
+-
+-	for(r = 0; r < rows; r++)
+-	{
+-		uint32_t off = Le32(offsets + r * 4), next = Le32(offsets + (r + 1) * 4), count, used, planeCoefs, k = 0;
+-		const uint8_t* band = stream + off;
+-		const uint8_t* bitmap = band;
+-		Bits_t b;
+-		uint8_t plane[3][64];
+-		if(off >= len || len - off <= bmBytes)
+-			continue; // the band is not there
+-		if(next < off || next > len)
+-			next = len; // (the last band of a 24-bit image is followed by 0xffffffff)
+-		count = ReadVarint(band + bmBytes, end, &used);
+-		if(count > bandCoefs)
+-			count = bandCoefs;
+-		planeCoefs = count / 8 / 3 * 8; // the blocks the band holds are the ones its bitmap names: Y, then Cb, then Cr of them
+-		memset(coef, 0, bandCoefs * sizeof(int16_t));
+-		b.p = band + bmBytes + used;
+-		b.len = next > off + bmBytes + used ? next - off - bmBytes - used : 0;
+-		b.pos = 0;
+-		b.bit = 0;
+-		if(dcRoot >= 0)
+-			DecodeDc(coef, count, &b, dcNodes, (uint32_t)dcRoot);
+-		if(acRoot >= 0)
+-		{
+-			b.p += b.pos;
+-			b.len = b.len > b.pos ? b.len - b.pos : 0;
+-			b.pos = 0;
+-			DecodeAc(coef, count, &b, acNodes, (uint32_t)acRoot);
+-		}
+-		for(c = 0; c < cols && (k + 1) * 64 <= planeCoefs; c++)
+-		{
+-			int p;
+-			if(!(bitmap[c >> 3] & (1u << (c & 7))))
+-				continue; // not in this frame: the block stays as it is
+-			for(p = 0; p < 3; p++)
+-				Idct(plane[p], coef + (uint32_t)p * planeCoefs + k * 64, q[p ? 1 : 0]);
+-			ToBgr(buf + ((size_t)r * 8 * padW + (size_t)c * 8) * 4, (int)padW * 4, plane[0], plane[1], plane[2]);
+-			k++;
+-		}
+-	}
++	bands.stream = stream;
++	bands.end = end;
++	bands.offsets = offsets;
++	bands.len = len;
++	bands.cols = cols;
++	bands.bmBytes = bmBytes;
++	bands.bandCoefs = bandCoefs;
++	bands.padW = padW;
++	bands.dcNodes = dcNodes;
++	bands.acNodes = acNodes;
++	bands.dcRoot = dcRoot;
++	bands.acRoot = acRoot;
++	bands.q = (const float (*)[64])q;
++	bands.buf = buf;
++#ifdef BGI_READER
++	if(BgiReader_RunRows && (uint64_t)padW * padH >= 65536) // (a smaller one is not worth the threads' start)
++		BgiReader_RunRows(Cbg2_Bands, &bands, (int)rows);
++	else
++#endif
++		Cbg2_Bands(&bands, 0, (int)rows);
+ 
+ 	if(alpha == CBG2_ALPHA_NONE)
+ 	{
+@@ -580,7 +628,6 @@
+ 		else
+ 			ok = 0;
+ 	}
+-	BGI_Free(coef);
+ 	BGI_Free(acNodes);
+ 	BGI_Free(dcNodes);
+ 	return ok;

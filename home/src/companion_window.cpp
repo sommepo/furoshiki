@@ -40,8 +40,10 @@ constexpr int FootHeight = 52;
 constexpr int FoldMs = 420;
 constexpr int CardPictureWidth = 150;
 
-const QColor Amber(0xfb, 0xbf, 0x24);
-const QColor Red(0xf8, 0x71, 0x71);
+/// Whether a theme's ground is light: the bright amber and red cannot be read on one.
+bool Light(const QColor& ground) {
+    return ground.lightness() > 140;
+}
 
 /// `colour` at `share` of its own strength.
 QColor Faint(QColor colour, double share) {
@@ -265,6 +267,7 @@ void CompanionWindow::Begin(const QString& name_, const QPixmap& read, const QSt
     name = name_;
     source = source_;
     actions = actions_;
+    changing.clear();
     cover = QPixmap();
     {
         if (!read.isNull()) {
@@ -385,8 +388,12 @@ double CompanionWindow::Progress(qint64 at, double ms) const {
     return 1 - std::pow(1 - t, 3);
 }
 
-QColor CompanionWindow::PauseInk() {
-    return Amber;
+QColor CompanionWindow::PauseInk(const QColor& ground) {
+    return Light(ground) ? QColor(0x7d, 0x52, 0x00) : QColor(0xfb, 0xbf, 0x24);
+}
+
+QColor CompanionWindow::Red() const {
+    return Light(look.ground) ? QColor(0xa8, 0x20, 0x1a) : QColor(0xf8, 0x71, 0x71);
 }
 
 void CompanionWindow::AddLine(const ReaderApp::PresentedLine& presented) {
@@ -502,6 +509,9 @@ void CompanionWindow::SetTab(Tab tab_) {
     if (!Tabs().contains(tab_)) {
         return;
     }
+    if (tab != tab_) {
+        changing.clear();
+    }
     tab = tab_;
     scroll = 0;
     if (tab == Guide) {
@@ -601,6 +611,9 @@ void CompanionWindow::Tick() {
     }
     if (actions.info) {
         info = actions.info();
+    }
+    if (!changing.isEmpty() && tab == Source) {
+        AskOptions(); // a window opened or closed meanwhile
     }
     if (info.characters != count_to) {
         const qint64 shown_now = count_from + std::llround((count_to - count_from) * Progress(count_at, 700));
@@ -746,7 +759,7 @@ void CompanionWindow::paintEvent(QPaintEvent*) {
     PaintBar(p);
     // The window's edge, amber with the rest while the reading is paused.
     const bool paused = info.paused && info.active_ms >= 0;
-    p.setPen(QPen(paused ? Faint(Amber, 0.45) : Edge(look.rule, 1.45), 1));
+    p.setPen(QPen(paused ? Faint(Amber(), 0.45) : Edge(look.rule, 1.45), 1));
     p.setBrush(Qt::NoBrush);
     p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
 }
@@ -756,8 +769,8 @@ void CompanionWindow::PaintBar(QPainter& p) {
     const bool paused = info.paused && info.active_ms >= 0;
     if (paused) {
         p.fillRect(QRect(0, 0, width(), Bar()), look.ground);
-        p.fillRect(QRect(0, 0, width(), Bar()), Faint(Amber, 0.1));
-        p.fillRect(QRect(0, Bar() - 1, width(), 1), Faint(Amber, 0.25));
+        p.fillRect(QRect(0, 0, width(), Bar()), Faint(Amber(), 0.1));
+        p.fillRect(QRect(0, Bar() - 1, width(), 1), Faint(Amber(), 0.25));
     } else {
         p.fillRect(QRect(0, 0, width(), Bar()), look.raised);
         p.fillRect(QRect(0, Bar() - 1, width(), 1), look.rule);
@@ -800,7 +813,7 @@ void CompanionWindow::PaintBar(QPainter& p) {
     double x = head.left();
     if (info.state != Info::Reading) {
         p.setPen(Qt::NoPen);
-        p.setBrush(info.state == Info::Fault ? Red : Amber);
+        p.setBrush(info.state == Info::Fault ? Red() : Amber());
         p.drawEllipse(QPointF(head.left() + 3.5, head.center().y()), 3.5, 3.5);
         x += 7 + 10;
     }
@@ -836,7 +849,7 @@ void CompanionWindow::PaintBar(QPainter& p) {
     } else if (info.state == Info::Reading && openness < 0.5 && info.active_ms >= 0) {
         status = QStringLiteral("%1 · %2 CHARACTERS · %3 / HOUR").arg(ReadTime(info.active_ms), Count(info.characters), Speed(info.per_hour));
     }
-    p.setPen(!said.isEmpty() ? look.accent : info.paused && info.state == Info::Reading ? Amber : look.muted);
+    p.setPen(!said.isEmpty() ? look.accent : info.paused && info.state == Info::Reading ? Amber() : look.muted);
     const double status_width = std::max(0.0, right - buttons - who_width - 12 - x);
     p.drawText(QRectF(x, head.top(), status_width, head.height()), Qt::AlignLeft | Qt::AlignVCenter,
                QFontMetricsF(p.font()).elidedText(status, Qt::ElideRight, status_width));
@@ -1027,14 +1040,14 @@ void CompanionWindow::PaintFigures(QPainter& p, const QRectF& area) {
                                      look.ink.blueF() + (look.accent.blueF() - look.ink.blueF()) * lit);
     }
     // Paused, the whole row is in amber: nothing read now is counted.
-    const QColor label_ink = paused ? Faint(Amber, 0.8) : look.muted;
-    const QColor value_ink = paused ? Amber : look.ink;
+    const QColor label_ink = paused ? Faint(Amber(), Light(look.ground) ? 1 : 0.8) : look.muted;
+    const QColor value_ink = paused ? Amber() : look.ink;
     if (paused) {
-        p.fillRect(QRectF(0, area.top(), width(), area.height() - 1), Faint(Amber, 0.1));
+        p.fillRect(QRectF(0, area.top(), width(), area.height() - 1), Faint(Amber(), 0.1));
     }
     const Figure figures[] = {
         {paused ? QStringLiteral("PAUSED") : QStringLiteral("TIME READ"), info.active_ms >= 0 ? ReadTime(info.active_ms) : QStringLiteral("-"),
-         paused ? Amber : look.muted, value_ink},
+         paused ? Amber() : look.muted, value_ink},
         {QStringLiteral("CHARACTERS"), Count(shown_count), label_ink, value_ink},
         {QStringLiteral("PER HOUR"), Speed(info.per_hour), label_ink, value_ink},
         {cards.size() == 1 ? QStringLiteral("CARD") : QStringLiteral("CARDS"), Count(cards.size()), paused ? label_ink : lit > 0 ? cards_ink : look.muted,
@@ -1057,7 +1070,7 @@ void CompanionWindow::PaintFigures(QPainter& p, const QRectF& area) {
         IconButton(p, pause_area, paused ? 6 : 5, QStringLiteral("pause"), [this] {
             actions.pause();
             Tick();
-        }, false, paused ? Amber : QColor());
+        }, false, paused ? Amber() : QColor());
     }
     p.fillRect(QRectF(0, area.bottom() - 1, width(), 1), look.rule);
 }
@@ -1326,13 +1339,72 @@ void CompanionWindow::PaintSource(QPainter& p, const QRectF& area) {
     const QFont body = look.font(2, 13, 0.02);
     const QFontMetricsF fm(body);
     p.setFont(body);
+    const QFont button_font = look.font(2, 11, 0.14);
     for (const auto& [label, value] : info.rows) {
+        const auto change = std::find_if(actions.changes.cbegin(), actions.changes.cend(), [&](const Actions::Change& one) { return one.row == label; });
+        const bool can = change != actions.changes.cend();
+        const double tall = can ? 30 : 22;
+        const bool wanted = can && info.state == Info::Waiting && !change->waiting.isEmpty();
+        const QString press = !can ? QString() : wanted ? change->waiting : change->button;
+        const double button = can ? QFontMetricsF(button_font).horizontalAdvance(press) + 28 : 0;
+        const double room = area.width() - 120 - (can ? button + 14 : 0);
+        p.setFont(body);
         p.setPen(look.muted);
-        p.drawText(QRectF(area.left(), y, 120, 22), Qt::AlignLeft | Qt::AlignVCenter, label);
+        p.drawText(QRectF(area.left(), y, 120, tall), Qt::AlignLeft | Qt::AlignVCenter, label);
         p.setPen(look.ink);
-        p.drawText(QRectF(area.left() + 120, y, area.width() - 120, 22), Qt::AlignLeft | Qt::AlignVCenter,
-                   fm.elidedText(value, Qt::ElideMiddle, area.width() - 120));
-        y += 32;
+        p.drawText(QRectF(area.left() + 120, y, room, tall), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(value, Qt::ElideMiddle, room));
+        if (can) {
+            Button(p, QRectF(area.right() - button, y, button, tall), press, QStringLiteral("change:") + label.toLower(), [this, one = *change] {
+                if (!one.options) {
+                    changing.clear();
+                    one.act();
+                    return;
+                }
+                changing = changing == one.row ? QString() : one.row;
+                AskOptions();
+                update();
+            }, wanted && changing != label);
+        }
+        y += tall + 10;
+        if (!can || changing != label) {
+            continue;
+        }
+        // What it can be set to, listed under the row; the one in use is marked.
+        constexpr double RowH = 34;
+        if (options.isEmpty()) {
+            p.setFont(body);
+            p.setPen(look.muted);
+            p.drawText(QRectF(area.left() + 120, y, area.width() - 120, RowH), Qt::AlignLeft | Qt::AlignVCenter, change->none);
+            y += RowH;
+        }
+        for (int i = 0; i < options.size(); ++i) {
+            const Actions::Option& option = options[i];
+            const QRectF r(area.left() + 106, y, area.width() - 106, RowH);
+            const QString hit = QStringLiteral("option:%1").arg(i);
+            if (hovered == hit) {
+                p.fillRect(r, Faint(look.ink, 0.06));
+            }
+            if (option.chosen) {
+                p.fillRect(QRectF(r.left(), r.top() + 6, 3, r.height() - 12), look.accent);
+            }
+            p.setFont(body);
+            const double side = option.side.isEmpty() ? 0 : std::min(fm.horizontalAdvance(option.side) + 2, r.width() * 0.5);
+            const double left = r.width() - 28 - (side > 0 ? side + 14 : 0);
+            p.setPen(look.muted);
+            p.drawText(QRectF(r.right() - 14 - side, r.top(), side, RowH), Qt::AlignRight | Qt::AlignVCenter, fm.elidedText(option.side, Qt::ElideMiddle, side));
+            p.setPen(look.ink);
+            p.drawText(QRectF(r.left() + 14, r.top(), left, RowH), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(option.label, Qt::ElideMiddle, left));
+            p.fillRect(QRectF(r.left(), r.bottom() - 1, r.width(), 1), Faint(look.rule, 0.55));
+            hits.push_back({r.intersected(area), hit, [this, act = option.act] {
+                changing.clear();
+                update();
+                if (act) {
+                    act();
+                }
+            }});
+            y += RowH;
+        }
+        y += 10;
     }
     y += 6;
     // What the source said last, as a log.
@@ -1362,7 +1434,7 @@ void CompanionWindow::PaintSource(QPainter& p, const QRectF& area) {
         const QString label = actions.stop_label.isEmpty() ? QStringLiteral("STOP") : actions.stop_label;
         const double w = bm.horizontalAdvance(label) + 28;
         bx -= w;
-        Button(p, QRectF(bx, y, w, 34), label, QStringLiteral("stop"), [this] { actions.stop(); }, false, Red);
+        Button(p, QRectF(bx, y, w, 34), label, QStringLiteral("stop"), [this] { actions.stop(); }, false, Red());
         bx -= 8;
     }
     if (actions.restart) {
@@ -1371,14 +1443,16 @@ void CompanionWindow::PaintSource(QPainter& p, const QRectF& area) {
         bx -= w;
         Button(p, QRectF(bx, y, w, 34), label, QStringLiteral("restart"), [this] { actions.restart(); });
     }
-    if (actions.source_extra && !actions.source_extra_label.isEmpty()) {
-        const double w = bm.horizontalAdvance(actions.source_extra_label) + 28;
-        const QRectF rect(area.left(), y, w, 34);
-        Button(p, rect, actions.source_extra_label, QStringLiteral("source_extra"), [this, rect] {
-            actions.source_extra(mapToGlobal(rect.bottomLeft().toPoint()));
-        });
-    }
     scroll_max = std::max(0.0, y + 34 + 14 + scroll - area.bottom());
+}
+
+void CompanionWindow::AskOptions() {
+    options.clear();
+    for (const Actions::Change& one : actions.changes) {
+        if (one.row == changing && one.options) {
+            options = one.options();
+        }
+    }
 }
 
 void CompanionWindow::PaintGuide(QPainter& p, const QRectF& area) {
@@ -1749,13 +1823,14 @@ bool CompanionWindow::Press(const QString& wanted) {
     const bool in_body = key.startsWith(QStringLiteral("tab:")) || key == QStringLiteral("undo") || key == QStringLiteral("layer") ||
                          key == QStringLiteral("pause") || key == QStringLiteral("library") || key == QStringLiteral("stop") ||
                          key == QStringLiteral("restart") || key.startsWith(QStringLiteral("step:")) ||
-                         key.startsWith(QStringLiteral("menu:")) || key.startsWith(QStringLiteral("text-"));
+                         key.startsWith(QStringLiteral("menu:")) || key.startsWith(QStringLiteral("text-")) ||
+                         key.startsWith(QStringLiteral("change:")) || key.startsWith(QStringLiteral("option:"));
     if (in_body && !open) {
         SetOpen(true, false);
     }
     if (key == QStringLiteral("undo")) {
         SetTab(Cards);
-    } else if (key == QStringLiteral("stop") || key == QStringLiteral("restart")) {
+    } else if (key == QStringLiteral("stop") || key == QStringLiteral("restart") || key.startsWith(QStringLiteral("change:"))) {
         SetTab(Source);
     } else if (key.startsWith(QStringLiteral("menu:"))) {
         SetTab(Menu);

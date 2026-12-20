@@ -294,6 +294,14 @@ DictionaryPanel::Kind DictionaryPanel::KindOf(const DictionaryEntry& entry) {
     static const QRegularExpression pitch(QStringLiteral("pitch|accent|アクセント|高低"), QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression kanji(QStringLiteral("kanji|漢字"), QRegularExpression::CaseInsensitiveOption);
     if (entry.terms == 0 && entry.metas > 0) {
+        // Its rows say what they are; the words are only a guess for a dictionary read without
+        // the engine, or one whose rows are neither.
+        if (entry.meta_mode == QStringLiteral("pitch")) {
+            return Pitch;
+        }
+        if (entry.meta_mode == QStringLiteral("freq")) {
+            return Frequency;
+        }
         return !entry.frequency_mode.isEmpty() || !pitch.match(said).hasMatch() ? Frequency : Pitch;
     }
     if (entry.terms == 0 && entry.metas == 0) {

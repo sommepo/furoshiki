@@ -3,7 +3,7 @@
 // Refer to the license.txt file included.
 
 // Azahar Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-// the repository, Reader Home's docs/one-program.md): Azahar's libretro build, with the
+// the repository): Azahar's libretro build, with the
 // libretro host every libretro-made core shares (cores/libretro/libretro_core.*) as its
 // frontend. This file is the fork's part: core/reader/emulator_engine.cpp's twin for the core
 // (Azahar's files tell the reader of the game, its frames and its hooks through the same
@@ -126,7 +126,7 @@ const reader_core_setting Settings[] = {
     {"3ds.layout", "Screen layout", READER_CORE_SETTING_CHOICE, "top_bottom", 0, 0, 0,
      READER_CHOICES(LayoutChoices)},
     {"3ds.new_3ds", "New 3DS", READER_CORE_SETTING_SWITCH, "1", 0, 0, 0, nullptr, 0},
-    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, READER_CORE_CRT_SCREENS, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr,
      0},
 };

@@ -208,9 +208,8 @@ private:
 
     void SourceBegan(class ReadingSource* source, const QString& game_id, const QString& title);
     void SourceEnded(class ReadingSource* source);
-    /// Tells the session whether what it has is being read now: the game goes (or stands still
-    /// at the user's word), or the source has no game to stand still; the app in front, none of
-    /// the reader's windows open.
+    /// Report active reading only while the game or external source is in focus
+    /// and no reader dialog is open. Pausing the game still permits reading.
     void UpdateReading();
     /// The source being read, while a session runs.
     QPointer<class ReadingSource> source;

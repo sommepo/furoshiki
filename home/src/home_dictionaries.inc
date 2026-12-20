@@ -363,6 +363,7 @@ void HomeWindow::ScriptArtNext() {
             covers.remove(Art::CoverFile(SharedFolder(), id));
             covers.remove(Art::SpineFile(SharedFolder(), id));
             art_missing.remove(id);
+            case_shapes.clear();
             shelf_tints.clear();
             if (scripts_panel) {
                 scripts_panel->RefreshArt();
@@ -727,6 +728,7 @@ DictionaryPanel::Style HomeWindow::PageStyle() const {
     style.mono = ShelfFont(l.mono, 10.5, 0.12);
     style.mono_small = ShelfFont(l.mono, 10, 0.08);
     style.head = ShelfFont(l.mono, 9, 0.14);
+    style.heading = ShelfFont(l.display, 17, 0.04);
     style.scale = std::min(width() / SheetW, height() / SheetH);
     return style;
 }

@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Where the hook engines' files are, and fetching them (docs/hooks.md). None of them is in this
+// Where the hook engines' files are, and fetching them. None of them is in this
 // repository. In <shared folder>/program/hooks:
 //   scripts/            0xDC00's scripts, their repository's newest (MIT), fetched when asked
 //   frida-<version>/    frida-inject, where it did not come with the program (hooks/ beside it)

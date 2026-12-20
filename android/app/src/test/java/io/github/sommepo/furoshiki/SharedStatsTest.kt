@@ -44,4 +44,50 @@ class SharedStatsTest {
         assertEquals(2, devices)
         assertEquals(110L, days.sumOf { it.chars })
     }
+
+    @Test
+    fun theServiceRecordsAreAddedWithoutTheFolder() {
+        val service = folder.newFolder("stats-service")
+        val stats = JSONObject().put("devices", JSONArray()
+            // The Z13's Furoshiki.
+            .put(JSONObject().put("id", "7d4ba24f3fe0777d").put("app", "reader-home").put("device", "JT").put("platform", "windows")
+                .put("sent", 5L).put("games", JSONObject().put("AOKANA", "Aokana"))
+                .put("days", JSONArray().put(JSONObject().put("day", "2026-12-17").put("game", "AOKANA").put("chars", 900).put("active_ms", 60000))))
+            // This install itself.
+            .put(JSONObject().put("id", "7c6b315c6df73fa3").put("app", "furoshiki-android").put("device", "SM-F971B")
+                .put("days", JSONArray().put(JSONObject().put("day", "2026-12-17").put("game", "G").put("chars", 50))))
+            // A retired reader app: its reading is in the library already.
+            .put(JSONObject().put("id", "9b718b67ac0ca34b").put("app", "pcsx2-reader").put("device", "JT")
+                .put("days", JSONArray().put(JSONObject().put("day", "2026-10-23").put("game", "G").put("chars", 7)))))
+            .toString()
+        assertEquals(1, SharedStats.takeFromService(service, stats, "7c6b315c6df73fa3"))
+        // Nothing new: nothing written again.
+        assertEquals(0, SharedStats.takeFromService(service, stats, "7c6b315c6df73fa3"))
+
+        val (days, devices) = SharedStats.others(listOf(service), "own-uuid", "7c6b315c6df73fa3")
+        assertEquals(1, devices)
+        assertEquals(900L, days.single().chars)
+        assertEquals(60000L, days.single().activeMs)
+        assertEquals("Aokana", days.single().title)
+    }
+
+    @Test
+    fun aDeviceInBothPlacesIsCountedOnce() {
+        val shared = folder.newFolder("shared")
+        val service = folder.newFolder("stats-service")
+        val stats = JSONObject().put("devices", JSONArray()
+            .put(JSONObject().put("id", "aaaabbbbccccdddd").put("app", "reader-home").put("device", "steamdeck")
+                .put("days", JSONArray().put(JSONObject().put("day", "2026-12-01").put("game", "G").put("chars", 20)))))
+            .toString()
+        SharedStats.takeFromService(service, stats, "")
+        // The Deck's own file in the synced folder, and a desktop's copy of its service record.
+        File(shared, "deck-uuid.json").writeText(JSONObject().put("format", "furoshiki.stats").put("version", 1)
+            .put("device", "deck-uuid").put("install", "aaaabbbbccccdddd")
+            .put("days", JSONArray().put(JSONObject().put("day", "2026-12-01").put("game", "G").put("chars", 25))).toString())
+        File(shared, "service-aaaabbbbccccdddd.json").writeText(File(service, "service-aaaabbbbccccdddd.json").readText())
+
+        val (days, devices) = SharedStats.others(listOf(shared, service), "own-uuid", "")
+        assertEquals(1, devices)
+        assertEquals(25L, days.sumOf { it.chars })
+    }
 }

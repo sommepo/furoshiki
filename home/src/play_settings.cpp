@@ -40,7 +40,7 @@ bool PlaySetting::Common() const {
 }
 
 bool PlaySetting::Hidden() const {
-    return key == QStringLiteral("picture.crt") || key == QStringLiteral("emulation.speed") || kind == Text ||
+    return key == QStringLiteral("picture.crt") || key == QStringLiteral("picture.screen") || key == QStringLiteral("emulation.speed") || kind == Text ||
            kind == Folder;
 }
 

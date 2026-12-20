@@ -37,6 +37,12 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
   font-size: calc(13px * var(--scale));
   line-height: 1.35;
 }
+/* A one-pixel outline in the look's own ground round all the popup's text, as subtitles have: on a
+   see-through popup over a light scene the text keeps its contrast. Invisible on a solid popup.
+   --halo is the ground without its alpha (popup.js, seeThroughGround). */
+.popup { text-shadow: 1px 0 var(--halo, transparent), -1px 0 var(--halo, transparent),
+  0 1px var(--halo, transparent), 0 -1px var(--halo, transparent); }
+.key-mark, .tab.inked, .card { text-shadow: none; }
 .popup.translucent {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
@@ -71,7 +77,9 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
    that is not solid, whatever the theme's ground is. */
 .entry > .head { position: sticky; top: var(--pin, 0px); z-index: 2; }
 .headword { font-size: calc(17px * var(--scale)); font-weight: 600; ruby-position: over; ruby-align: center; }
-.headword rt { display: none; font-size: 0.62em; font-weight: 400; color: var(--dim); }
+/* The reading in the text's own colour, as the headword: small kana in a muted colour fades into
+   the scene behind a see-through popup. */
+.headword rt { display: none; font-size: 0.62em; font-weight: 400; color: var(--text); }
 .reading, .frequency, .lookups, .number, .notes, .dictionary-name, .pitch { color: var(--dim); font-size: calc(11px * var(--scale)); }
 .reasons, .pitch { color: var(--accent); font-size: calc(11px * var(--scale)); }
 .entry.unknown .headword {
@@ -243,8 +251,10 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .popup.pad .tabs .key-mark { align-self: center; margin: 0 calc(4px * var(--scale)); }
 .popup.pad .tabs .key-mark.right { margin-left: auto; }
 .popup.pad .card { overflow: visible; }
+/* z-index: the mark reaches past its button's corner, and the next button in the row would
+   otherwise be drawn over it. */
 .popup.pad .card .key-mark {
-  position: absolute; right: calc(-6px * var(--scale)); bottom: calc(-6px * var(--scale));
+  position: absolute; right: calc(-6px * var(--scale)); bottom: calc(-6px * var(--scale)); z-index: 1;
   box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
 }
 /* The entry the d-pad is on (Reader.entry): a hairline in the accent down its side, and only its
@@ -541,7 +551,7 @@ html.android .popup:not(.pad) .dictionary-name[data-fold]:active { background: c
 /* Its controller button (L3), at its corner as on the card buttons; on the chosen entry only. */
 .popup.pad .say { position: relative; overflow: visible; }
 .popup.pad .say .key-mark {
-  position: absolute; right: calc(-8px * var(--scale)); bottom: calc(-6px * var(--scale));
+  position: absolute; right: calc(-8px * var(--scale)); bottom: calc(-6px * var(--scale)); z-index: 1;
   box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
 }
 .popup.pad.choosing .entry:not(.chosen) .say .key-mark { display: none; }

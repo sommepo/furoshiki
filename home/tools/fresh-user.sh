@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run Furoshiki in a clean temporary home directory on the headless display (desktop.sh) to
 # verify the first-run experience: no pre-existing settings, dictionaries, Anki configuration,
-# save sync, or game scripts other than what the program installs itself (see docs/maintainer.md).
+# save sync, or game scripts other than what the program installs itself.
 #   tools/fresh-user.sh [--bios] [--keep] [arguments for desktop.sh...] &
 # --bios copies PS1 and PS2 BIOS files into the temporary home from FRESH_USER_BIOS_FROM
 # (default: private/agent-test); PSP and Dreamcast require no BIOS files.

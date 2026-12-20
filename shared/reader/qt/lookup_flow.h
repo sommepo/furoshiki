@@ -251,6 +251,12 @@ private:
     Anchor anchor;
     /// Counts what the popup has shown: answers about an earlier content are dropped.
     int token{};
+    /// The results whose card has gone to Anki and not been answered yet, by SendingKey: they
+    /// show as in the deck already, and nothing the Anki check finds meanwhile changes that.
+    QSet<qint64> sending;
+    [[nodiscard]] static qint64 SendingKey(int request, int index) {
+        return (static_cast<qint64>(request) << 32) | static_cast<quint32>(index);
+    }
     /// Counts lookups: only the latest one's result is shown, and one that is no longer the
     /// latest when its turn on the worker comes is not made (read there).
     std::atomic<int> asked{};

@@ -118,14 +118,21 @@
   <section id="lowpage" hidden></section>
   <div id="scan"></div>
 </div>
+<!-- The CRT filter's page (crt.js). -->
+<section id="crt" hidden>
+  <div id="crt-view"><canvas id="crt-picture" aria-hidden="true"></canvas></div>
+  <div id="crt-side"><h2>CRT filter</h2><ol id="crt-rows"></ol><button id="crt-back" type="button">‹ Back</button></div>
+</section>
 <!-- Over everything, the game page of the Neo layouts and Box Art too: outside #sheet, which Neo scales. -->
 <div id="say"></div>
 <div id="pick" hidden><div id="pick-box" class="panel" role="dialog" aria-labelledby="pick-title"><h2 id="pick-title"></h2><p id="pick-note"></p><ol id="pick-rows"></ol></div></div>
+<script src="tea.js"></script>
 <script src="neo.js"></script>
 <!-- The app's version, small in the lower right corner (front.js, tick). -->
 <div id="build-version" aria-hidden="true"></div>
 <script src="front.js"></script>
 <script src="boxart.js"></script>
 <script src="map.js"></script>
+<script src="crt.js"></script>
 </body>
 </html>

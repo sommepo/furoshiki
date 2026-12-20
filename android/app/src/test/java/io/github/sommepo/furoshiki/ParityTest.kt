@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Unit tests for pure-logic features shared with the desktop app (home/docs/android-parity.md). */
+/** Unit tests for pure-logic features shared with the desktop app. */
 class ParityTest {
     @get:Rule
     val folder = TemporaryFolder()

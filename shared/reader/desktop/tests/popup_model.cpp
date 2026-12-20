@@ -386,7 +386,7 @@ TEST_CASE("PopupModel: lookup timing with a real library", "[.lookup]") {
     }
     std::printf("models: %.0f kB each on average\n", bytes / 1024.0 / scans.size());
 
-    // As the app does since phase 5 (docs/dictionary-engine.md): a line's words prepared when
+    // A line's words prepared when
     // it is walked (their first headword, PopupModel::Prepare), each headword's model kept, each
     // picture sent once, the stylesheets only the first time.
     PopupModel::ForgetPrepared();

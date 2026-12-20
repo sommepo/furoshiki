@@ -4,8 +4,7 @@
 #pragma once
 
 // The cores installed on this computer, found without loading them, and what each says of
-// itself in its core.json (core_json.h). A core is loaded only when it is needed
-// (home/docs/cores.md, "Where cores live on disk" and "Lazy loading").
+// itself in its core.json (core_json.h). A core is loaded only when it is needed.
 
 #include <cstdint>
 #include <string>

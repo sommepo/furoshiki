@@ -126,6 +126,7 @@ std::mutex g_plain_mutex;
 std::map<std::string, std::string> g_plain_bundled;
 std::filesystem::path g_plain_user_directory;
 std::atomic<int> g_script_api{1};
+std::atomic<bool> g_reading{true};
 
 /// A profile or one of its data files by name, the user's own before the bundled one.
 std::optional<std::string> PlainSource(const std::string& name) {
@@ -201,6 +202,9 @@ std::vector<Reader::ScriptPlace> PlainPlaces() {
 
 /// The running game's script: its own, or its engine's (Reader::ChooseScript).
 std::optional<Reader::ScriptChoice> ChosenScript(const std::string& game_id) {
+    if (!g_reading.load()) {
+        return std::nullopt;
+    }
     return Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), PlainPlaces(), g_script_api.load());
 }
 
@@ -247,7 +251,14 @@ void ReaderBridge::SetScriptApi(int script_api) {
     g_script_api.store(script_api > 0 ? script_api : 1);
 }
 
+void ReaderBridge::SetReading(bool on) {
+    g_reading.store(on);
+}
+
 std::optional<std::pair<QString, int>> ReaderBridge::PassedOver(const QString& title_id) {
+    if (!g_reading.load()) {
+        return std::nullopt;
+    }
     PrepareFiles();
     std::optional<Reader::ScriptPassedOver> passed;
     (void)Reader::ChooseScript(title_id.toStdString(), {}, PlainPlaces(), g_script_api.load(), &passed);
@@ -434,7 +445,7 @@ void ReaderSession::OpenData() {
     ReaderCrtPage::Load(*settings);
     database = std::make_unique<ReaderApp::ReaderDatabase>(
         directory + u'/' + QLatin1String(ReaderApp::ReaderDatabase::FileName));
-    // The dictionaries: the dictionary engine's library (docs/dictionary-engine.md), into which
+    // The dictionaries: the dictionary engine's library, into which
     // the SQLite file's dictionaries are converted once, in the background, where it is built.
     dictionaries = std::make_unique<ReaderApp::DictionaryDatabase>(
         home + u'/' + QLatin1String(ReaderApp::DictionaryDatabase::FileName),

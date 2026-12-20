@@ -219,21 +219,33 @@ object ArtFinder {
     }
 
     /** The VNDB entry named exactly as the game (its own name, an alias, its English one). */
-    private fun vndbEntry(want: Want): String {
-        val wanted = setOf(plainName(want.title), plainName(want.english)) - ""
-        val search = want.title.ifBlank { want.english }
-        if (wanted.isEmpty() || search.isBlank()) return ""
+    private fun vndbEntry(want: Want): String = vndbNamed(want.title, want.english, "").first
+
+    /** VNDB's name of the console of [key], or nothing: an engine's games are Windows ones there. */
+    fun vndbPlatform(key: String): String = if (Places.isPcEngine(key)) "win" else VNDB_PLATFORM[key].orEmpty()
+
+    /** The entries [filters] find, with those [fields]; the highest [sort] first where one is given. */
+    internal fun vndbEntries(filters: JSONArray, fields: String, sort: String = "", page: Int = 1): JSONArray =
+        JSONObject(post(VNDB + "vn", JSONObject().put("filters", filters).put("fields", fields).put("results", 100).put("page", page)
+            .apply { if (sort.isNotEmpty()) put("sort", sort).put("reverse", true) }.toString()))
+            .optJSONArray("results") ?: JSONArray()
+
+    /** The ID of the entry named exactly so, or nothing, and the entries the search found, with [more] of their fields. */
+    internal fun vndbNamed(title: String, english: String, more: String): Pair<String, JSONArray> {
+        val wanted = setOf(plainName(title), plainName(english)) - ""
+        val search = title.ifBlank { english }
+        if (wanted.isEmpty() || search.isBlank()) return "" to JSONArray()
         val query = JSONObject().put("filters", JSONArray().put("search").put("=").put(search))
-            .put("fields", "id,title,alttitle,aliases,titles.title").put("results", 20)
-        val results = JSONObject(post(VNDB + "vn", query.toString())).optJSONArray("results") ?: return ""
+            .put("fields", "id,title,alttitle,aliases,titles.title" + if (more.isEmpty()) "" else ",$more").put("results", 20)
+        val results = JSONObject(post(VNDB + "vn", query.toString())).optJSONArray("results") ?: return "" to JSONArray()
         for (i in 0 until results.length()) {
             val entry = results.optJSONObject(i) ?: continue
             val names = mutableListOf(entry.optString("title"), entry.optString("alttitle"))
             entry.optJSONArray("aliases")?.let { a -> for (j in 0 until a.length()) names.add(a.optString(j)) }
             entry.optJSONArray("titles")?.let { t -> for (j in 0 until t.length()) names.add(t.optJSONObject(j)?.optString("title").orEmpty()) }
-            if (names.any { it.isNotEmpty() && plainName(it) in wanted }) return entry.optString("id")
+            if (names.any { it.isNotEmpty() && plainName(it) in wanted }) return entry.optString("id") to results
         }
-        return ""
+        return "" to results
     }
 
     /** The box front and spine of the entry's releases on that console: Japanese first, then one of that console alone. */

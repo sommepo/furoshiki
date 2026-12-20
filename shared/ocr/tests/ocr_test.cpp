@@ -18,6 +18,7 @@
 #include <QImage>
 #include <QImageReader>
 
+#include "area_pad.h"
 #include "google_lens.h"
 #include "meiki_ocr.h"
 #include "proto_wire.h"
@@ -285,6 +286,51 @@ void TestDark() {
     Check(!Ocr::VocrReader::Dark(light, w, h), "light text is not");
 }
 
+void TestAreaPad() {
+    const Ocr::AreaBox start{0.08f, 0.66f, 0.84f, 0.28f};
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 0.002f; };
+    const auto run = [](Ocr::AreaPad& pad, const Ocr::AreaPad::Input& input, int frames, Ocr::AreaBox& area) {
+        bool changed = false;
+        for (int i = 0; i < frames; ++i) {
+            changed |= pad.Step(input, 1.0f / 60, 16.0f / 9, area);
+        }
+        return changed;
+    };
+    {
+        Ocr::AreaPad pad;
+        Ocr::AreaBox area = start;
+        Check(!run(pad, {}, 60, area), "an area left alone stays");
+        Check(!run(pad, {.move_x = 0.1f, .size_y = -0.1f}, 60, area), "a stick's rest is no push");
+        Check(run(pad, {.move_y = -1}, 15, area) && near(area.x, start.x) && area.y < start.y - 0.2f && near(area.height, start.height),
+              "the left stick moves the area, its size kept");
+        run(pad, {.move_x = 1, .move_y = 1}, 300, area);
+        Check(near(area.x, 1 - area.width) && near(area.y, 1 - area.height) && near(area.width, start.width), "it stops at the picture's edge");
+    }
+    {
+        Ocr::AreaPad pad;
+        Ocr::AreaBox area = start;
+        Check(pad.Step({.pad_x = -1}, 1.0f / 60, 1, area) && near(area.x, 0.07f), "a press of the d-pad moves it a hundredth");
+        Check(!run(pad, {.pad_x = -1}, 10, area), "and no more until it is held");
+        run(pad, {.pad_x = -1}, 60, area);
+        Check(near(area.x, 0) && near(area.width, start.width), "held, it goes on to the edge");
+    }
+    {
+        Ocr::AreaPad pad;
+        Ocr::AreaBox area = start;
+        Check(run(pad, {.size_x = -1}, 30, area) && near(area.x, start.x) && area.width < start.width - 0.2f, "the right stick sizes it from its corner");
+        run(pad, {.size_x = 1, .size_y = 1}, 600, area);
+        Check(near(area.x, 0) && near(area.y, 0) && near(area.width, 1) && near(area.height, 1), "it grows to the whole picture");
+        run(pad, {.size_x = -1, .size_y = -1}, 600, area);
+        Check(near(area.width, Ocr::AreaPad::Smallest) && near(area.height, Ocr::AreaPad::Smallest), "and never to nothing");
+    }
+    {
+        Ocr::AreaPad pad;
+        Ocr::AreaBox area = start;
+        pad.Step({.move_x = -1}, 5, 1, area);
+        Check(area.x >= 0.019f, "a stall does not throw it across");
+    }
+}
+
 } // namespace
 
 // The answers of Screen AI and Google Lens, as their libraries and servers write them, read into
@@ -370,6 +416,7 @@ int main(int argc, char** argv) {
     }
     TestText();
     TestWatch();
+    TestAreaPad();
     TestDark();
     TestAnswers();
     TestEngine();

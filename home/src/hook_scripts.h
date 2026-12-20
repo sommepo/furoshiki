@@ -3,7 +3,7 @@
 
 #pragma once
 
-// 0xDC00's Agent scripts as Furoshiki uses them (docs/hooks.md): the folder they were fetched
+// 0xDC00's Agent scripts as Furoshiki uses them: the folder they were fetched
 // into (<shared folder>/program/hooks/scripts, never this repository), each script's own header
 // read for a list to search, and the one bundle frida-inject is handed: the script, the files
 // it requires, what it stored before, Furoshiki's stand-in for Agent's host (hooks/agent_host.js)

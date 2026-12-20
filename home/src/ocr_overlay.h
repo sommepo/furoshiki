@@ -3,13 +3,9 @@
 
 #pragma once
 
-// The reader's layer over another program's window (docs/furoshiki-3.md, "A window read by
-// OCR"): where the OCR helper says where each character of the line is, the game's own text is
-// what is pointed at, as in a game a core plays. A window of its own exactly over the game's
-// picture, see-through, always on top, and it takes no clicks or keys: they are the game's.
-// So the pointer is asked for, not listened to: the character under it is looked up at once
-// with the reader's own lookup (ReaderUi::LookupFlow), the word marked by a rule in the accent.
-// Nothing else is drawn: the game draws its text.
+// Transparent, click-through overlay for an external game window.
+// Poll the pointer against OCR character bounds and underline the matching word.
+// The game keeps keyboard and mouse input.
 
 #include <memory>
 #include <QColor>

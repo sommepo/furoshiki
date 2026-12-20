@@ -223,8 +223,9 @@ QList<ConsoleFaces> FacesOnConsoles() {
 }
 
 QString ConsoleFaceName(const QString& console, const QString& place) {
-    static const QStringList playstation{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("psvita")};
-    static const QStringList lettered{QStringLiteral("switch"), QStringLiteral("3ds"), QStringLiteral("nds"), QStringLiteral("dc")};
+    static const QStringList playstation{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("psvita"), QStringLiteral("ps3")};
+    static const QStringList lettered{QStringLiteral("switch"), QStringLiteral("3ds"), QStringLiteral("nds"), QStringLiteral("dc"),
+                                      QStringLiteral("gba")};
     const QList<ConsoleFaces> rows = FacesOnConsoles();
     // The third row is a lettered console in every build, and these all have the same letters.
     const ConsoleFaces* row = playstation.contains(console) ? &rows[1] : lettered.contains(console) ? &rows[2] : nullptr;

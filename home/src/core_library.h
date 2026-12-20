@@ -5,7 +5,7 @@
 
 // The emulators' cores (cores/reader_core.h): found in the program's folder, loaded, and what
 // they say of themselves checked before anything of theirs is used. One program, each emulator
-// a core it loads (docs/one-program.md); a core once loaded stays loaded.
+// a core it loads; a core once loaded stays loaded.
 
 #include <cstddef>
 #include <type_traits>

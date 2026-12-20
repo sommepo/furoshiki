@@ -200,6 +200,8 @@ const $ = id => document.getElementById(id);
 const state = {
   themes: {},
   theme: 'kon',
+  // What is behind the page: 'off', 'tea' (cycle all six) or one flavour key (tea.js).
+  background: 'off',
   games: [],
   stats: null,
   pages: [],
@@ -243,8 +245,14 @@ function loadThemes() {
   try {
     const kept = localStorage.getItem('look');
     if (kept && state.themes[kept]) state.theme = kept;
+    const bg = localStorage.getItem('background') || 'off';
+    const validBg = bg === 'off' || bg === 'tea' || Tea.FLAVOURS.some(one => one.key === bg);
+    state.background = validBg ? bg : 'off';
   } catch (e) { /* no storage here: the first theme */ }
 }
+
+/** The background drawn with the theme in use: the tea check is Paper's, off on any other. */
+const backgroundShown = () => state.theme === 'paper' ? state.background : 'off';
 
 function applyTheme() {
   const theme = state.themes[state.theme] || {};
@@ -254,6 +262,7 @@ function applyTheme() {
   }
   window.Neo?.onTheme?.();
   fit();
+  Tea.show(backgroundShown(), () => !page()?.shelf || state.stage || !!window.Neo?.heroOpen?.());
 }
 
 /** True when running on the secondary display (index.html#lower), which mirrors the selected item and actions from the primary display (see Lower below). */
@@ -725,7 +734,6 @@ function addByOcr() {
     pick('Which game?', unread.map(game => shelfName(game) + ' · ' + tabName(game.console, game.system)), 0, at => {
       const game = unread[at];
       if (!game) return;
-      say('Choose Set text area in the game menu when text appears');
       play(game);
     });
   }]);
@@ -2007,6 +2015,22 @@ function settingsPage() {
         step(direction) { setTheme(keys[(keys.indexOf(state.theme) + direction + keys.length) % keys.length]); },
       };
     })(),
+    // The tea check is Paper's alone, and the only background there is here.
+    ...(state.theme === 'paper' ? [(() => {
+      const choices = [{key: 'off', name: 'Off'}, {key: 'tea', name: 'Tea check (cycle)'}, ...Tea.FLAVOURS];
+      const at = Math.max(0, choices.findIndex(one => one.key === state.background));
+      const setBackground = index => {
+        state.background = choices[index].key;
+        try { localStorage.setItem('background', state.background); } catch (e) { /* for this run alone */ }
+        applyTheme();
+        rebuild();
+      };
+      return {
+        title: 'Background', side: choices[at].name, about: '', value: choices[at].name, go: 'Change', id: 'background',
+        act() { pick('Background', choices.map(one => one.name), at, setBackground); },
+        step(direction) { setBackground((at + direction + choices.length) % choices.length); },
+      };
+    })()] : []),
     {title: 'Icon', side: iconName(), about: '', value: iconName(), go: 'Change', act() { host.pickIcon(); }, id: 'icon'},
     {
       title: 'Text size', side: TEXT_SIZES[textSizeIndex()][0], about: '', value: TEXT_SIZES[textSizeIndex()][0], go: 'Change', id: 'text-size',
@@ -2028,7 +2052,10 @@ function settingsPage() {
     }] : []),
     ...controlRows(),
     ...wideRow(),
-    open('CRT filter', '', 'crt'),
+    (() => {
+      const now = window.CrtScreen?.name() || '';
+      return {title: 'CRT filter', id: 'crt', side: now, value: now, about: '', go: 'Open', act() { window.CrtScreen?.show(); }};
+    })(),
     ...homeRow,
     // The search itself, not the page it is on: the row does what it says.
     {title: 'Search settings', about: '', go: 'Search', act() { findSetting(); }, id: 'settings'},
@@ -2260,7 +2287,7 @@ const SETTING_GROUPS = [
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
   {key: 'controls', title: 'Controls', ids: ['controller', 'settings:CONTROLLER', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
-  {key: 'display', title: 'Display', ids: ['look', 'icon', 'text-size', 'settings:TEXT_PANEL', 'wide', 'crt', 'home']},
+  {key: 'display', title: 'Display', ids: ['look', 'background', 'icon', 'text-size', 'settings:TEXT_PANEL', 'wide', 'crt', 'home']},
   {key: 'statistics', title: 'Statistics', ids: ['settings:READING_CLOCK', 'settings:STATS_LINE', 'stats-folder', 'tracker']},
   {key: 'integrations', title: 'Integrations', ids: ['settings:SAVE_SYNC', 'services', 'achievements', 'hardcore', 'settings:SOURCES']},
   {key: 'about', title: 'About', ids: ['version', 'update', 'share-log', 'licences', 'setup']},
@@ -2940,6 +2967,7 @@ function mirror() {
   const theme = state.themes[state.theme] || {};
   host.lower(JSON.stringify({
     size: textSizeIndex(),
+    background: backgroundShown(),
     theme: Object.fromEntries(['ground', 'raised', 'ink', 'muted', 'accent', 'rule'].map(key => [key, theme[key]])),
     head: current.shelf ? current.sub : current.head, shelf: !!current.shelf,
     file: $('file').textContent, title: row?.title || '', sub: row?.about || '', long: !!row?.long, need: !!row?.need, value: current.shelf ? '' : row?.value || '',
@@ -3139,6 +3167,8 @@ const Front = {
    * False from the top level: only there does Back leave the app (HomeActivity).
    */
   back() {
+    if (state.picking && window.CrtScreen?.open) { closePick(); return true; }
+    if (window.CrtScreen?.open) { CrtScreen.key('Escape'); return true; }
     if (window.MapScreen?.open) { MapScreen.key('Backspace'); return true; }
     if (window.BoxArt?.isOpen) { BoxArt.key('Escape'); return true; }
     if (state.picking) { closePick(); return true; }
@@ -3246,9 +3276,13 @@ const Front = {
   key(name, byFinger) {
     // A controller is in the hand: its hints (L, R, the buttons' letters) are shown from here on.
     if (!byFinger) document.body.classList.add('pad');
-    // A list over the controller map (its combos) comes first, then the map (map.js).
-    if (state.picking && window.MapScreen?.open) {
+    // A list over the controller map (its combos) or the CRT filter's page comes first, then the page itself.
+    if (state.picking && (window.MapScreen?.open || window.CrtScreen?.open)) {
       pickKey(name);
+      return;
+    }
+    if (window.CrtScreen?.open) {
+      CrtScreen.key(name);
       return;
     }
     if (window.MapScreen?.open) {
@@ -3408,6 +3442,11 @@ const Lower = {
     Lower.was = {title: shown.title, page: shown.page, at: shown.at};
     const root = document.documentElement.style;
     for (const [key, value] of Object.entries(shown.theme || {})) if (value) root.setProperty('--' + key, value);
+    const look = (shown.background || 'off') + (shown.theme?.ground || '');
+    if (look !== Lower.look) {
+      Lower.look = look;
+      Tea.show(shown.background || 'off', () => true);
+    }
     $('main').classList.toggle('shelf', shown.shelf);
     const head = $('tab-text');
     head.textContent = '';

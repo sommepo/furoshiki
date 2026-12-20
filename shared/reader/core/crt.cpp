@@ -10,166 +10,68 @@
 #include <cstdlib>
 #include <cstring>
 #include "reader/core/crt.h"
+#include "reader/core/crt_old.h"
 
 namespace Reader::Crt {
 
 namespace {
 
-// CRT output is disabled by default on fresh installs; existing saved "enabled" values are preserved.
-
-// ---- Configurable parameters (in settings page display order) ----
+// ---- What can be set (in the settings pages' order, and in that of Index) ----
 //
-// Adding a slider requires a row here, packing in Pack(), and reading it in crt_shader.glsl.
-// Never rename or reuse a key, as saved settings are stored under these keys.
+// A key is never renamed, nor used again for something else: saved settings are stored under
+// them. The filter is off until a screen is chosen.
 const std::vector<Param> kParams = {
-    {"enabled", "Enable CRT filter", "", "Show the game with a CRT display shader.", Kind::Toggle, 0, 1, 1,
-     0,
-     nullptr},
-
-    {"scanlines", "Scan lines", "Lines", "How dark the gaps between the lines are.", Kind::Slider, 0,
-     1, 0.05f, 0.90f, nullptr},
-    {"beam", "Beam", "Lines", "How much a bright line swells and closes the gaps.", Kind::Slider, 0, 1,
-     0.05f, 0.55f, nullptr},
-    {"lines", "Lines", "Lines",
-     "Scanline count. \"As the console\" halves them on low-resolution displays.",
-     Kind::Choice, 0, 720, 1, 240, "0=As the console|240=240|288=288|360=360|480=480|540=540|720=720"},
-    {"sharpness", "Sharpness", "Lines", "How small the beam's spot is along a line.", Kind::Slider, 0,
-     1, 0.05f, 0.55f, nullptr},
-
-    {"mask", "Phosphor", "Phosphor", "The pattern of red, green and blue the tube's face is made of.",
-     Kind::Choice, 0, 4, 1, 2,
-     "0=None|1=Aperture grille (stripes)|2=Slot mask (bricks)|3=Shadow mask (dots)|4=Fine (small screens)"},
-    {"mask_strength", "Phosphor strength", "Phosphor", "How plainly the pattern shows.", Kind::Slider,
-     0, 1, 0.05f, 0.70f, nullptr},
-    {"mask_size", "Phosphor size", "Phosphor", "How large the pattern is, in pixels of your screen.",
-     Kind::Choice, 0, 3, 1, 0, "0=As the screen|1=1|2=2|3=3"},
-
-    {"warp", "Warp", "Glass", "How much the glass bulges.", Kind::Slider, 0, 1, 0.05f, 0.80f, nullptr},
-    {"corners", "Corners", "Glass", "How round the tube's corners are.", Kind::Slider, 0, 1, 0.05f,
-     0.50f, nullptr},
-    {"vignette", "Vignette", "Glass", "How much darker the picture gets towards its corners.",
-     Kind::Slider, 0, 1, 0.05f, 0.50f, nullptr},
-    {"glass", "Reflection", "Glass", "A lamp and the room, mirrored faintly in the glass.",
-     Kind::Slider, 0, 1, 0.05f, 0.45f, nullptr},
-
-    {"glow", "Glow", "Light", "Light that spreads a little around everything bright.", Kind::Slider,
-     0, 1, 0.05f, 0.60f, nullptr},
-    {"halation", "Halation", "Light", "Light that spreads far through the glass, warm and soft.",
-     Kind::Slider, 0, 1, 0.05f, 0.60f, nullptr},
-    {"bloom", "Bloom", "Light", "How readily bright light runs over the phosphor's pattern.",
-     Kind::Slider, 0, 1, 0.05f, 0.60f, nullptr},
-    {"brightness", "Brightness", "Light", "", Kind::Slider, 0.5f, 1.5f, 0.05f, 1.10f, nullptr},
-
-    {"warmth", "Warmth", "Colour", "The tube's white: bluish to the left, amber to the right.",
-     Kind::Slider, -1, 1, 0.05f, 0.50f, nullptr},
-    {"colour", "Colour", "Colour", "How strong the colours are.", Kind::Slider, 0, 2, 0.05f, 1.15f,
-     nullptr},
-    {"contrast", "Contrast", "Colour", "", Kind::Slider, 0.7f, 1.4f, 0.05f, 1.00f, nullptr},
-
-    {"convergence", "Convergence", "Signal",
-     "How far apart red and blue land: coloured fringes at edges.", Kind::Slider, 0, 1, 0.05f, 0.40f,
-     nullptr},
-    {"grain", "Grain", "Signal", "Snow in the signal.", Kind::Slider, 0, 1, 0.05f, 0.25f, nullptr},
-    {"flicker", "Flicker", "Signal", "A hum bar that wanders up the picture, and lines that tremble.",
-     Kind::Slider, 0, 1, 0.05f, 0.20f, nullptr},
-
-    {"frame", "Frame", "Frame",
-     "The tube's surround: the plastic, the deep recess the glass sits in and the shadow it casts.",
-     Kind::Choice, 0, 3, 1, 1, "0=None|1=Charcoal|2=Black|3=Beige", true},
-    {"frame_room", "Room", "Frame",
-     "Lit: a lamp in the room lights the plastic. Dark: only the picture does.", Kind::Choice, 0, 1,
-     1, 0, "0=Lit|1=Dark", true},
-    {"frame_wear", "Wear", "Frame", "Dust in the recess, grime in the seams, plastic aged by the years.",
-     Kind::Slider, 0, 1, 0.05f, 0.50f, nullptr, true},
-
-    {"hdr", "HDR", "Screen",
-     "Output brighter phosphor highlights on HDR displays (takes effect on next launch where supported and enabled in OS display settings).",
-     Kind::Choice, 0, 1, 1, 0, "0=Off|1=On", false, true},
-    {"hdr_white", "Paper white", "Screen",
-     "HDR white level in nits (roughly matches your OS SDR brightness).",
-     Kind::Slider, 80, 480, 10, 200, nullptr, false, true},
-    {"hdr_peak", "Peak", "Screen",
-     "Peak display brightness in nits when the monitor does not report it.", Kind::Slider,
-     400, 4000, 50, 1000, nullptr, false, true},
+    {"screen", "Screen", Kind::Choice, 0, 8, 1, 0,
+     "0=Off|1=Scan lines|2=Television|3=Trinitron|4=Arcade|5=Studio monitor|6=PC monitor|7=Monochrome|8=Handheld LCD"},
+    {"strength", "Strength", Kind::Slider, 0, 1, 0.05f, 0.60f, nullptr},
+    {"frame", "Frame", Kind::Choice, 0, 3, 1, 0, "0=None|1=Charcoal|2=Black|3=Beige", false, true},
+    {"curvature", "Curvature", Kind::Slider, 0, 1, 0.05f, 0.50f, nullptr, true},
+    {"sharpness", "Sharpness", Kind::Slider, 0, 1, 0.05f, 0.60f, nullptr, true},
+    {"light", "Glow", Kind::Slider, 0, 1, 0.05f, 0.50f, nullptr, true},
+    {"warmth", "Warmth", Kind::Slider, -1, 1, 0.05f, 0.20f, nullptr, true},
+    {"signal", "Signal", Kind::Choice, 0, 2, 1, 0, "0=RGB|1=Composite|2=Aerial", true},
+    {"hdr", "HDR", Kind::Toggle, 0, 1, 1, 0, nullptr, false, false, true},
+    {"hdr_white", "", Kind::Slider, 80, 480, 1, 200, nullptr, false, false, true, true},
+    {"hdr_peak", "", Kind::Slider, 400, 10000, 1, 1000, nullptr, false, false, true, true},
 };
 
-enum Index {
-    Enabled_,
-    Scanlines,
-    Beam,
-    Lines,
-    Sharpness,
-    Mask,
-    MaskStrength,
-    MaskSize,
-    Warp,
-    Corners,
-    Vignette,
-    Glass,
-    Glow,
-    Halation,
-    Bloom,
-    Brightness,
-    Warmth,
-    Colour,
-    Contrast,
-    Convergence,
-    Grain,
-    Flicker,
-    FrameColour,
-    FrameRoom,
-    FrameWear,
-    Hdr,
-    HdrWhite,
-    HdrPeak,
-    Count
+// ---- What each screen is made of ----
+
+struct Make {
+    int pattern;       ///< The phosphor: 0 none, 1 stripes, 2 slots, 3 dots, 4 an LCD's cells
+    float triads;      ///< Groups of three colours along a 4:3 screen's width
+    float beam;        ///< How narrow a dark line is
+    bool television;   ///< Draws about 240 lines whatever the console makes; a monitor draws them all
+    float bend_x, bend_y;
+    float corner;
+    float colour;
+    float vignette;
+    float far;         ///< Light that spreads far through the glass
+    float near;        ///< Light around everything bright
+    bool one_colour;
+    bool wires;        ///< The two wires that steady a Trinitron's grille
 };
 
-// Each look names every value it does not share with the first, which is the values the
-// table starts with: a change to the table's first values changes only the first look.
-const std::vector<Preset> kPresets = {
-    {"tube", "Old tube, strong", ""},
-    {"warm", "Warm anime, soft",
-     "lines=0;scanlines=0.55;beam=0.60;sharpness=0.70;mask=2;mask_strength=0.35;warp=0.35;corners=0.25;"
-     "vignette=0.30;glass=0;glow=0.35;halation=0.30;bloom=0.50;brightness=1.05;warmth=0.35;"
-     "colour=1.05;contrast=1.00;convergence=0.15;grain=0.10;flicker=0"},
-    {"trinitron", "Trinitron",
-     "lines=0;scanlines=0.65;beam=0.60;sharpness=0.85;mask=1;mask_strength=0.45;warp=0.15;corners=0.10;"
-     "vignette=0.20;glass=0;glow=0.25;halation=0.20;bloom=0.50;brightness=1.05;warmth=0.10;"
-     "colour=1.05;contrast=1.00;convergence=0.05;grain=0.05;flicker=0"},
-    {"television", "Old television",
-     "lines=0;scanlines=0.45;beam=0.75;sharpness=0.35;mask=3;mask_strength=0.40;warp=0.60;corners=0.45;"
-     "vignette=0.45;glass=0.40;glow=0.50;halation=0.50;bloom=0.50;brightness=1.05;warmth=0.45;"
-     "colour=1.05;contrast=1.00;convergence=0.40;grain=0.30;flicker=0.30"},
-    {"arcade", "Arcade cabinet",
-     "lines=0;scanlines=0.80;beam=0.50;sharpness=0.60;mask=2;mask_strength=0.55;warp=0.45;corners=0.30;"
-     "vignette=0.30;glass=0;glow=0.40;halation=0.35;bloom=0.60;brightness=1.10;warmth=0.20;"
-     "colour=1.20;contrast=1.00;convergence=0.15;grain=0.10;flicker=0"},
-    {"monitor", "Studio monitor",
-     "lines=0;scanlines=0.85;beam=0.45;sharpness=1.00;mask=1;mask_strength=0.30;warp=0;corners=0;"
-     "vignette=0;glass=0;glow=0.15;halation=0.10;bloom=0.40;brightness=1.05;warmth=0;colour=1.00;"
-     "contrast=1.00;convergence=0;grain=0;flicker=0"},
-    {"vivid", "Vivid",
-     "lines=0;scanlines=0.90;beam=0.55;sharpness=0.55;mask=2;mask_strength=0.30;warp=0.80;corners=0.50;"
-     "vignette=0.55;glass=0;glow=0.60;halation=0.85;bloom=0.60;brightness=1.00;warmth=0.05;"
-     "colour=1.25;contrast=1.15;convergence=0.40;grain=0.25;flicker=0.20"},
-    {"glow", "Phosphor glow",
-     "lines=0;scanlines=0.75;beam=0.55;sharpness=0.55;mask=2;mask_strength=0.35;warp=0.80;corners=0.50;"
-     "vignette=0.60;glass=0;glow=0.70;halation=1.00;bloom=0.80;brightness=1.05;warmth=0.10;"
-     "colour=1.30;contrast=1.20;convergence=0.40;grain=0.10;flicker=0"},
-    {"hdr", "Bright tube (HDR)",
-     "lines=0;scanlines=0.90;beam=0.60;sharpness=0.60;mask=2;mask_strength=0.85;warp=0.70;corners=0.45;"
-     "vignette=0.45;glass=0;glow=0.60;halation=0.90;bloom=0.50;brightness=1.00;warmth=0.10;"
-     "colour=1.20;contrast=1.10;convergence=0.30;grain=0.10;flicker=0"},
-    {"lines", "Scan lines only",
-     "lines=0;scanlines=0.60;beam=0.60;sharpness=0.90;mask=0;mask_strength=0;warp=0;corners=0;"
-     "vignette=0;glass=0;glow=0.10;halation=0;bloom=0.50;brightness=1.00;warmth=0;colour=1.00;"
-     "contrast=1.00;convergence=0;grain=0;flicker=0"},
+constexpr Make kMakes[ScreenCount] = {
+    {},
+    {0, 0, 0.20f, true, 0, 0, 0, 1.00f, 0, 0, 0.25f, false, false},
+    {2, 430, 0.20f, true, 0.062f, 0.082f, 0.55f, 1.12f, 0.42f, 0.80f, 1.00f, false, false},
+    {1, 600, 0.20f, true, 0, 0.075f, 0.18f, 1.10f, 0.22f, 0.50f, 0.80f, false, true},
+    {2, 340, 0.18f, true, 0.050f, 0.066f, 0.35f, 1.22f, 0.32f, 0.80f, 1.10f, false, false},
+    {1, 800, 0.20f, false, 0.012f, 0.016f, 0.12f, 1.03f, 0.08f, 0.25f, 0.50f, false, false},
+    {3, 900, 0.28f, false, 0.028f, 0.036f, 0.20f, 1.04f, 0.14f, 0.30f, 0.55f, false, false},
+    {0, 0, 0.22f, false, 0.055f, 0.072f, 0.45f, 1.00f, 0.40f, 1.10f, 1.40f, true, false},
+    {4, 0, 0.20f, false, 0, 0, 0, 0.94f, 0, 0, 0, false, false},
 };
+/// The bend at full Curvature, counted from a common tube's.
+constexpr float kMostBend = 1.6f;
+/// The share of the bend and of the strength the program's own pages take.
+constexpr float kMenuBend = 0.4f, kMenuStrength = 0.55f;
 
-std::array<std::atomic<float>, Count> g_values;
+std::array<std::atomic<float>, kCount> g_values;
 std::atomic<unsigned> g_revision{1};
 std::atomic<int> g_native_lines{480};
+std::atomic<bool> g_old_core{false};
 std::atomic<bool> g_ready{false};
 
 void EnsureReady() {
@@ -178,7 +80,7 @@ void EnsureReady() {
     }
     static std::atomic_flag once = ATOMIC_FLAG_INIT;
     if (!once.test_and_set()) {
-        for (int i = 0; i < Count; i++) {
+        for (int i = 0; i < kCount; i++) {
             g_values[i].store(kParams[i].initial, std::memory_order_relaxed);
         }
         g_ready.store(true, std::memory_order_release);
@@ -189,7 +91,7 @@ void EnsureReady() {
 }
 
 int IndexOf(const char* key) {
-    for (int i = 0; i < Count; i++) {
+    for (int i = 0; i < kCount; i++) {
         if (std::strcmp(kParams[i].key, key) == 0) {
             return i;
         }
@@ -197,16 +99,17 @@ int IndexOf(const char* key) {
     return -1;
 }
 
-float Value(int index) {
-    EnsureReady();
-    return g_values[index].load(std::memory_order_relaxed);
-}
-
 float Fit(const Param& param, float value) {
     if (!(value == value)) {
         return param.initial;
     }
-    return std::clamp(value, param.low, param.high);
+    value = std::clamp(value, param.low, param.high);
+    return param.kind == Kind::Slider ? value : std::round(value);
+}
+
+Screen ScreenOf(const Values& values) {
+    const int screen = static_cast<int>(std::lround(values[kScreen]));
+    return screen > ScreenOff && screen < ScreenCount ? static_cast<Screen>(screen) : ScreenOff;
 }
 
 // Calls `each(key, value)` for every "key=value" of the text.
@@ -253,17 +156,80 @@ void EachPair(const std::string& text, F&& each) {
     }
 }
 
+/// Whether the text names that key.
+bool Names(const std::string& text, const char* key) {
+    bool found = false;
+    EachPair(text, [&](const char* name, float) { found = found || std::strcmp(name, key) == 0; });
+    return found;
+}
+
+void Append(std::string& text, const char* key, float value) {
+    // Three decimal places with '.' regardless of system locale.
+    const long thousandths = std::lround(value * 1000.f);
+    const long size = std::labs(thousandths);
+    char pair[64];
+    std::snprintf(pair, sizeof(pair), "%s%s=%s%ld.%03ld", text.empty() ? "" : ";", key, thousandths < 0 ? "-" : "",
+                  size / 1000, size % 1000);
+    text += pair;
+}
+
 float Smooth(float low, float high, float x) {
     const float t = std::clamp((x - low) / (high - low), 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
 
-// How far the glass bends, as crt_shader.glsl does it.
-void Bend(float warp, float& x, float& y) {
-    const float cx = x * 2.f - 1.f;
-    const float cy = y * 2.f - 1.f;
-    x = cx * (1.f + warp * 0.062f * cy * cy) * 0.5f + 0.5f;
-    y = cy * (1.f + warp * 0.082f * cx * cx) * 0.5f + 0.5f;
+/// A place of the screen to the place of the picture it shows, as crt_shader.glsl does it:
+/// `curve` along each side, the screen `size` of the picture's place.
+void Bend(const float curve[2], float size, float& x, float& y) {
+    const float cx = (x * 2.f - 1.f) / size;
+    const float cy = (y * 2.f - 1.f) / size;
+    x = cx * (1.f + curve[0] * cy * cy) * 0.5f + 0.5f;
+    y = cy * (1.f + curve[1] * cx * cx) * 0.5f + 0.5f;
+}
+
+/// The way back, for which Bend has no formula: it is nearly straight, so stepping towards the
+/// place gets there in a few steps.
+void Unbend(const float curve[2], float size, float& x, float& y) {
+    float sx = (x - 0.5f) * size + 0.5f;
+    float sy = (y - 0.5f) * size + 0.5f;
+    for (int i = 0; i < 6; i++) {
+        float bx = sx;
+        float by = sy;
+        Bend(curve, size, bx, by);
+        sx += (x - bx) * size;
+        sy += (y - by) * size;
+    }
+    x = sx;
+    y = sy;
+}
+
+/// Whether the screen leaves room for a frame. No Android app draws one.
+bool Framed(const Values& values) {
+#ifdef __ANDROID__
+    (void)values;
+    return false;
+#else
+    return values[kFrame] > 0.5f && Applies(kFrame, ScreenOf(values));
+#endif
+}
+
+/// The game's bend as the core that draws it makes it. False: the picture is flat and whole.
+bool GameBend(float curve[2], float& size) {
+    const Values values = Now();
+    if (ScreenOf(values) == ScreenOff) {
+        return false;
+    }
+    Curve(values, false, curve);
+    size = 1.f;
+    if (g_old_core.load(std::memory_order_relaxed)) {
+        // The older bend had one shape: what ForCore sends as "warp".
+        const float warp = std::min(curve[1] / Old::BendY, 1.f);
+        curve[0] = Old::BendX * warp;
+        curve[1] = Old::BendY * warp;
+    } else if (Framed(values)) {
+        size = FramedSize;
+    }
+    return curve[0] > 0.f || curve[1] > 0.f || size < 1.f;
 }
 
 const char kShaderBody[] =
@@ -280,13 +246,59 @@ const std::vector<Param>& Params() {
     return kParams;
 }
 
-const std::vector<Preset>& Presets() {
-    return kPresets;
+bool Applies(int index, int screen) {
+    if (index == kScreen) {
+        return true;
+    }
+    if (screen <= ScreenOff || screen >= ScreenCount) {
+        return false;
+    }
+    switch (index) {
+    case kFrame:
+    case kCurvature:
+        return screen != ScreenLines && screen != ScreenLcd;
+    case kLight:
+    case kSignal:
+        return screen != ScreenLcd;
+    default:
+        return true;
+    }
+}
+
+Values Now() {
+    EnsureReady();
+    Values values;
+    for (int i = 0; i < kCount; i++) {
+        values[i] = g_values[i].load(std::memory_order_relaxed);
+    }
+    return values;
+}
+
+Values Initial() {
+    Values values;
+    for (int i = 0; i < kCount; i++) {
+        values[i] = kParams[i].initial;
+    }
+    return values;
+}
+
+Values Read(const std::string& text) {
+    if (!Names(text, "screen") && Names(text, "enabled")) {
+        return Read(FromOld(text));
+    }
+    Values values = Initial();
+    EachPair(text, [&values](const char* key, float value) {
+        if (const int index = IndexOf(key); index >= 0) {
+            values[index] = Fit(kParams[index], value);
+        }
+    });
+    return values;
 }
 
 float Get(const char* key) {
     const int index = IndexOf(key);
-    return index < 0 ? 0.f : Value(index);
+    EnsureReady();
+    return index < 0 ? 0.f : g_values[index].load(std::memory_order_relaxed);
 }
 
 void Set(const char* key, float value) {
@@ -302,77 +314,104 @@ void Set(const char* key, float value) {
 }
 
 void Reset() {
-    for (int i = 1; i < Count; i++) {
-        if (!kParams[i].frame && !kParams[i].screen) {
+    for (int i = 0; i < kCount; i++) {
+        if (i != kScreen && !kParams[i].frame && !kParams[i].display) {
             Set(kParams[i].key, kParams[i].initial);
         }
     }
 }
 
-bool ApplyPreset(const char* preset) {
-    for (const Preset& entry : kPresets) {
-        if (std::strcmp(entry.key, preset) == 0) {
-            Reset();
-            EachPair(entry.values, [](const char* key, float value) {
-                const int index = IndexOf(key);
-                if (index > 0 && !kParams[index].frame && !kParams[index].screen) {
-                    Set(key, value);
-                }
-            });
-            return true;
-        }
-    }
-    return false;
-}
-
-std::string CurrentPreset() {
-    for (const Preset& entry : kPresets) {
-        std::array<float, Count> wanted;
-        for (int i = 0; i < Count; i++) {
-            wanted[i] = kParams[i].initial;
-        }
-        EachPair(entry.values, [&wanted](const char* key, float value) {
-            const int index = IndexOf(key);
-            if (index > 0) {
-                wanted[index] = value;
-            }
-        });
-        bool same = true;
-        for (int i = 1; i < Count && same; i++) {
-            same = kParams[i].frame || kParams[i].screen || std::fabs(wanted[i] - Value(i)) < 0.001f;
-        }
-        if (same) {
-            return entry.key;
-        }
-    }
-    return {};
-}
-
-std::string Serialize() {
+std::string Serialize(const Values& values) {
     std::string text;
-    for (int i = 0; i < Count; i++) {
-        // Format to three decimal places with '.' regardless of system locale.
-        const long thousandths = std::lround(Value(i) * 1000.f);
-        const long whole = std::labs(thousandths) / 1000;
-        const long part = std::labs(thousandths) % 1000;
-        char number[32];
-        std::snprintf(number, sizeof(number), "%s%ld.%03ld", thousandths < 0 ? "-" : "", whole, part);
-        if (!text.empty()) {
-            text += ';';
-        }
-        text += kParams[i].key;
-        text += '=';
-        text += number;
+    for (int i = 0; i < kCount; i++) {
+        Append(text, kParams[i].key, values[i]);
     }
     return text;
 }
 
+std::string Serialize() {
+    return Serialize(Now());
+}
+
 void Deserialize(const std::string& text) {
+    if (!Names(text, "screen") && Names(text, "enabled")) {
+        Deserialize(FromOld(text));
+        return;
+    }
     EachPair(text, [](const char* key, float value) { Set(key, value); });
 }
 
+std::string FromOld(const std::string& old_text) {
+    Old::Picture old;
+    for (int i = 0; i < Old::Count; i++) {
+        old[i] = Old::Rows[i].initial;
+    }
+    EachPair(old_text, [&old](const char* key, float value) {
+        for (int i = 0; i < Old::Count; i++) {
+            if (std::strcmp(Old::Rows[i].key, key) == 0 && value == value) {
+                old[i] = value;
+            }
+        }
+    });
+    const Screen screen = Old::Nearest(old);
+    const Make& make = kMakes[screen];
+    Values values = Initial();
+    const bool on = old[Old::Enabled] >= 0.5f;
+    values[kScreen] = on ? static_cast<float>(screen) : 0.f;
+    values[kStrength] = Old::Step(screen == ScreenLines ? old[Old::Scanlines]
+                                                       : (old[Old::Scanlines] + old[Old::MaskStrength]) * 0.5f, 0, 1);
+    values[kFrame] = on && Applies(kFrame, screen) ? Fit(kParams[kFrame], old[Old::Frame]) : 0.f;
+    if (make.bend_y > 0.f) {
+        values[kCurvature] = Old::Step(old[Old::Warp] * Old::BendY / (make.bend_y * kMostBend), 0, 1);
+    }
+    values[kSharpness] = Old::Step(old[Old::Sharpness], 0, 1);
+    values[kLight] = Old::Step(make.far > 0.f ? (old[Old::Glow] / make.near + old[Old::Halation] / make.far) * 0.5f
+                                              : old[Old::Glow] / make.near, 0, 1);
+    values[kWarmth] = Old::Step(old[Old::Warmth], -1, 1);
+    // Only a picture with both snow and a drifting bar was an aerial's.
+    values[kSignal] = old[Old::Grain] >= 0.3f && old[Old::Flicker] >= 0.3f ? 2.f : 0.f;
+    values[kHdr] = old[Old::Hdr] >= 0.5f ? 1.f : 0.f;
+    return Serialize(values);
+}
+
+std::string ForCore() {
+    const Values values = Now();
+    const Screen screen = ScreenOf(values);
+    const Make& make = kMakes[screen];
+    std::string text = Serialize(values);
+    float curve[2];
+    Curve(values, false, curve);
+    const float strong = values[kStrength], light = values[kLight];
+    const bool lcd = screen == ScreenLcd;
+    const bool aerial = screen != ScreenLcd && values[kSignal] > 1.5f;
+    const float round = std::min(1.f, values[kCurvature] * 2.f);
+    // "sharpness", "warmth", "frame" and "hdr" are in the text already, with the same meaning.
+    Append(text, "enabled", screen == ScreenOff ? 0.f : 1.f);
+    Append(text, "scanlines", std::min(1.f, lcd ? strong * 0.4f : strong * 1.15f));
+    Append(text, "beam", 0.55f);
+    Append(text, "lines", make.television ? 240.f : 0.f);
+    Append(text, "mask", static_cast<float>(lcd ? 1 : make.pattern));
+    Append(text, "mask_strength", make.pattern == 0 ? 0.f : strong * (lcd ? 0.4f : 0.85f));
+    Append(text, "mask_size", 0.f);
+    Append(text, "warp", std::min(curve[1] / Old::BendY, 1.f));
+    Append(text, "corners", make.corner * round);
+    Append(text, "vignette", make.vignette);
+    Append(text, "glass", 0.f);
+    Append(text, "glow", std::min(1.f, make.near * light));
+    Append(text, "halation", std::min(1.f, make.far * light));
+    Append(text, "bloom", 0.6f);
+    Append(text, "brightness", 1.f + 0.1f * strong);
+    Append(text, "colour", make.one_colour ? 0.f : screen == ScreenOff ? 1.f : make.colour);
+    Append(text, "contrast", 1.f);
+    Append(text, "convergence", aerial ? 0.4f : 0.f);
+    Append(text, "grain", aerial ? 0.3f : 0.f);
+    Append(text, "flicker", aerial ? 0.3f : 0.f);
+    return text;
+}
+
 bool Enabled() {
-    return Value(Enabled_) >= 0.5f;
+    EnsureReady();
+    return g_values[kScreen].load(std::memory_order_relaxed) >= 0.5f;
 }
 
 unsigned Revision() {
@@ -385,33 +424,82 @@ void SetNativeLines(int lines) {
     }
 }
 
+void SetOldCore(bool old) {
+    if (g_old_core.exchange(old) != old) {
+        g_revision.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+bool OldCore() {
+    return g_old_core.load(std::memory_order_relaxed);
+}
+
+void Curve(const Values& values, bool menu, float out[2]) {
+    const Make& make = kMakes[ScreenOf(values)];
+    const float by = values[kCurvature] * kMostBend * (menu ? kMenuBend : 1.f);
+    out[0] = make.bend_x * by;
+    out[1] = make.bend_y * by;
+}
+
 void Pack(const Picture& picture, float out[UniformFloats]) {
+    Pack(Now(), picture, {}, out);
+}
+
+void Pack(const Values& values, const Picture& picture, const Use& use, float out[UniformFloats]) {
     const float source_w = std::max(picture.source_width, 1.f);
     const float source_h = std::max(picture.source_height, 1.f);
+    const float framed = !use.menu && Framed(values) ? 1.f : 0.f;
+    const float size = framed > 0.5f ? FramedSize : 1.f;
     const float output_w = std::max(picture.output_width, 1.f);
     const float output_h = std::max(picture.output_height, 1.f);
+    const float tall = output_h * size;
+    const Make& make = kMakes[ScreenOf(values)];
+    const bool lcd = make.pattern == 4;
 
-    // Use the configured line count, or the console's native line count halved until there are
-    // at least three output pixels per line (fewer cannot resolve a scanline and its gap).
-    const float native = static_cast<float>(g_native_lines.load(std::memory_order_relaxed));
-    float lines = Value(Lines);
-    if (lines < 1.f) {
-        lines = native;
-        while (output_h / lines < 3.f && lines > 240.f) {
+    // The lines: a television shows about 240 of them whatever the console makes; a monitor all
+    // of them, or half where the display has fewer than three pixels for each (fewer cannot show
+    // a line and its gap). A source with fewer rows than the console makes at most is drawn as
+    // it is.
+    const float native = use.native_lines > 0 ? static_cast<float>(use.native_lines)
+                                              : static_cast<float>(g_native_lines.load(std::memory_order_relaxed));
+    float lines = std::max(100.f, std::min(native, source_h));
+    if (use.menu) {
+        lines = std::round(output_h / 3.f);
+        while (lines > 420.f) {
+            lines = std::round(lines / 1.5f);
+        }
+    } else if (lcd) {
+        while (tall / lines < 2.6f && lines > 200.f) {
+            lines *= 0.5f;
+        }
+    } else if (make.television) {
+        while (lines > 300.f) {
+            lines *= 0.5f;
+        }
+        if (lines < 190.f) {
+            lines = 240.f;
+        }
+    } else {
+        while (tall / lines < 3.f && lines > 300.f) {
             lines *= 0.5f;
         }
     }
     lines = std::floor(lines);
-    // Lines too close for the screen fade out rather than beat against its pixels.
-    const float fade = Smooth(2.0f, 3.2f, output_h / lines);
+    // Lines too close for the display fade out rather than beat against its pixels.
+    const float fade = Smooth(2.0f, 3.2f, tall / lines);
     // A source finer than a row a line keeps its own detail under the lines.
     const float own = Smooth(1.2f, 2.0f, source_h / lines);
     // The beam's spot is measured in the console's own pixels along a line.
     const float across = std::min(source_w, std::max(lines, native) * output_w / output_h);
 
-    float mask_size = Value(MaskSize);
-    if (mask_size < 1.f) {
-        mask_size = std::max(1.f, std::round(output_h / 1080.f));
+    // The phosphor's groups are as many as that screen had, each at least three of the display's
+    // pixels wide, and whole pixels, so that the pattern never beats against them.
+    float pitch = make.triads > 0.f ? std::max(3.f, std::round(tall * (4.f / 3.f) / make.triads)) : 3.f;
+    if (make.pattern == 3 && pitch > 3.f) {
+        pitch += std::fmod(pitch, 2.f);
+    }
+    if (use.menu) {
+        pitch = std::min(pitch, output_h > 1300.f ? 4.f : 3.f);
     }
 
     // Only what moves needs the time, which is kept small for the shader's arithmetic.
@@ -420,21 +508,27 @@ void Pack(const Picture& picture, float out[UniformFloats]) {
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     const float time = static_cast<float>(std::fmod(seconds, 600.0));
 
-    // Two pairs share a number each (crt_shader.glsl says why): whole lines with the
-    // source's own detail behind the point, the pattern with its size behind the point.
-    const float lines_and_own = std::floor(lines) + std::min(own, 1.f) * 0.99f;
-    const float mask = std::floor(Value(Mask) + 0.5f) + std::min(mask_size, 9.f) * 0.1f;
-    const float values[UniformFloats] = {
+    float curve[2];
+    Curve(values, use.menu, curve);
+    const float strong = values[kStrength] * (use.menu ? kMenuStrength : 1.f);
+    const float curvature = values[kCurvature], light = values[kLight];
+    const float flags = (make.one_colour ? 1.f : 0.f) + (make.wires && !use.menu ? 2.f : 0.f) + framed * 4.f;
+    // Two numbers share a place (crt_shader.glsl says why): whole lines with the source's own
+    // detail behind the point.
+    const float packed[UniformFloats] = {
         picture.origin[0], picture.origin[1], picture.right[0],  picture.right[1],
         picture.down[0],   picture.down[1],   source_w,          source_h,
-        output_w,          output_h,          lines_and_own,     across,
-        time,              mask,              Value(Scanlines) * fade, Value(Beam),
-        Value(Sharpness),  Value(MaskStrength), Value(Warp),     Value(Corners),
-        Value(Vignette),   Value(Glow),       Value(Halation),   Value(Bloom),
-        Value(Brightness), Value(Warmth),     Value(Colour),     Value(Contrast),
-        Value(Grain),      Value(Flicker),    Value(Glass),      Value(Convergence),
+        output_w,          output_h,          lines + std::min(own, 1.f) * 0.99f, across,
+        time,              static_cast<float>(make.pattern), strong,
+        std::max(0.12f, make.beam + (0.5f - values[kStrength]) * 0.14f),
+        use.menu ? 1.f : values[kSharpness], pitch, curve[0],    curve[1],
+        make.corner * std::min(1.f, curvature * 2.f),
+        make.vignette * std::min(1.f, curvature * 1.2f + 0.2f) * (use.menu ? 0.5f : 1.f),
+        make.near * light * (use.menu ? 0.5f : 1.f), make.far * light * (use.menu ? 0.7f : 1.f),
+        values[kWarmth],   make.colour,       use.menu || lcd ? 0.f : values[kSignal], flags,
+        1.f + 0.10f * strong, fade,           size,              0.f,
     };
-    std::memcpy(out, values, sizeof(values));
+    std::memcpy(out, packed, sizeof(packed));
 }
 
 const char* ShaderBody() {
@@ -490,15 +584,14 @@ const char* GlowBody() {
 }
 
 bool HdrWanted() {
-    return Enabled() && Value(Hdr) > 0.5f;
+    const Values values = Now();
+    return ScreenOf(values) != ScreenOff && values[kHdr] > 0.5f;
 }
 
 void PackHdr(Signal signal, float peak_nits, float out[HdrFloats]) {
-    float peak = Value(HdrPeak);
-    if (peak_nits > 0.f) {
-        peak = std::min(peak, peak_nits);
-    }
-    const float white = std::min(Value(HdrWhite), peak * 0.6f);
+    const Values values = Now();
+    const float peak = peak_nits > 0.f ? peak_nits : values[kHdrPeak];
+    const float white = std::min(values[kHdrWhite], peak * 0.6f);
     out[0] = static_cast<float>(signal);
     out[1] = white;
     out[2] = std::max(peak, white);
@@ -514,36 +607,29 @@ const char* HlslDefines() {
 }
 
 void FromScreen(float& x, float& y) {
-    if (!Enabled()) {
-        return;
-    }
-    const float warp = Value(Warp);
-    if (warp > 0.f) {
-        Bend(warp, x, y);
+    float curve[2], size;
+    if (GameBend(curve, size)) {
+        Bend(curve, size, x, y);
     }
 }
 
 void ToScreen(float& x, float& y) {
-    if (!Enabled()) {
-        return;
+    float curve[2], size;
+    if (GameBend(curve, size)) {
+        Unbend(curve, size, x, y);
     }
-    const float warp = Value(Warp);
-    if (warp <= 0.f) {
-        return;
-    }
-    // Bend() has no formula for its way back; it is nearly straight, so stepping towards
-    // the place gets there in a few steps.
-    float sx = x;
-    float sy = y;
-    for (int i = 0; i < 6; i++) {
-        float bx = sx;
-        float by = sy;
-        Bend(warp, bx, by);
-        sx += x - bx;
-        sy += y - by;
-    }
-    x = sx;
-    y = sy;
+}
+
+void FromScreen(const Values& values, bool menu, float& x, float& y) {
+    float curve[2];
+    Curve(values, menu, curve);
+    Bend(curve, !menu && Framed(values) ? FramedSize : 1.f, x, y);
+}
+
+void ToScreen(const Values& values, bool menu, float& x, float& y) {
+    float curve[2];
+    Curve(values, menu, curve);
+    Unbend(curve, !menu && Framed(values) ? FramedSize : 1.f, x, y);
 }
 
 } // namespace Reader::Crt

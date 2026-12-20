@@ -183,7 +183,7 @@ void PostPicture(const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t 
     });
 }
 
-/// The CRT picture's sliders go to the core that draws it (its own copy of the shader's
+/// The CRT filter's settings go to the core that draws it (its own copy of the shader's
 /// table), whenever they changed here.
 void SendCrt(bool always) {
     if (g_session == nullptr) {
@@ -194,7 +194,7 @@ void SendCrt(bool always) {
         return;
     }
     g_crt_revision = revision;
-    g_session->ApplySettings({{READER_CORE_SETTING_CRT, Reader::Crt::Serialize()}});
+    g_session->ApplySettings({{READER_CORE_SETTING_CRT, Reader::Crt::ForCore()}});
 }
 } // namespace
 
@@ -323,9 +323,7 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
             reply(QStringLiteral("ERR no memory to write (no game?)"));
         }
     } else if (name == QStringLiteral("mem-regions")) {
-        // mem-regions: the game's address space as the core maps it, in the order `dump`
-        // writes it: [{"base":N,"size":N,"flags":N,"state":N}, ...] (furoshiki-scripts' tools/agent.py
-        // uses these commands: home/AGENTS.md, "Game scripts by agents").
+        // Report memory regions in dump order for the script tools.
         if (!GameLoaded() || g_session->Api().memory_regions == nullptr) {
             reply(QStringLiteral("ERR no game"));
             return true;
@@ -600,9 +598,12 @@ void UseSession(Home::CoreSession* session) {
     SendCrt(true);
     // The layer follows the glass only where the core draws it: Vita3K's picture stays flat.
     const reader_core_info& info = session->Info();
-    const bool glass = std::any_of(info.settings, info.settings + info.setting_count, [](const reader_core_setting& setting) {
+    const auto* const crt = std::find_if(info.settings, info.settings + info.setting_count, [](const reader_core_setting& setting) {
         return std::string_view(setting.key) == READER_CORE_SETTING_CRT;
     });
+    const bool glass = crt != info.settings + info.setting_count;
+    // A core from before the kinds of screen draws the older settings that come nearest.
+    Reader::Crt::SetOldCore(glass && crt->high < READER_CORE_CRT_SCREENS);
     ReaderApp::PlacedText::SetBend(glass ? std::function<void(float&, float&)>([](float& x, float& y) { Reader::Crt::ToScreen(x, y); }) : nullptr);
 }
 

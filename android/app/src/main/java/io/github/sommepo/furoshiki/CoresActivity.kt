@@ -38,7 +38,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Settings › Cores (home/docs/cores.md, "The screens"), as the desktop's Cores page: every core
+ * Settings › Cores, as the desktop's Cores page: every core
  * built into the app, installed or offered by the index, one row a core, filtered by kind; a
  * core's own page with its install, update, roll back and removal, and its games. Installs go
  * through [CoreStore], one at a time, with a band that says how far the download is and Cancel.

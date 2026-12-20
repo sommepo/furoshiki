@@ -1,5 +1,5 @@
 # Azahar Reader as a core of Reader Home, the one program (cores/reader_core.h at the top of
-# the repository, Reader Home's docs/one-program.md): Azahar's libretro build
+# the repository): Azahar's libretro build
 # (ENABLE_LIBRETRO), with the libretro host every libretro-made core shares (cores/libretro)
 # and this fork's glue (azahar_core.cpp, in core/reader/emulator_engine.cpp's place), as
 # reader_core_azahar.so (.dll). Only reader_core_get leaves it. Built by

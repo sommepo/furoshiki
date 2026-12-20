@@ -34,7 +34,7 @@ using Files = QList<std::pair<QString, QString>>;
 
 /// Dictionary import and lookup against small archives written for the test (no real data).
 /// SQLite in memory, or the dictionary engine's library in a folder of the test's when
-/// READER_DICT_BACKEND=engine (docs/dictionary-engine.md: the same tests on both).
+/// READER_DICT_BACKEND=engine.
 QString DatabasePath(const QTemporaryDir& folder) {
     if (qEnvironmentVariable("READER_DICT_BACKEND") == QStringLiteral("engine")) {
         return QStringLiteral("engine:") + folder.filePath(QStringLiteral("library"));

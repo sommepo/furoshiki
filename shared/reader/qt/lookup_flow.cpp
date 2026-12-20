@@ -789,7 +789,7 @@ void LookupFlow::AskAnki() {
                       }
                       for (int index = 0; index < pinned->results.size(); ++index) {
                           const State now = popup->GetCardState(index);
-                          if (now == State::Working) {
+                          if (now == State::Working || sending.contains(SendingKey(request, index))) {
                               continue;
                           }
                           if (!confirmed.reached) {
@@ -842,14 +842,16 @@ void LookupFlow::Mine(int index, std::optional<bool> audio) {
         return;
     }
     const int request = token;
+    const qint64 key = SendingKey(request, index);
     LookupPopup::CardState before = popup->GetCardState(index);
-    if (before == LookupPopup::CardState::Working) {
+    if (before == LookupPopup::CardState::Working || sending.contains(key)) {
         return;
     }
     if (before == LookupPopup::CardState::Checking || before == LookupPopup::CardState::Away) {
         // Making the card finds out what Anki has; a card that fails leaves the plus.
         before = LookupPopup::CardState::Add;
     }
+    const bool unknown_before = popup->IsUnknown(index);
     popup->SetCardState(index, LookupPopup::CardState::Working);
     CountLookup();
     const LookupResult& result = pinned->results.at(index);
@@ -860,8 +862,9 @@ void LookupFlow::Mine(int index, std::optional<bool> audio) {
                [this](const MediaCapture::Clip& clip, Miner::AudioAnswer answer) {
                    Ask(clip, std::move(answer));
                },
-               [this, request, index, before, presented = pinned->presented, result, first = pinned->offset,
-                length = last - pinned->offset + 1](const Miner::Outcome& outcome) {
+               [this, request, key, index, before, unknown_before, presented = pinned->presented, result,
+                first = pinned->offset, length = last - pinned->offset + 1](const Miner::Outcome& outcome) {
+                   sending.remove(key);
                    Report(outcome);
                    if (outcome.kind == Miner::Outcome::Kind::Added) {
                        ReaderSession::Instance().PublishCard(presented, result,
@@ -870,20 +873,30 @@ void LookupFlow::Mine(int index, std::optional<bool> audio) {
                    if (request != token || !pinned) {
                        return;
                    }
-                   bool known = false;
-                   if (outcome.kind == Miner::Outcome::Kind::Added) {
+                   using Kind = Miner::Outcome::Kind;
+                   if (outcome.kind == Kind::Added) {
                        pinned->notes[index].append(outcome.notes);
-                       known = true;
-                   } else if (outcome.kind == Miner::Outcome::Kind::Exists || outcome.kind == Miner::Outcome::Kind::Updated) {
+                   } else if (outcome.kind == Kind::Exists || outcome.kind == Kind::Updated) {
                        pinned->notes.insert(index, outcome.notes);
-                       known = true;
                    }
+                   // A queued card reaches Anki later: the word stays marked, so that it is not
+                   // queued twice.
+                   const bool known = outcome.kind == Kind::Added || outcome.kind == Kind::Exists ||
+                                      outcome.kind == Kind::Updated || outcome.kind == Kind::Queued;
                    popup->SetCardState(index, known ? LookupPopup::CardState::InDeck : before);
-                   if (known) {
-                       popup->SetUnknown(index, false);
-                   }
+                   popup->SetUnknown(index, known ? false : unknown_before);
                },
-               audio);
+               audio,
+               [this, request, key, index] {
+                   // The card is complete and on its way: the word shows as in the deck at once.
+                   // Should Anki refuse it, the callback above puts the plus back.
+                   if (request != token || !pinned) {
+                       return;
+                   }
+                   sending.insert(key);
+                   popup->SetCardState(index, LookupPopup::CardState::InDeck);
+                   popup->SetUnknown(index, false);
+               });
 }
 
 void LookupFlow::MineSentence(const PresentedLine& presented) {
@@ -944,7 +957,7 @@ void LookupFlow::Report(const Miner::Outcome& outcome) {
     }
     switch (outcome.kind) {
     case Miner::Outcome::Kind::Added:
-        notify(tr("Card added  ·  Ctrl+Z to undo"));
+        notify(tr("Card added"));
         break;
     case Miner::Outcome::Kind::Exists:
         notify(tr("Already in Anki"));

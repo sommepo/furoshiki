@@ -906,7 +906,8 @@ void Miner::Forget() {
 
 void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResult>& word,
                  int first, int last, AudioQuestion question,
-                 std::function<void(const Outcome&)> callback, std::optional<bool> audio_chosen) {
+                 std::function<void(const Outcome&)> callback, std::optional<bool> audio_chosen,
+                 std::function<void()> handed_over) {
     const Setup setup = Snapshot();
     if (!setup.problem.isEmpty()) {
         callback(Failed(setup.problem));
@@ -942,8 +943,11 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
     const CardContext card = ContextOf(presented, setup, word, first, last);
 
     // Gather the media (each step may finish later), then hand over to the worker.
-    const auto send = [this, setup, card, callback](const QByteArray& picture,
-                                                    const QByteArray& clip) {
+    const auto send = [this, setup, card, callback, handed_over](const QByteArray& picture,
+                                                                 const QByteArray& clip) {
+        if (handed_over) {
+            QMetaObject::invokeMethod(this, handed_over, Qt::QueuedConnection);
+        }
         worker.start([this, setup, card, picture, clip, callback] {
             const Outcome outcome = Send(setup, card, picture, clip);
             if (outcome.kind == Outcome::Kind::Added || outcome.kind == Outcome::Kind::Updated) {

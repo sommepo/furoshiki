@@ -10,12 +10,14 @@
 #include "pc_keys.h"
 #include "pc_face_click.h"
 #include "anki_box.h"
+#include "crt_menus.h"
+#include "crt_page.h"
 #include "dictionary_shelf.h"
 #include "companion_window.h"
 #include "game_overlays.h"
 #include "script_shelf.h"
 
-// The one program's one window (docs/one-program.md): Furoshiki's own page, and the game,
+// The one program's one window: Furoshiki's own page, and the game,
 // which a core draws into a widget of this window (the screen) while the reader's windows lie
 // over it. Built with HOME_CORES; without it Furoshiki's page is the window by itself.
 
@@ -39,6 +41,7 @@
 #include "core_session.h"
 #include "addons.h"
 #include "line_titles.h"
+#include "edition.h"
 #include "play_settings.h"
 #include "popup_style.h"
 #include "pad_names.h"
@@ -59,6 +62,10 @@ class PopupWeb;
 }
 
 namespace Home {
+
+namespace Art {
+class PreviewShots;
+}
 
 class HomeWindow;
 class SavesPanel;
@@ -133,7 +140,7 @@ public:
     /// empty to choose the core by the file's type. False, with `error`, when no core plays it.
     bool Play(const QString& chosen, const QString& app, QString& error);
 #ifndef READER_NO_SAVE_SYNC
-    /// A pairing link (docs/pairing.md): save sync set up from it, the settings window's Save
+    /// A pairing link: save sync set up from it, the settings window's Save
     /// sync tab shown. False, with `error`, when it is not one.
     bool UsePairing(const QString& link, QString& error);
 #endif
@@ -217,8 +224,15 @@ private:
     bool StartAddons(const QString& console_key, const QString& game);
     /// The add-on of the game playing that has a companion's page, or none.
     [[nodiscard]] const Addon* PlayingCompanion() const;
-    /// The reader's own CRT values (reader.ini), under every layer of them.
-    [[nodiscard]] QString CrtBase() const;
+    /// The CRT filter's page and the filter over the program's pages (crt_page.h, crt_menus.h).
+    void SetUpCrt();
+    void OpenCrtPage(int at = -1); ///< At one of CrtTargets, or where a change goes by itself
+    /// Whose settings the CRT filter's page has: all consoles, each console, the game playing.
+    [[nodiscard]] QList<Home::CrtPage::Target> CrtTargets() const;
+    void ApplyCrtMenus();
+    /// What the page's preview shows for a console or a game: the game playing, else the last
+    /// picture of one left to go on later.
+    [[nodiscard]] Home::CrtPage::Source CrtPreview(const Home::CrtPage::Target& target) const;
     /// The popup's settings (popup_style.h) on every console's list, its CSS files as choices.
     void AddPopupSettings();
     /// Where the Popup page reads and writes the popup's settings (PopupStyle::PageLayer, for the
@@ -272,7 +286,7 @@ private:
     QStringList picture_settings;
     void SendWindow();
     void PollPads();
-    /// Reading with the controller's d-pad (docs/furoshiki-3.md, 31): what a test says in place
+    /// Reading with the controller's d-pad: what a test says in place
     /// of a button (start, stop, toggle, left, right, up, down, lb, rb, shorter, longer, x, y,
     /// b, a, say). Returns where the cursor is then.
     QString ReadCommand(const QString& what);
@@ -405,6 +419,9 @@ private:
     /// Starts the title's program unless it runs: found, then Proton (fetched once, after asking).
     /// False while the page asks something first (the companion waits until it is answered).
     bool StartPcProgram(const Lines::Title& title);
+    /// A title read by OCR from a window that is not open: its game's program started (asked for
+    /// once where it is not known yet).
+    void StartOcrProgram(const Lines::Title& title);
     /// The title's program file kept in the library once it is seen running.
     void RememberPcProgram();
     /// GE-Proton fetched, then the title `id` read (and its program started).
@@ -432,12 +449,20 @@ private:
         QString key;
     };
     PendingPlay pending_play; ///< A game waiting for its missing core to be installed from Settings › Cores
+    /// Where a game's text is, asked once as a console's game no script reads first runs: at once, when
+    /// the first line is read, or not at all (the lower third then). `added`: from Add game.
+    void AskWhereText(bool added);
+    void ShowWhereText(const QString& id);
+    void AreaAtFirstLine(const QString& text);
+    QString area_on_text; ///< The game whose text area is asked for at its first line read
     QString ocr_pending;  ///< A game's file the wizard asked to be read by OCR: added once it says which game it is
     QString ocr_said;     ///< What was last said of the helper over the game (each state once)
     /// The wizard's: the game of `path` (a console's key, or none) goes on the shelf read by OCR and plays.
     bool AddCoreOcrGame(const QString& console, const QString& path);
     /// Whether a script reads the game of that ID.
     [[nodiscard]] static bool HasScript(const QString& id);
+    /// Whether a script reads the running game: its own, or its engine's (chosen as the game starts).
+    [[nodiscard]] bool PlayingHasScript() const;
     /// The playing game's entry as kept, or one made for it now (not yet kept).
     [[nodiscard]] Lines::CoreGame PlayingCoreGame() const;
     /// Reads the playing game by OCR if it is one that is (and has no script); else stops.
@@ -479,6 +504,21 @@ private:
     /// The settings pages from the companion's Menu tab: the program's window comes up at the
     /// page `open` chooses, and leaving the pages puts it away again, back to the companion's menu.
     void PagesFromCompanion(const std::function<void()>& open);
+    /// The engine or service OCR reads with, as the companion's row says it.
+    [[nodiscard]] QString OcrEngineShown() const;
+    /// The OCR engines to choose from in the companion; `use` has the one chosen read at once.
+    QList<CompanionWindow::Actions::Option> CompanionEngines(const std::function<void(const Lines::Helper& now)>& use);
+    /// The open windows to choose from for the game read by OCR.
+    QList<CompanionWindow::Actions::Option> CompanionWindows();
+    /// Changes how the game read by OCR is kept and goes on reading it with that.
+    bool ChangeReadWindow(const std::function<void(Lines::Title& title)>& change);
+    /// The text areas of the game read by OCR drawn anew over its window, then back to the companion.
+    void AskWindowArea();
+    /// One step of the library (a download, text areas) opened over the game from the companion.
+    void StepFromCompanion(const std::function<void()>& open);
+    /// Ends such a step: the companion and the game again. False when the reading ended meanwhile.
+    bool BackToCompanion();
+    bool companion_step{};
     /// No reading time counted while `held`: the program's own pages stand over a game that goes on.
     void ReadingHeld(bool held);
     /// The companion's Menu rows (CompanionWindow::Actions::menu).
@@ -507,6 +547,10 @@ private:
     void PlaceOverlay();
 
     HomeWindow* home{};
+    QPointer<Home::CrtPage> crt_page; ///< Settings › Display › CRT filter, over the pages
+    QPointer<Home::CrtMenus> crt_menus;
+    Home::Art::PreviewShots* crt_shots{}; ///< Screenshots for the filter's page while no game is under it
+    QImage crt_game_picture; ///< The game under the page, as it stood when that was opened
     QPointer<Home::AnkiBox> anki_box; ///< Settings › Anki › Anki setup, drawn over the pages
     /// The popup's live preview on the home page's Popup settings (HomeWindow::SetPopupPreview):
     /// the reader's popup page with a sample entry, as the settings now have it.
@@ -554,6 +598,8 @@ private:
     void OpenPads();
     /// The controller in use: the one last pressed, else the first that came; null for none.
     [[nodiscard]] struct _SDL_GameController* ActivePad() const;
+    /// The Steam Controller read by this program (no SDL controller) is the one in use.
+    [[nodiscard]] bool SteamInHand() const;
     /// What the controller in use calls its buttons (pad_names.h); the Steam Controller's
     /// when it was the last pressed.
     [[nodiscard]] Home::PadNames::Names NamesInUse() const;
@@ -641,6 +687,18 @@ private:
     /// "Save state and quit": saves first and calls `quit` only once the state is written. When
     /// it is not, the game stays open and the player chooses to try again, quit without or go on.
     void QuitKeepingPlace(std::function<void()> quit);
+    /// In an edition: SIGUSR1 ends the running game (or the program the library started), SIGTERM
+    /// quits, both as from the menus. Answered on the window's thread (PollPads).
+    void ListenForSignals();
+    void AnswerSignals();
+    /// The running game is another program's window (READER_CORE_HAS_OWN_WINDOW).
+    [[nodiscard]] bool OwnWindowGame() const;
+    /// This window again, after such a game.
+    void BackFromOwnWindow();
+    /// Adds the time since the game started to its play time (edition.h), once.
+    void NotePlayEnd();
+    qint64 play_started{}; ///< When the running game started (ms), 0: none, or counted already
+    GameLists game_lists;  ///< The front end's lists of the game folders, where the edition uses them
     /// A slot's picture is grabbed into a file beside the old one and takes its place only once
     /// the state it belongs to is written (PictureDone).
     void GrabStatePicture(int slot, int size);

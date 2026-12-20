@@ -27,6 +27,8 @@
     <string name="game_menu_fast_off">Normal speed</string>
     <string name="game_menu_touch_on">Show on-screen controls</string>
     <string name="game_menu_touch_off">Hide on-screen controls</string>
+    <string name="game_menu_toolbar_on">Show toolbar</string>
+    <string name="game_menu_toolbar_off">Hide toolbar</string>
     <string name="game_menu_stats_on">Show stats</string>
     <string name="game_menu_stats_off">Hide stats</string>
     <string name="game_touch_on">On-screen controls on</string>
@@ -114,10 +116,15 @@
     <string name="ocr_download_engine">Download %1$s · %2$s</string>
     <string name="ocr_choose_engine">Choose another engine</string>
     <string name="ocr_not_now">Not now</string>
+    <string name="ocr_where_title">Where is the game\'s text?</string>
+    <string name="ocr_where">OCR reads the lower third of the picture until you choose a text area.</string>
+    <string name="ocr_where_choose">Choose text area</string>
+    <string name="ocr_where_later">Set OCR text area is in the game menu</string>
     <string name="ocr_downloading_now">Downloading %1$s. OCR will start when finished.</string>
     <string name="ocr_ready_now">%1$s is ready. OCR active.</string>
     <string name="ocr_download_failed">Couldn\'t download %1$s: %2$s</string>
-    <string name="ocr_setup_hint">Drag to draw a box around the game\'s text. Drag inside to move it, or a corner to resize. No touch screen? Use Lower third.</string>
+    <string name="ocr_setup_hint">Drag to draw a box around the game\'s text. Drag inside to move it, or a corner to resize. On a controller, move it with the left stick and resize it with the right.</string>
+    <string name="ocr_setup_pad">Left stick: move · Right stick: resize · %1$s: add area · %2$s: read on request · %3$s %4$s: next area · Select: remove · %5$s: save · %6$s: back</string>
     <string name="ocr_setup_try_hint">Tap Try it to test the selected text area</string>
     <string name="ocr_setup_reading">Reading…</string>
     <string name="ocr_setup_read_on">OCR: On</string>

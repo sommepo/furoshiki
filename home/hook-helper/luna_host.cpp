@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Furoshiki's host for LunaHook (docs/hooks.md): LunaTranslator's hook engine has no command
+// Furoshiki's host for LunaHook: LunaTranslator's hook engine has no command
 // line host of its own, only a DLL (LunaHost64.dll) with C exports. This small program loads
 // that DLL from where LunaTranslator's files were fetched (it is never shipped with Furoshiki),
 // puts the hook into one process and writes what it finds as lines of UTF-8 JSON, which

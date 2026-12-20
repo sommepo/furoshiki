@@ -15,7 +15,10 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -23,7 +26,9 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.sommepo.furoshiki.FaceButtons
 import io.github.sommepo.furoshiki.R
+import io.github.sommepo.furoshiki.reader.ui.PadNames
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -31,8 +36,9 @@ import kotlin.math.abs
  * Setting a game's text areas up, over the game held still: its picture as it was, a box dragged
  * over the text with a finger (more boxes for a name or a second window; a box read only when
  * asked for, for a menu), what OCR reads in them tried at once, and kept for the game by its ID.
- * The keys along the foot take a controller's d-pad and A: *Lower third* gives a box without a
- * finger.
+ * With a controller a box of a message window's shape is there to begin with: the left stick or
+ * the d-pad moves it and the right stick sizes it ([OcrPadState]); until a stick is pushed, the
+ * d-pad and A work the keys along the foot.
  */
 class OcrSetup(
     private val activity: Activity,
@@ -51,6 +57,7 @@ class OcrSetup(
      * none is drawn.
      */
     private val scripted: Boolean = false,
+    private val padLogic: OcrPadLogic = NativeOcrPad,
 ) {
     private val density = activity.resources.displayMetrics.density
     private val areas = start.areas.map { it }.toMutableList()
@@ -60,15 +67,34 @@ class OcrSetup(
     private lateinit var said: TextView
     private var onKey: TextView? = null
     private lateinit var askKey: TextView
+    private lateinit var head: TextView
+    private var dialog: Dialog? = null
+    private val pad = OcrPadState()
+    /** The box that was there to begin with, not yet changed: a finger that draws one takes its place. */
+    private var untouched = false
+    private var steppedAt = 0L
+    private val nintendo = FaceButtons.nintendo(activity)
+    private var tries = 0
+    private val tryLater = Runnable { tryIt() }
 
     fun show() {
-        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val dialog = object : Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean = padKey(event) || super.dispatchKeyEvent(event)
+            override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean = padMotion(event) || super.dispatchGenericMotionEvent(event)
+        }
+        this.dialog = dialog
+        padLogic.open()
+        if (scripted && areas.isEmpty() && hasController()) {
+            areas.add(OcrArea.LOWER_THIRD.copy(ask = true))
+            chosen = 0
+            untouched = true
+        }
         val root = FrameLayout(activity)
         root.setBackgroundColor(Color.BLACK)
         board = Board(activity)
         root.addView(board, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val head = TextView(activity).apply {
+        head = TextView(activity).apply {
             text = activity.getString(R.string.ocr_setup_hint)
             setTextColor(TEXT)
             textSize = 14f
@@ -95,10 +121,7 @@ class OcrSetup(
         val keys = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         // Save and Cancel first: the row scrolls sideways on a narrow screen, and the two that
         // leave the screen must never be the ones out of sight.
-        key(keys, activity.getString(R.string.ocr_setup_save)) {
-            onSave(OcrGame(on, areas.map { it.fitted() }))
-            dialog.dismiss()
-        }
+        key(keys, activity.getString(R.string.ocr_setup_save)) { save() }
         key(keys, activity.getString(android.R.string.cancel)) { dialog.dismiss() }
         if (!scripted) onKey = key(keys, "") { on = !on; paint() }
         key(keys, activity.getString(R.string.ocr_setup_try)) { tryIt() }
@@ -109,25 +132,9 @@ class OcrSetup(
                 paint()
             }
         }
-        askKey = key(keys, activity.getString(R.string.ocr_setup_on_request)) {
-            if (chosen in areas.indices) {
-                areas[chosen] = areas[chosen].copy(ask = !areas[chosen].ask)
-                paint()
-            }
-        }
-        key(keys, activity.getString(R.string.ocr_setup_next_box)) {
-            if (areas.isNotEmpty()) {
-                chosen = (chosen + 1) % areas.size
-                paint()
-            }
-        }
-        key(keys, activity.getString(R.string.ocr_setup_remove)) {
-            if (chosen in areas.indices) {
-                areas.removeAt(chosen)
-                chosen = areas.size - 1
-                paint()
-            }
-        }
+        askKey = key(keys, activity.getString(R.string.ocr_setup_on_request)) { switchAsk() }
+        key(keys, activity.getString(R.string.ocr_setup_next_box)) { next(1) }
+        key(keys, activity.getString(R.string.ocr_setup_remove)) { remove() }
         foot.addView(HorizontalScrollView(activity).apply {
             // The bar stays in sight: it is what says there are more keys to the side.
             isHorizontalScrollBarEnabled = true
@@ -138,6 +145,9 @@ class OcrSetup(
 
         dialog.setContentView(root)
         dialog.setOnDismissListener {
+            this.dialog = null
+            pad.leave()
+            board.removeCallbacks(tryLater)
             frame.recycle()
             onClosed()
         }
@@ -145,6 +155,133 @@ class OcrSetup(
         paint()
         // A controller starts on the game's switch, or beside a script on the area's on request.
         (onKey ?: askKey).requestFocus()
+    }
+
+    private fun save() {
+        onSave(OcrGame(on, areas.map { it.fitted() }))
+        dialog?.dismiss()
+    }
+
+    private fun hasController() = InputDevice.getDeviceIds().any { id ->
+        InputDevice.getDevice(id)?.let { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_GAMEPAD) } == true
+    }
+
+    private fun switchAsk() {
+        if (chosen !in areas.indices) return
+        untouched = false
+        areas[chosen] = areas[chosen].copy(ask = !areas[chosen].ask)
+        paint()
+    }
+
+    private fun next(by: Int) {
+        if (areas.isEmpty()) return
+        chosen = (chosen + by + areas.size) % areas.size
+        paint()
+    }
+
+    private fun remove() {
+        if (chosen !in areas.indices) return
+        areas.removeAt(chosen)
+        chosen = areas.size - 1
+        paint()
+    }
+
+    /** Another area, to be moved into place: the first where a message window is, the rest smaller, at the top. */
+    private fun add() {
+        if (areas.size >= OcrAreas.MOST) return
+        areas.add(
+            if (areas.isEmpty()) OcrArea.LOWER_THIRD.copy(ask = scripted)
+            else OcrArea(.08f, .06f + .16f * ((areas.size - 1) % 4), .4f, .12f, scripted)
+        )
+        chosen = areas.size - 1
+        untouched = false
+        paint()
+    }
+
+    // ---- The controller ----
+
+    /** A controller's event that came to the activity instead (the Steam Controller's). */
+    fun sendKey(event: KeyEvent): Boolean = dialog?.dispatchKeyEvent(event) ?: false
+
+    fun sendMotion(event: MotionEvent): Boolean = dialog?.dispatchGenericMotionEvent(event) ?: false
+
+    private fun padMotion(event: MotionEvent): Boolean {
+        if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return false
+        val was = pad.adjusting
+        val taken = pad.motion(event)
+        if (taken && !was) {
+            PadNames.usedBy(event.device)
+            steppedAt = 0L
+            sayPad()
+            board.postOnAnimation(::goOn)
+        }
+        return taken
+    }
+
+    private fun padKey(raw: KeyEvent): Boolean {
+        val event = FaceButtons.byPlace(raw, nintendo)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val code = event.keyCode
+        if (pad.key(code, down)) return true
+        if (code !in PAD_KEYS) return false
+        if (code == KeyEvent.KEYCODE_BUTTON_A && !pad.adjusting) return false // the key in hand's
+        if (code == KeyEvent.KEYCODE_BUTTON_B) {
+            if (!pad.adjusting && !swallowB) return false // the system's way back, as with the keys
+            if (!down) {
+                swallowB = false
+                return true
+            }
+        }
+        if (!down || event.repeatCount > 0) return true
+        PadNames.usedBy(event.device)
+        when (code) {
+            KeyEvent.KEYCODE_BUTTON_B -> {
+                swallowB = true // its release closes nothing
+                pad.leave()
+                (onKey ?: askKey).requestFocus()
+                sayPad()
+            }
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> save()
+            KeyEvent.KEYCODE_BUTTON_L1 -> next(-1)
+            KeyEvent.KEYCODE_BUTTON_R1 -> next(1)
+            KeyEvent.KEYCODE_BUTTON_X -> add()
+            KeyEvent.KEYCODE_BUTTON_Y -> switchAsk()
+            KeyEvent.KEYCODE_BUTTON_SELECT -> remove()
+        }
+        return true
+    }
+
+    private var swallowB = false
+
+    /** A frame of the area moved or sized, for as long as the controller has it. */
+    private fun goOn() {
+        if (dialog == null || !pad.adjusting) return
+        val now = SystemClock.uptimeMillis()
+        val seconds = if (steppedAt == 0L) 0f else (now - steppedAt) / 1000f
+        steppedAt = now
+        val hand = areas.getOrNull(chosen) ?: OcrArea.LOWER_THIRD.copy(ask = scripted)
+        val changed = padLogic.step(pad.input, seconds, picture.width().toFloat() / picture.height().coerceAtLeast(1), hand)
+        if (changed != null) {
+            if (chosen in areas.indices) {
+                areas[chosen] = changed
+            } else {
+                areas.add(changed)
+                chosen = areas.size - 1
+            }
+            untouched = false
+            paint()
+            // Read once it stands still, as on the desktop.
+            board.removeCallbacks(tryLater)
+            board.postDelayed(tryLater, 600)
+        }
+        board.postOnAnimation(::goOn)
+    }
+
+    /** The line at the top: what the controller's buttons do now. */
+    private fun sayPad() {
+        val names = PadNames.current(activity)
+        head.text = if (!pad.adjusting) activity.getString(R.string.ocr_setup_hint)
+        else activity.getString(R.string.ocr_setup_pad, names.west, names.north, names.l1, names.r1, names.south, names.east)
     }
 
     private fun key(row: LinearLayout, label: String, act: () -> Unit): TextView {
@@ -194,13 +331,14 @@ class OcrSetup(
             else -> listOf(OcrArea.LOWER_THIRD)
         }
         said.text = activity.getString(R.string.ocr_setup_reading)
+        val turn = ++tries
         thread(name = "OcrTry") {
             val answer = try {
                 read(look).text.ifEmpty { activity.getString(R.string.ocr_nothing) }
             } catch (e: Exception) {
                 activity.getString(R.string.ocr_failed, e.message ?: e.javaClass.simpleName)
             }
-            activity.runOnUiThread { said.text = answer }
+            activity.runOnUiThread { if (turn == tries) said.text = answer } // the newest one asked for
         }
     }
 
@@ -282,6 +420,7 @@ class OcrSetup(
                                 chosen = inside
                                 2
                             } else if (areas.size < OcrAreas.MOST) {
+                                if (untouched) areas.clear()
                                 areas.add(OcrArea(x, y, 0f, 0f, scripted))
                                 chosen = areas.size - 1
                                 1
@@ -291,6 +430,7 @@ class OcrSetup(
                         }
                     }
                     before = areas.getOrNull(chosen)
+                    untouched = false
                     paint()
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -327,5 +467,9 @@ class OcrSetup(
         const val CHOSEN = 0xFFD9472B.toInt()
         const val ASK = 0xFF6FA8DC.toInt()
         const val HANDLE = 9
+        val PAD_KEYS = setOf(
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1
+        )
     }
 }

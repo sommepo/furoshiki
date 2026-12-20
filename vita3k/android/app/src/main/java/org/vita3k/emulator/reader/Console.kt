@@ -78,12 +78,6 @@ object Console {
     /** Whether Reader settings has a page of this app's own (Section.CONSOLE, reader_prefs_console.xml). */
     const val CONSOLE_PAGE = false
 
-    /**
-     * The CRT picture's first look on this app, or null for the shared table's: Vita3K draws no
-     * CRT picture, and the Vita's own screen is a flat one, so it stays off.
-     */
-    val CRT_FIRST_LOOK: String? = null
-
     /** The advance button's setting as saved (reader_advance_button) at first. */
     const val ADVANCE_DEFAULT = "13"
 

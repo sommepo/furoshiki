@@ -18,8 +18,7 @@ import kotlin.concurrent.withLock
 import org.json.JSONObject
 
 /**
- * Cores a user installs, updates, rolls back and removes (home/docs/cores.md, "Safe installs,
- * updates, rollback, locking, and crash recovery"), as the desktop's `home/src/core_store.*`:
+ * Cores a user installs, updates, rolls back and removes, as the desktop's `home/src/core_store.*`:
  * the index of cores published for download, the download, its checksum, a safe unpack into
  * `<id>.new`, and the swap that keeps `<id>.prev`. No screens here (CoresActivity).
  *

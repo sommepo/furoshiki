@@ -58,6 +58,18 @@ NeoCaseMetrics NeoMetricsFor(const QString& system) {
     if (s.contains(QStringLiteral("vita"))) {
         return {0.80, 15.0, 5.5, QColor(24, 58, 128)};
     }
+    if (s.contains(QStringLiteral("advance")) || s.contains(QStringLiteral("engine"))) {
+        return {0.72, 18.0, 3.5, QColor(40, 44, 92)};
+    }
+    if (s.contains(QStringLiteral("wii"))) {
+        return {1.00, 21.0, 5.5, QColor(222, 228, 233)};
+    }
+    if (s.contains(QStringLiteral("xbox"))) {
+        return {1.00, 21.0, 5.5, QColor(48, 92, 30)};
+    }
+    if (s == QStringLiteral("playstation 3") || s == QStringLiteral("ps3")) {
+        return {0.90, 18.0, 5.5, QColor(170, 178, 190)};
+    }
     // PS2 / DVD standard case.
     return {1.00, 21.0, 5.5, QColor(20, 26, 38)};
 }
@@ -416,6 +428,47 @@ QPixmap HomeWindow::NeoSpineRefl(const Game& game, QSizeF device_size) {
     return at->first;
 }
 
+QPixmap HomeWindow::NeoResting(const Game& game, const QSizeF& size, const QColor& plastic, bool light_ground, double device) {
+    const QPixmap spine = ShelfSpine(game);
+    const QString key = QStringLiteral("%1\n%2\n%3x%4\n%5\n%6").arg(game.id).arg(spine.cacheKey()).arg(size.width()).arg(size.height()).arg(device).arg(light_ground);
+    if (const auto kept = neo_resting.constFind(key); kept != neo_resting.constEnd()) {
+        return *kept;
+    }
+    QColor tint;
+    CaseSpine(game, 8, &tint);
+    const QPixmap face = FlowSpine(game, size * device), below = NeoSpineRefl(game, size * device);
+    const QRectF box(QPointF(0, 0), size);
+    const double gap = 2.0, reach = size.height() * 0.14; // the floor's reflection under it
+    QPixmap made(static_cast<int>(std::ceil(size.width() * device)), static_cast<int>(std::ceil((size.height() + gap + reach) * device)));
+    made.fill(Qt::transparent);
+    QPainter p(&made);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    p.scale(device, device);
+    if (!below.isNull()) {
+        p.setOpacity(light_ground ? 0.14 : 0.24);
+        p.drawPixmap(QRectF(0, size.height() + gap, size.width(), reach), below, QRectF(below.rect()));
+        p.setOpacity(1.0);
+    }
+    QPainterPath corners;
+    corners.addRoundedRect(box, 3.0, 3.0);
+    p.setClipPath(corners);
+    if (!face.isNull()) {
+        p.drawPixmap(box, face, QRectF(face.rect()));
+    } else {
+        p.fillRect(box, tint.isValid() ? tint : plastic);
+    }
+    QLinearGradient wrap(box.left(), 0, box.right(), 0);
+    wrap.setColorAt(0.0, QColor(255, 255, 255, 28));
+    wrap.setColorAt(0.25, QColor(255, 255, 255, 0));
+    wrap.setColorAt(1.0, QColor(0, 0, 0, 48));
+    p.fillRect(box, wrap);
+    p.end();
+    if (neo_resting.size() > 160) {
+        neo_resting.clear();
+    }
+    return *neo_resting.insert(key, made);
+}
+
 void HomeWindow::NeoResetShelf() {
     neo_active = -1;
     neo_spines.clear();
@@ -430,7 +483,7 @@ void HomeWindow::NeoResetShelf() {
 }
 
 void HomeWindow::NeoSelectShelf(int idx, bool play_sound) {
-    const int total = static_cast<int>(ShelfTitles().size()) + 1;
+    const int total = static_cast<int>(ShelfTitles().size()) + AddSpine();
     if (idx < 0 || idx >= total) {
         return;
     }
@@ -515,7 +568,7 @@ bool HomeWindow::NeoStep(double dt) {
     }
     const bool still = SystemWantsStillness();
     const int count = static_cast<int>(ShelfTitles().size());
-    const int total = count + 1;
+    const int total = count + AddSpine();
 
     if (neo_layout_seen != shelf_layout || neo_section_seen != shelf_section) {
         const bool layout_changed = neo_layout_seen != shelf_layout;
@@ -739,7 +792,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
     const bool light_ground = l.ground.lightness() > 140;
     const QList<ShelfTitle>& titles = ShelfTitles();
     const int count = static_cast<int>(titles.size());
-    const int total = count + 1;
+    const int total = count + AddSpine();
     const QStringList sections = ShelfSections();
     const QFont small = ShelfFont(l.mono, 11, 0.14);
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
@@ -773,11 +826,10 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
             const Game& game = titles[i].game;
             g.metrics = NeoMetricsFor(titles[i].system);
             g.h = std::round(max_case_h * g.metrics.height_scale);
-            const QPixmap raw_spine = ShelfSpine(game);
-            const double sp_aspect = !raw_spine.isNull() ? static_cast<double>(raw_spine.width()) / std::max(1, raw_spine.height()) : 0.088;
+            const CaseShape& shape = CaseShapeOf(game);
+            const double sp_aspect = shape.spine > 0 ? shape.spine : 0.088;
             g.sw = std::clamp(g.h * std::max(0.080, sp_aspect), 28.0, 42.0);
-            const QPixmap raw_cover = TitleCover(game);
-            const double cv_aspect = !raw_cover.isNull() ? static_cast<double>(raw_cover.width()) / std::max(1, raw_cover.height()) : 0.71;
+            const double cv_aspect = shape.cover > 0 ? shape.cover : 0.71;
             g.cw = std::round(g.h * std::clamp(cv_aspect, 0.56, 1.12));
         } else {
             g.metrics = {0.86, 16.0, 5.0, l.raised};
@@ -913,38 +965,24 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
 
         if (i < count) {
             const Game& game = titles[i].game;
-            QColor tint;
-            CaseSpine(game, 8, &tint);
-            const QColor body = tint.isValid() ? tint : g.metrics.plastic;
-            const QPixmap spine_pix = FlowSpine(game, QSizeF(g.sw, g.h) * device);
-            const QPixmap spine_refl = NeoSpineRefl(game, QSizeF(g.sw, g.h) * device);
 
             if (g.pull <= 0.006) {
-                // Resting spine standing flat on the shelf (fast 2D path + soft floor reflection).
+                // Resting spine standing flat on the shelf: one picture, copied pixel for pixel.
                 const QRectF srect(sx, top_y, g.sw, g.h);
-                if (!spine_refl.isNull()) {
-                    p.save();
-                    p.setOpacity(p.opacity() * (light_ground ? 0.14 : 0.24));
-                    p.drawPixmap(QRectF(sx, floor_y + 2.0, g.sw, g.h * 0.14), spine_refl, QRectF(spine_refl.rect()));
-                    p.restore();
-                }
+                const QPixmap resting = NeoResting(game, srect.size(), g.metrics.plastic, light_ground, device);
+                const double ratio = p.device() != nullptr ? p.device()->devicePixelRatioF() : 1.0;
+                const QPointF at = p.worldTransform().map(srect.topLeft()) * ratio;
                 p.save();
-                QPainterPath spath;
-                spath.addRoundedRect(srect, 3.0, 3.0);
-                p.setClipPath(spath, Qt::IntersectClip);
-                if (!spine_pix.isNull()) {
-                    p.drawPixmap(srect, spine_pix, QRectF(spine_pix.rect()));
-                } else {
-                    p.fillRect(srect, body);
-                }
-                QLinearGradient wrap(srect.left(), 0, srect.right(), 0);
-                wrap.setColorAt(0.0, QColor(255, 255, 255, 28));
-                wrap.setColorAt(0.25, QColor(255, 255, 255, 0));
-                wrap.setColorAt(1.0, QColor(0, 0, 0, 48));
-                p.fillRect(srect, wrap);
+                p.setWorldTransform(QTransform::fromScale(1 / ratio, 1 / ratio));
+                p.drawPixmap(QPointF(std::round(at.x()), std::round(at.y())), resting);
                 p.restore();
                 shelf_hits.append({srect.adjusted(-2, -14, 2, 4), 1, i});
             } else {
+                QColor tint;
+                CaseSpine(game, 8, &tint);
+                const QColor body = tint.isValid() ? tint : g.metrics.plastic;
+                const QPixmap spine_pix = FlowSpine(game, QSizeF(g.sw, g.h) * device);
+                const QPixmap spine_refl = NeoSpineRefl(game, QSizeF(g.sw, g.h) * device);
                 // Peeking 3D spine + edge-to-edge cover face pivoted around its left spine edge.
                 // Spine sits at lz=0 (lx in [0..sw]); cover extends backward into the shelf along -z
                 // (lz in [0..-cw]) so turning the spine left reveals the front cover with natural
@@ -1136,7 +1174,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
             p.fillRect(QRectF(bar.left(), bar.top(), bar.width() * fill, bar.height()), l.accent);
         }
 
-        const QString stats = QStringLiteral("%1 CH · %2").arg(CountText(read), PlayClock(spent));
+        const QString stats = ReadingMode() ? QStringLiteral("%1 CH · %2").arg(CountText(read), PlayClock(spent)) : PlayedText(spent, game.last_day);
         Put(p, mono, ix, bar.bottom() + 18.0, stats, l.ink);
         Put(p, tiny, card.right() - 18.0, bar.bottom() + 18.0,
             pct >= 0 ? QStringLiteral("%1% · ENTER TO OPEN").arg(pct) : QStringLiteral("ENTER TO OPEN"), l.muted, 1);
@@ -1156,7 +1194,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
     const QFont floor_font = ShelfFont(l.display, 10.5, 0.11);
     const double floor_left = ShelfRight - FloorColumn + 18;
     for (int i = 0; i <= sections.size(); ++i) {
-        const double y = ShelfTop + 10 + i * FloorPitch;
+        const double y = ShelfTop + 10 + i * FloorStep(sections.size());
         const bool here = i == shelf_section;
         const QString name = i == 0 ? QStringLiteral("ALL") : SystemLabel(library, sections[i - 1]).toUpper();
         const QString fit_name = Paint::Fit(name, floor_font, FloorColumn - 42);
@@ -1166,7 +1204,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
             Put(p, floor_font, ShelfRight - 4, y + 22, fit_name, ShelfHovered(10, i) ? l.ink : Faded(l.muted, 0.72), 1);
         }
         Put(p, tiny, floor_left, y + 22, QString::number(SectionGames(i).size()), Faded(here ? l.ink : l.muted, 0.65));
-        shelf_hits.append({QRectF(floor_left - 8, y, ShelfRight - floor_left + 8, FloorPitch - 2), 10, i});
+        shelf_hits.append({QRectF(floor_left - 8, y, ShelfRight - floor_left + 8, FloorStep(sections.size()) - 2), 10, i});
     }
 
     p.restore(); // tab_body_dx
@@ -1183,9 +1221,9 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
         return;
     }
     PutKeys(p, tiny, ShelfRight, 674,
-            {{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ CONSOLE"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
+            WithMusic({{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ CONSOLE"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
              {QStringLiteral("→ PEEK"), Qt::Key_Right}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
-             {QStringLiteral("ESC QUIT"), Qt::Key_Escape}});
+             {QStringLiteral("ESC QUIT"), Qt::Key_Escape}}));
 }
 
 QString HomeWindow::ConsoleKeyOfGame(const QString& id) const {
@@ -1334,7 +1372,9 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     }
     if (has_figures) {
         QStringList figures;
-        figures.append(pct >= 0 ? QStringLiteral("%1 CH · %2%").arg(CountText(read)).arg(pct) : QStringLiteral("%1 CH").arg(CountText(read)));
+        if (ReadingMode()) {
+            figures.append(pct >= 0 ? QStringLiteral("%1 CH · %2%").arg(CountText(read)).arg(pct) : QStringLiteral("%1 CH").arg(CountText(read)));
+        }
         if (spent > 0) {
             figures.append(PlayClock(spent));
         }
@@ -1342,7 +1382,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
         y += 22.0;
     }
     if (!day.isEmpty()) {
-        Put(p, tiny, tx, y, Paint::Fit(QStringLiteral("LAST READ  ") + DayText(day, true).toUpper(), tiny, tw), l.muted);
+        Put(p, tiny, tx, y, Paint::Fit(LastWord() + DayText(day, true).toUpper(), tiny, tw), l.muted);
     }
     if (const qint64 resume = ResumeSaved(game); resume > 0) {
         y += day.isEmpty() ? 0.0 : 20.0;
@@ -1360,7 +1400,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     by += 18.0;
     const QRectF go(left, by, 200, 44);
     p.fillRect(go, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
-    Put(p, key_face, go.center().x(), go.center().y() + 4.0, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"), Qt::white, 2);
+    Put(p, key_face, go.center().x(), go.center().y() + 4.0, PlayWord(read), Qt::white, 2);
     shelf_hits.append({go, 3, 0});
     const double keys_bottom = PaintGameKeys(p, left, go.bottom() + 10.0, left + width, idx, game, true, false);
 
@@ -1408,7 +1448,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
     const bool light_ground = l.ground.lightness() > 140;
     const QList<ShelfTitle>& titles = ShelfTitles();
     const int count = static_cast<int>(titles.size());
-    const int total = count + 1;
+    const int total = count + AddSpine();
     const QStringList sections = ShelfSections();
     const QFont small = ShelfFont(l.mono, 11, 0.14);
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
@@ -1568,7 +1608,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
                 PutResumeMark(p, tiny, read_end + 10, 229, l.ink);
             }
         }
-        const QString meta = QStringLiteral("%1 CH%2 · %3 · LAST %4")
+        const QString meta = !ReadingMode() ? PlayedText(spent, day) : QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
                                       day.isEmpty() ? QStringLiteral("—") : DayText(day, true).toUpper());
         Put(p, mono, ix, 247, Paint::Fit(meta, mono, iw), l.ink);
@@ -1577,7 +1617,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
         p.save();
         p.setPen(Qt::NoPen);
-        for (int d = 0; d < dots_n; ++d) {
+        for (int d = 0; d < (ReadingMode() ? dots_n : 0); ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 4) ? l.accent : l.ink) : Faded(l.muted, 0.26));
             p.drawEllipse(QPointF(ix + 3 + d * 11.0, 269), 2.8, 2.8);
         }
@@ -1590,7 +1630,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         const QRectF ckey(ShelfRight - 210, 178, 210, 40);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"), Qt::white, 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), Qt::white, 2);
         if (reading.line_count > 0) {
             const QRectF bkey(ShelfRight - 210, 228, 210, 38);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -1691,7 +1731,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
             const qint64 ch = tr != nullptr ? tr->read : g.chars;
             const qint64 ms = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
             const QString dy = tr != nullptr ? std::max(tr->last, g.last_day) : g.last_day;
-            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : QStringLiteral("—"), on ? l.ink : l.muted, 1);
+            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : ReadingMode() ? QStringLiteral("—") : QString(), on ? l.ink : l.muted, 1);
             Put(p, mono, ShelfRight - 6, ry + 25, dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
         } else {
             const QRectF ghost(x0, yc - sh * 0.5, 240, sh);
@@ -1711,9 +1751,9 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
     p.restore(); // tab_body_dx
     p.fillRect(QRectF(ShelfLeft, 646, w_all, 1), l.rule);
     PutKeys(p, tiny, ShelfRight, 674,
-            {{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ GAME"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
+            WithMusic({{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ GAME"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
              {QStringLiteral("→ CONSOLE"), Qt::Key_Right}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
-             {QStringLiteral("ESC QUIT"), Qt::Key_Escape}});
+             {QStringLiteral("ESC QUIT"), Qt::Key_Escape}}));
 }
 
 void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
@@ -1721,7 +1761,7 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
     const bool light_ground = l.ground.lightness() > 140;
     const QList<ShelfTitle>& titles = ShelfTitles();
     const int count = static_cast<int>(titles.size());
-    const int total = count + 1;
+    const int total = count + AddSpine();
     const QStringList sections = ShelfSections();
     const QFont small = ShelfFont(l.mono, 11, 0.14);
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
@@ -1955,20 +1995,21 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
         p.save();
         p.setPen(Qt::NoPen);
-        for (int d = 0; d < dots_n; ++d) {
+        for (int d = 0; d < (ReadingMode() ? dots_n : 0); ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 3) ? l.accent : l.ink) : Faded(l.muted, 0.26));
             p.drawEllipse(QPointF(ShelfLeft + 3 + d * 10.5, 578), 2.7, 2.7);
         }
         p.restore();
-        Put(p, mono, ShelfLeft + dots_n * 10.5 + 16, 582,
-            QStringLiteral("%1 CH%2 · %3").arg(CountText(read), pct >= 0 ? QStringLiteral(" · %1%").arg(pct) : QString(), PlayClock(spent)), l.muted);
+        Put(p, mono, ShelfLeft + (ReadingMode() ? dots_n * 10.5 + 16 : 0), 582,
+            !ReadingMode() ? PlayedText(spent, g.last_day)
+                           : QStringLiteral("%1 CH%2 · %3").arg(CountText(read), pct >= 0 ? QStringLiteral(" · %1%").arg(pct) : QString(), PlayClock(spent)), l.muted);
 
         const TitleReading& reading = ReadingOf(g.id);
         const bool has_log = reading.line_count > 0;
         const QRectF ckey(ShelfLeft + area_w - (has_log ? 316 : 186), 532, 180, 42);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"), Qt::white, 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), Qt::white, 2);
         if (has_log) {
             const QRectF bkey(ckey.right() + 10, 532, 126, 42);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -1984,9 +2025,9 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
     // Console rail on the right.
     const QFont floor_font = ShelfFont(l.display, 10.5, 0.11);
     const double floor_left = ShelfRight - FloorColumn + 18;
-    p.fillRect(QRectF(floor_left - 12, ShelfTop + 10 + floor_at * FloorPitch + 10, 3, 17), l.accent);
+    p.fillRect(QRectF(floor_left - 12, ShelfTop + 10 + floor_at * FloorStep(sections.size()) + 10, 3, 17), l.accent);
     for (int i = 0; i <= sections.size(); ++i) {
-        const double y = ShelfTop + 10 + i * FloorPitch;
+        const double y = ShelfTop + 10 + i * FloorStep(sections.size());
         const bool here = i == shelf_section;
         const QString name = i == 0 ? QStringLiteral("ALL") : SystemLabel(library, sections[i - 1]).toUpper();
         const QString fit_name = Paint::Fit(name, floor_font, FloorColumn - 42);
@@ -1996,15 +2037,15 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
             Put(p, floor_font, ShelfRight - 4, y + 22, fit_name, ShelfHovered(10, i) ? l.ink : Faded(l.muted, 0.72), 1);
         }
         Put(p, tiny, floor_left, y + 22, QString::number(SectionGames(i).size()), Faded(here ? l.ink : l.muted, 0.65));
-        shelf_hits.append({QRectF(floor_left - 8, y, ShelfRight - floor_left + 8, FloorPitch - 2), 10, i});
+        shelf_hits.append({QRectF(floor_left - 8, y, ShelfRight - floor_left + 8, FloorStep(sections.size()) - 2), 10, i});
     }
 
     p.restore();
     p.fillRect(QRectF(ShelfLeft, 646, ShelfRight - ShelfLeft, 1), l.rule);
     PutKeys(p, tiny, ShelfRight, 674,
-            {{QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ ORBIT"), Qt::Key_Right}, {QStringLiteral("↑"), Qt::Key_Up},
+            WithMusic({{QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ ORBIT"), Qt::Key_Right}, {QStringLiteral("↑"), Qt::Key_Up},
              {QStringLiteral("↓ CONSOLE"), Qt::Key_Down}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
-             {QStringLiteral("ESC QUIT"), Qt::Key_Escape}});
+             {QStringLiteral("ESC QUIT"), Qt::Key_Escape}}));
 }
 
 void HomeWindow::PaintNeoStage(QPainter& p) {
@@ -2026,21 +2067,42 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     const QFont value = ShelfFont(l.mono, 12.5, 0.05);
     const double device = p.worldTransform().m11() * (p.device() != nullptr ? p.device()->devicePixelRatioF() : 1.0);
 
-    // 1. Blurred shelf backdrop (captured once on enter) + translucent vignette wash.
-    p.save();
-    p.setOpacity(p.opacity() * fp);
-    if (!neo_stage_bg.isNull()) {
-        p.drawImage(QRectF(0, 0, SheetW, SheetH), neo_stage_bg, QRectF(neo_stage_bg.rect()));
+    // 1. Blurred shelf backdrop (captured once on enter) + translucent vignette wash: one picture at
+    // the screen's pixels, made when either changes, so a frame only copies it.
+    {
+        const double ratio = p.device() != nullptr ? p.device()->devicePixelRatioF() : 1.0;
+        const QRectF at = (p.worldTransform() * QTransform::fromScale(ratio, ratio)).mapRect(QRectF(0, 0, SheetW, SheetH));
+        const QRect place(QPoint(qFloor(at.left()), qFloor(at.top())), QPoint(qCeil(at.right()) - 1, qCeil(at.bottom()) - 1));
+        const QString key = QStringLiteral("%1 %2 %3x%4").arg(neo_stage_bg.cacheKey()).arg(l.ground.name()).arg(place.width()).arg(place.height());
+        if (neo_stage_back_key != key) {
+            neo_stage_back_key = key;
+            // Without the blurred shelf the wash lets what is behind it through.
+            QImage made(place.size(), neo_stage_bg.isNull() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+            made.fill(neo_stage_bg.isNull() ? QColor(Qt::transparent) : l.ground);
+            QPainter back(&made);
+            back.setRenderHint(QPainter::SmoothPixmapTransform);
+            back.scale(made.width() / static_cast<double>(SheetW), made.height() / static_cast<double>(SheetH));
+            const QRectF sheet(0, 0, SheetW, SheetH);
+            if (!neo_stage_bg.isNull()) {
+                back.drawImage(sheet, neo_stage_bg, QRectF(neo_stage_bg.rect()));
+            }
+            QRadialGradient vig(QPointF(SheetW * 0.72, SheetH * 0.48), SheetW * 0.75);
+            QColor c0 = l.ground;
+            c0.setAlphaF(neo_stage_bg.isNull() ? 0.94 : 0.68);
+            QColor c1 = l.ground;
+            c1.setAlphaF(neo_stage_bg.isNull() ? 0.99 : 0.90);
+            vig.setColorAt(0.0, c0);
+            vig.setColorAt(1.0, c1);
+            back.fillRect(sheet, vig);
+            back.end();
+            neo_stage_back = QPixmap::fromImage(made);
+        }
+        p.save();
+        p.setOpacity(p.opacity() * fp);
+        p.setWorldTransform(QTransform::fromScale(1 / ratio, 1 / ratio));
+        p.drawPixmap(place.topLeft(), neo_stage_back);
+        p.restore();
     }
-    QRadialGradient vig(QPointF(SheetW * 0.72, SheetH * 0.48), SheetW * 0.75);
-    QColor c0 = l.ground;
-    c0.setAlphaF(neo_stage_bg.isNull() ? 0.94 : 0.68);
-    QColor c1 = l.ground;
-    c1.setAlphaF(neo_stage_bg.isNull() ? 0.99 : 0.90);
-    vig.setColorAt(0.0, c0);
-    vig.setColorAt(1.0, c1);
-    p.fillRect(QRectF(0, 0, SheetW, SheetH), vig);
-    p.restore();
 
     // 2. Right-column 360-degree spinning 3D molded box + true 3D reflection + inward corner ticks.
     const NeoCaseMetrics cm = NeoMetricsFor(title.system);
@@ -2164,7 +2226,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     const qint64 read = tracked != nullptr ? tracked->read : game.chars;
     const QString day = tracked != nullptr ? std::max(tracked->last, game.last_day) : game.last_day;
     Put(p, ShelfFont(l.display, 13, 0.16), key.center().x(), key.center().y() + 4.8,
-        read > 0 ? QStringLiteral("CONTINUE") : QStringLiteral("START"), l.ground, 2);
+        PlayWord(read), l.ground, 2);
     if (fp > 0.5) {
         shelf_hits.append({key, 3, 0});
     }
@@ -2173,7 +2235,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     // Beside it, the last day read, and where it starts when it was quit with its place kept.
     const qint64 resume = ResumeSaved(game);
     if (!day.isEmpty()) {
-        Put(p, small, key.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4, QStringLiteral("LAST READ  ") + DayText(day, true),
+        Put(p, small, key.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4, LastWord() + DayText(day, true),
             l.muted);
     }
     if (resume > 0) {
@@ -2218,6 +2280,8 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
         if (tracked->sessions > 0) {
             figures.append(QStringLiteral("%1 SESSIONS").arg(tracked->sessions));
         }
+    } else if (!ReadingMode() && game.active_ms > 0) {
+        figures.append(QStringLiteral("PLAY TIME  ") + PlayClock(game.active_ms));
     } else if (game.chars > 0) {
         const double hours = game.active_ms / 3.6e6;
         figures.append(QStringLiteral("%1 CH").arg(CountText(game.chars)));
@@ -2340,9 +2404,12 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
 
     p.fillRect(QRectF(ShelfLeft, 646, ShelfRight - ShelfLeft, 1), l.rule);
     Put(p, small, ShelfLeft, 674, SystemShown(game, title.system).toUpper(), l.ink);
-    QList<QPair<QString, int>> stage_keys{{read > 0 ? QStringLiteral("ENTER CONTINUE") : QStringLiteral("ENTER START"), Qt::Key_Return},
+    QList<QPair<QString, int>> stage_keys{{QStringLiteral("ENTER ") + PlayWord(read), Qt::Key_Return},
                                           {QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ NEXT GAME"), Qt::Key_Right},
-                                          {QStringLiteral("↑ LIBRARY"), Qt::Key_Up}, {QStringLiteral("↓ BACKLOG"), Qt::Key_Down}};
+                                          {QStringLiteral("↑ LIBRARY"), Qt::Key_Up}};
+    if (ReadingMode()) {
+        stage_keys.append({QStringLiteral("↓ BACKLOG"), Qt::Key_Down});
+    }
     if (ArtMissing(game)) {
         stage_keys.append({QStringLiteral("F BOX ART"), Qt::Key_F});
     }

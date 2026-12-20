@@ -1746,16 +1746,16 @@ int main(int argc, char** argv) {
     CHECK(Home::SettingChoiceLabel(*core.info, 1, 1) == QStringLiteral("Fast"));
     CHECK(Home::SettingChoiceLabel(*core.info, 0, 0).isEmpty() && Home::SettingChoiceLabel(*core.info, 1, 7).isEmpty());
 
-    // Its console becomes the reader's.
     Home::CoreSession session(core);
     const QByteArray data = folder.filePath(QStringLiteral("data")).toUtf8();
     const reader_core_paths paths{sizeof(reader_core_paths), data.constData(), data.constData(), data.constData(),
                                   data.constData()};
+    // Started only to identify files, it leaves the console of a game that runs as it was.
+    Reader::Registers::HighestAddress = ~0ULL;
+    Reader::ConsoleTraits::AppKey = "other-reader";
     CHECK(session.Start(paths, session_error));
-    CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, "test-reader") == 0);
-    CHECK(Reader::ConsoleTraits::LowerScreenWidth == 320.0f);
-    CHECK(Reader::ConsoleTraits::ButtonPressMs == 50);
-    CHECK(Reader::Registers::HighestAddress == 0xFFFFFFFFULL);
+    CHECK(Reader::Registers::HighestAddress == ~0ULL);
+    CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, "other-reader") == 0);
 
     // Its game, read by a profile.
     Seen seen;
@@ -1829,6 +1829,11 @@ int main(int argc, char** argv) {
     }
     CHECK(!session.LoadGame("missing", session_error));
     CHECK(session.LoadGame("game.test", session_error));
+    // Its console is the reader's once its game is loaded.
+    CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, "test-reader") == 0);
+    CHECK(Reader::ConsoleTraits::LowerScreenWidth == 320.0f);
+    CHECK(Reader::ConsoleTraits::ButtonPressMs == 50);
+    CHECK(Reader::Registers::HighestAddress == 0xFFFFFFFFULL);
     CHECK(seen.WaitFor(3));
     {
         std::scoped_lock lock{seen.mutex};
@@ -1954,12 +1959,24 @@ int main(int argc, char** argv) {
     CHECK(!session.Running());
     // What the emulator wrote of its own at the end was told, before the game stopped.
     CHECK(told.Index("written TEST-00001 1") > told.Index("written TEST-00001 0"));
+    CHECK(session.TakeStopProblem().empty());
+
+    // A running game the core gives up on: why is kept, once, and it is not a failed start.
+    CHECK(session.LoadGame("breaks.test", session_error));
+    for (int i = 0; i < 250 && !session.Ended(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    CHECK(session.Ended());
+    CHECK(session.TakeStartProblem().empty());
+    CHECK(session.TakeStopProblem() == "The test core gave up");
+    CHECK(session.TakeStopProblem().empty());
+    session.Stop();
     Reader::Engine::Instance().SetEventCallback(nullptr);
 
     // A real core, where one is named: Station's (READER_HOME_STATION_CORE, built by
     // ../station/tools/reader/build-core.sh). It is loaded beside the test core, its description
     // checked and made the reader's; a game it cannot draw (there is no window here) ends at
-    // once and says so. Its games themselves are played with tools/desktop.sh (AGENTS.md).
+    // once and says so. Its games themselves are played with tools/desktop.sh.
     if (const QString station = qEnvironmentVariable("READER_HOME_STATION_CORE"); !station.isEmpty()) {
         Home::Core ps1;
         CHECK(Home::LoadCore(station, ps1, error));
@@ -1974,10 +1991,10 @@ int main(int argc, char** argv) {
             const reader_core_paths ps1_paths{sizeof(reader_core_paths), ps1_data.constData(), ps1_data.constData(),
                                               ps1_data.constData(), ps1_data.constData()};
             CHECK(ps1_session.Start(ps1_paths, session_error));
+            CHECK(ps1_session.LoadGame("no-such-disc.cue", session_error));
             CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, "station-reader") == 0);
             CHECK(Reader::ConsoleTraits::ButtonYes == 13);
             CHECK(Reader::Registers::Cpu.hook_alignment == 4);
-            CHECK(ps1_session.LoadGame("no-such-disc.cue", session_error));
             for (int i = 0; i < 250 && !ps1_session.Ended(); ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
@@ -2008,8 +2025,8 @@ int main(int argc, char** argv) {
             CHECK(dc_session.Start(dc_paths, session_error));
             char id[64] = {}, title[128] = {};
             CHECK(dc.api->identify("no-such-disc.chd", id, sizeof(id), title, sizeof(title)) != 0);
-            CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, "flycast-reader") == 0);
             CHECK(dc_session.LoadGame("no-such-disc.chd", session_error));
+            CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, "flycast-reader") == 0);
             for (int i = 0; i < 250 && !dc_session.Ended(); ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
@@ -2049,12 +2066,12 @@ int main(int argc, char** argv) {
             const bool started = real_session.Start(paths, session_error);
             CHECK(started);
             if (started) {
-                CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, info.app_key) == 0);
                 const QByteArray missing = folder.filePath(QStringLiteral("no-such-game.") +
                                                            QString::fromUtf8(info.file_types[0])).toUtf8();
                 char id[64] = {}, title[128] = {};
                 CHECK(real->api->identify(missing.constData(), id, sizeof(id), title, sizeof(title)) != 0);
                 if (real_session.LoadGame(missing.constData(), session_error)) {
+                    CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, info.app_key) == 0);
                     for (int i = 0; i < 500 && !real_session.Ended(); ++i) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(20));
                     }

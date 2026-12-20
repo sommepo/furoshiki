@@ -440,8 +440,8 @@ int ScreenScraperSystem(const QString& platform) {
     return systems.value(platform, 0);
 }
 
-/// The VNDB entry of a search's answer whose name is exactly the title's (its own, an alias, or
-/// its English one): never a looser match, which finds another game as readily.
+} // namespace
+
 QString VndbMatch(const QByteArray& body, const QString& title, const QString& english) {
     const QSet<QString> wanted = QSet<QString>{PlainName(title), PlainName(english)} - QSet<QString>{QString()};
     for (const QJsonValue& value : QJsonDocument::fromJson(body).object().value(QStringLiteral("results")).toArray()) {
@@ -468,8 +468,6 @@ QJsonObject VndbSearch(const QString& title) {
             {QStringLiteral("fields"), QStringLiteral("id,title,alttitle,aliases,titles.title")},
             {QStringLiteral("results"), 20}};
 }
-
-} // namespace
 
 Finder::Finder(QObject* parent) : QObject(parent), net(new QNetworkAccessManager(this)) {}
 

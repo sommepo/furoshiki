@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The dictionary engine (shared/dict, docs/dictionary-engine.md) for the Kotlin layer: the
+// The dictionary engine (shared/dict) for the Kotlin layer: the
 // shared Kotlin's dict/DictionaryNative.kt, written into this app's package at build time. One
 // Dict::Library per handle; each process of the app opens its own on the same folder.
 //

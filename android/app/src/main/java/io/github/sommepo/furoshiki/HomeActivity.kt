@@ -27,7 +27,8 @@ import io.github.sommepo.furoshiki.reader.stats.ReadingRules
 import io.github.sommepo.furoshiki.reader.stats.SessionSummary
 import io.github.sommepo.furoshiki.reader.store.ReaderDatabase
 import io.github.sommepo.furoshiki.reader.ui.AnkiSetupActivity
-import io.github.sommepo.furoshiki.reader.ui.CrtSettingsActivity
+import io.github.sommepo.furoshiki.reader.ui.CrtNative
+import io.github.sommepo.furoshiki.reader.ui.CrtSettings
 import io.github.sommepo.furoshiki.reader.ui.DictionaryManagerActivity
 import io.github.sommepo.furoshiki.reader.ui.ReaderGamesActivity
 import io.github.sommepo.furoshiki.reader.ui.ReaderSettingsActivity
@@ -119,8 +120,8 @@ class HomeActivity : AppCompatActivity() {
                 }
             }.start()
         }
-        // The CRT picture off once for everyone, before its page or a game reads it (CrtSettings).
-        io.github.sommepo.furoshiki.reader.ui.CrtSettings.switchOffOnce(this)
+        // The older CRT settings off once for everyone, before the page or a game reads them (CrtSettings).
+        CrtSettings.switchOffOnce(this)
         // Defer scanning until onResume because starting background services before foregrounding
         // fails when the activity is launched while the screen is off.
         scanWhenResumed = true
@@ -301,15 +302,19 @@ class HomeActivity : AppCompatActivity() {
         synchronized(sharedLock) {
             if (!sharedDue) return sharedOthers
             sharedDue = false
-            SharedStats.writeOwn(this, SharedStats.record(this, database.statsRecord()))
-            val folder = SharedStats.folder(this)
+            // The shared folder only with access to shared storage; the service's records
+            // (SharedStats.takeFromService) are in this app's own storage and always read.
+            val access = hasAccess()
+            if (access) SharedStats.writeOwn(this, SharedStats.record(this, database.statsRecord()))
             val own = SharedStats.deviceId(this) + ".json"
-            val files = folder.listFiles { file -> file.isFile && file.name.endsWith(".json") && file.name != own }
-                ?.sortedBy { it.name }?.joinToString("|") { "${it.name}:${it.length()}:${it.lastModified()}" }.orEmpty()
-            val stamp = folder.path + "|" + files
+            val folders = listOfNotNull(if (access) SharedStats.folder(this) else null, SharedStats.serviceFolder(this))
+            val stamp = folders.joinToString("||") { folder ->
+                folder.path + "|" + folder.listFiles { file -> file.isFile && file.name.endsWith(".json") && file.name != own }
+                    ?.sortedBy { it.name }?.joinToString("|") { "${it.name}:${it.length()}:${it.lastModified()}" }.orEmpty()
+            }
             if (stamp != sharedStamp) {
-                SharedStats.takeGoals(this)
-                sharedOthers = SharedStats.others(this)
+                if (access) SharedStats.takeGoals(this)
+                sharedOthers = SharedStats.others(this, withFolder = access)
                 sharedStamp = stamp
             }
             return sharedOthers
@@ -959,6 +964,7 @@ class HomeActivity : AppCompatActivity() {
             }
             setContentView(view)
             view.loadUrl("file:///android_asset/front/index.html#lower")
+            CrtMenus.dress(view, bends = false)
         }
 
         fun tell(json: String) {
@@ -1200,6 +1206,11 @@ class HomeActivity : AppCompatActivity() {
             callPage("Front.pad($code, ${event.action == KeyEvent.ACTION_DOWN})")
         }
         return true
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        CrtMenus.straighten(event, page)
+        return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
@@ -1485,6 +1496,97 @@ class HomeActivity : AppCompatActivity() {
 
     /** What the page may ask. Called on a thread of the page's. */
     private inner class Bridge {
+        // ---- The CRT filter's page (crt.js) ----
+
+        /** The filter's rows as JSON (shared/reader/core/crt_jni.h). */
+        @JavascriptInterface
+        fun crtTable(): String {
+            GameNative.ensureLoaded()
+            CrtSettings.load(applicationContext)
+            return CrtNative.table()
+        }
+
+        @JavascriptInterface
+        fun crtValues(): String = CrtNative.values()
+
+        @JavascriptInterface
+        fun crtShader(): String = CrtNative.shader()
+
+        /** Takes "key=value;..." and returns every value; kept when [keep], else only drawn (a slider being moved). */
+        @JavascriptInterface
+        fun setCrt(text: String, keep: Boolean): String {
+            CrtNative.apply(text)
+            if (keep) {
+                CrtSettings.save(applicationContext)
+                runOnUiThread { CrtMenus.refresh(applicationContext) }
+            }
+            return CrtNative.values()
+        }
+
+        /** The shader's 32 numbers for a picture of that size, with commas. */
+        @JavascriptInterface
+        fun crtPack(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, lines: Int): String =
+            CrtNative.pack(sourceWidth, sourceHeight, width, height, lines, false).joinToString(",")
+
+        /** The preview's picture, handed to CrtScreen.picture: the one kept, then another where one is found. */
+        @JavascriptInterface
+        fun crtPicture() = previewShots {
+            showPreview()
+            if (PreviewShots.look(applicationContext, previewGames())) showPreview()
+        }
+
+        /** Another screenshot at random: CrtScreen.picture, or CrtScreen.noPicture where none came. */
+        @JavascriptInterface
+        fun crtAnother() = previewShots {
+            if (!PreviewShots.another(applicationContext, previewGames()) || !showPreview()) callPage("CrtScreen.noPicture()")
+        }
+
+        private fun previewShots(work: () -> Unit) {
+            thread(name = "CrtPreview") { runCatching(work).onFailure { android.util.Log.i("Furoshiki", "CRT preview: ${it.message}") } }
+        }
+
+        private fun showPreview(): Boolean {
+            val shot = PreviewShots.kept(applicationContext) ?: return false
+            val data = android.util.Base64.encodeToString(shot.file.readBytes(), android.util.Base64.NO_WRAP)
+            callPage("CrtScreen.picture('data:image/jpeg;base64,$data', ${shot.lines}, ${shot.square})")
+            return true
+        }
+
+        /** The library's games as the preview looks for a screenshot of one, the last read first. */
+        private fun previewGames(): List<PreviewShots.Game> {
+            val games = JSONArray(games())
+            return (0 until games.length()).mapNotNull { games.optJSONObject(it) }.sortedByDescending { it.optString("last") }.map {
+                val (english, vndb) = Covers.recordOf(applicationContext, it.optString("id"))
+                PreviewShots.Game(it.optString("title"), english, vndb, ArtFinder.vndbPlatform(it.optString("console")))
+            }
+        }
+
+        /** Whether the preview can take screenshots, and whether those not rated safe are allowed. */
+        @JavascriptInterface
+        fun crtScreenshots(): Boolean = ArtSources.load(applicationContext).vndb
+
+        @JavascriptInterface
+        fun crtNsfw(): Boolean = PreviewShots.nsfw(applicationContext)
+
+        /** True when the screenshot shown has to go. */
+        @JavascriptInterface
+        fun setCrtNsfw(on: Boolean): Boolean = PreviewShots.setNsfw(applicationContext, on)
+
+        @JavascriptInterface
+        fun crtInMenus(): Boolean = CrtMenus.wanted(applicationContext)
+
+        @JavascriptInterface
+        fun setCrtInMenus(on: Boolean) {
+            CrtMenus.setWanted(applicationContext, on)
+            runOnUiThread { CrtMenus.refresh(applicationContext) }
+        }
+
+        /** Where the page shows its filtered picture, in the screen's pixels; an empty place once it is closed. */
+        @JavascriptInterface
+        fun crtClear(left: Float, top: Float, right: Float, bottom: Float) = runOnUiThread {
+            CrtMenus.setClear(if (right > left && bottom > top) android.graphics.RectF(left, top, right, bottom) else null)
+        }
+
         @JavascriptInterface
         fun asset(path: String): String = assets.open("front/$path").bufferedReader().use { it.readText() }
 
@@ -1684,9 +1786,9 @@ class HomeActivity : AppCompatActivity() {
             for (game in database.gameTotals()) {
                 games.put(counters(game.counters.characters, game.counters.activeMs).put("title", game.title).put("id", game.game))
             }
-            // The other devices' reading (SharedStats), read from the folder only as it changes.
-            // Only with access to shared storage.
-            val others = if (hasAccess()) sharedFigures() else emptyList<SharedStats.Day>() to 0
+            // The other devices' reading (SharedStats: the shared folder with access to shared
+            // storage, and the save sync service's records), read again only as it changes.
+            val others = sharedFigures()
             sharedDevices = others.second
             // Every day read, for the last thirty days, a year of days for the Statistics page
             // (its weeks, streak and peak days) and the days read.
@@ -2476,7 +2578,6 @@ class HomeActivity : AppCompatActivity() {
                 "settings" -> ReaderSettingsActivity::class.java
                 "dictionaries" -> DictionaryManagerActivity::class.java
                 "anki" -> AnkiSetupActivity::class.java
-                "crt" -> CrtSettingsActivity::class.java
                 "scripts" -> {
                     scriptsOpened = true
                     scriptsBefore = scriptsStamp()

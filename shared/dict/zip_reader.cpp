@@ -235,7 +235,14 @@ bool ZipArchive::Read(const Entry& entry, std::string& out) const {
         }
     }
     inflateEnd(&stream);
-    const bool whole = status == Z_STREAM_END && produced == entry.size && ChecksumMatches(entry, out);
+    // A deflate stream that ends where its entry ends, at exactly the size the directory gives, is
+    // whole: a damaged one breaks the stream's own blocks or comes out another length. Its CRC is
+    // deliberately not required to match too: some published dictionaries carry a bank that was
+    // changed after its CRC was written, and Yomitan, which does not check CRCs, imports them.
+    // Requiring it refused those dictionaries in 0.6.6 and 0.7.0. Keep it so: shared/dict/README.md,
+    // and the test "Zip: a deflated bank whose recorded CRC is wrong is still read". A stored entry
+    // has only its CRC, which ChecksumMatches still checks above.
+    const bool whole = status == Z_STREAM_END && produced == entry.size;
     if (!whole) {
         out.clear();
     }

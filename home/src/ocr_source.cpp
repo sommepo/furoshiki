@@ -5,6 +5,8 @@
 #include "ocr_local.h"
 
 #include <QDateTime>
+#include "hook_processes.h"
+#include "library.h"
 #include "line_feed.h"
 #include "reader/core/audio_tap.h"
 
@@ -108,14 +110,14 @@ bool OcrSource::Start(const Lines::Title& title_, const Lines::Helper& helper, Q
         return false;
     }
     title = title_;
-    watched = {title.area};
-    for (const Lines::Box& box : title.more) {
-        if (!box.ask) {
-            watched.append(box.rect);
-        }
-    }
-    window = Windows::Find(title.window);
+    Watch();
+    window = {};
+    looked.invalidate();
+    Look();
     window_there = !window.title.isEmpty();
+    if (!window_there) {
+        qInfo("ocr: the window \"%s\" isn't open; waiting for it", qUtf8Printable(title.window));
+    }
     running = true;
     sequence = 0;
     began_seen = audio_began = -1;
@@ -134,6 +136,88 @@ bool OcrSource::Start(const Lines::Title& title_, const Lines::Helper& helper, Q
     tick.start();
     emit StatusChanged();
     return true;
+}
+
+void OcrSource::Watch() {
+    watched = {title.area};
+    for (const Lines::Box& box : title.more) {
+        if (!box.ask) {
+            watched.append(box.rect);
+        }
+    }
+}
+
+void OcrSource::Change(const Lines::Title& title_, const Lines::Helper& helper) {
+    if (!running) {
+        return;
+    }
+    const bool other = title_.window != title.window || title_.process != title.process;
+    title = title_;
+    Watch();
+    if (other) {
+        window = {};
+        looked.invalidate();
+        Look();
+        window_there = !window.title.isEmpty();
+        place = QRect();
+    }
+    began_seen = audio_began = -1;
+    gate.Reset();
+    handed.clear();
+    handed_audio.clear();
+    last_id = -1;
+    boxes.clear();
+    on_screen = false;
+    emit ScreenChanged();
+    client.Set(helper);
+    client.Choose(title.title, title.area, title.more);
+    emit StatusChanged();
+}
+
+void OcrSource::SetProgram(const QString& process, const QString& path) {
+    title.process = process;
+    title.path = path;
+}
+
+void OcrSource::Look() {
+    const Windows::Entry before = window;
+    window = Windows::Find(before.title.isEmpty() ? title.window : before.title, before.handle);
+    if (!window.title.isEmpty()) {
+        window_certain = window_certain || window.title == title.window;
+        return;
+    }
+    window_certain = false;
+    window = Windows::Find(title.window);
+    if (!window.title.isEmpty()) {
+        window_certain = true;
+        return;
+    }
+    // Listing every program costs more than finding a window: once a second while it is not there.
+    if (looked.isValid() && looked.elapsed() < 1000) {
+        return;
+    }
+    looked.start();
+    if (title.process.isEmpty() && !Lines::EmulatorConsole(title.window, true).isEmpty()) {
+        return; // an emulator's title begins the same whichever game it plays
+    }
+    const QList<Windows::Entry> all = Windows::List();
+    const QList<Hooks::Program> programs = title.process.isEmpty() ? QList<Hooks::Program>() : Hooks::Programs();
+    QList<Windows::Candidate> open;
+    for (const Windows::Entry& one : all) {
+        open.append({one.title, Hooks::ProgramOfWindow(programs, one.handle, one.title).name});
+    }
+    QStringList others;
+    for (const Lines::Title& known : Lines::Load(SharedFolder()).titles) {
+        if (known.by == QStringLiteral("ocr") && known.id != title.id && known.window != title.window) {
+            others.append(known.window);
+        }
+    }
+    if (const int at = Windows::FindRenamed(title.window, title.process, open, others); at >= 0) {
+        window = all[at];
+        window_certain = !title.process.isEmpty();
+        qInfo("ocr: the window \"%s\" is now \"%s\" (found by %s)", qUtf8Printable(title.window), qUtf8Printable(window.title),
+              title.process.isEmpty() ? "the start of its title" : qUtf8Printable(title.process));
+    }
 }
 
 void OcrSource::Stop() {
@@ -164,11 +248,11 @@ QString OcrSource::Said() const {
 }
 
 void OcrSource::Tick() {
-    // The same window while it is there; one of its title when it was opened again.
-    window = Windows::Find(title.window, window.handle);
+    Look();
     const bool there = !window.title.isEmpty();
     if (there != window_there) {
         window_there = there;
+        qInfo("ocr: the window \"%s\" %s", qUtf8Printable(WindowTitle()), there ? "is open" : "isn't open; waiting for it");
         emit StatusChanged();
     }
     if (!there) {

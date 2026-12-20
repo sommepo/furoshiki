@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 option(HOME_TESTS "Build the tests" OFF)
 # Build the core interface (../cores/reader_core.h), core loader, shared reader engine,
-# desktop reader UI, and core host tests (docs/one-program.md).
+# desktop reader UI, and core host tests.
 option(HOME_CORES "Build the cores' host and its tests" OFF)
 # Published build (sommepo/furoshiki, ../tools/publish/): omits bundled game scripts and
 # character tables (installed from published script lists instead), private recorded menu
@@ -29,14 +29,16 @@ set(FUROSHIKI_VERSION "dev" CACHE STRING "The version shown in Settings and in t
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Network)
 
-add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp src/play_settings.h
+add_library(home_core STATIC src/library.cpp src/library.h
+	# An edition of the program (edition.json beside it), reading mode, gamelist.xml
+	src/edition.cpp src/edition.h src/play_settings.cpp src/play_settings.h
 	# Reading statistics shared between devices through a synced folder.
 	src/shared_stats.cpp src/shared_stats.h
 	# Diagnostic log export for bug reports (Settings -> Share log).
 	src/log_report.cpp src/log_report.h
 	src/popup_style.cpp src/popup_style.h
 	src/popup_controls.cpp src/popup_controls.h
-	# Visual popup customiser configuration without raw CSS (docs/furoshiki-3.md, 15).
+	# Visual popup customiser configuration without raw CSS.
 	src/popup_design.cpp src/popup_design.h
 	src/old_settings.cpp src/old_settings.h
 	src/app_folders.cpp src/app_folders.h
@@ -49,7 +51,7 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	# Bluetooth address and device name lookup on Windows to distinguish controllers sharing a USB ID.
 	src/pad_bluetooth.cpp src/pad_bluetooth.h
 	src/addons.cpp src/addons.h
-	# Non-core text sources (docs/furoshiki-3.md, "Sources"): line framing, WebSocket feed, and title tracking.
+	# Non-core text sources: line framing, WebSocket feed, and title tracking.
 	src/line_feed.cpp src/line_feed.h
 	src/line_titles.cpp src/line_titles.h
 	# Jiten metadata lookup for shelf difficulty badges and word counts.
@@ -65,7 +67,7 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	src/ocr_gate.cpp src/ocr_gate.h
 	# Multi-disc game grouping by locating sibling disc images alongside the primary entry.
 	src/discs.cpp src/discs.h
-	# Managed text hooks (docs/hooks.md): output parsing into threads/lines, bundled 0xDC00 Agent
+	# Managed text hooks: output parsing into threads/lines, bundled 0xDC00 Agent
 	# scripts, process discovery, engine downloads, game launching, and hook process management.
 	src/hook_engine.cpp src/hook_engine.h
 	src/hook_scripts.cpp src/hook_scripts.h
@@ -76,11 +78,11 @@ add_library(home_core STATIC src/library.cpp src/library.h src/play_settings.cpp
 	# Emulator core hooks (docs/core-hooks.md): converts LunaHook and Agent definitions into
 	# hook descriptors for the reader engine.
 	src/core_hooks.cpp src/core_hooks.h
-	# Remote box art fetching from Steam and VNDB when no local art exists (docs/furoshiki-3.md, 14).
-	src/art_fetch.cpp src/art_fetch.h
+	# Remote box art fetching from Steam and VNDB when no local art exists.
+	src/art_fetch.cpp src/art_fetch.h src/preview_shots.cpp src/preview_shots.h
 	# Local OCR helper process lifecycle management (started on demand and stopped on exit).
 	src/ocr_helper.cpp src/ocr_helper.h
-	# Paired self-hosted services configured from a single pairing link (docs/pairing.md, "The other services").
+	# Paired self-hosted services configured from a single pairing link.
 	src/services.cpp src/services.h)
 # Desktop self-updater backed by the private Files server; included only in dev builds,
 # omitted from published builds.
@@ -149,6 +151,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 	qt_add_resources(reader-home "art_catalogues" PREFIX "/art" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art"
 		FILES "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art/catalogues.json")
 endif()
+# The CRT filter preview's platforms and first pictures (../shared/art/preview.json) for preview_shots.cpp.
+qt_add_resources(home_core "art_preview" PREFIX "/art" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/art" FILES ../shared/art/preview.json)
 # Title metadata records (../titles/*.json, docs/titles.md) used to display English titles on the shelf.
 file(GLOB HOME_TITLE_RECORDS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/*.json"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/names/*.json"
@@ -171,7 +175,7 @@ file(GLOB HOME_COVERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/b
 if(HOME_COVERS AND NOT HOME_PUBLIC)
 	qt_add_resources(reader-home "covers" PREFIX "/covers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../titles/build/covers" FILES ${HOME_COVERS})
 endif()
-# Reading progress tracker client (docs/furoshiki-3.md); dev-only because it talks to a
+# Reading progress tracker client; dev-only because it talks to a
 # private self-hosted service. Requires Qt6::Network and core support.
 if(HOME_CORES AND NOT HOME_PUBLIC)
 	find_package(Qt6 REQUIRED COMPONENTS Network)
@@ -213,7 +217,7 @@ if(WIN32)
 endif()
 
 if(WIN32)
-	# Host process for LunaHook (docs/hooks.md), placed in hooks/ beside the main executable.
+	# Host process for LunaHook, placed in hooks/ beside the main executable.
 	# Loads LunaTranslator's DLL at runtime (downloaded on first use, never built or shipped here).
 	add_executable(furoshiki-luna-host hook-helper/luna_host.cpp)
 	target_link_options(furoshiki-luna-host PRIVATE -municode -static)
@@ -485,7 +489,9 @@ if(HOME_CORES)
 	endif()
 
 	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/anki_box.cpp src/anki_box.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/core_shelf.cpp src/crt_layers.cpp src/crt_layers.h
-		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp src/settings_crt.cpp
+		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp
+		src/crt_page.cpp src/crt_page.h src/crt_painter.cpp src/crt_painter.h src/crt_menus.cpp src/crt_menus.h
+		src/hdr_display.cpp src/hdr_display.h
 		src/reader_rows.cpp src/reader_rows.h
 		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h src/companion_window.cpp src/companion_window.h
 		src/ocr_source.cpp src/ocr_source.h src/core_ocr.cpp src/core_ocr.h src/ocr_overlay.cpp src/ocr_overlay.h src/global_key.cpp src/global_key.h src/choice_picker.cpp src/choice_picker.h src/game_overlays.cpp src/game_overlays.h src/controller_map.cpp src/controller_map.h src/controller_screen.cpp src/controller_screen.h

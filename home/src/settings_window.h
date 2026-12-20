@@ -19,7 +19,6 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
-#include "crt_layers.h"
 #include "play_settings.h"
 
 class QCheckBox;
@@ -85,7 +84,7 @@ public:
 
     /// Reloads controls from current settings.
     void Refresh();
-    /// Switches to the named tab ("Popup", "CRT", "Save sync", "Achievements", "Reading").
+    /// Switches to the named tab ("Popup", "Save sync", "Achievements", "Reading").
     void ShowTab(const QString& name);
     /// Opens the Popup tab's theme list at item `index` (used by screenshot scripts: "settings Popup theme N").
     void TryTheme(int index);
@@ -114,11 +113,6 @@ private:
     void Set(const QString& key, const QString& value, const Layer& layer);
 
     QWidget* PopupTab();
-    QWidget* CrtTab();
-    void FillCrtRows();
-    /// One CRT value changed on the layer chosen; all of them kept there (what differs).
-    void SetCrt(const QString& key, double value);
-    void StoreCrt(const CrtLayers::Values& values);
 #ifndef READER_NO_SAVE_SYNC
     QWidget* SyncTab();
 #endif
@@ -181,12 +175,6 @@ private:
     QHash<QString, std::function<void()>> inspector_sync; ///< Shows a property's value again (by its key)
     ReaderUi::PopupWeb* preview{};
     QTimer* preview_timer{};
-    // The CRT picture
-    QComboBox* crt_layer{};
-    QComboBox* crt_looks{};
-    QLabel* crt_note{};
-    QPushButton* crt_follow{};
-    QList<std::function<void(const CrtLayers::Values&)>> crt_refresh;
     QTabWidget* tabs{};
 #ifndef READER_NO_SAVE_SYNC
     // Save sync

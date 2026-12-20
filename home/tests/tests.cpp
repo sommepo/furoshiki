@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonObject>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
@@ -29,6 +30,7 @@
 #include "app_icon.h"
 #include "app_folders.h"
 #include "art_fetch.h"
+#include "preview_shots.h"
 #include "crt_layers.h"
 #include "library.h"
 #include "hook_engine.h"
@@ -71,6 +73,7 @@
 #include "pc_launch.h"
 #include "pc_face_click.h"
 #include "shelf_time.h"
+#include "tea_check.h"
 
 namespace {
 
@@ -675,7 +678,7 @@ int main(int argc, char** argv) {
     CHECK(Home::FirstWindowSize(QSize(1280, 770)) == QSize(1152, 648));
 
 #ifndef READER_NO_SAVE_SYNC
-    // A pairing link (docs/pairing.md), as server.py pair writes it, and its https form.
+    // A pairing link, as server.py pair writes it, and its https form.
     {
         const QString link = QStringLiteral(
             "readersync://pair?v=1&sync=192.168.1.50:8642,box.example.ts.net:8642,%5Bfd7a%3A%3A1%5D:8642"
@@ -763,71 +766,190 @@ int main(int argc, char** argv) {
         }
     }
 
+    // The CRT filter preview's screenshot: safe, of the game's own console, Japanese first.
+    {
+        using namespace Home::Art;
+        const auto shot = [](const char* url, double sexual, const char* platform, const QStringList& languages) {
+            QJsonArray spoken;
+            for (const QString& language : languages) {
+                spoken.append(QJsonObject{{QStringLiteral("lang"), language}});
+            }
+            return QJsonObject{{QStringLiteral("url"), QString::fromLatin1(url)}, {QStringLiteral("sexual"), sexual}, {QStringLiteral("violence"), 0},
+                               {QStringLiteral("release"), QJsonObject{{QStringLiteral("platforms"), QJsonArray{QString::fromLatin1(platform)}},
+                                                                       {QStringLiteral("languages"), spoken}}}};
+        };
+        const QStringList ja{QStringLiteral("ja")}, en{QStringLiteral("en")}, both{QStringLiteral("en"), QStringLiteral("ja")};
+        const QJsonArray entries{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("v1")},
+                        {QStringLiteral("screenshots"), QJsonArray{shot("one-title", 0, "ps2", ja), shot("one-pc", 0, "win", ja), shot("one-no", 0.2, "ps2", ja)}}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("v2")},
+                        {QStringLiteral("screenshots"), QJsonArray{shot("two-en", 0, "ps2", en), shot("two-both", 0, "ps2", both), shot("two-a", 0, "ps2", ja),
+                                                                   shot("two-b", 0, "ps2", ja), shot("two-c", 0, "ps2", ja)}}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("v3")}, {QStringLiteral("screenshots"), QJsonArray{shot("three", 1, "psp", ja)}}}};
+        const PreviewGame one{{}, {}, QStringLiteral("v1"), QStringLiteral("ps2")}, two{{}, {}, QStringLiteral("v2"), QStringLiteral("ps2")},
+            three{{}, {}, QStringLiteral("v3"), QStringLiteral("psp")}, none{QStringLiteral("No record"), {}, {}, QStringLiteral("ps2")};
+        CHECK(PickPreview({one, two}, entries).url == QStringLiteral("two-b")); // several before a single one
+        CHECK(PickPreview({none, one}, entries).url == QStringLiteral("one-title"));
+        CHECK(PickPreview({one}, entries).platform == QStringLiteral("ps2"));
+        CHECK(PickPreview({three}, entries).url.isEmpty()); // rated unsafe
+        CHECK(ShotsOf(entries[1].toObject(), QStringLiteral("ps2"), false).kind == 3);
+        CHECK(ShotsOf(entries[1].toObject(), QStringLiteral("drc"), false).urls.isEmpty());
+        // Without one of its own console, a game's other releases lend theirs; a strict game's do not.
+        const PreviewGame vita{{}, {}, QStringLiteral("v1"), QStringLiteral("psv")}, strict{{}, {}, QStringLiteral("v1"), QStringLiteral("psv"), true};
+        CHECK(PickPreview({vita}, entries).url == QStringLiteral("one-pc") && PickPreview({vita}, entries).platform == QStringLiteral("psv"));
+        CHECK(PickPreview({vita, one}, entries).url == QStringLiteral("one-title")); // its own console first
+        CHECK(PickPreview({strict}, entries).url.isEmpty());
+        // A screenshot without a rating is never taken.
+        CHECK(ShotsOf(QJsonObject{{QStringLiteral("screenshots"), QJsonArray{QJsonObject{{QStringLiteral("url"), QStringLiteral("x")},
+                  {QStringLiteral("release"), QJsonObject{{QStringLiteral("platforms"), QJsonArray{QStringLiteral("ps2")}}}}}}}}, QStringLiteral("ps2"), false).urls.isEmpty());
+        // Another at random: never the one shown, one not rated safe only when allowed, and marked so.
+        QRandomGenerator random(7);
+        for (int i = 0; i < 40; ++i) {
+            const PreviewPick other = PickAnother({one, two, three}, entries, false, QStringLiteral("two-a"), random);
+            CHECK(!other.nsfw && (other.url == QStringLiteral("one-title") || other.url == QStringLiteral("two-b") || other.url == QStringLiteral("two-c")));
+        }
+        CHECK(PickAnother({one}, entries, false, QStringLiteral("one-title"), random).url == QStringLiteral("one-pc"));
+        CHECK(PickAnother({strict}, entries, false, {}, random).url.isEmpty());
+        CHECK(PickAnother({three}, entries, false, {}, random).url.isEmpty());
+        CHECK(PickAnother({three}, entries, true, {}, random).url == QStringLiteral("three"));
+        CHECK(PickAnother({three}, entries, true, {}, random).nsfw);
+        CHECK(PickAnother({three}, entries, true, QStringLiteral("three"), random).url.isEmpty());
+        // Every console a core plays has its lines and a first picture.
+        for (const char* key : {"ps1", "ps2", "psp", "dc", "psvita", "switch", "bgi"}) {
+            CHECK(PreviewPlatformOf(PlatformOfConsole(QString::fromLatin1(key))).url.startsWith(QStringLiteral("https://t.vndb.org/")));
+        }
+        CHECK(PreviewPlatformOf(PlatformOfConsole(QStringLiteral("psvita"))).lines == 544);
+        // The two-screen handhelds take no screenshots, and keep their lines for a running game's picture.
+        CHECK(PreviewPlatformOf(QStringLiteral("nds")).url.isEmpty() && PreviewPlatformOf(QStringLiteral("nds")).lines == 192);
+        CHECK(PreviewPlatformOf(QStringLiteral("n3d")).url.isEmpty() && PreviewPlatformOf(QStringLiteral("n3d")).lines == 240);
+    }
+
     // One-time CRT disable migration: any stored CRT config with enabled=1 is switched to
     // enabled=0 while preserving all other parameters; configs without enabled=1 are unchanged,
     // and every layer with an explicit CRT override is enumerated.
     {
         using namespace Home::CrtLayers;
         CHECK(Off(QStringLiteral("enabled=1.000;warp=0.300;frame=2.000")) == QStringLiteral("enabled=0.000;warp=0.300;frame=2.000"));
-        CHECK(Parse(Off(QStringLiteral("frame=2.000;enabled=1"))).value(QStringLiteral("enabled")) == 0);
-        CHECK(std::fabs(Parse(Off(QStringLiteral("frame=2.000;enabled=1"))).value(QStringLiteral("frame")) - 2) < 1e-6);
+        CHECK(Off(QStringLiteral("frame=2.000;enabled=1")) == QStringLiteral("frame=2.000;enabled=0.000"));
         CHECK(Off(QStringLiteral("warp=0.300")) == QStringLiteral("warp=0.300"));
         CHECK(Off(QStringLiteral("enabled=0.000;warp=0.300")) == QStringLiteral("enabled=0.000;warp=0.300"));
         CHECK(Off(QString()).isEmpty());
         QTemporaryDir off_folder;
         Home::PlaySettings play(off_folder.filePath(QStringLiteral("settings.json")));
-        play.Set(Key, QStringLiteral("enabled=1.000;scanlines=0.300"));
-        play.Set(Key, QStringLiteral("warp=0.100"), QStringLiteral("ps1"));
-        play.Set(Key, QStringLiteral("enabled=1.000"), QStringLiteral("ps2"), QStringLiteral("SLPM-66302"));
+        play.Set(OldKey, QStringLiteral("enabled=1.000;scanlines=0.300"));
+        play.Set(OldKey, QStringLiteral("warp=0.100"), QStringLiteral("ps1"));
+        play.Set(OldKey, QStringLiteral("enabled=1.000"), QStringLiteral("ps2"), QStringLiteral("SLPM-66302"));
         play.Set(QStringLiteral("picture.resolution"), QStringLiteral("2"), QStringLiteral("psp"));
-        const auto layers = play.LayersWith(Key);
+        // A two-screen handheld's games never have the filter, whatever is kept for them.
+        play.Set(Key, QStringLiteral("screen=3.000"));
+        play.Set(Key, QStringLiteral("screen=2.000"), QStringLiteral("3ds"));
+        CHECK(Resolved(play, QStringLiteral("ps2")).value(QStringLiteral("screen")) == 3);
+        CHECK(Resolved(play, QStringLiteral("3ds")).value(QStringLiteral("screen")) == 0);
+        CHECK(Resolved(play, QStringLiteral("nds"), QStringLiteral("NTR-AWIJ")).value(QStringLiteral("screen")) == 0);
+        const auto layers = play.LayersWith(OldKey);
         CHECK(layers.size() == 3);
         CHECK(layers.contains(QPair<QString, QString>(QString(), QString())));
         CHECK(layers.contains(QPair<QString, QString>(QStringLiteral("ps1"), QString())));
         CHECK(layers.contains(QPair<QString, QString>(QStringLiteral("ps2"), QStringLiteral("SLPM-66302"))));
     }
 
-    // The CRT picture in the layers: each layer keeps what differs from the ones under it, the
-    // reader's own values (reader.ini) under all of them.
+    // The settings row's word for every console: a filter only some consoles have is not "Off".
     {
         using namespace Home::CrtLayers;
+        QTemporaryDir folder;
+        Home::PlaySettings play(folder.filePath(QStringLiteral("settings.json")));
+        const QStringList consoles{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("nds"),
+                                   QStringLiteral("psvita")};
+        const QString off = ScreenName(play);
+        CHECK(!Takes(QStringLiteral("psvita")));
+        CHECK(Summary(play, consoles) == off);
+        CHECK(Summary(play, {}) == off);
+        play.Set(Key, QStringLiteral("screen=2.000"), QStringLiteral("ps2"), QStringLiteral("SLPM-66302"));
+        CHECK(Summary(play, consoles) == QStringLiteral("On · 1 game"));
+        play.Set(Key, QStringLiteral("screen=2.000"), QStringLiteral("ps2"));
+        CHECK(Summary(play, consoles) == QStringLiteral("On · 1 console"));
+        CHECK(ScreenName(play, QStringLiteral("ps2")) != off);
+        CHECK(ScreenName(play, QStringLiteral("ps1")) == off);
+        play.Set(Key, QStringLiteral("screen=3.000"), QStringLiteral("ps1"));
+        CHECK(Summary(play, consoles) == QStringLiteral("On · 2 consoles"));
+        // All of them the same (the DS never has it and is not counted): the screen's name.
+        for (const QString& console : consoles) {
+            play.Set(Key, QString(), console);
+        }
+        play.Set(Key, QStringLiteral("screen=2.000"));
+        CHECK(Summary(play, consoles) == ScreenName(play));
+        CHECK(ScreenName(play) != off);
+    }
+
+    // The CRT filter in the layers: each layer keeps what differs from the ones under it.
+    {
+        using namespace Home::CrtLayers;
+        const QString strength = QStringLiteral("strength"), frame = QStringLiteral("frame"), screen = QStringLiteral("screen");
         QTemporaryDir crt_folder;
         Home::PlaySettings play(crt_folder.filePath(QStringLiteral("settings.json")));
-        const QString base = QStringLiteral("enabled=1.000;warp=0.200;frame=2.000");
-        Values all = Resolved(play, base, {});
-        CHECK(all.size() == Initial().size());
-        CHECK(std::fabs(all.value(QStringLiteral("warp")) - 0.2) < 1e-6);
-        CHECK(std::fabs(all.value(QStringLiteral("frame")) - 2) < 1e-6);
+        Values all = Resolved(play, {});
+        CHECK(all.size() == Initial().size() && all.value(screen) == 0);
+        CHECK(!all.contains(QStringLiteral("hdr_white"))); // the program's own to fill in
         CHECK(Target(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")).console.isEmpty());
-        // All consoles: the scan lines changed; only that is kept.
-        all.insert(QStringLiteral("scanlines"), 0.3);
-        Store(play, base, all, {});
-        CHECK(play.Raw(Key) == QStringLiteral("scanlines=0.300"));
-        // The PS1: no frame; it still follows all consoles' scan lines.
-        Values ps1 = Resolved(play, base, QStringLiteral("ps1"));
-        ps1.insert(QStringLiteral("frame"), 0);
-        Store(play, base, ps1, QStringLiteral("ps1"));
-        CHECK(play.Raw(Key, QStringLiteral("ps1")) == QStringLiteral("frame=0.000"));
-        all.insert(QStringLiteral("scanlines"), 0.6);
-        Store(play, base, all, {});
-        CHECK(std::fabs(Resolved(play, base, QStringLiteral("ps1")).value(QStringLiteral("scanlines")) - 0.6) < 1e-6);
-        CHECK(std::fabs(Resolved(play, base, QStringLiteral("dc")).value(QStringLiteral("frame")) - 2) < 1e-6);
-        // One game: the CRT off; the console's other games keep theirs.
-        Values game = Resolved(play, base, QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
-        game.insert(QStringLiteral("enabled"), 0);
-        Store(play, base, game, QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
-        CHECK(Resolved(play, base, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")).value(QStringLiteral("enabled")) == 0);
-        CHECK(Resolved(play, base, QStringLiteral("ps1"), QStringLiteral("SLPS-00002")).value(QStringLiteral("enabled")) == 1);
+        all.insert(screen, 2);
+        all.insert(strength, 0.3);
+        Store(play, all, {});
+        CHECK(play.Raw(Key) == QStringLiteral("screen=2.000;strength=0.300"));
+        // The PS1: a frame; it still follows all consoles' strength.
+        Values ps1 = Resolved(play, QStringLiteral("ps1"));
+        ps1.insert(frame, 1);
+        Store(play, ps1, QStringLiteral("ps1"));
+        CHECK(play.Raw(Key, QStringLiteral("ps1")) == QStringLiteral("frame=1.000"));
+        all.insert(strength, 0.8);
+        Store(play, all, {});
+        CHECK(std::fabs(Resolved(play, QStringLiteral("ps1")).value(strength) - 0.8) < 1e-6);
+        CHECK(Resolved(play, QStringLiteral("dc")).value(frame) == 0);
+        // One game: off; the console's other games keep theirs.
+        Values game = Resolved(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
+        game.insert(screen, 0);
+        Store(play, game, QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
+        CHECK(Resolved(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")).value(screen) == 0);
+        CHECK(Resolved(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00002")).value(screen) == 2);
         CHECK(Target(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")).game == QStringLiteral("SLPS-00001"));
         CHECK(Target(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00002")).console == QStringLiteral("ps1"));
         CHECK(Target(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00002")).game.isEmpty());
         // Back to what is under it: the layer's own is gone.
-        Store(play, base, Resolved(play, base, QStringLiteral("ps1")), QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
+        Store(play, Resolved(play, QStringLiteral("ps1")), QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
         CHECK(!play.IsSet(Key, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")));
-        CHECK(Parse(QStringLiteral("warp=0.5;nonsense=3;glow=x;;frame")) == (Values{{QStringLiteral("warp"), 0.5}}));
+        CHECK(Parse(QStringLiteral("strength=0.5;nonsense=3;warmth=x;;frame")) == (Values{{strength, 0.5}}));
         CHECK(play.Save());
         Home::PlaySettings again(crt_folder.filePath(QStringLiteral("settings.json")));
-        CHECK(again.Raw(Key, QStringLiteral("ps1")) == QStringLiteral("frame=0.000"));
+        CHECK(again.Raw(Key, QStringLiteral("ps1")) == QStringLiteral("frame=1.000"));
+    }
+
+    // The older CRT settings carried over: on stays on and off stays off in each layer, a layer
+    // keeps only what differs, and the older ones stay as they were.
+    {
+        using namespace Home::CrtLayers;
+        const QString screen = QStringLiteral("screen");
+        QTemporaryDir old_folder;
+        Home::PlaySettings play(old_folder.filePath(QStringLiteral("settings.json")));
+        const QString base = QStringLiteral("enabled=0.000;warp=0.200;frame=2.000");
+        const QString trinitron = QStringLiteral("enabled=1.000;lines=0.000;scanlines=0.650;beam=0.600;sharpness=0.850;mask=1.000;"
+                                                 "mask_strength=0.450;warp=0.150;corners=0.100;vignette=0.200;glass=0.000;glow=0.250;"
+                                                 "halation=0.200;bloom=0.500;brightness=1.050;warmth=0.100;colour=1.050;convergence=0.050;"
+                                                 "grain=0.050;flicker=0.000");
+        play.Set(OldKey, trinitron, QStringLiteral("ps1"));
+        play.Set(OldKey, QStringLiteral("enabled=0.000"), QStringLiteral("ps1"), QStringLiteral("SLPS-00001"));
+        play.Set(OldKey, QStringLiteral("enabled=1.000"), QStringLiteral("dc"), QStringLiteral("HDR-0072"));
+        CHECK(CarryOver(play, base) == 4); // reader.ini's line is all consoles'
+        CHECK(Resolved(play, {}).value(screen) == 0);
+        CHECK(Resolved(play, QStringLiteral("ps2")).value(screen) == 0);
+        CHECK(Resolved(play, QStringLiteral("ps1")).value(screen) == 3);
+        CHECK(Resolved(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00002")).value(screen) == 3);
+        CHECK(Resolved(play, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")).value(screen) == 0);
+        CHECK(Resolved(play, QStringLiteral("dc"), QStringLiteral("HDR-0072")).value(screen) != 0);
+        CHECK(Resolved(play, QStringLiteral("dc"), QStringLiteral("HDR-0072")).value(QStringLiteral("frame")) == 2);
+        CHECK(play.Raw(OldKey, QStringLiteral("ps1")) == trinitron);
+        CHECK(play.Raw(OldKey, QStringLiteral("ps1"), QStringLiteral("SLPS-00001")) == QStringLiteral("enabled=0.000"));
+        // Nothing kept: nothing made.
+        Home::PlaySettings none(old_folder.filePath(QStringLiteral("none.json")));
+        CHECK(CarryOver(none, QString()) == 0 && !none.IsSet(Key));
     }
 
     // Game add-ons: discovered in shared/addons and beside the program directory; their scripts
@@ -887,7 +1009,7 @@ int main(int argc, char** argv) {
         CHECK(!channel.listen.isEmpty() && !channel.address.isEmpty());
     }
 
-    // Lines from a source that is no core (docs/furoshiki-3.md, "Sources"). What makes text a
+    // Lines from a source that is no core. What makes text a
     // line: Furochibi's cleaner's rules (its test_compare), as far as they hold for text sent.
     {
         namespace Lines = Home::Lines;
@@ -1063,7 +1185,7 @@ int main(int argc, char** argv) {
         CHECK(Windows::NextToPicture({}, 0, 0, 8, 10000, 800) == -1);
     }
 
-    // A window read by OCR (docs/furoshiki-3.md, 8): its title's window and area kept, the
+    // A window read by OCR: its title's window and area kept, the
     // helper's settings, the stand-in window list, and the helper's client against a stand-in
     // helper made here on a loopback port of the system's choosing.
     {
@@ -1096,9 +1218,14 @@ int main(int argc, char** argv) {
         CHECK(Lines::AddWindow(sources, QStringLiteral("X"), QStringLiteral("X"), QRectF(0, 0, 0.001, 0.001), QString()).isEmpty() && sources.titles.size() == 2);
         // The same title again: another window and area, not a second title.
         CHECK(Lines::AddWindow(sources, Q(u8"森の物語"), QStringLiteral("Mori"), QRectF(0.1, 0.7, 0.8, 0.25), QString()) == id && sources.titles.size() == 2);
+        // The program whose window it is, once seen, is kept: Continue starts it.
+        sources.titles[0].process = QStringLiteral("SummerPocketsRB.exe");
+        sources.titles[0].path = QStringLiteral("D:/GAME VN/Summer Pockets REFLECTION BLUE/SummerPocketsRB.exe");
         sources.ocr = {QStringLiteral("http://127.0.0.1:18794"), QStringLiteral("z13"), QStringLiteral("a-token-of-the-helper")};
         CHECK(Lines::Save(root.path(), sources));
         const Lines::Sources again = Lines::Load(root.path());
+        CHECK(again.titles[0].process == QStringLiteral("SummerPocketsRB.exe") && again.titles[0].path == sources.titles[0].path);
+        CHECK(again.titles[1].process.isEmpty() && again.titles[1].path.isEmpty());
         CHECK(again.titles.size() == 2 && again.titles[0].window == QStringLiteral("Mori") && again.titles[0].area == QRectF(0.1, 0.7, 0.8, 0.25));
         CHECK(again.ocr.address == sources.ocr.address && again.ocr.source == QStringLiteral("z13") && again.ocr.token == sources.ocr.token);
         CHECK(Lines::PathOf(again.titles[0]) == QStringLiteral("lines://ocr/") + id && Lines::WayOf(Lines::PathOf(again.titles[0])) == QStringLiteral("OCR"));
@@ -1270,6 +1397,38 @@ int main(int argc, char** argv) {
         CHECK(game.save(picture_file) && Home::Windows::Grab(found).size() == QSize(80, 45));
         CHECK(Home::Windows::Place(found).isEmpty());
         qunsetenv("READER_HOME_FAKE_WINDOWS");
+
+        // A game that shows its chapter and an in-game date in its window's title is found again after
+        // they changed: by its program, or by the name its title begins with where that is not known.
+        {
+            using Home::Windows::Candidate;
+            using Home::Windows::FindRenamed;
+            const QString saved = QStringLiteral("Summer Pockets REFLECTION BLUE プロローグ 7月27日");
+            const QString next = QStringLiteral("Summer Pockets REFLECTION BLUE プロローグ 7月28日");
+            const QString bare = QStringLiteral("Summer Pockets REFLECTION BLUE");
+            const QString exe = QStringLiteral("SummerPocketsRB.exe");
+            const Candidate other{QStringLiteral("Discord"), QStringLiteral("Discord.exe")};
+            CHECK(FindRenamed(saved, exe, {other, {next, QStringLiteral("summerpocketsrb.exe")}}) == 1);
+            CHECK(FindRenamed(saved, exe, {other, {QStringLiteral("夏休み"), exe}}) == 1); // nothing alike, its program all the same
+            CHECK(FindRenamed(saved, exe, {other, {next, QStringLiteral("notepad.exe")}}) == -1);
+            CHECK(FindRenamed(saved, exe, {{QStringLiteral("設定"), exe}, {next, exe}}) == 1); // the one most like it
+            CHECK(FindRenamed(saved, exe, {{next, exe}}, {next}) == 0); // one game added twice
+            CHECK(FindRenamed(saved, exe, {{QStringLiteral("CLANNAD"), exe}}, {QStringLiteral("CLANNAD")}) == -1); // two games of one engine
+            // Saved by 0.7.0, which kept no program.
+            CHECK(FindRenamed(saved, {}, {other, {next, {}}}) == 1);
+            CHECK(FindRenamed(saved, {}, {other, {bare, {}}}) == 1);
+            CHECK(FindRenamed(bare, {}, {{next, {}}}) == 0);
+            CHECK(FindRenamed(QStringLiteral("サクラノ詩 第1章"), {}, {{QStringLiteral("サクラノ詩 第2章"), {}}}) == 0);
+            CHECK(FindRenamed(saved, {}, {{next, {}}, {bare, {}}}) == -1); // two: which one is not known
+            CHECK(FindRenamed(saved, {}, {{next, {}}, {bare, {}}}, {bare}) == 0); // one of them is another game's
+            CHECK(FindRenamed(saved, {}, {other, {QStringLiteral("Summer Vacation"), {}}}) == -1);
+            CHECK(FindRenamed(QStringLiteral("The House in Fata Morgana"), {}, {{QStringLiteral("The Witcher"), {}}}) == -1);
+            CHECK(FindRenamed({}, {}, {other}) == -1);
+            // A browser's other pages are not the game.
+            const QString chrome = QStringLiteral("chrome.exe");
+            CHECK(FindRenamed(QStringLiteral("My Browser VN 1 - Google Chrome"), chrome, {{QStringLiteral("Inbox - Google Chrome"), chrome}}) == -1);
+            CHECK(FindRenamed(QStringLiteral("My Browser VN 1 - Google Chrome"), chrome, {{QStringLiteral("My Browser VN 2 - Google Chrome"), chrome}}) == 0);
+        }
 
         // The games document: this title made the game played, with its area; the others as they were.
         const QJsonObject games = QJsonDocument::fromJson(R"({"active": "g1", "games": [
@@ -1640,7 +1799,7 @@ server.serve_forever()
         CHECK(!client.Connected() && client.Status() == QStringLiteral("not connected"));
     }
 
-    // Hooks started by the program (docs/hooks.md). What the engines write is made up here
+    // Hooks started by the program. What the engines write is made up here
     // from their documented forms: neither Textractor nor LunaHook was run.
     {
         using namespace Home;
@@ -2613,6 +2772,13 @@ function handler(regs, index) {
             "(lines left out because they repeat)\n"
             "  2 more: warning core: frame late"));
         CHECK(Home::LogReport::Folded(QStringLiteral("a\nb\n")) == QStringLiteral("a\nb"));
+        // The displays: the window's is marked where there are several, and a display's own
+        // resolution is said only where another one is in use.
+        CHECK(Home::LogReport::DisplayLines({{QSize(2560, 1440), QSize(2560, 1440), 1.5, 164.96, true}}) ==
+              QStringLiteral("Display 1: 2560x1440 at 150%, 165 Hz\n"));
+        CHECK(Home::LogReport::DisplayLines({{QSize(1920, 1080), QSize(3840, 2160), 1, 60, true}, {QSize(1280, 800), {}, 1.25, 0, false}}) ==
+              QStringLiteral("Display 1: 1920x1080 at 100%, 60 Hz, its own resolution is 3840x2160, with the window\n"
+                             "Display 2: 1280x800 at 125%\n"));
     }
 
     {
@@ -2807,6 +2973,53 @@ function handler(regs, index) {
     }
 #endif
 
+    {
+        // The tea check (tea_check.h): strongest in the upper left corner and gone at the far one;
+        // still without motion; every tile shows its back for its share of a round, and a turn
+        // starts and ends with the tile at its full width.
+        using namespace Home;
+        CHECK(Tea::Fade(0, 0) == 1 && Tea::Fade(1, 1) == 0 && Tea::Fade(0.2, 0.2) > Tea::Fade(0.4, 0.2));
+        // The colours: individual flavours look up by key and stay fixed across time; "tea" cycles
+        // through all six flavours in order, back to the first after the last, with no jump.
+        const auto same = [](const Tea::Colour& a, const Tea::Colour& b) { return a.red == b.red && a.green == b.green && a.blue == b.blue; };
+        CHECK(Tea::Flavours.size() == 6);
+        for (const char* key : {"sencha", "genmaicha", "hojicha", "vermilion", "sakura", "indigo"}) {
+            const Tea::Flavour* found = Tea::Find(key);
+            CHECK(found != nullptr);
+            Tea::Flavour resolved{};
+            CHECK(Tea::Resolve(key, 123.0, &resolved));
+            if (found) {
+                CHECK(same(resolved.front, found->front) && same(resolved.back, found->back));
+            }
+        }
+        Tea::Flavour unused{};
+        CHECK(Tea::Find("dots") == nullptr && !Tea::Resolve("dots", 0, &unused) && !Tea::Resolve("off", 0, &unused));
+        CHECK(same(Tea::Now(-1).front, Tea::Flavours[0].front) && same(Tea::Now(0).back, Tea::Flavours[0].back));
+        for (std::size_t i = 0; i < Tea::Flavours.size(); ++i) {
+            CHECK(same(Tea::Now(static_cast<double>(i) * Tea::Steep).front, Tea::Flavours[i].front));
+            CHECK(same(Tea::Now(static_cast<double>(i) * Tea::Steep).back, Tea::Flavours[i].back));
+        }
+        CHECK(same(Tea::Now(static_cast<double>(Tea::Flavours.size()) * Tea::Steep).front, Tea::Flavours[0].front));
+        CHECK(Tea::Resolve("tea", Tea::Steep, &unused) && same(unused.front, Tea::Flavours[1].front));
+        for (int i = 1; i <= static_cast<int>(Tea::Flavours.size() * Tea::Steep * 2); ++i) { // half a second at a time
+            const Tea::Colour a = Tea::Now((i - 1) / 2.0).front, b = Tea::Now(i / 2.0).front;
+            CHECK(std::abs(a.red - b.red) <= 2 && std::abs(a.green - b.green) <= 2 && std::abs(a.blue - b.blue) <= 2);
+        }
+        CHECK(Tea::At(3, 5, -1).width == 1 && !Tea::At(3, 5, -1).back);
+        CHECK(Tea::Behind(20, 0) < 0.5 && Tea::Behind(300, 0) == 1 && Tea::Behind(300, 1) < 0.5);
+        int back = 0, jumps = 0;
+        Tea::Face before = Tea::At(2, 4, 0);
+        for (int i = 1; i <= 48000; ++i) { // one round, a millisecond at a time
+            const Tea::Face now = Tea::At(2, 4, i / 1000.0);
+            back += now.back ? 1 : 0;
+            jumps += std::fabs(now.width - before.width) > 0.02 || (now.back != before.back && now.width > 0.05) ? 1 : 0;
+            before = now;
+        }
+        CHECK(jumps == 0);
+        CHECK(std::fabs(back / 48000.0 - Tea::Away) < 0.01);
+        CHECK(Tea::Shown(Tea::Flavours[0].front, true, false).green == 0xad && Tea::Shown(Tea::Flavours[0].front, false, false).green == 121);
+        CHECK(Tea::Shown(Tea::Flavours[0].back, true, true).green == 0xe3 && Tea::Shown(Tea::Flavours[0].back, false, true).green == 136);
+    }
     {
         // The shelf's time step (shelf_time.h): a move takes the same time however long a frame
         // takes to draw. A glide of 85 ms (a change of tab) is run at three frame lengths.

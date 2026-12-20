@@ -103,6 +103,9 @@ object CardBuilder {
     // A marker's name is lower-case letters and hyphens; a dictionary's own marker
     // ({single-glossary-...}) also has the letters and digits of its title.
     private val MARKER = Regex("\\{([a-z\\-]+|single-(?:glossary|frequency)-[^\\{\\}\\s]+)\\}")
+    private val ANKI_CLOZE = Regex("\\{\\{(?=[cC]\\d+::)")
+
+    private fun escapeAnkiCloze(text: String): String = ANKI_CLOZE.replace(text, "&#123;&#123;")
 
     private const val SINGLE = "single-glossary-"
     private const val SINGLE_FREQUENCY = "single-frequency-"
@@ -283,7 +286,10 @@ object CardBuilder {
 
     fun build(templates: Map<String, String>, context: CardContext): Map<String, String> =
         templates.mapValues { (_, template) ->
-            MARKER.replace(template) { match -> value(match.groupValues[1], context) ?: match.value }
+            MARKER.replace(template) { match ->
+                val replacement = value(match.groupValues[1], context)
+                if (replacement != null) escapeAnkiCloze(replacement) else match.value
+            }
         }
 
     /** True when the miner must look for existing notes before adding. */
@@ -374,15 +380,15 @@ object CardBuilder {
 
             // A card of the sentence alone has no word. The line stands in for it, so that a
             // note type made for words (whose first field is the word) still gets a note.
-            "expression" -> word?.expression ?: JapaneseText.escapeHtml(c.line.text).replace("\n", "<br>")
+            "expression" -> word?.expression ?: joined(JapaneseText.escapeHtml(c.line.text))
 
             "reading" -> word?.let { it.reading.ifEmpty { it.expression } } ?: ""
 
             "furigana" -> word?.let { JapaneseText.ankiFurigana(it.expression, it.reading) }
-                ?: JapaneseText.escapeHtml(c.line.toAnkiFurigana()).replace("\n", "<br>")
+                ?: joinedFurigana(JapaneseText.escapeHtml(c.line.toAnkiFurigana()))
 
             "furigana-html" -> word?.let { JapaneseText.rubyHtml(it.expression, it.reading) }
-                ?: c.line.toRubyHtml()
+                ?: c.line.toRubyHtml().replace("<br>", "")
 
             "glossary" -> word?.let { glossary(cardEntries(it, c), firstOnly = false) } ?: ""
 
@@ -394,19 +400,19 @@ object CardBuilder {
 
             "sentence" -> sentenceHtml(c.line.text, c.wordRange)
 
-            "sentence-plain" -> JapaneseText.escapeHtml(c.line.text).replace("\n", "<br>")
+            "sentence-plain" -> joined(JapaneseText.escapeHtml(c.line.text))
 
             "translation" -> JapaneseText.escapeHtml(c.line.meta["translation"].orEmpty()).replace("\n", "<br>")
 
-            "context" -> c.before.joinToString("<br>") { JapaneseText.escapeHtml(it).replace("\n", "<br>") }
+            "context" -> c.before.joinToString("<br>") { joined(JapaneseText.escapeHtml(it)) }
 
             "previous-sentence" ->
-                c.before.lastOrNull()?.let { JapaneseText.escapeHtml(it).replace("\n", "<br>") } ?: ""
+                c.before.lastOrNull()?.let { joined(JapaneseText.escapeHtml(it)) } ?: ""
 
             "sentence-furigana" ->
-                JapaneseText.escapeHtml(c.line.toAnkiFurigana()).replace("\n", "<br>")
+                joinedFurigana(JapaneseText.escapeHtml(c.line.toAnkiFurigana()))
 
-            "sentence-furigana-html" -> c.line.toRubyHtml()
+            "sentence-furigana-html" -> c.line.toRubyHtml().replace("<br>", "")
 
             "screenshot" -> c.screenshotName?.let { "<img src=\"${JapaneseText.escapeHtml(it)}\">" } ?: ""
 
@@ -555,19 +561,33 @@ object CardBuilder {
             1 -> if (range == null) "" else text.substring(range.first, range.last + 1)
             else -> if (range == null) "" else text.substring(range.last + 1)
         }
-        return JapaneseText.escapeHtml(cut).replace("\n", "<br>")
+        return joined(JapaneseText.escapeHtml(cut))
     }
 
     /** The line as HTML with [range] in bold. */
     private fun sentenceHtml(text: String, range: IntRange?): String {
         if (range == null || range.isEmpty() || range.first < 0 || range.last >= text.length) {
-            return JapaneseText.escapeHtml(text).replace("\n", "<br>")
+            return joined(JapaneseText.escapeHtml(text))
         }
         val before = JapaneseText.escapeHtml(text.substring(0, range.first))
         val inside = JapaneseText.escapeHtml(text.substring(range.first, range.last + 1))
         val after = JapaneseText.escapeHtml(text.substring(range.last + 1))
-        return "$before<b>$inside</b>$after".replace("\n", "<br>")
+        return joined("$before<b>$inside</b>$after")
     }
+
+    /**
+     * A line of the game as one line on the card: where the game broke it to fit its text box
+     * (「…』でし / たー」), the card does not. The game and the text panel keep the break.
+     */
+    private fun joined(text: String): String = text.replace("\r", "").replace("\n", "")
+
+    /**
+     * The same for a line in Anki's furigana form: a break just before a base with a reading
+     * becomes the space Anki's furigana filter needs to know where that base begins (and hides).
+     */
+    private fun joinedFurigana(text: String): String = joined(BEFORE_READING.replace(text, " "))
+
+    private val BEFORE_READING = Regex("\n(?=[^ \\[\n<]*\\[)")
 
     /** What stands before an entry's definitions: its tags and dictionary, its tags, or nothing. */
     private enum class Label { FULL, NO_DICTIONARY, BRIEF }

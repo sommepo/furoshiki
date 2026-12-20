@@ -34,26 +34,10 @@ import io.github.sommepo.furoshiki.reader.ui.ReaderOverlay
 import io.github.sommepo.furoshiki.reader.ui.ScreenTextLayer
 
 /**
- * Furoshiki as the companion of a game another app plays (GameNative, say): the game on the main
- * display, this on the second, where the line read by OCR of the screen stands large, a tap on a
- * word looks it up, and the keys below make a card, open the backlog, read again or set the text
- * area up. The reading session is the game's own as a console's would be: figures, backlog, cards,
- * the names, under the title's ID ([AppTitles]).
- *
- * Android asks the player to allow the capture each time; once it is allowed, the game is started
- * on the main display.
- *
- * Two ways of reading (the *Over game* key): the line large on this display, a tap on a word
- * looking it up here; or **over the game**, a see-through layer over the other app on the main
- * display (Android's *Display over other apps*) drawing the pointer, the words' marks and the
- * popup where the game shows its text, this display then the trackpad that moves the pointer, as
- * with a console's game on a handheld with two screens. Touches on the main display stay the game's.
- *
- * **On a device with one display** (a phone, a tablet) the companion starts on that display, and
- * over the game is the only way: the popup on the game's own screen, a tap on a word of the text
- * read looking it up (a small window over that text and over the open popup catches those taps,
- * every other touch is the game's), and a small button in the corner bringing this page back with
- * its keys. Android's *Display over other apps* is asked for before the capture.
+ * Run OCR over another app and record activity under its [AppTitles] ID.
+ * Request overlay access before screen capture on single-display devices.
+ * On dual displays the second screen shows the text or acts as a trackpad for the
+ * overlay. In trackpad mode the main display still sends touches to the game.
  */
 class CompanionActivity : Activity() {
     private lateinit var app: String

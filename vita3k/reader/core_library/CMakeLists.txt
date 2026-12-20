@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Vita3K as a core of Furoshiki, the one program (cores/reader_core.h at the top of the
-# repository, home/docs/one-program.md): reader_core_vita3k.so, a module Furoshiki loads. Vita3K's
+# repository): reader_core_vita3k.so, a module Furoshiki loads. Vita3K's
 # emulator (its libraries, interface.cpp, which the app builds itself) with vita3k_core.cpp in the
 # frontend's place. No Qt, no SDL window, no reader engine: those are the program's. Built by
 # tools/reader/build-core.sh with READER_CORE (the top CMakeLists.txt makes every library

@@ -54,11 +54,11 @@ TEST_CASE("CardBuilder: markers of a word card", "[reader][cards]") {
     REQUIRE(One(QStringLiteral("{furigana}"), card) == Q(u"食[た]べる"));
     REQUIRE(One(QStringLiteral("{furigana-html}"), card) == Q(u"<ruby>食<rt>た</rt></ruby>べる"));
     REQUIRE(One(QStringLiteral("{sentence}"), card) ==
-            Q(u"昨日、&lt;魚&gt;を<b>食べた</b>。<br>おいしかった"));
+            Q(u"昨日、&lt;魚&gt;を<b>食べた</b>。おいしかった"));
     REQUIRE(One(QStringLiteral("{sentence-plain}"), card) ==
-            Q(u"昨日、&lt;魚&gt;を食べた。<br>おいしかった"));
+            Q(u"昨日、&lt;魚&gt;を食べた。おいしかった"));
     REQUIRE(One(QStringLiteral("{sentence-furigana}"), card) ==
-            Q(u"昨日[きのう]、&lt;魚&gt;を食べた。<br>おいしかった"));
+            Q(u"昨日[きのう]、&lt;魚&gt;を食べた。おいしかった"));
     REQUIRE(One(QStringLiteral("{speaker} / {source}"), card) == Q(u"成歩堂 / Test &amp; Game"));
     // The game's page, as {url} is the page's address in Yomitan; nothing without a game.
     REQUIRE(One(QStringLiteral("{url}"), card).isEmpty());
@@ -87,11 +87,11 @@ TEST_CASE("CardBuilder: markers of a word card", "[reader][cards]") {
 
 TEST_CASE("CardBuilder: cloze parts, the pitch graph, one frequency list, kanji", "[reader][cards]") {
     const CardContext card = WordCard();
-    REQUIRE(One(QStringLiteral("{cloze-prefix}|{cloze-body}|{cloze-suffix}"), card) == Q(u"昨日、&lt;魚&gt;を|食べた|。<br>おいしかった"));
+    REQUIRE(One(QStringLiteral("{cloze-prefix}|{cloze-body}|{cloze-suffix}"), card) == Q(u"昨日、&lt;魚&gt;を|食べた|。おいしかった"));
     CardContext sentence = card;
     sentence.word.reset();
     sentence.word_first = sentence.word_last = -1;
-    REQUIRE(One(QStringLiteral("{cloze-prefix}|{cloze-body}|{cloze-suffix}"), sentence) == Q(u"昨日、&lt;魚&gt;を食べた。<br>おいしかった||"));
+    REQUIRE(One(QStringLiteral("{cloze-prefix}|{cloze-body}|{cloze-suffix}"), sentence) == Q(u"昨日、&lt;魚&gt;を食べた。おいしかった||"));
     REQUIRE(One(QStringLiteral("{single-frequency-f2}"), card) == QStringLiteral("1500"));
     REQUIRE(One(QStringLiteral("{single-frequency-none}"), card).isEmpty());
     REQUIRE(CardBuilder::SingleFrequencyMarker(QStringLiteral("JPDB v2")) == QStringLiteral("single-frequency-jpdb-v2"));
@@ -145,12 +145,12 @@ TEST_CASE("CardBuilder: a card of the sentence alone", "[reader][cards]") {
     card.word_last = -1;
     // The line stands in for the word, so that a note type made for words still gets a note.
     REQUIRE(One(QStringLiteral("{expression}"), card) ==
-            Q(u"昨日、&lt;魚&gt;を食べた。<br>おいしかった"));
+            Q(u"昨日、&lt;魚&gt;を食べた。おいしかった"));
     REQUIRE(One(QStringLiteral("{furigana}"), card) ==
-            Q(u"昨日[きのう]、&lt;魚&gt;を食べた。<br>おいしかった"));
+            Q(u"昨日[きのう]、&lt;魚&gt;を食べた。おいしかった"));
     REQUIRE(One(QStringLiteral("{reading}{glossary}{frequencies}{inflection}"), card).isEmpty());
     REQUIRE(One(QStringLiteral("{sentence}"), card) ==
-            Q(u"昨日、&lt;魚&gt;を食べた。<br>おいしかった"));
+            Q(u"昨日、&lt;魚&gt;を食べた。おいしかった"));
 }
 
 TEST_CASE("CardBuilder: which media a mapping asks for", "[reader][cards]") {
@@ -197,8 +197,8 @@ TEST_CASE("CardBuilder: the lines before, and the line in English", "[reader][ca
             QStringLiteral("||"));
     card.before = {Q(u"一つ目"), Q(u"二つ<目>\nの行")};
     card.translation = QStringLiteral("I ate fish & rice.");
-    REQUIRE(One(QStringLiteral("{context}"), card) == Q(u"一つ目<br>二つ&lt;目&gt;<br>の行"));
-    REQUIRE(One(QStringLiteral("{previous-sentence}"), card) == Q(u"二つ&lt;目&gt;<br>の行"));
+    REQUIRE(One(QStringLiteral("{context}"), card) == Q(u"一つ目<br>二つ&lt;目&gt;の行"));
+    REQUIRE(One(QStringLiteral("{previous-sentence}"), card) == Q(u"二つ&lt;目&gt;の行"));
     REQUIRE(One(QStringLiteral("{translation}"), card) == QStringLiteral("I ate fish &amp; rice."));
 }
 
@@ -530,4 +530,16 @@ TEST_CASE("CardBuilder: {audio} in a field for the word's sound, as Yomitan's gu
     REQUIRE(made.value(QStringLiteral("Audio")) == QStringLiteral("{audio}"));
     REQUIRE(made.value(QStringLiteral("SentenceAudio")) == QStringLiteral("{audio}"));
     REQUIRE(made.value(QStringLiteral("VocabAudio")) == QStringLiteral("{audio}{word-audio}"));
+}
+
+TEST_CASE("CardBuilder: escapes Anki cloze syntax in substituted values but keeps template clozes", "[reader][cards]") {
+    CardContext card = WordCard();
+    card.word->entries[0].glossary_json = QStringLiteral("[\"If A, then {{c1::B}} and {{C2::C}}\"]");
+    const QString glossary = One(QStringLiteral("{glossary}"), card);
+    REQUIRE(glossary.contains(QStringLiteral("&#123;&#123;c1::B}}")));
+    REQUIRE(glossary.contains(QStringLiteral("&#123;&#123;C2::C}}")));
+    REQUIRE_FALSE(glossary.contains(QStringLiteral("{{c1::")));
+
+    const QString templated = One(QStringLiteral("{{c1::{cloze-body}}}"), card);
+    REQUIRE(templated.startsWith(QStringLiteral("{{c1::")));
 }

@@ -1,4 +1,4 @@
-// Furoshiki for Android: one app in place of the seven reader apps (home/docs/android-one-app.md).
+// Furoshiki for Android: one app in place of the seven reader apps.
 // The reader's Kotlin, tests and resources are the shared ones (../../shared/android), the
 // page is home/themes and home/fonts with assets of its own, and the emulators are cores built
 // by each fork (tools/reader/build-core-android.sh), which come into the APK as native libraries.
@@ -34,10 +34,10 @@ android {
         applicationId = "io.github.sommepo.furoshiki"
         minSdk = 29
         targetSdk = 35
-        versionCode = 255
+        versionCode = 269
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.160"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.174"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -241,10 +241,11 @@ val readerFront = tasks.register<Sync>("readerFront") {
         into("front")
         include("controllers.json")
     }
-    // Public box art collection tables (shared/art/catalogues.json, tools/art-index.py) for Covers.kt.
+    // Public box art collection tables (shared/art/catalogues.json, tools/art-index.py) for Covers.kt,
+    // and the CRT filter preview's platforms (preview.json) for PreviewShots.kt.
     from(File(repository, "shared/art")) {
         into("front")
-        include("catalogues.json")
+        include("catalogues.json", "preview.json")
     }
     // Setting group definitions for console pages (cores/setting_groups.json), shared with desktop.
     from(File(repository, "cores")) {

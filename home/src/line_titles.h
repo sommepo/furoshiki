@@ -3,8 +3,7 @@
 
 #pragma once
 
-// The titles read from lines (docs/furoshiki-3.md, "Sources"): which there are on this device,
-// and where a WebSocket's lines come from, in <shared folder>/program/sources.json:
+// Store line sources and their titles in <shared folder>/program/sources.json.
 //
 //   { "address": "ws://localhost:6677",
 //     "ocr": { "address": "http://127.0.0.1:8794", "source": "furoshiki", "token": "…",
@@ -15,23 +14,11 @@
 //                 { "id": "LINES-0B1C2D3E", "title": "…", "by": "ocr",
 //                   "window": "the window's title", "area": [0.08, 0.7, 0.84, 0.25] } ] }
 //
-// A title read by a hook Furoshiki starts itself ("hook", hook_source.h; docs/hooks.md) has
-//   { "id": "…", "title": "…", "by": "hook", "engine": "agent", "script": "NS_….js",
-//     "process": "yuzu.exe", "codes": ["/HS-4@12345:game.exe"], "threads": ["NAME|CODE|CTX|CTX2"],
-//     "auto": true }
-// its engine ("agent", "luna", "textractor"), an Agent script's file among the fetched scripts,
-// the program's file name it is hooked in, hook codes put in besides the engine's own, the
-// threads that are its dialogue (hook_engine.h, ThreadKey; an Agent script has none to choose),
-// and whether it is read by itself when that program is seen running.
-//
-// A title read by OCR ("ocr", ocr_source.h) is a window of this computer: which one (by its
-// title, as it was when chosen) and where in its picture the text is (0-1 of the picture). "ocr"
-// is the OCR helper, Furochibi's service: its address, the picture source this device feeds
-// there and that source's token, all settings of the device (there is no address built in).
-//
-// The page lists them as it lists every game: from a file in <shared folder>/apps, which the
-// program writes for them as it does for each console it plays (apps/reader-home-lines.json,
-// the "console" Lines), with what was read of them.
+// Hook titles store the engine, process, hook codes, selected threads and
+// auto-attach setting. Agent scripts use a filename instead of thread IDs.
+// OCR titles identify a window and a normalised capture region. The endpoint,
+// source and token belong to the device. apps/reader-home-lines.json exposes
+// these titles to the library alongside console games.
 
 #include <QJsonObject>
 #include <QList>

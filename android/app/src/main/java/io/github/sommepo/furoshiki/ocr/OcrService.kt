@@ -10,7 +10,7 @@ import java.net.URLEncoder
 
 /**
  * The OCR service, asked to read one picture: `POST <address>/api/ocr/read` with the picture as
- * the body (Furochibi's service and the OCR helper answer it alike; furochibi/README.md). Never
+ * the body (Furochibi's service and the OCR helper answer it alike). Never
  * on the main thread.
  */
 class OcrService(private val address: String, private val token: String = "", private val engine: String = "") {

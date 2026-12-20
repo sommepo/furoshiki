@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Game add-ons (AGENTS.md, "Add-ons"): a folder with an addon.json that configures how one or
+// Game add-ons: a folder with an addon.json that configures how one or
 // more games play without manual startup. An add-on specifies target games and may provide:
 //   - game scripts (copied into the reader's profiles folder before launch),
 //   - per-game settings (applied once to each game's settings layer; later edits are preserved),

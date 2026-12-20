@@ -161,6 +161,91 @@ Entry Find(const QString& title, quintptr handle) {
     return {};
 }
 
+namespace {
+/// Whether a word ends here: a space, a dash, a bracket. Letters, digits and kana do not.
+bool Separates(QChar c) {
+    return !c.isLetterOrNumber() && !c.isSurrogate() && c != QChar(0x30FC); // the long vowel mark is part of a word
+}
+
+/// What both titles begin with, cut back to the end of a word and without a separator at its end.
+QString SharedStart(const QString& a, const QString& b) {
+    const qsizetype shorter = std::min(a.size(), b.size());
+    qsizetype n = 0;
+    while (n < shorter && a[n] == b[n]) {
+        ++n;
+    }
+    const auto ends = [](const QString& text, qsizetype at) { return at == text.size() || Separates(text[at]); };
+    while (n > 0 && !Separates(a[n - 1]) && !(ends(a, n) && ends(b, n))) {
+        --n;
+    }
+    while (n > 0 && Separates(a[n - 1])) {
+        --n;
+    }
+    return a.left(n);
+}
+
+/// How much of a title a text is: a kanji or kana counts as two letters.
+qsizetype Weight(const QString& text) {
+    qsizetype weight = 0;
+    for (const QChar c : text) {
+        weight += c.unicode() >= 0x2E80 ? 2 : 1;
+    }
+    return weight;
+}
+
+/// Whether both titles begin with the same name, long enough to be a game's.
+bool SameStart(const QString& saved, const QString& now) {
+    const qsizetype shared = Weight(SharedStart(saved, now));
+    return shared >= 8 && shared * 5 >= Weight(saved) * 2;
+}
+
+/// Programs whose windows are not one game's: browsers, and Windows' own host of Store apps.
+bool ShowsManyThings(const QString& program) {
+    static const QStringList many{
+        QStringLiteral("chrome"), QStringLiteral("msedge"), QStringLiteral("firefox"), QStringLiteral("brave"), QStringLiteral("opera"),
+        QStringLiteral("vivaldi"), QStringLiteral("chromium"), QStringLiteral("zen"), QStringLiteral("librewolf"), QStringLiteral("waterfox"),
+        QStringLiteral("applicationframehost"), QStringLiteral("explorer"),
+    };
+    QString name = program.toLower();
+    if (name.endsWith(QStringLiteral(".exe"))) {
+        name.chop(4);
+    }
+    return many.contains(name);
+}
+} // namespace
+
+int FindRenamed(const QString& saved, const QString& process, const QList<Candidate>& open, const QStringList& others) {
+    int found = -1;
+    if (!process.isEmpty()) {
+        const bool many = ShowsManyThings(process);
+        qsizetype most = -1;
+        for (int i = 0; i < open.size(); ++i) {
+            // Another game's window of the same program (two games of one engine): not this one's,
+            // unless it begins the same, as one game added twice does.
+            const bool alike = SameStart(saved, open[i].title);
+            if (open[i].program.compare(process, Qt::CaseInsensitive) != 0 || ((many || others.contains(open[i].title)) && !alike)) {
+                continue;
+            }
+            const qsizetype shared = SharedStart(saved, open[i].title).size();
+            if (shared > most) {
+                most = shared;
+                found = i;
+            }
+        }
+        return found;
+    }
+    for (int i = 0; i < open.size(); ++i) {
+        if (others.contains(open[i].title) || !SameStart(saved, open[i].title)) {
+            continue;
+        }
+        if (found >= 0) {
+            return -1; // two begin alike: which one is the game's is not known
+        }
+        found = i;
+    }
+    return found;
+}
+
 QImage Grab(const Entry& window) {
     if (window.file == QStringLiteral("own")) {
         return own_grab ? own_grab() : QImage();

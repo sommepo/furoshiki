@@ -43,9 +43,15 @@ JNI) and the PS Vita can build the same code.
   be opened is left out of lookups and written back at its place by every save.
 - `SetEnabled`, `SetOrder` and `Delete` return false when `library.json` could not be saved. The
   library is then as it was last saved, in memory and on disk, and nothing was removed.
-- A zip is refused unless its directory holds the number of records its end record gives, and an
-  entry is refused unless its bytes have the CRC-32 the directory gives: a damaged download never
-  replaces an installed dictionary with part of itself.
+- A zip is refused unless its directory holds the number of records its end record gives: a
+  damaged download never replaces an installed dictionary with part of itself. A stored entry is
+  refused unless its bytes have the CRC-32 the directory gives. A deflated entry is read when its
+  stream ends cleanly at exactly the size the directory gives, **whatever its CRC-32 says**. This
+  is on purpose and must stay: published dictionaries carry banks whose recorded CRC is wrong
+  while the data is whole (the shoui collection's `[Pitch] NHK 2016` and `[Pitch] 大辞泉`,
+  `term_meta_bank_1.json`), Yomitan does not check CRCs (zip.js checks them only when asked) and
+  imports them, and 0.6.6 and 0.7.0 refused them as damaged. The test "Zip: a deflated bank whose
+  recorded CRC is wrong is still read" holds the rule; change it only with the maintainer's word.
 - One shared index (`terms.idx`, `metas.idx`) covers the library. Individual imports and deletions
   do not rebuild it; unindexed dictionaries are queried directly until `Compact()`, which the app
   runs once a batch of imports finishes.

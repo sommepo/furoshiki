@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Vita3K Reader fork contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Vita3K as a core of Furoshiki, the one program (home/docs/one-program.md, cores/reader_core.h):
+// Vita3K as a core of Furoshiki, the one program (cores/reader_core.h):
 // the emulator without a frontend of its own. Furoshiki gives it the window to draw into, the
 // controller and the settings, and reads the game; this file takes the place of Vita3K's SDL
 // frontend (vita3k/sdl-frontend), whose AppSessionController and renderer::FrameHost it drives.
 //
-// Vita3K's own files change little (vita3k/AGENTS.md): the controller, the touch screen and the
+// Vita3K's own files change little: the controller, the touch screen and the
 // sound go in through what Vita3K already has for them (its keyboard's state, its mouse's, an
 // AudioAdapter of this file's). Its files tell the reader of hooks and modules through
 // reader/core/emulator.h.

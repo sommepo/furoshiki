@@ -70,6 +70,29 @@ class OcrPartsTest {
     }
 
     @Test
+    fun aSettlingAreaIsReadAheadOnceAndBusyWhileItChanges() {
+        val watch = OcrWatch(settleMs = 350, earlyMs = 150)
+        watch.see(lower(marked(1)), 0)
+        assertEquals(OcrWatch.Verdict.EARLY, watch.see(lower(marked(1)), 200))
+        assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(1)), 400))
+        assertFalse(watch.busy)
+        // A new line, looked at every 100 ms: told it changed, read ahead once at 150 ms still, then read.
+        val verdicts = listOf(2, 3, 3, 3, 3, 3, 3).mapIndexed { i, marks -> watch.see(lower(marked(marks)), 1000L + i * 100) }
+        assertFalse(watch.busy)
+        assertEquals(
+            listOf(OcrWatch.Verdict.CHANGED, OcrWatch.Verdict.WAIT, OcrWatch.Verdict.WAIT, OcrWatch.Verdict.EARLY,
+                OcrWatch.Verdict.WAIT, OcrWatch.Verdict.READ, OcrWatch.Verdict.WAIT),
+            verdicts
+        )
+        // What was read ahead is used only for a look like the one it was made for.
+        assertTrue(watch.same(lower(marked(3)), lower(marked(3))))
+        assertFalse(watch.same(lower(marked(3)), lower(marked(4))))
+        // Without earlyMs, never.
+        val plain = OcrWatch(settleMs = 350)
+        assertFalse((0..5).any { plain.see(lower(marked(1)), it * 100L) == OcrWatch.Verdict.EARLY })
+    }
+
+    @Test
     fun anAreaThatNeverRestsIsReadAnyway() {
         val watch = OcrWatch(settleMs = 300, longestWaitMs = 1000)
         watch.see(lower(marked(1)), 0)

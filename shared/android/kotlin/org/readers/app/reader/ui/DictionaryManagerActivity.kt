@@ -57,20 +57,9 @@ import org.readers.app.reader.dict.DictionarySetup
 import org.readers.app.reader.dict.SharedDictionaries
 
 /**
- * Installed dictionaries, laid out for a phone held upright. The list is grouped under the tab
- * each dictionary shows on in the popup (Words, Grammar, Kanji, Names), then the frequency and
- * pitch lists; each heading folds its section and says how many are on. The order that matters
- * is the order inside a section, so the order is always written section after section.
- *
- * A row is its title, its entries and a switch; a tap opens its sheet. A long press marks it, and
- * holding on and moving drags it, into another section too (which sets its popup category). With
- * rows marked the foot offers On, Off, Move…, Delete… and the rest under ⋮. Move… takes the marked
- * rows out and the list scrolls under a fixed line that says where they will land. ADVANCED (the
- * menu) adds each row's popup category, language category and collapsible as cells. Imports,
- * downloads and updates show in a strip under the header, with what came of them at the end.
- *
- * A folder of the device's own storage can be the Readers folder that every reader app is given:
- * what is put in it is imported here when this screen opens, each file once.
+ * Manage dictionaries in popup section order. Dragging across sections changes a
+ * dictionary's category. Within a section the row order determines lookup priority.
+ * Import new files from the shared Readers folder when the screen opens.
  */
 class DictionaryManagerActivity : ReaderScreen() {
     override val titleRes = R.string.reader_dictionaries

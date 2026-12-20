@@ -4,7 +4,7 @@
 package org.readers.app.reader.dict
 
 /**
- * The dictionary engine (shared/dict, docs/dictionary-engine.md) in Furoshiki's native library:
+ * The dictionary engine (shared/dict) in Furoshiki's native library:
  * android/app/src/main/cpp/dictionary_jni.cpp. An app without it (a test on the computer, an app
  * whose library does not have it) is told so by [available], and keeps its dictionaries in SQLite.
  *

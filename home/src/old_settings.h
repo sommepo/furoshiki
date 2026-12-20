@@ -3,7 +3,7 @@
 
 #pragma once
 
-// One-time import of settings from legacy standalone reader apps (docs/one-program.md, "Settings").
+// One-time import of settings from legacy standalone reader apps.
 // On first startup, any emulator setting that differs from its emulator default and maps to a
 // Furoshiki setting is copied into that console's layer unless already set; legacy files are
 // ignored thereafter.

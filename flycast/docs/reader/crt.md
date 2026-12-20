@@ -1,73 +1,48 @@
-# The CRT picture
+# The CRT filter
 
-*Reader settings, CRT picture* shows the game as a cathode-ray tube would show it. It is off until it is switched on (since 2026-11-22, in every build).
-It is the reader's own: the emulator's own filters and shaders are
-left as they are, and while the picture is on it takes the place of the plain copy that puts the finished frame on the window.
+Settings, Display, *CRT filter* shows the games as an old screen would have shown them. It is off
+until a screen is chosen. The emulator's own filters and shaders are left as they are; the filter
+is one pass more, at the end.
 
 ## What it does
 
-One switch, six ready-made looks, and a slider for every part. A change shows in the game at
-once.
+One page, the same on the desktop and Android: a live preview over most of the window and a few
+rows beside it. The preview is drawn by the shader the games use. A change shows in the game, the
+preview and the menus at once.
 
-| Group | Sliders | |
-| --- | --- | --- |
-| Lines | Scan lines, Beam, Lines, Sharpness | The dark gaps between the tube's lines; how much a bright line swells and closes them; how many lines there are; how small the beam's spot is along a line. |
-| Phosphor | Phosphor, Phosphor strength, Phosphor size | The pattern of red, green and blue the tube's face is made of: aperture grille (stripes), slot mask (bricks), shadow mask (dots), or a fine one for small screens. |
-| Glass | Warp, Corners, Vignette, Reflection | The bulge of the glass, its rounded corners, the darker corners, a lamp mirrored faintly in it. |
-| Light | Glow, Halation, Bloom, Brightness | Light that spreads a little around what is bright, light that spreads far and warm through the glass, bright light running over the phosphor's pattern. |
-| Colour | Warmth, Colour, Contrast | The tube's white from bluish to amber, the strength of its colours. |
-| Signal | Convergence, Grain, Flicker | Red and blue landing apart, snow, a hum bar wandering up the picture and lines that tremble. |
+| Row | What it changes |
+| --- | --- |
+| Settings for | All consoles, one console or the game playing (the desktop). |
+| Screen | Off, Scan lines, Television, Trinitron, Arcade, Studio monitor, PC monitor, Monochrome, Handheld LCD. Each is a whole set of lines, phosphor, glass and light. |
+| Strength | How much of the filter there is, all its parts together. |
+| Frame | The case of a tube around the picture: None, Charcoal, Black, Beige (the desktop). The picture lights the recess. |
+| Show in menus | The filter over Furoshiki's own pages too, with finer lines and less bend so that text stays readable. Shown for all consoles. |
+| Adjust | Opens Curvature, Sharpness, Glow, Warmth and Signal, where the chosen screen has them. |
+| HDR | Shown only where the display has HDR on. Its brightness is read from the display. |
 
-The looks: **Old tube, strong** (the values a new install has: 240 thick lines, a plain slot mask, a strong bulge, much glow, a little
-snow and flicker), **Warm anime, soft** (the gentle one, with the console's own number of
-lines), **Trinitron**, **Old television**, **Arcade cabinet**, **Studio monitor** and
-**Scan lines only**. Moving a slider makes the picture "My own".
+- **The number of lines is the console's** (272 for a PSP, 448 for a PS2), halved until the screen
+  has enough of its pixels for each. Lines that are still too fine fade out, as they would
+  otherwise beat against the screen's pixels.
+- **A picture drawn finer than the console drew it** keeps its detail: the lines are laid over it.
+- **The words stay where the text is.** The places where a click or a tap finds a word, and the
+  mark on a word, are bent with the glass (`ToScreen`, `FromScreen`).
+- **A phone builds the shader with fewer samples** (`CRT_QUALITY` 0).
+- **The older settings** (one switch, seven presets and 25 sliders) are read once and become the
+  nearest screen (`crt_old.h`, `FromOld`). They are kept as they were, so an earlier version still
+  finds its own.
+- **A core from before the screens** is sent the older settings that come nearest (`ForCore`,
+  `SetOldCore`). A core says it knows the screens with `READER_CORE_CRT_SCREENS` as the highest
+  value of its `picture.crt` setting (`cores/reader_core.h`).
 
-Things worth knowing:
+The frame is drawn by the reader's layer over the game (`shared/reader/qt/reader_crt_frame.*`,
+`shared/reader/core/crt_frame.h`), in the background, once for each window size and setting. Android
+has none.
 
-- **Lines: as the console** takes the console's own number of lines (480 for a Dreamcast) and halves it
-  until the screen has three of its pixels for each: fewer cannot show a line and its gap,
-  and lines that are still too fine fade out rather than beat against the screen's pixels.
-  A number chosen by hand is taken as it is.
-- **A picture drawn finer than the console drew it** (a higher rendering resolution) keeps
-  its detail: the lines are laid over it. A picture at the console's own resolution is
-  shown as its rows, each the middle of a line.
-- **Phosphor size: as the screen** is one pixel up to 1080 lines of screen, two at 2160.
-- **The words stay where the text is.** What the reader lays over the game's text (the
-  places a click or a tap finds a word by, the mark on a word) is bent with the glass.
-- **The handheld make is lighter**: the Android apps build the shader with fewer samples for
-  the glow and along a line. Everything else is the same.
-
-## The frame
-
-With the CRT picture on, the computer's app can also put the tube's frame around it: what
-a photograph of an old monitor shows of it, after michadame's monitor frame. Under *Frame*
-in the CRT settings:
-
-- **Frame**: the plastic of the case, *Charcoal* (at first), *Black*, *Beige* (the putty of a
-  90s office monitor), or *None*.
-- **Room**: *Lit*, a lamp in the room lights the plastic and the recess casts a shadow on the
-  glass; *Dark*, only the picture lights the recess, and the case is all but black.
-- **Wear**: dust settled on the recess's bottom shelf, grime in the seams, plastic aged by
-  the years; none at 0.
-
-The opening follows the tube's edge as the shader draws it (*Warp* and *Corners*), a little
-inside it, so the frame hides the picture's very edge as a real case does. The frame is drawn
-by the reader's layer over the game (`reader/qt/reader_crt_frame.*`, made in the background once
-for each window size and setting, then only drawn), under the word's mark and the rest, so
-it needs nothing of the emulator's renderers. It is shown while the reader is reading the
-game. The looks leave it as it is.
-
-**On Android** (2026-10-16):
-the same drawing, moved out of Qt into `reader/core/crt_frame.h` (header only, so no build lists
-it), which the computer's `reader_crt_frame.cpp` now calls too. `crt_jni.h` hands it to the apps
-(`CrtNative.frame`, `CrtNative.revision`) and `ui/CrtFrameView.kt` draws it: the first child of the
-reader's layer on the game's display, made in the background whenever the view's size, the game's
-picture or the settings change (looked at every half second). The settings page has the frame's
-rows. **Azahar Reader leaves it out** (`READER_CRT_NO_FRAME` in its bridge: a phone shows both 3DS
-screens on one display, and a frame around one would cover the other), and its page has no frame
-rows. Checked by the tests of the drawing (`crt_test.cpp`: the glass clear, the case solid, both
-colour forms the same where solid) and the apps' builds. **Seen on the Thor** (PPSSPP Reader, 428's first screen, the picture filling the 16:9 display): the charcoal case at the curved edges, the seal, the lit recess with dust on its bottom shelf. Not seen with a 4:3 game, nor on the Fold.
+**In the menus** the desktop draws its page through the shader in an OpenGL context of its own
+(`home/src/crt_menus.*`, `crt_painter.*`) and brings the pointer back through the bend. On Android
+13 and newer the shader runs as a `RuntimeShader` over each of the app's screens
+(`CrtMenus.kt`, which works out the shader's few directives itself); an older Android lays lines and
+phosphor over them.
 
 ## How it is made
 
@@ -80,11 +55,12 @@ follow Timothy Lottes' public-domain CRT shader, as michadame's do.
 
 | File | |
 | --- | --- |
-| `shared/reader/core/crt.h`, `crt.cpp` | The table of what can be set (`kParams`), the looks (`kPresets`), the values, and `Pack`: the eight vectors (128 bytes) a renderer hands the shader. Knows nothing of an emulator or a toolkit. |
+| `shared/reader/core/crt.h`, `crt.cpp` | The table of what can be set, each screen's own numbers, the values, and `Pack`: the eight vectors (128 bytes) a renderer hands the shader. Knows nothing of an emulator or a toolkit. |
+| `shared/reader/core/crt_old.h` | The older settings' table, to read them and to speak to an older core. |
 | `shared/reader/core/crt_shader.glsl`, `crt_shader.inc` | The shader, and the same as a C++ string (made by `tools/crt.py`). |
-| `shared/reader/qt/reader_crt_page.*` | The settings page on a computer, built from the table. |
+| `shared/reader/qt/reader_crt_page.*` | The way to Furoshiki's page from the reader's own settings window. The page itself is `home/src/crt_page.*`. |
 | `shared/reader/qt/reader_crt_frame.*` | The tube's frame around the picture on a computer. |
-| `shared/reader/core/crt_jni.h`, `shared/android/kotlin/org/readers/app/reader/ui/CrtSettings.kt` | The Android apps' bridge and their settings page, built from the same table. |
+| `shared/reader/core/crt_jni.h`, `shared/android/kotlin/org/readers/app/reader/ui/CrtSettings.kt` | The Android bridge, and the settings as they are kept. The page is `android/app/src/main/assets/front/crt.js`. |
 | `shared/reader/desktop/tests/crt_test.cpp` | Tests of the table, the kept text, the looks, what the shader is handed, the glass's bend. |
 | `reader/render/crt_gl.*`, `crt_vk.*`, `crt_dx11.*` | What ties it to this emulator's three renderers. |
 | `tools/crt.py` (at the repository's top) | Makes `crt_shader.inc` from the shader, and the shader files the PPSSPP and Eden forks build theirs from. |
@@ -94,11 +70,11 @@ the repository's top). After a change to the shader, `tools/crt.py sync` writes 
 and the shader files the PPSSPP and Eden forks build theirs from; `tools/crt.py check` says when
 one of them is not as the shader would make it.
 
-**A new slider** is a row in `kParams`, a place in `Pack` (the eight vectors are full: two
-pairs already share a number each, as the shader's first lines say), its use in the shader,
-`tools/crt.py sync`, and a build of each fork. Neither settings page names a slider. The values are kept as
-one line of text (`enabled=1;scanlines=0.550;...`): `picture/crt` in the desktop app's
-`reader.ini`, the preference `reader_crt` on Android. A key is never renamed.
+**A new screen** is a row in `crt.cpp`'s table of screens and a choice of the `screen` row; **a new
+row** is one in the table of what can be set and a place in `Pack`. Then `tools/crt.py sync` where the
+shader changed, and a build of each fork. Neither page names a row. The values are one line of text
+(`screen=2.000;strength=0.600;...`): `picture.screen` in the layers of the desktop's
+`program/settings.json`, the preference `reader_crt_screen` on Android. A key is never renamed.
 
 ## In this emulator
 
@@ -119,6 +95,8 @@ window as one quad. With the CRT picture on, that quad is drawn with the reader'
 A card's picture and `grab` are the frame before the shader (`GetLastFrame`): plain.
 
 ## How it was checked
+
+The checks below are of the shader before the screens (2026-12-19), tied to the emulator the same way.
 
 - **Tests** with made-up values: `crt_test.cpp`, part of `tools/reader/test-desktop.sh`.
 - **The shader by itself**, drawn off screen by Mesa's software OpenGL over still pictures at

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// In-script host shim for 0xDC00 Agent scripts (docs/hooks.md). Agent's runtime
+// In-script host shim for 0xDC00 Agent scripts. Agent's runtime
 // (libLoader.js from github.com/0xDC00/scripts, downloaded on demand and not shipped in this
 // repository) requests files, imports, and storage from its host via send({cmd, ..., key}) and
 // blocks in recv(key).wait(). Because frida-inject cannot send replies back into a script,
@@ -14,12 +14,9 @@ const __furoshiki = (function () {
     // line of JSON that way, in the form frida-inject would have given it, and twice a second
     // an empty one pushes out what frida-inject wrote by itself (a script's error).
     const fridaSend = send;
-    // Under Wine (a Windows game on Linux, the Steam Deck: docs/hooks.md, "Windows games on
-    // Linux") frida-inject's output goes through a console, which changes every letter that is
-    // not ASCII by the prefix's code page and breaks a line at the console's width. There
-    // (FUROSHIKI_ASCII, written in front of this file by Furoshiki) a line goes out in ASCII
-    // alone, its other letters as \uXXXX, which is the same JSON, and a long one in parts that
-    // Furoshiki joins again (furoshiki_part: `n` of `of`, `data` the piece).
+    // Wine consoles wrap long lines and convert non-ASCII text to the local code page.
+    // In FUROSHIKI_ASCII mode escape Unicode as \uXXXX and split long JSON messages
+    // into numbered furoshiki_part chunks for the host to reassemble.
     const ascii = typeof FUROSHIKI_ASCII !== 'undefined' && FUROSHIKI_ASCII;
     const PART = 6000;
     let parts = 0;

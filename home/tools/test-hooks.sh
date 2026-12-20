@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Hooks started by Furoshiki, from end to end, without a display (docs/hooks.md; docs/
-# furoshiki-3.md, 9). Through the wizard's door C, worked by a page script:
+# Exercise hook setup and line capture through the wizard without a display.
 #   1. An Agent script: the scripts fetched (0xDC00's real ones, with the test's own script
 #      added, from a file made here), the test's script chosen by searching, the stand-in game
 #      (build-desktop/hook-target, a real process) chosen among the programs, hooked by the real

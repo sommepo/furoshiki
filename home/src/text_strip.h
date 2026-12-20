@@ -3,7 +3,7 @@
 
 #pragma once
 
-// The text strip (docs/furoshiki-3.md, "Sources"): the line being read from a source that says
+// The text strip: the line being read from a source that says
 // nothing of where its text is on screen (lines sent by another program, text copied), in a
 // window of its own that stays over the desktop, so that it can lie over the game. Its words
 // are looked up with the reader's own lookup (ReaderUi::LookupFlow: the popup, names, cards),

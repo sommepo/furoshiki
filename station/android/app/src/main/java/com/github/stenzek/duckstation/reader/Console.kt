@@ -80,16 +80,6 @@ object Console {
     /** Whether Reader settings has a page of this app's own (Section.CONSOLE, reader_prefs_console.xml). */
     const val CONSOLE_PAGE = false
 
-    /**
-     * Initial default CRT shader preset for this app (saved on first run when no preset is stored
-     * yet), or null to use the shared defaults. Enabled by default with milder values tuned for
-     * small handheld screens rather than the stronger television defaults.
-     */
-    val CRT_FIRST_LOOK: String? =
-        "enabled=1;lines=0;scanlines=0.40;beam=0.60;sharpness=0.75;mask=1;mask_strength=0.20;" +
-            "warp=0.20;corners=0.15;vignette=0.20;glass=0;glow=0.15;halation=0.10;bloom=0.30;" +
-            "brightness=0.95;warmth=0.20;colour=1.00;contrast=1.00;convergence=0.05;grain=0.05;flicker=0"
-
     /** Initial default value for the saved advance button setting (reader_advance_button). */
     const val ADVANCE_DEFAULT = "13"
 

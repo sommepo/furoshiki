@@ -101,6 +101,9 @@ void HomeWindow::OpenWelcomeAt(int step) {
 }
 
 bool HomeWindow::WelcomeIfFirst() {
+    if (!ReadingMode()) {
+        return false; // its steps set up reading
+    }
     // A first start: never shown before, and nothing here yet (no game, no dictionary, no saves).
     QSettings settings;
     if (settings.value(QStringLiteral("welcome/shown")).toBool() || wizard_on || dry_welcome_off) {

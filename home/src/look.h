@@ -5,7 +5,7 @@
 
 // The window's look: its themes, each a file of values in `themes/` (built into the program
 // as ":/themes/<name>.json"), and the few CSS forms those values are written in, so that a
-// theme can take a Design board's values as they stand (AGENTS.md, "The look and its themes").
+// theme can take a Design board's values as they stand.
 //
 // What is read of CSS: colours (#rgb, #rrggbb, rgb(), rgba(), transparent); lengths in px, %
 // and deg; linear-gradient, repeating-linear-gradient, radial-gradient (an ellipse at a point,

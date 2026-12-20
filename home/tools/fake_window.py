@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for a game's window (docs/furoshiki-3.md, "A window read by OCR"): Furochibi's
+"""A stand-in for a game's window: Furochibi's
 fake game (../furochibi/tools/fake_feeder.py: a dialogue box whose text types itself out) drawn
 into a picture file again and again, which Furoshiki reads as a window's picture when
 READER_HOME_FAKE_WINDOWS names the file.

@@ -111,9 +111,12 @@ enum reader_core_setting_kind {
 #define READER_CORE_SETTING_VSYNC "picture.vsync"           /* SWITCH */
 #define READER_CORE_SETTING_FRAME_LIMIT "picture.frame_limit" /* SWITCH */
 #define READER_CORE_SETTING_VOLUME "sound.volume"           /* NUMBER: 0 to 100 */
-/** The reader's CRT picture (reader/core/crt.h), as Reader::Crt::Serialize writes it: a core
- *  that draws the game through the shared CRT shader takes the program's sliders from here. */
+/** The CRT filter (reader/core/crt.h), as Reader::Crt::ForCore writes it: a core that draws the
+ *  game through the shared CRT shader takes the program's settings from here. A core whose shader
+ *  has the kinds of screen says READER_CORE_CRT_SCREENS as this setting's `high`; from one that
+ *  says less, the program takes it that it draws the older picture. */
 #define READER_CORE_SETTING_CRT "picture.crt"               /* TEXT */
+#define READER_CORE_CRT_SCREENS 2
 /** How fast the game runs, in percent of the console's own speed; 0 as fast as it goes (the
  *  development channel's "speed", to get through a game's opening while a profile is written). */
 #define READER_CORE_SETTING_SPEED "emulation.speed"         /* NUMBER */
@@ -158,6 +161,9 @@ struct reader_core_setting_value {
 #define READER_CORE_HAS_STATES 16u   /**< state_info, state_done (savestates answered) */
 #define READER_CORE_HAS_PATCHES 32u  /**< patches, and READER_CORE_SETTING_PATCHES */
 #define READER_CORE_HAS_CODES 64u    /**< READER_CORE_SETTING_CODES */
+#define READER_CORE_HAS_OWN_WINDOW 256u /**< The game is another program with its own window and its
+                                          *   own controllers: the frontend's window steps aside
+                                          *   until game_stopped, and no window is drawn in */
 #define READER_CORE_HAS_ACHIEVEMENTS 128u /**< RetroAchievements: READER_CORE_SETTING_ACHIEVEMENTS_*,
                                                handed whether listed or not; its unlocks drawn
                                                over the game by the core */

@@ -7,4 +7,4 @@
 --
 -- Ao no Kanata no Four Rhythm ULTIMATE EDITION (sprite, 2025), played in the OpenBGI core. Read
 -- by the engine's script, engine-bgi.lua, with nothing of its own. It needs the core's patch
--- bgi-1685-generation.patch (openbgi/AGENTS.md, "Ao no Kanata no Four Rhythm").
+-- bgi-1685-generation.patch.

@@ -26,7 +26,7 @@ class PlaySetting(
     val common get() = key.startsWith("picture.") || key.startsWith("sound.") || key.startsWith("emulation.")
 
     /**
-     * Not on the page: the CRT picture has its own, the speed is for writing profiles, and which
+     * Not on the page: the CRT filter has its own, the speed is for writing profiles, and which
      * way a core draws here is settled by what works on Android.
      */
     // A renderer is a choice only where the core names more than one.
@@ -68,7 +68,7 @@ class PlaySetting(
 
         // The renderer is shown where a core lists it (the old apps had it); the speed is the
         // menu over a game's Fast forward.
-        private val NOT_SHOWN = setOf("picture.crt", "emulation.speed")
+        private val NOT_SHOWN = setOf("picture.crt", "picture.screen", "emulation.speed")
         private val PERCENT_KEYS = setOf(
             "ps2.cas_sharpness", "ps2.shade_brightness", "ps2.shade_contrast",
             "ps2.shade_saturation", "ps2.shade_gamma", "switch.fsr_sharpness", "switch.sample_shading",
@@ -135,11 +135,8 @@ class PlaySetting(
 }
 
 /**
- * Settings for playing, as the desktop program's (home/docs/one-program.md, "Settings", and
- * home/src/play_settings.h): one file of the same form, each setting looked up in layers and the
- * first that has it winning: this game, this console, all consoles, the core's own default. A
- * console's own setting is never taken from all consoles' layer. The page writes the file and
- * GameActivity reads it as a game starts.
+ * Resolve play settings in order of precedence: game, console, global, core default.
+ * Console-specific keys skip the global layer. See home/src/play_settings.h.
  *
  * An object reads the file once and answers from that. Every write reads the file again under a
  * lock (one for the app's processes), makes its change on what the file holds now and writes

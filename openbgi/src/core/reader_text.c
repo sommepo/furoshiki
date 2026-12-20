@@ -31,6 +31,7 @@ typedef struct BgiReaderBlock
 static BgiReaderBlock_t gBlock;
 void (*BgiReader_OnFrame)(int viewW, int viewH);
 void (*BgiReader_OnStarting)(void);
+void (*BgiReader_RunRows)(BgiReaderRowsFn_t fn, void* arg, int rows);
 
 #define WINDOW_IDS 64
 static const void* gWindows[WINDOW_IDS];

@@ -709,7 +709,7 @@ void ReaderController::OnEmulationRunning(bool running_) {
         // It goes on: whoever made it go on, the reader's own pause is over.
         GamePauseEnded();
     }
-    // Reading goes on while the game stands still at the user's word.
+    // Keep the reader active while the game is paused.
     UpdateReading();
     sync_timer.start();
 }

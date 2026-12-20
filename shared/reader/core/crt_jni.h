@@ -4,74 +4,68 @@
 #pragma once
 
 #include <jni.h>
+#include <algorithm>
 #include <string>
 #include "reader/core/crt.h"
-#include "reader/core/crt_frame.h"
 
 /**
- * The CRT picture for the Android apps: what the Kotlin settings page (reader/ui/
- * CrtSettings.kt, the same file in every fork) asks of the native side. The same header in
- * every fork; a fork's own bridge file names its Java package once:
+ * The CRT filter for the Android apps: what the Kotlin side (reader/ui/CrtSettings.kt) asks of
+ * the native one. An app's own bridge file names its Java package once:
  *
  *     READER_CRT_JNI(org_example_app)   // for the class org.example.app.reader.ui.CrtNative
  *
- * An app that does not draw the tube's frame (ui/CrtFrameView) defines READER_CRT_NO_FRAME
- * before including this: the settings page then leaves the frame's rows out, and no frame is
- * drawn.
+ * No Android app draws the case around the screen, nor an HDR picture: those rows are left out.
  */
 namespace Reader::Crt::Jni {
 
-#ifdef READER_CRT_NO_FRAME
-inline constexpr bool DrawsFrame = false;
-#else
-inline constexpr bool DrawsFrame = true;
-#endif
+/// A number as JSON writes it, whatever the system's language.
+inline std::string Number(float value) {
+    const long thousandths = static_cast<long>(value * 1000.f + (value < 0 ? -0.5f : 0.5f));
+    const long size = thousandths < 0 ? -thousandths : thousandths;
+    return (thousandths < 0 ? "-" : "") + std::to_string(size / 1000) + "." +
+           std::to_string(1000 + size % 1000).substr(1);
+}
 
-/// The table as lines the settings page reads: a line a row, its fields between tabs (key,
-/// name, heading, hint, kind, lowest, highest, step, first value, choices), then a line
-/// "#look", key, name for every ready-made look.
+/// The table as JSON, a row each: key, name, kind ("slider", "choice", "toggle"), low, high,
+/// step, first, adjust, choices (the names in order of their values) and screens (the kinds of
+/// screen the row has an effect with).
 inline std::string Table() {
-    std::string text;
-    for (const Param& param : Params()) {
-        if (param.screen) {
-            continue; // HDR: no Android core draws it yet
+    std::string text = "[";
+    for (int i = 0; i < kCount; ++i) {
+        const Param& param = Params()[static_cast<std::size_t>(i)];
+        if (param.frame || param.display || param.hidden) {
+            continue;
         }
-#ifdef READER_CRT_NO_FRAME
-        if (param.frame) {
-            continue; // this app draws no frame (READER_CRT_NO_FRAME before this header)
+        const char* kind = param.kind == Kind::Toggle ? "toggle" : param.kind == Kind::Choice ? "choice" : "slider";
+        text += text.size() > 1 ? "," : "";
+        text += std::string("{\"key\":\"") + param.key + "\",\"name\":\"" + param.name + "\",\"kind\":\"" + kind +
+                "\",\"low\":" + Number(param.low) + ",\"high\":" + Number(param.high) + ",\"step\":" + Number(param.step) +
+                ",\"first\":" + Number(param.initial) + ",\"adjust\":" + (param.adjust ? "true" : "false") + ",\"choices\":[";
+        const std::string choices = param.choices != nullptr ? param.choices : "";
+        for (std::size_t at = 0; at < choices.size();) {
+            const std::size_t end = std::min(choices.find('|', at), choices.size());
+            const std::size_t name = choices.find('=', at) + 1;
+            text += (at > 0 ? ",\"" : "\"") + choices.substr(name, end - name) + "\"";
+            at = end + 1;
         }
-#endif
-        const char* kind = param.kind == Kind::Toggle ? "toggle"
-                           : param.kind == Kind::Choice ? "choice" : "slider";
-        text += param.key;
-        text += '\t';
-        text += param.name;
-        text += '\t';
-        text += param.group;
-        text += '\t';
-        text += param.hint;
-        text += '\t';
-        text += kind;
-        for (const float number : {param.low, param.high, param.step, param.initial}) {
-            text += '\t';
-            // Thousandths, as the kept text writes a number.
-            const long thousandths = static_cast<long>(number * 1000.f + (number < 0 ? -0.5f : 0.5f));
-            const long size = thousandths < 0 ? -thousandths : thousandths;
-            text += (thousandths < 0 ? "-" : "") + std::to_string(size / 1000) + "." +
-                    std::to_string(1000 + size % 1000).substr(1);
+        text += "],\"screens\":[";
+        bool first = true;
+        for (int screen = ScreenOff; screen < ScreenCount; ++screen) {
+            if (Applies(i, screen)) {
+                text += (first ? "" : ",") + std::to_string(screen);
+                first = false;
+            }
         }
-        text += '\t';
-        text += param.choices != nullptr ? param.choices : "";
-        text += '\n';
+        text += "]}";
     }
-    for (const Preset& preset : Presets()) {
-        text += "#look\t";
-        text += preset.key;
-        text += '\t';
-        text += preset.name;
-        text += '\n';
-    }
-    return text;
+    return text + "]";
+}
+
+/// What a page that draws the filter itself needs: the shader's text with the glass's copies'
+/// (as `[shader, copies]` in one JSON array would need escaping, the two are apart by a line
+/// "//----").
+inline std::string Shader() {
+    return std::string(ShaderBody()) + "\n//----\n" + GlowBody();
 }
 
 inline std::string Text(JNIEnv* env, jstring text) {
@@ -100,33 +94,41 @@ inline std::string Text(JNIEnv* env, jstring text) {
     JNIEXPORT jstring JNICALL Java_##package##_reader_ui_CrtNative_values(JNIEnv* env, jobject) {  \
         return env->NewStringUTF(Reader::Crt::Serialize().c_str());                                \
     }                                                                                              \
-    JNIEXPORT jboolean JNICALL Java_##package##_reader_ui_CrtNative_look(JNIEnv* env, jobject,     \
-                                                                         jstring key) {            \
-        return Reader::Crt::ApplyPreset(Reader::Crt::Jni::Text(env, key).c_str()) ? JNI_TRUE       \
-                                                                                  : JNI_FALSE;     \
+    JNIEXPORT jstring JNICALL Java_##package##_reader_ui_CrtNative_fromOld(JNIEnv* env, jobject,   \
+                                                                           jstring text) {         \
+        return env->NewStringUTF(Reader::Crt::FromOld(Reader::Crt::Jni::Text(env, text)).c_str()); \
     }                                                                                              \
-    JNIEXPORT jstring JNICALL Java_##package##_reader_ui_CrtNative_currentLook(JNIEnv* env,        \
-                                                                               jobject) {          \
-        return env->NewStringUTF(Reader::Crt::CurrentPreset().c_str());                            \
+    JNIEXPORT jstring JNICALL Java_##package##_reader_ui_CrtNative_shader(JNIEnv* env, jobject) {  \
+        return env->NewStringUTF(Reader::Crt::Jni::Shader().c_str());                              \
     }                                                                                              \
-    JNIEXPORT jint JNICALL Java_##package##_reader_ui_CrtNative_revision(JNIEnv*, jobject) {      \
-        return static_cast<jint>(Reader::Crt::Revision());                                         \
-    }                                                                                              \
-    JNIEXPORT jintArray JNICALL Java_##package##_reader_ui_CrtNative_frame(                        \
-        JNIEnv* env, jobject, jint width, jint height, jfloat left, jfloat top, jfloat pw, jfloat ph) { \
-        if (!Reader::Crt::Jni::DrawsFrame || !Reader::Crt::Frame::Wanted()) {                      \
-            return nullptr;                                                                        \
-        }                                                                                          \
-        const std::vector<std::uint32_t> pixels =                                                  \
-            Reader::Crt::Frame::Draw(width, height, left, top, pw, ph, false);                     \
-        if (pixels.empty()) {                                                                      \
-            return nullptr;                                                                        \
-        }                                                                                          \
-        jintArray out = env->NewIntArray(static_cast<jsize>(pixels.size()));                       \
+    JNIEXPORT jfloatArray JNICALL Java_##package##_reader_ui_CrtNative_pack(                       \
+        JNIEnv* env, jobject, jint sw, jint sh, jint ow, jint oh, jint lines, jboolean menu) {     \
+        Reader::Crt::Picture picture;                                                              \
+        picture.source_width = static_cast<float>(sw);                                             \
+        picture.source_height = static_cast<float>(sh);                                            \
+        picture.output_width = static_cast<float>(ow);                                             \
+        picture.output_height = static_cast<float>(oh);                                            \
+        float values[Reader::Crt::UniformFloats];                                                  \
+        Reader::Crt::Pack(Reader::Crt::Now(), picture, {lines, menu == JNI_TRUE}, values);         \
+        jfloatArray out = env->NewFloatArray(Reader::Crt::UniformFloats);                          \
         if (out != nullptr) {                                                                      \
-            env->SetIntArrayRegion(out, 0, static_cast<jsize>(pixels.size()),                      \
-                                   reinterpret_cast<const jint*>(pixels.data()));                  \
+            env->SetFloatArrayRegion(out, 0, Reader::Crt::UniformFloats, values);                  \
         }                                                                                          \
         return out;                                                                                \
+    }                                                                                              \
+    JNIEXPORT jfloatArray JNICALL Java_##package##_reader_ui_CrtNative_curve(JNIEnv* env, jobject, \
+                                                                             jboolean menu) {      \
+        float values[2] = {0.f, 0.f};                                                              \
+        if (Reader::Crt::Enabled()) {                                                              \
+            Reader::Crt::Curve(Reader::Crt::Now(), menu == JNI_TRUE, values);                      \
+        }                                                                                          \
+        jfloatArray out = env->NewFloatArray(2);                                                   \
+        if (out != nullptr) {                                                                      \
+            env->SetFloatArrayRegion(out, 0, 2, values);                                           \
+        }                                                                                          \
+        return out;                                                                                \
+    }                                                                                              \
+    JNIEXPORT jint JNICALL Java_##package##_reader_ui_CrtNative_revision(JNIEnv*, jobject) {       \
+        return static_cast<jint>(Reader::Crt::Revision());                                         \
     }                                                                                              \
     }

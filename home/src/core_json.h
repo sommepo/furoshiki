@@ -4,8 +4,7 @@
 #pragma once
 
 // core.json: what a core says of itself (reader_core_info), written out so that the program can
-// show the core's console, its settings and its file types without loading it
-// (home/docs/cores.md, "Lazy loading, settings, and save sync"). The desktop program and the
+// show the core's console, its settings and its file types without loading it. The desktop program and the
 // Android app write the same text; no Qt here.
 
 #include <string>

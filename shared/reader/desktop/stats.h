@@ -99,7 +99,7 @@ public:
     }
 };
 
-/// Counting rules shared with VN Library, so numbers from both readers mean the same thing.
+/// Reading day boundaries, session timing and character counts.
 namespace ReadingRules {
 /// A reading day starts at 04:01 local time; 04:00:59 still belongs to the previous day.
 inline constexpr int DayStartMinutes = 4 * 60 + 1;
@@ -138,7 +138,7 @@ inline constexpr qsizetype FreshWindow = 12;
 /**
  * Turns presented lines and elapsed time into reading activity for one game.
  *
- * Rules (shared with VN Library):
+ * Counting rules:
  *  - narrative characters exclude whitespace; choices are counted separately;
  *  - a source presented again is rereading, not unique text;
  *  - active time accrues only while reading is visible, not manually paused and within the

@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * The files PC game apps write for launchers ("frontends"), read as titles that start their game
- * at once (`android/AGENTS.md`, "Games another app exports").
+ * at once.
  *
  * - **GameNative** (`app.gamenative`), its *Frontend Sync* (Settings › Interface) or a game's
  *   *Export for frontend*: `<name>.steam`, `.epic`, `.gog`, `.amazon` or `.pcgame`, holding the

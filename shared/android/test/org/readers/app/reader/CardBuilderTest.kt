@@ -49,9 +49,9 @@ class CardBuilderTest {
 
     @Test
     fun clozePartsThePitchGraphOneFrequencyListAndKanji() {
-        assertEquals("ここの道を<br>|見張れ| &lt;now&gt;", fill("{cloze-prefix}|{cloze-body}|{cloze-suffix}"))
+        assertEquals("ここの道を|見張れ| &lt;now&gt;", fill("{cloze-prefix}|{cloze-body}|{cloze-suffix}"))
         assertEquals(
-            "ここの道を<br>見張れ &lt;now&gt;||",
+            "ここの道を見張れ &lt;now&gt;||",
             fill("{cloze-prefix}|{cloze-body}|{cloze-suffix}", context.copy(word = null, wordRange = null))
         )
         assertEquals("9000", fill("{single-frequency-bccwj}"))
@@ -193,8 +193,8 @@ class CardBuilderTest {
     fun theLinesBefore() {
         assertEquals("|", fill("{context}|{previous-sentence}"))
         val after = context.copy(before = listOf("一つ目", "二つ<目>\nの行"))
-        assertEquals("一つ目<br>二つ&lt;目&gt;<br>の行", fill("{context}", after))
-        assertEquals("二つ&lt;目&gt;<br>の行", fill("{previous-sentence}", after))
+        assertEquals("一つ目<br>二つ&lt;目&gt;の行", fill("{context}", after))
+        assertEquals("二つ&lt;目&gt;の行", fill("{previous-sentence}", after))
     }
 
     @Test
@@ -221,12 +221,12 @@ class CardBuilderTest {
 
     @Test
     fun sentenceMarkersEscapeTheGameText() {
-        assertEquals("ここの道を<br><b>見張れ</b> &lt;now&gt;", fill("{sentence}"))
-        assertEquals("ここの道を<br>見張れ &lt;now&gt;", fill("{sentence-plain}"))
-        // Anki's furigana filter ends a base at a space or a tag, so none is needed after <br>.
-        assertEquals("ここの 道[みち]を<br>見張[みは]れ &lt;now&gt;", fill("{sentence-furigana}"))
+        assertEquals("ここの道を<b>見張れ</b> &lt;now&gt;", fill("{sentence}"))
+        assertEquals("ここの道を見張れ &lt;now&gt;", fill("{sentence-plain}"))
+        // Anki's furigana filter starts a base after a space or a tag: the game's break before 見張 becomes the space.
+        assertEquals("ここの 道[みち]を 見張[みは]れ &lt;now&gt;", fill("{sentence-furigana}"))
         assertEquals(
-            "ここの<ruby>道<rt>みち</rt></ruby>を<br><ruby>見張<rt>みは</rt></ruby>れ &lt;now&gt;",
+            "ここの<ruby>道<rt>みち</rt></ruby>を<ruby>見張<rt>みは</rt></ruby>れ &lt;now&gt;",
             fill("{sentence-furigana-html}")
         )
         assertEquals("タロウ", fill("{speaker}"))
@@ -278,12 +278,12 @@ class CardBuilderTest {
         val sentenceOnly = CardContext(line = line, gameTitle = "G")
         // A note type made for words has the word as its first field, and Anki takes no note
         // whose first field is empty.
-        assertEquals("ここの道を<br>見張れ &lt;now&gt;", fill("{expression}", sentenceOnly))
+        assertEquals("ここの道を見張れ &lt;now&gt;", fill("{expression}", sentenceOnly))
         assertEquals(fill("{sentence-furigana}", sentenceOnly), fill("{furigana}", sentenceOnly))
         assertEquals(fill("{sentence-furigana-html}", sentenceOnly), fill("{furigana-html}", sentenceOnly))
         assertEquals("", fill("{reading}", sentenceOnly))
         assertEquals("", fill("{glossary}", sentenceOnly))
-        assertEquals("ここの道を<br>見張れ &lt;now&gt;", fill("{sentence}", sentenceOnly))
+        assertEquals("ここの道を見張れ &lt;now&gt;", fill("{sentence}", sentenceOnly))
     }
 
     @Test
@@ -484,5 +484,20 @@ class CardBuilderTest {
         assertEquals("{audio}", made["Audio"])
         assertEquals("{audio}", made["SentenceAudio"])
         assertEquals("{audio}{word-audio}", made["VocabAudio"])
+    }
+
+    @Test
+    fun escapesAnkiClozeSyntaxInSubstitutedValuesOnly() {
+        val word = context.word!!.copy(
+            entries = listOf(context.word!!.entries.first().copy(glossaryJson = """["If A, then {{c1::B}} and {{C2::C}}"]"""))
+        )
+        val clozeContext = context.copy(word = word)
+        val glossary = fill("{glossary}", clozeContext)
+        assertTrue(glossary.contains("&#123;&#123;c1::B}}"))
+        assertTrue(glossary.contains("&#123;&#123;C2::C}}"))
+        assertFalse(glossary.contains("{{c1::"))
+
+        val templated = fill("{{c1::{cloze-body}}}", clozeContext)
+        assertTrue(templated.startsWith("{{c1::"))
     }
 }

@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import org.readers.app.reader.cursor.HoverCursor
 import org.readers.app.reader.cursor.ReadMode
+import org.readers.app.reader.ui.PadNames
 import org.readers.app.reader.ui.PopupKeys
 import kotlin.math.abs
 
@@ -53,6 +54,10 @@ object ReaderInput {
     /** True when the reader keeps the key and the emulator must not get it. */
     fun onKey(event: KeyEvent): Boolean {
         val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (KeyEvent.isGamepadButton(code) || event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD)) {
+            PadNames.usedBy(event.device) // its buttons are named as this controller has them
+        }
         val playing = inGame()
         if (ReaderSession.isActive && ReadMode.onKey(event, playing)) return true
         when (event.action) {
@@ -130,6 +135,7 @@ object ReaderInput {
         if (!ReaderSession.isActive) return false
         if (maxOf(abs(event.getAxisValue(MotionEvent.AXIS_X)), abs(event.getAxisValue(MotionEvent.AXIS_Y)),
                 abs(event.getAxisValue(MotionEvent.AXIS_Z)), abs(event.getAxisValue(MotionEvent.AXIS_RZ))) > 0.4f) {
+            PadNames.usedBy(event.device)
             PopupKeys.inputFrom(pad = true) // a stick pushed: a controller is the input
         }
         // A trigger that reports itself as an axis only.

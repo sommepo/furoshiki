@@ -101,7 +101,6 @@ SettingsWindow::SettingsWindow(QWidget* parent, PlaySettings& play_, const QList
     tabs = new QTabWidget(this);
     // Each tab is one editor that a row of the settings pages opens (the rest are rows there).
     tabs->addTab(PopupTab(), QStringLiteral("Popup"));
-    tabs->addTab(CrtTab(), QStringLiteral("CRT"));
 #ifndef READER_NO_SAVE_SYNC
     tabs->addTab(SyncTab(), QStringLiteral("Save sync"));
 #endif
@@ -151,7 +150,6 @@ bool SettingsWindow::eventFilter(QObject* watched, QEvent* event) {
 
 void SettingsWindow::Refresh() {
     FillPopupRows();
-    FillCrtRows();
 #ifndef READER_NO_SAVE_SYNC
     LoadSync();
 #endif
@@ -182,8 +180,7 @@ void SettingsWindow::ShowTab(const QString& name) {
         if (tabs->tabText(i) == name) {
             tabs->setCurrentIndex(i);
             // Titled as the row that opened it is called.
-            setWindowTitle(name == QStringLiteral("CRT")            ? QStringLiteral("CRT filter")
-                           : name == QStringLiteral("Popup")        ? QStringLiteral("Popup editor")
+            setWindowTitle(name == QStringLiteral("Popup")          ? QStringLiteral("Popup editor")
                            : name == QStringLiteral("Achievements") ? QStringLiteral("RetroAchievements")
                            : name == QStringLiteral("Reading")      ? QStringLiteral("Recalculate reading time")
                                                                     : name);

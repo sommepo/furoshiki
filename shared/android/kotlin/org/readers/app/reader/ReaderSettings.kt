@@ -233,10 +233,10 @@ class ReaderSettings(context: Context) {
      */
     val wordMarkCommonRank get() = preferences.getInt(KEY_WORD_MARKS_COMMON, 2000).coerceIn(0, 100_000)
 
-    /** The colour of a weak word's underline (Jiten Reader's "young": #d08700). */
+    /** The colour of a weak word's underline. */
     val wordMarkWeakColor get() = preferences.getInt(KEY_WORD_MARKS_WEAK_COLOR, WORD_MARK_WEAK_DEFAULT)
 
-    /** The colour of a new word's underline (Jiten Reader's "new": #a566ef). */
+    /** The colour of a new word's underline. */
     val wordMarkNewColor get() = preferences.getInt(KEY_WORD_MARKS_NEW_COLOR, WORD_MARK_NEW_DEFAULT)
 
     /**

@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Lines that come from somewhere other than a core (docs/furoshiki-3.md, "Sources"): what a
+// Lines that come from somewhere other than a core: what a
 // texthooker sends over its WebSocket, text copied to the clipboard. From what arrived to one
 // line of Japanese text, and whether it is a new line: the rules Furochibi's cleaner
 // (furochibi/server/console_ocr/cleaner.py) has for that, as far as they apply to text that was

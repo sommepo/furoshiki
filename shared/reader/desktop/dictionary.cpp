@@ -317,7 +317,8 @@ QList<DictionaryInfo> DictionaryDatabase::Dictionaries() {
                                       QString::fromStdString(info.author), QString::fromStdString(info.description),
                                       QString::fromStdString(info.frequency_mode), info.priority, info.enabled,
                                       info.terms, info.metas, ScopeList(QString::fromStdString(info.scope)), info.media, info.kanji,
-                                      QString::fromStdString(info.index_url), QString::fromStdString(info.download_url)});
+                                      QString::fromStdString(info.index_url), QString::fromStdString(info.download_url),
+                                      QString::fromStdString(info.meta_mode)});
         }
 #endif
         return out;

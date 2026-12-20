@@ -3,7 +3,7 @@
 
 #pragma once
 
-// The OCR helper beside the program (docs/furoshiki-3.md, "The helper beside the program"):
+// The OCR helper beside the program:
 // Furochibi's service in its helper role, installed in a folder of its own on this computer
 // (../furochibi/windows/helper/install.ps1 makes C:\Readers\FurochibiHelper). That folder's
 // helper.json says where it answers, the picture source this device feeds there with its

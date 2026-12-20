@@ -1,0 +1,152 @@
+Scaled or rotated sprites with an alpha channel (Blit_Xform of an ARGB32 picture onto the RGB32
+screen, Xform_Blend2) are drawn faster, with the same pixels. In Ao no Kanata no Four Rhythm's
+flying scenes two large scaled characters and a scrolling 5760 x 1080 sky took 12 ms of a 16.7 ms
+frame on a Windows tablet (20 ms on a Linux desktop), all on one thread, and the sound ran dry.
+- Each row is walked only over the columns whose samples can reach the sprite (Xform_Reach), a
+  column more on each side; a sample outside it is transparent and changed nothing. A row whose
+  positions could wrap around 32 bits is walked whole.
+- A blend of 65536 pixels or more has its rows shared out by the host (BgiReader_RunRows in
+  bgi/reader_text.h, set in src/host/libretro/core.c): each row is written by one thread only.
+
+--- a/src/gfx/blit_xform.c
++++ b/src/gfx/blit_xform.c
+@@ -25,7 +25,11 @@
+  * identical shifts and saturation.
+  */
+ #include <math.h>
++#include <stdint.h>
+ #include "blit_internal.h"
++#ifdef BGI_READER
++#include "bgi/reader_text.h"
++#endif
+ 
+ // pmullw + psraw 7 (products stay within 16 bits here)
+ static inline int Mul7(int a, int w)
+@@ -460,21 +464,95 @@
+ 	}
+ }
+ 
++/* The columns i in [0, n) where lo <= start + i * step <= hi, as *from and
++ * *to (to exclusive; from == to when there are none).  Worked out in 64
++ * bits, so only for a row whose positions do not wrap around 32 bits: 0
++ * when they might, and then the caller takes the whole row. */
++static int Xform_Reach(int64_t start, int64_t step, int64_t lo, int64_t hi, int n, int* from, int* to)
++{
++	int64_t last = start + step * (int64_t)(n - 1), a, b;
++	if(start < INT32_MIN || start > INT32_MAX || last < INT32_MIN || last > INT32_MAX)
++		return 0;
++	if(step == 0)
++	{
++		*from = 0;
++		*to = start >= lo && start <= hi ? n : 0;
++		return 1;
++	}
++	if(step > 0)
++	{ // ceil((lo - start) / step) .. floor((hi - start) / step)
++		a = lo - start <= 0 ? -((start - lo) / step) : (lo - start + step - 1) / step;
++		b = hi - start >= 0 ? (hi - start) / step : -((start - hi + step - 1) / step);
++	}
++	else
++	{ // ceil((hi - start) / step) .. floor((lo - start) / step), step negative
++		int64_t s = -step;
++		a = start - hi <= 0 ? -((hi - start) / s) : (start - hi + s - 1) / s;
++		b = start - lo >= 0 ? (start - lo) / s : -((lo - start + s - 1) / s);
++	}
++	// a column more on each side: those go through the sampler as before, so a rounding here
++	// can never leave a pixel out
++	a = a - 1 < 0 ? 0 : a - 1;
++	b = b + 2 > n ? n : b + 2;
++	*from = (int)a;
++	*to = b > a ? (int)b : (int)a;
++	return 1;
++}
++
+ /* RGB32 <- ARGB32 with smooth or nearest sampling: alpha blend with
+  * weight ((a >> 1) * inv) >> 8; pixels with alpha < 2 (after filtering)
+- * are left alone */
+-static void Xform_Blend2(Bmp_t* dst, const XformMap_t* m, const Bmp_t* src, int level, int smooth)
+-{
+-	uint32_t inv = (uint32_t)(0x100 - level);
++ * are left alone.  A sample whose integer part is below -1 or at the far
++ * edge or beyond, either way, is transparent (Xform_Sample, Xform_Nearest)
++ * and leaves its pixel alone: each row is walked only over the columns
++ * whose samples can reach the source.
++ * Reader fork: a large blend's rows are shared out to a few threads
++ * (BgiReader_RunRows); each row is written by one of them only and the
++ * source is only read, so the picture is the same.  Two scaled sprites and
++ * a scrolling sky over a 1920 x 1080 scene of Ao no Kanata no Four Rhythm
++ * took 12 ms of a 16.7 ms frame on one thread, and the sound ran dry. */
++typedef struct Blend2Job
++{
++	Bmp_t* dst;
++	const XformMap_t* m;
++	const Bmp_t* src;
++	uint32_t inv;
++	int smooth;
++} Blend2Job_t;
++
++static void Xform_Blend2Rows(void* arg, int rowFrom, int rowTo)
++{
++	const Blend2Job_t* b = (const Blend2Job_t*)arg;
++	Bmp_t* dst = b->dst;
++	const XformMap_t* m = b->m;
++	const Bmp_t* src = b->src;
++	uint32_t inv = b->inv;
+ 	int i, j;
+ 	XformPos_t rowStart, p;
+-	XFORM_ROWS(*m, dst)
++	for(j = rowFrom; j < rowTo; j++)
+ 	{
+ 		uint32_t* d = (uint32_t*)ROW(dst, j);
+-		XFORM_COLS(*m, dst)
++		int from = 0, to = dst->w, fy, ty;
++		// row j's start: the same 32 bits as j steps of the additions of XFORM_ROWS
++		rowStart.x = (int32_t)((uint32_t)m->startX + (uint32_t)j * (uint32_t)m->rowX);
++		rowStart.y = (int32_t)((uint32_t)m->startY + (uint32_t)j * (uint32_t)m->rowY);
++		if(Xform_Reach(rowStart.x, m->colX, -65536, (int64_t)src->w * 65536 - 1, dst->w, &from, &to) &&
++			Xform_Reach(rowStart.y, m->colY, -65536, (int64_t)src->h * 65536 - 1, dst->w, &fy, &ty))
++		{
++			from = fy > from ? fy : from;
++			to = ty < to ? ty : to;
++		}
++		else
++		{
++			from = 0;
++			to = dst->w;
++		}
++		// p at column `from`: the same 32 bits as `from` steps of the loop's additions
++		p.x = (int32_t)((uint32_t)rowStart.x + (uint32_t)from * (uint32_t)m->colX);
++		p.y = (int32_t)((uint32_t)rowStart.y + (uint32_t)from * (uint32_t)m->colY);
++		for(i = from; i < to; i++, p.x += m->colX, p.y += m->colY)
+ 		{
+ 			uint32_t sv, a7;
+-			if(smooth)
++			if(b->smooth)
+ 				sv = Xform_SamplePixel(src, p);
+ 			else if(!Xform_Nearest(src, p, &sv))
+ 				continue;
+@@ -486,6 +564,24 @@
+ 	}
+ }
+ 
++static void Xform_Blend2(Bmp_t* dst, const XformMap_t* m, const Bmp_t* src, int level, int smooth)
++{
++	Blend2Job_t b;
++	b.dst = dst;
++	b.m = m;
++	b.src = src;
++	b.inv = (uint32_t)(0x100 - level);
++	b.smooth = smooth;
++#ifdef BGI_READER
++	if(BgiReader_RunRows && (int64_t)dst->w * dst->h >= 65536) // (a smaller one is not worth the threads' start)
++	{
++		BgiReader_RunRows(Xform_Blend2Rows, &b, dst->h);
++		return;
++	}
++#endif
++	Xform_Blend2Rows(&b, 0, dst->h);
++}
++
+ /* Draw src rotated and scaled onto an RGB32 destination (see bitmap.h for
+  * the geometry).  A trivial transform (integer translation inside the
+  * source) is a Blit_Blend of the matching sub-view in any mode; otherwise

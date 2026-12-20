@@ -8,7 +8,7 @@ import org.readers.app.reader.model.TextLine
 /**
  * Turns presented lines and elapsed time into reading activity for one game.
  *
- * Rules (shared with VN Library):
+ * Counting rules:
  *  - narrative characters exclude whitespace; choices are counted separately;
  *  - only Japanese characters count (kana and kanji), not punctuation, symbols or Latin text;
  *  - a line shown again within the same session (the same source, or the same text as one of

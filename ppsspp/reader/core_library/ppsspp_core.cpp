@@ -108,7 +108,7 @@ const reader_core_setting Settings[] = {
     {"psp.confirm", "Confirm button", READER_CORE_SETTING_CHOICE, "circle", 0, 0, 0, READER_CHOICES(ConfirmChoices)},
     {"psp.texture_filter", "Texture filtering", READER_CORE_SETTING_CHOICE, "auto", 0, 0, 0, READER_CHOICES(FilterChoices)},
     {"psp.cpu", "CPU emulation", READER_CORE_SETTING_CHOICE, "jit", 0, 0, 0, READER_CHOICES(CpuChoices)},
-    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, 0, 0, nullptr, 0},
+    {READER_CORE_SETTING_CRT, nullptr, READER_CORE_SETTING_TEXT, "", 0, READER_CORE_CRT_SCREENS, 0, nullptr, 0},
     {READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0},
 };
 // The choices' names as the pages show them, one list per row of Settings (null: none).

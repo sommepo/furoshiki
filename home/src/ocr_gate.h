@@ -3,12 +3,9 @@
 
 #pragma once
 
-// What keeps reading a core's own picture by OCR cheap (core_ocr.h; docs/furoshiki-3.md, "A
-// core's game read by OCR"): a picture goes to the helper only while what stands in the game's
-// boxes changes, and a moment longer, so that the helper's stabiliser sees it stand still and
-// reads it once. While the boxes look the same nothing is sent (but one picture now and then,
-// which keeps the helper's feed). And where the helper's places for a line's characters, given
-// in the whole picture, are on the console's screens. No Qt widgets, no network: tested.
+// Send changed regions until the OCR stabiliser sees a stable frame.
+// Periodic unchanged frames keep the feed alive. Map the resulting character
+// coordinates from the full image to individual console screens.
 
 #include <QImage>
 #include <QList>

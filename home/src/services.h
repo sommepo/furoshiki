@@ -12,11 +12,8 @@
 #include <QStringList>
 
 /**
- * Companion service addresses announced by a paired save sync server (docs/pairing.md, "The
- * other services"): the study tracker, Furochibi service, playthrough guides, Files downloads, and
- * remote Anki. Addresses are stored per device in QSettings ("services/<name>"), populated from a
- * pairing link or queried from the paired save sync server so one link configures all services.
- * Dev builds only (public builds omit save sync pairing).
+ * Cache companion service addresses in QSettings under services/<name>.
+ * A pairing link or the paired sync server supplies the addresses.
  *
  * Requests use the system curl binary (matching hook fetching) so HTTPS works without bundling
  * TLS libraries in Windows packages.
