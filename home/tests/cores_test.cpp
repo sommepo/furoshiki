@@ -51,6 +51,7 @@
 #include "reader/core/engine.h"
 #include "reader/core/recording.h"
 #include "libretro/save_watch.h"
+#include "../../azahar/src/reader_core_library/old_saves.h"
 #include "reader/core/registers.h"
 #include "reader/desktop/catalog.h"
 #include "reader/desktop/screen_text.h"
@@ -339,6 +340,75 @@ void TestShortcuts() {
 
 /// A preset combo beside a shortcut's one button (controller_map.h, SetCombo): kept with the
 /// button, moved from another action, cycled through the presets, in a console's own layer.
+/// The 3DS saves of an earlier version, copied into the program's folder (old_saves.h).
+void TestOldSaves() {
+    namespace fs = std::filesystem;
+    QTemporaryDir made;
+    const fs::path from = fs::u8path(made.path().toStdString()) / "old", to = fs::u8path(made.path().toStdString()) / "new" / "Azahar";
+    const std::string card = "sdmc/Nintendo 3DS/0/0/", memory = "nand/data/0/";
+    const auto write = [](const fs::path& file, const std::string& text) {
+        fs::create_directories(file.parent_path());
+        std::ofstream{file, std::ios::binary} << text;
+    };
+    const auto read = [](const fs::path& file) {
+        std::ifstream in{file, std::ios::binary};
+        return in ? std::string{std::istreambuf_iterator<char>{in}, {}} : std::string{"(none)"};
+    };
+    // Nothing to copy: no folder is made and no note is left.
+    CHECK(ReaderCore::OldSaves::Copy(from, to).copied == 0);
+    CHECK(!fs::exists(to));
+
+    write(from / (card + "title/00040000/0000aaaa/data/00000001/save"), "a old");
+    write(from / (card + "title/00040000/0000aaaa/data/00000001.metadata"), "a meta");
+    write(from / (card + "title/00040000/0000aaaa/content/00000000.app"), "not a save");
+    write(from / (card + "title/00040000/0000bbbb/data/00000001/save"), "b old");
+    write(from / (card + "title/00040000/0000bbbb/data/00000001/only-old"), "b extra");
+    write(from / (card + "title/00040000/0000cccc/data/00000001/save"), "c old");
+    write(from / (card + "extdata/00000000/00000123/user/file"), "extra");
+    write(from / (memory + "extdata/00048000/f000000b/user/gamecoin.dat"), "coins");
+    write(from / (memory + "sysdata/00010017/00000000/config"), "config");
+    write(from / "sysdata/seeddb.bin", "seeds");
+    write(from / "shaders/cache.bin", "shaders");
+    const auto day = fs::file_time_type::clock::now() - std::chrono::hours(48);
+    fs::last_write_time(from / (card + "title/00040000/0000aaaa/data/00000001/save"), day);
+    // The new folder has b's save already, and an empty folder for c's.
+    write(to / (card + "title/00040000/0000bbbb/data/00000001/save"), "b new");
+    fs::create_directories(to / (card + "title/00040000/0000cccc/data"));
+
+    const auto result = ReaderCore::OldSaves::Copy(from, to);
+    CHECK(result.copied == 6 && result.present == 1 && result.failed == 0);
+    CHECK(read(to / (card + "title/00040000/0000aaaa/data/00000001/save")) == "a old");
+    CHECK(read(to / (card + "title/00040000/0000aaaa/data/00000001.metadata")) == "a meta");
+    CHECK(fs::last_write_time(to / (card + "title/00040000/0000aaaa/data/00000001/save")) ==
+          fs::last_write_time(from / (card + "title/00040000/0000aaaa/data/00000001/save")));
+    CHECK(!fs::exists(to / (card + "title/00040000/0000aaaa/content")));
+    // The save that was here stays as it was, with none of the other's files among its own.
+    CHECK(read(to / (card + "title/00040000/0000bbbb/data/00000001/save")) == "b new");
+    CHECK(!fs::exists(to / (card + "title/00040000/0000bbbb/data/00000001/only-old")));
+    CHECK(read(to / (card + "title/00040000/0000cccc/data/00000001/save")) == "c old");
+    CHECK(read(to / (card + "extdata/00000000/00000123/user/file")) == "extra");
+    CHECK(read(to / (memory + "extdata/00048000/f000000b/user/gamecoin.dat")) == "coins");
+    CHECK(read(to / (memory + "sysdata/00010017/00000000/config")) == "config");
+    CHECK(read(to / "sysdata/seeddb.bin") == "seeds");
+    CHECK(!fs::exists(to / "shaders") && !fs::exists(to / "copying"));
+    // The old folder keeps everything.
+    CHECK(read(from / (card + "title/00040000/0000aaaa/data/00000001/save")) == "a old");
+    CHECK(read(from / (card + "title/00040000/0000bbbb/data/00000001/save")) == "b old");
+    // Done once: a save deleted here later does not come back.
+    fs::remove_all(to / (card + "title/00040000/0000aaaa"));
+    CHECK(ReaderCore::OldSaves::Copy(from, to).copied == 0);
+    CHECK(!fs::exists(to / (card + "title/00040000/0000aaaa")));
+    // A save that cannot be copied leaves nothing half done and no note, so it is tried again.
+    const fs::path blocked = to.parent_path() / "blocked";
+    write(blocked / (card + "title"), "a file where the folder should be");
+    const auto failed = ReaderCore::OldSaves::Copy(from, blocked);
+    CHECK(failed.failed == 3 && failed.copied == 4);
+    CHECK(!fs::exists(blocked / "old-saves-copied.txt") && !fs::exists(blocked / "copying"));
+    fs::remove(blocked / (card + "title"));
+    const auto again = ReaderCore::OldSaves::Copy(from, blocked);
+    CHECK(again.failed == 0 && again.copied == 3 && again.present == 4);
+}
+
 void TestCombos() {
     using namespace Home;
     QHash<QString, QString> kept; // "console|key" to value
@@ -1596,6 +1666,7 @@ int main(int argc, char** argv) {
     TestWordWalk();
     TestShortcuts();
     TestCombos();
+    TestOldSaves();
     TestDeckGrips();
     TestLayoutCloseAudioBackdate();
     TestIdentify();
@@ -2070,6 +2141,15 @@ int main(int argc, char** argv) {
                                                            QString::fromUtf8(info.file_types[0])).toUtf8();
                 char id[64] = {}, title[128] = {};
                 CHECK(real->api->identify(missing.constData(), id, sizeof(id), title, sizeof(title)) != 0);
+                if (std::strcmp(info.key, "3ds") == 0 && READER_CORE_HAS_FIELD(*real->api, save_locations)) {
+                    // Asked before any game has started, its saves are in the folder it was given.
+                    std::string where;
+                    real->api->save_locations("0004000000078B00", [](void* context, const reader_core_save_location* at) {
+                        *static_cast<std::string*>(context) = at->path;
+                    }, &where);
+                    CHECK(where.rfind(data.toStdString() + "/Azahar/sdmc/", 0) == 0);
+                    std::printf("3DS saves: %s\n", where.c_str());
+                }
                 if (real_session.LoadGame(missing.constData(), session_error)) {
                     CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, info.app_key) == 0);
                     for (int i = 0; i < 500 && !real_session.Ended(); ++i) {

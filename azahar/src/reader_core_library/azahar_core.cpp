@@ -15,11 +15,15 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include <fmt/format.h>
+#include "common/common_paths.h"
 #include "common/file_util.h"
 #include "core/core.h"
 #include "core/frontend/emu_window.h"
@@ -36,6 +40,7 @@
 
 #include "libretro.h"
 #include "libretro_core.h"
+#include "old_saves.h"
 
 namespace {
 
@@ -292,12 +297,74 @@ bool ScreenRects(float rects[2][4]) {
     return true;
 }
 
+// ---- Where the saves are ----
+
+/// Azahar's own folder, where this core kept the saves when Azahar chose its folders before the
+/// program's had been set: what FileUtil::SetUserPath("") chooses. Empty when there is none.
+std::filesystem::path OldUserFolder() {
+    namespace fs = std::filesystem;
+    std::error_code error;
+#ifdef _WIN32
+    const fs::path beside = fs::u8path(FileUtil::GetExeDirectory()) / USERDATA_DIR;
+    return fs::is_directory(beside, error)
+               ? beside
+               : fs::u8path(FileUtil::AppDataRoamingDirectory()) / EMU_DATA_DIR;
+#else
+    const fs::path beside = fs::current_path(error) / USERDATA_DIR;
+    if (!error && fs::exists(beside, error)) {
+        return beside;
+    }
+    if (const char* data = std::getenv("XDG_DATA_HOME"); data != nullptr) {
+        return fs::path{data} / EMU_DATA_DIR;
+    }
+    const char* home = std::getenv("HOME");
+    return home != nullptr ? fs::path{home} / ".local" / "share" / EMU_DATA_DIR : fs::path{};
+#endif
+}
+
+/// Gives Azahar the program's folder before anything asks it for one. Azahar's libretro build does
+/// so only as a game loads, and FileUtil keeps the first folders it chose: a question asked
+/// earlier (which game a file is, where its saves are) would put all saves in Azahar's own folder.
+void SetUserFolder() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        std::string folder = ReaderLibretro::SavesFolder();
+        if (folder.empty()) {
+            return;
+        }
+        // The name is ParseStorageOptions's (citra_libretro/core_settings.cpp).
+        folder += folder.ends_with('/') ? "Azahar/" : "/Azahar/";
+        if (!FileUtil::CreateFullPath(folder)) {
+            ReaderLibretro::Log(READER_CORE_LOG_ERROR, "3DS saves: cannot make " + folder);
+            return;
+        }
+        FileUtil::SetUserPath(folder);
+        try {
+            const std::filesystem::path old = OldUserFolder();
+            if (old.empty()) {
+                return;
+            }
+            const auto result = ReaderCore::OldSaves::Copy(old, std::filesystem::u8path(folder));
+            if (result.copied + result.present + result.failed > 0) {
+                ReaderLibretro::Log(
+                    result.failed > 0 ? READER_CORE_LOG_ERROR : READER_CORE_LOG_INFO,
+                    fmt::format("3DS saves of an earlier version: {} copied, {} already here, {} failed",
+                                result.copied, result.present, result.failed));
+            }
+        } catch (const std::exception& problem) {
+            ReaderLibretro::Log(READER_CORE_LOG_ERROR,
+                                std::string{"3DS saves of an earlier version: "} + problem.what());
+        }
+    });
+}
+
 // ---- What a game file is, without running it ----
 
 int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t title_size) {
     if (path == nullptr || id == nullptr || id_size == 0) {
         return -1;
     }
+    SetUserFolder();
     try {
         const std::unique_ptr<Loader::AppLoader> loader = Loader::GetLoader(path);
         u64 program_id = 0;
@@ -423,6 +490,7 @@ int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* c
     if (program_id == 0 || each == nullptr) {
         return -1;
     }
+    SetUserFolder();
     const std::string folder = SaveDataOf(program_id);
     const reader_core_save_location where{sizeof(reader_core_save_location), READER_CORE_SAVE_FOLDER, game_id,
                                           folder.c_str()};
@@ -466,6 +534,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.write_memory = &WriteMemory;
     glue.hooks_changed = &HooksChanged;
     glue.identify = &Identify;
+    glue.before_load = &SetUserFolder;
     glue.apply_setting = &ApplySetting;
     glue.fixed_options = FixedOptions;
     glue.option_settings = OptionSettings;

@@ -10,6 +10,7 @@ set(READER_CORES_DIR "${PROJECT_SOURCE_DIR}/../cores")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/shim/reader/core/crt.h" "#pragma once\n#include \"core/reader/crt.h\"\n")
 target_sources(citra_libretro PRIVATE
     azahar_core.cpp
+    old_saves.h
     ${READER_CORES_DIR}/libretro/libretro_core.cpp
     ${READER_CORES_DIR}/libretro/libretro_core.h)
 target_include_directories(citra_libretro PRIVATE ${PROJECT_SOURCE_DIR}/src ${READER_CORES_DIR}
