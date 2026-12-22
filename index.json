@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-22T19:44:23Z",
+ "generated": "2026-12-22T19:44:47Z",
  "cores": [
   {
    "id": "armsx2",
@@ -194,27 +194,27 @@
    "id": "pcsx2",
    "releases": [
     {
-     "revision": 2,
+     "revision": 3,
      "platforms": {
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r2/pcsx2-r2-linux-x64.zip",
-       "size": 42838087,
-       "unpacked_size": 115322815,
-       "sha256": "897930d32231f8e88ec70e9a98cc8fdd04c5e66ec053e26b7780aeb67b7565bf"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r3/pcsx2-r3-linux-x64.zip",
+       "size": 42906115,
+       "unpacked_size": 115476984,
+       "sha256": "dd4cd7f463777ec1fb7cd28d695e3c7c70daa16c7d3ef1da44e15d193f888c71"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r2/pcsx2-r2-windows-x64.zip",
-       "size": 11377601,
-       "unpacked_size": 31089567,
-       "sha256": "f1a28c689b6b81febba45d6fd478793ffe23c8e33c503c99b4afd52cbefcaeea"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r3/pcsx2-r3-windows-x64.zip",
+       "size": 11392869,
+       "unpacked_size": 31126944,
+       "sha256": "7a68bcb5b9c116429f9ec8b6a8d1775a9b17bb03d89ab646bddb466f7637c2df"
       }
      },
      "upstream_version": "2.8.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-pcsx2-r2",
-     "notes": "PlayStation 2 core, revision 2. Built from the same source as the System 4 and BGI cores."
+     "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
+     "source_tag": "cores-pcsx2-r3",
+     "notes": "Changing the disc no longer ends the game, and the later discs of a game now use the same memory card as the first one. Before this, a later disc could get an empty card of its own and not find your saves.\n\nOn Windows, PS2 games with more than one disc now start. In 0.7.1 they could fail with a message that the file does not exist.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps2",
