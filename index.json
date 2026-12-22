@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-22T12:28:21Z",
+ "generated": "2026-12-22T17:29:42Z",
  "cores": [
   {
    "id": "armsx2",
@@ -51,33 +51,33 @@
    "id": "azahar",
    "releases": [
     {
-     "revision": 2,
+     "revision": 3,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r2/azahar-r2-android-arm64.zip",
-       "size": 8515701,
-       "unpacked_size": 25379917,
-       "sha256": "e6b39db8281539039d76a48dfdefaee7dda7a4b5c157f4e921cc86fcc180fdbc"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r3/azahar-r3-android-arm64.zip",
+       "size": 8542744,
+       "unpacked_size": 25460386,
+       "sha256": "2cbdd6e230721f7d73b82693120f6badd146eb08afe2cf7063cfc4b6f3cd0c4f"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r2/azahar-r2-linux-x64.zip",
-       "size": 10072692,
-       "unpacked_size": 27359505,
-       "sha256": "de1004c7716b1a5d20787facbbf6158d5734cbcd465358f2fc7ec61502ffa631"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r3/azahar-r3-linux-x64.zip",
+       "size": 10108511,
+       "unpacked_size": 27464286,
+       "sha256": "44527450ebc14f66023c72e6f0547b8c3ade66cb56188785dd03252d300ffa8d"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r2/azahar-r2-windows-x64.zip",
-       "size": 9419143,
-       "unpacked_size": 26217682,
-       "sha256": "f6e0a7c7c5b662db9eda84b68d630f249f9fb739be8bce2d41a8e0ac9a10f63b"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-azahar-r3/azahar-r3-windows-x64.zip",
+       "size": 9456214,
+       "unpacked_size": 26317343,
+       "sha256": "32715311e922094287464fbf53c3be14d86c036d30bfda5551296705589d7102"
       }
      },
      "upstream_version": "2126.1.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-azahar-r2",
-     "notes": "Nintendo 3DS core, revision 2. Built from the same source as the System 4 and BGI cores."
+     "source_commit": "771151e3322bbf1d7bb52f85e51654e8a42b4bb9",
+     "source_tag": "cores-azahar-r3",
+     "notes": "Nintendo 3DS core, revision 3. Your 3DS saves are now kept in Furoshiki's folder with your other saves. They used to go to a separate folder outside it. On Android that could make 3DS games close as soon as you started them, and they start now. On Windows and Linux, Furoshiki copies your older saves over the first time you open a 3DS game after updating. It doesn't replace anything, and your old folder stays as it is. This also brings the new kinds of CRT screen. 3DS save states still can't be loaded, even though saving one looks like it works, so use the game's own save before you quit. Needs Furoshiki 0.7.0 or later."
     }
    ],
    "console": "3ds",
