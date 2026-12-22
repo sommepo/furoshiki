@@ -55,6 +55,7 @@
 #include "reader/core/crt.h"
 #include "reader/core/disc_sets.h"
 #include "reader/core/emulator.h"
+#include "disc_list.h"
 #include "reader_core.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -813,32 +814,79 @@ void ApplyPad() {
     }
 }
 
-// ---- Discs: a set's discs (an .m3u), as the game's thread last saw them ----
+// ---- Discs: the one the game was started with, or a set's (an .m3u), then those added ----
 
+ReaderCore::DiscList g_discs;                ///< The first is the game's own file, a set's too.
+std::atomic<int32_t> g_disc_put_in{0};       ///< The file of g_discs last put in.
+std::vector<std::string> g_set_labels;       ///< A set's discs; the game's thread.
+std::atomic<int32_t> g_first_count{1};       ///< How many discs the first file holds.
 std::atomic<uint32_t> g_disc_count{0};
 std::atomic<int32_t> g_disc_current{-1};
 std::mutex g_disc_labels_mutex;
 std::vector<std::string> g_disc_labels;
 
+/// Before the game's thread starts.
+void StartDiscs(const char* game) {
+    g_discs.Start(game);
+    g_disc_put_in = 0;
+    g_set_labels.clear();
+    g_first_count = 1;
+}
+
+/// A file of g_discs as the disc the program knows it by: after all the discs of the first file.
+int32_t DiscOfFile(int32_t file) {
+    return file <= 0 ? file : g_first_count.load() - 1 + file;
+}
+
 void RefreshDiscs() {
-    std::vector<std::string> labels;
     int32_t current = -1;
     if (System::IsValid() && System::HasMedia()) {
         if (System::HasMediaSubImages()) {
+            g_set_labels.clear();
             for (u32 i = 0; i < System::GetMediaSubImageCount(); ++i) {
                 std::string title = System::GetMediaSubImageTitle(i);
-                labels.push_back(title.empty() ? "Disc " + std::to_string(i + 1) : title);
+                g_set_labels.push_back(title.empty() ? "Disc " + std::to_string(i + 1) : title);
             }
+            g_first_count = std::max<int32_t>(1, static_cast<int32_t>(g_set_labels.size()));
             current = static_cast<int32_t>(System::GetMediaSubImageIndex());
         } else {
-            labels.push_back("Disc 1");
-            current = 0;
+            // By its file: a loaded state may have put another of the discs in.
+            const int32_t file = g_discs.Find(System::GetMediaFileName());
+            current = DiscOfFile(file >= 0 ? file : g_disc_put_in.load());
         }
+    }
+    std::vector<std::string> labels = g_set_labels;
+    if (labels.empty()) {
+        labels.push_back(g_discs.Label(0));
+    }
+    for (uint32_t file = 1; file < g_discs.Count(); ++file) {
+        labels.push_back(g_discs.Label(static_cast<int32_t>(file)));
     }
     g_disc_count = static_cast<uint32_t>(labels.size());
     g_disc_current = current;
     std::scoped_lock lock{g_disc_labels_mutex};
     g_disc_labels = std::move(labels);
+}
+
+/// Puts a disc in; the game's thread.
+bool PutDiscIn(int32_t index) {
+    const int32_t in_first = g_first_count.load();
+    const int32_t file = index < in_first ? 0 : index - in_first + 1;
+    const std::string path = g_discs.File(file);
+    if (path.empty()) {
+        return false;
+    }
+    if (file != 0 || g_set_labels.empty()) {
+        if (!System::InsertMedia(path.c_str())) {
+            return false;
+        }
+    } else if ((!System::HasMediaSubImages() && !System::InsertMedia(path.c_str())) ||
+               (System::GetMediaSubImageIndex() != static_cast<u32>(index) &&
+                !System::SwitchMediaSubImage(static_cast<u32>(index)))) {
+        return false;
+    }
+    g_disc_put_in = file;
+    return true;
 }
 
 /// Tells the program where the picture is in its window, when that changed.
@@ -1090,10 +1138,13 @@ void OnRunningGameChanged(const std::string& code, const std::string& title, voi
     if (!g_running_game.empty() && g_running_game == code) {
         return;
     }
-    GameStopped();
+    // Another disc went in while the console runs: the program is told of the new game, not that
+    // the game stopped, which is the console's end (OnShutdown). A disc without a code leaves the
+    // game as it was.
     if (code.empty()) {
         return;
     }
+    g_pending_game.reset();
     StartingGame game{code, title};
     std::string executable_name;
     std::vector<u8> executable;
@@ -1336,6 +1387,7 @@ int32_t LoadGame(const char* game) {
         return -1;
     }
     Stop();
+    StartDiscs(game);
     g_thread = std::thread(GameThread, std::string(game));
     return 0;
 }
@@ -1435,8 +1487,8 @@ int32_t DiscInsert(int32_t index) {
             if (index < 0) {
                 System::RemoveMedia();
                 done = true;
-            } else if (System::HasMediaSubImages()) {
-                done = System::SwitchMediaSubImage(static_cast<u32>(index));
+            } else {
+                done = PutDiscIn(index);
             }
         }
         RefreshDiscs();
@@ -1448,18 +1500,11 @@ int32_t DiscInsert(int32_t index) {
 }
 
 int32_t DiscAdd(const char* path) {
-    // A disc by its file, in place of the one in (a PlayStation has no list of its own).
-    if (!g_thread.joinable() || path == nullptr) {
-        return -1;
+    const int32_t file = g_thread.joinable() && path != nullptr ? g_discs.Add(path) : -1;
+    if (file >= 0) {
+        RunLater([] { RefreshDiscs(); });
     }
-    RunLater([file = std::string(path)] {
-        const bool done = System::IsValid() && System::InsertMedia(file.c_str());
-        RefreshDiscs();
-        if (STATION_HOST_HAS(disc_changed)) {
-            g_host->disc_changed(g_host->user, done ? g_disc_current.load() : -1, done ? 0 : 1);
-        }
-    });
-    return 0;
+    return DiscOfFile(file);
 }
 
 int32_t SetPortDevice(uint32_t port, uint32_t device) {

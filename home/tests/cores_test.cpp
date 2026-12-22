@@ -52,6 +52,7 @@
 #include "reader/core/recording.h"
 #include "libretro/save_watch.h"
 #include "../../azahar/src/reader_core_library/old_saves.h"
+#include "../../cores/disc_list.h"
 #include "reader/core/registers.h"
 #include "reader/desktop/catalog.h"
 #include "reader/desktop/screen_text.h"
@@ -336,6 +337,27 @@ void TestShortcuts() {
     CHECK(PadShortcuts::Conflict(QStringLiteral("west")).contains(QStringLiteral("audio")) &&
           PadShortcuts::Conflict(QStringLiteral("east")).contains(QStringLiteral("more")) &&
           !PadShortcuts::Conflict(QStringLiteral("north")).contains(QStringLiteral("audio")));
+}
+
+void TestDiscList() {
+    QTemporaryDir folder;
+    const auto made = [&](const char* name) {
+        QFile file(folder.filePath(QString::fromUtf8(name)));
+        CHECK(file.open(QIODevice::WriteOnly));
+        return folder.filePath(QString::fromUtf8(name)).toStdString();
+    };
+    const std::string first = made("物語 (Disc 1).chd"), second = made("物語 (Disc 2).chd");
+    ReaderCore::DiscList discs;
+    CHECK(discs.Count() == 0 && discs.File(0).empty() && discs.Find(first) == -1);
+    discs.Start(first);
+    // Added, not put in: the first stays disc 0, and one that is there keeps its place.
+    CHECK(discs.Add(second) == 1 && discs.Add(first) == 0 && discs.Add(second) == 1);
+    CHECK(discs.Add(folder.filePath(QStringLiteral("none.chd")).toStdString()) == -1 && discs.Add("") == -1);
+    CHECK(discs.Count() == 2 && discs.File(0) == first && discs.File(1) == second && discs.File(2).empty() && discs.File(-1).empty());
+    CHECK(discs.Find(second) == 1 && discs.Label(0) == "物語 (Disc 1)" && discs.Label(1) == "物語 (Disc 2)");
+    // The next game has its own.
+    discs.Start(second);
+    CHECK(discs.Count() == 1 && discs.File(0) == second);
 }
 
 /// A preset combo beside a shortcut's one button (controller_map.h, SetCombo): kept with the
@@ -1667,6 +1689,7 @@ int main(int argc, char** argv) {
     TestShortcuts();
     TestCombos();
     TestOldSaves();
+    TestDiscList();
     TestDeckGrips();
     TestLayoutCloseAudioBackdate();
     TestIdentify();

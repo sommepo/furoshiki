@@ -83,8 +83,10 @@
 #include "reader/core_library/wide_patches.h"
 #include "reader/core/crt.h"
 #include "reader/core/emulator.h"
+#include "reader/core/card_choice.h"
 #include "reader/core/memory_card.h"
 #include "reader/core_library/ps2_settings.h"
+#include "disc_list.h"
 #include "reader_core.h"
 
 // Down here: X11's names clash with everything.
@@ -816,15 +818,17 @@ void RequestStop() {
 
 std::string g_serial;
 uint32_t g_crc = 0;
-bool g_loaded = false;
+bool g_loaded = false;      ///< The program knows of the game that runs now
+bool g_told_running = false; ///< It was told of a game since the console started
 std::mutex g_card_mutex;
 std::string g_card_file; ///< The running game's own card, or none
 
 void Unload() {
-    if (!g_loaded) {
+    g_loaded = false;
+    if (!g_told_running) {
         return;
     }
-    g_loaded = false;
+    g_told_running = false;
     if (g_host->game_stopped != nullptr) {
         g_host->game_stopped(g_host->user);
     }
@@ -864,7 +868,14 @@ void OnGameChanged(const std::string& serial, uint32_t crc, const std::string& t
     if (g_loaded && serial == g_serial && crc == g_crc) {
         return;
     }
-    Unload();
+    // With no disc in, PCSX2 names the console's own program: the game waits for its disc.
+    if (g_told_running && serial == BiosSerial) {
+        return;
+    }
+    // The console goes on through a changed disc, an open tray and a game's next program: the
+    // program is told of the game that comes, and that the game stopped only at the console's
+    // end (OnShutdown).
+    g_loaded = false;
     g_serial = serial;
     g_crc = crc;
     // The console's own menu has no serial, and a disc that is only being looked at has no
@@ -882,6 +893,7 @@ void OnGameChanged(const std::string& serial, uint32_t crc, const std::string& t
         g_host->module_loaded(g_host->user, "main", 0, Ps2MemSize::ExposedRam, build);
     }
     g_loaded = true;
+    g_told_running = true;
     // The profile goes in now.
     if (g_host->game_loaded != nullptr) {
         g_host->game_loaded(g_host->user, serial.c_str(), title.c_str());
@@ -904,7 +916,13 @@ std::string CardOf(const std::string& serial) {
     return Path::Combine(Path::Combine(g_paths.saves, serial), "card.ps2");
 }
 
-void BeforeMemoryCards(const std::string& serial, const std::string& title) {
+void BeforeMemoryCards(const std::string& disc, const std::string& title) {
+    // The game's card stays in while the tray is open (OnGameChanged).
+    if (g_told_running && (disc.empty() || disc == BiosSerial)) {
+        return;
+    }
+    // Every disc of a game has its first disc's card; save sync has it under that serial.
+    const std::string serial = CardSerialOf(g_paths.saves, disc);
     // A game's own card in the first slot, as the app keeps it ("reader-saves/<serial>/card.ps2"
     // of its memory cards folder): here "<serial>/card.ps2" in the saves folder the program
     // gave, so that the app's folder of a game can be brought over as it is. The console's own
@@ -913,6 +931,11 @@ void BeforeMemoryCards(const std::string& serial, const std::string& title) {
     const std::string card = game ? CardOf(serial) : std::string{};
     {
         std::scoped_lock lock{g_card_mutex};
+        // The card that is in, for another disc or program of the game: it is open, so save
+        // sync must not put another file in its place.
+        if (game && g_card_file == card) {
+            return;
+        }
         g_card_file = card;
     }
     if (!game) {
@@ -1453,19 +1476,29 @@ void ApplySettings(const reader_core_setting_value* values, uint32_t count) {
     }
 }
 
-void NoteDisc(const std::string& file);
+void StartDiscs(const char* game);
+
+/// A file's path as the system writes it. On Windows PCSX2 opens files by extended-length paths,
+/// which take only '\\', and a program may give '/'.
+std::string NativePath(std::string path) {
+#ifdef _WIN32
+    std::replace(path.begin(), path.end(), '/', '\\');
+#endif
+    return path;
+}
 
 int32_t LoadGame(const char* game) {
     if (g_host == nullptr || game == nullptr || *game == '\0') {
         return -1;
     }
     Stop();
-    NoteDisc(game);
+    const std::string file = NativePath(game);
+    StartDiscs(file.c_str());
     {
         std::scoped_lock lock{g_queue_mutex};
         g_queue.clear();
     }
-    g_thread = std::thread(CpuThread, std::string(game));
+    g_thread = std::thread(CpuThread, file);
     return 0;
 }
 
@@ -1544,10 +1577,11 @@ int32_t StateInfo(int32_t slot, reader_core_state_info* info) {
 }
 
 int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context) {
-    const std::string serial = game_id != nullptr ? game_id : "";
-    if (!Reader::Emu::IsGameSerial(serial) || each == nullptr || g_paths.saves.empty()) {
+    const std::string disc = game_id != nullptr ? game_id : "";
+    if (!Reader::Emu::IsGameSerial(disc) || each == nullptr || g_paths.saves.empty()) {
         return -1;
     }
+    const std::string serial = Reader::CardSerialOf(g_paths.saves, disc);
     const std::string card = Reader::Emu::CardOf(serial);
     const reader_core_save_location where{sizeof(reader_core_save_location), READER_CORE_SAVE_FILE, serial.c_str(),
                                           card.c_str()};
@@ -1555,31 +1589,28 @@ int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* c
     return 1;
 }
 
-// Discs: the one in, changed by its file (a PlayStation 2 has no list of discs).
-std::atomic<bool> g_disc_in{false};
-std::mutex g_disc_mutex;
-std::string g_disc_file;
+// Discs: the one the game was started with and those added, each put in by its file.
+ReaderCore::DiscList g_discs;
+std::atomic<int32_t> g_disc_current{-1};
 
-void NoteDisc(const std::string& file) {
-    std::scoped_lock lock{g_disc_mutex};
-    g_disc_file = file;
-    g_disc_in = true;
+void StartDiscs(const char* game) {
+    g_discs.Start(game);
+    g_disc_current = 0;
 }
 
 uint32_t DiscCount() {
-    return g_disc_in.load() ? 1 : 0;
+    return g_discs.Count();
 }
 
 int32_t DiscCurrent() {
-    return g_disc_in.load() ? 0 : -1;
+    return g_disc_current.load();
 }
 
 int32_t DiscLabel(uint32_t index, char* label, size_t size) {
-    std::scoped_lock lock{g_disc_mutex};
-    if (index != 0 || !g_disc_in.load() || label == nullptr || size == 0) {
+    if (index >= g_discs.Count() || label == nullptr || size == 0) {
         return -1;
     }
-    std::snprintf(label, size, "%s", std::string(Path::GetFileTitle(g_disc_file)).c_str());
+    std::snprintf(label, size, "%s", g_discs.Label(static_cast<int32_t>(index)).c_str());
     return 0;
 }
 
@@ -1590,24 +1621,15 @@ void DiscChanged(int32_t index, bool done) {
 }
 
 int32_t DiscInsert(int32_t index) {
-    if (!g_thread.joinable() || index < -1 || index > 0) {
+    if (!g_thread.joinable() || index < -1 || index >= static_cast<int32_t>(g_discs.Count())) {
         return -1;
     }
     RunLater([index] {
-        bool done = false;
-        if (VMManager::HasValidVM()) {
-            if (index < 0) {
-                done = VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {});
-                g_disc_in = !done;
-            } else {
-                std::string file;
-                {
-                    std::scoped_lock lock{g_disc_mutex};
-                    file = g_disc_file;
-                }
-                done = !file.empty() && VMManager::ChangeDisc(CDVD_SourceType::Iso, file);
-                g_disc_in = done;
-            }
+        const bool done = VMManager::HasValidVM() &&
+                          (index < 0 ? VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {})
+                                     : VMManager::ChangeDisc(CDVD_SourceType::Iso, g_discs.File(index)));
+        if (done) {
+            g_disc_current = index;
         }
         DiscChanged(index, done);
     });
@@ -1615,19 +1637,7 @@ int32_t DiscInsert(int32_t index) {
 }
 
 int32_t DiscAdd(const char* path) {
-    if (!g_thread.joinable() || path == nullptr || *path == '\0') {
-        return -1;
-    }
-    RunLater([file = std::string(path)] {
-        const bool done = VMManager::HasValidVM() && VMManager::ChangeDisc(CDVD_SourceType::Iso, file);
-        if (done) {
-            std::scoped_lock lock{g_disc_mutex};
-            g_disc_file = file;
-            g_disc_in = true;
-        }
-        DiscChanged(done ? 0 : -1, done);
-    });
-    return 0;
+    return g_thread.joinable() && path != nullptr ? g_discs.Add(NativePath(path)) : -1;
 }
 
 size_t ReadMemory(uint64_t address, void* buffer, size_t size) {
@@ -1801,7 +1811,7 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
     // Plain and raw disc images are read here (any thread, while a game runs too: PCSX2's own
     // reading goes through the one disc drive the running game has). A disc without a
     // PlayStation 2 program is no game a profile can be for.
-    const std::string serial = SerialOf(path);
+    const std::string serial = SerialOf(NativePath(path));
     if (serial.empty()) {
         return -1;
     }

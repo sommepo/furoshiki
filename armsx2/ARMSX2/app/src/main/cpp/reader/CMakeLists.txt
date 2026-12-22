@@ -23,6 +23,8 @@ if(READER_CORE)
 		${CMAKE_CURRENT_SOURCE_DIR}/core/emulator.h
 		${READER_SHARED}/reader/core/crt.cpp
 		${READER_SHARED}/reader/core/crt.h
+		${READER_PCSX2}/card_choice.cpp
+		${READER_PCSX2}/card_choice.h
 		${READER_PCSX2}/memory_card.cpp
 		${READER_PCSX2}/memory_card.h
 		${CMAKE_CURRENT_SOURCE_DIR}/render/crt_present.cpp

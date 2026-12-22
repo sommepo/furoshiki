@@ -367,9 +367,11 @@ struct reader_core_host {
     int32_t (*wants_hooks)(void* user, const char* game_id);
     /** The loader put one of the game's executables into memory. build_id: upper-case hex. */
     void (*module_loaded)(void* user, const char* name, uint64_t base, uint64_t size, const char* build_id);
-    /** The game is loaded and about to run (its profile is loaded now). */
+    /** The game is loaded and about to run (its profile is loaded now). Told again, after
+     *  game_loading and without game_stopped, when a disc put in has another ID. */
     void (*game_loaded)(void* user, const char* game_id, const char* title);
-    /** The game ended (stop, or the core's own reasons). */
+    /** The game ended (stop, or the core's own reasons): the program leaves it. Never for a
+     *  disc that is changed. */
     void (*game_stopped)(void* user);
     /** A frame was presented, of this many pixels. */
     void (*frame)(void* user, uint32_t width, uint32_t height);
@@ -505,7 +507,8 @@ struct reader_core_api {
     int32_t (*disc_label)(uint32_t index, char* label, size_t size);
     /** Puts disc `index` in (-1: opens the tray); answered by disc_changed. 0 when it was asked. */
     int32_t (*disc_insert)(int32_t index);
-    /** Adds a disc by its file (a console without playlists); its index, -1 when it is no disc. */
+    /** Adds a disc by its file (a console without playlists) without putting it in; its index, -1
+     *  when it is no disc. */
     int32_t (*disc_add)(const char* path);
     /** The kind of controller on `port` (reader_core_device.id); 0 when it fits. */
     int32_t (*set_port_device)(uint32_t port, uint32_t device_id);

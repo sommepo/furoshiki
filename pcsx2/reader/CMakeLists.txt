@@ -128,6 +128,8 @@ if(READER_CORE)
 		${CMAKE_CURRENT_SOURCE_DIR}/core/emulator.h
 		${READER_SHARED}/reader/core/crt.cpp
 		${READER_SHARED}/reader/core/crt.h
+		${CMAKE_CURRENT_SOURCE_DIR}/core/card_choice.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/core/card_choice.h
 		${CMAKE_CURRENT_SOURCE_DIR}/core/memory_card.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/core/memory_card.h
 		${CMAKE_CURRENT_SOURCE_DIR}/render/crt_present.cpp
