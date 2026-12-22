@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-22T17:29:42Z",
+ "generated": "2026-12-22T19:44:23Z",
  "cores": [
   {
    "id": "armsx2",
@@ -315,33 +315,33 @@
    "id": "station",
    "releases": [
     {
-     "revision": 2,
+     "revision": 3,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r2/station-r2-android-arm64.zip",
-       "size": 1728205,
-       "unpacked_size": 4325640,
-       "sha256": "663513bdb89b6857678a4362e564bacccb60bf07d03d1a6a7e0c0c668a6a7dfb"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r3/station-r3-android-arm64.zip",
+       "size": 1737014,
+       "unpacked_size": 4343928,
+       "sha256": "6a6d6c1cf70e5606d9c4dd4bdd399a68690afeeb884ae1015003f331ffc80cae"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r2/station-r2-linux-x64.zip",
-       "size": 3013455,
-       "unpacked_size": 7316956,
-       "sha256": "6c293f354a69b63e49549cab2a0a8dc487eec550dfc5fd08e6edcf50876261ef"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r3/station-r3-linux-x64.zip",
+       "size": 3077862,
+       "unpacked_size": 7456348,
+       "sha256": "1d22b847d8d7e1ddd2fee8898b89a013c00da19128106e8d78a950121048f908"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r2/station-r2-windows-x64.zip",
-       "size": 2885354,
-       "unpacked_size": 6926251,
-       "sha256": "739f38ef5b5d04f25c2c1a2496df1b424ef3a6a702cca4d4b934fda4d62bd03e"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r3/station-r3-windows-x64.zip",
+       "size": 2940970,
+       "unpacked_size": 7043361,
+       "sha256": "f26b4012e552702c60168e6c21494d5ab14ac81988a3f50646cbec318a09e064"
       }
      },
      "upstream_version": "2021-06-07",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-station-r2",
-     "notes": "PlayStation core, revision 2. Built from the same source as the System 4 and BGI cores."
+     "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
+     "source_tag": "cores-station-r3",
+     "notes": "Changing the disc no longer ends the game. Final Fantasy IX, Moonlight Syndrome and other games with more than one disc go on when you choose the next disc from Change disc.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps1",
