@@ -90,6 +90,9 @@ void Arm64JitBackend::CompIR_Breakpoint(IRInst inst) {
 	case IROp::Breakpoint:
 	{
 		FlushAll();
+		// Reader fork: FlushAll leaves the statically allocated registers (sp, v0, v1, a0, a1, ra) in
+		// native registers only. A text profile's hook reads them from MIPSState, so store them first.
+		SaveStaticRegisters();
 		// Note: the constant could be a delay slot.
 		MOVI2R(W0, inst.constant);
 		QuickCallFunction(SCRATCH2_64, &IRRunBreakpoint);
