@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-22T19:45:42Z",
+ "generated": "2026-12-22T20:00:59Z",
  "cores": [
   {
    "id": "armsx2",
@@ -20,7 +20,7 @@
      "min_program": "0.7.0",
      "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
      "source_tag": "cores-armsx2-r3",
-     "notes": "Changing the disc no longer ends the game, and the later discs of a game now use the same memory card as the first one. Before this, a later disc could get an empty card of its own and not find your saves.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
+     "notes": "Changing the disc no longer ends the game, and the later discs of a game now use the same memory card as the first one. Before this, a later disc could get an empty card of its own and not find your saves.\n\nOn Android, a game with more than one disc now shows Change disc in the Game menu. Before this, the next disc could go in by itself when the game started.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps2",
@@ -341,7 +341,7 @@
      "min_program": "0.7.0",
      "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
      "source_tag": "cores-station-r3",
-     "notes": "Changing the disc no longer ends the game. Final Fantasy IX, Moonlight Syndrome and other games with more than one disc go on when you choose the next disc from Change disc.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
+     "notes": "Changing the disc no longer ends the game. Final Fantasy IX, Moonlight Syndrome and other games with more than one disc go on when you choose the next disc from Change disc.\n\nOn Android, a game with more than one disc now shows Change disc in the Game menu and starts on the disc you used last. Before this, the next disc could go in by itself as soon as the game started.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps1",
