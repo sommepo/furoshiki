@@ -1,26 +1,26 @@
 {
  "format": 1,
- "generated": "2026-12-24T10:59:41Z",
+ "generated": "2026-12-24T11:00:53Z",
  "cores": [
   {
    "id": "armsx2",
    "releases": [
     {
-     "revision": 3,
+     "revision": 4,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r3/armsx2-r3-android-arm64.zip",
-       "size": 10489499,
-       "unpacked_size": 27090467,
-       "sha256": "5b2fb692dedc073a97272632653bebd05a1466ae6eb8d97f89588007b3655a02"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r4/armsx2-r4-android-arm64.zip",
+       "size": 10489036,
+       "unpacked_size": 27090520,
+       "sha256": "ed6fbe63fc7d51901b87a2218d7e55f88394f631f259d441c2a9dd88977b404a"
       }
      },
      "upstream_version": "2.8.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
-     "source_tag": "cores-armsx2-r3",
-     "notes": "Changing the disc no longer ends the game, and the later discs of a game now use the same memory card as the first one. Before this, a later disc could get an empty card of its own and not find your saves.\n\nOn Android, a game with more than one disc now shows Change disc in the Game menu. Before this, the next disc could go in by itself when the game started.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
+     "source_tag": "cores-armsx2-r4",
+     "notes": "CLANNAD: text no longer disappears after you load a save state. Save states made before this update still have this problem.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps2",
