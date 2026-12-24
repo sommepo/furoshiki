@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-24T10:50:25Z",
+ "generated": "2026-12-24T10:52:56Z",
  "cores": [
   {
    "id": "armsx2",
@@ -194,27 +194,27 @@
    "id": "pcsx2",
    "releases": [
     {
-     "revision": 3,
+     "revision": 4,
      "platforms": {
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r3/pcsx2-r3-linux-x64.zip",
-       "size": 42906115,
-       "unpacked_size": 115476984,
-       "sha256": "dd4cd7f463777ec1fb7cd28d695e3c7c70daa16c7d3ef1da44e15d193f888c71"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r4/pcsx2-r4-linux-x64.zip",
+       "size": 42906120,
+       "unpacked_size": 115474989,
+       "sha256": "83a354a6ef55ba47e1cae040ff73f10525f15970a2ba1045c3fdb1b401b34cf7"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r3/pcsx2-r3-windows-x64.zip",
-       "size": 11392869,
-       "unpacked_size": 31126944,
-       "sha256": "7a68bcb5b9c116429f9ec8b6a8d1775a9b17bb03d89ab646bddb466f7637c2df"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pcsx2-r4/pcsx2-r4-windows-x64.zip",
+       "size": 11392664,
+       "unpacked_size": 31124949,
+       "sha256": "de9645f601844697907cba9479feeb44a8780e52400fb60056eb16d4aff0dcad"
       }
      },
      "upstream_version": "2.8.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
-     "source_tag": "cores-pcsx2-r3",
-     "notes": "Changing the disc no longer ends the game, and the later discs of a game now use the same memory card as the first one. Before this, a later disc could get an empty card of its own and not find your saves.\n\nOn Windows, PS2 games with more than one disc now start. In 0.7.1 they could fail with a message that the file does not exist.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
+     "source_tag": "cores-pcsx2-r4",
+     "notes": "CLANNAD: text no longer disappears after you load a save state. Save states made before this update still have this problem.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps2",
