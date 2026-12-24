@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-24T10:55:33Z",
+ "generated": "2026-12-24T10:56:59Z",
  "cores": [
   {
    "id": "armsx2",
@@ -298,33 +298,33 @@
    "id": "station",
    "releases": [
     {
-     "revision": 3,
+     "revision": 4,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r3/station-r3-android-arm64.zip",
-       "size": 1737014,
-       "unpacked_size": 4343928,
-       "sha256": "6a6d6c1cf70e5606d9c4dd4bdd399a68690afeeb884ae1015003f331ffc80cae"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r4/station-r4-android-arm64.zip",
+       "size": 1739312,
+       "unpacked_size": 4346824,
+       "sha256": "9724aec49249a619e7db68143b3c1227efcca24d902492c2a87ed2194597da70"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r3/station-r3-linux-x64.zip",
-       "size": 3077862,
-       "unpacked_size": 7456348,
-       "sha256": "1d22b847d8d7e1ddd2fee8898b89a013c00da19128106e8d78a950121048f908"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r4/station-r4-linux-x64.zip",
+       "size": 3079799,
+       "unpacked_size": 7456380,
+       "sha256": "0eba3c84ec582a95302fb6f5942ee85ef39c5ea59526e41e30f4b45ca1243367"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r3/station-r3-windows-x64.zip",
-       "size": 2940970,
-       "unpacked_size": 7043361,
-       "sha256": "f26b4012e552702c60168e6c21494d5ab14ac81988a3f50646cbec318a09e064"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-station-r4/station-r4-windows-x64.zip",
+       "size": 2944836,
+       "unpacked_size": 7047969,
+       "sha256": "65f1fd67cab7aa2dad0ee915594af13e36413faa65a75b1573fa1b299df83810"
       }
      },
      "upstream_version": "2021-06-07",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b8f7afbfb611e7eb2bcfd368398256a893e2bfbd",
-     "source_tag": "cores-station-r3",
-     "notes": "Changing the disc no longer ends the game. Final Fantasy IX, Moonlight Syndrome and other games with more than one disc go on when you choose the next disc from Change disc.\n\nOn Android, a game with more than one disc now shows Change disc in the Game menu and starts on the disc you used last. Before this, the next disc could go in by itself as soon as the game started.\n\nThe screen kinds of the CRT filter from Furoshiki 0.7.1 work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
+     "source_tag": "cores-station-r4",
+     "notes": "A memory card that can't be read is no longer formatted. The game doesn't start, and the file is left untouched. A message names the file. If a card can't be written, such as when the disk is full, Furoshiki tells you and tries again.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps1",
