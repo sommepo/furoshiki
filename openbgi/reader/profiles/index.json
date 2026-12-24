@@ -13,8 +13,8 @@
       "sha256": "4e50d746f55584ce3b3f37ba1e5a77a511b6534ae811a96f5b5bbea2fceb6bf3",
       "names": {
         "file": "names-aokana.zip",
-        "size": 5789,
-        "sha256": "d2fb13cd467d0add0c5dfe08a909a462a5a15bf545ae6117a9bee1006566d4c0"
+        "size": 5965,
+        "sha256": "b64b9c169b6ebc98c4129039c6bd6924fbf753b93fdbb3bbeb182d03ca7d2733"
       }
     },
     {
@@ -28,8 +28,8 @@
       "sha256": "05532c057e828771692877be6fea47267b1ba89729d92f12065a298c51e3d7d6",
       "names": {
         "file": "names-sakura-no-uta.zip",
-        "size": 9233,
-        "sha256": "725d5299e321c99b39b31c0b12faca54f70ce23b92b7eddd9a45c1ac046fa775"
+        "size": 9537,
+        "sha256": "c7daec30661380eb504dc99595686ff270e946d516e5cae928cfe95b9d764d00"
       }
     },
     {
@@ -43,8 +43,8 @@
       "sha256": "6edc19e1236452e23dbe8a3483c9a1e9406a45e43c1bccb9a210c5c9d1924353",
       "names": {
         "file": "names-subahibi.zip",
-        "size": 8050,
-        "sha256": "68119dcb24cbb2e1f15adf9a07e7ab74c174f73ecc748367c61bae31dde83679"
+        "size": 8109,
+        "sha256": "b3c07cb7cf1f203148416c072d7f484182c5c9bbf173a68d0255cb4bfeff6ae3"
       }
     }
   ],

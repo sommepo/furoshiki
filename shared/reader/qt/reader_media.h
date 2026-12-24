@@ -20,6 +20,7 @@
 #include "reader/desktop/anki.h"
 #include "reader/desktop/anki_index.h"
 #include "reader/desktop/dictionary.h"
+#include "reader/desktop/reader_database.h"
 #include "reader/desktop/screen_text.h"
 #include "reader/desktop/settings.h"
 
@@ -76,6 +77,8 @@ public:
         [[nodiscard]] bool IsEmpty() const {
             return ogg.isEmpty();
         }
+        /// The audio went on past the longest clip: its end is missing.
+        bool cut{};
     };
     /**
      * Encodes the emulated audio of a line between two history positions as an Ogg Opus clip.
@@ -165,12 +168,20 @@ public:
         /// Added: the field VN Library's media add-on wanted a web address in, when the card
         /// went through it and this was not known yet. It is remembered for the next card.
         QString address_field;
+        /// Added: the deck it went to, where that is not Anki setup's.
+        QString deck;
+        /// The card was made without its audio although that was asked for: why, in words.
+        QString note;
         /// Added: the picture the card got (sent on to Furochibi's list of today's cards).
         QByteArray picture;
     };
 
     explicit Miner(QObject* parent = nullptr);
     ~Miner() override;
+
+    /// Whether a card is being made or sent, or Anki is being asked something. Destroying the
+    /// miner then waits for the answer. Main thread.
+    [[nodiscard]] bool Busy() const;
 
     /**
      * Puts the question of a game whose cards ask about their audio: does this card get
@@ -225,6 +236,14 @@ public:
                  const QList<ReaderApp::LookupResult>& words, int first,
                  std::function<void(const Confirmed&)> callback, int root_last = -1);
     /**
+     * Which of `words` no card is made of yet: by the copy of the usual deck, which is brought up
+     * to date first where Anki answers, then by asking Anki about the rest in the other decks set
+     * for consoles and games (AnkiDecksOfGames). The callback gets the words, or nothing and why
+     * that cannot be told. Main thread.
+     */
+    void NotInAnki(const QList<ReaderApp::LookedUpWord>& words,
+                   std::function<void(std::optional<QList<ReaderApp::LookedUpWord>>, const QString& problem)> callback);
+    /**
      * Takes the card made last back out of Anki (once: the one before it stays). `undone` is
      * false with no failure when there is none to take back. Main thread.
      */
@@ -259,6 +278,8 @@ public:
     static void Forget();
 
 private:
+    /// Cards whose picture, clip or question about their audio is still awaited (main thread).
+    int gathering{0};
     QThreadPool worker;
     /// Questions about what Anki has do not wait behind a card that is being sent.
     QThreadPool checker;

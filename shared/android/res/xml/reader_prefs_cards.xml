@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Anki cards: where they go and what they carry. The first 4 are shown; the rest stand behind "More"
+<!-- Anki cards: where they go and what they carry. The first 5 are shown; the rest stand behind "More"
      (initialExpandedChildrenCount), as on Furoshiki's pages on a computer. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:initialExpandedChildrenCount="4">
+    app:initialExpandedChildrenCount="5">
 
     <Preference
         app:key="reader_open_anki"
         app:title="@string/reader_anki_setup"
+        app:iconSpaceReserved="false" />
+    <Preference
+        app:key="reader_often_words"
+        app:title="@string/reader_often_row_title"
         app:iconSpaceReserved="false" />
     <ListPreference
         app:key="reader_card_audio"

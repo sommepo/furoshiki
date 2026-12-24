@@ -14,6 +14,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readers.app.reader.dict.LookupResult
+import org.readers.app.reader.ui.LookupPopupView
 import org.readers.app.reader.ui.PopupModel
 import org.readers.app.reader.ui.PopupStyle
 import org.robolectric.RobolectricTestRunner
@@ -45,6 +47,26 @@ class PopupStyleTest {
         assertNotNull(PopupStyle.import(JSONObject("""{"theme":"paper"}"""), preferences))
         assertNull(PopupStyle.import(JSONObject("""{"format":1,"kind":"reader-popup-style","theme":"neon"}"""), preferences))
         assertEquals("yomitan-dark", settings.popupTheme)
+    }
+
+    /** The definitions come after the words, and the entries are made again: Anki's answers stay. */
+    @Test
+    fun whatAnkiSaidStaysWhenTheDefinitionsComeIn() {
+        val words = listOf("今日", "今").map {
+            LookupResult(expression = it, reading = "", matchedText = it, reasons = emptyList(), entries = emptyList(),
+                frequencies = emptyList(), pitches = emptyList())
+        }
+        val popup = LookupPopupView(android.view.ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat))
+        popup.theme = "classic"
+        popup.showResults(words)
+        popup.setAnkiStates(listOf(
+            LookupPopupView.StateUpdate(words[0], state = LookupPopupView.CardState.IN_DECK, unknown = false),
+            LookupPopupView.StateUpdate(words[1], state = LookupPopupView.CardState.ADD, unknown = true)))
+        popup.fillIn()
+        assertEquals(LookupPopupView.CardState.IN_DECK, popup.cardState(words[0]))
+        assertEquals(LookupPopupView.CardState.ADD, popup.cardState(words[1]))
+        assertFalse(popup.isUnknown(words[0]))
+        assertTrue(popup.isUnknown(words[1]))
     }
 
     /** Verifies that visual appearance settings (opacity, corner radius, compact count, etc.) round-trip in style JSON. */

@@ -18,11 +18,13 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QMessageBox>
 #include <QSettings>
 #include "app_icon.h"
 #include "home_window.h"
 #include "library.h"
 #include "reader/qt/reader_overlay.h"
+#include "reader/qt/reader_session.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
 #endif
@@ -180,6 +182,19 @@ int Run(int argc, char** argv) {
         QApplication::setFont(app_font);
     }
     const QStringList arguments = app.arguments();
+    // What was read, and the dictionaries: without them nothing here can work, and the reason is
+    // one the user can put right (a folder that cannot be written, a full disk).
+    try {
+        ReaderUi::ReaderSession::Instance().Settings();
+    } catch (const std::exception& error) {
+        const QString folder = QDir::toNativeSeparators(ReaderUi::ReaderSession::DataDirectory());
+        qCritical("the reading data in %s could not be opened: %s", qPrintable(folder), error.what());
+        QMessageBox::critical(nullptr, QStringLiteral("Furoshiki"),
+                              QStringLiteral("Furoshiki couldn't open its data in\n%1\n\nCheck that the folder can be written to and "
+                                             "that the disk has free space, then start Furoshiki again.")
+                                  .arg(folder));
+        return 1;
+    }
 #ifdef HOME_CORES
     // One window: Furoshiki's page, and the game a core plays in it.
     Home::MainWindow main_window;

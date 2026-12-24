@@ -80,6 +80,7 @@
     <string name="game_start_failed">Couldn\'t start the game: %1$s</string>
     <string name="game_stopped">The game stopped: %1$s</string>
     <string name="game_no_emulator">Couldn\'t start the game: this console isn\'t supported in this version</string>
+    <string name="game_no_core">Couldn\'t start the game: this console\'s core isn\'t installed. Install it in Settings › Cores.</string>
     <string name="game_save_folder_unusable">Couldn\'t use the save folder %1$s. Choose another in Settings › Saves.</string>
     <string name="game_no_bios">Couldn\'t start the game: a BIOS is needed. Put it in Games/BIOS/%1$s.</string>
     <!-- A console's BIOS looked for before a game starts (Bios.kt): the folder, and the kind of file its emulator takes. -->
@@ -110,6 +111,10 @@
     <string name="ocr_nothing">No text found</string>
     <string name="ocr_no_engine">no OCR engine is ready. Download VOCR6 or meikiocr, or choose another engine in Settings › OCR</string>
     <string name="ocr_no_models">no OCR engine is downloaded</string>
+    <!-- The popup editor's foot, where the screenshot's words cannot be looked up. -->
+    <string name="popup_no_dictionary">No dictionary installed. Add one in Settings › Dictionaries</string>
+    <string name="popup_no_ocr">No OCR engine downloaded. Download one in Settings › OCR</string>
+    <string name="popup_no_words">No Japanese text found in this screenshot</string>
     <!-- A game read by OCR with no engine ready (GameActivity.askForEngine). -->
     <string name="ocr_engine_needed_title">OCR engine required</string>
     <string name="ocr_engine_needed">This game uses OCR, and no OCR engine is ready. %1$s runs locally on this device.</string>
@@ -123,15 +128,18 @@
     <string name="ocr_downloading_now">Downloading %1$s. OCR will start when finished.</string>
     <string name="ocr_ready_now">%1$s is ready. OCR active.</string>
     <string name="ocr_download_failed">Couldn\'t download %1$s: %2$s</string>
-    <string name="ocr_setup_hint">Drag to draw a box around the game\'s text. Drag inside to move it, or a corner to resize. On a controller, move it with the left stick and resize it with the right.</string>
+    <string name="ocr_setup_hint">Drag around the game\'s text to mark an area. Drag inside it to move it, or a corner to resize it.</string>
+    <string name="ocr_setup_hint_pad">On a controller, move it with the left stick and resize it with the right.</string>
     <string name="ocr_setup_pad">Left stick: move · Right stick: resize · %1$s: add area · %2$s: read on request · %3$s %4$s: next area · Select: remove · %5$s: save · %6$s: back</string>
-    <string name="ocr_setup_try_hint">Tap Try it to test the selected text area</string>
+    <string name="ocr_setup_read_here">Text read from the area shows here</string>
     <string name="ocr_setup_reading">Reading…</string>
     <string name="ocr_setup_read_on">OCR: On</string>
     <string name="ocr_setup_read_off">OCR: Off</string>
     <string name="ocr_setup_lower_third">Lower third</string>
     <string name="ocr_setup_on_request">Read on request</string>
     <string name="ocr_setup_on_request_on">✓ Read on request</string>
+    <string name="ocr_setup_to_lower">Move to lower screen</string>
+    <string name="ocr_setup_to_upper">Move to upper screen</string>
     <string name="ocr_setup_next_box">Next area</string>
     <string name="ocr_setup_remove">Remove</string>
     <string name="ocr_setup_try">Try it</string>
@@ -139,9 +147,13 @@
     <string name="ocr_setup_box">Area %1$d</string>
     <string name="ocr_setup_default_box">Default area</string>
     <!-- A game another app plays, read as its companion (companion/CompanionActivity). -->
+    <string name="save_copy_channel">Copying saves</string>
+    <string name="save_copy_running">Copying saves</string>
     <string name="companion_channel">Screen reading</string>
     <string name="companion_capturing">Furoshiki is reading your screen</string>
+    <string name="companion_stop">Stop</string>
     <string name="companion_allow">Tap ALLOW CAPTURE to start reading</string>
+    <string name="companion_page_hint">Tap a word in the game to look it up. The button with Furoshiki\'s mark brings you back here.</string>
     <string name="companion_no_capture">Couldn\'t start screen capture: this device doesn\'t offer it</string>
     <string name="companion_no_app">Couldn\'t open %1$s. Check that the app is still installed.</string>
     <string name="companion_key_area">Text area</string>

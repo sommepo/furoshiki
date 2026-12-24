@@ -1,0 +1,2447 @@
+{
+ "source": {
+  "vndb": null,
+  "drafted": "2026-12-22",
+  "from": [
+   "the game's own list of pilots on the disc"
+  ]
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "person:kyosuke-nanbu",
+   "kind": "person",
+   "name": "キョウスケ・ナンブ",
+   "reading": "キョウスケ・ナンブ",
+   "romaji": "Kyosuke Nanbu",
+   "aliases": [
+    {
+     "text": "キョウスケ",
+     "reading": "キョウスケ"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:excellen-browning",
+   "kind": "person",
+   "name": "エクセレン・ブロウニング",
+   "reading": "エクセレン・ブロウニング",
+   "romaji": "Excellen Browning",
+   "aliases": [
+    {
+     "text": "エクセレン",
+     "reading": "エクセレン"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:brooklyn-luckfield",
+   "kind": "person",
+   "name": "ブルックリン・ラックフィールド",
+   "reading": "ブルックリン・ラックフィールド",
+   "romaji": "Brooklyn Luckfield",
+   "aliases": [
+    {
+     "text": "ブルックリン",
+     "reading": "ブルックリン"
+    },
+    {
+     "text": "ブリット",
+     "reading": "ブリット"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ryusei-date",
+   "kind": "person",
+   "name": "リュウセイ・ダテ",
+   "reading": "リュウセイ・ダテ",
+   "romaji": "Ryusei Date",
+   "aliases": [
+    {
+     "text": "リュウセイ",
+     "reading": "リュウセイ"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:raidiese-f-branstein",
+   "kind": "person",
+   "name": "ライディース・F・ブランシュタイン",
+   "reading": "ライディース・エフ・ブランシュタイン",
+   "romaji": "Raidiese F. Branstein",
+   "aliases": [
+    {
+     "text": "ライディース",
+     "reading": "ライディース"
+    },
+    {
+     "text": "ライ",
+     "reading": "ライ"
+    },
+    {
+     "text": "ライディース・Ｆ・ブランシュタイン",
+     "reading": "ライディース・エフ・ブランシュタイン"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:aya-kobayashi",
+   "kind": "person",
+   "name": "アヤ・コバヤシ",
+   "reading": "アヤ・コバヤシ",
+   "romaji": "Aya Kobayashi",
+   "aliases": [
+    {
+     "text": "アヤ",
+     "reading": "アヤ"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kusuha-mizuha",
+   "kind": "person",
+   "name": "クスハ・ミズハ",
+   "reading": "クスハ・ミズハ",
+   "romaji": "Kusuha Mizuha",
+   "aliases": [
+    {
+     "text": "クスハ",
+     "reading": "クスハ"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sanger-zonvolt",
+   "kind": "person",
+   "name": "ゼンガー・ゾンボルト",
+   "reading": "ゼンガー・ゾンボルト",
+   "romaji": "Sanger Zonvolt",
+   "aliases": [
+    {
+     "text": "ゼンガー",
+     "reading": "ゼンガー"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ingram-prisken",
+   "kind": "person",
+   "name": "イングラム・プリスケン",
+   "reading": "イングラム・プリスケン",
+   "romaji": "Ingram Prisken",
+   "aliases": [
+    {
+     "text": "イングラム",
+     "reading": "イングラム"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:viletta-vadim",
+   "kind": "person",
+   "name": "ヴィレッタ・バディム",
+   "reading": "ヴィレッタ・バディム",
+   "romaji": "Viletta Vadim",
+   "aliases": [
+    {
+     "text": "ヴィレッタ",
+     "reading": "ヴィレッタ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:gilliam-yeager",
+   "kind": "person",
+   "name": "ギリアム・イェーガー",
+   "reading": "ギリアム・イェーガー",
+   "romaji": "Gilliam Yeager",
+   "aliases": [
+    {
+     "text": "ギリアム",
+     "reading": "ギリアム"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:elzam-v-branstein",
+   "kind": "person",
+   "name": "エルザム・V・ブランシュタイン",
+   "reading": "エルザム・ブイ・ブランシュタイン",
+   "romaji": "Elzam V. Branstein",
+   "aliases": [
+    {
+     "text": "エルザム",
+     "reading": "エルザム"
+    },
+    {
+     "text": "エルザム・Ｖ・ブランシュタイン",
+     "reading": "エルザム・ブイ・ブランシュタイン"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ratsel-feinschmecker",
+   "kind": "person",
+   "name": "レーツェル・ファインシュメッカー",
+   "reading": "レーツェル・ファインシュメッカー",
+   "romaji": "Ratsel Feinschmecker",
+   "aliases": [
+    {
+     "text": "レーツェル",
+     "reading": "レーツェル"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:irmgard-kazahara",
+   "kind": "person",
+   "name": "イルムガルト・カザハラ",
+   "reading": "イルムガルト・カザハラ",
+   "romaji": "Irmgard Kazahara",
+   "aliases": [
+    {
+     "text": "イルムガルト",
+     "reading": "イルムガルト"
+    },
+    {
+     "text": "イルム",
+     "reading": "イルム"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lin-mao",
+   "kind": "person",
+   "name": "リン・マオ",
+   "reading": "リン・マオ",
+   "romaji": "Lin Mao",
+   "aliases": [
+    {
+     "text": "リン",
+     "reading": "リン"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mai-kobayashi",
+   "kind": "person",
+   "name": "マイ・コバヤシ",
+   "reading": "マイ・コバヤシ",
+   "romaji": "Mai Kobayashi",
+   "aliases": [
+    {
+     "text": "マイ",
+     "reading": "マイ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:latooni-subota",
+   "kind": "person",
+   "name": "ラトゥーニ・スゥボータ",
+   "reading": "ラトゥーニ・スゥボータ",
+   "romaji": "Latooni Subota",
+   "aliases": [
+    {
+     "text": "ラトゥーニ",
+     "reading": "ラトゥーニ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shine-hausen",
+   "kind": "person",
+   "name": "シャイン・ハウゼン",
+   "reading": "シャイン・ハウゼン",
+   "romaji": "Shine Hausen",
+   "aliases": [
+    {
+     "text": "シャイン",
+     "reading": "シャイン"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kai-kitamura",
+   "kind": "person",
+   "name": "カイ・キタムラ",
+   "reading": "カイ・キタムラ",
+   "romaji": "Kai Kitamura",
+   "aliases": [
+    {
+     "text": "カイ",
+     "reading": "カイ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:katina-tarask",
+   "kind": "person",
+   "name": "カチーナ・タラスク",
+   "reading": "カチーナ・タラスク",
+   "romaji": "Katina Tarask",
+   "aliases": [
+    {
+     "text": "カチーナ",
+     "reading": "カチーナ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:russel-bagman",
+   "kind": "person",
+   "name": "ラッセル・バーグマン",
+   "reading": "ラッセル・バーグマン",
+   "romaji": "Russel Bagman",
+   "aliases": [
+    {
+     "text": "ラッセル",
+     "reading": "ラッセル"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tasuku-shinguji",
+   "kind": "person",
+   "name": "タスク・シングウジ",
+   "reading": "タスク・シングウジ",
+   "romaji": "Tasuku Shinguji",
+   "aliases": [
+    {
+     "text": "タスク",
+     "reading": "タスク"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:leona-garstein",
+   "kind": "person",
+   "name": "レオナ・ガーシュタイン",
+   "reading": "レオナ・ガーシュタイン",
+   "romaji": "Leona Garstein",
+   "aliases": [
+    {
+     "text": "レオナ",
+     "reading": "レオナ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ryoto-hikawa",
+   "kind": "person",
+   "name": "リョウト・ヒカワ",
+   "reading": "リョウト・ヒカワ",
+   "romaji": "Ryoto Hikawa",
+   "aliases": [
+    {
+     "text": "リョウト",
+     "reading": "リョウト"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:rio-mei-long",
+   "kind": "person",
+   "name": "リオ・メイロン",
+   "reading": "リオ・メイロン",
+   "romaji": "Rio Mei Long",
+   "aliases": [
+    {
+     "text": "リオ",
+     "reading": "リオ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yuuki-jegnan",
+   "kind": "person",
+   "name": "ユウキ・ジェグナン",
+   "reading": "ユウキ・ジェグナン",
+   "romaji": "Yuuki Jegnan",
+   "aliases": [
+    {
+     "text": "ユウキ",
+     "reading": "ユウキ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:rilcara-borgnine",
+   "kind": "person",
+   "name": "リルカーラ・ボーグナイン",
+   "reading": "リルカーラ・ボーグナイン",
+   "romaji": "Rilcara Borgnine",
+   "aliases": [
+    {
+     "text": "リルカーラ",
+     "reading": "リルカーラ"
+    },
+    {
+     "text": "カーラ",
+     "reading": "カーラ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:giado-venerdi",
+   "kind": "person",
+   "name": "ジャーダ・ベネルディ",
+   "reading": "ジャーダ・ベネルディ",
+   "romaji": "Giado Venerdi",
+   "aliases": [
+    {
+     "text": "ジャーダ",
+     "reading": "ジャーダ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:garnet-sunday",
+   "kind": "person",
+   "name": "ガーネット・サンデイ",
+   "reading": "ガーネット・サンデイ",
+   "romaji": "Garnet Sunday",
+   "aliases": [
+    {
+     "text": "ガーネット",
+     "reading": "ガーネット"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:masaki-andoh",
+   "kind": "person",
+   "name": "マサキ・アンドー",
+   "reading": "マサキ・アンドー",
+   "romaji": "Masaki Andoh",
+   "aliases": [
+    {
+     "text": "マサキ",
+     "reading": "マサキ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kuro",
+   "kind": "person",
+   "name": "クロ",
+   "reading": "クロ",
+   "romaji": "Kuro",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shiro",
+   "kind": "person",
+   "name": "シロ",
+   "reading": "シロ",
+   "romaji": "Shiro",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ryune-zoldark",
+   "kind": "person",
+   "name": "リューネ・ゾルダーク",
+   "reading": "リューネ・ゾルダーク",
+   "romaji": "Ryune Zoldark",
+   "aliases": [
+    {
+     "text": "リューネ",
+     "reading": "リューネ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shu-shirakawa",
+   "kind": "person",
+   "name": "シュウ・シラカワ",
+   "reading": "シュウ・シラカワ",
+   "romaji": "Shu Shirakawa",
+   "aliases": [
+    {
+     "text": "シュウ",
+     "reading": "シュウ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:bian-zoldark",
+   "kind": "person",
+   "name": "ビアン・ゾルダーク",
+   "reading": "ビアン・ゾルダーク",
+   "romaji": "Bian Zoldark",
+   "aliases": [
+    {
+     "text": "ビアン",
+     "reading": "ビアン"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ibis-douglas",
+   "kind": "person",
+   "name": "アイビス・ダグラス",
+   "reading": "アイビス・ダグラス",
+   "romaji": "Ibis Douglas",
+   "aliases": [
+    {
+     "text": "アイビス",
+     "reading": "アイビス"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sleigh-presty",
+   "kind": "person",
+   "name": "スレイ・プレスティ",
+   "reading": "スレイ・プレスティ",
+   "romaji": "Sleigh Presty",
+   "aliases": [
+    {
+     "text": "スレイ",
+     "reading": "スレイ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tsugumi-takakura",
+   "kind": "person",
+   "name": "ツグミ・タカクラ",
+   "reading": "ツグミ・タカクラ",
+   "romaji": "Tsugumi Takakura",
+   "aliases": [
+    {
+     "text": "ツグミ",
+     "reading": "ツグミ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:filio-presty",
+   "kind": "person",
+   "name": "フィリオ・プレスティ",
+   "reading": "フィリオ・プレスティ",
+   "romaji": "Filio Presty",
+   "aliases": [
+    {
+     "text": "フィリオ",
+     "reading": "フィリオ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:arado-balanga",
+   "kind": "person",
+   "name": "アラド・バランガ",
+   "reading": "アラド・バランガ",
+   "romaji": "Arado Balanga",
+   "aliases": [
+    {
+     "text": "アラド",
+     "reading": "アラド"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:seolla-schweizer",
+   "kind": "person",
+   "name": "ゼオラ・シュバイツァー",
+   "reading": "ゼオラ・シュバイツァー",
+   "romaji": "Seolla Schweizer",
+   "aliases": [
+    {
+     "text": "ゼオラ",
+     "reading": "ゼオラ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ouka-nagisa",
+   "kind": "person",
+   "name": "オウカ・ナギサ",
+   "reading": "オウカ・ナギサ",
+   "romaji": "Ouka Nagisa",
+   "aliases": [
+    {
+     "text": "オウカ",
+     "reading": "オウカ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lamia-loveless",
+   "kind": "person",
+   "name": "ラミア・ラヴレス",
+   "reading": "ラミア・ラヴレス",
+   "romaji": "Lamia Loveless",
+   "aliases": [
+    {
+     "text": "ラミア",
+     "reading": "ラミア"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:axel-almer",
+   "kind": "person",
+   "name": "アクセル・アルマー",
+   "reading": "アクセル・アルマー",
+   "romaji": "Axel Almer",
+   "aliases": [
+    {
+     "text": "アクセル",
+     "reading": "アクセル"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lemon-browning",
+   "kind": "person",
+   "name": "レモン・ブロウニング",
+   "reading": "レモン・ブロウニング",
+   "romaji": "Lemon Browning",
+   "aliases": [
+    {
+     "text": "レモン",
+     "reading": "レモン"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:vindel-mauser",
+   "kind": "person",
+   "name": "ヴィンデル・マウザー",
+   "reading": "ヴィンデル・マウザー",
+   "romaji": "Vindel Mauser",
+   "aliases": [
+    {
+     "text": "ヴィンデル",
+     "reading": "ヴィンデル"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:echidna-iisaki",
+   "kind": "person",
+   "name": "エキドナ・イーサッキ",
+   "reading": "エキドナ・イーサッキ",
+   "romaji": "Echidna Iisaki",
+   "aliases": [
+    {
+     "text": "エキドナ",
+     "reading": "エキドナ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:wodan-ymir",
+   "kind": "person",
+   "name": "ウォーダン・ユミル",
+   "reading": "ウォーダン・ユミル",
+   "romaji": "Wodan Ymir",
+   "aliases": [
+    {
+     "text": "ウォーダン",
+     "reading": "ウォーダン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:alfimi",
+   "kind": "person",
+   "name": "アルフィミィ",
+   "reading": "アルフィミィ",
+   "romaji": "Alfimi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:daitetsu-minase",
+   "kind": "person",
+   "name": "ダイテツ・ミナセ",
+   "reading": "ダイテツ・ミナセ",
+   "romaji": "Daitetsu Minase",
+   "aliases": [
+    {
+     "text": "ダイテツ",
+     "reading": "ダイテツ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tetsuya-onodera",
+   "kind": "person",
+   "name": "テツヤ・オノデラ",
+   "reading": "テツヤ・オノデラ",
+   "romaji": "Tetsuya Onodera",
+   "aliases": [
+    {
+     "text": "テツヤ",
+     "reading": "テツヤ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:eita-nadaka",
+   "kind": "person",
+   "name": "エイタ・ナダカ",
+   "reading": "エイタ・ナダカ",
+   "romaji": "Eita Nadaka",
+   "aliases": [
+    {
+     "text": "エイタ",
+     "reading": "エイタ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lefina-enfield",
+   "kind": "person",
+   "name": "レフィーナ・エンフィールド",
+   "reading": "レフィーナ・エンフィールド",
+   "romaji": "Lefina Enfield",
+   "aliases": [
+    {
+     "text": "レフィーナ",
+     "reading": "レフィーナ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sean-webley",
+   "kind": "person",
+   "name": "ショーン・ウェブリー",
+   "reading": "ショーン・ウェブリー",
+   "romaji": "Sean Webley",
+   "aliases": [
+    {
+     "text": "ショーン",
+     "reading": "ショーン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yun-hyojin",
+   "kind": "person",
+   "name": "ユン・ヒョジン",
+   "reading": "ユン・ヒョジン",
+   "romaji": "Yun Hyojin",
+   "aliases": [
+    {
+     "text": "ユン",
+     "reading": "ユン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:laker-randolph",
+   "kind": "person",
+   "name": "レイカー・ランドルフ",
+   "reading": "レイカー・ランドルフ",
+   "romaji": "Laker Randolph",
+   "aliases": [
+    {
+     "text": "レイカー",
+     "reading": "レイカー"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sakae-takanaka",
+   "kind": "person",
+   "name": "サカエ・タカナカ",
+   "reading": "サカエ・タカナカ",
+   "romaji": "Sakae Takanaka",
+   "aliases": [
+    {
+     "text": "サカエ",
+     "reading": "サカエ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:greg-pasteral",
+   "kind": "person",
+   "name": "グレッグ・パストラル",
+   "reading": "グレッグ・パストラル",
+   "romaji": "Greg Pasteral",
+   "aliases": [
+    {
+     "text": "グレッグ",
+     "reading": "グレッグ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:marion-radom",
+   "kind": "person",
+   "name": "マリオン・ラドム",
+   "reading": "マリオン・ラドム",
+   "romaji": "Marion Radom",
+   "aliases": [
+    {
+     "text": "マリオン",
+     "reading": "マリオン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kirk-hamill",
+   "kind": "person",
+   "name": "カーク・ハミル",
+   "reading": "カーク・ハミル",
+   "romaji": "Kirk Hamill",
+   "aliases": [
+    {
+     "text": "カーク",
+     "reading": "カーク"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:robert-h-oomiya",
+   "kind": "person",
+   "name": "ロバート・H・オオミヤ",
+   "reading": "ロバート・エイチ・オオミヤ",
+   "romaji": "Robert H. Oomiya",
+   "aliases": [
+    {
+     "text": "ロバート",
+     "reading": "ロバート"
+    },
+    {
+     "text": "ロバート・Ｈ・オオミヤ",
+     "reading": "ロバート・エイチ・オオミヤ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:jonathan-kazahara",
+   "kind": "person",
+   "name": "ジョナサン・カザハラ",
+   "reading": "ジョナサン・カザハラ",
+   "romaji": "Jonathan Kazahara",
+   "aliases": [
+    {
+     "text": "ジョナサン",
+     "reading": "ジョナサン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:rishu-togo",
+   "kind": "person",
+   "name": "リシュウ・トウゴウ",
+   "reading": "リシュウ・トウゴウ",
+   "romaji": "Rishu Togo",
+   "aliases": [
+    {
+     "text": "リシュウ",
+     "reading": "リシュウ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:radha-byraban",
+   "kind": "person",
+   "name": "ラーダ・バイラバン",
+   "reading": "ラーダ・バイラバン",
+   "romaji": "Radha Byraban",
+   "aliases": [
+    {
+     "text": "ラーダ",
+     "reading": "ラーダ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:eri-anzai",
+   "kind": "person",
+   "name": "エリ・アンザイ",
+   "reading": "エリ・アンザイ",
+   "romaji": "Eri Anzai",
+   "aliases": [
+    {
+     "text": "エリ",
+     "reading": "エリ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sophia-nate",
+   "kind": "person",
+   "name": "ソフィア・ネート",
+   "reading": "ソフィア・ネート",
+   "romaji": "Sophia Nate",
+   "aliases": [
+    {
+     "text": "ソフィア",
+     "reading": "ソフィア"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kenzo-kobayashi",
+   "kind": "person",
+   "name": "ケンゾウ・コバヤシ",
+   "reading": "ケンゾウ・コバヤシ",
+   "romaji": "Kenzo Kobayashi",
+   "aliases": [
+    {
+     "text": "ケンゾウ",
+     "reading": "ケンゾウ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yukiko-date",
+   "kind": "person",
+   "name": "ユキコ・ダテ",
+   "reading": "ユキコ・ダテ",
+   "romaji": "Yukiko Date",
+   "aliases": [
+    {
+     "text": "ユキコ",
+     "reading": "ユキコ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:brian-midcrid",
+   "kind": "person",
+   "name": "ブライアン・ミッドクリッド",
+   "reading": "ブライアン・ミッドクリッド",
+   "romaji": "Brian Midcrid",
+   "aliases": [
+    {
+     "text": "ブライアン",
+     "reading": "ブライアン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:karl-stresemann",
+   "kind": "person",
+   "name": "カール・シュトレーゼマン",
+   "reading": "カール・シュトレーゼマン",
+   "romaji": "Karl Stresemann",
+   "aliases": [
+    {
+     "text": "カール",
+     "reading": "カール"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:graien-grasman",
+   "kind": "person",
+   "name": "グライエン・グラスマン",
+   "reading": "グライエン・グラスマン",
+   "romaji": "Graien Grasman",
+   "aliases": [
+    {
+     "text": "グライエン",
+     "reading": "グライエン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:mitsuko-isurugi",
+   "kind": "person",
+   "name": "ミツコ・イスルギ",
+   "reading": "ミツコ・イスルギ",
+   "romaji": "Mitsuko Isurugi",
+   "aliases": [
+    {
+     "text": "ミツコ",
+     "reading": "ミツコ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:maier-v-branstein",
+   "kind": "person",
+   "name": "マイヤー・V・ブランシュタイン",
+   "reading": "マイヤー・ブイ・ブランシュタイン",
+   "romaji": "Maier V. Branstein",
+   "aliases": [
+    {
+     "text": "マイヤー",
+     "reading": "マイヤー"
+    },
+    {
+     "text": "マイヤー・Ｖ・ブランシュタイン",
+     "reading": "マイヤー・ブイ・ブランシュタイン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cattleya-f-branstein",
+   "kind": "person",
+   "name": "カトライア・F・ブランシュタイン",
+   "reading": "カトライア・エフ・ブランシュタイン",
+   "romaji": "Cattleya F. Branstein",
+   "aliases": [
+    {
+     "text": "カトライア",
+     "reading": "カトライア"
+    },
+    {
+     "text": "カトライア・Ｆ・ブランシュタイン",
+     "reading": "カトライア・エフ・ブランシュタイン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tenzan-nakajima",
+   "kind": "person",
+   "name": "テンザン・ナカジマ",
+   "reading": "テンザン・ナカジマ",
+   "romaji": "Tenzan Nakajima",
+   "aliases": [
+    {
+     "text": "テンザン",
+     "reading": "テンザン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tempest-hawker",
+   "kind": "person",
+   "name": "テンペスト・ホーカー",
+   "reading": "テンペスト・ホーカー",
+   "romaji": "Tempest Hawker",
+   "aliases": [
+    {
+     "text": "テンペスト",
+     "reading": "テンペスト"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:adler-koch",
+   "kind": "person",
+   "name": "アードラー・コッホ",
+   "reading": "アードラー・コッホ",
+   "romaji": "Adler Koch",
+   "aliases": [
+    {
+     "text": "アードラー",
+     "reading": "アードラー"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:thomas-platt",
+   "kind": "person",
+   "name": "トーマス・プラット",
+   "reading": "トーマス・プラット",
+   "romaji": "Thomas Platt",
+   "aliases": [
+    {
+     "text": "トーマス",
+     "reading": "トーマス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hans-wiever",
+   "kind": "person",
+   "name": "ハンス・ヴィーバー",
+   "reading": "ハンス・ヴィーバー",
+   "romaji": "Hans Wiever",
+   "aliases": [
+    {
+     "text": "ハンス",
+     "reading": "ハンス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:norman-slay",
+   "kind": "person",
+   "name": "ノーマン・スレイ",
+   "reading": "ノーマン・スレイ",
+   "romaji": "Norman Slay",
+   "aliases": [
+    {
+     "text": "ノーマン",
+     "reading": "ノーマン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:geza-haganer",
+   "kind": "person",
+   "name": "ゲーザ・ハガナー",
+   "reading": "ゲーザ・ハガナー",
+   "romaji": "Geza Haganer",
+   "aliases": [
+    {
+     "text": "ゲーザ",
+     "reading": "ゲーザ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:siebel-mister",
+   "kind": "person",
+   "name": "ジーベル・ミステル",
+   "reading": "ジーベル・ミステル",
+   "romaji": "Siebel Mister",
+   "aliases": [
+    {
+     "text": "ジーベル",
+     "reading": "ジーベル"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:julia-heinkel",
+   "kind": "person",
+   "name": "ユーリア・ハインケル",
+   "reading": "ユーリア・ハインケル",
+   "romaji": "Julia Heinkel",
+   "aliases": [
+    {
+     "text": "ユーリア",
+     "reading": "ユーリア"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lily-junkers",
+   "kind": "person",
+   "name": "リリー・ユンカース",
+   "reading": "リリー・ユンカース",
+   "romaji": "Lily Junkers",
+   "aliases": [
+    {
+     "text": "リリー",
+     "reading": "リリー"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:van-vat-tran",
+   "kind": "person",
+   "name": "バン・バ・チュン",
+   "reading": "バン・バ・チュン",
+   "romaji": "Van Vat Tran",
+   "aliases": [
+    {
+     "text": "バン",
+     "reading": "バン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:archibald-grims",
+   "kind": "person",
+   "name": "アーチボルド・グリムズ",
+   "reading": "アーチボルド・グリムズ",
+   "romaji": "Archibald Grims",
+   "aliases": [
+    {
+     "text": "アーチボルド",
+     "reading": "アーチボルド"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:agilla-setme",
+   "kind": "person",
+   "name": "アギラ・セトメ",
+   "reading": "アギラ・セトメ",
+   "romaji": "Agilla Setme",
+   "aliases": [
+    {
+     "text": "アギラ",
+     "reading": "アギラ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cuervo-cero",
+   "kind": "person",
+   "name": "クエルボ・セロ",
+   "reading": "クエルボ・セロ",
+   "romaji": "Cuervo Cero",
+   "aliases": [
+    {
+     "text": "クエルボ",
+     "reading": "クエルボ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:egret-fehu",
+   "kind": "person",
+   "name": "イーグレット・フェフ",
+   "reading": "イーグレット・フェフ",
+   "romaji": "Egret Fehu",
+   "aliases": [
+    {
+     "text": "イーグレット",
+     "reading": "イーグレット"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kenneth-garret",
+   "kind": "person",
+   "name": "ケネス・ギャレット",
+   "reading": "ケネス・ギャレット",
+   "romaji": "Kenneth Garret",
+   "aliases": [
+    {
+     "text": "ケネス",
+     "reading": "ケネス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:nibhal-mubhal",
+   "kind": "person",
+   "name": "ニブハル・ムブハル",
+   "reading": "ニブハル・ムブハル",
+   "romaji": "Nibhal Mubhal",
+   "aliases": [
+    {
+     "text": "ニブハル",
+     "reading": "ニブハル"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:lee-linjun",
+   "kind": "person",
+   "name": "リー・リンジュン",
+   "reading": "リー・リンジュン",
+   "romaji": "Lee Linjun",
+   "aliases": [
+    {
+     "text": "リー",
+     "reading": "リー"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:galuin-mehabel",
+   "kind": "person",
+   "name": "ガルイン・メハベル",
+   "reading": "ガルイン・メハベル",
+   "romaji": "Galuin Mehabel",
+   "aliases": [
+    {
+     "text": "ガルイン",
+     "reading": "ガルイン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:atad-shamran",
+   "kind": "person",
+   "name": "アタッド・シャムラン",
+   "reading": "アタッド・シャムラン",
+   "romaji": "Atad Shamran",
+   "aliases": [
+    {
+     "text": "アタッド",
+     "reading": "アタッド"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:mekibos",
+   "kind": "person",
+   "name": "メキボス",
+   "reading": "メキボス",
+   "romaji": "Mekibos",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:wendolo",
+   "kind": "person",
+   "name": "ウェンドロ",
+   "reading": "ウェンドロ",
+   "romaji": "Wendolo",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:vigagi",
+   "kind": "person",
+   "name": "ヴィガジ",
+   "reading": "ヴィガジ",
+   "romaji": "Vigagi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:agiha",
+   "kind": "person",
+   "name": "アギーハ",
+   "reading": "アギーハ",
+   "romaji": "Agiha",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:shikalog",
+   "kind": "person",
+   "name": "シカログ",
+   "reading": "シカログ",
+   "romaji": "Shikalog",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:raul-gureden",
+   "kind": "person",
+   "name": "ラウル・グレーデン",
+   "reading": "ラウル・グレーデン",
+   "romaji": "Raul Gureden",
+   "aliases": [
+    {
+     "text": "ラウル",
+     "reading": "ラウル"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:fiona-gureden",
+   "kind": "person",
+   "name": "フィオナ・グレーデン",
+   "reading": "フィオナ・グレーデン",
+   "romaji": "Fiona Gureden",
+   "aliases": [
+    {
+     "text": "フィオナ",
+     "reading": "フィオナ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:raji-montoya",
+   "kind": "person",
+   "name": "ラージ・モントーヤ",
+   "reading": "ラージ・モントーヤ",
+   "romaji": "Raji Montoya",
+   "aliases": [
+    {
+     "text": "ラージ",
+     "reading": "ラージ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:mizuho-saiki",
+   "kind": "person",
+   "name": "ミズホ・サイキ",
+   "reading": "ミズホ・サイキ",
+   "romaji": "Mizuho Saiki",
+   "aliases": [
+    {
+     "text": "ミズホ",
+     "reading": "ミズホ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:duminuss",
+   "kind": "person",
+   "name": "デュミナス",
+   "reading": "デュミナス",
+   "romaji": "Duminuss",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tis",
+   "kind": "person",
+   "name": "ティス",
+   "reading": "ティス",
+   "romaji": "Tis",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lariar",
+   "kind": "person",
+   "name": "ラリアー",
+   "reading": "ラリアー",
+   "romaji": "Lariar",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:despinis",
+   "kind": "person",
+   "name": "デスピニス",
+   "reading": "デスピニス",
+   "romaji": "Despinis",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kouta-azuma",
+   "kind": "person",
+   "name": "コウタ・アズマ",
+   "reading": "コウタ・アズマ",
+   "romaji": "Kouta Azuma",
+   "aliases": [
+    {
+     "text": "コウタ",
+     "reading": "コウタ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shouko-azuma",
+   "kind": "person",
+   "name": "ショウコ・アズマ",
+   "reading": "ショウコ・アズマ",
+   "romaji": "Shouko Azuma",
+   "aliases": [
+    {
+     "text": "ショウコ",
+     "reading": "ショウコ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kisaburo-azuma",
+   "kind": "person",
+   "name": "キサブロー・アズマ",
+   "reading": "キサブロー・アズマ",
+   "romaji": "Kisaburo Azuma",
+   "aliases": [
+    {
+     "text": "キサブロー",
+     "reading": "キサブロー"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:folka-albark",
+   "kind": "person",
+   "name": "フォルカ・アルバーク",
+   "reading": "フォルカ・アルバーク",
+   "romaji": "Folka Albark",
+   "aliases": [
+    {
+     "text": "フォルカ",
+     "reading": "フォルカ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:fernando-alduc",
+   "kind": "person",
+   "name": "フェルナンド・アルドゥク",
+   "reading": "フェルナンド・アルドゥク",
+   "romaji": "Fernando Alduc",
+   "aliases": [
+    {
+     "text": "フェルナンド",
+     "reading": "フェルナンド"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:alion-lucada",
+   "kind": "person",
+   "name": "アリオン・ルカダ",
+   "reading": "アリオン・ルカダ",
+   "romaji": "Alion Lucada",
+   "aliases": [
+    {
+     "text": "アリオン",
+     "reading": "アリオン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:altis-tarl",
+   "kind": "person",
+   "name": "アルティス・タール",
+   "reading": "アルティス・タール",
+   "romaji": "Altis Tarl",
+   "aliases": [
+    {
+     "text": "アルティス",
+     "reading": "アルティス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:maysis-mark",
+   "kind": "person",
+   "name": "メイシス・マルク",
+   "reading": "メイシス・マルク",
+   "romaji": "Maysis Mark",
+   "aliases": [
+    {
+     "text": "メイシス",
+     "reading": "メイシス"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:magnus-ald",
+   "kind": "person",
+   "name": "マグナス・アルド",
+   "reading": "マグナス・アルド",
+   "romaji": "Magnus Ald",
+   "aliases": [
+    {
+     "text": "マグナス",
+     "reading": "マグナス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:mizal-tubal",
+   "kind": "person",
+   "name": "ミザル・トゥバル",
+   "reading": "ミザル・トゥバル",
+   "romaji": "Mizal Tubal",
+   "aliases": [
+    {
+     "text": "ミザル",
+     "reading": "ミザル"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:alcaid-naash",
+   "kind": "person",
+   "name": "アルカイド・ナアシュ",
+   "reading": "アルカイド・ナアシュ",
+   "romaji": "Alcaid Naash",
+   "aliases": [
+    {
+     "text": "アルカイド",
+     "reading": "アルカイド"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "person:arco-katowaal",
+   "kind": "person",
+   "name": "アルコ・カトワール",
+   "reading": "アルコ・カトワール",
+   "romaji": "Arco Katowaal",
+   "aliases": [
+    {
+     "text": "アルコ",
+     "reading": "アルコ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "romaji"
+   ]
+  },
+  {
+   "id": "thing:the-federation",
+   "kind": "thing",
+   "name": "連邦",
+   "reading": "れんぽう",
+   "romaji": "the Federation",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:earth-federation-army",
+   "kind": "thing",
+   "name": "地球連邦軍",
+   "reading": "ちきゅうれんぽうぐん",
+   "romaji": "Earth Federation Army",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:federation-army",
+   "kind": "thing",
+   "name": "連邦軍",
+   "reading": "れんぽうぐん",
+   "romaji": "Federation Army",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:colony-united-army",
+   "kind": "thing",
+   "name": "コロニー統合軍",
+   "reading": "コロニーとうごうぐん",
+   "romaji": "Colony United Army",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:special-combat-instructors",
+   "kind": "thing",
+   "name": "特殊戦技教導隊",
+   "reading": "とくしゅせんぎきょうどうたい",
+   "romaji": "Special Combat Instructors",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:the-instructors",
+   "kind": "thing",
+   "name": "教導隊",
+   "reading": "きょうどうたい",
+   "romaji": "the Instructors",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:the-council",
+   "kind": "thing",
+   "name": "審議会",
+   "reading": "しんぎかい",
+   "romaji": "the Council",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:tesla-leicht-institute",
+   "kind": "place",
+   "name": "テスラ・ライヒ研究所",
+   "reading": "テスラ・ライヒけんきゅうじょ",
+   "romaji": "Tesla Leicht Institute",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:mao-industry",
+   "kind": "thing",
+   "name": "マオ・インダストリー",
+   "reading": "マオ・インダストリー",
+   "romaji": "Mao Industry",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:mao-sha",
+   "kind": "thing",
+   "name": "マオ社",
+   "reading": "マオしゃ",
+   "romaji": "Mao Industry",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:isurugi-industries",
+   "kind": "thing",
+   "name": "イスルギ重工",
+   "reading": "イスルギじゅうこう",
+   "romaji": "Isurugi Industries",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:divine-crusaders",
+   "kind": "thing",
+   "name": "ディバイン・クルセイダーズ",
+   "reading": "ディバイン・クルセイダーズ",
+   "romaji": "Divine Crusaders",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:neue-dc",
+   "kind": "thing",
+   "name": "ノイエDC",
+   "reading": "ノイエディーシー",
+   "romaji": "Neue DC",
+   "aliases": [
+    {
+     "text": "ノイエＤＣ",
+     "reading": "ノイエディーシー"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:shadow-mirror",
+   "kind": "thing",
+   "name": "シャドウミラー",
+   "reading": "シャドウミラー",
+   "romaji": "Shadow Mirror",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:aerogaters",
+   "kind": "thing",
+   "name": "エアロゲイター",
+   "reading": "エアロゲイター",
+   "romaji": "Aerogaters",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:inspectors",
+   "kind": "thing",
+   "name": "インスペクター",
+   "reading": "インスペクター",
+   "romaji": "Inspectors",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:einst",
+   "kind": "thing",
+   "name": "アインスト",
+   "reading": "アインスト",
+   "romaji": "Einst",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:earth-cradle",
+   "kind": "place",
+   "name": "アースクレイドル",
+   "reading": "アースクレイドル",
+   "romaji": "Earth Cradle",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:moon-cradle",
+   "kind": "place",
+   "name": "ムーンクレイドル",
+   "reading": "ムーンクレイドル",
+   "romaji": "Moon Cradle",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:aidoneus-island",
+   "kind": "place",
+   "name": "アイドネウス島",
+   "reading": "アイドネウスとう",
+   "romaji": "Aidoneus Island",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:principality-of-riksent",
+   "kind": "place",
+   "name": "リクセント公国",
+   "reading": "リクセントこうこく",
+   "romaji": "Principality of Riksent",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:white-star",
+   "kind": "place",
+   "name": "ホワイトスター",
+   "reading": "ホワイトスター",
+   "romaji": "White Star",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:antarctica",
+   "kind": "place",
+   "name": "南極",
+   "reading": "なんきょく",
+   "romaji": "Antarctica",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:kurogane",
+   "kind": "thing",
+   "name": "クロガネ",
+   "reading": "クロガネ",
+   "romaji": "Kurogane",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:hagane",
+   "kind": "thing",
+   "name": "ハガネ",
+   "reading": "ハガネ",
+   "romaji": "Hagane",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:hiryu-custom",
+   "kind": "thing",
+   "name": "ヒリュウ改",
+   "reading": "ヒリュウかい",
+   "romaji": "Hiryu Custom",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:personal-trooper",
+   "kind": "thing",
+   "name": "パーソナルトルーパー",
+   "reading": "パーソナルトルーパー",
+   "romaji": "Personal Trooper",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:armored-module",
+   "kind": "thing",
+   "name": "アーマードモジュール",
+   "reading": "アーマードモジュール",
+   "romaji": "Armored Module",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:super-robot",
+   "kind": "thing",
+   "name": "特機",
+   "reading": "とっき",
+   "romaji": "Super Robot",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:telekinesis",
+   "kind": "thing",
+   "name": "念動力",
+   "reading": "ねんどうりょく",
+   "romaji": "telekinesis",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:meteor-3",
+   "kind": "thing",
+   "name": "メテオ3",
+   "reading": "メテオスリー",
+   "romaji": "Meteor 3",
+   "aliases": [
+    {
+     "text": "メテオ３",
+     "reading": "メテオスリー"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

@@ -6,7 +6,7 @@
    "v19987"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c17644",
@@ -40,14 +40,18 @@
    "id": "c159655",
    "kind": "person",
    "name": "仮面の従者",
+   "reading": "かめんのじゅうしゃ",
    "romaji": "Masked Disciple",
    "aliases": [],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c17645",
@@ -108,18 +112,28 @@
   {
    "id": "c83949",
    "kind": "person",
-   "name": "バロック・ バンジークス",
-   "family": "バロック・",
-   "given": "バンジークス",
-   "reading": "バロック・ バンジークス",
-   "family_reading": "バロック・",
-   "given_reading": "バンジークス",
+   "name": "バロック・バンジークス",
+   "family": "バンジークス",
+   "given": "バロック",
+   "reading": "バロック・バンジークス",
+   "family_reading": "バンジークス",
+   "given_reading": "バロック",
    "romaji": "Barok van Zieks",
    "aliases": [],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c85355",
@@ -185,14 +199,22 @@
    "romaji": "Jezail Bullet",
    "aliases": [
     {
-     "text": "アンサッシャー",
-     "reading": "アンサッシャー"
+     "text": "アン・サッシャー",
+     "reading": "アン・サッシャー"
     }
    ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "アン・サッシャー"
+    ],
+    "not_aliases": [
+     "アンサッシャー"
+    ]
+   }
   },
   {
    "id": "c111990",
@@ -280,14 +302,20 @@
   {
    "id": "c111995",
    "kind": "person",
-   "name": "ハッチ・ウィンデバンク",
-   "reading": "ハッチ・ウィンデバンク",
+   "name": "ハッチ・ウィンディバンク",
+   "reading": "ハッチ・ウィンディバンク",
    "romaji": "Hatch Windibank",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c111996",
@@ -316,27 +344,25 @@
   {
    "id": "c111998",
    "kind": "person",
-   "name": "エブリディ・ミテルモン",
-   "reading": "エブリディ・ミテルモン",
+   "name": "エブリデイ・ミテルモン",
+   "reading": "エブリデイ・ミテルモン",
    "romaji": "Everydae Mittermont",
-   "aliases": [
-    {
-     "text": "ゴシップ",
-     "reading": "ゴシップ"
-    },
-    {
-     "text": "トビアス・グレグソン",
-     "reading": "トビアス・グレグソン"
-    },
-    {
-     "text": "ヒュー・ブーン",
-     "reading": "ヒュー・ブーン"
-    }
-   ],
+   "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ],
+    "not_aliases": [
+     "ゴシップ",
+     "トビアス・グレグソン",
+     "ヒュー・ブーン"
+    ]
+   }
   },
   {
    "id": "c113548",
@@ -438,32 +464,40 @@
    "romaji": "Oscar Fairplay",
    "aliases": [
     {
-     "text": "1ゴウ"
+     "text": "1ゴウ",
+     "reading": "いちゴウ"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:1ゴウ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "1ゴウ"
+    ]
+   }
   },
   {
    "id": "c113561",
    "kind": "person",
-   "name": "メイド",
-   "reading": "メイド",
+   "name": "ジョーン・ガリデブ",
+   "reading": "ジョーン・ガリデブ",
    "romaji": "Maid",
-   "aliases": [
-    {
-     "text": "ジョーン・ガリデブ",
-     "reading": "ジョーン・ガリデブ"
-    }
-   ],
+   "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ],
+    "not_aliases": [
+     "ジョーン・ガリデブ"
+    ]
+   }
   },
   {
    "id": "c113562",
@@ -533,6 +567,7 @@
    "id": "c113586",
    "kind": "person",
    "name": "アルタモント社長夫人",
+   "reading": "アルタモントしゃちょうふじん",
    "romaji": "Madam President Altamont",
    "aliases": [
     {
@@ -543,9 +578,12 @@
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c113590",
@@ -581,12 +619,21 @@
     {
      "text": "ゴッツ",
      "reading": "ゴッツ"
+    },
+    {
+     "text": "ボヘミアの少年",
+     "reading": "ボヘミアのしょうねん"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "ボヘミアの少年"
+    ]
+   }
   },
   {
    "id": "c159701",
@@ -712,14 +759,20 @@
   {
    "id": "c88900",
    "kind": "person",
-   "name": "トビアス・グレグソン",
-   "reading": "トビアス・グレグソン",
+   "name": "トバイアス・グレグソン",
+   "reading": "トバイアス・グレグソン",
    "romaji": "Tobias Gregson",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c88901",
@@ -785,15 +838,19 @@
    "romaji": "Molter Milverton",
    "aliases": [
     {
-     "text": "三度焼きのモルター"
+     "text": "三度焼きのモルター",
+     "reading": "さんどやきのモルター"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:三度焼きのモルター"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "三度焼きのモルター"
+    ]
+   }
   },
   {
    "id": "c113564",
@@ -810,14 +867,20 @@
   {
    "id": "c113587",
    "kind": "person",
-   "name": "エライダー・メニンゲン",
-   "reading": "エライダー・メニンゲン",
+   "name": "エライダ・メニンゲン",
+   "reading": "エライダ・メニンゲン",
    "romaji": "Elyder Meningen",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c113588",
@@ -835,26 +898,36 @@
    "id": "c113591",
    "kind": "person",
    "name": "ビクトリア女王",
+   "reading": "ビクトリアじょおう",
    "romaji": "Queen Victoria",
    "aliases": [],
    "role": "appears",
    "sex": null,
    "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c128038",
    "kind": "person",
-   "name": "クリムト・バンジークズ",
-   "reading": "クリムト・バンジークズ",
+   "name": "クリムト・バンジークス",
+   "reading": "クリムト・バンジークス",
    "romaji": "Krimmet van Zieks",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 1,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c128070",
@@ -862,168 +935,224 @@
    "name": "亜双義 玄真",
    "family": "亜双義",
    "given": "玄真",
-   "reading": "あそぎ げんしん",
-   "family_reading": "あそぎ",
+   "reading": "あそうぎ げんしん",
+   "family_reading": "あそうぎ",
    "given_reading": "げんしん",
    "romaji": "Asogi Genshin",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 1,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c159559",
    "kind": "person",
    "name": "1ゴウ",
+   "reading": "いちゴウ",
    "romaji": "1 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159560",
    "kind": "person",
    "name": "2ゴウ",
+   "reading": "にゴウ",
    "romaji": "2 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159561",
    "kind": "person",
    "name": "3ゴウ",
+   "reading": "さんゴウ",
    "romaji": "3 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159582",
    "kind": "person",
    "name": "4ゴウ",
+   "reading": "よんゴウ",
    "romaji": "4 Gou",
    "aliases": [
     {
-     "text": "5ゴウ"
+     "text": "5ゴウ",
+     "reading": "ごゴウ"
     }
    ],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading",
-    "alias:5ゴウ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "5ゴウ"
+    ]
+   }
   },
   {
    "id": "c159583",
    "kind": "person",
    "name": "5ゴウ",
+   "reading": "ごゴウ",
    "romaji": "5 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159584",
    "kind": "person",
    "name": "6ゴウ",
+   "reading": "ろくゴウ",
    "romaji": "6 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159589",
    "kind": "person",
    "name": "2ゴウ",
+   "reading": "にゴウ",
    "romaji": "2 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159590",
    "kind": "person",
    "name": "3ゴウ",
+   "reading": "さんゴウ",
    "romaji": "3 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159591",
    "kind": "person",
    "name": "5ゴウ",
+   "reading": "ごゴウ",
    "romaji": "5 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159594",
    "kind": "person",
    "name": "6ゴウ",
+   "reading": "ろくゴウ",
    "romaji": "6 Gou",
    "aliases": [
     {
-     "text": "4ゴウ"
+     "text": "4ゴウ",
+     "reading": "よんゴウ"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading",
-    "alias:4ゴウ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "4ゴウ"
+    ]
+   }
   },
   {
    "id": "c159595",
    "kind": "person",
    "name": "3ゴウ",
+   "reading": "さんゴウ",
    "romaji": "3 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159596",
@@ -1033,80 +1162,104 @@
    "romaji": "Dmitri Demiglaski",
    "aliases": [
     {
-     "text": "6ゴウ"
+     "text": "6ゴウ",
+     "reading": "ろくゴウ"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:6ゴウ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "6ゴウ"
+    ]
+   }
   },
   {
    "id": "c159645",
    "kind": "person",
    "name": "1ゴウ",
+   "reading": "いちゴウ",
    "romaji": "1 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159646",
    "kind": "person",
    "name": "3ゴウ",
+   "reading": "さんゴウ",
    "romaji": "3 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159647",
    "kind": "person",
    "name": "4ゴウ",
+   "reading": "よんゴウ",
    "romaji": "4 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159648",
    "kind": "person",
    "name": "5ゴウ",
+   "reading": "ごゴウ",
    "romaji": "5 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159649",
    "kind": "person",
    "name": "6ゴウ",
+   "reading": "ろくゴウ",
    "romaji": "6 Gou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c159650",
@@ -1116,15 +1269,19 @@
    "romaji": "Anna Mittermon",
    "aliases": [
     {
-     "text": "2ゴウ"
+     "text": "2ゴウ",
+     "reading": "にゴウ"
     }
    ],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:2ゴウ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "2ゴウ"
+    ]
+   }
   },
   {
    "id": "c159654",
@@ -1190,8 +1347,8 @@
   {
    "id": "place:baker-gai",
    "kind": "place",
-   "name": "ベイカー街",
-   "reading": "ベイカーがい",
+   "name": "ベーカー街",
+   "reading": "ベーカーがい",
    "romaji": "Baker-gai",
    "aliases": [],
    "role": null,
@@ -1227,15 +1384,18 @@
    "id": "place:chuuou-keiji-saibansho",
    "kind": "place",
    "name": "中央刑事裁判所",
-   "reading": "ちゅうおうけいじさいばんしょ",
+   "reading": "オールドベイリー",
    "romaji": "Chuuou Keiji Saibansho",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "オールドベイリー",
+     "reading": "オールドベイリー"
+    }
+   ],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:karuma",
@@ -1243,6 +1403,86 @@
    "name": "狩魔",
    "reading": "かるま",
    "romaji": "Karuma",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:naruhodou-ryuutarou",
+   "kind": "person",
+   "name": "成歩堂 龍太郎",
+   "family": "成歩堂",
+   "given": "龍太郎",
+   "reading": "なるほどう りゅうたろう",
+   "family_reading": "なるほどう",
+   "given_reading": "りゅうたろう",
+   "romaji": "Naruhodou Ryuutarou",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mikotoba-ayame",
+   "kind": "person",
+   "name": "御琴羽 あやめ",
+   "family": "御琴羽",
+   "given": "あやめ",
+   "reading": "みことば あやめ",
+   "family_reading": "みことば",
+   "given_reading": "あやめ",
+   "romaji": "Mikotoba Ayame",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:grimesby-roylott",
+   "kind": "person",
+   "name": "グリムズビー・ロイロット",
+   "reading": "グリムズビー・ロイロット",
+   "romaji": "Grimesby Roylott",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:selden",
+   "kind": "person",
+   "name": "セルデン",
+   "reading": "セルデン",
+   "romaji": "Selden",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:valve-altamont",
+   "kind": "person",
+   "name": "バルブ・アルタモント",
+   "reading": "バルブ・アルタモント",
+   "romaji": "Valve Altamont",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:crystal-tower",
+   "kind": "place",
+   "name": "水晶塔",
+   "reading": "クリスタルタワー",
+   "romaji": "Crystal Tower",
    "aliases": [],
    "role": null,
    "sex": null,

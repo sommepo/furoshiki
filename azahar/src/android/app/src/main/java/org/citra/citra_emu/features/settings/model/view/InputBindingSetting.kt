@@ -128,10 +128,6 @@ class InputBindingSetting(val abstractSetting: AbstractSetting, titleId: Int) :
                 Settings.HOTKEY_QUICKLOAD -> Hotkey.QUICKLOAD.button
                 Settings.HOTKEY_TURBO_LIMIT -> Hotkey.TURBO_LIMIT.button
                 Settings.HOTKEY_BUTTON_COMBO -> Hotkey.COMBO_BUTTON.button
-                Settings.HOTKEY_READER_PANEL -> Hotkey.READER_PANEL.button
-                Settings.HOTKEY_READER_CARD -> Hotkey.READER_CARD.button
-                Settings.HOTKEY_READER_BACKLOG -> Hotkey.READER_BACKLOG.button
-                Settings.HOTKEY_READER_CURSOR -> Hotkey.READER_CURSOR.button
                 else -> -1
             }
 

@@ -24,13 +24,14 @@
             app:title="@string/reader_pref_popup_radius"
             app:useSimpleSummaryProvider="true"
             app:iconSpaceReserved="false" />
-        <ListPreference
+        <SeekBarPreference
             app:key="reader_popup_opacity"
             app:defaultValue="80"
-            app:entries="@array/reader_popup_opacity_entries"
-            app:entryValues="@array/reader_popup_opacity_values"
+            app:min="30"
+            android:max="100"
+            app:seekBarIncrement="5"
+            app:showSeekBarValue="true"
             app:title="@string/reader_pref_popup_opacity"
-            app:useSimpleSummaryProvider="true"
             app:iconSpaceReserved="false" />
         <SeekBarPreference
             app:key="reader_popup_scale"

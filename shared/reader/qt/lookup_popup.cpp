@@ -27,6 +27,7 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/text_line.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/qt/reduced_motion.h"
 #include "reader/qt/host.h"
 #include "reader/qt/lookup_popup.h"
 #include "reader/qt/popup_web.h"
@@ -195,6 +196,20 @@ void LookupPopup::Clear() {
     UpdateSpin();
 }
 
+void LookupPopup::ShowAgain() {
+    std::vector<std::pair<CardState, bool>> marks;
+    for (const Entry& entry : entries) {
+        marks.emplace_back(entry.state, entry.unknown);
+    }
+    if (const auto again = shown) { // a copy: the call sets it anew
+        again();
+    }
+    for (std::size_t i = 0; i < marks.size() && i < entries.size(); ++i) {
+        SetUnknown(static_cast<int>(i), marks[i].second);
+        SetCardState(static_cast<int>(i), marks[i].first);
+    }
+}
+
 /// The word, its reading, how it was inflected, and what frequency and pitch lists say.
 QString LookupPopup::HistoryLine(const ReaderApp::LookupHistory& history, bool with_where) {
     // The app has no translations: "time(s)" would be shown as it is.
@@ -326,6 +341,7 @@ QHash<QString, QList<ReaderApp::TermEntry>>& KanjiTermCache() {
 
 void LookupPopup::ShowResults(const QList<LookupResult>& results,
                               const QList<ReaderApp::LookupHistory>& history, bool with_where) {
+    shown = [this, results, history, with_where] { ShowResults(results, history, with_where); };
     Clear();
     for (int i = 0; i < results.size(); ++i) {
         const LookupResult& result = results.at(i);
@@ -460,6 +476,7 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
 }
 
 void LookupPopup::ShowMessage(const QString& message, bool offer_dictionaries) {
+    shown = [this, message, offer_dictionaries] { ShowMessage(message, offer_dictionaries); };
     Clear();
     const auto add = [this](const QString& html, bool link) {
         Entry entry;
@@ -527,7 +544,7 @@ void LookupPopup::SetTheme(const QString& theme) {
         web->show();
         connect(web, &PopupWeb::Message, this, &LookupPopup::OnPageMessage);
         if (!user_css.isEmpty()) {
-            web->Call(QStringLiteral("Reader.setStyle(\"user\", %1)").arg(JsString(user_css)));
+            web->SetUserStyle(user_css);
         }
         web->Call(QStringLiteral("Reader.setStyle(\"console\", %1)")
                       .arg(JsString(ConsoleCss())));
@@ -635,11 +652,11 @@ void LookupPopup::UpdateBackdropBlur() {
                 corner_pref = 3; // DWMWCP_ROUNDSMALL
             } else if (radius > 6) {
                 corner_pref = 2; // DWMWCP_ROUND
-            } else if (theme_name == QStringLiteral("kuro") || theme_name == QStringLiteral("notebook") ||
-                       theme_name == QStringLiteral("shoin") || theme_name == QStringLiteral("kon-neo")) {
+            } else if (theme_name == QStringLiteral("kuro") ||
+                       theme_name == QStringLiteral("shoin")) {
                 corner_pref = 1; // DWMWCP_DONOTROUND
             } else if (theme_name == QStringLiteral("paper") || theme_name == QStringLiteral("paper-dark") ||
-                       theme_name == QStringLiteral("inaba") || theme_name == QStringLiteral("dense") ||
+                       theme_name == QStringLiteral("dense") ||
                        theme_name == QStringLiteral("console")) {
                 corner_pref = 3; // DWMWCP_ROUNDSMALL
             } else {
@@ -831,6 +848,44 @@ void LookupPopup::PadToggleMore() {
     }
 }
 
+void LookupPopup::PadMore(bool down) {
+    if (web) {
+        if (down) {
+            ShowPad();
+        }
+        web->Call(down ? QStringLiteral("Reader.morePress()") : QStringLiteral("Reader.moreRelease()"));
+    }
+}
+
+void LookupPopup::PadPart(int step) {
+    if (web) {
+        web->Call(QStringLiteral("Reader.part(%1)").arg(step < 0 ? -1 : 1));
+    }
+}
+
+void LookupPopup::PadCollapse() {
+    if (web) {
+        web->Call(QStringLiteral("Reader.collapse()"));
+    }
+}
+
+void LookupPopup::PadPick() {
+    if (web) {
+        ShowPad();
+        web->Call(QStringLiteral("Reader.pick()"));
+    }
+}
+
+void LookupPopup::PadStick(float x, float y) {
+    // Told only as it moves: the page goes on by itself while the stick is held.
+    if (!web || (std::abs(x - stick_x) < 0.05F && std::abs(y - stick_y) < 0.05F)) {
+        return;
+    }
+    stick_x = x;
+    stick_y = y;
+    web->Call(QStringLiteral("Reader.stick(%1, %2)").arg(static_cast<double>(x), 0, 'f', 2).arg(static_cast<double>(y), 0, 'f', 2));
+}
+
 void LookupPopup::PadSay() {
     if (web) {
         web->Call(QStringLiteral("Reader.sayChosen()"));
@@ -885,7 +940,7 @@ void LookupPopup::SetUserCss(const QString& css) {
     }
     user_css = css;
     if (web) {
-        web->Call(QStringLiteral("Reader.setStyle(\"user\", %1)").arg(JsString(css)));
+        web->SetUserStyle(css);
     }
 }
 
@@ -925,6 +980,7 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         {QStringLiteral("markUnknown"), mark_unknown},
         {QStringLiteral("scale"), text_scale},
         {QStringLiteral("look"), look},
+        {QStringLiteral("still"), ReducedMotion()},
         {QStringLiteral("console"), ConsoleKeyHeld()},
         {QStringLiteral("game"), ReaderSession::Instance().GameKey()},
         // Hovering words inside definitions respects the reader's hover lookup mode ("always",
@@ -937,6 +993,8 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         {QStringLiteral("keys"), PadKeysHeld()},
         {QStringLiteral("labels"),
          QJsonObject{{QStringLiteral("add"), tr("Add to Anki")},
+                     {QStringLiteral("pick"), tr("Use on card")},
+                     {QStringLiteral("picked"), tr("On card")},
                      {QStringLiteral("addAudio"), tr("Add to Anki with audio")},
                      {QStringLiteral("book"), tr("In Anki · Show card")},
                      {QStringLiteral("forms"), tr("forms")},
@@ -978,6 +1036,7 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
     }
     pad_shown = PadInUse();
     web_layout = false;
+    web_part_before = web_part_after = false;
     web_add.clear();
     web_book.clear();
     // The entries go in as the text they are.
@@ -1009,6 +1068,8 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         // A page (loaded again) has none of what was sent before.
         web_pictures.clear();
         web_styles_sent = false;
+        web_part_before = web_part_after = false;
+        web_opened = false;
         if (web && !EaseHeight()) {
             web->Call(QStringLiteral("Reader.easeInPage(true, %1)").arg(fit_entry ? QStringLiteral("true") : QStringLiteral("false")));
             web->Call(QStringLiteral("Reader.anchor('%1')").arg(anchor_bottom ? QStringLiteral("bottom") : QStringLiteral("top")));
@@ -1022,6 +1083,15 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         if (FeedbackHeld()) {
             FeedbackHeld()(message.value(QStringLiteral("kind")).toString());
         }
+        return;
+    }
+    if (type == QStringLiteral("parts")) {
+        web_part_before = message.value(QStringLiteral("before")).toBool();
+        web_part_after = message.value(QStringLiteral("after")).toBool();
+        return;
+    }
+    if (type == QStringLiteral("opened")) {
+        web_opened = message.value(QStringLiteral("on")).toBool();
         return;
     }
     if (type == QStringLiteral("size")) {
@@ -1106,7 +1176,11 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
     } else if (type == QStringLiteral("add")) {
         if (GetCardState(index) != CardState::Working) {
             const QJsonValue audio = message.value(QStringLiteral("audio"));
-            emit AddRequested(index, audio.isBool() ? (audio.toBool() ? 1 : 0) : -1);
+            QList<int> chosen;
+            for (const QJsonValue& one : message.value(QStringLiteral("entries")).toArray()) {
+                chosen.append(one.toInt());
+            }
+            emit AddRequested(index, audio.isBool() ? (audio.toBool() ? 1 : 0) : -1, chosen);
         }
     } else if (type == QStringLiteral("book")) {
         emit NotesRequested(index);
@@ -1132,8 +1206,27 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         web_failed = true;
         web->deleteLater();
         web = nullptr;
+        ShowAgain();
         update();
         emit LayoutChanged();
+    } else if (type == QStringLiteral("gone")) {
+        // Another page is made, which has nothing of what this one was given; a second end within
+        // a minute gives the engine up. The caches go first: what is shown again is sent whole.
+        web_failed = web_ended.isValid() && web_ended.elapsed() < 60000;
+        web_ended.start();
+        web->hide();
+        web->deleteLater();
+        web = nullptr;
+        web_pictures.clear();
+        web_styles_sent = false;
+        web_opened = false;
+        web_layout = false;
+        SetTheme(theme_name);
+        ShowAgain();
+        if (web == nullptr) {
+            update();
+            emit LayoutChanged();
+        }
     }
 }
 

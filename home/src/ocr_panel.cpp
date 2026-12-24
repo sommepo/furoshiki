@@ -17,9 +17,10 @@
 #include <QWheelEvent>
 #include "library.h"
 #include "ocr_engines.h"
-#include "ocr_helper.h"
+#include "ocr_service.h"
 #include "ocr_local.h"
 #include "ocr_panel.h"
+#include "paint_util.h"
 
 namespace Home {
 namespace {
@@ -35,23 +36,6 @@ constexpr double Bar = 10;
 constexpr double TitleLeft = 34;
 constexpr double DetailTall = 62; ///< The row in hand's name and two lines of what it is
 constexpr double FootPart = 54;
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, std::max(0.0, room));
-}
 
 /// Text in at most two lines of `room`, the second cut short where it does not fit.
 void PutLines(QPainter& p, const QFont& font, double x, double y, double room, const QString& text, const QColor& colour) {
@@ -128,6 +112,7 @@ OcrPanel::OcrPanel(QWidget* parent) : QWidget(parent) {
 
 OcrPanel::~OcrPanel() {
     if (download) {
+        download->disconnect(this); // the page that says how it ended is going too
         download->Cancel();
     }
 }
@@ -765,7 +750,7 @@ void OcrPanel::Download(const QString& id) {
         if (say) {
             say(ok ? QStringLiteral("%1 downloaded").arg(name)
                    : !error.isEmpty() ? error
-                                      : QStringLiteral("Couldn't download %1. Check the connection and try again").arg(name));
+                                      : QStringLiteral("Cancelled"));
         }
         if (changed) {
             changed(false);

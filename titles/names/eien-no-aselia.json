@@ -1,0 +1,514 @@
+{
+ "source": {
+  "vndb": "v74",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c2909",
+   "kind": "person",
+   "name": "高嶺 悠人",
+   "family": "高嶺",
+   "given": "悠人",
+   "reading": "たかみね ゆうと",
+   "family_reading": "たかみね",
+   "given_reading": "ゆうと",
+   "romaji": "Takamine Yuuto",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2910",
+   "kind": "person",
+   "name": "アセリア・ブルースピリット",
+   "reading": "アセリア・ブルースピリット",
+   "romaji": "Aselia Bluespirit",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2911",
+   "kind": "person",
+   "name": "エスペリア・グリーンスピリット",
+   "reading": "エスペリア・グリーンスピリット",
+   "romaji": "Esperia Greenspirit",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2912",
+   "kind": "person",
+   "name": "オルファリル・レッドスピリット",
+   "reading": "オルファリル・レッドスピリット",
+   "romaji": "Oruphaliru Redspirit",
+   "aliases": [
+    {
+     "text": "オルファ",
+     "reading": "オルファ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2918",
+   "kind": "person",
+   "name": "レスティーナ・ダイ・ラキオス",
+   "reading": "レスティーナ・ダイ・ラキオス",
+   "romaji": "Lesteena Dai Rakios",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2920",
+   "kind": "person",
+   "name": "ウルカ・ブラックスピリット",
+   "reading": "ウルカ・ブラックスピリット",
+   "romaji": "Uruka Blackspirit",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2921",
+   "kind": "person",
+   "name": "岬 今日子",
+   "family": "岬",
+   "given": "今日子",
+   "reading": "みさき きょうこ",
+   "family_reading": "みさき",
+   "given_reading": "きょうこ",
+   "romaji": "Misaki Kyouko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2922",
+   "kind": "person",
+   "name": "倉橋 時深",
+   "family": "倉橋",
+   "given": "時深",
+   "reading": "くらはし ときみ",
+   "family_reading": "くらはし",
+   "given_reading": "ときみ",
+   "romaji": "Kurahashi Tokimi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2923",
+   "kind": "person",
+   "name": "碧 光陰",
+   "family": "碧",
+   "given": "光陰",
+   "reading": "みどり こういん",
+   "family_reading": "みどり",
+   "given_reading": "こういん",
+   "romaji": "Midori Kouin",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2924",
+   "kind": "person",
+   "name": "秋月 瞬",
+   "family": "秋月",
+   "given": "瞬",
+   "reading": "あきつき しゅん",
+   "family_reading": "あきつき",
+   "given_reading": "しゅん",
+   "romaji": "Akitsuki Shun",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2925",
+   "kind": "person",
+   "name": "高嶺 佳織",
+   "family": "高嶺",
+   "given": "佳織",
+   "reading": "たかみね かおり",
+   "family_reading": "たかみね",
+   "given_reading": "かおり",
+   "romaji": "Takamine Kaori",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22362",
+   "kind": "person",
+   "name": "ネリー・ブルースピリット",
+   "reading": "ネリー・ブルースピリット",
+   "romaji": "Nelie Bluespirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22363",
+   "kind": "person",
+   "name": "セリア・ブルースピリット",
+   "reading": "セリア・ブルースピリット",
+   "romaji": "Selia Bluespirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22364",
+   "kind": "person",
+   "name": "シアー・ブルースピリット",
+   "reading": "シアー・ブルースピリット",
+   "romaji": "Shiah Bluespirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22365",
+   "kind": "person",
+   "name": "ハリオン・グリーンスピリット",
+   "reading": "ハリオン・グリーンスピリット",
+   "romaji": "Halion Greenspirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22366",
+   "kind": "person",
+   "name": "ナナルゥ・レッドスピリット",
+   "reading": "ナナルゥ・レッドスピリット",
+   "romaji": "Nanaru Redspirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22367",
+   "kind": "person",
+   "name": "ファーレーン・ブラックスピリット",
+   "reading": "ファーレーン・ブラックスピリット",
+   "romaji": "Faren Blackspirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22372",
+   "kind": "person",
+   "name": "ヘリオン・ブラックスピリット",
+   "reading": "ヘリオン・ブラックスピリット",
+   "romaji": "Helion Blackspirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22447",
+   "kind": "person",
+   "name": "ラキオス国王",
+   "romaji": "King of Rakios",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "ラキオスこくおう"
+  },
+  {
+   "id": "c32095",
+   "kind": "person",
+   "name": "ニムントール・グリーンスピリット",
+   "reading": "ニムントール・グリーンスピリット",
+   "romaji": "Nimnthor Greenspirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c33861",
+   "kind": "person",
+   "name": "クェドギン",
+   "reading": "クェドギン",
+   "romaji": "Quedgin",
+   "aliases": [
+    {
+     "text": "クェド・ギン",
+     "reading": "クェド・ギン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c33862",
+   "kind": "person",
+   "name": "イオ・ホワイトスピリット",
+   "reading": "イオ・ホワイトスピリット",
+   "romaji": "Io Whitespirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c33863",
+   "kind": "person",
+   "name": "ヨーティア・リカリオン",
+   "reading": "ヨーティア・リカリオン",
+   "romaji": "Youtia Licalion",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c78622",
+   "kind": "person",
+   "name": "ヒミカ・レッドスピリット",
+   "reading": "ヒミカ・レッドスピリット",
+   "romaji": "Himika Redspirit",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c141538",
+   "kind": "person",
+   "name": "ユーフォリア",
+   "reading": "ユーフォリア",
+   "romaji": "Euphoria",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:kotori",
+   "kind": "person",
+   "name": "夏 小鳥",
+   "family": "夏",
+   "given": "小鳥",
+   "family_reading": "なつ",
+   "given_reading": "ことり",
+   "reading": "なつ ことり",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:soma",
+   "kind": "person",
+   "name": "ソーマ",
+   "reading": "ソーマ",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lemuria",
+   "kind": "person",
+   "name": "レムリア",
+   "reading": "レムリア",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:temuorin",
+   "kind": "person",
+   "name": "テムオリン",
+   "reading": "テムオリン",
+   "aliases": [],
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:takios",
+   "kind": "person",
+   "name": "タキオス",
+   "reading": "タキオス",
+   "aliases": [],
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:medario",
+   "kind": "person",
+   "name": "メダリオ",
+   "reading": "メダリオ",
+   "aliases": [],
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:mitosemar",
+   "kind": "person",
+   "name": "ミトセマール",
+   "reading": "ミトセマール",
+   "aliases": [],
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:ntushitra",
+   "kind": "person",
+   "name": "ントゥシトラ",
+   "reading": "ントゥシトラ",
+   "aliases": [],
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "place:rakios",
+   "kind": "place",
+   "name": "ラキオス",
+   "reading": "ラキオス",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:burnlight",
+   "kind": "place",
+   "name": "バーンライト",
+   "reading": "バーンライト",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:dahzi",
+   "kind": "place",
+   "name": "ダーツィ",
+   "reading": "ダーツィ",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:isperia",
+   "kind": "place",
+   "name": "イースペリア",
+   "reading": "イースペリア",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:saldobart",
+   "kind": "place",
+   "name": "サルドバルト",
+   "reading": "サルドバルト",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:malorigan",
+   "kind": "place",
+   "name": "マロリガン",
+   "reading": "マロリガン",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sargios",
+   "kind": "place",
+   "name": "サーギオス",
+   "reading": "サーギオス",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:hyperia",
+   "kind": "place",
+   "name": "ハイペリア",
+   "reading": "ハイペリア",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sornreem",
+   "kind": "place",
+   "name": "ソーン・リーム",
+   "reading": "ソーン・リーム",
+   "aliases": [
+    {
+     "text": "ソーンリーム",
+     "reading": "ソーンリーム"
+    }
+   ],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:eien-shinken",
+   "kind": "thing",
+   "name": "永遠神剣",
+   "reading": "えいえんしんけん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

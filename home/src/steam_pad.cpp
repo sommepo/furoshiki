@@ -12,11 +12,8 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#include <setupapi.h>
 #include <tlhelp32.h>
-extern "C" {
-#include <hidsdi.h>
-}
+#include "reader/qt/hid_look.h"
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <cerrno>
 #include <cstdio>
@@ -54,8 +51,8 @@ Bridge::Tuning TuningOf(const QJsonObject& steam) {
 
 namespace {
 
-[[maybe_unused]] constexpr unsigned ValveVendor = 0x28DE;
-[[maybe_unused]] constexpr unsigned ValveProducts[] = {0x1302, 0x1304, 0x1305};
+using Bridge::ValveProducts;
+using Bridge::ValveVendor;
 
 /// A button of the controller as a key of the menu; 0 for one the menu has no use for.
 int KeyOf(Bridge::Button button) {
@@ -199,6 +196,7 @@ struct SteamPad::Private {
         DWORD output_length{}; ///< Of an output report; 0 until asked
     };
     std::map<std::wstring, std::unique_ptr<Listener>> listeners; ///< by device path
+    std::unique_ptr<ReaderUi::HidLook> look;
 
     static bool SteamRuns() {
         const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -229,61 +227,41 @@ struct SteamPad::Private {
                 ++it;
             }
         }
-        steam_runs.store(SteamRuns());
-        if (!active || steam_runs.load()) {
+        if (!active) {
             Stop();
             return;
         }
-        GUID hid;
-        HidD_GetHidGuid(&hid);
-        const HDEVINFO set = SetupDiGetClassDevsW(&hid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-        if (set == INVALID_HANDLE_VALUE) {
-            return;
+        std::set<std::wstring> have;
+        for (const auto& [path, listener] : listeners) {
+            have.insert(path);
         }
-        SP_DEVICE_INTERFACE_DATA item{};
-        item.cbSize = sizeof(item);
-        for (DWORD index = 0; SetupDiEnumDeviceInterfaces(set, nullptr, &hid, index, &item); ++index) {
-            DWORD needed = 0;
-            SetupDiGetDeviceInterfaceDetailW(set, &item, nullptr, 0, &needed, nullptr);
-            if (needed == 0) {
-                continue;
-            }
-            std::vector<char> buffer(needed);
-            auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
-            detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-            if (!SetupDiGetDeviceInterfaceDetailW(set, &item, detail, needed, nullptr, nullptr)) {
-                continue;
-            }
-            const std::wstring path = detail->DevicePath;
-            if (listeners.count(path) != 0) {
-                continue;
-            }
-            const HANDLE device = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                              FILE_FLAG_OVERLAPPED, nullptr);
-            if (device == INVALID_HANDLE_VALUE) {
-                continue;
-            }
-            HIDD_ATTRIBUTES attributes{};
-            attributes.Size = sizeof(attributes);
-            bool ours = false;
-            if (HidD_GetAttributes(device, &attributes) && attributes.VendorID == ValveVendor) {
-                for (const unsigned product : ValveProducts) {
-                    ours = ours || attributes.ProductID == product;
-                }
-            }
-            if (!ours) {
-                CloseHandle(device);
+        if (!look) {
+            look = std::make_unique<ReaderUi::HidLook>(
+                owner, GENERIC_READ | GENERIC_WRITE,
+                [this](std::vector<ReaderUi::HidLook::Found> found, bool allowed) { TakeFound(found, allowed); },
+                [] { return !SteamRuns(); });
+        }
+        look->Start(std::move(have));
+    }
+
+    /// What a look found. The window may have left the front while it ran.
+    void TakeFound(const std::vector<ReaderUi::HidLook::Found>& found, bool allowed) {
+        steam_runs.store(!allowed);
+        if (!allowed) {
+            Stop();
+        }
+        for (const ReaderUi::HidLook::Found& each : found) {
+            if (!active) {
+                CloseHandle(each.device);
                 continue;
             }
             auto listener = std::make_unique<Listener>();
-            listener->device = device;
+            listener->device = each.device;
             listener->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
             Listener* raw = listener.get();
             listener->thread = std::thread([this, raw] { Listen(*raw); });
-            listeners[path] = std::move(listener);
+            listeners[each.path] = std::move(listener);
         }
-        SetupDiDestroyDeviceInfoList(set);
     }
 
     /// On the listener's own thread: one of the controller's interfaces. The one that sends

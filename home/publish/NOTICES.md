@@ -31,7 +31,7 @@ The program's parts and their terms:
 | Opus | built in | BSD-3-Clause | `licenses/Opus-COPYING.txt` |
 | zlib | built in | zlib | |
 | libchdr, which reads CHD discs to find a game's console and ID, with the zstd and LZMA SDK code it bundles | built in | BSD-3-Clause (libchdr, zstd), public domain (LZMA SDK) | `licenses/libchdr-LICENSE.txt`, `licenses/zstd-LICENSE.txt`, `licenses/LZMA-SDK-LICENSE.txt` |
-| DotGothic16, Zen Kaku Gothic New, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
+| DotGothic16, Zen Kaku Gothic New, Zen Old Mincho, M PLUS Rounded 1c, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-ZenOldMincho.txt`, `OFL-MPLUSRounded1c.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
 | The titles' names data, made from VNDB's (`https://vndb.org`) | `titles/`, built in | Open Database License 1.0, contents under the Database Contents License 1.0 | `titles/LICENSE`, `licenses/Names-data-ODbL-DbCL.txt` |
 | Japanese game summaries, shortened from the opening of each game's Japanese Wikipedia article by Wikipedia's contributors | `titles/summaries-ja/`, built in | Creative Commons Attribution-ShareAlike 4.0 International (`https://creativecommons.org/licenses/by-sa/4.0/`) | `licenses/Japanese-summaries-CC-BY-SA-4.0.txt` (Android: `credits/japanese-summaries.txt`) |
 
@@ -61,6 +61,7 @@ distribution of its own under the licence in this table, with that licence's tex
 | Nintendo DS (Android): melonDS, with its own free replacement BIOS and firmware, so no file of Nintendo's | `melonds/` | GPL-3.0-or-later | GPL-3.0 | `licenses/third-party/melonds.txt` |
 | System 4 (AliceSoft's engine): xsystem4 (`https://github.com/nunuhara/xsystem4`) | `xsystem4-upstream/` | GPL-2.0-or-later | GPL-2.0-or-later | `licenses/third-party/xsystem4.txt`, `licenses/LIBRARIES.txt`, the two typefaces and their licences |
 | BGI (Ethornell): OpenBGI (`https://github.com/Cytlan/openbgi`) | `openbgi/` | GPL-2.0-only | GPL-2.0-only | `licenses/third-party/openbgi.txt`, `licenses/LIBRARIES.txt` |
+| Lucifen: shinki-emu-lucifen (`https://github.com/Project-Shinkirou/shinki-emu-lucifen`, at `3f6bb57`), with the part of ShinkiEMU-CoreKit it is built on | `lucifen/` | MIT or Apache-2.0 | GPL-3.0 | `licenses/third-party/lucifen.txt`, `licenses/LIBRARIES-RUST.txt`, the two typefaces' licences |
 
 Each project brings third-party libraries of its own, built into its core. Their licence files
 are in the project's folder of the source (`station/dep`, `pcsx2/3rdparty`, `ppsspp/ext`,
@@ -100,6 +101,20 @@ zip. In short:
   (LGPL-2.1-or-later). On Linux they are separate files in the zip's `lib/`; on Windows and
   Android they are linked into the core. `licenses/LIBRARIES.txt` in the zip lists them, and
   `licenses/libraries/<package>/` has their texts.
+
+### The Lucifen core
+
+The engine is under MIT or Apache-2.0 (`lucifen/LICENSE-MIT`, `lucifen/LICENSE-APACHE`). The reading
+layer and the cores' interface built into it (`shared/`, `cores/`) are GPL-2.0-or-later files, used
+here under version 3, because some of the Rust libraries are under Apache-2.0 alone. The core is
+distributed under the GPL version 3.
+
+- **Rust libraries**, linked into the core and unchanged: `licenses/LIBRARIES-RUST.txt` in the zip
+  lists each with its version, its licence and where its source is, and `licenses/libraries/rust/`
+  has their texts. The sound decoders (Symphonia) and `triple_buffer` are under the MPL-2.0. The
+  Rust standard library is under MIT or Apache-2.0.
+- **Typefaces**, built into the core: Noto Sans JP and Noto Sans SC (SIL Open Font License 1.1).
+- `lucifen/THIRD_PARTY_NOTICES.md` names the works that the file formats were learned from.
 
 ### The BGI core
 

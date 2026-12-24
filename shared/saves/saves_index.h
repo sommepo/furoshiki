@@ -10,6 +10,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -81,6 +83,13 @@ struct GameSave {
 /// parent on the SD card, the Vita's savedata). Newest first.
 std::vector<GameSave> ListSaves(std::string_view console, const std::filesystem::path& saves);
 
+/// How many files under `from` have an older file of the same name in the same place under `to`:
+/// the saves that a change of folder from `from` to `to` leaves behind, since a file already
+/// there is kept. `place` says where under `to` a file goes, by its path under `from` ('/' between
+/// folders; nothing: it is not copied); without it the place is the same.
+int NewerFiles(const std::filesystem::path& from, const std::filesystem::path& to,
+               const std::function<std::optional<std::string>(const std::string&)>& place = {});
+
 /// The states as JSON for Android: [{"file","game","id","edition","slot","bytes","saved_ms"}].
 std::string StatesJson(const std::vector<State>& states);
 
@@ -107,11 +116,19 @@ struct SaveSpot {
 /// save changes nothing here.
 int64_t NewestSave(const std::vector<SaveSpot>& spots);
 
+/// The save a DS game has in the console's saves folder, by the name the DS core gives it: the
+/// game file's, with ".sav" for its ending. For a DS core that does not say where it is.
+SaveSpot DsSave(const std::filesystem::path& saves, std::string_view game_path);
+
 /// What is known of a game's resume state when it is about to start, or as the shelf draws it.
 struct ResumeFacts {
     bool note = false;         ///< the note written as the game was quit is there
     std::string note_path;     ///< the game file the note names
     int64_t note_saves_ms = 0; ///< the newest time of the game's saves as it was quit
+    int64_t note_saved_ms = 0; ///< when the note was written
+    /// The note's saves were found as `saves_ms` is now. False for a note written when the core
+    /// did not say where they are and it says so now: the two times are not of the same files.
+    bool note_measured = true;
     std::string game_path;     ///< the game file about to start
     bool state = false;        ///< a state is in the resume slot
     int64_t saves_ms = 0;      ///< the newest time of the game's saves now

@@ -16,7 +16,7 @@ class ReleasesTest {
         assets: String = """
             {"name": "Furoshiki-0.2.6-windows.zip", "size": 1000, "browser_download_url": "https://github.com/sommepo/furoshiki/releases/download/v0.2.6/Furoshiki-0.2.6-windows.zip"},
             {"name": "Furoshiki-0.2.6-android.apk", "size": 123456789, "browser_download_url": "https://github.com/sommepo/furoshiki/releases/download/v0.2.6/Furoshiki-0.2.6-android.apk"},
-            {"name": "Furoshiki-ocr-helper.zip", "size": 10, "browser_download_url": "https://github.com/sommepo/furoshiki/releases/download/v0.2.6/Furoshiki-ocr-helper.zip"}
+            {"name": "Furoshiki-0.2.6-linux.tar.gz", "size": 10, "browser_download_url": "https://github.com/sommepo/furoshiki/releases/download/v0.2.6/Furoshiki-0.2.6-linux.tar.gz"}
         """,
     ) = """
         {"url": "https://api.github.com/repos/sommepo/furoshiki/releases/1", "html_url": "https://github.com/sommepo/furoshiki/releases/tag/$tag",
@@ -89,6 +89,7 @@ class ReleasesTest {
         assertTrue(Releases.newer("0.3.0", "0.3.0-rc1"))
         assertFalse(Releases.newer("0.3.0-rc1", "0.3.0"))
         assertTrue(Releases.newer("0.3.0-rc2", "0.3.0-rc1"))
+        assertTrue(Releases.newer("0.7.0-beta10", "0.7.0-beta2"))
         assertTrue(Releases.newer("0.3.0-rc1", "0.2.9"))
         assertFalse(Releases.newer("0.2.6+abc", "0.2.6"))
     }

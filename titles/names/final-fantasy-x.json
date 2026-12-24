@@ -6,7 +6,7 @@
    "https://ja.wikipedia.org/wiki/ファイナルファンタジーX"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:tidus",
@@ -489,6 +489,114 @@
    "needs_check": []
   },
   {
+   "id": "person:lucil",
+   "kind": "person",
+   "name": "ルチル",
+   "reading": "ルチル",
+   "romaji": "Lucil",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:elma",
+   "kind": "person",
+   "name": "エルマ",
+   "reading": "エルマ",
+   "romaji": "Elma",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:clasko",
+   "kind": "person",
+   "name": "クラスコ",
+   "reading": "クラスコ",
+   "romaji": "Clasko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:wantz",
+   "kind": "person",
+   "name": "ワンツ",
+   "reading": "ワンツ",
+   "romaji": "Wantz",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ginnem",
+   "kind": "person",
+   "name": "ギンネム",
+   "reading": "ギンネム",
+   "romaji": "Ginnem",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:gandof",
+   "kind": "person",
+   "name": "ガンドフ",
+   "reading": "ガンドフ",
+   "romaji": "Gandof",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ohalland",
+   "kind": "person",
+   "name": "オハランド",
+   "reading": "オハランド",
+   "romaji": "Ohalland",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yocun",
+   "kind": "person",
+   "name": "ヨンクン",
+   "reading": "ヨンクン",
+   "romaji": "Yocun",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:miihen",
+   "kind": "person",
+   "name": "ミヘン",
+   "reading": "ミヘン",
+   "romaji": "Mi'ihen",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "place:spira",
    "kind": "place",
    "name": "スピラ",
@@ -516,7 +624,7 @@
    "id": "place:besaid",
    "kind": "place",
    "name": "ビサイド島",
-   "reading": "ビサイドとう",
+   "reading": "ビサイドじま",
    "romaji": "Besaid",
    "aliases": [
     {
@@ -685,6 +793,7 @@
    "id": "place:mt-gagazet",
    "kind": "place",
    "name": "ガガゼト山",
+   "reading": "ガガゼトさん",
    "romaji": "Mt. Gagazet",
    "aliases": [
     {
@@ -695,9 +804,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:ikai",
@@ -717,6 +824,42 @@
    "name": "ホーム",
    "reading": "ホーム",
    "romaji": "Home",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:umi-no-iseki",
+   "kind": "place",
+   "name": "海の遺跡",
+   "reading": "うみのいせき",
+   "romaji": "Umi no Iseki",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kinoko-iwa-kaidou",
+   "kind": "place",
+   "name": "キノコ岩街道",
+   "reading": "キノコいわかいどう",
+   "romaji": "Kinoko-iwa Kaidou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:omega-iseki",
+   "kind": "place",
+   "name": "オメガ遺跡",
+   "reading": "オメガいせき",
+   "romaji": "Omega Iseki",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -821,8 +964,8 @@
    "id": "thing:inoriko",
    "kind": "thing",
    "name": "祈り子",
-   "reading": "いのりこ",
-   "romaji": "Inoriko",
+   "reading": "いのりご",
+   "romaji": "Inorigo",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -960,6 +1103,138 @@
    "name": "ビサイド・オーラカ",
    "reading": "ビサイド・オーラカ",
    "romaji": "Besaid Aurochs",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:toubatsutai",
+   "kind": "thing",
+   "name": "討伐隊",
+   "reading": "とうばつたい",
+   "romaji": "Toubatsutai",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:miihen-session",
+   "kind": "thing",
+   "name": "ミヘン・セッション",
+   "reading": "ミヘン・セッション",
+   "romaji": "Mi'ihen Session",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:pelupelu",
+   "kind": "thing",
+   "name": "ペルペル族",
+   "reading": "ペルペルぞく",
+   "romaji": "Pelupelu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:hypello",
+   "kind": "thing",
+   "name": "ハイペロ族",
+   "reading": "ハイペロぞく",
+   "romaji": "Hypello",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:valefor",
+   "kind": "thing",
+   "name": "ヴァルファーレ",
+   "reading": "ヴァルファーレ",
+   "romaji": "Valefor",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:ifrit",
+   "kind": "thing",
+   "name": "イフリート",
+   "reading": "イフリート",
+   "romaji": "Ifrit",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:ixion",
+   "kind": "thing",
+   "name": "イクシオン",
+   "reading": "イクシオン",
+   "romaji": "Ixion",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:shiva",
+   "kind": "thing",
+   "name": "シヴァ",
+   "reading": "シヴァ",
+   "romaji": "Shiva",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:bahamut",
+   "kind": "thing",
+   "name": "バハムート",
+   "reading": "バハムート",
+   "romaji": "Bahamut",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:anima",
+   "kind": "thing",
+   "name": "アニマ",
+   "reading": "アニマ",
+   "romaji": "Anima",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:youjinbou",
+   "kind": "thing",
+   "name": "ようじんぼう",
+   "reading": "ようじんぼう",
+   "romaji": "Youjinbou",
    "aliases": [],
    "role": null,
    "sex": null,

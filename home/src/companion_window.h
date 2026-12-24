@@ -25,6 +25,7 @@
 #include <QVariantAnimation>
 #include <QWidget>
 #include "reader/desktop/screen_text.h"
+#include "page_theme.h"
 
 class QTextLayout;
 namespace ReaderUi {
@@ -38,10 +39,8 @@ class CompanionWindow : public QWidget {
 
 public:
     /// The shelf's theme, as far as the companion is drawn with it.
-    struct Look {
-        QColor ground, raised, ink, muted, accent, rule;
-        std::function<QFont(int face, double px, double spacing)> font; ///< 0 display, 1 text, 2 mono
-        QFont line;                                                      ///< The Japanese line's face
+    struct Look : PageTheme {
+        QFont line; ///< The Japanese line's face
     };
     /// What the source says of itself, asked every second.
     struct Info {

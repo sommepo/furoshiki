@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <cstdlib>
 #ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 #include <QCoreApplication>
@@ -23,12 +25,16 @@
 #include <QThread>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "addons.h"
 #include "app_icon.h"
 #include "app_folders.h"
+#include "edition.h"
+#include "loopback_audio.h"
+#include "restart.h"
 #include "art_fetch.h"
 #include "preview_shots.h"
 #include "crt_layers.h"
@@ -36,6 +42,7 @@
 #include "hook_engine.h"
 #include "hook_fetch.h"
 #include "hook_processes.h"
+#include "cover_files.h"
 #include "hook_runner.h"
 #include "core_hooks.h"
 #include "hook_scripts.h"
@@ -44,7 +51,6 @@
 #include "ocr_client.h"
 #include "ocr_engines.h"
 #include "ocr_local.h"
-#include "ocr_helper.h"
 #include "ocr_gate.h"
 #include "window_list.h"
 #include <QImage>
@@ -56,24 +62,30 @@
 #include "log_report.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
+#include "release_notice.h"
 #include "services.h"
 #include "updater.h"
 #endif
 #include "play_settings.h"
-#include "discs.h"
 #include "popup_controls.h"
+#include "popup_custom.h"
 #include "popup_design.h"
 #include "popup_style.h"
+#include "reader/desktop/json_file.h"
+#include "reader/desktop/settings.h"
 #include "sounds.h"
 #include "pad_names.h"
 #include "pad_bluetooth.h"
 #include "goal_abacus.h"
+#include "menu_text.h"
 #include "jiten.h"
 #include "dictionary_setup.h"
 #include "pc_launch.h"
 #include "pc_face_click.h"
 #include "shelf_time.h"
+#include "state_picture.h"
 #include "tea_check.h"
+#include "reader/qt/reader_link.h"
 
 namespace {
 
@@ -99,6 +111,96 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
     QDir().mkpath(folder.filePath(QStringLiteral("apps")));
+    {
+        // Pictures by folder: only pictures, by their whole name.
+        QTemporaryDir covers;
+        Write(covers.filePath(QStringLiteral("ゲーム.png")), "x");
+        Write(covers.filePath(QStringLiteral("notes.txt")), "x");
+        Home::PictureFolders pictures;
+        CHECK(pictures.Has(covers.path(), QStringLiteral("ゲーム.png")));
+        CHECK(!pictures.Has(covers.path(), QStringLiteral("ゲーム.jpg")));
+        CHECK(!pictures.Has(covers.path(), QStringLiteral("notes.txt")));
+        CHECK(!pictures.Has(covers.filePath(QStringLiteral("nowhere")), QStringLiteral("ゲーム.png")));
+    }
+    {
+        // Figures put in the files that are there: every console's, with its own games' only.
+        QTemporaryDir home;
+        QDir().mkpath(home.filePath(QStringLiteral("apps")));
+        const QByteArray was = qgetenv("READER_HOME_DIR");
+        qputenv("READER_HOME_DIR", home.path().toUtf8());
+        const auto file = [&](const char* name) { return home.filePath(QStringLiteral("apps/") + QLatin1String(name)); };
+        const auto read = [&](const char* name) {
+            QFile one(file(name));
+            return one.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(one.readAll()).object() : QJsonObject();
+        };
+        Write(file("reader-home-ps1.json"), R"({"app":"reader-home-ps1","system":"PlayStation","games":[{"id":"A","cover":"a.png"}],
+            "stats":{"games":{"A":"One","GONE":"Two"},"days":[{"day":"2026-01-01","game":"A","chars":9},{"day":"2026-01-01","game":"GONE","chars":5}]}})");
+        Write(file("reader-home-psp.json"), R"({"app":"reader-home-psp","games":[{"id":"B"}]})");
+        Write(file("reader-home-lines.json"), R"({"app":"reader-home-lines","games":[{"id":"A"}]})");
+        Write(file("other-app.json"), R"({"app":"other-app","games":[{"id":"A"}]})");
+        ReaderUi::HomeLink::WriteStats(QStringLiteral("reader-home-"), QStringLiteral("reader-home-lines"), QJsonDocument::fromJson(R"({"install":"x",
+            "games":{"A":"One","B":"Three"},"days":[{"day":"2026-01-01","game":"A","chars":4},{"day":"2026-01-02","game":"B","chars":7}]})").object());
+        const QJsonObject ps1 = read("reader-home-ps1.json"), stats = ps1.value(QStringLiteral("stats")).toObject();
+        CHECK(stats.value(QStringLiteral("days")).toArray().size() == 1); // what was deleted is gone from the figures
+        CHECK(stats.value(QStringLiteral("days")).toArray().first().toObject().value(QStringLiteral("chars")).toInt() == 4);
+        CHECK(stats.value(QStringLiteral("games")).toObject().keys() == QStringList{QStringLiteral("A")});
+        CHECK(ps1.value(QStringLiteral("system")).toString() == QStringLiteral("PlayStation"));
+        CHECK(ps1.value(QStringLiteral("games")).toArray().first().toObject().value(QStringLiteral("cover")).toString() == QStringLiteral("a.png"));
+        CHECK(read("reader-home-psp.json").value(QStringLiteral("stats")).toObject().value(QStringLiteral("days")).toArray().size() == 1);
+        CHECK(!read("reader-home-lines.json").contains(QStringLiteral("stats")));
+        CHECK(!read("other-app.json").contains(QStringLiteral("stats")));
+        was.isNull() ? qunsetenv("READER_HOME_DIR") : qputenv("READER_HOME_DIR", was);
+    }
+    {
+        // A state's picture, with the core's two answers in either order.
+        QTemporaryDir states;
+        const QString picture = states.filePath(QStringLiteral("99.png")), staged = picture + QStringLiteral(".new-1");
+        const auto text = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("none");
+        };
+        for (const bool picture_first : {true, false}) {
+            Write(picture, "old");
+            Home::StatePictureFile file(picture, staged);
+            if (picture_first) {
+                Write(staged, "new");
+                file.Grabbed();
+                CHECK(text(picture) == "old");
+                file.StateDone(true);
+            } else {
+                file.StateDone(true);
+                CHECK(text(picture) == "none");
+                Write(staged, "new");
+                file.Grabbed();
+            }
+            CHECK(text(picture) == "new" && text(staged) == "none");
+        }
+        // A state that was not written keeps the old picture, and only the first answer counts.
+        Write(picture, "old");
+        Home::StatePictureFile failed(picture, staged);
+        failed.StateDone(false);
+        failed.StateDone(true);
+        Write(staged, "new");
+        failed.Grabbed();
+        CHECK(text(picture) == "old" && text(staged) == "none");
+        // No picture came: the old one shows another moment and goes.
+        Home::StatePictureFile without(picture, staged);
+        without.Grabbed();
+        without.StateDone(true);
+        CHECK(text(picture) == "none" && text(staged) == "none");
+    }
+    {
+        // Of several programs of a name, the one that shows a window.
+        QList<Home::Hooks::Program> programs(3);
+        programs[0].name = QStringLiteral("game.exe");
+        programs[1].name = QStringLiteral("game.exe");
+        programs[1].window = QStringLiteral("The game");
+        programs[2].name = QStringLiteral("other.exe");
+        const auto found = Home::Hooks::ProgramNamed(QStringLiteral("game.exe"), programs);
+        CHECK(found && found->window == QStringLiteral("The game"));
+        CHECK(!Home::Hooks::ProgramNamed(QStringLiteral("absent.exe"), programs));
+        CHECK(!Home::Hooks::ProgramNamed(QString(), programs));
+    }
     const QString program = folder.filePath(QStringLiteral("made-up-reader"));
     Write(program, "x");
     Write(folder.filePath(QStringLiteral("apps/b-reader.json")),
@@ -286,6 +388,7 @@ int main(int argc, char** argv) {
         CHECK(settings.Value(resolution, QStringLiteral("ps1"), QStringLiteral("SLPS-01645")).from ==
               Home::PlaySettings::Layer::Game);
         CHECK(settings.HasGame(QStringLiteral("ps1"), QStringLiteral("SLPS-01645")));
+        CHECK((settings.GamesKept() == QList<QPair<QString, QString>>{{QStringLiteral("ps1"), QStringLiteral("SLPS-01645")}}));
         CHECK(settings.Value(resolution, QStringLiteral("ps1"), QStringLiteral("SLPS-01794")).value == QStringLiteral("4"));
         // A console's own setting is not taken from all consoles' layer.
         settings.Set(QStringLiteral("ps1.true_color"), QStringLiteral("1"));
@@ -394,11 +497,29 @@ int main(int argc, char** argv) {
         const QString css = Home::PopupDesign::Css(mine);
         CHECK(css.contains(QStringLiteral(".headword { font-size: calc(31px * var(--scale)) !important; }")));
         CHECK(css.contains(QStringLiteral("color: #ff00ff !important")) && css.contains(QStringLiteral(".entry > .head { order: 2 !important; }")));
+        // A look the app no longer has: a design over it is over the closest one, and so is a layer.
+        const Home::PopupDesign::Design over_old = Home::PopupDesign::FromJson(
+            {{QStringLiteral("base"), QStringLiteral("notebook")}, {QStringLiteral("values"), QJsonObject{{QStringLiteral("headword.size"), 30}}}});
+        CHECK(over_old.base == QStringLiteral("paper") && over_old.values.size() == 1);
+        {
+            Home::PlaySettings old(program.filePath(QStringLiteral("old-looks.json")));
+            const QString key = QStringLiteral("popup.theme"), ps2 = QStringLiteral("ps2"), game = QStringLiteral("SLPM-65550");
+            old.Set(key, QStringLiteral("kon-neo"));
+            old.Set(key, QStringLiteral("obsidian"), ps2);
+            old.Set(key, QStringLiteral("ki"), ps2, game);
+            old.Set(key, QStringLiteral("glass"), QStringLiteral("ps1"));
+            old.Set(key, QStringLiteral("classic"), QStringLiteral("switch"));
+            CHECK(Home::PopupStyle::CarryOver(old) == 4 && Home::PopupStyle::CarryOver(old) == 0);
+            CHECK(old.Raw(key, QStringLiteral("switch")) == QStringLiteral("kon"));
+            CHECK(old.Raw(key) == QStringLiteral("kon") && old.Raw(key, ps2) == QStringLiteral("kumihan"));
+            CHECK(old.Raw(key, ps2, game) == QStringLiteral("paper") && old.Raw(key, QStringLiteral("ps1")) == QStringLiteral("glass"));
+        }
         CHECK(Home::PopupDesign::FreeName(folder, QStringLiteral("yomitan-dark")) == QStringLiteral("yomitan-dark-mine-2"));
-        CHECK(Home::PopupDesign::Shown(mine.name, mine.base) == QStringLiteral("Serif noir · mine"));
+        CHECK(Home::PopupDesign::Shown(mine.name, mine.base) == QStringLiteral("Serif noir · custom"));
         CHECK(Home::PopupDesign::InFolder(folder, QStringLiteral("paper")).isEmpty() && Home::PopupDesign::InFolder(folder, QStringLiteral("yomitan-dark")).size() == 1);
         const QList<Home::PlaySetting> popup = Home::PopupStyle::Settings(folder);
-        CHECK(popup.size() == 18 && popup[0].Common() && popup[1].key == QStringLiteral("popup.design") && popup[1].choices.contains(mine.name));
+        CHECK(!popup[0].choices.contains(QStringLiteral("classic")));
+        CHECK(popup.size() == 19 && popup[0].Common() && popup[1].key == QStringLiteral("popup.design") && popup[1].choices.contains(mine.name));
         Home::PlaySettings settings(program.filePath(QStringLiteral("settings.json")));
         const auto layered = [&](const char* key, const char* console = "", const char* game = "") {
             return Home::PopupStyle::Layered(settings, folder, QString::fromLatin1(key), QString::fromLatin1(console),
@@ -423,6 +544,17 @@ int main(int argc, char** argv) {
         // No core is handed the popup's.
         const Home::PlayConsole ps2{QStringLiteral("ps2"), QStringLiteral("PS2"), QStringLiteral("pcsx2-reader"), popup};
         CHECK(settings.ValuesFor(ps2, QStringLiteral("SLPM-65550")).isEmpty());
+        // A game's cards: its own deck, else its console's; not handed to the core.
+        const Home::PlaySetting& deck = Home::AnkiSettings()[0];
+        CHECK(deck.group == QStringLiteral("Anki"));
+        CHECK(!deck.Hidden());
+        CHECK(deck.Said({}) == QStringLiteral("Same as Anki setup"));
+        CHECK(deck.Shown(QStringLiteral("Mining::Clannad")) == QStringLiteral("Mining::Clannad"));
+        Home::PlaySettings cards;
+        cards.Set(deck.key, QStringLiteral("Mining::PS2"), QStringLiteral("ps2"));
+        cards.Set(deck.key, QStringLiteral("Mining::Clannad"), QStringLiteral("ps2"), QStringLiteral("SLPM-65550"));
+        CHECK(cards.Value(deck, QStringLiteral("ps2"), QStringLiteral("SLPM-65550")).value == QStringLiteral("Mining::Clannad"));
+        CHECK(cards.Value(deck, QStringLiteral("ps2"), QStringLiteral("SLPM-1")).value == QStringLiteral("Mining::PS2"));
         // Out as one file (its design whole, its stylesheet as "css" for the Android apps), and in
         // again for another console, the design a file of its own.
         const QJsonObject style = Home::PopupStyle::Export(settings, folder, QStringLiteral("ps2"), QStringLiteral("SLPM-65550"),
@@ -434,8 +566,145 @@ int main(int argc, char** argv) {
         CHECK(layered("reader_popup_theme", "psp") == QStringLiteral("yomitan-dark"));
         CHECK(settings.Raw(QStringLiteral("popup.design"), QStringLiteral("psp")) == QStringLiteral("from-ps2-"));
         CHECK(layered("reader_popup_css", "psp") == Home::PopupDesign::Css(*Home::PopupDesign::Load(folder, QStringLiteral("from-ps2-"))));
+        {
+            // A style file never takes the place of another file: a free name each time, and the
+            // same file twice adds nothing.
+            const QString here = Home::PopupStyle::Folder(program.filePath(QStringLiteral("imports")));
+            Home::PlaySettings into(program.filePath(QStringLiteral("imports.json")));
+            const auto import = [&](const QString& name, int size) {
+                QJsonObject file = style, design = style.value(QStringLiteral("design")).toObject();
+                design.insert(QStringLiteral("values"), QJsonObject{{QStringLiteral("headword.size"), size}});
+                file.insert(QStringLiteral("design"), design);
+                return Home::PopupStyle::Import(file, into, here, name, {}, {}).isEmpty() ? into.Raw(QStringLiteral("popup.design")) : QString();
+            };
+            const auto size_of = [&](const QString& name) {
+                const auto one = Home::PopupDesign::Load(here, name);
+                return one ? one->values.value(QStringLiteral("headword.size")).toInt() : 0;
+            };
+            const QString shared = QStringLiteral("popup-style");
+            CHECK(import(shared, 20) == shared && import(shared, 24) == shared + QStringLiteral("-2"));
+            CHECK(size_of(shared) == 20 && size_of(shared + QStringLiteral("-2")) == 24);
+            CHECK(import(shared, 20) == shared && import(shared, 24) == shared + QStringLiteral("-2"));
+            CHECK(Home::PopupDesign::InFolder(here).size() == 2);
+            // The user's own changes to a style, though the same.
+            const QString own = QStringLiteral("yomitan-dark-mine");
+            CHECK(Home::PopupDesign::Save(here, {own, QStringLiteral("yomitan-dark"), {{QStringLiteral("headword.size"), 26}}, {}, {}, QStringLiteral("all")}));
+            CHECK(import(own, 26) == own + QStringLiteral("-2") && import(own, 28) == own + QStringLiteral("-3"));
+            CHECK(size_of(own) == 26 && Home::PopupDesign::Load(here, own)->place == QStringLiteral("all"));
+            // A style file exported to this folder stays a style file.
+            const QString exported = here + QStringLiteral("/exported.json");
+            CHECK(JsonFile::Write(exported, style) && !Home::PopupDesign::IsDesignFile(exported));
+            CHECK(import(QStringLiteral("exported"), 22) == QStringLiteral("exported-2"));
+            CHECK(JsonFile::Read(exported) == style && Home::PopupDesign::IsDesignFile(here + QStringLiteral("/exported-2.json")));
+            // Names in Japanese keep apart; one with no letter in it is named after its style.
+            CHECK(import(QStringLiteral("かっこいい"), 21) == QStringLiteral("かっこいい") && import(QStringLiteral("和紙"), 23) == QStringLiteral("和紙"));
+            CHECK(size_of(QStringLiteral("かっこいい")) == 21 && size_of(QStringLiteral("和紙")) == 23);
+            CHECK(import(QStringLiteral("？！"), 25) == own + QStringLiteral("-4"));
+            CHECK(Home::PopupDesign::Remove(here, QStringLiteral("和紙")) && size_of(QStringLiteral("和紙")) == 0);
+        }
         CHECK(!Home::PopupStyle::Import(QJsonObject{{QStringLiteral("theme"), QStringLiteral("paper")}}, settings, folder,
                                         QStringLiteral("x"), {}, {}).isEmpty());
+        // The popup's editor: a style's font and three colours, its own changes for all consoles,
+        // a console or a game (popup_custom.h).
+        {
+            namespace Custom = Home::PopupCustom;
+            namespace Style = Home::PopupStyle;
+            Custom::StyleSheet() = [](const QString& style) {
+                QFile css(QStringLiteral(HOME_SOURCE_DIR "/../shared/popup/themes/%1.css").arg(style));
+                return css.open(QIODevice::ReadOnly) ? QString::fromUtf8(css.readAll()) : QString();
+            };
+            const Custom::Own kon = Custom::OwnOf(Custom::StyleSheet()(QStringLiteral("kon")));
+            CHECK(kon.ground == QColor(0x10, 0x1a, 0x3a) && kon.text == QColor(0xec, 0xe5, 0xd3) && kon.top);
+            CHECK(!Custom::OwnOf(Custom::StyleSheet()(QStringLiteral("glass"))).top);
+#ifndef HOME_PUBLIC  // The one style lit from its corners is not in a published build.
+            {
+                // A style lit from its corners has the colour chosen in them too, each as easy to read on.
+                const Custom::Own ff7 = Custom::OwnOf(Custom::StyleSheet()(QStringLiteral("ff7")));
+                CHECK(ff7.corners && !kon.corners);
+                for (const Custom::Swatch& ground : Custom::Grounds()) {
+                    const QJsonObject values{{Custom::Ground, ground.colour.name()}};
+                    const QString css = Custom::Css(values, ff7);
+                    CHECK(css.contains(QStringLiteral("--win-tl: %1 !important").arg(ground.colour.name())));
+                    const QColor text = Custom::DrawnWith(values, ff7).text;
+                    static const QRegularExpression corner(QStringLiteral("--win-..: (#[0-9a-f]{6}) !important"));
+                    int corners = 0;
+                    for (auto it = corner.globalMatch(css); it.hasNext(); ++corners) {
+                        CHECK(Custom::Contrast(text, QColor(it.next().captured(1))) >= Custom::Contrast(text, ground.colour) - 0.01);
+                    }
+                    CHECK(corners == 4 && css.contains(QStringLiteral("text-shadow: none")) == (text.lightness() < 128));
+                    CHECK(!Custom::Css(values, kon).contains(QStringLiteral("--win-")));
+                }
+                CHECK(!Custom::Css({{Custom::Text, QStringLiteral("#ece5d3")}}, ff7).contains(QStringLiteral("--win-")));
+            }
+#endif
+            // Whatever is chosen can be read, on every style.
+            for (const QString& name : ReaderApp::ReaderSettings::PopupThemes()) {
+                const Custom::Own own = Custom::OwnOf(Custom::StyleSheet()(name));
+                for (const Custom::Swatch& ground : Custom::Grounds()) {
+                    const Custom::Drawn drawn = Custom::DrawnWith({{Custom::Ground, ground.colour.name()}}, own);
+                    CHECK(Custom::Contrast(drawn.text, drawn.ground) >= 4.5 && Custom::Contrast(drawn.accent, drawn.ground) >= 1.6);
+                    CHECK(Custom::TextsOn(ground.colour).size() >= 4);
+                }
+            }
+            QTemporaryDir other;
+            const QString files = Style::Folder(other.path());
+            Home::PlaySettings play(other.filePath(QStringLiteral("settings.json")));
+            const Style::Layer all, ps2_layer{QStringLiteral("ps2"), {}}, game{QStringLiteral("ps2"), QStringLiteral("SLPM-65550")};
+            const auto now = [&](const Style::Layer& layer) {
+                const Style::Choices choices = Style::ChoicesOn(play, files, layer);
+                return choices.all.value(choices.now).name;
+            };
+            const auto choose = [&](const QString& name, const Style::Layer& layer) {
+                for (const Style::Choice& one : Style::ChoicesOn(play, files, layer).all) {
+                    if (one.name == name) {
+                        Style::Choose(play, one, layer);
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const auto css_on = [&](const Style::Layer& layer) {
+                return Style::Layered(play, files, QStringLiteral("reader_popup_css"), layer.console, layer.game).value_or(QString());
+            };
+            CHECK(now(all) == QStringLiteral("Kon") && css_on(all).isEmpty());
+            CHECK(Style::SetCustom(play, files, all, Custom::Ground, QStringLiteral("#fbf8f1")));
+            CHECK(now(all) == QStringLiteral("Kon · custom") && css_on(all).contains(QStringLiteral("--ground: #fbf8f1 !important")));
+            CHECK(css_on(all).contains(QStringLiteral("--text: #1c2026 !important"))); // Kon's cream would not show
+            CHECK(css_on(game) == css_on(all));
+            // Text that a new background hides goes back to the style's own.
+            CHECK(Style::SetCustom(play, files, all, Custom::Ground, QStringLiteral("#08080a")));
+            CHECK(Style::SetCustom(play, files, all, Custom::Text, QStringLiteral("#f2c97a")));
+            CHECK(css_on(all).contains(QStringLiteral("--text: #f2c97a")));
+            CHECK(Style::SetCustom(play, files, all, Custom::Ground, QStringLiteral("#ffffff")));
+            CHECK(!Style::InUseOn(play, files, all).values.contains(Custom::Text));
+            // Each style keeps its own changes.
+            CHECK(choose(QStringLiteral("Paper"), all) && now(all) == QStringLiteral("Paper") && css_on(all).isEmpty());
+            CHECK(choose(QStringLiteral("Kon · custom"), all) && css_on(all).contains(QStringLiteral("--ground: #ffffff")));
+            // A console's changes are its own, made from all consoles', and stay its own.
+            CHECK(Style::SetCustom(play, files, ps2_layer, Custom::Font, QStringLiteral("dot")));
+            CHECK(css_on(ps2_layer).contains(QStringLiteral("DotGothic16")) && css_on(ps2_layer).contains(QStringLiteral("--ground: #ffffff")));
+            CHECK(!css_on(all).contains(QStringLiteral("DotGothic16")) && css_on(game) == css_on(ps2_layer));
+            CHECK(choose(QStringLiteral("Paper"), all) && now(ps2_layer) == QStringLiteral("Kon · custom"));
+            // Reset there: the style as it is, though all consoles have changes to it.
+            CHECK(Style::ResetCustom(play, files, ps2_layer) && now(ps2_layer) == QStringLiteral("Kon") && css_on(ps2_layer).isEmpty());
+            CHECK(Style::HasOwn(play, files, ps2_layer));
+            Style::ClearOwn(play, files, ps2_layer);
+            CHECK(!Style::HasOwn(play, files, ps2_layer) && now(ps2_layer) == QStringLiteral("Paper"));
+            CHECK(choose(QStringLiteral("Kon · custom"), all) && Style::ResetCustom(play, files, all));
+            CHECK(now(all) == QStringLiteral("Kon") && Home::PopupDesign::InFolder(files).isEmpty());
+            // A design with a name of its own stands beside its style, and is changed where it is.
+            Home::PopupDesign::Design old{QStringLiteral("kon-mine"), QStringLiteral("kon"), {{QStringLiteral("headword.size"), 31}}, {}, {}, {}};
+            CHECK(Home::PopupDesign::Save(files, old) && now(all) == QStringLiteral("Kon"));
+            CHECK(Style::SetCustom(play, files, all, Custom::Highlight, QStringLiteral("#3fb0a3")) && now(all) == QStringLiteral("Kon · custom"));
+            CHECK(choose(QStringLiteral("Kon · custom 2"), all) && css_on(all).contains(QStringLiteral("calc(31px")));
+            CHECK(Style::SetCustom(play, files, all, Custom::Highlight, QStringLiteral("#d9472b")));
+            CHECK(css_on(all).contains(QStringLiteral("calc(31px")) && css_on(all).contains(QStringLiteral("--accent: #d9472b")));
+            CHECK(Style::ResetCustom(play, files, all) && now(all) == QStringLiteral("Kon · custom 2"));
+            // A console's own text size comes before the reader's; all consoles' is the reader's alone.
+            CHECK(!Style::Layered(play, files, QStringLiteral("reader_popup_scale"), QStringLiteral("ps2"), {}).has_value());
+            play.Set(QStringLiteral("popup.scale"), QStringLiteral("130"), QStringLiteral("ps2"));
+            CHECK(Style::Layered(play, files, QStringLiteral("reader_popup_scale"), QStringLiteral("ps2"), {}) == QStringLiteral("130"));
+        }
         // The look's own settings (how solid, the corners, how many senses, a name's picture) are
         // layered and travel in the file as "look"; a number is said whole ("70").
         settings.Set(QStringLiteral("popup.opacity"), QStringLiteral("70"), QStringLiteral("ps2"));
@@ -705,6 +974,26 @@ int main(int argc, char** argv) {
         CHECK(Home::Services::FromPairAnswer(R"({"v":1,"services":{"guides":"http://h:8100/","nonsense":"x","anki":""}})")
                   .value(QStringLiteral("guides")) == QStringLiteral("http://h:8100"));
         CHECK(Home::Services::FromPairAnswer("not json").isEmpty());
+        // A newer release on GitHub: the program's own, with a package for this system.
+        const auto release = [](const QByteArray& tag, const QByteArray& more, const QByteArray& page) {
+            return Home::ReleaseNotice::Read(R"({"tag_name":")" + tag + R"(",)" + more + R"("html_url":")" + page +
+                                                 R"(","assets":[{"name":"Furoshiki-9.1.0-windows.zip"},{"name":"Furoshiki-9.1.0-android.apk"}]})",
+                                             QStringLiteral("-windows.zip"));
+        };
+        const QByteArray tag_page = "https://github.com/sommepo/furoshiki/releases/tag/v9.1.0";
+        CHECK(release("v9.1.0", "", tag_page).version == QStringLiteral("9.1.0"));
+        CHECK(release("v9.1.0", "", tag_page).page == QString::fromLatin1(tag_page));
+        CHECK(release("v9.1.0", R"("prerelease":true,)", tag_page).IsNone());
+        CHECK(release("cores-ppsspp-r3", "", tag_page).IsNone());
+        CHECK(release("v9.1.0", "", "https://example.com/x").IsNone());
+        CHECK(Home::ReleaseNotice::Read(R"({"tag_name":"v9.1.0","html_url":")" + tag_page + R"(","assets":[{"name":"Furoshiki-9.1.0-android.apk"}]})",
+                                        QStringLiteral("-windows.zip")).IsNone());
+        CHECK(Home::ReleaseNotice::Read("no answer", QStringLiteral("-windows.zip")).IsNone());
+        constexpr qint64 hour = 3600000;
+        CHECK(Home::ReleaseNotice::Due(100 * hour, 0, 0));
+        CHECK(!Home::ReleaseNotice::Due(100 * hour, 90 * hour, 90 * hour));
+        CHECK(!Home::ReleaseNotice::Due(100 * hour, 0, 100 * hour - 1));
+        CHECK(Home::ReleaseNotice::Due(100 * hour, 200 * hour, 200 * hour));
         // A build offered from the Files page's index: another file than this one, whole address.
         const QByteArray index = R"({"items":[{"id":"other","sha256":"x","url":"/o"},
             {"id":"prog","sha256":"AB12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12","url":"/downloads/data/p.bin",
@@ -1186,8 +1475,8 @@ int main(int argc, char** argv) {
     }
 
     // A window read by OCR: its title's window and area kept, the
-    // helper's settings, the stand-in window list, and the helper's client against a stand-in
-    // helper made here on a loopback port of the system's choosing.
+    // OCR settings, the stand-in window list, and the OCR client against a stand-in service
+    // made here on a loopback port of the system's choosing.
     {
         namespace Lines = Home::Lines;
         const auto Q = [](const char8_t* text) { return QString::fromUtf8(reinterpret_cast<const char*>(text)); };
@@ -1203,14 +1492,14 @@ int main(int argc, char** argv) {
         CHECK(Lines::CleanArea(QRectF(0.9, 0.9, 0.5, 0.5)) == QRectF(0.9, 0.9, 0.1, 0.1)); // kept within the picture
         CHECK(Lines::CleanArea(QRectF(0.5, 0.5, -0.2, -0.2)) == QRectF(0.3, 0.3, 0.2, 0.2)); // drawn from its other corner
         CHECK(!Lines::CleanArea(QRectF(0.5, 0.5, 0.001, 0.4)).isValid());
-        CHECK(Lines::CleanHelperAddress(QStringLiteral(" http://127.0.0.1:8794/ ")) == QStringLiteral("http://127.0.0.1:8794"));
-        CHECK(Lines::CleanHelperAddress(QStringLiteral("https://helper.example:8794")) == QStringLiteral("https://helper.example:8794"));
-        CHECK(Lines::CleanHelperAddress(QStringLiteral("ws://127.0.0.1:6677")).isEmpty());
-        CHECK(Lines::CleanHelperAddress(QStringLiteral("127.0.0.1:8794")).isEmpty());
+        CHECK(Lines::CleanServiceAddress(QStringLiteral(" http://127.0.0.1:8794/ ")) == QStringLiteral("http://127.0.0.1:8794"));
+        CHECK(Lines::CleanServiceAddress(QStringLiteral("https://ocr.example:8794")) == QStringLiteral("https://ocr.example:8794"));
+        CHECK(Lines::CleanServiceAddress(QStringLiteral("ws://127.0.0.1:6677")).isEmpty());
+        CHECK(Lines::CleanServiceAddress(QStringLiteral("127.0.0.1:8794")).isEmpty());
 
         QTemporaryDir root;
         Lines::Sources sources = Lines::Load(root.path());
-        CHECK(sources.ocr.address.isEmpty() && sources.ocr.source == QStringLiteral("furoshiki")); // no address is built in
+        CHECK(sources.ocr.service_address.isEmpty() && sources.ocr.service_source == QStringLiteral("furoshiki")); // no address is built in
         const QString id = Lines::AddWindow(sources, Q(u8"森の物語"), QStringLiteral("Mori - Game Window"), QRectF(0.08, 0.7, 0.84, 0.25), QString());
         CHECK(id.startsWith(QStringLiteral("LINES-")) && sources.titles.size() == 1 && sources.titles[0].by == QStringLiteral("ocr"));
         CHECK(Lines::AddWindow(sources, QStringLiteral("STEINS;GATE"), QStringLiteral("STEINS;GATE"), QRectF(0, 0.6, 1, 0.4), QStringLiteral("steins-gate")) ==
@@ -1221,39 +1510,39 @@ int main(int argc, char** argv) {
         // The program whose window it is, once seen, is kept: Continue starts it.
         sources.titles[0].process = QStringLiteral("SummerPocketsRB.exe");
         sources.titles[0].path = QStringLiteral("D:/GAME VN/Summer Pockets REFLECTION BLUE/SummerPocketsRB.exe");
-        sources.ocr = {QStringLiteral("http://127.0.0.1:18794"), QStringLiteral("z13"), QStringLiteral("a-token-of-the-helper")};
+        sources.ocr.service_address = QStringLiteral("http://127.0.0.1:18794");
+        sources.ocr.service_source = QStringLiteral("z13");
+        sources.ocr.service_token = QStringLiteral("a-token-of-the-service");
         CHECK(Lines::Save(root.path(), sources));
         const Lines::Sources again = Lines::Load(root.path());
         CHECK(again.titles[0].process == QStringLiteral("SummerPocketsRB.exe") && again.titles[0].path == sources.titles[0].path);
         CHECK(again.titles[1].process.isEmpty() && again.titles[1].path.isEmpty());
         CHECK(again.titles.size() == 2 && again.titles[0].window == QStringLiteral("Mori") && again.titles[0].area == QRectF(0.1, 0.7, 0.8, 0.25));
-        CHECK(again.ocr.address == sources.ocr.address && again.ocr.source == QStringLiteral("z13") && again.ocr.token == sources.ocr.token);
+        CHECK(again.ocr.service_address == sources.ocr.service_address && again.ocr.service_source == QStringLiteral("z13") &&
+              again.ocr.service_token == sources.ocr.service_token);
         CHECK(Lines::PathOf(again.titles[0]) == QStringLiteral("lines://ocr/") + id && Lines::WayOf(Lines::PathOf(again.titles[0])) == QStringLiteral("OCR"));
         Lines::Sources fewer = again;
         CHECK(Lines::Remove(fewer, id) && fewer.titles.size() == 1 && !Lines::Remove(fewer, id));
 
         // Where OCR runs: an engine built in, or the OCR service; both kept, one in use.
         {
-            Lines::Helper helper;
-            CHECK(Lines::OcrWhere(helper, QString()) == Lines::OcrBuiltIn); // nothing set: the program reads itself
-            CHECK(Lines::InUse(helper, QString()).address == Lines::BuiltInAddress);
-            CHECK(Lines::OcrWhere(helper, QStringLiteral("https://ocr.example:8794")) == Lines::OcrOnService); // nothing set: the known service
-            helper.address = QStringLiteral("http://127.0.0.1:8794");
-            helper.program = QStringLiteral("C:/Readers/FurochibiHelper");
-            CHECK(Lines::OcrWhere(helper, QStringLiteral("https://ocr.example:8794")) == Lines::OcrOnService); // the helper is no longer a choice
-            helper.where = Lines::OcrOnService;
-            helper.service_token = QStringLiteral("the-service-token-0123");
-            Lines::Helper use = Lines::InUse(helper, QStringLiteral("https://ocr.example:8794/"));
-            CHECK(use.address == QStringLiteral("https://ocr.example:8794") && use.token == helper.service_token && use.program.isEmpty() &&
+            Lines::OcrSettings settings;
+            CHECK(Lines::OcrWhere(settings, QString()) == Lines::OcrBuiltIn); // nothing set: the program reads itself
+            CHECK(Lines::InUse(settings, QString()).address == Lines::BuiltInAddress);
+            CHECK(Lines::OcrWhere(settings, QStringLiteral("https://ocr.example:8794")) == Lines::OcrOnService); // nothing set: the known service
+            settings.where = Lines::OcrOnService;
+            settings.service_token = QStringLiteral("the-service-token-0123");
+            Lines::OcrSettings use = Lines::InUse(settings, QStringLiteral("https://ocr.example:8794/"));
+            CHECK(use.address == QStringLiteral("https://ocr.example:8794") && use.token == settings.service_token &&
                   use.source == QStringLiteral("furoshiki"));
-            helper.service_address = QStringLiteral("http://10.0.0.2:8794");
-            helper.service_source = QStringLiteral("desk");
-            use = Lines::InUse(helper, QStringLiteral("https://ocr.example:8794"));
+            settings.service_address = QStringLiteral("http://10.0.0.2:8794");
+            settings.service_source = QStringLiteral("desk");
+            use = Lines::InUse(settings, QStringLiteral("https://ocr.example:8794"));
             CHECK(use.address == QStringLiteral("http://10.0.0.2:8794") && use.source == QStringLiteral("desk")); // the one typed first
-            helper.where = Lines::OcrBuiltIn;
-            use = Lines::InUse(helper, QStringLiteral("https://ocr.example:8794"));
-            CHECK(use.address == Lines::BuiltInAddress && use.program.isEmpty() && use.token.isEmpty()); // chosen: whatever else is set
-            // A device that read with the helper reads with the same engine built in.
+            settings.where = Lines::OcrBuiltIn;
+            use = Lines::InUse(settings, QStringLiteral("https://ocr.example:8794"));
+            CHECK(use.address == Lines::BuiltInAddress && use.token.isEmpty()); // chosen: whatever else is set
+            // An old file that names a separate OCR program: the same engine, built in, reads.
             {
                 QTemporaryDir old;
                 QDir(old.path()).mkpath(QStringLiteral("program"));
@@ -1261,14 +1550,28 @@ int main(int argc, char** argv) {
                 CHECK(file.open(QIODevice::WriteOnly));
                 file.write(R"({"ocr": {"address": "http://127.0.0.1:18435", "program": "C:/Readers/FurochibiHelper", "engine": "glens", "where": "computer"}})");
                 file.close();
-                Lines::Helper moved = Lines::Load(old.path()).ocr;
+                Lines::OcrSettings moved = Lines::Load(old.path()).ocr;
                 CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine == Lines::BuiltInLens);
                 CHECK(Lines::InUse(moved, QStringLiteral("https://ocr.example:8794")).address == Lines::BuiltInAddress);
+                // Saved again, the file no longer names that program and reads the same.
+                CHECK(Lines::Save(old.path(), Lines::Load(old.path())));
+                CHECK(file.open(QIODevice::ReadOnly));
+                const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("ocr")).toObject();
+                file.close();
+                CHECK(!saved.contains(QStringLiteral("address")) && !saved.contains(QStringLiteral("token")) && !saved.contains(QStringLiteral("program")));
+                moved = Lines::Load(old.path()).ocr;
+                CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine == Lines::BuiltInLens);
+                // Its folder alone, with no choice and no address.
+                CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                file.write(R"({"ocr": {"program": "C:/Readers/FurochibiHelper", "engine": "screenai"}})");
+                file.close();
+                moved = Lines::Load(old.path()).ocr;
+                CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine == Lines::BuiltInScreenAi);
                 CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
                 file.write(R"({"ocr": {"address": "http://127.0.0.1:18435", "engine": "meikiocr"}})");
                 file.close();
                 moved = Lines::Load(old.path()).ocr;
-                CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine.isEmpty()); // the helper's meikiocr: the default
+                CHECK(moved.where == Lines::OcrBuiltIn && moved.builtin_engine.isEmpty()); // meikiocr there: the default
                 CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
                 file.write(R"({"ocr": {"engine": "oneocr", "where": "service", "builtin": "screenai"}})");
                 file.close();
@@ -1295,7 +1598,7 @@ int main(int argc, char** argv) {
             }
             QTemporaryDir kept;
             Lines::Sources with;
-            with.ocr = helper;
+            with.ocr = settings;
             with.ocr.where = Lines::OcrOnService;
             CHECK(Lines::SetGame(with, {QStringLiteral("SLPM-65123"), QStringLiteral("ps2"), Q(u8"ある"), QStringLiteral("/g/a.iso"), QRectF(0.1, 0.7, 0.8, 0.25),
                                         {{QRectF(0, 0, 0.3, 0.1), true}, {QRectF(0.5, 0.5, 0.0001, 0.2), false}}, true}));
@@ -1303,8 +1606,8 @@ int main(int argc, char** argv) {
             CHECK(!Lines::SetGame(with, {}));
             CHECK(Lines::Save(kept.path(), with));
             const Lines::Sources read = Lines::Load(kept.path());
-            CHECK(read.ocr.where == Lines::OcrOnService && read.ocr.service_address == helper.service_address && read.ocr.service_source == QStringLiteral("desk") &&
-                  read.ocr.service_token == helper.service_token && read.ocr.address == helper.address);
+            CHECK(read.ocr.where == Lines::OcrOnService && read.ocr.service_address == settings.service_address && read.ocr.service_source == QStringLiteral("desk") &&
+                  read.ocr.service_token == settings.service_token);
             CHECK(read.ocr.auto_games); // on unless turned off
             with.ocr.auto_games = false;
             with.ocr.where = Lines::OcrBuiltIn;
@@ -1359,7 +1662,7 @@ int main(int argc, char** argv) {
             CHECK(gate.Want(dark, 250));    // the first picture counts as new: a moment of it
             CHECK(!gate.Want(dark, 3000));  // the same since: nothing new
             CHECK(gate.Want(written, 3250) && gate.BeganAt() == 3250); // text came
-            CHECK(gate.Want(written, 4000));  // a moment longer, for the helper to see it stand
+            CHECK(gate.Want(written, 4000));  // a moment longer, for the OCR service to see it stand
             CHECK(gate.Want(written, 4750));
             CHECK(!gate.Want(written, 5000)); // it stood: no more
             CHECK(!gate.Want(written, 14000));
@@ -1368,8 +1671,33 @@ int main(int argc, char** argv) {
             CHECK(gate.Want(written, 15000)); // one that did not go is asked for again
             CHECK(gate.Seen() == 10 && gate.Passed() == 7);
             CHECK(!gate.Want(QImage(), 16000));
+            {
+                // A symbol that blinks beside the text is no new line, though its pictures are sent.
+                QImage signed_text = text;
+                for (int y = 205; y < 217; ++y) {
+                    for (int x = 262; x < 274; ++x) {
+                        signed_text.setPixel(x, y, 0xffffffff);
+                    }
+                }
+                const QImage with = Home::OcrGate::Signature(signed_text, watched);
+                Home::OcrGate::Gate blink(1500, 10000);
+                qint64 now = 0;
+                blink.Want(dark, now);
+                blink.Want(written, now += 5000);
+                CHECK(blink.BeganAt() == 5000);
+                blink.ResetChange(); // its line was read
+                for (int i = 0; i < 40; ++i) {
+                    CHECK(blink.Want(i % 2 == 0 ? with : written, now += 250));
+                    CHECK(i < 6 || blink.AsDelivered());
+                    if (i == 6) {
+                        blink.ResetChange();
+                    }
+                    CHECK(i <= 6 || blink.BeganAt() < 0);
+                }
+                CHECK(blink.Want(dark, now += 250) && blink.BeganAt() == now && !blink.AsDelivered()); // the line goes
+            }
 
-            // The helper's places, in the whole picture, on the console's screens.
+            // OCR's places, in the whole picture, on the console's screens.
             const QRectF picture(100, 0, 400, 600), upper(100, 0, 400, 300), lower(150, 300, 300, 300);
             const Home::OcrGate::OnScreen top = Home::OcrGate::Place(QRectF(0.25, 0.1, 0.5, 0.1), picture, upper, lower);
             CHECK(top.screen == 0 && std::abs(top.rect.y() - 0.2) < 1e-9 && std::abs(top.rect.width() - 0.5) < 1e-9);
@@ -1451,18 +1779,18 @@ int main(int argc, char** argv) {
             QJsonDocument::fromJson(Q(u8R"({"id": 12, "text": "森へ", "boxes": [[0.1, 0.8, 0.02, 0.05], null, [0.14, 0.8, 0.02, 0.05]]})").toUtf8()).object());
         CHECK(read.id == 12 && read.text == Q(u8"森へ") && read.boxes.size() == 3 && read.boxes[1].isEmpty() && read.boxes[2].x() == 0.14);
 
-        // A stand-in helper: enough of Furochibi's API for the client, what was asked kept.
+        // A stand-in service: enough of Furochibi's API for the client, what was asked kept.
         struct Asked {
             QString verb, path, token;
             QByteArray body;
         };
         QList<Asked> asked;
-        QTcpServer helper;
-        CHECK(helper.listen(QHostAddress::LocalHost, 0));
+        QTcpServer service;
+        CHECK(service.listen(QHostAddress::LocalHost, 0));
         QList<QTcpSocket*> held; // long polls with nothing to say are left open
         const QByteArray token = "stand-in-token-0123456789";
-        QObject::connect(&helper, &QTcpServer::newConnection, [&] {
-            while (QTcpSocket* socket = helper.nextPendingConnection()) {
+        QObject::connect(&service, &QTcpServer::newConnection, [&] {
+            while (QTcpSocket* socket = service.nextPendingConnection()) {
                 auto buffer = std::make_shared<QByteArray>();
                 QObject::connect(socket, &QTcpSocket::readyRead, [&, socket, buffer] {
                     buffer->append(socket->readAll());
@@ -1532,7 +1860,7 @@ int main(int argc, char** argv) {
                 });
             }
         });
-        const QString address = QStringLiteral("http://127.0.0.1:%1").arg(helper.serverPort());
+        const QString address = QStringLiteral("http://127.0.0.1:%1").arg(service.serverPort());
         Home::OcrClient client;
         CHECK(!client.Configured() && !client.Push(game));
         QList<QPair<bool, QString>> answered, chosen, tested;
@@ -1547,7 +1875,7 @@ int main(int argc, char** argv) {
             replaced.append(gone);
         });
         QObject::connect(&client, &Home::OcrClient::OnScreen, [&](qint64 line) { on_screen.append(line); });
-        // A source the helper does not have, then the one it has.
+        // A source the service does not have, then the one it has.
         client.Set({address, QStringLiteral("nothing"), QString::fromLatin1(token)});
         client.Ask();
         CHECK(until([&] { return answered.size() == 1; }) && !answered[0].first && answered[0].second.contains(QStringLiteral("nothing")));
@@ -1587,126 +1915,12 @@ int main(int argc, char** argv) {
         client.Set({address, QStringLiteral("furoshiki"), QStringLiteral("another-token-0123456789")});
         CHECK(client.Push(game));
         CHECK(until([&] { return client.Status().startsWith(QStringLiteral("refused")); }) && client.Taken() == 0);
-        // No helper there: said, not waited for.
-        helper.close();
+        // No service there: said, not waited for.
+        service.close();
         client.Set({address, QStringLiteral("furoshiki"), QString::fromLatin1(token)});
         client.Ask();
         CHECK(until([&] { return answered.size() == 3; }) && !answered[2].first && client.Status().startsWith(QStringLiteral("no answer")));
         qDeleteAll(held);
-    }
-
-    // A helper installed on this computer (ocr_helper.h): its folder's file read, found beside
-    // the program, and, with a stand-in program (Python answering as the helper's health and
-    // sources do, ending when its standard input ends), started when nothing answers, used by
-    // the client without an address typed, and stopped.
-    {
-        const auto until = [](const std::function<bool()>& done, int within_ms = 15000) {
-            QElapsedTimer timer;
-            timer.start();
-            while (!done() && timer.elapsed() < within_ms) {
-                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-            }
-            return done();
-        };
-        QTemporaryDir root;
-        const QString folder = root.path() + QStringLiteral("/Readers/FurochibiHelper");
-        QDir().mkpath(folder);
-        QDir().mkpath(root.path() + QStringLiteral("/Readers/Furoshiki"));
-        QString problem;
-        CHECK(!Home::ReadLocalHelper(folder, &problem).Valid() && problem.contains(QStringLiteral("is missing")));
-        CHECK(!Home::FindLocalHelper(root.path() + QStringLiteral("/Readers/Furoshiki")).Valid());
-        quint16 port = 0;
-        {
-            QTcpServer free;
-            free.listen(QHostAddress::LocalHost, 0);
-            port = free.serverPort();
-        }
-        const QString address = QStringLiteral("http://127.0.0.1:%1").arg(port);
-        const char* stand_in = R"PY(
-import json, os, sys, threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-open("started", "a").write(os.environ.get("HELPER_SAYS", "") + "\n")
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = json.dumps({"status": "ok", "role": "helper"} if self.path == "/api/health" else
-                          {"source": "furoshiki", "sources": [{"id": "furoshiki", "name": "A window", "push": True}]}).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    def log_message(self, *a): pass
-server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
-def gone():
-    sys.stdin.buffer.read()
-    open("stopped", "a").write("stdin ended\n")
-    os._exit(0)
-threading.Thread(target=gone, daemon=True).start()
-server.serve_forever()
-)PY";
-        const auto write = [&](const QJsonObject& object) {
-            QFile file(folder + QStringLiteral("/helper.json"));
-            CHECK(file.open(QIODevice::WriteOnly));
-            file.write("\xef\xbb\xbf" + QJsonDocument(object).toJson()); // as PowerShell writes it
-        };
-        QJsonObject said{{QStringLiteral("format"), 1}, {QStringLiteral("name"), QStringLiteral("Stand-in helper")},
-                         {QStringLiteral("address"), address + QLatin1Char('/')}, {QStringLiteral("source"), QStringLiteral("furoshiki")},
-                         {QStringLiteral("program"), QJsonArray{QStringLiteral("python3"), QStringLiteral("-c"), QString::fromUtf8(stand_in), QString::number(port)}},
-                         {QStringLiteral("env"), QJsonObject{{QStringLiteral("HELPER_SAYS"), QStringLiteral("in {folder}")}}}};
-        write(said);
-        CHECK(!Home::ReadLocalHelper(folder, &problem).Valid() && problem.contains(QStringLiteral("is incomplete"))); // no token
-        said.insert(QStringLiteral("token"), QStringLiteral("the-installed-helper-token"));
-        write(said);
-        const Home::LocalHelper local = Home::FindLocalHelper(root.path() + QStringLiteral("/Readers/Furoshiki"));
-        CHECK(local.Valid() && local.folder == QDir(folder).absolutePath() && local.address == address && local.program.size() == 4);
-        const Home::Lines::Helper setting = Home::SettingOf(local);
-        CHECK(setting.address == address && setting.source == QStringLiteral("furoshiki") && setting.program == local.folder &&
-              setting.token == QStringLiteral("the-installed-helper-token"));
-        // The device's setting keeps the folder; a setting without one is written as it was.
-        Home::Lines::Sources sources = Home::Lines::Load(root.path());
-        sources.ocr = setting;
-        CHECK(Home::Lines::Save(root.path(), sources) && Home::Lines::Load(root.path()).ocr.program == local.folder);
-        // Installed again with another token: the helper's own file is what counts.
-        Home::Lines::Helper stale = setting;
-        stale.token = QStringLiteral("an-older-token-0123456789");
-        CHECK(Home::Refreshed(stale).token == setting.token);
-        Home::Lines::Helper elsewhere{QStringLiteral("http://helper.example:8794"), QStringLiteral("z13"), QStringLiteral("a-token-of-the-helper")};
-        CHECK(Home::Refreshed(elsewhere).address == elsewhere.address && Home::Refreshed(elsewhere).program.isEmpty());
-
-        Home::OcrHelper& helper = Home::OcrHelper::Instance();
-        if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()) {
-            std::fprintf(stderr, "no python3 here: the helper's start is not tried\n");
-        } else {
-            // Nothing answers: the client's first question starts it, and is answered.
-            Home::OcrClient client;
-            QList<QPair<bool, QString>> answered;
-            QObject::connect(&client, &Home::OcrClient::Answered, [&](bool ok, const QString& what) { answered.append({ok, what}); });
-            client.Set(stale);
-            CHECK(!helper.Runs());
-            client.Ask();
-            CHECK(until([&] { return helper.Starting(); }, 3000));
-            CHECK(until([&] { return answered.size() == 1; }) && answered.value(0).first && answered.value(0).second == QStringLiteral("A window"));
-            CHECK(helper.Runs() && !helper.Starting());
-            QFile started(folder + QStringLiteral("/started"));
-            CHECK(started.open(QIODevice::ReadOnly) && started.readAll() == QByteArray("in ") + QDir(folder).absolutePath().toUtf8() + "\n");
-            // Asked again while it runs: used as it is, not started twice.
-            client.Ask();
-            CHECK(until([&] { return answered.size() == 2; }) && answered.value(1).first);
-            started.seek(0);
-            CHECK(started.readAll().count('\n') == 1);
-            helper.Stop();
-            CHECK(!helper.Runs() && QFile::exists(folder + QStringLiteral("/stopped"))); // by its standard input's end
-            // A program that is not there: said, with nothing left running.
-            said.insert(QStringLiteral("program"), QJsonArray{QStringLiteral("no-such-program-of-the-helper")});
-            write(said);
-            client.Set(setting);
-            client.Ask();
-            CHECK(until([&] { return answered.size() == 3; }) && !answered.value(2).first && answered.value(2).second.contains(QStringLiteral("no-such-program")));
-            CHECK(!helper.Runs() && client.Status().startsWith(QStringLiteral("no answer")));
-            // One that ends as it starts: said too, with where its log is.
-            said.insert(QStringLiteral("program"), QJsonArray{QStringLiteral("python3"), QStringLiteral("-c"), QStringLiteral("raise SystemExit('cannot')")});
-            write(said);
-            client.Ask();
-            CHECK(until([&] { return answered.size() == 4; }) && !answered.value(3).first && answered.value(3).second.contains(QStringLiteral("furoshiki.log")));
-            QFile log(helper.LogFile());
-            CHECK(log.open(QIODevice::ReadOnly) && log.readAll().contains("cannot"));
-        }
     }
 
     // The WebSocket lines come over, against a server made here on a loopback port of the
@@ -2428,32 +2642,6 @@ function handler(regs, index) {
         CHECK(Home::Hooks::KitOf(QStringLiteral("luna-tables")).from.contains(QStringLiteral("LunaHook/LunaHook/emulators")) && Home::Hooks::CanFetch(QStringLiteral("luna-tables")));
     }
 
-    // A game on several discs is one title, its discs found beside the one listed (Discs).
-    {
-        CHECK(Home::Discs::Number(QStringLiteral("Final Fantasy VII (Japan) (Disc 2).cue")) == 2);
-        CHECK(Home::Discs::Number(QStringLiteral("Kamaitachi (Japan).cue")) == 0);
-        CHECK(Home::Discs::WithoutDisc(QStringLiteral("Aconcagua (Disc 1)")) == QStringLiteral("Aconcagua"));
-        QTemporaryDir discs;
-        for (const char* name : {"FF7 (Japan) (Disc 3).cue", "FF7 (Japan) (Disc 1).cue", "FF7 (Japan) (Disc 2).cue",
-                                 "FF7 (Japan) (Disc 1).bin", "Other (Japan) (Disc 1).cue"}) {
-            Write(discs.filePath(QString::fromUtf8(name)), "x");
-        }
-        const QStringList found = Home::Discs::Of(discs.filePath(QStringLiteral("FF7 (Japan) (Disc 2).cue")));
-        CHECK(found.size() == 3);
-        CHECK(found.value(0).endsWith(QStringLiteral("(Disc 1).cue")) && found.value(2).endsWith(QStringLiteral("(Disc 3).cue")));
-        CHECK(Home::Discs::GroupKey(found.value(0)) == Home::Discs::GroupKey(found.value(2)));
-        const QStringList pair = found.mid(0, 2);
-        const QString first = pair.first(), second = pair.last();
-        const QHash<QString, QString> install{{first, "ULJM06232"}, {second, "ULJM06233"}};
-        CHECK(Home::Discs::ForLaunch(pair, first, second, install, {}) == pair);
-        CHECK(Home::Discs::ForLaunch(pair, second, second, install, {}) == pair);
-        const QHash<QString, QString> distinct{{first, "A"}, {second, "B"}};
-        CHECK(Home::Discs::ForLaunch(pair, first, second, distinct, {{"A", "one"}, {"B", "two"}}) == QStringList{first});
-        CHECK(Home::Discs::ForLaunch(pair, first, second, distinct, {{"A", "one"}, {"B", "one"}}).first() == second);
-        CHECK(Home::Discs::ForLaunch(pair, first, {}, {{first, "ULJM06232"}, {second, "B"}}, {}) == QStringList{first});
-        CHECK(Home::Discs::Of(QStringLiteral("/x/One (Japan).iso")) == QStringList{QStringLiteral("/x/One (Japan).iso")});
-    }
-
     // What a controller's buttons are called, by its kind (pad_names.h): one function for every
     // place they are shown.
     {
@@ -2578,6 +2766,15 @@ function handler(regs, index) {
 #if !defined(_WIN32)
         CHECK(Find(path, 0x045E, 0x02E0).address.isEmpty()); // only Windows looks
 #endif
+    }
+
+    // The menu text sizes: small text grows, never past what is large enough, and headings stay.
+    {
+        CHECK(Home::MenuText::Px(11) == 11 && Home::MenuText::Px(30) == 30);
+        Home::MenuText::chosen = 2;
+        CHECK(std::fabs(Home::MenuText::Px(10) - 13) < 1e-9);
+        CHECK(Home::MenuText::Px(18) == Home::MenuText::Enough && Home::MenuText::Px(20) == 20 && Home::MenuText::Px(30) == 30);
+        Home::MenuText::chosen = 0;
     }
 
     // The goal soroban's numbers (goal_abacus.h).
@@ -2718,60 +2915,10 @@ function handler(regs, index) {
     }
 
     {
-        // Share log: the program's secrets are found by their names and taken out of the log,
-        // with what reads as a password, a token or a key; the rest stays.
-        const QSet<QString> found = Home::LogReport::SecretsIn(QStringLiteral(
-            "[art]\nss_password=hunter2hunter2\nss_user=duarte\n"
-            "{\"token\": \"Zq81KpX0aa77\", \"address\": \"https://example.org:8642\", \"api_key\": \"short\"}"));
-        CHECK(found == QSet<QString>({QStringLiteral("hunter2hunter2"), QStringLiteral("Zq81KpX0aa77"), QStringLiteral("example.org")}));
-        // An address list's hosts, this computer's own left alone; a password of six characters.
-        const QSet<QString> more = Home::LogReport::SecretsIn(QStringLiteral(
-            "{\"addresses\": \"192.168.7.9:8642,box.example.net:8642\", \"address\": \"ws://localhost:6677\", \"password\": \"abc123\"}"));
-        CHECK(more == QSet<QString>({QStringLiteral("192.168.7.9"), QStringLiteral("box.example.net"), QStringLiteral("abc123")}));
-        const QString log = Home::LogReport::Redact(QStringLiteral(
-            "info logged in with Zq81KpX0aa77\n"
-            "info GET https://sync.example/v1/pair?id=7&code=99887766\n"
-            "warning Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\n"
-            "info PCSX2: BIOS scph39001.bin, Japan v1.60\n"), found);
-        CHECK(!log.contains(QStringLiteral("Zq81KpX0aa77")));
-        CHECK(!log.contains(QStringLiteral("99887766")));
-        CHECK(!log.contains(QStringLiteral("eyJhbGciOiJIUzI1NiJ9")));
-        CHECK(log.contains(QStringLiteral("code=[hidden]")));
-        CHECK(log.contains(QStringLiteral("id=7&")));
-        CHECK(log.contains(QStringLiteral("PCSX2: BIOS scph39001.bin, Japan v1.60")));
-        // A name that only ends in "password" (ScreenScraper's sspassword, devpassword), and a kept host.
-        const QString art = Home::LogReport::Redact(QStringLiteral(
-            "warning GET https://api.example/jeuInfos.php?devid=me&devpassword=Pq7xx1&ssid=duarte&sspassword=w0rdw0rd failed\n"
-            "warning Save sync: could not reach box.example.net:8642\n"), more);
-        CHECK(!art.contains(QStringLiteral("Pq7xx1")));
-        CHECK(!art.contains(QStringLiteral("w0rdw0rd")));
-        CHECK(!art.contains(QStringLiteral("box.example.net")));
-        CHECK(art.contains(QStringLiteral("ssid=duarte")));
+        // Share log (what it hides and shortens is tested in shared/logs/tests).
         CHECK(Home::LogReport::HideHome(QStringLiteral("C:\\Users\\Mei\\AppData and C:/Users/Mei/Games"), QStringLiteral("C:/Users/Mei")) ==
               QStringLiteral("~\\AppData and ~/Games"));
         CHECK(Home::LogReport::HideHome(QStringLiteral("/srv/games"), QStringLiteral("/")) == QStringLiteral("/srv/games"));
-        CHECK(Home::LogReport::LastLines(QStringLiteral("a\nb\nc\n"), 2) == QStringLiteral("(the first 1 lines left out)\nb\nc"));
-        CHECK(Home::LogReport::LastLines(QStringLiteral("a\nb\n"), 5) == QStringLiteral("a\nb"));
-        // Of a line that keeps coming the last two are kept; a note stands for the earlier ones,
-        // which are counted at the end.
-        const QString folded = Home::LogReport::Folded(QStringLiteral(
-            "10:00:00.001 info start\n"
-            "10:00:00.002 warning core: frame late\n"
-            "10:00:00.003 warning core: frame late\n"
-            "10:00:00.004 info a key\n"
-            "10:00:00.005 warning core: frame late\n"
-            "10:00:00.006 warning core: frame late\n"
-            "10:00:00.007 info end\n"), 2);
-        CHECK(folded == QStringLiteral(
-            "10:00:00.001 info start\n"
-            "(this line keeps coming; the earlier ones are left out and counted at the end: warning core: frame late)\n"
-            "10:00:00.004 info a key\n"
-            "10:00:00.005 warning core: frame late\n"
-            "10:00:00.006 warning core: frame late\n"
-            "10:00:00.007 info end\n"
-            "(lines left out because they repeat)\n"
-            "  2 more: warning core: frame late"));
-        CHECK(Home::LogReport::Folded(QStringLiteral("a\nb\n")) == QStringLiteral("a\nb"));
         // The displays: the window's is marked where there are several, and a display's own
         // resolution is said only where another one is in use.
         CHECK(Home::LogReport::DisplayLines({{QSize(2560, 1440), QSize(2560, 1440), 1.5, 164.96, true}}) ==
@@ -3140,7 +3287,7 @@ function handler(regs, index) {
 
     // The built-in OCR engine (ocr_local.h, ocr_engines.h): the list built in, and with
     // READER_OCR_ENGINE_DIR naming a folder with meikiocr, a game's picture read through the
-    // client as the helper's lines come, from the lower third, once it stands still.
+    // client as a service's lines come, from the lower third, once it stands still.
     {
         namespace Lines = Home::Lines;
         const auto Q = [](const char8_t* text) { return QString::fromUtf8(reinterpret_cast<const char*>(text)); };
@@ -3182,11 +3329,11 @@ function handler(regs, index) {
             CHECK(Home::OcrEngines::Installed(Home::OcrEngines::MeikiOcr) && Home::LocalOcr::Ready());
             const QImage frame(clip);
             Home::OcrClient client;
-            Lines::Helper helper;
-            helper.where = Lines::OcrBuiltIn;
-            helper.builtin_engine = Lines::BuiltInMeikiOcr;
-            Home::LocalOcr::UseReader(helper.builtin_engine);
-            client.Set(Lines::InUse(helper, QString()));
+            Lines::OcrSettings settings;
+            settings.where = Lines::OcrBuiltIn;
+            settings.builtin_engine = Lines::BuiltInMeikiOcr;
+            Home::LocalOcr::UseReader(settings.builtin_engine);
+            client.Set(Lines::InUse(settings, QString()));
             CHECK(client.BuiltIn());
             QList<Home::OcrClient::Read> lines;
             bool chosen = false;
@@ -3229,8 +3376,8 @@ function handler(regs, index) {
             // With VOCR6 chosen (READER_OCR_VOCR_DIR naming a folder with it), the same line read by it.
             if (!qEnvironmentVariableIsEmpty("READER_OCR_VOCR_DIR")) {
                 CHECK(Home::OcrEngines::Installed(Home::OcrEngines::Vocr));
-                helper.builtin_engine = Lines::BuiltInVocr;
-                client.Set(Lines::InUse(helper, QString()));
+                settings.builtin_engine = Lines::BuiltInVocr;
+                client.Set(Lines::InUse(settings, QString()));
                 QString vocr_read;
                 QObject::connect(&client, &Home::OcrClient::Tested, [&](bool ok, const QString& text) { vocr_read = ok ? text : QStringLiteral("!") + text; });
                 client.Choose(QStringLiteral("Remember11"), Lines::LowerThird);
@@ -3303,6 +3450,146 @@ function handler(regs, index) {
         CHECK(std::abs(click.X() - Home::PcFaceClick::DefaultX) < 0.0001f);
         CHECK(std::abs(click.Y() - Home::PcFaceClick::DefaultY) < 0.0001f);
     }
+
+    {
+        // The silence of a gap: the whole of a short one, no more than the history of a long one,
+        // and time goes on from its end in either case.
+        constexpr unsigned long long Rate = 48000, Most = Rate * 90;
+        unsigned long long pushed = 1000;
+        CHECK(Home::FillGap(pushed, 1000 + Rate / 10, Most) == Rate / 10 && pushed == 1000 + Rate / 10);
+        CHECK(Home::FillGap(pushed, 5, Most) == 0 && pushed == 1000 + Rate / 10);
+        const unsigned long long due = pushed + Rate * 8 * 3600;
+        CHECK(Home::FillGap(pushed, due, Most) == Most && pushed == due);
+    }
+    {
+        // Started again: without what is done once, and with the process that is ending, of which
+        // there is one however often this happens.
+        const QStringList again = Home::Restart::Arguments(
+            {QStringLiteral("--window"), QStringLiteral("--play"), QStringLiteral("game.iso"), QStringLiteral("--after"), QStringLiteral("12")}, 345);
+        CHECK(again == QStringList({QStringLiteral("--window"), QStringLiteral("--after"), QStringLiteral("345")}));
+        CHECK(Home::Restart::Arguments({}, 7) == QStringList({QStringLiteral("--after"), QStringLiteral("7")}));
+    }
+    {
+        // A folder put in another's place, and the one before kept where that fails.
+        QTemporaryDir place;
+        const QString to = place.filePath(QStringLiteral("scripts")), from = place.filePath(QStringLiteral("work"));
+        const auto make = [](const QString& at, const QByteArray& text) {
+            QDir().mkpath(at);
+            Write(at + QStringLiteral("/list.txt"), text);
+        };
+        const auto said = [&] {
+            QFile file(to + QStringLiteral("/list.txt"));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        make(from, "one");
+        CHECK(Home::Hooks::ReplaceFolder(from, to) && said() == "one");
+        make(from, "two");
+        CHECK(Home::Hooks::ReplaceFolder(from, to) && said() == "two" && !QFileInfo::exists(to + QStringLiteral(".old")));
+        CHECK(!Home::Hooks::ReplaceFolder(from, to) && said() == "two"); // nothing came: the second step fails
+        // Cut off between its two steps the last time: the old folder is the only copy.
+        CHECK(QDir().rename(to, to + QStringLiteral(".old")));
+        CHECK(!Home::Hooks::ReplaceFolder(from, to) && said() == "two");
+    }
+    {
+        // What was played goes with a game whose file is another now.
+        QTemporaryDir kept;
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, kept.path());
+        QCoreApplication::setOrganizationName(QStringLiteral("furoshiki-tests"));
+        const QString before = QStringLiteral("/games/old.iso"), now = QStringLiteral("/games/new.chd");
+        Home::AddPlayTime(before, 5000);
+        Home::AddPlayTime(now, 700);
+        Home::MovePlayed(before, now);
+        CHECK(Home::PlayTime(now) == 5700 && Home::PlayTime(before) == 0);
+        Home::MovePlayed(now, now);
+        CHECK(Home::PlayTime(now) == 5700);
+    }
+#ifdef __linux__
+    {
+        // An engine's download: cancelled it says so, leaves no folder and no file open; a disk that
+        // takes no more is a failure with its own words.
+        QTemporaryDir home;
+        const QByteArray was = qgetenv("READER_OCR_ENGINE_DIR");
+        const QString folder = home.filePath(QStringLiteral("engine"));
+        qputenv("READER_OCR_ENGINE_DIR", folder.toUtf8());
+        QTcpServer server;
+        CHECK(server.listen(QHostAddress::LocalHost, 0));
+        constexpr int Size = 400000;
+        bool whole = false;
+        QObject::connect(&server, &QTcpServer::newConnection, [&] {
+            QTcpSocket* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, [&, socket] {
+                socket->readAll();
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(Size) + "\r\n\r\n");
+                socket->write(QByteArray(whole ? Size : Size / 4, 'x'));
+            });
+        });
+        Home::OcrEngines::Engine engine;
+        engine.id = QStringLiteral("meikiocr");
+        engine.name = QStringLiteral("meikiocr");
+        Home::OcrEngines::File file;
+        file.name = QStringLiteral("model.bin");
+        file.url = QStringLiteral("http://127.0.0.1:%1/model.bin").arg(server.serverPort());
+        file.sha256 = QString::fromLatin1(QCryptographicHash::hash(QByteArray(Size, 'x'), QCryptographicHash::Sha256).toHex());
+        file.size = Size;
+        engine.files.append(file);
+        const auto open_in = [](const QString& where) {
+            int count = 0;
+            for (const QString& one : QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::Files | QDir::System)) {
+                count += QFile::symLinkTarget(QStringLiteral("/proc/self/fd/") + one).startsWith(where) ? 1 : 0;
+            }
+            return count;
+        };
+        const auto wait = [](const std::function<bool()>& until) {
+            QElapsedTimer timer;
+            timer.start();
+            while (!until() && timer.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            return until();
+        };
+        CHECK(Home::OcrEngines::Folder(engine.id) == folder);
+        {
+            Home::OcrEngines::Download download(engine);
+            int ended = 0;
+            bool ok = true;
+            QString why = QStringLiteral("nothing");
+            QObject::connect(&download, &Home::OcrEngines::Download::Finished, [&](bool ok_, const QString& why_) {
+                ++ended;
+                ok = ok_;
+                why = why_;
+            });
+            const auto begun = [&] { return QFileInfo(folder + QStringLiteral(".part/model.bin")).size() > 0; };
+            download.Start();
+            CHECK(wait(begun) && open_in(folder) == 1);
+            download.Cancel();
+            CHECK(ended == 1 && !ok && why.isEmpty() && open_in(folder) == 0 && !QFileInfo::exists(folder + QStringLiteral(".part")));
+            // The program quits part way.
+            auto quitting = std::make_unique<Home::OcrEngines::Download>(engine);
+            quitting->Start();
+            CHECK(wait(begun));
+            quitting.reset();
+            CHECK(open_in(folder) == 0 && !QFileInfo::exists(folder + QStringLiteral(".part")));
+            // No room for all of it.
+            whole = true;
+            ended = 0;
+            rlimit before{};
+            getrlimit(RLIMIT_FSIZE, &before);
+            const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+            const rlimit little{Size / 2, before.rlim_max};
+            setrlimit(RLIMIT_FSIZE, &little);
+            download.Start();
+            CHECK(wait([&] { return ended > 0; }));
+            setrlimit(RLIMIT_FSIZE, &before);
+            std::signal(SIGXFSZ, handler);
+            CHECK(!ok && why.contains(QStringLiteral("free space")) && !QFileInfo::exists(folder + QStringLiteral(".part")));
+            ended = 0;
+            download.Start();
+            CHECK(wait([&] { return ended > 0; }) && ok && QFileInfo(folder + QStringLiteral("/model.bin")).size() == Size);
+        }
+        was.isNull() ? qunsetenv("READER_OCR_ENGINE_DIR") : qputenv("READER_OCR_ENGINE_DIR", was);
+    }
+#endif
 
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

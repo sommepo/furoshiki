@@ -48,12 +48,17 @@ object LowerKeys {
 
     private const val KEY_NOW = "furoshiki_lower_keys"
 
-    fun view(context: Context, keys: List<Key>): View {
+    /**
+     * The bar with [keys]. With [rows], for a device with one display, the keys take as many rows
+     * as their words need ([KeyRows]); a second display has them in one row, their words made smaller.
+     */
+    fun view(context: Context, keys: List<Key>, rows: Boolean = false): View {
         val density = context.resources.displayMetrics.density
         val main = Handler(Looper.getMainLooper())
-        val row = LinearLayout(context).apply {
+        val row = (if (rows) KeyRows(context, (48 * density).toInt(), (6 * density).toInt()) else LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             isBaselineAligned = false
+        }).apply {
             setBackgroundColor(0xE6101A3A.toInt())
             val pad = (8 * density).toInt()
             setPadding(pad, pad, pad, pad)
@@ -80,12 +85,20 @@ object LowerKeys {
             val view = TextView(context).apply {
                 text = key.label.uppercase()
                 typeface = Typeface.MONOSPACE
-                // Auto-size between 9sp and 12sp so single-word labels stay on one line even on
-                // narrow displays with many buttons.
-                letterSpacing = if (keys.size > 8) .04f else .08f
                 gravity = Gravity.CENTER
-                maxLines = if (' ' in key.label || key.labelOn?.contains(' ') == true) 2 else 1
-                setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                if (rows) {
+                    letterSpacing = .08f
+                    textSize = 12f
+                    maxLines = 1
+                    val pad = (12 * density).toInt()
+                    setPadding(pad, 0, pad, 0)
+                } else {
+                    // Auto-size between 9sp and 12sp so single-word labels stay on one line even on
+                    // narrow displays with many buttons.
+                    letterSpacing = if (keys.size > 8) .04f else .08f
+                    maxLines = if (' ' in key.label || key.labelOn?.contains(' ') == true) 2 else 1
+                    setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }
                 setOnClickListener {
                     key.act()
                     // Repaint immediately and again after a short delay for async state changes (e.g. stats pause).
@@ -94,7 +107,7 @@ object LowerKeys {
                 }
             }
             views += key to view
-            row.addView(view, LinearLayout.LayoutParams(0, (58 * density).toInt(), 1f).apply {
+            if (rows) row.addView(view) else row.addView(view, LinearLayout.LayoutParams(0, (58 * density).toInt(), 1f).apply {
                 marginStart = (3 * density).toInt()
                 marginEnd = (3 * density).toInt()
             })

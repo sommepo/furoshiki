@@ -29,8 +29,6 @@ import org.citra.citra_emu.NativeLibrary
 import org.citra.citra_emu.R
 import org.citra.citra_emu.features.hotkeys.Hotkey
 import org.citra.citra_emu.features.settings.model.BooleanSetting
-import org.citra.citra_emu.reader.ReaderGlue
-import org.citra.citra_emu.reader.cursor.HoverCursor
 import org.citra.citra_emu.utils.ComboHelper
 import org.citra.citra_emu.utils.EmulationMenuSettings
 import org.citra.citra_emu.utils.TurboHelper
@@ -202,19 +200,11 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
                         ComboHelper.comboActivate(button.status)
                     }
 
-                    // Reader fork: the button that holds the reader's cursor is not the game's.
-                    if (!ReaderGlue.onButton(
-                            button.id,
-                            button.status == NativeLibrary.ButtonState.PRESSED,
-                            HoverCursor.SOURCE_TOUCH
-                        )
-                    ) {
-                        NativeLibrary.onGamePadEvent(
-                            NativeLibrary.TOUCHSCREEN_DEVICE,
-                            button.id,
-                            button.status
-                        )
-                    }
+                    NativeLibrary.onGamePadEvent(
+                        NativeLibrary.TOUCHSCREEN_DEVICE,
+                        button.id,
+                        button.status
+                    )
 
                     shouldUpdateView = true
                 }
@@ -273,15 +263,12 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
                     anyOverlayStateChanged = true
 
                     val axisID = joystick.joystickId
-                    // Reader fork: while the reader's cursor is held, the sticks move it.
-                    if (!ReaderGlue.onStick(axisID, joystick.xAxis, joystick.yAxis)) {
-                        NativeLibrary.onGamePadMoveEvent(
-                            NativeLibrary.TOUCHSCREEN_DEVICE,
-                            axisID,
-                            joystick.xAxis,
-                            joystick.yAxis
-                        )
-                    }
+                    NativeLibrary.onGamePadMoveEvent(
+                        NativeLibrary.TOUCHSCREEN_DEVICE,
+                        axisID,
+                        joystick.xAxis,
+                        joystick.yAxis
+                    )
 
                     shouldUpdateView = true
                 }

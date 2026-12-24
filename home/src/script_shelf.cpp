@@ -32,6 +32,7 @@
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/script_index.h"
+#include "library/console_rules.h"
 #include "reader/qt/host.h"
 #include "reader/qt/reader_games.h"
 #include "play_settings.h"
@@ -55,8 +56,10 @@ constexpr ListConsole ListConsoles[] = {
     {"ps1", "PS1", "ps1"},       {"ps2", "PS2", "ps2"}, {"psp", "PSP", "psp"},          {"psvita", "PS Vita", "vita"},
     {"dc", "Dreamcast", "dreamcast"}, {"nds", "DS", "nds"},  {"3ds", "3DS", "3ds"},
     // The PC engines' cores (IsPcEngine): their game IDs are names such as RANCE01.
-    {"system4", "System 4", "system4"}, {"bgi", "BGI", "bgi"},
+    {"system4", "System 4", "system4"}, {"bgi", "BGI", "bgi"}, {"lucifen", "Lucifen", "lucifen"},
 #ifndef HOME_PUBLIC
+    {"kirikiri", "KiriKiri", "kirikiri"},
+    {"nscripter", "NScripter", "nscripter"},
     {"switch", "Switch", "switch"},
 #endif
 };
@@ -72,29 +75,12 @@ QUrl ListUrl(const ListConsole& console) {
     return QDir::isAbsolutePath(root) ? QUrl::fromLocalFile(address) : QUrl(address);
 }
 
-/// The console a game's ID is of, where neither a list nor the library says (tools/titles.py's
-/// rules, as the shelf's ArtPlatform).
+/// The console a game's ID is of, where neither a list nor the library says; one of ListConsoles.
 QString ConsoleOfId(const QString& id) {
-    const QString i = id.toUpper();
-    static const QRegularExpression psp(QStringLiteral("^(?:ULJ|NPJ|UCJ|ULA)"));
-    static const QRegularExpression vita(QStringLiteral("^PCS"));
-    static const QRegularExpression n3ds(QStringLiteral("^0004[0-9A-F]{12}$"));
-    static const QRegularExpression swi(QStringLiteral("^[0-9A-F]{16}$"));
-    static const QRegularExpression ps2(QStringLiteral("^(?:SLPS-?2|SLPM-?[5-7]|SCPS-?[15-7]|SLPS-?7)"));
-    static const QRegularExpression ps1(QStringLiteral("^(?:SLPS-?[0189]|SLPM-?8|SCPS-?[14]0)"));
-    static const QRegularExpression dc(QStringLiteral("^(?:T-?\\d|HDR-|MK-|\\d{7}$)"));
-    static const QRegularExpression nds(QStringLiteral("^[A-Z0-9]{4}$"));
-    if (psp.match(i).hasMatch()) return QStringLiteral("psp");
-    if (vita.match(i).hasMatch()) return QStringLiteral("psvita");
-    if (n3ds.match(i).hasMatch()) return QStringLiteral("3ds");
-#ifndef HOME_PUBLIC
-    if (swi.match(i).hasMatch()) return QStringLiteral("switch");
-#endif
-    if (ps2.match(i).hasMatch()) return QStringLiteral("ps2");
-    if (ps1.match(i).hasMatch()) return QStringLiteral("ps1");
-    if (dc.match(i).hasMatch()) return QStringLiteral("dc");
-    if (nds.match(i).hasMatch()) return QStringLiteral("nds");
-    return {};
+    const std::string console = ::Library::ConsoleOfId(id.toStdString());
+    return std::any_of(std::begin(ListConsoles), std::end(ListConsoles), [&](const ListConsole& listed) { return console == listed.key; })
+               ? QString::fromStdString(console)
+               : QString();
 }
 
 std::optional<QByteArray> ReadFile(const QString& path) {
@@ -632,8 +618,12 @@ private:
                 not_there = done->error() == QNetworkReply::ContentNotFoundError;
                 if (done->error() == QNetworkReply::NoError) {
                     then(done->readAll(), {});
-                } else if (done->error() != QNetworkReply::OperationCanceledError) {
-                    then(std::nullopt, QStringLiteral("Couldn't fetch %1 (%2)").arg(done->url().fileName(), done->errorString()));
+                } else if (!cancelled.load()) {
+                    // Qt gives up a transfer that takes too long as if it had been cancelled.
+                    then(std::nullopt, QStringLiteral("Couldn't fetch %1 (%2)")
+                                           .arg(done->url().fileName(), done->error() == QNetworkReply::OperationCanceledError
+                                                                            ? QStringLiteral("timed out")
+                                                                            : done->errorString()));
                 }
                 done->deleteLater();
                 Next();
@@ -760,7 +750,7 @@ private:
                 game.in_list = true;
                 game.reads = entry.reads;
                 const auto user = folder.Script(entry.id);
-                const auto bundled = ReadFile(Bundled + u'/' + entry.id + QStringLiteral(".lua"));
+                const auto bundled = Scripts::BundledScript(entry, Bundled);
                 switch (Scripts::StateOf(entry, user, bundled, folder.Recorded(entry.id))) {
                 case Scripts::State::NotInstalled: game.script = ScriptGame::Script::NotInstalled; break;
                 case Scripts::State::Installed: game.script = user ? ScriptGame::Script::Installed : ScriptGame::Script::BuiltIn; break;

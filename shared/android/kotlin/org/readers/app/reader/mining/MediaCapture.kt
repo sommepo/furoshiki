@@ -104,6 +104,8 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
             if (bitmap == null) {
                 callback(null)
             } else {
+                // The picture can come after the game ended: nobody waits for it then.
+                if (background.isShutdown) return@source
                 val file = File(directory, "now-${System.currentTimeMillis()}.${choice.extension}")
                 background.execute {
                     val ok = writePicture(bitmap, file, choice)
@@ -453,7 +455,7 @@ class MediaCapture(context: Context, private val settings: ReaderSettings) : Car
         val source = frameSource ?: return
         val choice = choice()
         source(settings.screenshotMaxWidth) { bitmap ->
-            if (bitmap != null && backlogId !in captured) {
+            if (bitmap != null && backlogId !in captured && !background.isShutdown) {
                 captured.add(backlogId)
                 val evicted = ArrayList<Long>()
                 while (captured.size > settings.screenshotCacheLines) {

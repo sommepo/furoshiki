@@ -3,6 +3,27 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/CMakeModules")
 include(GenerateBuildInfo)
 generate_build_info()
 
+# Reader fork: this folder is part of a larger repository, or of an archive without Git, so there is
+# no revision to find here. Savestates are only loaded by the revision that wrote them: a hash of the
+# emulator's own sources stands for it. The reader's files are left out, as they change no state.
+if ("${GIT_REV}" STREQUAL "UNKNOWN")
+    set(STATE_SOURCES "")
+    foreach (FOLDER common core audio_core video_core)
+        file(GLOB_RECURSE FOUND "${CMAKE_SOURCE_DIR}/src/${FOLDER}/*.cpp" "${CMAKE_SOURCE_DIR}/src/${FOLDER}/*.h")
+        list(APPEND STATE_SOURCES ${FOUND})
+    endforeach()
+    list(FILTER STATE_SOURCES EXCLUDE REGEX "/arm_dynarmic_reader|/reader_crt")
+    list(SORT STATE_SOURCES)
+    set(STATE_HASHES "")
+    foreach (F IN LISTS STATE_SOURCES)
+        file(SHA1 "${F}" F_HASH)
+        string(APPEND STATE_HASHES "${F_HASH}")
+    endforeach()
+    string(SHA1 GIT_REV "${STATE_HASHES}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${STATE_SOURCES})
+    message(STATUS "Savestate revision: ${GIT_REV}")
+endif()
+
 # The variable SRC_DIR must be passed into the script (since it uses the current build directory for all values of CMAKE_*_DIR)
 set(VIDEO_CORE "${CMAKE_SOURCE_DIR}/src/video_core")
 set(HASH_FILES

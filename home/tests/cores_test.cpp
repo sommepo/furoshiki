@@ -41,11 +41,14 @@
 #include "core_library.h"
 #include "core_manifest.h"
 #include "core_store.h"
+#include "unpack.h"
 #include "core_shelf.h"
 #include "ed25519.h"
 #include "pad_shortcuts.h"
 #include "core_session.h"
 #include "game_id.h"
+#include "kirikiri.h"
+#include "nscripter.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/engine.h"
@@ -138,7 +141,7 @@ void TestWordWalk() {
                             QStringLiteral("疲れた"), QStringLiteral("疲れ"), QStringLiteral("と"), QStringLiteral("言った"),
                             QStringLiteral("言")};
     const QString text = QStringLiteral("彼女は「死ぬほど疲れた」と\n言った。𠮷x");
-    const auto match = [&](int offset) {
+    const auto match = [&](int offset, int) {
         int longest = 0;
         for (const QString& word : known) {
             if (text.mid(offset).startsWith(word)) {
@@ -622,107 +625,13 @@ bool MakeZip(const QString& path, const QList<QPair<QString, QByteArray>>& files
 
 } // namespace
 
-/// The folder examples both installers follow (shared/cores/tests/install_examples.json; Android's
-/// CoreStoreTest reads the same file): update, an update stopped at each rename, roll back, removal.
-void TestCoreStoreExamples() {
-    namespace C = Home::Cores;
-    QFile file(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() +
-               QStringLiteral("/../../shared/cores/tests/install_examples.json"));
-    CHECK(file.open(QIODevice::ReadOnly));
-    const QJsonArray examples = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("examples")).toArray();
-    int ran = 0;
-    for (const QJsonValue& value : examples) {
-        const QJsonObject example = value.toObject();
-        if (example.value(QStringLiteral("only")).toString(QStringLiteral("desktop")) != QStringLiteral("desktop")) {
-            continue;
-        }
-        const QString name = example.value(QStringLiteral("name")).toString();
-        QTemporaryDir place;
-        const QString cores = place.filePath(QStringLiteral("cores"));
-        QDir().mkpath(cores);
-        for (const QJsonValue& before : example.value(QStringLiteral("before")).toArray()) {
-            const QString entry = before.toString();
-            const QString at = cores + QLatin1Char('/') + entry.section(QLatin1Char('='), 0, 0);
-            const auto write = [](const QString& path, const QByteArray& bytes) {
-                QFile out(path);
-                CHECK(out.open(QIODevice::WriteOnly));
-                out.write(bytes);
-            };
-            if (!entry.contains(QLatin1Char('='))) {
-                write(at, {});
-            } else if (entry.endsWith(QStringLiteral("=?"))) {
-                QDir().mkpath(at);
-                write(at + QStringLiteral("/partial"), "x");
-            } else {
-                const QString id = entry.section(QLatin1Char('='), 0, 0).section(QLatin1Char('.'), 0, 0);
-                QDir().mkpath(at);
-                write(at + QStringLiteral("/core.json"),
-                      QStringLiteral(R"({"format": 1, "id": "%1", "key": "%1", "app": "%1", "api_version": 1, "revision": %2})")
-                          .arg(id, entry.section(QLatin1Char('='), 1))
-                          .toUtf8());
-                write(at + QLatin1Char('/') + C::CoreFileName(id), "library");
-            }
-        }
-        const QString act = example.value(QStringLiteral("act")).toString();
-        const bool loaded = act.endsWith(QStringLiteral("-loaded"));
-        const QString id = QStringLiteral("ps1");
-        QString error;
-        bool later = false;
-        if (act == QStringLiteral("start")) {
-            (void)C::ApplyPending(cores);
-        } else if (act.startsWith(QStringLiteral("place"))) {
-            CHECK(C::Place(cores, id, loaded, later, error));
-        } else if (act.startsWith(QStringLiteral("remove"))) {
-            CHECK(C::Remove(cores, id, loaded, later, error));
-        } else if (act.startsWith(QStringLiteral("rollback"))) {
-            CHECK(C::RollBack(cores, id, loaded, later, error));
-        } else {
-            std::printf("FAILED: %s: an action this installer does not have\n", qPrintable(name));
-            ++failures;
-        }
-        const auto revision_of = [](const QString& folder, const QString& core) {
-            QFile json(folder + QStringLiteral("/core.json"));
-            C::Installed installed;
-            QString why;
-            return json.open(QIODevice::ReadOnly) && C::ParseInstalled(json.readAll(), installed, why) &&
-                           C::HoldsCore(folder, core)
-                       ? installed.revision
-                       : -1;
-        };
-        QStringList after;
-        for (const QFileInfo& entry :
-             QDir(cores).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name)) {
-            if (entry.isFile()) {
-                after.append(entry.fileName());
-                continue;
-            }
-            const int revision = revision_of(entry.absoluteFilePath(), entry.fileName().section(QLatin1Char('.'), 0, 0));
-            after.append(entry.fileName() + (revision >= 0 ? QStringLiteral("=%1").arg(revision) : QStringLiteral("=?")));
-        }
-        QStringList wanted;
-        for (const QJsonValue& entry : example.value(QStringLiteral("after")).toArray()) {
-            wanted.append(entry.toString());
-        }
-        after.sort();
-        wanted.sort();
-        const int installed = std::max(0, revision_of(cores + QStringLiteral("/ps1"), id));
-        if (after != wanted || installed != example.value(QStringLiteral("installed")).toInt()) {
-            std::printf("FAILED: core folder example \"%s\": wanted [%s] (installed %d), got [%s] (installed %d)\n",
-                        qPrintable(name), qPrintable(wanted.join(QStringLiteral(", "))),
-                        example.value(QStringLiteral("installed")).toInt(), qPrintable(after.join(QStringLiteral(", "))),
-                        installed);
-            ++failures;
-        }
-        ++ran;
-    }
-    CHECK(ran >= 24);
-}
-
 /// Cores installed from a zip, updated, rolled back and removed, as the Cores page does it
 /// (core_store.h): the index read, the checksum, the safe unpack, the swap and the markers.
 void TestCoreStore(const Home::Core& core, const QString& built) {
     namespace C = Home::Cores;
-    TestCoreStoreExamples();
+    const auto check = [](const QString& folder, const std::string& id, ::Cores::PackedCore& found) {
+        return ::Cores::CheckCore(folder.toStdString(), id, "dev", found);
+    };
     {
         Home::CoreRow missing;
         missing.listed = true;
@@ -734,55 +643,10 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         missing.removed = true;
         CHECK(!missing.Suggest());
     }
-    // The index: a newer format refused, releases picked by interface, platform and program.
-    {
-        QList<C::IndexCore> cores;
-        QString error;
-        CHECK(!C::ParseIndex("{\"format\":2,\"cores\":[]}", cores, error));
-        CHECK(error == QStringLiteral("Update Furoshiki to see newer cores."));
-        CHECK(!C::ParseIndex("nothing", cores, error));
-        const QByteArray sha(64, 'a');
-        const QByteArray index = R"({"format":1,"cores":[{"id":"test","console":"test","system":"Test Console","releases":[
-            {"revision":3,"api_version":1,"min_program":"0.9.0","platforms":{"linux-x64":{"url":"u3","size":10,"sha256":")" + sha + R"("}}},
-            {"revision":2,"api_version":1,"min_program":"0.7.0","platforms":{"linux-x64":{"url":"u2","size":10,"sha256":")" + sha + R"("},"windows-x64":{"url":"w2","size":10,"sha256":")" + sha + R"("}}},
-            {"revision":1,"api_version":0,"platforms":{"linux-x64":{"url":"u1","size":10,"sha256":")" + sha + R"("}}}]},
-            {"id":"other","console":"x","releases":[]}],"later":"ignored"})";
-        CHECK(C::ParseIndex(index, cores, error));
-        CHECK(cores.size() == 2 && cores[0].releases.size() == 3);
-        C::Pick pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("0.7.5"));
-        CHECK(pick.release != nullptr && pick.release->revision == 2 && pick.asset->url == QStringLiteral("u2"));
-        pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("0.9.1"));
-        CHECK(pick.release != nullptr && pick.release->revision == 3);
-        pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("0.6.2"));
-        CHECK(pick.release == nullptr && pick.needs_program == QStringLiteral("0.9.0"));
-        pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, QStringLiteral("dev"));
-        CHECK(pick.release != nullptr && pick.release->revision == 3);
-        pick = C::PickRelease(cores[0], QStringLiteral("android-arm64"), 1, QStringLiteral("dev"));
-        CHECK(pick.release == nullptr && pick.needs_program.isEmpty());
-        for (const auto& version : {QStringLiteral("0.7.0-beta1"), QStringLiteral("0.7.0-rc.2")}) {
-            pick = C::PickRelease(cores[0], QStringLiteral("linux-x64"), 1, version);
-            CHECK(pick.release && pick.release->revision == 2);
-            CHECK(!C::SupportsCore(version, QStringLiteral("0.7.1")));
-        }
-        CHECK(!C::SupportsCore(QStringLiteral("0.7.0-alpha1"), QStringLiteral("0.7.0")));
-        CHECK(C::ProgramAtLeast(QStringLiteral("0.7.12"), QStringLiteral("0.7.2")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.1-beta1"), QStringLiteral("0.7.2")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-beta1"), QStringLiteral("0.7.0")));
-        CHECK(C::ProgramAtLeast(QStringLiteral("0.7.0"), QStringLiteral("0.7.0-beta1")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-rc1"), QStringLiteral("0.7.0-rc2")));
-        CHECK(C::ProgramAtLeast(QStringLiteral("0.7.0-rc2"), QStringLiteral("0.7.0-rc1")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0-beta2"), QStringLiteral("0.7.0-beta10")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("v0.7.0"), QStringLiteral("0.8.0")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0"), QStringLiteral("v0.8.0")));
-        CHECK(!C::ProgramAtLeast(QStringLiteral("0.7.0"), QStringLiteral("not-a-version")));
-        QList<C::IndexCore> extra{cores[1]};
-        extra[0].system = QStringLiteral("Extra");
-        const QList<C::IndexCore> merged = C::MergeIndexes(cores, extra);
-        CHECK(merged.size() == 2 && merged[1].id == QStringLiteral("other") && merged[1].system == QStringLiteral("Extra"));
-    }
     QTemporaryDir place;
     const QString cores = place.filePath(QStringLiteral("program/cores"));
     QDir().mkpath(cores);
+    const ::Cores::CoresFolder store(cores.toStdString());
     QFile binary_file(built);
     CHECK(binary_file.open(QIODevice::ReadOnly));
     const QByteArray binary = binary_file.readAll();
@@ -792,88 +656,89 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         root.insert(QStringLiteral("licence"), QStringLiteral("GPL-2.0"));
         return QJsonDocument(root).toJson();
     };
-    const QString file_name = C::CoreFileName(QStringLiteral("test"));
+    const QString file_name = QString::fromStdString(::Cores::CoreFileName("test"));
     const auto zip_of = [&](int revision) {
         const QString path = place.filePath(QStringLiteral("test-r%1.zip").arg(revision));
         CHECK(MakeZip(path, {{QStringLiteral("core.json"), json_of(revision)}, {file_name, binary},
                              {QStringLiteral("COPYING.txt"), "licence"}, {QStringLiteral("licenses/third-party/test.txt"), "notices"}}));
         return path;
     };
-    const auto install = [&](int revision, bool loaded, bool& staged) {
+    const auto install = [&](int revision, bool loaded) {
         const QString zip = zip_of(revision);
         CHECK(C::Sha256Of(zip).size() == 64);
         QString error;
         const QString fresh = cores + QStringLiteral("/test.new");
-        if (!C::SafeUnpack(zip, fresh, 4 * binary.size() + 4096, error)) {
+        if (!Home::Unpack(zip, fresh, 4 * binary.size() + 4096, error)) {
             std::printf("FAILED: unpack: %s\n", qPrintable(error));
             ++failures;
             return;
         }
-        C::Installed installed;
-        CHECK(C::CheckCoreFolder(fresh, QStringLiteral("test"), READER_CORE_API_VERSION, installed, error));
-        CHECK(installed.revision == revision && installed.licence == QStringLiteral("GPL-2.0"));
-        CHECK(C::Place(cores, QStringLiteral("test"), loaded, staged, error));
+        ::Cores::PackedCore installed;
+        CHECK(check(fresh, "test", installed).empty());
+        CHECK(installed.revision == revision && installed.licence == "GPL-2.0");
+        CHECK(store.Place("test", loaded).empty());
     };
     const auto revision_in = [&](const QString& folder) {
-        C::Installed installed;
-        QString error;
-        return C::CheckCoreFolder(folder, QStringLiteral("test"), READER_CORE_API_VERSION, installed, error) ? installed.revision : -1;
+        ::Cores::PackedCore installed;
+        return check(folder, "test", installed).empty() ? installed.revision : -1;
     };
-    bool staged = false;
-    install(1, false, staged);
-    CHECK(!staged && revision_in(cores + QStringLiteral("/test")) == 1 && !C::HasPrevious(cores, QStringLiteral("test")));
+    install(1, false);
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 1 && !store.Previous("test"));
     // Found as the program finds cores, from its own folder.
     const QList<Home::InstalledCore> found = Home::FindInstalledCores({cores}, cores);
     CHECK(found.size() == 1 && found.value(0).user_data && found.value(0).id == QStringLiteral("test"));
-    install(2, false, staged);
-    int before = 0;
-    CHECK(revision_in(cores + QStringLiteral("/test")) == 2 && C::HasPrevious(cores, QStringLiteral("test"), &before) && before == 1);
+    install(2, false);
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 2 && store.Previous("test") == 1);
     // A loaded core is updated at the next start.
-    install(3, true, staged);
-    CHECK(staged && C::PendingOf(cores, QStringLiteral("test")) == QStringLiteral("update"));
+    install(3, true);
+    CHECK(store.Pending("test") == "update");
     CHECK(revision_in(cores + QStringLiteral("/test")) == 2);
-    QStringList done = C::ApplyPending(cores);
+    std::vector<std::string> done = store.ApplyPending();
     CHECK(done.size() == 1 && revision_in(cores + QStringLiteral("/test")) == 3);
-    CHECK(C::HasPrevious(cores, QStringLiteral("test"), &before) && before == 2);
-    CHECK(C::PendingOf(cores, QStringLiteral("test")).isEmpty());
+    CHECK(store.Previous("test") == 2);
+    CHECK(store.Pending("test").empty());
     // Roll back: now, and for a loaded core at the next start.
     QString error;
-    bool later = false;
-    CHECK(C::RollBack(cores, QStringLiteral("test"), false, later, error) && !later);
-    CHECK(revision_in(cores + QStringLiteral("/test")) == 2 && !C::HasPrevious(cores, QStringLiteral("test")));
-    CHECK(!C::RollBack(cores, QStringLiteral("test"), false, later, error));
-    install(3, false, staged);
-    CHECK(C::RollBack(cores, QStringLiteral("test"), true, later, error) && later);
-    CHECK(C::PendingOf(cores, QStringLiteral("test")) == QStringLiteral("rollback"));
-    done = C::ApplyPending(cores);
+    CHECK(store.RollBack("test").empty());
+    CHECK(revision_in(cores + QStringLiteral("/test")) == 2 && !store.Previous("test"));
+    CHECK(!store.RollBack("test").empty());
+    install(3, false);
+    CHECK(store.RollBack("test", true).empty());
+    CHECK(store.Pending("test") == "rollback");
+    done = store.ApplyPending();
     CHECK(revision_in(cores + QStringLiteral("/test")) == 2);
     // The crash mark, and licences listed.
-    C::MarkLoading(cores, QStringLiteral("test"), true);
-    CHECK(C::CrashedLoading(cores, QStringLiteral("test")));
-    C::MarkLoading(cores, QStringLiteral("test"), false);
-    CHECK(!C::CrashedLoading(cores, QStringLiteral("test")));
+    store.MarkLoading("test", true);
+    CHECK(store.CrashedLoading("test"));
+    store.MarkLoading("test", false);
+    CHECK(!store.CrashedLoading("test"));
     const QList<C::LicenceFile> licences = C::LicenceFiles(cores);
     CHECK(licences.size() == 2 && licences.value(1).title.endsWith(QStringLiteral("licenses/third-party/test.txt")));
     // Remove: a loaded core at the next start; leftovers of a stopped install cleared.
-    CHECK(C::Remove(cores, QStringLiteral("test"), true, later, error) && later);
-    CHECK(C::PendingOf(cores, QStringLiteral("test")) == QStringLiteral("remove"));
+    CHECK(store.Remove("test", true).empty());
+    CHECK(store.Pending("test") == "remove");
     QDir().mkpath(cores + QStringLiteral("/other.new"));
     QDir().mkpath(cores + QStringLiteral("/.tmp"));
-    done = C::ApplyPending(cores);
+    done = store.ApplyPending();
     CHECK(!QFileInfo::exists(cores + QStringLiteral("/test")) && !QFileInfo::exists(cores + QStringLiteral("/other.new")) &&
           !QFileInfo::exists(cores + QStringLiteral("/.tmp")));
     // A zip in a folder of its own is unpacked without it.
     const QString wrapped = place.filePath(QStringLiteral("wrapped.zip"));
     CHECK(MakeZip(wrapped, {{QStringLiteral("test/core.json"), json_of(4)}, {QStringLiteral("test/") + file_name, binary}}));
-    CHECK(C::SafeUnpack(wrapped, cores + QStringLiteral("/test.new"), 4 * binary.size() + 4096, error));
+    CHECK(Home::Unpack(wrapped, cores + QStringLiteral("/test.new"), 4 * binary.size() + 4096, error));
     CHECK(revision_in(cores + QStringLiteral("/test.new")) == 4);
+    // Only one folder of a zip, without that folder; a folder it does not have is an error.
+    CHECK(Home::Unpack(wrapped, cores + QStringLiteral("/part.new"), 4 * binary.size() + 4096, error, QStringLiteral("test/")));
+    CHECK(revision_in(cores + QStringLiteral("/part.new")) == 4);
+    CHECK(!Home::Unpack(wrapped, cores + QStringLiteral("/part.new"), 4 * binary.size() + 4096, error, QStringLiteral("none/")));
+    CHECK(!QFileInfo::exists(cores + QStringLiteral("/part.new")));
     // What is refused: paths out of the folder, links, too much, no core.json, a newer interface.
     const auto refused = [&](const QList<QPair<QString, QByteArray>>& files, qint64 cap) {
         const QString zip = place.filePath(QStringLiteral("bad.zip"));
         QFile::remove(zip);
         CHECK(MakeZip(zip, files));
         QString why;
-        const bool ok = C::SafeUnpack(zip, cores + QStringLiteral("/bad.new"), cap, why);
+        const bool ok = Home::Unpack(zip, cores + QStringLiteral("/bad.new"), cap, why);
         CHECK(ok || !QFileInfo::exists(cores + QStringLiteral("/bad.new")));
         return !ok && !why.isEmpty();
     };
@@ -886,8 +751,8 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
     CHECK(!QFileInfo::exists(place.filePath(QStringLiteral("program/escape.txt"))));
     CHECK(!QFileInfo::exists(place.filePath(QStringLiteral("escape.txt"))));
     QDir().mkpath(cores + QStringLiteral("/plain"));
-    C::Installed installed;
-    CHECK(!C::CheckCoreFolder(cores + QStringLiteral("/plain"), {}, READER_CORE_API_VERSION, installed, error));
+    ::Cores::PackedCore installed;
+    CHECK(!check(cores + QStringLiteral("/plain"), {}, installed).empty());
     QDir().mkpath(cores + QStringLiteral("/newer"));
     {
         QJsonObject root = QJsonDocument::fromJson(json_of(1)).object();
@@ -897,53 +762,36 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         out.write(QJsonDocument(root).toJson());
     }
     QFile::copy(built, cores + QStringLiteral("/newer/") + file_name);
-    CHECK(!C::CheckCoreFolder(cores + QStringLiteral("/newer"), {}, READER_CORE_API_VERSION, installed, error));
-    CHECK(error == QStringLiteral("This core needs a newer version of Furoshiki."));
+    CHECK(check(cores + QStringLiteral("/newer"), {}, installed) == "This core needs a newer version of Furoshiki.");
     // Installed from a file: marked so.
-    C::MarkLocal(cores + QStringLiteral("/test.new"));
-    CHECK(C::CheckCoreFolder(cores + QStringLiteral("/test.new"), {}, READER_CORE_API_VERSION, installed, error) && installed.local);
-    // Unsafe core IDs are rejected in the index, in zip peeks, and in folder operations.
+    ::Cores::MarkLocal((cores + QStringLiteral("/test.new")).toStdString());
+    CHECK(check(cores + QStringLiteral("/test.new"), {}, installed).empty() && installed.local);
+    // A zip whose core has an id that is a path is refused.
     {
-        QList<C::IndexCore> bad_cores;
         QString why;
-        const QByteArray traversal_index =
-            R"({"format":1,"cores":[{"id":"../escape","console":"test","releases":[]},{"id":"ok_1","console":"test","releases":[]}]})";
-        CHECK(C::ParseIndex(traversal_index, bad_cores, why));
-        CHECK(bad_cores.size() == 1 && bad_cores[0].id == QStringLiteral("ok_1"));
-
         QJsonObject root = QJsonDocument::fromJson(json_of(1)).object();
         root.insert(QStringLiteral("id"), QStringLiteral("../escape"));
         const QString evil_zip = place.filePath(QStringLiteral("evil-id.zip"));
         CHECK(MakeZip(evil_zip, {{QStringLiteral("core.json"), QJsonDocument(root).toJson()}}));
-        C::Installed peeked;
+        ::Cores::PackedCore peeked;
         CHECK(!C::PeekZip(evil_zip, peeked, why));
-
-        bool staged_out = false, later_out = false;
-        CHECK(!C::Place(cores, QStringLiteral("../escape"), false, staged_out, why));
-        CHECK(!C::Remove(cores, QStringLiteral("../escape"), false, later_out, why));
-        CHECK(!C::RollBack(cores, QStringLiteral("../escape"), false, later_out, why));
-        CHECK(C::PendingOf(cores, QStringLiteral("../escape")).isEmpty());
-        CHECK(!C::HasPrevious(cores, QStringLiteral("../escape")));
-        CHECK(!C::UsableId(QStringLiteral("../escape")) && !C::UsableId(QStringLiteral("-dash")) &&
-              C::UsableId(QStringLiteral("xsystem4")));
     }
 #if !defined(_WIN32)
     // ApplyPending keeps pending markers and staged folders when a swap or removal fails.
     {
         QTemporaryDir stuck_dir;
         const QString sc = stuck_dir.filePath(QStringLiteral("cores"));
+        const ::Cores::CoresFolder stuck(sc.toStdString());
         QDir().mkpath(sc + QStringLiteral("/locked/sub"));
         QFile child(sc + QStringLiteral("/locked/sub/file"));
         CHECK(child.open(QIODevice::WriteOnly) && child.write("x", 1) == 1);
         child.close();
         QFile(sc + QStringLiteral("/locked/sub")).setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner);
         if (!QFileInfo(sc + QStringLiteral("/locked/sub")).isWritable()) {
-            bool later_out = false;
-            QString why;
-            CHECK(C::Remove(sc, QStringLiteral("locked"), true, later_out, why) && later_out);
-            CHECK(C::PendingOf(sc, QStringLiteral("locked")) == QStringLiteral("remove"));
-            const QStringList log = C::ApplyPending(sc);
-            CHECK(!log.isEmpty() && C::PendingOf(sc, QStringLiteral("locked")) == QStringLiteral("remove"));
+            CHECK(stuck.Remove("locked", true).empty());
+            CHECK(stuck.Pending("locked") == "remove");
+            const std::vector<std::string> log = stuck.ApplyPending();
+            CHECK(!log.empty() && stuck.Pending("locked") == "remove");
         }
         QFile(sc + QStringLiteral("/locked/sub"))
             .setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
@@ -957,44 +805,16 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         prev_child.close();
         QFile(sc + QStringLiteral("/upd.prev/sub")).setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner);
         if (!QFileInfo(sc + QStringLiteral("/upd.prev/sub")).isWritable()) {
-            bool later = false;
-            QString why;
-            CHECK(!C::Remove(sc, QStringLiteral("upd"), false, later, why));
+            CHECK(!stuck.Remove("upd").empty());
             CHECK(QFileInfo(sc + QStringLiteral("/upd")).isDir());
             QDir().mkpath(sc + QStringLiteral("/upd.staged"));
-            const QStringList log = C::ApplyPending(sc);
-            CHECK(!log.isEmpty() && C::PendingOf(sc, QStringLiteral("upd")) == QStringLiteral("update"));
+            const std::vector<std::string> log = stuck.ApplyPending();
+            CHECK(!log.empty() && stuck.Pending("upd") == "update");
         }
         QFile(sc + QStringLiteral("/upd.prev/sub"))
             .setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     }
 #endif
-    // RFC 8032 Section 7.1 Ed25519 signature verification test vectors.
-    {
-        const std::string pk1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-        const std::string sig1 =
-            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
-            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
-        CHECK(::Cores::VerifyEd25519Hex("", sig1, pk1));
-        CHECK(!::Cores::VerifyEd25519Hex(std::string_view("\0", 1), sig1, pk1));
-
-        const std::string pk2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
-        const std::string sig2 =
-            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
-            "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00";
-        CHECK(::Cores::VerifyEd25519Hex("r", sig2, pk2));
-        CHECK(!::Cores::VerifyEd25519Hex("s", sig2, pk2));
-        CHECK(!::Cores::VerifyEd25519Hex("r", sig2, pk1));
-
-        const std::string pk3 = "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025";
-        const std::string sig3 =
-            "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
-            "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a";
-        const char msg3[2] = {static_cast<char>(0xaf), static_cast<char>(0x82)};
-        CHECK(::Cores::VerifyEd25519Hex(std::string_view(msg3, 2), sig3, pk3));
-        CHECK(!::Cores::VerifyEd25519Hex(std::string_view(msg3, 2), "63" + sig3.substr(2), pk3));
-        CHECK(!::Cores::VerifyEd25519Hex(std::string_view(msg3, 2), "not-hex", pk3));
-    }
     std::printf("core installs checked\n");
 }
 
@@ -1173,6 +993,19 @@ void TestIdentify() {
               Identify::Result::Unknown);
         CHECK(Identify::IdentifyFile(bgi.filePath(QStringLiteral("Uninstaller.exe")).toStdString(), game) ==
               Identify::Result::NotAGame);
+        CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("BGI.exe")).toStdString()) == "bgi");
+        // A Lucifen game's folder: its program names the engine's first file, and SCRIPT.LPK is
+        // beside it, in capitals or not. The settings program is not a game.
+        const QByteArray settings = QByteArray("MZ") + QByteArray(64, '\0') + QByteArray("SCRIPT\\LL_APP.INF\0", 18);
+        write(QStringLiteral("GAME.EXE"), settings + QByteArray("%s%s.SOB\0", 9));
+        write(QStringLiteral("UserConfig.exe"), settings);
+        CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("GAME.EXE")).toStdString()).empty());
+        write(QStringLiteral("Script.lpk"), QByteArray("LPK1"));
+        CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("GAME.EXE")).toStdString()) == "lucifen");
+        CHECK(Identify::IdentifyFile(bgi.filePath(QStringLiteral("GAME.EXE")).toStdString(), game) ==
+              Identify::Result::Unknown);
+        CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("UserConfig.exe")).toStdString()).empty());
+        CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("Uninstaller.exe")).toStdString()).empty());
     }
 }
 
@@ -1541,7 +1374,7 @@ void TestCoreShelf() {
     int downloads_open = 0;
     const QByteArray index = QByteArrayLiteral(R"({"format":1,"cores":[{"id":"listed","console":"test","system":"Test Console","releases":[)"
                                                R"({"revision":1,"api_version":)") +
-                             QByteArray::number(READER_CORE_API_VERSION) + QByteArrayLiteral(R"(,"platforms":{")") + C::Platform().toUtf8() +
+                             QByteArray::number(READER_CORE_API_VERSION) + QByteArrayLiteral(R"(,"platforms":{")") + QByteArray::fromStdString(C::Platform) +
                              QByteArrayLiteral(R"(":{"url":")") + address.toUtf8() +
                              QByteArrayLiteral(R"(/core.zip","size":1000000,"sha256":")") + QByteArray(64, 'a') + QByteArrayLiteral(R"("}}}]}]})");
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
@@ -1589,9 +1422,9 @@ void TestCoreShelf() {
     };
     const auto kept_cores = [&] {
         QFile kept(program + QStringLiteral("/core-index/public.json"));
-        QList<C::IndexCore> parsed;
-        QString why;
-        return kept.open(QIODevice::ReadOnly) && C::ParseIndex(kept.readAll(), parsed, why) ? static_cast<int>(parsed.size()) : -1;
+        std::string why;
+        const auto parsed = kept.open(QIODevice::ReadOnly) ? ::Cores::ParseIndex(kept.readAll().toStdString(), why) : std::nullopt;
+        return parsed ? static_cast<int>(parsed->size()) : -1;
     };
     const auto locked = [&] {
         QLockFile probe(cores + QStringLiteral("/.lock"));
@@ -1759,10 +1592,10 @@ int main(int argc, char** argv) {
     }
     // core.json: what the core says of itself, read back without the core.
     {
-        CHECK(Home::CoreIdOfFile("reader_core_pcsx2.dll") == "pcsx2");
-        CHECK(Home::CoreIdOfFile("libreader_core_eden.so") == "eden");
-        CHECK(Home::CoreIdOfFile("reader_core_test.so") == "test");
-        CHECK(Home::CoreIdOfFile("other_library.so").empty());
+        CHECK(::Cores::CoreIdOfFile("reader_core_pcsx2.dll") == "pcsx2");
+        CHECK(::Cores::CoreIdOfFile("libreader_core_eden.so") == "eden");
+        CHECK(::Cores::CoreIdOfFile("reader_core_test.so") == "test");
+        CHECK(::Cores::CoreIdOfFile("other_library.so").empty());
         const std::string json = Home::CoreJson(core, "test");
         Home::CoreManifest manifest;
         QString why;
@@ -1819,15 +1652,15 @@ int main(int argc, char** argv) {
         CHECK(Home::StoredCoreJson(bundled.value(0), cache).isEmpty());
         // Removing an override must not bring back the older packaged copy.
         const auto folders = Home::CoreFolders({}, place.filePath(QStringLiteral("program")), app);
-        bool later = false;
-        CHECK(Home::Cores::Remove(user, QStringLiteral("test"), false, later, why));
+        const ::Cores::CoresFolder store(user.toStdString());
+        CHECK(store.Remove("test").empty());
         CHECK(Home::FindInstalledCores(folders, user).isEmpty());
         CHECK(QFileInfo::exists(bundled.first().binary));
         CHECK(QDir().mkpath(user + QStringLiteral("/test")));
         CHECK(QFile::copy(built, both.first().binary));
         CHECK(Home::FindInstalledCores(folders, user).value(0).user_data);
-        CHECK(Home::Cores::Remove(user, QStringLiteral("test"), true, later, why) && later);
-        (void)Home::Cores::ApplyPending(user);
+        CHECK(store.Remove("test", true).empty());
+        store.ApplyPending();
         CHECK(Home::FindInstalledCores(folders, user).isEmpty());
     }
     // What it can do beyond the first version.
@@ -2173,7 +2006,15 @@ int main(int argc, char** argv) {
                     CHECK(where.rfind(data.toStdString() + "/Azahar/sdmc/", 0) == 0);
                     std::printf("3DS saves: %s\n", where.c_str());
                 }
-                if (real_session.LoadGame(missing.constData(), session_error)) {
+                const bool asked_to_load = real_session.LoadGame(missing.constData(), session_error);
+                if (std::strcmp(info.key, "nds") == 0 && asked_to_load) {
+                    // The DS game's save, whether its core says where it is or not.
+                    const auto spots = real_session.SaveLocations("TEST");
+                    CHECK(spots.size() == 1 && spots[0].kind == READER_CORE_SAVE_FILE);
+                    CHECK(!spots.empty() && QFileInfo(QString::fromStdString(spots[0].path)).fileName() ==
+                                                QFileInfo(QString::fromUtf8(missing)).completeBaseName() + QStringLiteral(".sav"));
+                }
+                if (asked_to_load) {
                     CHECK(std::strcmp(Reader::ConsoleTraits::AppKey, info.app_key) == 0);
                     for (int i = 0; i < 500 && !real_session.Ended(); ++i) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(20));

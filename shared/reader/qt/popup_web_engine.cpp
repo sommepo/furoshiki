@@ -46,6 +46,10 @@ public:
         page->setBackgroundColor(Qt::transparent);
         // A word's recording is played once the program hands it over, without a press in the page.
         page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+        connect(page, &QWebEnginePage::renderProcessTerminated, this,
+                [this](QWebEnginePage::RenderProcessTerminationStatus status, int code) {
+                    Ended(QStringLiteral("status %1, exit code %2").arg(static_cast<int>(status)).arg(code));
+                });
         view->setPage(page);
         view->setContextMenuPolicy(Qt::NoContextMenu);
         // Never the keyboard: the game keeps it.

@@ -6,6 +6,7 @@
 #include <QList>
 #include <QRegularExpression>
 #include <QString>
+#include "reader/desktop/text_line.h"
 
 /**
  * Text replacements applied before lookup ("Text replacements" setting): one rule per line,
@@ -43,5 +44,13 @@ struct Replaced {
 /// wraps onto the next row is found whole, then the rules. The ends map back to the line, breaks
 /// included.
 [[nodiscard]] Replaced ForLookup(const QString& text, const QList<Rule>& rules);
+
+/// Where a lookup that starts at `offset` in the line has to stop: the end of the answer it is in
+/// for a choice or a menu, whose rows are separate texts, and the end of the text for all else.
+[[nodiscard]] int LookupEnd(const TextLine& line, int offset);
+
+/// What a lookup scans from `offset` in the line, up to LookupEnd, and no more than `longest`
+/// characters of the line where that is above 0.
+[[nodiscard]] Replaced ForLookup(const TextLine& line, int offset, const QList<Rule>& rules, int longest = 0);
 
 } // namespace ReaderApp::ScanText

@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "box_art_box.h"
+#include "paint_util.h"
 #include "play_settings.h"
+#include "reader/qt/reduced_motion.h"
+#include "menu_text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,40 +47,12 @@ constexpr double CellW = 112, CellH = 158, CellGap = 22, CellText = 46;
 constexpr double WebAside = 764;     ///< Where the browser view's right column begins
 constexpr qint64 OpenTime = 190, CloseTime = 120;
 
-double EaseOut(double t) {
-    t = std::clamp(t, 0.0, 1.0);
-    return 1 - std::pow(1 - t, 3);
-}
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
-QColor Mix(const QColor& a, const QColor& b, double t) {
-    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
-                            a.blueF() + (b.blueF() - a.blueF()) * t, a.alphaF() + (b.alphaF() - a.alphaF()) * t);
-}
-
 QFont Sized(QFont font, double px, int weight = -1) {
-    font.setPixelSize(std::max(1, static_cast<int>(std::lround(px))));
+    font.setPixelSize(std::max(1, static_cast<int>(std::lround(MenuText::Px(px)))));
     if (weight > 0) {
         font.setWeight(static_cast<QFont::Weight>(weight));
     }
     return font;
-}
-
-/// Text at a baseline, left (0), right (1) or centred (2) on x; its width.
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
 }
 
 /// Drawn small and back again twice, which reads as a blur (as ChoicePicker's).
@@ -880,7 +855,7 @@ void BoxArtBox::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::TextAntialiasing);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     const qint64 t = clock.elapsed();
-    const double shown_k = leaving ? 1 - EaseOut(static_cast<double>(t - left_at) / CloseTime) : EaseOut(static_cast<double>(t) / OpenTime);
+    const double shown_k = ReaderUi::ShownNow(leaving, leaving ? 1 - EaseOut(static_cast<double>(t - left_at) / CloseTime) : EaseOut(static_cast<double>(t) / OpenTime));
     // What is behind, softened and dimmed.
     p.setOpacity(shown_k);
     if (!behind.isNull()) {

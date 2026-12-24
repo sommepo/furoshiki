@@ -47,6 +47,20 @@ class PlaySettingsTest {
     }
 
     @Test
+    fun theDecksAndGamesItHas() {
+        val play = PlaySettings(file)
+        assertEquals(emptyList<String>(), play.values(PlaySetting.ANKI_DECK))
+        play.set(PlaySetting.ANKI_DECK, "PSP", "psp")
+        play.set(PlaySetting.ANKI_DECK, "PSP", "psp", "ULJM05887")
+        play.set(PlaySetting.ANKI_DECK, "Tsubasa", "lucifen", "ore_tuba")
+        play.set("sound.volume", "40", "ps2", "SLPM-1")
+        assertEquals(setOf("PSP", "Tsubasa"), play.values(PlaySetting.ANKI_DECK).toSet())
+        assertEquals(
+            setOf("psp" to "ULJM05887", "lucifen" to "ore_tuba", "ps2" to "SLPM-1"), PlaySettings(file).games().toSet()
+        )
+    }
+
+    @Test
     fun aConsolesOwnIsNeverTakenFromAllConsoles() {
         val play = PlaySettings(file)
         play.set("ps2.blending", "full")
@@ -212,6 +226,27 @@ class PlaySettingsTest {
         assertEquals("Post-processing", settings[0].group)
         assertEquals("", settings[1].group)
         assertEquals("Post-processing", settings[0].toJson().getString("group"))
+    }
+
+    /** A game's deck and tags: its own, else its console's, else Anki setup's; no core gets them. */
+    @Test
+    fun theDeckAndTagsOfAGamesCards() {
+        val groups = PlaySetting.groups(JSONObject(File("../../cores/setting_groups.json").readText()))
+        val (deck, tags) = PlaySetting.anki(groups)
+        assertEquals("Anki", deck.group)
+        assertEquals("Same as Anki setup", deck.shown(""))
+        assertEquals("Mining::CLANNAD", deck.shown("Mining::CLANNAD"))
+        val file = File.createTempFile("settings", ".json").apply { delete() }
+        val kept = PlaySettings(file)
+        kept.set(deck.key, "Mining::PS2", "ps2")
+        kept.set(tags.key, "ps2", "ps2")
+        kept.set(deck.key, "Mining::CLANNAD", "ps2", "SLPS-25088")
+        assertEquals("Mining::CLANNAD", kept.value(deck, "ps2", "SLPS-25088").value)
+        assertEquals("ps2", kept.value(tags, "ps2", "SLPS-25088").value)
+        assertEquals("Mining::PS2", kept.value(deck, "ps2", "SLPM-1").value)
+        assertEquals("", kept.value(deck, "psp", "SLPM-1").value)
+        assertEquals(emptyList<Any>(), kept.valuesFor("ps2", "SLPS-25088", listOf(deck, tags)))
+        file.delete()
     }
 
     /** Verifies setting values format as human-readable labels rather than raw keys (e.g. `top_bottom`, `ntsc-j`). */

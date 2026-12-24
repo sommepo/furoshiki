@@ -5,6 +5,17 @@ package org.readers.app.reader
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.readers.app.reader.store.LookedUpWord
+
+/** The popup's settings that a console or a game has of its own; null where it has none ([ReaderSettings.popupLayer]). */
+interface PopupLayer {
+    val theme: String?
+    val opacity: Int?
+    val scale: Int?
+
+    /** The stylesheet of the changes made to [style], a theme's name. */
+    fun css(style: String): String
+}
 
 /** Typed access to the reader's preferences. Keys match the pages res/xml/reader_prefs_*.xml. */
 class ReaderSettings(context: Context) {
@@ -32,6 +43,12 @@ class ReaderSettings(context: Context) {
         // Remove obsolete preference keys left over from the removed Next line button setting.
         if (FORMER_KEYS.any { preferences.contains(it) }) {
             preferences.edit().apply { for (key in FORMER_KEYS) remove(key) }.apply()
+        }
+        // A look the app no longer has becomes the closest one, so that the settings show its name.
+        for (key in listOf(KEY_POPUP_THEME, KEY_STATS_STYLE)) {
+            val saved = preferences.all[key] as? String ?: continue
+            val now = currentPopupTheme(saved)
+            if (now != saved) preferences.edit().putString(key, now).apply()
         }
         // The idle time was kept in minutes; it is kept in seconds now. A stored value converts once.
         if (preferences.contains(KEY_IDLE_MINUTES)) {
@@ -82,7 +99,7 @@ class ReaderSettings(context: Context) {
         }
 
     /** Text size of the dictionary popup, in percent. */
-    val popupScale get() = preferences.getInt(KEY_POPUP_SCALE, 100).coerceIn(60, 200)
+    val popupScale get() = (popupLayer?.scale ?: preferences.getInt(KEY_POPUP_SCALE, 100)).coerceIn(60, 200)
 
     /** The popup goes away by itself after this long without being touched; 0: it stays. */
     val popupAutoHideSeconds get() = preferences.getInt(KEY_POPUP_AUTOHIDE, 15).coerceIn(0, 120)
@@ -95,15 +112,15 @@ class ReaderSettings(context: Context) {
 
     /**
      * Active popup visual theme: "console" (console accent colours), one of [POPUP_THEMES]
-     * ("furoshiki", "yomitan-dark", "paper", etc.), or "classic" (legacy native renderer).
+     * ("furoshiki", "yomitan-dark", "paper", etc.).
      * Defaults to Kon. The explicit "auto" option derives the theme from the home shelf theme
      * ([shelfTheme], [popupThemeOfShelf]).
      */
-    val popupTheme: String get() = themeOf(preferences.getString(KEY_POPUP_THEME, "kon"))
+    val popupTheme: String get() = themeOf(popupLayer?.theme ?: preferences.getString(KEY_POPUP_THEME, "kon"))
 
     /** Resolves a popup theme preference value to its effective theme name. */
-    fun themeOf(value: String?): String = when (value) {
-        "classic", "console" -> value
+    fun themeOf(saved: String?): String = when (val value = currentPopupTheme(saved)) {
+        "console" -> value
         in POPUP_THEMES -> value!!
         else -> popupThemeOfShelf(shelfTheme)
     }
@@ -124,7 +141,7 @@ class ReaderSettings(context: Context) {
 
     /** How solid the popup's ground is (100, 80, 60, or 40 %). Accepts legacy Int or String. */
     val popupOpacity: Int get() {
-        val v = preferences.all[KEY_POPUP_OPACITY]?.toString()?.toIntOrNull() ?: POPUP_OPACITY_DEFAULT
+        val v = popupLayer?.opacity ?: preferences.all[KEY_POPUP_OPACITY]?.toString()?.toIntOrNull() ?: POPUP_OPACITY_DEFAULT
         return v.coerceIn(0, 100).let { if (it == 0) 0 else maxOf(20, it) }
     }
 
@@ -194,11 +211,27 @@ class ReaderSettings(context: Context) {
     /** Where a word's recording is asked for, a line each, in order (WordAudio.sourcesOf); empty: JapanesePod101. */
     val wordAudioSources: String get() = preferences.getString(KEY_WORD_AUDIO_SOURCES, "")!!
 
+    /**
+     * Words the user ignores ([LookedUpWord.key]): off the list of words looked up often, and not
+     * unknown in lookup mode.
+     */
+    val ignoredWords: Set<String> get() = preferences.getStringSet(KEY_IGNORED_WORDS, emptySet())!!
+
+    fun setIgnored(word: LookedUpWord, ignored: Boolean) = preferences.edit()
+        .putStringSet(KEY_IGNORED_WORDS, if (ignored) ignoredWords + word.key else ignoredWords - word.key).apply()
+
     /** The Local Audio Server add-on's file on this device, asked before every other source (WordAudio.fromLocal); empty: none. */
     val wordAudioLocal: String get() = preferences.getString(KEY_WORD_AUDIO_LOCAL, "")!!
 
-    /** Custom CSS injected into the dictionary popup page after its theme stylesheet (shared/popup/README.md). */
-    val popupCss: String get() = preferences.getString(KEY_POPUP_CSS, "")!!
+    /**
+     * CSS injected into the dictionary popup page after its theme stylesheet (shared/popup/README.md):
+     * the user's own, then what the popup's editor changed on the style in use.
+     */
+    val popupCss: String get() {
+        val own = preferences.getString(KEY_POPUP_CSS, "")!!
+        val custom = popupLayer?.css(popupTheme).orEmpty()
+        return if (own.isEmpty() || custom.isEmpty()) own + custom else own + "\n" + custom
+    }
 
     /** A word that is not in Anki is marked in the popup (a soft tint behind it). */
     val popupMarkUnknown get() = preferences.getBoolean(KEY_POPUP_MARK_UNKNOWN, true)
@@ -420,7 +453,8 @@ class ReaderSettings(context: Context) {
      * looks too; "card", "ink" and anything unknown follow the popup.
      */
     val statsStyle: String
-        get() = preferences.getString(KEY_STATS_STYLE, "popup").let { value ->
+        get() = preferences.getString(KEY_STATS_STYLE, "popup").let { saved ->
+            val value = currentPopupTheme(saved)
             if (value == "console" || value in POPUP_THEMES) value!! else "popup"
         }
 
@@ -602,6 +636,13 @@ class ReaderSettings(context: Context) {
     }
 
     companion object {
+        /**
+         * What an app sets on the popup beside the settings here: for the console or the game being
+         * played, and the changes made to a style. Null in an app without the popup's editor.
+         */
+        @Volatile
+        var popupLayer: PopupLayer? = null
+
         /** [hasSecondDisplay] as last asked, kept up to date by [displayListener]; null until first asked. */
         @Volatile
         private var secondDisplayKnown: Boolean? = null
@@ -656,15 +697,22 @@ class ReaderSettings(context: Context) {
         }.getOrNull()
 
         /**
+         * Whether an input device's sources are a controller's. Each source is compared whole:
+         * SOURCE_GAMEPAD shares a bit with SOURCE_KEYBOARD, which a phone's volume keys have.
+         */
+        fun hasPadSource(sources: Int): Boolean =
+            sources and android.view.InputDevice.SOURCE_GAMEPAD == android.view.InputDevice.SOURCE_GAMEPAD ||
+                sources and android.view.InputDevice.SOURCE_JOYSTICK == android.view.InputDevice.SOURCE_JOYSTICK
+
+        /**
          * Whether a controller is in reach: a built-in or connected gamepad, an AYN handheld, or a
          * Steam Controller (read by the app itself over USB). The pointer's settings are only for one.
          */
         fun hasController(context: Context): Boolean {
             if (android.os.Build.MANUFACTURER.equals("AYN", ignoreCase = true)) return true
-            val controls = android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_JOYSTICK
             val pad = android.view.InputDevice.getDeviceIds().any { id ->
                 val device = android.view.InputDevice.getDevice(id) ?: return@any false
-                device.sources and controls != 0 && !device.isVirtual
+                hasPadSource(device.sources) && !device.isVirtual
             }
             if (pad) return true
             return runCatching {
@@ -691,10 +739,9 @@ class ReaderSettings(context: Context) {
          */
         fun touchPlayAtFirst(): Boolean {
             if (android.os.Build.MANUFACTURER.equals("AYN", ignoreCase = true)) return false
-            val controls = android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_JOYSTICK
             val builtIn = android.view.InputDevice.getDeviceIds().any { id ->
                 val device = android.view.InputDevice.getDevice(id) ?: return@any false
-                val isControls = device.sources and controls != 0 && !device.isVirtual
+                val isControls = hasPadSource(device.sources) && !device.isVirtual
                 isControls && (android.os.Build.VERSION.SDK_INT < 29 || !device.isExternal)
             }
             return !builtIn
@@ -704,6 +751,7 @@ class ReaderSettings(context: Context) {
 
         /** Haptic feedback when a card is created or when stepping between popup entries (ReaderHaptics). */
         const val KEY_HAPTICS = "reader_haptics"
+        const val KEY_REDUCED_MOTION = "reader_reduced_motion"
         const val KEY_SCREEN_TEXT = "reader_screen_text"
         const val KEY_SCREEN_TEXT_OUTLINE = "reader_screen_text_outline"
         const val KEY_CARD_CORNER = "reader_card_corner"
@@ -770,6 +818,7 @@ class ReaderSettings(context: Context) {
         const val KEY_POPUP_RECALL = "reader_popup_recall"
         const val KEY_POPUP_AUDIO = "reader_popup_audio"
         const val KEY_WORD_AUDIO_SOURCES = "reader_word_audio_sources"
+        const val KEY_IGNORED_WORDS = "reader_often_hidden"
         const val KEY_WORD_AUDIO_LOCAL = "reader_word_audio_local"
         const val KEY_DICTIONARY_FOLDS = "reader_dictionary_folds"
         const val KEY_DICTIONARY_NAMES = "reader_dictionary_names"
@@ -779,8 +828,23 @@ class ReaderSettings(context: Context) {
         const val KEY_POPUP_PORTRAIT = "reader_popup_portrait"
         /** The looks the page has besides the console's own colours (shared/popup/themes). */
         val POPUP_THEMES = listOf("furoshiki", "yomitan-dark", "paper", "paper-dark", "solarized-dark", "solarized-light",
-            "glass", "dense", "kuro", "shoin", "kumihan", "kon", "kon-neo", "inaba", "obsidian", "bunko", "notebook", "ki",
+            "glass", "dense", "kuro", "shoin", "ookii", "kumihan", "kon",
         )
+
+        /** A look the app no longer has as the closest of today's; any other value as it is. The
+         *  desktop has the same (ReaderSettings::CurrentPopupTheme). */
+        fun currentPopupTheme(value: String?): String? = when (value) {
+            "kon-neo" -> "kon"
+            "inaba", "obsidian" -> "kumihan"
+            "bunko" -> "shoin"
+            "notebook", "ki" -> "paper"
+            // The popup the app drew with its own views before the popup page: only the fallback
+            // where no WebView starts, never a choice.
+            "classic" -> "kon"
+            // A look that not every build has: Kon, the first look, where it is not there.
+            "ff7" -> if (value in POPUP_THEMES) value else "kon"
+            else -> value
+        }
         const val KEY_POPUP_LOOKUPS = "reader_popup_lookups"
         const val KEY_CURSOR_BUTTON = "reader_cursor_button"
         const val KEY_READ_BUTTON = "reader_read_button"

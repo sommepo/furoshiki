@@ -49,6 +49,8 @@ class BacklogView(
     searchable: Boolean = true,
     /** The lines' size beside the game's text size: larger on a screen of its own, read from a distance. */
     private val textScale: Float = 1.15f,
+    /** What the search field starts with. */
+    search: String = "",
     /** Follow new lines as they arrive in play (live backlog on a second display). */
     private val live: Boolean = false,
     /** Shows why a card could not be made with a way to open Anki setup; true when it did ([LookupLayer]). */
@@ -63,7 +65,7 @@ class BacklogView(
     private val empty: TextView
     private val adapter = LineAdapter()
     private val time = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
-    private var query = ""
+    private var query = search.trim()
     private var loading = false
     private var reachedStart = false
     private var gone = false
@@ -99,6 +101,11 @@ class BacklogView(
         topBar.addView(view, 0, LayoutParams(WRAP, WRAP).apply { marginEnd = dp(4f) })
     }
 
+    /** Keeps the top row clear of round buttons drawn over both of its corners. */
+    fun keepCornersClear() {
+        topBar.setPadding(dp(CORNER_BUTTON), topBar.paddingTop, dp(CORNER_BUTTON), topBar.paddingBottom)
+    }
+
     init {
         orientation = VERTICAL
         ReaderTextView.markStyle = settings.wordMark
@@ -109,9 +116,10 @@ class BacklogView(
             setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
         }
         if (searchable) {
-            val search = EditText(context).apply {
+            val field = EditText(context).apply {
                 setHint(R.string.reader_backlog_search)
                 isSingleLine = true
+                setText(query)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
                 addTextChangedListener(object : TextWatcher {
@@ -124,7 +132,7 @@ class BacklogView(
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 })
             }
-            topBar.addView(search, LayoutParams(0, WRAP, 1f))
+            topBar.addView(field, LayoutParams(0, WRAP, 1f))
         } else {
             topBar.addView(View(context), LayoutParams(0, 1, 1f))
         }
@@ -160,6 +168,7 @@ class BacklogView(
         }
         frame.addView(empty)
         lookups = LookupLayer(context, offerAnkiSetup) { openDictionaries() }
+        if (game != ReaderSession.gameKey) lookups.game = { game }
         lookups.passThrough = listView
         frame.addView(lookups)
         addView(frame, LayoutParams(MATCH, 0, 1f))
@@ -196,7 +205,7 @@ class BacklogView(
         val entry = adapter.entryAt(pos) ?: return
         if (entry.line.text.isEmpty()) return
         val presented = ReaderSession.recentLine(entry.id)
-            ?: PresentedLine(entry.line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id)
+            ?: PresentedLine(entry.line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id, entry.game)
         val area = LookupLayer.areaOf(holder.text, lookups)
         val row = Area(area.left, area.top, area.right, area.top + dp(36f))
         lookups.lookup(holder.text, presented, 0, LookupLayer.Anchor(row, area.left))
@@ -525,7 +534,7 @@ class BacklogView(
             holder.text.setLine(line.text, line.ruby, settings.showFurigana)
             // Lines of this run still know their audio position and may have a screenshot.
             val presented = ReaderSession.recentLine(entry.id)
-                ?: PresentedLine(line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id)
+                ?: PresentedLine(line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id, entry.game)
             holder.text.onCharacterTap = { offset, bounds ->
                 val pos = holder.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) setSelected(pos)
@@ -547,6 +556,10 @@ class BacklogView(
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         const val PAGE = 200
+
+        /** The room, in dp, that a round button with its margins takes in a corner of the display. */
+        const val CORNER_BUTTON = 48f
+
         const val SEARCH_LIMIT = 500
         /** How long after the question a second press of the same key deletes. */
         const val CLEAR_AGAIN_MS = 4_000L

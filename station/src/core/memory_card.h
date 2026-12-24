@@ -18,6 +18,8 @@ public:
   static std::string SanitizeGameTitleForFileName(const std::string_view& name);
 
   static std::unique_ptr<MemoryCard> Create();
+  // Reader fork: a new, formatted card when there is no file. Null when there is one and it
+  // cannot be read as a card: the file is left as it is.
   static std::unique_ptr<MemoryCard> Open(std::string_view filename);
 
   const MemoryCardImage::DataArray& GetData() const { return m_data; }
@@ -35,6 +37,10 @@ public:
 
   // Reader fork: a changed card written now (save sync must hear of it before the game is gone).
   bool SaveNowIfChanged() { return SaveIfChanged(false); }
+  // Reader fork: the card has changes that its file does not have.
+  bool HasUnsavedChanges() const { return m_changed && !m_filename.empty(); }
+  // Reader fork: this card, the same as `other`, takes over its changes still to be written.
+  void TakeUnsavedChanges(const MemoryCard& other);
 
 private:
   enum : u32
@@ -81,7 +87,13 @@ private:
 
   static TickCount GetSaveDelayInTicks();
 
-  bool LoadFromFile();
+  enum class LoadResult
+  {
+    Loaded,
+    Missing,
+    Failed
+  };
+  LoadResult LoadFromFile();
   bool SaveIfChanged(bool display_osd_message);
   void QueueFileSave();
 

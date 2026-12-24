@@ -47,6 +47,17 @@ object NamesDictionaries {
         return out.values.toList()
     }
 
+    /**
+     * True when a lookup in a game showed [expression] ([reading]) as a name: the game's own names
+     * dictionary has it, whose entry comes first, or only names dictionaries do. [found] is what
+     * the lookup in that game finds, [kinds] the kinds set for dictionaries ([DictionaryKinds.of]).
+     */
+    fun isName(found: List<LookupResult>, expression: String, reading: String, kinds: Map<String, String>): Boolean {
+        val entries = found.filter { it.expression == expression && it.reading == reading }.flatMap { it.entries }
+        return entries.any { it.scoped } ||
+            entries.isNotEmpty() && entries.all { DictionaryKinds.of(it, kinds) == DictionaryKinds.NAME }
+    }
+
     /** The pack whose scope has [game]. */
     fun forGame(game: String, packs: List<Pack>): Pack? {
         val id = game.trim().uppercase()

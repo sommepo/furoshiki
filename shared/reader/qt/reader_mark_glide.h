@@ -86,6 +86,21 @@ public:
         }
     }
 
+    /// The mark is where it goes at once, with nothing left to move.
+    void Settle() {
+        if (opacity.target == 0) {
+            rects.clear();
+            return;
+        }
+        rects.erase(std::remove_if(rects.begin(), rects.end(), [](const Box& box) { return box.leaving; }), rects.end());
+        for (Box& box : rects) {
+            for (Edge* edge : box.Edges()) {
+                *edge = Edge::At(edge->target);
+            }
+        }
+        opacity = Edge::Fade(1, 1);
+    }
+
     /// Moves on by `seconds`. False once everything has come to rest.
     bool Advance(qreal seconds) {
         const qreal dt = std::clamp<qreal>(seconds, 0, 0.05);

@@ -23,7 +23,7 @@ program/core-info/<id>.json, whose "core" is taken). The zip gets:
               --third-party; with --libraries, every file under DIR as well (the licence texts
               of the libraries in a Linux core's lib/ or linked into it, tools/lib_licences.py)
 --licence is the core's licence as core.json says it: tools/licences.py's FORKS has it for each
-core (GPL-3.0 where it says none; the PC engines' xsystem4 and openbgi are under the GPL version 2).
+core (GPL-3.0 where it says none; xsystem4 and openbgi are under the GPL version 2).
 Files are stored in name order with one date, so the same folder makes the same zip. Prints the
 asset's line for the index (cores-index.py takes the zip itself): size, unpacked size, sha256.
 """

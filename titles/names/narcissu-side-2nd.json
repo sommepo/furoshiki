@@ -1,0 +1,78 @@
+{
+ "source": {
+  "vndb": "v70",
+  "fetched": "2026-12-23"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c939",
+   "kind": "person",
+   "name": "佐倉 瀬津美",
+   "family": "佐倉",
+   "given": "瀬津美",
+   "reading": "さくら せつみ",
+   "family_reading": "さくら",
+   "given_reading": "せつみ",
+   "romaji": "Sakura Setsumi",
+   "aliases": [
+    {
+     "text": "セツミ",
+     "reading": "セツミ"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c941",
+   "kind": "person",
+   "name": "篠原 姫子",
+   "family": "篠原",
+   "given": "姫子",
+   "reading": "しのはら ひめこ",
+   "family_reading": "しのはら",
+   "given_reading": "ひめこ",
+   "romaji": "Shinohara Himeko",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c33254",
+   "kind": "person",
+   "name": "昭島 優花",
+   "family": "昭島",
+   "given": "優花",
+   "reading": "あきしま ゆか",
+   "family_reading": "あきしま",
+   "given_reading": "ゆか",
+   "romaji": "Akishima Yuka",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6579",
+   "kind": "person",
+   "name": "篠原 千尋",
+   "family": "篠原",
+   "given": "千尋",
+   "reading": "しのはら ちひろ",
+   "family_reading": "しのはら",
+   "given_reading": "ちひろ",
+   "romaji": "Shinohara Chihiro",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

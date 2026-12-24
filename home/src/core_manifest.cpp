@@ -8,10 +8,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 #include <QSet>
 #include "core_json.h"
 #include "core_manifest.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home {
 
@@ -126,11 +126,7 @@ QByteArray StoredCoreJson(const InstalledCore& core, const QString& cache) {
         binary.absoluteDir().dirName() == core.id && beside.open(QIODevice::ReadOnly)) {
         return beside.readAll(); // a core in a folder of its own, as a core's zip has it
     }
-    QFile kept(CacheFile(cache, core.id));
-    if (!kept.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    const QJsonObject root = QJsonDocument::fromJson(kept.readAll()).object();
+    const QJsonObject root = JsonFile::Read(CacheFile(cache, core.id));
     const bool same = root.value(QStringLiteral("binary")).toString() == binary.absoluteFilePath() &&
                       root.value(QStringLiteral("size")).toInteger() == binary.size() &&
                       root.value(QStringLiteral("modified")).toInteger() == binary.lastModified().toMSecsSinceEpoch();
@@ -145,12 +141,7 @@ void KeepCoreJson(const InstalledCore& core, const QString& cache, const std::st
         {QStringLiteral("modified"), binary.lastModified().toMSecsSinceEpoch()},
         {QStringLiteral("core"), QJsonDocument::fromJson(QByteArray::fromStdString(json)).object()},
     };
-    QDir().mkpath(cache);
-    QSaveFile out(CacheFile(cache, core.id));
-    if (out.open(QIODevice::WriteOnly)) {
-        out.write(QJsonDocument(root).toJson());
-        out.commit();
-    }
+    JsonFile::Write(CacheFile(cache, core.id), root);
 }
 
 QStringList FoundGameFolders() {

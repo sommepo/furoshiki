@@ -91,8 +91,13 @@ target_include_directories(melonds_libretro PUBLIC ${LRC}/include ${CORE_DIR} ${
 target_compile_definitions(melonds_libretro PUBLIC MELONDS_VERSION="0.9.3" HAVE_THREADS
 	__LIBRETRO__ READER_CORE)
 target_compile_features(melonds_libretro PUBLIC cxx_std_20)
+# The save's file is written as a savestate's is (cores/libretro/state_file.h).
+set_source_files_properties(${MELON_DIR}/NDSCart_SRAMManager.cpp PROPERTIES
+	INCLUDE_DIRECTORIES "${READER_CORES_DIR}/libretro")
 if(WIN32)
 	target_link_libraries(melonds_libretro PUBLIC ws2_32 iphlpapi)
+	set_source_files_properties(${CORE_DIR}/platform.cpp PROPERTIES
+		COMPILE_OPTIONS "-include;${READER_FORK}/reader/core/utf8_fopen.h")
 else()
 	find_package(Threads REQUIRED)
 	target_link_libraries(melonds_libretro PUBLIC Threads::Threads)
@@ -163,5 +168,15 @@ if(READER_HARNESS)
 	add_executable(melonds-reader-harness harness/harness.cpp)
 	target_link_libraries(melonds-reader-harness PRIVATE melonds_libretro reader_engine)
 	set_target_properties(melonds-reader-harness PROPERTIES CXX_STANDARD 20
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+# The save file's tests, for this machine alone and only when asked for:
+# tools/reader/build-core.sh melonds-sram-test, then build-core/bin/melonds-sram-test.
+if(UNIX AND NOT ANDROID)
+	add_executable(melonds-sram-test EXCLUDE_FROM_ALL tests/sram_test.cpp ${MELON_DIR}/NDSCart_SRAMManager.cpp)
+	target_include_directories(melonds-sram-test PRIVATE ${MELON_DIR} ${LRC}/include ${READER_CORES_DIR}/libretro)
+	target_compile_definitions(melonds-sram-test PRIVATE __LIBRETRO__)
+	set_target_properties(melonds-sram-test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
 		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()

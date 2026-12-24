@@ -1,0 +1,349 @@
+{
+ "source": {
+  "vndb": "v45",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c26843",
+   "kind": "person",
+   "name": "ツヴァイ",
+   "reading": "ツヴァイ",
+   "romaji": "Zwei",
+   "aliases": [
+    {
+     "text": "ファントム",
+     "reading": "ファントム"
+    },
+    {
+     "text": "吾妻 玲二",
+     "reading": "あづま れいじ"
+    },
+    {
+     "text": "玲二",
+     "reading": "れいじ"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c157674",
+   "kind": "person",
+   "name": "ドライ",
+   "reading": "ドライ",
+   "romaji": "Drei",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c26844",
+   "kind": "person",
+   "name": "アイン",
+   "reading": "アイン",
+   "romaji": "Ein",
+   "aliases": [
+    {
+     "text": "ファントム",
+     "reading": "ファントム"
+    },
+    {
+     "text": "ヘレン",
+     "reading": "ヘレン"
+    },
+    {
+     "text": "江漣",
+     "reading": "えれん"
+    },
+    {
+     "text": "エレン",
+     "reading": "エレン"
+    },
+    {
+     "text": "吾妻 江漣",
+     "reading": "あづま えれん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28939",
+   "kind": "person",
+   "name": "キャル ディヴェンス",
+   "family": "キャル",
+   "given": "ディヴェンス",
+   "reading": "キャル ディヴェンス",
+   "family_reading": "キャル",
+   "given_reading": "ディヴェンス",
+   "romaji": "Cal Devens",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28940",
+   "kind": "person",
+   "name": "クロウディア マッキェネン",
+   "family": "クロウディア",
+   "given": "マッキェネン",
+   "reading": "クロウディア マッキェネン",
+   "family_reading": "クロウディア",
+   "given_reading": "マッキェネン",
+   "romaji": "Claudia McCunnen",
+   "aliases": [
+    {
+     "text": "クロウ",
+     "reading": "クロウ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28941",
+   "kind": "person",
+   "name": "藤枝 美緒",
+   "family": "藤枝",
+   "given": "美緒",
+   "reading": "ふじえだ みお",
+   "family_reading": "ふじえだ",
+   "given_reading": "みお",
+   "romaji": "Fujieda Mio",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28942",
+   "kind": "person",
+   "name": "ヘルムート・フォン・ジュゼッペ",
+   "reading": "ヘルムート・フォン・ジュゼッペ",
+   "romaji": "Helmut von Giuseppe",
+   "aliases": [
+    {
+     "text": "サイス＝マスター",
+     "reading": "サイス・マスター"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28943",
+   "kind": "person",
+   "name": "リズィ ガーランド",
+   "family": "リズィ",
+   "given": "ガーランド",
+   "reading": "リズィ ガーランド",
+   "family_reading": "リズィ",
+   "given_reading": "ガーランド",
+   "romaji": "Lizzie Garland",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28944",
+   "kind": "person",
+   "name": "アイザック ワイズメル",
+   "family": "アイザック",
+   "given": "ワイズメル",
+   "reading": "アイザック ワイズメル",
+   "family_reading": "アイザック",
+   "given_reading": "ワイズメル",
+   "romaji": "Isaac Wisemel",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28945",
+   "kind": "person",
+   "name": "レイモンド マグワイヤ",
+   "family": "レイモンド",
+   "given": "マグワイヤ",
+   "reading": "レイモンド マグワイヤ",
+   "family_reading": "レイモンド",
+   "given_reading": "マグワイヤ",
+   "romaji": "Raymond McGuire",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28946",
+   "kind": "person",
+   "name": "志賀 透",
+   "family": "志賀",
+   "given": "透",
+   "reading": "しが とおる",
+   "family_reading": "しが",
+   "given_reading": "とおる",
+   "romaji": "Shiga Touru",
+   "aliases": [
+    {
+     "text": "支賀 透",
+     "reading": "しが とおる"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28947",
+   "kind": "person",
+   "name": "梧桐 大輔",
+   "family": "梧桐",
+   "given": "大輔",
+   "reading": "ごどう だいすけ",
+   "family_reading": "ごどう",
+   "given_reading": "だいすけ",
+   "romaji": "Godou Daisuke",
+   "aliases": [
+    {
+     "text": "梧桐 醍介",
+     "reading": "ごどう だいすけ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c157675",
+   "kind": "person",
+   "name": "ランディ",
+   "romaji": "Randy",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "ランディ"
+  },
+  {
+   "id": "c157716",
+   "kind": "person",
+   "name": "ウォレス",
+   "romaji": "Captain Wallace",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "ウォレス"
+  },
+  {
+   "id": "c28948",
+   "kind": "person",
+   "name": "梧桐 海典",
+   "family": "梧桐",
+   "given": "海典",
+   "reading": "ごどう かいてん",
+   "family_reading": "ごどう",
+   "given_reading": "かいてん",
+   "romaji": "Godou Kaiten",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28949",
+   "kind": "person",
+   "name": "窪田 早苗",
+   "family": "窪田",
+   "given": "早苗",
+   "reading": "くぼた さなえ",
+   "family_reading": "くぼた",
+   "given_reading": "さなえ",
+   "romaji": "Kubota Sanae",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28950",
+   "kind": "person",
+   "name": "稲田 比呂乃",
+   "family": "稲田",
+   "given": "比呂乃",
+   "reading": "いなだ ひろの",
+   "family_reading": "いなだ",
+   "given_reading": "ひろの",
+   "romaji": "Inada Hirono",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shinokura-gakuen",
+   "kind": "place",
+   "name": "篠倉学園",
+   "reading": "しのくらがくえん",
+   "romaji": "Shinokura Gakuen",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "place:godou-gumi",
+   "kind": "place",
+   "name": "梧桐組",
+   "reading": "ごどうぐみ",
+   "romaji": "Godou-gumi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:inferno",
+   "kind": "place",
+   "name": "インフェルノ",
+   "reading": "インフェルノ",
+   "romaji": "Inferno",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

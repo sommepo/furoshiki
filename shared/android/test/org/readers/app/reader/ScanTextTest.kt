@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.readers.app.reader.dict.ScanText
+import org.readers.app.reader.model.TextLine
 
 /** Text replacements before a lookup (ScanText); the same cases as the desktop's tests/scan_text.cpp. */
 class ScanTextTest {
@@ -50,6 +51,38 @@ class ScanTextTest {
         val ruled = ScanText.forLookup("ああり\nがとう", ScanText.parse("(.)\\1+ => \$1"))
         assertEquals("ありがとう", ruled.text)
         assertEquals(7, ruled.sourceLength(5))
+    }
+
+    private fun line(text: String, channel: String) = TextLine(
+        sequence = 1, frame = 1, audioPosition = 0, channel = channel, speaker = "", text = text,
+        ruby = emptyList(), sourceId = "made-up", meta = emptyMap(), timestamp = 1
+    )
+
+    @Test
+    fun aLookupInAChoiceStopsAtTheEndOfItsAnswer() {
+        for (channel in listOf(TextLine.CHANNEL_CHOICE, TextLine.CHANNEL_MENU)) {
+            val line = line("はい\nいいえ\r\nもう一度", channel)
+            assertEquals("はい", ScanText.forLookup(line, 0, emptyList()).text)
+            assertEquals("い", ScanText.forLookup(line, 1, emptyList()).text)
+            assertEquals("いいえ", ScanText.forLookup(line, 3, emptyList()).text)
+            assertEquals("もう一度", ScanText.forLookup(line, 8, emptyList()).text)
+            // On the break itself there is nothing to look up.
+            assertEquals("", ScanText.forLookup(line, 2, emptyList()).text)
+            // A limit of the caller's shortens it further and never takes it past the answer.
+            assertEquals("いい", ScanText.forLookup(line, 3, emptyList(), 2).text)
+            assertEquals("はい", ScanText.forLookup(line, 0, emptyList(), 16).text)
+        }
+    }
+
+    @Test
+    fun aLookupInDialogueGoesOnOverAWrap() {
+        val line = line("なり……住\n宅が", TextLine.CHANNEL_DIALOGUE)
+        val at = line.text.indexOf('住')
+        val wrapped = ScanText.forLookup(line, at, emptyList())
+        assertEquals("住宅が", wrapped.text)
+        assertEquals(3, wrapped.sourceLength(2))
+        // The limit counts the line's characters, the break with them.
+        assertEquals("住宅", ScanText.forLookup(line, at, emptyList(), 3).text)
     }
 
     @Test

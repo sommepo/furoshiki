@@ -75,10 +75,6 @@ import org.citra.citra_emu.features.settings.model.SettingsViewModel
 import org.citra.citra_emu.features.settings.ui.SettingsActivity
 import org.citra.citra_emu.features.settings.utils.SettingsFile
 import org.citra.citra_emu.model.Game
-import org.citra.citra_emu.reader.ReaderGlue
-import org.citra.citra_emu.reader.ReaderSession
-import org.citra.citra_emu.reader.ui.ReaderHost
-import org.citra.citra_emu.reader.ui.ReaderOverlay
 import org.citra.citra_emu.utils.BuildUtil
 import org.citra.citra_emu.utils.DirectoryInitialization
 import org.citra.citra_emu.utils.DirectoryInitialization.DirectoryInitializationState
@@ -120,10 +116,6 @@ class EmulationFragment :
 
     // Only used if a game is passed through intent on google play variant
     private var gameFd: Int? = null
-
-    // Reader fork: the text panel and dictionary popup over the game picture.
-    private var readerHost: ReaderHost? = null
-    private var readerOverlay: ReaderOverlay? = null
 
     override fun onAttach(context: Context) {
         super.onAttach(context)
@@ -201,9 +193,6 @@ class EmulationFragment :
         }
 
         Log.info("[EmulationFragment] Starting application " + game.path)
-        // Reader fork: save sync must be running before the game is loaded; then the reader's
-        // session, by the game's title ID.
-        ReaderSession.start(requireContext(), ReaderGlue.gameId(game.titleId), game.title)
 
         // So this fragment doesn't restart on configuration changes; i.e. rotation.
         retainInstance = true
@@ -244,24 +233,6 @@ class EmulationFragment :
             binding.doneControlConfig.visibility = View.GONE
             binding.surfaceInputOverlay.setIsInEditMode(false)
         }
-
-        // Reader fork: the overlay sits above the on-screen controls so its own surfaces take
-        // touches first; everything else falls through to the game.
-        val host = ReaderHost(requireActivity(), secondaryActive = {
-            emulationActivity.secondaryDisplayManager.currentDisplayId != -1
-        })
-        readerHost = host
-        readerOverlay = ReaderOverlay(requireContext(), host, secondary = false).also {
-            it.gameSurface = binding.surfaceEmulation
-            binding.coordinatorLayout.addView(
-                it,
-                CoordinatorLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-        }
-        ReaderHost.provideFrames(binding.surfaceEmulation)
 
         // Show/hide the "Stats" overlay
         updateShowPerformanceOverlay()
@@ -444,11 +415,6 @@ class EmulationFragment :
                     true
                 }
 
-                R.id.menu_reader -> {
-                    readerHost?.showMenu(binding.inGameMenu.findViewById(R.id.menu_reader))
-                    true
-                }
-
                 R.id.menu_exit -> {
                     emulationState.pause()
                     MaterialAlertDialogBuilder(requireContext())
@@ -597,13 +563,6 @@ class EmulationFragment :
         super.onPause()
     }
 
-    override fun onDestroyView() {
-        ReaderSession.media?.frameSource = null
-        readerOverlay = null
-        readerHost = null
-        super.onDestroyView()
-    }
-
     override fun onDetach() {
         NativeLibrary.clearEmulationActivity()
         super.onDetach()
@@ -612,7 +571,6 @@ class EmulationFragment :
     override fun onDestroy() {
         if (::emulationState.isInitialized && requireActivity().isFinishing) {
             emulationState.stop()
-            ReaderSession.stop()
         }
         EmulationLifecycleUtil.removeHook(onPause)
         EmulationLifecycleUtil.removeHook(onShutdown)
@@ -1756,7 +1714,6 @@ class EmulationFragment :
                 state = State.PAUSED
                 Log.debug("[EmulationFragment] Pausing emulation.")
 
-                ReaderSession.setReading(false)
                 NativeLibrary.pauseEmulation()
                 NativeLibrary.playTimeManagerStop()
             } else {
@@ -1770,7 +1727,6 @@ class EmulationFragment :
                 state = State.RUNNING
                 Log.debug("[EmulationFragment] Unpausing emulation.")
 
-                ReaderSession.setReading(true)
                 NativeLibrary.unPauseEmulation()
                 NativeLibrary.playTimeManagerStart(NativeLibrary.playTimeManagerGetCurrentTitleId())
             } else {
@@ -1836,7 +1792,6 @@ class EmulationFragment :
                         Log.debug("[EmulationFragment] Starting emulation thread.")
                         NativeLibrary.run(gamePath)
                     }, "NativeEmulation").start()
-                    ReaderSession.setReading(true)
                 }
 
                 State.PAUSED -> {

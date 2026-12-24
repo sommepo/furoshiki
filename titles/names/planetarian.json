@@ -1,0 +1,78 @@
+{
+ "source": {
+  "vndb": "v34",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c440",
+   "kind": "person",
+   "name": "屑屋",
+   "reading": "くずや",
+   "romaji": "Kuzuya",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c441",
+   "kind": "person",
+   "name": "ほしの ゆめみ",
+   "family": "ほしの",
+   "given": "ゆめみ",
+   "reading": "ほしの ゆめみ",
+   "family_reading": "ほしの",
+   "given_reading": "ゆめみ",
+   "romaji": "Hoshino Yumemi",
+   "aliases": [
+    {
+     "text": "ゆめみ",
+     "reading": "ゆめみ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:fuuin-toshi",
+   "kind": "place",
+   "name": "封印都市",
+   "reading": "ふういんとし",
+   "romaji": "Fuuin Toshi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:hanabishi-depaato",
+   "kind": "place",
+   "name": "花菱デパート",
+   "reading": "はなびしデパート",
+   "romaji": "Hanabishi Depaato",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:iena",
+   "kind": "thing",
+   "name": "イエナ",
+   "reading": "イエナ",
+   "romaji": "Iena",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

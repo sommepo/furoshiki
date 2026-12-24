@@ -214,6 +214,26 @@ TEST_CASE("ActivityTracker: time accrues only while reading, in small steps", "[
     REQUIRE(f.tracker.Session()->active_ms == 13'000);
 }
 
+TEST_CASE("ActivityTracker: a long line is read for longer than the idle timeout", "[reader][stats]") {
+    Fixture f;
+    f.tracker.idle_timeout_ms = 30'000;
+    const auto wait = [&f](qint64 from, int seconds) {
+        for (int i = 1; i <= seconds; ++i) {
+            f.tracker.OnHeartbeat(from + i * 1000, true);
+        }
+        return from + seconds * 1000;
+    };
+    // Sixty characters: 111 seconds, then the clock stops.
+    qint64 now = 10 * Hour;
+    f.tracker.OnLine(Line(QString(60, QChar(0x3042)), QStringLiteral("a")), now);
+    now = wait(now, 200);
+    REQUIRE(f.tracker.Session()->active_ms == 111'000);
+    // A short line after it: the idle timeout again.
+    f.tracker.OnLine(Line(Q(u"一行"), QStringLiteral("b")), now);
+    wait(now, 200);
+    REQUIRE(f.tracker.Session()->active_ms == 141'000);
+}
+
 TEST_CASE("ActivityTracker: a long break starts a new session", "[reader][stats]") {
     Fixture f;
     qint64 now = 10 * Hour;
@@ -269,6 +289,10 @@ TEST_CASE("ReaderDatabase: the backlog keeps lines with their ruby", "[reader][s
     REQUIRE(recent.at(1).characters == 5);
     REQUIRE(db.RecentLines(game, 10, second).size() == 1);
     REQUIRE(db.RecentLines(game, 1).size() == 1);
+    REQUIRE(db.LinesAfter(game, first - 1, 10).size() == 2);
+    REQUIRE(db.LinesAfter(game, first - 1, 1).at(0).id == first);
+    REQUIRE(db.LinesAfter(game, first, 10).at(0).id == second);
+    REQUIRE(db.LinesAfter(game, second, 10).isEmpty());
 
     REQUIRE(db.SearchLines(game, Q(u"読"), 10).size() == 1);
     REQUIRE(db.SearchLines(game, Q(u"先生"), 10).size() == 1);
@@ -557,6 +581,40 @@ TEST_CASE("ReaderDatabase: words looked up are counted per game and added up", "
     REQUIRE(top.value(QStringLiteral("first")).toInteger() == 1000);
     REQUIRE(top.value(QStringLiteral("last")).toInteger() == 3000);
     REQUIRE(db.LookupsRecord(1).size() == 1);
+
+    // The words looked up often: every game's lookups added up, another reading apart.
+    const QList<LookedUpWord> often = db.OftenLookedUp(2, 10);
+    REQUIRE(often.size() == 1);
+    REQUIRE(often[0].expression == Q(u"死ぬほど"));
+    REQUIRE(often[0].reading == Q(u"しぬほど"));
+    REQUIRE(often[0].count == 3);
+    REQUIRE(db.OftenLookedUp(1, 2).size() == 2);
+    const auto games = db.LookupsByGame(Q(u"死ぬほど"), Q(u"しぬほど"));
+    REQUIRE(games.size() == 2);
+    REQUIRE(games[0] == std::pair(QStringLiteral("SLPM-65550"), 2));
+    REQUIRE(games[1] == std::pair(QStringLiteral("SLPM-66302"), 1));
+}
+
+TEST_CASE("ReaderDatabase: a word looked up is found again where a line still has it", "[reader][stats]") {
+    ReaderDatabase db(QStringLiteral(":memory:"));
+    const auto line = [&db](const QString& game, const QString& text) {
+        TextLine each;
+        each.text = text;
+        db.InsertLine(game, each, {});
+    };
+    const QString first = QStringLiteral("SLPM-65550"), second = QStringLiteral("SLPM-66302");
+    line(first, Q(u"もう食べた。"));
+    line(second, Q(u"疲れた。"));
+    db.CountLookup(Q(u"食べる"), Q(u"たべる"), first, 1000);
+    REQUIRE(db.PlaceOfWord(Q(u"食べる"), Q(u"たべる"))->query == Q(u"食べ"));
+    // Looked up later in a game whose lines are gone: the one that still has a line.
+    db.CountLookup(Q(u"食べる"), Q(u"たべる"), second, 2000);
+    REQUIRE(db.PlaceOfWord(Q(u"食べる"), Q(u"たべる"))->game == first);
+    line(second, Q(u"たべるよ。"));
+    REQUIRE(db.PlaceOfWord(Q(u"食べる"), Q(u"たべる"))->game == second);
+    REQUIRE(!db.PlaceOfWord(Q(u"猫"), Q(u"ねこ")));
+    db.CountLookup(Q(u"猫"), Q(u"ねこ"), second, 10);
+    REQUIRE(!db.PlaceOfWord(Q(u"猫"), Q(u"ねこ")));
 }
 
 namespace {
@@ -595,40 +653,6 @@ qint64 Play(Fixture& f, qint64 now, qint64 ms) {
 
 } // namespace
 
-TEST_CASE("ReadingTime: the reader's pace is taken from the gaps between lines", "[reader][stats]") {
-    QList<ReadingTime::Event> events;
-    qint64 now = 0;
-    for (int i = 0; i < 30; ++i) {
-        const int characters = 10 + (i * 7) % 31;
-        events.append({now, characters, true});
-        // Every fifth line was followed by a long pause, which is not reading.
-        now += 1500 + 100 * characters + (i % 5 == 4 ? 4 * Minute : 0);
-    }
-    const ReadingTime::Pace pace = ReadingTime::PaceOf(events, 30'000);
-    REQUIRE(pace.samples == 24);
-    REQUIRE(pace.ms_per_character == Catch::Approx(100).margin(1));
-    REQUIRE(pace.fixed_ms == Catch::Approx(1500).margin(20));
-    REQUIRE(pace.slow_factor == Catch::Approx(1.5));
-    // A line of 20 characters is read in 3.5 s at that pace, 5.25 s at the slow one.
-    REQUIRE(ReadingTime::Allowance(pace, 20, 30'000) == 5250);
-    // Never above the idle timeout, never under four seconds.
-    REQUIRE(ReadingTime::Allowance(pace, 2000, 30'000) == 30'000);
-    REQUIRE(ReadingTime::Allowance(pace, 0, 30'000) == 4000);
-    // Too few gaps: the fallback.
-    ReadingTime::Pace fallback;
-    fallback.ms_per_character = 321;
-    REQUIRE(ReadingTime::PaceOf(events.mid(0, 4), 30'000, fallback).ms_per_character == 321);
-
-    // Each line counts its gap up to its allowance; a word looked up in a long gap counts up to
-    // it, and the slow pace from it.
-    const QList<ReadingTime::Event> few{{0, 20, true}, {60'000, 0, false}, {200'000, 20, true}, {203'000, 20, true}};
-    const auto credit = ReadingTime::Credit(few, pace, 30'000);
-    REQUIRE(credit.size() == 3);
-    REQUIRE(credit[0].second == 30'000 + 5250);
-    REQUIRE(credit[1].second == 3000);
-    REQUIRE(credit[2].second == 5250); // the last line: the slow pace
-}
-
 TEST_CASE("ReaderDatabase: reading time tidied from when the lines came, and put back", "[reader][stats]") {
     Fixture f;
     const auto day_of = [](qint64 ms) { return QStringLiteral("day-%1").arg(ms / (24 * Hour)); };
@@ -666,9 +690,32 @@ TEST_CASE("ReaderDatabase: reading time tidied from when the lines came, and put
     REQUIRE(longer.before_ms == tidied + more);
     REQUIRE(longer.after_ms < tidied + more + 30'000);
     REQUIRE(longer.after_ms < counted);
-    // Put back: the time as counted.
+    // Tidying one session, as its game stops, is not undone.
+    REQUIRE(f.db.UntidyReadingTime() == 0);
+    REQUIRE(f.db.Totals(f.game).active_ms == longer.after_ms);
+}
+
+TEST_CASE("ReaderDatabase: tidying every session is undone, time added since stays", "[reader][stats]") {
+    Fixture f;
+    const auto day_of = [](qint64 ms) { return QStringLiteral("day-%1").arg(ms / (24 * Hour)); };
+    qint64 now = 10 * Hour;
+    now = ReadLines(f, now, 20, QStringLiteral("a"));
+    now = Play(f, now, 4 * Minute);
+    now = ReadLines(f, now, 10, QStringLiteral("b"));
+    f.tracker.Flush();
+    const qint64 session = *f.tracker.CurrentSessionId();
+    const qint64 counted = f.db.Totals(f.game).active_ms;
+    // Twice: the time before the first is what comes back.
+    const TidyReport report = f.db.TidyReadingTime(30'000, std::nullopt, std::nullopt, day_of);
+    REQUIRE(report.after_ms < counted);
+    REQUIRE(f.db.TidyReadingTime(30'000, std::nullopt, std::nullopt, day_of).after_ms == report.after_ms);
+    now = ReadLines(f, now, 2, QStringLiteral("c"));
+    f.tracker.Flush();
+    const qint64 more = f.db.Totals(f.game).active_ms - report.after_ms;
+    REQUIRE(more > 0);
     REQUIRE(f.db.UntidyReadingTime() == 1);
     REQUIRE(f.db.Totals(f.game).active_ms == counted + more);
+    REQUIRE(f.db.UntidyReadingTime() == 0);
     // Every session but the open one: none here.
     REQUIRE(f.db.TidyReadingTime(30'000, std::nullopt, session, day_of).sessions == 0);
 }
@@ -755,4 +802,67 @@ TEST_CASE("ReaderDatabase: only a line that repeats the one just before it is a 
     REQUIRE_FALSE(db.HasSeen(game, QStringLiteral("2")));
     REQUIRE(db.DuplicateLineCount(game) == 0);
     REQUIRE(db.ClearDuplicateLines(game) == 0);
+}
+
+TEST_CASE("ReaderDatabase: reading deleted by session and day, and put back", "[reader][stats]") {
+    Fixture f;
+    const QString first = QStringLiteral("2026-12-20"), second = QStringLiteral("2026-12-21");
+    const qint64 night = f.db.CreateSession(f.game, 1000);
+    f.db.AddActivity(night, f.game, first, {60'000, 100, 80, 20, 5, 3}, 2000);
+    f.db.AddActivity(night, f.game, second, {30'000, 40, 40, 0, 2, 0}, 3000);
+    f.db.CloseSession(night, 3000);
+    const qint64 day = f.db.CreateSession(f.game, 5000);
+    f.db.AddActivity(day, f.game, second, {10'000, 7, 7, 0, 1, 0}, 6000);
+    const ReadingCounters before = f.db.Totals();
+
+    const auto records = f.db.ReadingRecords();
+    REQUIRE(records.size() == 3);
+    REQUIRE(records[0].session == day);
+    REQUIRE(records[1].session == night);
+    REQUIRE(records[1].day == second);
+    REQUIRE(records[2].characters == 100);
+
+    // One of a session's two days: the session stays with the other.
+    const qint64 now = 100 * 24 * Hour;
+    const qint64 one = f.db.DeleteReading({{night, first}}, now);
+    REQUIRE(f.db.Totals().characters == 47);
+    REQUIRE(f.db.Sessions().size() == 2);
+    // Its last day: the session goes too.
+    const qint64 two = f.db.DeleteReading({{night, second}, {day, second}}, now);
+    REQUIRE(two != one);
+    REQUIRE(f.db.Totals().IsEmpty());
+    REQUIRE(f.db.Sessions().isEmpty());
+    REQUIRE(f.db.DeletedCharacters(now) == 147);
+
+    // The last deletion undone, then the rest.
+    f.db.RestoreReading(two);
+    REQUIRE(f.db.Totals().characters == 47);
+    REQUIRE(f.db.DeletedCharacters(now) == 100);
+    f.db.RestoreReading();
+    REQUIRE(f.db.Totals() == before);
+    REQUIRE(f.db.DeletedCharacters(now) == 0);
+    const auto sessions = f.db.Sessions();
+    REQUIRE(sessions.size() == 2);
+    REQUIRE(sessions[1].started == 1000);
+    REQUIRE(sessions[1].ended == 3000);
+
+    // Forgotten after thirty days.
+    f.db.DeleteReading({{day, second}}, now);
+    REQUIRE(f.db.DeletedCharacters(now + 30 * 24 * Hour) == 7);
+    REQUIRE(f.db.DeletedCharacters(now + 30 * 24 * Hour + 1) == 0);
+    f.db.RestoreReading();
+    REQUIRE(f.db.Totals().characters == 140);
+}
+
+TEST_CASE("ReaderDatabase: a deleted day that was read on again is added up", "[reader][stats]") {
+    Fixture f;
+    const QString day = QStringLiteral("2026-12-20");
+    const qint64 id = f.db.CreateSession(f.game, 1000);
+    f.db.AddActivity(id, f.game, day, {60'000, 100, 100, 0, 5, 0}, 2000);
+    f.db.AddActivity(id, f.game, QStringLiteral("2026-12-21"), {1000, 1, 1, 0, 1, 0}, 2000);
+    const qint64 deletion = f.db.DeleteReading({{id, day}}, 1);
+    f.db.AddActivity(id, f.game, day, {5'000, 10, 10, 0, 1, 0}, 3000);
+    f.db.RestoreReading(deletion);
+    REQUIRE(f.db.DayTotals(day).characters == 110);
+    REQUIRE(f.db.DayTotals(day).active_ms == 65'000);
 }

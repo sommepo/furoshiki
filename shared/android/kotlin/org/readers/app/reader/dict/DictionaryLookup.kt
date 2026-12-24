@@ -28,7 +28,9 @@ data class LookupResult(
     /** Dictionary entries, most preferred dictionary first. */
     val entries: List<TermEntry>,
     val frequencies: List<Frequency>,
-    val pitches: List<PitchAccent>
+    val pitches: List<PitchAccent>,
+    /** How many of [entries], from the first, were chosen for the card (CardBuilder.pick); 0: none. */
+    val picked: Int = 0
 ) {
     /** The reading to show: empty readings mean the expression is already kana. */
     val displayReading: String get() = if (reading.isEmpty() || reading == expression) "" else reading
@@ -44,7 +46,7 @@ class DictionaryLookup(
 ) {
     /**
      * Whether, among words of the same length and inflections, the more common comes first (by
-     * [harmonicRank]) before the dictionaries' order is asked. On; the tests turn it off.
+     * [orderRank]) before the dictionaries' order is asked. On; the tests turn it off.
      */
     var sortByFrequency = true
 
@@ -61,7 +63,8 @@ class DictionaryLookup(
         if (scan.isEmpty()) return emptyList()
 
         // Every (prefix, deinflection) pair, keyed by the term to look for.
-        val byTerm = HashMap<String, MutableList<Candidate>>()
+        // In the order first met, so that results do not depend on hashing.
+        val byTerm = LinkedHashMap<String, MutableList<Candidate>>()
         var length = scan.length
         while (length > 0) {
             if (Character.isHighSurrogate(scan[length - 1])) {
@@ -69,8 +72,9 @@ class DictionaryLookup(
                 continue
             }
             val source = scan.substring(0, length)
+            val following = scan.substring(length, minOf(length + 2, scan.length))
             for (variant in variants(source)) {
-                for (deinflection in deinflector.deinflect(variant)) {
+                for (deinflection in deinflector.deinflect(variant, following)) {
                     byTerm.getOrPut(deinflection.term) { ArrayList() }
                         .add(Candidate(length, deinflection))
                 }
@@ -153,7 +157,12 @@ class DictionaryLookup(
         val metas = database.findMeta(confirmed.map { it.expression }.toSet())
             .groupBy { it.expression }
         val ranks = if (sortByFrequency) {
-            confirmed.associateWith { h -> harmonicRank(frequencies(metas[h.expression].orEmpty(), h.reading)) }
+            val lists = metas.mapValues { (_, meta) ->
+                frequencies(meta, "").filter(::isRank).distinctBy { it.dictionary }.size
+            }
+            confirmed.associateWith { h ->
+                orderRank(frequencies(metas[h.expression].orEmpty(), h.reading), lists[h.expression] ?: 0)
+            }
         } else {
             emptyMap()
         }
@@ -163,7 +172,7 @@ class DictionaryLookup(
                 .thenByDescending { h -> h.entries.any { it.scoped } }
                 .thenBy { it.reasons.size }
                 // The more common word first; one no frequency dictionary lists after those listed.
-                .thenBy { h -> ranks[h] ?: Long.MAX_VALUE }
+                .thenBy { h -> ranks[h] ?: Double.MAX_VALUE }
                 .thenBy { h -> h.entries.minOf { it.priority } }
                 .thenByDescending { h -> h.entries.maxOf { it.score } }
                 .thenBy { it.expression }
@@ -215,6 +224,21 @@ class DictionaryLookup(
 
     /** Whether some of [result]'s definitions are still to be read (complete()). */
     fun unread(result: LookupResult): Boolean = result.entries.any { it.glossaryJson.isEmpty() }
+
+    private fun isRank(frequency: Frequency): Boolean = frequency.rankBased && (frequency.value ?: 0.0) > 0
+
+    /**
+     * The rank that orders the words of one length: the harmonic mean over the [lists] that rank
+     * the spelling, each with its smallest figure for this reading. A list that ranks other
+     * readings of the spelling and not this one counts as an endlessly large figure, so a reading
+     * that it leaves out comes after the readings it has. The same rule is in the desktop's
+     * dictionary.cpp (OrderRank); shared/testdata/reading_order.json has the cases.
+     */
+    private fun orderRank(frequencies: List<Frequency>, lists: Int): Double? {
+        val smallest = frequencies.filter(::isRank).groupBy { it.dictionary }.values.map { of -> of.minOf { it.value!! } }
+        if (smallest.isEmpty()) return null
+        return lists / smallest.sumOf { 1.0 / it }
+    }
 
     /**
      * For measuring (the app's DictionaryTest): when set, each lookup adds the nanoseconds of its

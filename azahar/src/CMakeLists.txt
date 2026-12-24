@@ -232,7 +232,6 @@ if (ENABLE_ROOM_STANDALONE)
 endif()
 
 if (ANDROID AND NOT ENABLE_LIBRETRO)
-    # Reader fork: save sync, as in the desktop app.
     add_subdirectory(android/app/src/main/jni)
     target_include_directories(citra-android PRIVATE android/app/src/main)
 endif()

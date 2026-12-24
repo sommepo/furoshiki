@@ -32,6 +32,7 @@
 
   // Monotonic cubic-bezier(0.16, 1.0, 0.3, 1.0) easing (no overshoot or springing).
   function neoEase(x) {
+    if (reduceMotion()) return 1; // at once where it goes
     if (x <= 0) return 0;
     if (x >= 1) return 1;
     let t = x;
@@ -1360,7 +1361,7 @@
       // A shelf just built starts where it rests; after that the camera glides.
       if (N.camFresh) { N.camX = N.camTo; N.camFresh = false; }
       else if (Math.abs(N.camTo - N.camX) < 0.5) N.camX = N.camTo;
-      else N.camX += (N.camTo - N.camX) * (1 - Math.exp(-dt * 18));
+      else N.camX += (N.camTo - N.camX) * (reduceMotion() ? 1 : 1 - Math.exp(-dt * 18));
 
       for (const it of N.shelfItems) {
         const p = it.pull;
@@ -1383,7 +1384,7 @@
         }
       }
       const pt = !isDual() && !N.side && N.popVis && !N.fsOpen ? 1 : 0;
-      N.popAlpha += (pt - N.popAlpha) * (1 - Math.exp(-dt * (pt ? 22 : 26)));
+      N.popAlpha += (pt - N.popAlpha) * (reduceMotion() ? 1 : 1 - Math.exp(-dt * (pt ? 22 : 26)));
       N.popupEl.classList.toggle('vis', N.popAlpha > 0.25);
       if (Math.abs(pt - N.popAlpha) < 0.004) N.popAlpha = pt;
       if (N.popAlpha > 0.005) {

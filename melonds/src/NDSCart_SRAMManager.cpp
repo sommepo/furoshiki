@@ -20,6 +20,14 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+#include <algorithm> // Reader fork
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <thread>
+#include "state_file.h" // cores/libretro
 #include "NDSCart_SRAMManager.h"
 #include "Platform.h"
 
@@ -44,6 +52,10 @@ time_t TimeAtLastFlushRequest;
 u32 PreviousFlushVersion;
 u32 FlushVersion;
 
+// Reader fork: see NDSCart_SRAMManager.h.
+bool LoadFailed;
+bool WriteFailed;
+
 void FlushThreadFunc();
 
 bool Init()
@@ -67,8 +79,19 @@ void DeInit()
     }
 #endif
 
-    if (SecondaryBuffer) delete SecondaryBuffer;
+    if (SecondaryBuffer) delete[] SecondaryBuffer;
     SecondaryBuffer = NULL;
+
+    // Reader fork: nothing of this game is left for the next one's Setup to write. A write that
+    // failed leaves the versions apart, and Setup would write this file from no buffer.
+    SecondaryBufferLength = 0;
+    Buffer = NULL;
+    Length = 0;
+    Path[0] = '\0';
+    FlushVersion = 0;
+    PreviousFlushVersion = 0;
+    TimeAtLastFlushRequest = 0;
+    WriteFailed = false;
 
     Platform::Mutex_Free(SecondaryBufferLock);
 }
@@ -88,7 +111,7 @@ void Setup(const char* path, u8* buffer, u32 length)
     Buffer = buffer;
     Length = length;
 
-    if(SecondaryBuffer) delete SecondaryBuffer; // Delete secondary buffer, there might be previous state.
+    if(SecondaryBuffer) delete[] SecondaryBuffer; // Delete secondary buffer, there might be previous state.
 
     SecondaryBuffer = new u8[length];
     SecondaryBufferLength = length;
@@ -96,6 +119,7 @@ void Setup(const char* path, u8* buffer, u32 length)
     FlushVersion = 0;
     PreviousFlushVersion = 0;
     TimeAtLastFlushRequest = 0;
+    WriteFailed = false; // Reader fork
 
 #ifndef __LIBRETRO__
     Platform::Mutex_Unlock(SecondaryBufferLock);
@@ -150,12 +174,54 @@ void Flush()
 }
 #endif
 
+// Reader fork: a save is read whole or not at all. A file that is there and cannot be opened
+// or read to its end (another program has it locked, a cloud folder's file is not on this
+// computer) is tried again for a second.
+bool ReadFile(const char* path, u8* dst, u32 length)
+{
+    const std::filesystem::path file = std::filesystem::u8path(path);
+    for (int tries = 0; tries < 10; tries++)
+    {
+        if (tries > 0) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+        std::error_code error;
+        if (std::filesystem::status(file, error).type() == std::filesystem::file_type::not_found) return true;
+        const std::uintmax_t size = std::filesystem::file_size(file, error);
+        if (error) continue;
+        const std::streamsize wanted = (std::streamsize)std::min<std::uintmax_t>(size, length);
+        std::ifstream in(file, std::ios::binary);
+        if (!in) continue;
+        if (wanted > 0) in.read((char*)dst, wanted);
+        if (in && (wanted == 0 || in.gcount() == wanted)) return true;
+    }
+    return false;
+}
+
+// Reader fork: the save is written beside its file and takes the file's place only when all of
+// it was written, so that a full disk or a crash leaves the save of before.
+static bool WriteFile()
+{
+    if (Path[0] == '\0' || SecondaryBufferLength == 0) return true;
+
+    std::filesystem::path file = std::filesystem::u8path(Path);
+    // A link to a save kept in another folder stays a link.
+    std::error_code error;
+    if (std::filesystem::is_symlink(file, error))
+    {
+        const std::filesystem::path target = std::filesystem::weakly_canonical(file, error);
+        if (!error) file = target;
+    }
+    std::string why;
+    return ReaderCore::StateFile::Write(file, SecondaryBuffer, SecondaryBufferLength, why);
+}
+
 void FlushSecondaryBuffer(u8* dst, s32 dstLength)
 {
     // When flushing to a file, there's no point in re-writing the exact same data.
     if (!dst && !NeedsFlush()) return;
     // When flushing to memory, we don't know if dst already has any data so we only check that we CAN flush.
     if (dst && dstLength < SecondaryBufferLength) return;
+    if (!SecondaryBuffer) return; // Reader fork: no game's save is held
 
 #ifndef __LIBRETRO__
     Platform::Mutex_Lock(SecondaryBufferLock);
@@ -166,13 +232,18 @@ void FlushSecondaryBuffer(u8* dst, s32 dstLength)
     }
     else
     {
-        FILE* f = Platform::OpenFile(Path, "wb");
-        if (f)
+        // Reader fork: a save that could not be written is still to be written, and is tried
+        // again as after a new request.
+        WriteFailed = !WriteFile();
+        if (WriteFailed)
         {
-            printf("NDS SRAM: Written\n");
-            fwrite(SecondaryBuffer, SecondaryBufferLength, 1, f);
-            fclose(f);
+            TimeAtLastFlushRequest = time(NULL);
+#ifndef __LIBRETRO__
+            Platform::Mutex_Unlock(SecondaryBufferLock);
+#endif
+            return;
         }
+        printf("NDS SRAM: Written\n");
     }
     PreviousFlushVersion = FlushVersion;
     TimeAtLastFlushRequest = 0;

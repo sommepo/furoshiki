@@ -3,7 +3,7 @@
   "vndb": "v18334",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "超高校級": "ちょうこうこうきゅう",
   "石田": "いしだ",
@@ -59,10 +59,6 @@
      "reading": "バカまつ"
     },
     {
-     "text": "メスブタ",
-     "reading": "メスブタ"
-    },
-    {
      "text": "超高校級の「ピアニスト」",
      "reading": "ちょうこうこうきゅうのピアニスト"
     }
@@ -70,7 +66,12 @@
    "role": "main",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "メスブタ"
+    ]
+   }
   },
   {
    "id": "c53110",
@@ -221,9 +222,9 @@
   {
    "id": "c53207",
    "kind": "person",
-   "name": "入間 未兎",
+   "name": "入間 美兎",
    "family": "入間",
-   "given": "未兎",
+   "given": "美兎",
    "reading": "いるま みう",
    "family_reading": "いるま",
    "given_reading": "みう",
@@ -237,7 +238,13 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "given"
+    ]
+   }
   },
   {
    "id": "c53208",
@@ -280,7 +287,8 @@
      "reading": "ニューちょうこうこうきゅうのぜつぼう"
     },
     {
-     "text": "江ノ島 盾子53世"
+     "text": "江ノ島 盾子53世",
+     "reading": "えのしま じゅんこごじゅうさんせい"
     },
     {
      "text": "超高校級の「コスプレイヤー」",
@@ -290,9 +298,12 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:江ノ島 盾子53世"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "江ノ島 盾子53世"
+    ]
+   }
   },
   {
    "id": "c53391",
@@ -405,9 +416,9 @@
    "name": "獄原 ゴン太",
    "family": "獄原",
    "given": "ゴン太",
-   "reading": "ごくはら ごんた",
+   "reading": "ごくはら ゴンた",
    "family_reading": "ごくはら",
-   "given_reading": "ごんた",
+   "given_reading": "ゴンた",
    "romaji": "Gokuhara Gonta",
    "aliases": [
     {
@@ -418,7 +429,13 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c53627",
@@ -565,6 +582,9 @@
    "name": "桑田 怜恩",
    "family": "桑田",
    "given": "怜恩",
+   "reading": "くわた れおん",
+   "family_reading": "くわた",
+   "given_reading": "れおん",
    "romaji": "Kuwata Leon",
    "aliases": [
     {
@@ -575,9 +595,14 @@
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c10194",
@@ -904,7 +929,8 @@
    "romaji": "Yukizome Chisa",
    "aliases": [
     {
-     "text": "(元)・超高校級の「家政婦」"
+     "text": "(元)・超高校級の「家政婦」",
+     "reading": "もと・ちょうこうこうきゅうのかせいふ"
     },
     {
      "text": "超高校級の「家政婦」",
@@ -914,9 +940,12 @@
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:(元)・超高校級の「家政婦」"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "(元)・超高校級の「家政婦」"
+    ]
+   }
   },
   {
    "id": "c56558",
@@ -1477,15 +1506,22 @@
      "reading": "ウサミ"
     },
     {
-     "text": "魔法の少女奇跡★モノミ"
+     "text": "魔法少女ミラクル★モノミ",
+     "reading": "まほうしょうじょミラクルモノミ"
     }
    ],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:魔法の少女奇跡★モノミ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "魔法少女ミラクル★モノミ"
+    ],
+    "not_aliases": [
+     "魔法の少女奇跡★モノミ"
+    ]
+   }
   },
   {
    "id": "c7828",

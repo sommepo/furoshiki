@@ -228,16 +228,11 @@ public class Emulator extends SDLActivity
         installPauseMenu();
         installKeyboardVisibilityListener();
         refreshUiState(false);
-        // Reader fork: the reading layer goes over the game's surface.
-        if (mSurface != null) {
-            mSurface.post(() -> org.vita3k.emulator.reader.ReaderGlue.attach(this, mSurface));
-        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        org.vita3k.emulator.reader.ReaderGlue.onResume(); // Reader fork
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME);
         refreshUiState(false);
         refreshNativeDisplayRotation();
@@ -259,7 +254,6 @@ public class Emulator extends SDLActivity
 
     @Override
     protected void onPause() {
-        org.vita3k.emulator.reader.ReaderGlue.onPause(); // Reader fork
         suspendForBackgroundIfNeeded();
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE);
         super.onPause();
@@ -273,7 +267,6 @@ public class Emulator extends SDLActivity
 
     @Override
     protected void onDestroy() {
-        org.vita3k.emulator.reader.ReaderGlue.onDestroy(this); // Reader fork
         if (inputManager != null) {
             inputManager.unregisterInputDeviceListener(this);
         }
@@ -306,10 +299,6 @@ public class Emulator extends SDLActivity
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        // Reader fork: the reader's own buttons do not reach the game.
-        if (org.vita3k.emulator.reader.ReaderGlue.onKey(event)) {
-            return true;
-        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && nativeKeyboardRequested) {
             if (event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0) {
                 dismissImeFromKeyboard(mTextEdit);
@@ -335,12 +324,6 @@ public class Emulator extends SDLActivity
         }
 
         return super.dispatchKeyEvent(event);
-    }
-
-    // Reader fork: a stick or trigger the reader takes does not reach the game.
-    @Override
-    public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
-        return org.vita3k.emulator.reader.ReaderGlue.onMotion(event) || super.dispatchGenericMotionEvent(event);
     }
 
     @Keep

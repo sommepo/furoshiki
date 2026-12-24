@@ -135,6 +135,11 @@ object ReaderGlue : ReaderNative.Frontend {
         overlay?.clearCorner(end, top)
     }
 
+    /** The layer's sizes and settings read again: the device's font or display size has changed. */
+    fun refresh() {
+        overlay?.refresh()
+    }
+
     /** Whether the on-screen buttons are wanted, as the reader's settings have it now. */
     fun wantsTouchButtons(): Boolean = activity?.let { ReaderSettings(it).touchButtons } ?: false
 
@@ -233,9 +238,14 @@ object ReaderGlue : ReaderNative.Frontend {
 
     // ---- A console with two screens ----
 
+    /** The lower screen's surface while the second display has it (OCR's copies), or null. */
+    val lowerSurface: SurfaceView? get() = lowerView?.takeIf { second?.active == true && it.isAttachedToWindow }
+    private var lowerView: SurfaceView? = null
+
     /** The lower screen on the second display, the game's touch screen as on one display. */
     private fun lowerScreen(context: Context): View {
         val view = SurfaceView(context)
+        lowerView = view
         view.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
 

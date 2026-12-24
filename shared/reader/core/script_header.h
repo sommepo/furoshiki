@@ -4,9 +4,9 @@
 #pragma once
 
 // What a game script says of itself: the lines "-- reader: KEY VALUE" among the comments it begins
-// with. Read here for the engine (engine.h) and for the core manager (shared/cores/core_manager.h),
-// which must agree on the interface version a script was written for. Nothing but the standard
-// library, as the core manager is built without the engine.
+// with. Read here for the engine (engine.h), the core manager (shared/cores/core_manager.h) and the
+// script store (shared/scripts/script_store.h), which must agree on what a script says. Nothing but
+// the standard library, as the last two are built without the engine.
 
 #include <string_view>
 
@@ -22,7 +22,7 @@ namespace Reader::Header {
     return text;
 }
 
-/// The value of the first line "-- reader: KEY VALUE", or empty. Only the comments at the top are
+/// The value of the first line "-- reader: KEY VALUE" that has one, or empty. Only the comments at the top are
 /// looked at; blank lines among them and a byte order mark before them do not end them.
 [[nodiscard]] inline std::string_view Value(std::string_view source, std::string_view key) {
     if (source.starts_with("\xEF\xBB\xBF")) {
@@ -43,24 +43,29 @@ namespace Reader::Header {
             continue;
         }
         line = StripBlanks(line.substr(7));
-        if (line.starts_with(key) &&
-            (line.size() == key.size() || line[key.size()] == ' ' || line[key.size()] == '\t')) {
+        if (line.size() > key.size() && line.starts_with(key) &&
+            (line[key.size()] == ' ' || line[key.size()] == '\t')) {
             return StripBlanks(line.substr(key.size()));
         }
     }
     return {};
 }
 
-/// The interface version a script was written for: its line "-- reader: script_api N", else 1.
-[[nodiscard]] inline int ScriptApi(std::string_view source) {
+/// The number a line "-- reader: KEY N" gives, else 1.
+[[nodiscard]] inline int Version(std::string_view source, std::string_view key) {
     int out = 0;
-    for (const char c : Value(source, "script_api")) {
+    for (const char c : Value(source, key)) {
         if (c < '0' || c > '9' || out > 100000) {
             return 1;
         }
         out = out * 10 + (c - '0');
     }
     return out > 0 ? out : 1;
+}
+
+/// The interface version a script was written for: its line "-- reader: script_api N".
+[[nodiscard]] inline int ScriptApi(std::string_view source) {
+    return Version(source, "script_api");
 }
 
 } // namespace Reader::Header

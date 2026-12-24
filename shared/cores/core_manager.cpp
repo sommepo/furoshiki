@@ -22,11 +22,13 @@
 #include <nlohmann/json.hpp>
 #include "core_manager.h"
 #include "game_id.h"
+#include "../files/files.h"
 #include "../reader/core/script_header.h"
 
 namespace Cores {
 
 namespace fs = std::filesystem;
+using Files::PathOf;
 using Json = nlohmann::json;
 
 namespace {
@@ -37,38 +39,9 @@ constexpr std::string_view CoreSuffix = ".dll";
 constexpr std::string_view CoreSuffix = ".so";
 #endif
 
-fs::path PathOf(const std::string& utf8) {
-#if defined(__cpp_char8_t)
-    return fs::path(std::u8string(utf8.begin(), utf8.end()));
-#else
-    return fs::u8path(utf8);
-#endif
-}
-
 std::string Utf8Of(const fs::path& path) {
     const auto text = path.u8string();
     return std::string(text.begin(), text.end());
-}
-
-bool EndsWith(std::string_view text, std::string_view end) {
-    return text.size() >= end.size() && text.substr(text.size() - end.size()) == end;
-}
-
-std::string Lower(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return text;
-}
-
-// A core's id has no dot, so a copy left beside a core under another name
-// (reader_core_ppsspp.stripped.dll, reader_core_eden.old.so) is not taken for a core of its own.
-bool IsCoreFile(const std::string& name) {
-    const std::string id = CoreIdOfFile(name);
-    return !id.empty() && id.find('.') == std::string::npos && EndsWith(name, CoreSuffix);
-}
-
-std::string Clean(const std::string& path) {
-    return Utf8Of(PathOf(path).lexically_normal());
 }
 
 std::string TextOf(const Json& root, const char* key) {
@@ -76,10 +49,15 @@ std::string TextOf(const Json& root, const char* key) {
     return found != root.end() && found->is_string() ? found->get<std::string>() : std::string();
 }
 
-template <typename Number>
-Number NumberOf(const Json& root, const char* key, Number fallback) {
-    const auto found = root.find(key);
-    return found != root.end() && found->is_number() ? found->get<Number>() : fallback;
+// A core's id has no dot, so a copy left beside a core under another name
+// (reader_core_ppsspp.stripped.dll, reader_core_eden.old.so) is not taken for a core of its own.
+bool IsCoreFile(const std::string& name) {
+    const std::string id = CoreIdOfFile(name);
+    return !id.empty() && id.find('.') == std::string::npos && name.ends_with(CoreSuffix);
+}
+
+std::string Clean(const std::string& path) {
+    return Utf8Of(PathOf(path).lexically_normal());
 }
 
 std::vector<std::string> SortedEntries(const fs::path& folder, bool want_folders) {
@@ -96,24 +74,6 @@ std::vector<std::string> SortedEntries(const fs::path& folder, bool want_folders
 }
 
 } // namespace
-
-std::string CoreIdOfFile(const std::string& file_name) {
-    std::string name = file_name;
-    if (name.rfind("lib", 0) == 0) {
-        name.erase(0, 3);
-    }
-    const std::string prefix = "reader_core_";
-    if (name.rfind(prefix, 0) != 0) {
-        return {};
-    }
-    name.erase(0, prefix.size());
-    for (const std::string_view suffix : {std::string_view(".dll"), std::string_view(".so"), std::string_view(".dylib")}) {
-        if (name.size() > suffix.size() && EndsWith(name, suffix)) {
-            return name.substr(0, name.size() - suffix.size());
-        }
-    }
-    return {};
-}
 
 std::vector<std::string> CoreFolders(const std::string& given, const std::string& program, const std::string& app) {
     std::vector<std::string> folders;
@@ -173,90 +133,6 @@ std::vector<InstalledCore> FindInstalledCores(const std::vector<std::string>& fo
         }
     }
     return out;
-}
-
-bool CoreManifest::Plays(std::string_view given) const {
-    return !given.empty() && (given == app || given == "reader-home-" + key);
-}
-
-bool CoreManifest::TakesType(std::string_view suffix) const {
-    return std::find(types.begin(), types.end(), Lower(std::string(suffix))) != types.end();
-}
-
-bool ParseCoreJson(std::string_view text, CoreManifest& manifest, std::string& error) {
-    const Json root = Json::parse(text.begin(), text.end(), nullptr, false);
-    if (!root.is_object()) {
-        error = "its core.json is not JSON";
-        return false;
-    }
-    const int format = NumberOf(root, "format", 0);
-    if (format < 1 || format > CoreJsonFormat) {
-        error = "its core.json is of format " + std::to_string(format) + "; this program reads " +
-                std::to_string(CoreJsonFormat);
-        return false;
-    }
-    manifest = {};
-    manifest.id = TextOf(root, "id");
-    manifest.key = TextOf(root, "key");
-    manifest.name = TextOf(root, "name");
-    manifest.version = TextOf(root, "version");
-    manifest.system = TextOf(root, "system");
-    manifest.short_name = TextOf(root, "short");
-    manifest.app = TextOf(root, "app");
-    manifest.app_name = TextOf(root, "app_name");
-    manifest.game_id = TextOf(root, "game_id");
-    manifest.script_index_url = TextOf(root, "script_index_url");
-    manifest.api_version = NumberOf(root, "api_version", 0);
-    manifest.script_api = std::max(1, NumberOf(root, "script_api", DefaultScriptApi));
-    manifest.features = static_cast<uint32_t>(NumberOf<double>(root, "features", 0));
-    if (const auto identifies = root.find("identifies"); identifies != root.end() && identifies->is_boolean()) {
-        manifest.identifies = identifies->get<bool>();
-    }
-    manifest.ports = static_cast<uint32_t>(std::max(1, NumberOf(root, "ports", 1)));
-    manifest.pointer_screens = static_cast<uint32_t>(std::max(0, NumberOf(root, "pointer_screens", 0)));
-    manifest.state_slots = NumberOf<int32_t>(root, "state_slots", 0);
-    if (const auto types = root.find("types"); types != root.end() && types->is_array()) {
-        for (const Json& type : *types) {
-            manifest.types.push_back(type.is_string() ? Lower(type.get<std::string>()) : std::string());
-        }
-    }
-    if (const auto settings = root.find("settings"); settings != root.end() && settings->is_array()) {
-        for (const Json& given : *settings) {
-            if (!given.is_object()) {
-                continue;
-            }
-            CoreSetting setting;
-            setting.key = TextOf(given, "key");
-            if (setting.key.empty()) {
-                continue;
-            }
-            setting.label = TextOf(given, "label");
-            setting.kind = NumberOf(given, "kind", 0);
-            setting.default_value = TextOf(given, "default");
-            setting.low = NumberOf<double>(given, "low", 0);
-            setting.high = NumberOf<double>(given, "high", 0);
-            setting.step = NumberOf<double>(given, "step", 0);
-            setting.flags = static_cast<uint32_t>(NumberOf<double>(given, "flags", 0));
-            const auto choices = given.find("choices");
-            const auto labels = given.find("choice_labels");
-            const std::size_t labelled = labels != given.end() && labels->is_array() ? labels->size() : 0;
-            if (choices != given.end() && choices->is_array()) {
-                for (std::size_t c = 0; c < choices->size(); ++c) {
-                    const Json& choice = (*choices)[c];
-                    setting.choices.push_back(choice.is_string() ? choice.get<std::string>() : std::string());
-                    const Json* label = c < labelled ? &(*labels)[c] : nullptr;
-                    setting.choice_labels.push_back(label != nullptr && label->is_string() ? label->get<std::string>()
-                                                                                           : std::string());
-                }
-            }
-            manifest.settings.push_back(std::move(setting));
-        }
-    }
-    if (manifest.key.empty() || manifest.app.empty()) {
-        error = "its core.json does not say its console's key and app";
-        return false;
-    }
-    return true;
 }
 
 // ---- The script interface version ----

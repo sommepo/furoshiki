@@ -1,0 +1,243 @@
+{
+ "source": {
+  "vndb": "v434",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "removed": {
+  "c12812": "案内人"
+ },
+ "entries": [
+  {
+   "id": "c12781",
+   "kind": "person",
+   "name": "アキラ",
+   "reading": "アキラ",
+   "romaji": "Akira",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12782",
+   "kind": "person",
+   "name": "ケイスケ",
+   "reading": "ケイスケ",
+   "romaji": "Keisuke",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12783",
+   "kind": "person",
+   "name": "リン",
+   "reading": "リン",
+   "romaji": "Rin",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12785",
+   "kind": "person",
+   "name": "源泉",
+   "reading": "もとみ",
+   "romaji": "Motomi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12787",
+   "kind": "person",
+   "name": "シキ",
+   "reading": "シキ",
+   "romaji": "Shiki",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12788",
+   "kind": "person",
+   "name": "ナノ",
+   "reading": "ナノ",
+   "romaji": "Nano",
+   "aliases": [
+    {
+     "text": "ｎ",
+     "reading": "ナノ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c81095",
+   "kind": "person",
+   "name": "ユキヒト",
+   "reading": "ユキヒト",
+   "romaji": "Yukihito",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c100119",
+   "kind": "person",
+   "name": "狗",
+   "reading": "かう",
+   "romaji": "Kau",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12789",
+   "kind": "person",
+   "name": "アルビトロ",
+   "reading": "アルビトロ",
+   "romaji": "Arbitro",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12790",
+   "kind": "person",
+   "name": "グンジ",
+   "reading": "グンジ",
+   "romaji": "Gunji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12791",
+   "kind": "person",
+   "name": "キリヲ",
+   "reading": "キリヲ",
+   "romaji": "Kiriwar",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12794",
+   "kind": "person",
+   "name": "猛",
+   "reading": "たける",
+   "romaji": "Takeru",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12807",
+   "kind": "person",
+   "name": "エマ",
+   "reading": "エマ",
+   "romaji": "Emma",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12808",
+   "kind": "person",
+   "name": "グエン",
+   "reading": "グエン",
+   "romaji": "Gwen",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c154346",
+   "kind": "person",
+   "name": "トウヤ",
+   "reading": "トウヤ",
+   "romaji": "Touya",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12809",
+   "kind": "person",
+   "name": "トモユキ",
+   "reading": "トモユキ",
+   "romaji": "Tomoyuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12810",
+   "kind": "person",
+   "name": "エース",
+   "reading": "エース",
+   "romaji": "Ace",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12811",
+   "kind": "person",
+   "name": "ディー",
+   "reading": "ディー",
+   "romaji": "Dee",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:toshima",
+   "kind": "place",
+   "name": "トシマ",
+   "reading": "トシマ",
+   "romaji": "Toshima",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

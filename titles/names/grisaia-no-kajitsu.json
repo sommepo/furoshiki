@@ -3,9 +3,12 @@
   "vndb": "v5154",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "猫": "ねこ"
+ },
+ "removed": {
+  "c601": "少女"
  },
  "entries": [
   {
@@ -125,15 +128,21 @@
    "name": "橘 千鶴",
    "family": "橘",
    "given": "千鶴",
-   "reading": "たちばな ちずる",
+   "reading": "たちばな ちづる",
    "family_reading": "たちばな",
-   "given_reading": "ちずる",
+   "given_reading": "ちづる",
    "romaji": "Tachibana Chizuru",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c579",
@@ -217,19 +226,24 @@
    "romaji": "Suzune",
    "aliases": [
     {
-     "text": "周防 鈴音"
+     "text": "周防 鈴音",
+     "reading": "すおう すずね"
     },
     {
-     "text": "風見 鈴音"
+     "text": "風見 鈴音",
+     "reading": "かざみ すずね"
     }
    ],
    "role": "appears",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": [
-    "alias:周防 鈴音",
-    "alias:風見 鈴音"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "周防 鈴音",
+     "風見 鈴音"
+    ]
+   }
   },
   {
    "id": "c581",
@@ -512,19 +526,6 @@
    "needs_check": []
   },
   {
-   "id": "c601",
-   "kind": "person",
-   "name": "少女",
-   "romaji": "Girl",
-   "aliases": [],
-   "role": "appears",
-   "sex": "f",
-   "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
-  },
-  {
    "id": "c602",
    "kind": "person",
    "name": "入巣 清夏",
@@ -604,27 +605,35 @@
    "id": "c608",
    "kind": "person",
    "name": "幸の父",
+   "reading": "さちのちち",
    "romaji": "Sachi's Father",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c609",
    "kind": "person",
    "name": "幸の母",
+   "reading": "さちのはは",
    "romaji": "Sachi's Mother",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c610",
@@ -732,6 +741,18 @@
    "name": "美浜学園",
    "reading": "みはまがくえん",
    "romaji": "Mihama Gakuen",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:takizono-gakuen",
+   "kind": "place",
+   "name": "滝園学園",
+   "reading": "たきぞのがくえん",
+   "romaji": "Takizono Gakuen",
    "aliases": [],
    "role": null,
    "sex": null,

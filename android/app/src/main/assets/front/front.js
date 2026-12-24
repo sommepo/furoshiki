@@ -21,6 +21,9 @@ const LOOKS = {
   'PC': ['PC', '#3a4466'],
   'System 4': ['System 4', '#3a4466'],
   'BGI': ['BGI', '#3a4466'],
+  'Lucifen': ['Lucifen', '#3a4466'],
+  'KiriKiri': ['KiriKiri', '#3a4466'],
+  'NScripter': ['NScripter', '#3a4466'],
   // External app titles (launched via companion OCR): system key remains "Another app"
   // (AppTitles.SYSTEM); the third element is the display label shown in the UI.
   'Another app': ['Other apps', '#5d6b5a', 'Other apps'],
@@ -36,15 +39,16 @@ const LOOKS = {
 const CONSOLE_NAMES = {
   psp: ['PSP', 'PSP'], dc: ['Dreamcast', 'Dreamcast'], '3ds': ['3DS', 'Nintendo 3DS'], nds: ['DS', 'Nintendo DS'],
   ps1: ['PS1', 'PlayStation'], ps2: ['PS2', 'PlayStation 2'], psvita: ['PS Vita', 'PS Vita'], switch: ['Switch', 'Nintendo Switch'],
-  system4: ['System 4', 'System 4'], bgi: ['BGI', 'BGI'],
+  system4: ['System 4', 'System 4'], bgi: ['BGI', 'BGI'], lucifen: ['Lucifen', 'Lucifen'],
+  kirikiri: ['KiriKiri', 'KiriKiri'], nscripter: ['NScripter', 'NScripter'],
 };
 /**
  * The cores that play a PC game engine's games (Places.ENGINES in Kotlin): each engine has its
  * own place in the game lists ("System 4", "BGI").
  */
-const ENGINES = {system4: 'System 4', bgi: 'BGI'};
+const ENGINES = {system4: 'System 4', bgi: 'BGI', lucifen: 'Lucifen', kirikiri: 'KiriKiri', nscripter: 'NScripter'};
 /** The core that plays each PC engine's games, as its line and case say it. */
-const CORES = {system4: 'xsystem4', bgi: 'openbgi'};
+const CORES = {system4: 'xsystem4', bgi: 'openbgi', lucifen: 'lucifen', kirikiri: 'kirikiri', nscripter: 'nscripter'};
 /** A console's name on a tab: by its key, else by its system's name, else what its emulator calls it. */
 const tabName = (key, system, short) => CONSOLE_NAMES[key]?.[0] || LOOKS[system]?.[0] || short || system || '';
 /** A console's name in a sentence or a header. */
@@ -101,6 +105,52 @@ const made_up = {
     year: Array.from({length: 380}, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); const v = (i * 7919 + 13) % 23;
       return {day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, chars: v < 5 || i > 330 ? 0 : 900 + v * 430, ms: v < 5 || i > 330 ? 0 : 600000 + v * 90000}; }),
   }),
+  // Three games' sessions, one of them skipped through, for the pages of recorded reading (history.js).
+  readingHistory(view, key, from) {
+    const gone = made_up.goneReading ||= [];
+    const day = back => { const d = new Date(); d.setDate(d.getDate() - back); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const titles = {ULJM05887: 'STEINS;GATE', ULJS00219: '428 〜封鎖された渋谷で〜', PCSG00488: '空の軌跡FC Evolution'};
+    const all = [];
+    Object.keys(titles).forEach((game, g) => { for (let i = 0; i < 9 - g * 3; i++) for (let s = 0; s <= (i + g) % 2; s++) {
+      const start = new Date(day(i * 2) + 'T' + String(9 + s * 9).padStart(2, '0') + ':12:00').getTime();
+      all.push({day: day(i * 2), game, session: g * 100 + i * 2 + s, started: start, last: start + 2.7e6, chars: i === 1 && s ? 91200 : 2100 + i * 731, ms: 1.2e6 + i * 2e5});
+    } });
+    all.push({day: day(2), game: 'ULJM05887', session: 0, started: 0, last: 0, chars: 3120, ms: 1.5e6, other: true});
+    if (view === 'graph') {
+      const length = key ? 10 : 7, now = new Date(), start = key ? new Date(key + '-01T12:00:00') : new Date(now.getFullYear(), now.getMonth() - 13, 1, 12);
+      // Earlier months too, for a graph with something to show.
+      for (let i = 1; i < 13; i++) for (let d = 0; d < 9; d++) all.push({day: day(i * 29 + d * 3), game: Object.keys(titles)[(i + d) % 3], chars: 900 + (i * 7919 + d * 104729) % 9000, ms: 2e6});
+      const columns = [];
+      for (const at = start; key ? at.getMonth() === Number(key.slice(5)) - 1 : at <= now; key ? at.setDate(at.getDate() + 1) : at.setMonth(at.getMonth() + 1)) columns.push(`${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`.slice(0, length));
+      const rows = columns.map(by => { const of = all.filter(one => one.day.slice(0, length) === by && !gone.flat(1).includes(one.session)), sum = list => list.reduce((s, one) => s + one.chars, 0);
+        return {key: by, chars: sum(of), ms: of.reduce((s, one) => s + one.ms, 0), days: new Set(of.map(one => one.day)).size,
+          games: Object.keys(titles).map(game => ({title: titles[game], chars: sum(of.filter(one => one.game === game))})).filter(one => one.chars).sort((a, b) => b.chars - a.chars)}; });
+      const top = Math.ceil(Math.max(...rows.map(one => one.chars)) / 3e4) * 3e4;
+      return JSON.stringify({top, tall: 30, rows: rows.map(one => ({...one, dots: one.chars ? Math.max(1, Math.round(one.chars / top * 30)) : 0}))});
+    }
+    const some = all.filter(one => !gone.flat(1).includes(one.session) && one.day >= from && (view === 'games' || view === 'days' || (view === 'game' ? one.game : one.day) === key))
+      .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : 0);
+    const groups = new Map();
+    for (const one of some) { const by = view === 'game' || view === 'days' ? one.day : one.game; groups.set(by, [...(groups.get(by) || []), one]); }
+    const row = (kind, by, under, of) => ({kind, key: by, title: titles[by] || '', under, chars: of.reduce((sum, one) => sum + one.chars, 0), ms: of.reduce((sum, one) => sum + one.ms, 0),
+      fast: of.some(one => one.chars > 9e4), ownChars: of.filter(one => !one.other).reduce((sum, one) => sum + one.chars, 0), others: of.some(one => one.other),
+      day: of[0].day, started: of[0].started, last: of[0].last, own: of.filter(one => !one.other).map(one => [one.session, one.day])});
+    const rows = [];
+    for (const [by, of] of groups) {
+      if (view === 'games') { rows.push(row(3, by, false, of)); continue; }
+      if (view === 'days') { rows.push({...row(4, by, false, of), title: [...new Set(of.map(one => titles[one.game]))].join(', ')}); continue; }
+      const mine = of.filter(one => !one.other), other = of.filter(one => one.other);
+      const alone = view === 'game' && mine.length === 1;
+      if (mine.length && !alone) rows.push(row(0, by, false, mine));
+      for (const one of mine) rows.push(row(1, by, !alone, [one]));
+      if (other.length) rows.push(row(2, by, false, other));
+    }
+    if (view === 'games') rows.sort((a, b) => b.chars - a.chars);
+    return JSON.stringify({rows, title: titles[key] || '', days: new Set(some.map(one => one.day)).size});
+  },
+  deleteReading(records) { made_up.goneReading.push(JSON.parse(records).map(one => one[0])); return made_up.goneReading.length; },
+  undoReading() { made_up.goneReading.pop(); }, restoreReading() { made_up.goneReading.length = 0; },
+  deletedReading: () => (made_up.goneReading || []).flat().length * 2100,
   statsFolder: () => JSON.stringify({path: '/storage/emulated/0/Furoshiki/Stats', devices: 2, access: true}),
   askStatsFolder() { say('Statistics folder'); },
   goal: kind => { try { return Number(localStorage.getItem('goal-' + kind) ?? {daily: 9000, yearly: 3000000}[kind] ?? 0); } catch (e) { return 0; } },
@@ -126,10 +176,11 @@ const made_up = {
   reading: () => JSON.stringify({days: Array.from({length: 30}, (_, i) => ({day: 'd' + i, chars: (i * 7919) % 4000})), lines: 2140}),
   openLog(game) { say('Backlog of ' + game); },
   haptics: () => true, setHaptics() {}, hasVibrator: () => true,
+  reducedMotion: () => localStorage.getItem('reduced-motion') === '1', setReducedMotion(on) { localStorage.setItem('reduced-motion', on ? '1' : '0'); },
   settingsIndex: () => JSON.stringify([{section: 'TEXT_PANEL', page: 'Text panel', key: 'reader_furigana', title: 'Furigana'},
     {section: 'POPUP', page: 'Popup', key: 'reader_screen_text', title: 'Tap to look up'},
-    {section: 'POPUP', page: 'Popup', key: 'reader_popup_theme', title: 'Popup theme'}, {section: 'CARDS', page: 'Cards', key: 'reader_open_anki', title: 'Anki setup'},
-    {section: 'READING_CLOCK', page: 'Reading clock', key: 'reader_idle_seconds', title: 'Idle after'},
+    {section: 'POPUP', page: 'Popup', key: 'reader_popup_theme', title: 'Style'}, {section: 'CARDS', page: 'Anki', key: 'reader_open_anki', title: 'Anki setup'},
+    {section: 'READING_CLOCK', page: 'Reading clock', key: 'reader_idle_seconds', title: 'Idle timeout'},
     {section: 'SOURCES', page: 'Text output', key: 'reader_clipboard_auto', title: 'Copy lines to clipboard'}]),
   openSetting(section, key) { say('Open ' + section + ' at ' + key); },
   twoScreens: () => location.hash.includes('two'),
@@ -300,10 +351,11 @@ function fit() {
   body.toggle('tall', shape < .8);
   let scale;
   if (LOWER) scale = Math.min(width / 600, height / 520);
-  else if (shape >= 1.7) scale = Math.min(height / 720, width / 1180);
-  // A phone on its side: text as large as when it is held upright, the page scrolling instead.
-  if (!LOWER && shape >= 1.7 && height < 440) scale = Math.max(scale, Math.min(height / 560, width / 1180 * 1.3));
-  else if (shape >= .8) scale = Math.min(width / 860, height / 760);
+  else if (shape >= 1.7) {
+    scale = Math.min(height / 720, width / 1180);
+    // A phone on its side: text as large as when it is held upright, the page scrolling instead.
+    if (height < 440) scale = Math.max(scale, Math.min(height / 560, width / 1180 * 1.3));
+  } else if (shape >= .8) scale = Math.min(width / 860, height / 760);
   else scale = width / 560;
   // Apply the Display text size setting, plus a 12% boost on dual-screen primary displays.
   scale *= textSize() * (!LOWER && host.twoScreens?.() ? 1.12 : 1);
@@ -917,6 +969,17 @@ function libraryWithoutGames() {
   const noneMessage = state.scanFoundNone
     ? ['No games found in ' + lookedIn() + '.', countedFiles(), 'Add the folder your games are in.'].filter(Boolean).join(' ')
     : '';
+  const extra = [];
+  if (access) {
+    let offer = {};
+    try { offer = JSON.parse(host.coresOffer?.() || '{}'); } catch (e) { /* ignore */ }
+    if (offer.installed === 0 && host.open) {
+      extra.push({title: 'Install cores', about: 'Emulators and engines for your games', go: 'Open', act() { host.open('cores'); }, id: 'cores-empty'});
+    }
+    if (host.hasDictionary && !host.hasDictionary() && host.open) {
+      extra.push({title: 'Add dictionaries', about: 'Jitendex and KANJIDIC (free, ~40 MB)', go: 'Open', act() { host.open('dictionaries:recommended'); }, id: 'dicts-empty'});
+    }
+  }
   return {
     key: 'library', tab: 'Library', head: 'Library', sub: '', art: '', fill: 8,
     rows: access ? [{
@@ -934,7 +997,7 @@ function libraryWithoutGames() {
       go: 'Scan',
       act() { scanForGames(); },
       id: 'scan',
-    }, ...addTitleRows()] : [{
+    }, ...extra, ...addTitleRows()] : [{
       // The first screen of a new install: why it asks.
       title: 'Allow file access',
       about: ABOUT_ACCESS,
@@ -1005,12 +1068,9 @@ function statsFigures() {
     grid.push({key, date, chars: one?.chars || 0, ms: one?.ms || 0, later: key > todayKey});
   }
   const range = state.statsAt.range;
-  const inPeriod = [
-    key => key >= dayKey(monday),
-    key => key.slice(0, 7) === todayKey.slice(0, 7),
-    key => key.slice(0, 4) === todayKey.slice(0, 4),
-    () => true,
-  ][range];
+  // The period's first day.
+  const from = [dayKey(monday), todayKey.slice(0, 7) + '-01', todayKey.slice(0, 4) + '-01-01', ''][range];
+  const inPeriod = key => key >= from;
   let chars = 0, ms = 0, active = 0;
   for (const [key, one] of byDay) if (inPeriod(key) && key <= todayKey) { chars += one.chars || 0; ms += one.ms || 0; active += one.chars > 0 ? 1 : 0; }
   if (range === 3) { chars = total.chars || 0; ms = total.activeMs || 0; active = stats.daysRead || active; }
@@ -1060,7 +1120,7 @@ function statsFigures() {
     }
   }
   return {
-    range, chars, ms, active, goal, kind, daily, streak, grid, todayKey, peaks, parts, all, next, when, along, ladder,
+    range, from, chars, ms, active, goal, kind, daily, streak, grid, todayKey, peaks, parts, all, next, when, along, ladder,
     today: {chars: today.chars || 0, ms: today.activeMs || 0},
     daysRead: stats.daysRead || 0,
     titles: (stats.games || []).filter(game => game.chars > 0).length,
@@ -1155,7 +1215,7 @@ function drawStats() {
     <div class="stiles">
       <div class="stile${setting(f.kind) ? ' setting' : ''}">
         <div class="shead"><span>${period}<span class="scap">Characters</span></span><em>${share(f.chars, f.goal)}</em></div>
-        ${setting(f.kind) ? tumblerHtml() : `<div class="snum">${compact(f.chars)}<small>${hoursText(f.ms)}</small></div>${dots(f.chars, f.goal)}
+        ${setting(f.kind) ? tumblerHtml() : `<div class="snum${host.readingHistory ? ' open' : ''}${focus(3)}" data-history role="button" aria-label="Characters by game">${compact(f.chars)}<small>${hoursText(f.ms)}</small></div>${dots(f.chars, f.goal)}
         <div class="sfoot">${goalKey(f.kind, 'Goal', 1)}<span>${number(f.active)} active</span></div>`}
       </div>
       <div class="stile${setting('daily') ? ' setting' : ''}">
@@ -1181,7 +1241,7 @@ function drawStats() {
     </div>
     <div class="syear" style="--weeks:${f.grid.length / 7}">
       <div class="smonths">${months.join('')}</div>
-      <div class="sgrid">${f.grid.map(one => `<i class="${level(one)}${one.key === f.todayKey ? ' now' : ''}"></i>`).join('')}</div>
+      <div class="sgrid">${f.grid.map(one => `<i class="${level(one)}${one.key === f.todayKey ? ' now' : ''}"${one.chars > 0 && !one.later ? ` data-day="${one.key}"` : ''}></i>`).join('')}</div>
       <svg class="sspark" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${spark}"/></svg>
     </div>
     <div class="slow">
@@ -1199,6 +1259,18 @@ function drawStats() {
   box.querySelector('[data-period]')?.addEventListener('click', () => { at.focus = 0; at.open = 'period'; setInList(true); drawStats(); });
   box.querySelectorAll('[data-range]').forEach(one => one.addEventListener('click', () => { at.open = ''; setRange(Number(one.dataset.range)); }));
   box.querySelectorAll('[data-goal]').forEach(one => one.addEventListener('click', () => { at.focus = one.dataset.goal === 'daily' ? 2 : 1; setInList(true); openGoal(one.dataset.goal); }));
+  if (host.readingHistory) {
+    box.querySelector('[data-history]')?.addEventListener('click', () => { at.focus = 3; setInList(true); HistoryScreen.period(PERIODS[at.range], f.from); });
+    // The dots are small for a finger: the nearest day with reading in the column under it, or beside it.
+    box.querySelector('.sgrid').addEventListener('click', event => {
+      let best = null, near = 24;
+      for (const one of box.querySelectorAll('.sgrid [data-day]')) {
+        const r = one.getBoundingClientRect(), away = Math.hypot(event.clientX - (r.left + r.right) / 2, event.clientY - (r.top + r.bottom) / 2);
+        if (away < near) { near = away; best = one; }
+      }
+      if (best) HistoryScreen.day(best.dataset.day);
+    });
+  }
   box.querySelector('[data-goal-keep]')?.addEventListener('click', () => closeGoal(true));
   // The second display shows the period and the wheels too, for a thumb.
   if (!LOWER && host.lower) mirror();
@@ -1236,8 +1308,8 @@ function statsKey(name) {
   }
   if (!state.inList) return false;
   if (name === 'PageUp' || name === 'PageDown') return false;
-  const last = PERIOD_GOAL[at.range] ? 2 : 1;
-  const order = PERIOD_GOAL[at.range] ? [0, 1, 2] : [0, 2];
+  // The period, its figure (the games it was read in), its goal, the daily goal.
+  const order = [0, ...(host.readingHistory ? [3] : []), ...(PERIOD_GOAL[at.range] ? [1] : []), 2];
   const here = Math.max(order.indexOf(at.focus), 0);
   // B is the page's way back (Front.key), as on any other page.
   if (name === 'Escape') return false;
@@ -1245,6 +1317,7 @@ function statsKey(name) {
   else if (name === 'ArrowRight') at.focus = order[Math.min(order.length - 1, here + 1)];
   else if (name === 'Enter') {
     if (order[here] === 0) at.open = 'period';
+    else if (order[here] === 3) { HistoryScreen.period(PERIODS[at.range], statsFigures().from); return true; }
     else { openGoal(order[here] === 1 ? PERIOD_GOAL[at.range] : 'daily'); return true; }
   }
   drawStats();
@@ -1324,7 +1397,9 @@ function settingRow(setting) {
   const numbers = Array.from({length: steps + 1}, (_, at) => String(setting.low + at * (setting.step || 1)));
   const shown = value => setting.key === 'picture.resolution' ? value + '×' : value;
   const change = () => {
-    if (setting.kind === 0) {
+    if (setting.kind === 3) {
+      host.askAnki(setting.key, console, game, state.scope.name);
+    } else if (setting.kind === 0) {
       write(setting.value === '1' ? '0' : '1');
     } else if (setting.kind === 2) {
       pick(setting.label, setting.labels || setting.choices, setting.choices.indexOf(setting.value), at => write(setting.choices[at]));
@@ -1347,7 +1422,7 @@ function settingRow(setting) {
   };
   const row = {
     title: setting.label, side: setting.shown, same: !setting.set, about: setting.from || (game ? 'This game' : state.scope.name),
-    value: setting.shown, go: setting.kind === 0 ? (setting.value === '1' ? 'Turn off' : 'Turn on') : 'Change', act: change, step, id: setting.key,
+    value: setting.shown, go: setting.kind === 0 ? (setting.value === '1' ? 'Turn off' : 'Turn on') : 'Change', act: change, step: setting.kind === 3 ? undefined : step, id: setting.key,
   };
   if (setting.set) {
     row.also = game ? 'Use console setting' : 'Reset to default';
@@ -1536,7 +1611,10 @@ function runSetup() {
     const labels = adding ? ['Add another folder…', 'Done']
       : ['Add games folder…', folders.length ? 'Keep my folders' : 'Use the Games folder', 'Skip'];
     // Show only the folders added so far and any missing BIOS notices (updated via setupNote).
-    state.setupNote = () => [adding ? folders.map(shortPath).join('\n') : '', ...biosNotes()].filter(Boolean).join('\n\n');
+    state.setupNote = () => [
+      adding ? folders.map(shortPath).join('\n') : (!folders.length ? 'Looks in Games/ automatically (e.g. Games/PSP, Games/PS2).' : ''),
+      ...biosNotes(),
+    ].filter(Boolean).join('\n\n');
     pick(title, labels, adding ? 1 : 0, at => {
       state.setupNote = null;
       if (at === 0) { state.setupAdding = true; state.setupAsked = null; host.addFolder(); return; }
@@ -1562,7 +1640,7 @@ function runSetup() {
       // read again: with a dictionary installed the setup goes on, without one this is asked again.
       state.setupAsked = null;
       host.open(at === 0 ? 'dictionaries:recommended' : 'dictionaries');
-    }, '', {cancel: false});
+    }, 'Jitendex and KANJIDIC (free, ~40 MB), needed for lookups.', {cancel: false});
   } else if (step === 'anki') {
     pick(title, ['Set up Anki…', 'Skip'], 0, at => {
       next();
@@ -1690,6 +1768,8 @@ function pickKey(name) {
   if (!picking) return;
   if (name === 'Escape' || picking.slider) {
     if (name === 'Escape') closePick();
+    else if (picking.found && (name === 'ArrowUp' || name === 'ArrowDown')) picking.move(name === 'ArrowUp' ? -1 : 1);
+    else if (picking.found && (name === 'Enter' || name === 'Play')) picking.take(picking.found[picking.at]);
   } else if (name === 'ArrowUp' || name === 'ArrowDown') {
     const by = name === 'ArrowUp' ? -1 : 1;
     const last = picking.labels.length - (picking.cancel ? 0 : 1);
@@ -1714,40 +1794,79 @@ function showOnShelf(game) {
   goTo(at);
 }
 
-/** A title looked for by a part of its name: what is typed lists the games that hold it. */
-function findTitle() {
-  state.picking = {slider: true};
-  $('pick-title').textContent = 'Search games';
+/** Words in the form they are compared in: full and half width, capitals, and the two kana alike. */
+const searchWords = text => String(text || '').normalize('NFKC').toLowerCase()
+  .replace(/[\u30a1-\u30f6]/g, kana => String.fromCharCode(kana.charCodeAt(0) - 0x60));
+
+/**
+ * A list looked through by typing: `find` gives the rows for what is typed ({label, act}, the best
+ * first). A controller goes along them with up and down while the line keeps what was typed.
+ */
+function searchList(title, hint, find) {
+  $('pick-title').textContent = title;
+  $('pick-note').textContent = '';
   const list = $('pick-rows');
   list.textContent = '';
   const line = document.createElement('li');
   const field = document.createElement('input');
   field.type = 'search';
-  field.placeholder = 'Game name';
+  field.placeholder = hint;
   line.append(field);
-  list.append(line);
-  const show = () => {
-    // Between the field and Cancel: the games found.
-    while (list.children.length > 2) list.children[1].remove();
-    const wanted = field.value.trim().toLowerCase();
-    if (!wanted) return;
-    const holds = game => (shelfName(game) + '\n' + game.title).toLowerCase().includes(wanted);
-    for (const game of state.games.filter(holds).slice(0, 12)) {
-      const item = document.createElement('li');
-      item.setAttribute('role', 'button');
-      item.textContent = `${shelfName(game)} · ${tabName(game.console, game.system, game.short)}`;
-      item.onclick = () => {
-        closePick();
-        showOnShelf(game);
-      };
-      list.lastChild.before(item);
-    }
+  list.append(line, cancelRow());
+  const search = state.picking = {
+    slider: true, found: [], at: 0,
+    move(by) {
+      search.at = Math.max(0, Math.min(search.found.length - 1, search.at + by));
+      search.mark();
+    },
+    mark() {
+      search.found.forEach((one, index) => one.item.classList.toggle('on', index === search.at));
+      search.found[search.at]?.item.scrollIntoView({block: 'nearest'});
+    },
+    take(one) {
+      if (!one) return;
+      field.blur();
+      closePick();
+      one.act();
+    },
   };
-  field.oninput = show;
-  $('pick-note').textContent = '';
-  list.append(cancelRow());
+  field.oninput = () => {
+    while (list.children.length > 2) list.children[1].remove();
+    const wanted = searchWords(field.value).trim();
+    search.at = 0;
+    search.found = (wanted ? find(wanted) : []).slice(0, 14);
+    for (const one of search.found) {
+      one.item = document.createElement('li');
+      one.item.setAttribute('role', 'button');
+      one.item.textContent = one.label;
+      one.item.onclick = () => search.take(one);
+      list.lastChild.before(one.item);
+    }
+    if (wanted && !search.found.length) {
+      list.lastChild.before(Object.assign(document.createElement('li'), {className: 'none', textContent: 'No results'}));
+    }
+    search.mark();
+  };
   $('pick').hidden = false;
   field.focus();
+}
+
+/** A title looked for by any of its names: every word typed is somewhere in them. */
+function findTitle() {
+  const all = state.games.map(game => {
+    const record = recordOf(game);
+    return {
+      label: `${shelfName(game)} · ${tabName(game.console, game.system, game.short)}`,
+      names: [shelfName(game), game.title, record?.english, record?.title].filter(Boolean).map(searchWords),
+      act() { showOnShelf(game); },
+    };
+  });
+  searchList('Search games', 'Game name', wanted => {
+    const words = wanted.split(/\s+/);
+    const holds = all.filter(one => words.every(word => one.names.some(name => name.includes(word))));
+    const begins = holds.filter(one => one.names.some(name => name.startsWith(wanted)));
+    return [...begins, ...holds.filter(one => !begins.includes(one))];
+  });
 }
 
 /** A number with too many values to list: a slider, written as a finger lets go. */
@@ -1803,7 +1922,7 @@ function updateRow() {
   if (!update) return releaseRow();
   const said = !update.version ? 'Not checked yet' : update.newer ? update.version + ' available' : 'Up to date';
   return [{
-    title: 'Update', id: 'update', side: said, value: update.newer ? update.version : said, go: update.newer ? 'Download' : 'Check now',
+    title: 'Check for updates', id: 'update', side: said, value: update.newer ? update.version : said, go: update.newer ? 'Download' : 'Check now',
     about: '',
     act() { if (update.newer) host.openUpdate(update.url); else { host.askServices(); say('Checking for updates…'); } },
   }];
@@ -1815,7 +1934,7 @@ function releaseRow() {
   if (!release) return [];
   const said = release.newer ? release.version + ' available' : release.checked ? 'Up to date' : 'Not checked yet';
   return [{
-    title: 'Update', id: 'update', side: said, value: release.newer ? release.version : said, go: release.newer ? 'Install' : 'Check now',
+    title: 'Check for updates', id: 'update', side: said, value: release.newer ? release.version : said, go: release.newer ? 'Install' : 'Check now',
     about: '',
     act() {
       if (release.newer) { host.installRelease(); say('Downloading update…'); } else { host.checkRelease(); say('Checking for updates…'); }
@@ -1874,7 +1993,6 @@ const FORMER_TITLES = {
   'Sort by': 'Shelf order',
   'Show games': 'Games shown',
   'Add games folder': 'Add folder',
-  'OCR helper': 'OCR service',
 };
 
 /** Applies custom page and row label overrides, or switches rows to rename actions in rename mode. */
@@ -1938,6 +2056,9 @@ function controlRows() {
   }
   let steam = null;
   try { steam = JSON.parse(host.steamPads?.() || 'null'); } catch (e) { /* none */ }
+  if (steam?.attached && steam.allowed === false) {
+    rows.push({title: 'Allow Steam Controller', id: 'steam-allow', about: '', go: 'Allow', act() { host.allowSteam(); }});
+  }
   if (steam?.attached) {
     for (const one of steam.rows) {
       const write = value => host.setSteamPad(one.key, value);
@@ -1969,7 +2090,7 @@ function artRows() {
   ];
 }
 
-/** The first start's steps from the first again (Settings › Sync & About › Run setup again). */
+/** The first start's steps from the first again (Settings › About › Setup). */
 function runSetupAgain() {
   try {
     localStorage.removeItem('setup-done');
@@ -2033,13 +2154,19 @@ function settingsPage() {
     })()] : []),
     {title: 'Icon', side: iconName(), about: '', value: iconName(), go: 'Change', act() { host.pickIcon(); }, id: 'icon'},
     {
-      title: 'Text size', side: TEXT_SIZES[textSizeIndex()][0], about: '', value: TEXT_SIZES[textSizeIndex()][0], go: 'Change', id: 'text-size',
-      act() { pick('Text size', TEXT_SIZES.map(one => one[0]), textSizeIndex(), at => setTextSize(at)); },
+      title: 'Menu text size', side: TEXT_SIZES[textSizeIndex()][0], about: '', value: TEXT_SIZES[textSizeIndex()][0], go: 'Change', id: 'text-size',
+      act() { pick('Menu text size', TEXT_SIZES.map(one => one[0]), textSizeIndex(), at => setTextSize(at)); },
       step(direction) { setTextSize(textSizeIndex() + direction); },
     },
+    ...(host.setReducedMotion ? [{
+      title: 'Reduce motion', id: 'reduce-motion', side: host.reducedMotion() ? 'On' : 'Off', value: host.reducedMotion() ? 'On' : 'Off',
+      about: '', go: host.reducedMotion() ? 'Turn off' : 'Turn on',
+      act() { host.setReducedMotion(!host.reducedMotion()); applyMotion(); rebuild(); },
+    }] : []),
     // The reading layer's pages (ReaderSettingsActivity), each in the group it belongs to.
     open('Text panel', 'Furigana, text size, position', 'settings:TEXT_PANEL'),
-    open('Popup', 'Tap to look up, theme, size', 'settings:POPUP'),
+    {title: 'Popup editor', id: 'popup-editor', about: 'Style, font, colours', go: 'Open', act() { window.PopupEditor?.show(); }},
+    open('Popup settings', 'Tap to look up, content, audio', 'settings:POPUP'),
     open('Dictionaries', 'Yomitan dictionaries', 'dictionaries'),
     open('Anki', 'Anki, screenshot, audio', 'settings:CARDS'),
     // What each button does, for all consoles or each (map.js), plus touch, pointer, and Lookup mode settings.
@@ -2071,6 +2198,10 @@ function settingsPage() {
         about: !folder.access ? 'Needs access to all files' : devices ? `${devices} other device${devices === 1 ? '' : 's'}` : 'No other devices yet',
         act() { host.askStatsFolder(); }};
     })()] : []),
+    ...(host.readingHistory ? [{title: 'Manage statistics', id: 'stats-manage', go: 'Open', about: '', act() { HistoryScreen.all(); }}] : []),
+    ...((deleted => deleted > 0 ? [{title: 'Restore deleted statistics', id: 'stats-restore', go: 'Restore', about: '', side: number(deleted) + ' characters', value: number(deleted), act() {
+      pick(`Restore ${number(deleted)} characters?`, ['Restore'], 0, () => { host.restoreReading(); HistoryScreen.forget(); Front.reload(); });
+    }}] : [])(host.deletedReading?.() || 0)),
     ...(host.trackerAddress ? [{
       title: 'Study tracker', id: 'tracker', go: 'Edit', side: host.trackerAddress() || 'Not set', value: state.tracker ? 'On' : 'Off',
       about: state.tracker ? 'Last synced ' + ymdTime(new Date(state.tracker.at))
@@ -2099,7 +2230,7 @@ function settingsPage() {
     ...(host.shareLog ? [{title: 'Share log', id: 'share-log', go: 'Share', about: '', act() { host.shareLog(); say('Preparing the log…'); }}] : []),
     {title: 'Open-source licences', id: 'licences', go: 'Open', about: '', act() { host.open('licences'); }},
     // The first start's steps again (folders, dictionaries, Anki), as the desktop's Setup.
-    {title: 'Run setup again', id: 'setup', go: 'Start', about: '', act() { runSetupAgain(); }},
+    {title: 'Setup', id: 'setup', go: 'Start', about: '', act() { runSetupAgain(); }},
     {
       title: 'Search games', about: '', go: 'Search', id: 'find',
       act() { findTitle(); },
@@ -2232,34 +2363,12 @@ function findSetting() {
   try { theirs = JSON.parse(host.settingsIndex?.() || '[]'); } catch (e) { /* the page's own alone */ }
   const all = [...own, ...theirs.map(one => ({title: one.title, where: one.page, act() { host.openSetting(one.section, one.key); }}))];
 
-  state.picking = {slider: true};
-  $('pick-title').textContent = 'Search settings';
-  $('pick-note').textContent = '';
-  const list = $('pick-rows');
-  list.textContent = '';
-  const line = document.createElement('li');
-  const field = document.createElement('input');
-  field.type = 'search';
-  field.placeholder = 'Setting name';
-  line.append(field);
-  list.append(line, cancelRow());
-  field.oninput = () => {
-    while (list.children.length > 2) list.children[1].remove();
-    const wanted = field.value.trim().toLowerCase();
-    if (!wanted) return;
+  searchList('Search settings', 'Setting name', wanted => {
     // A word that begins so first, then any that holds it.
-    const begins = all.filter(one => one.title.toLowerCase().split(' ').some(word => word.startsWith(wanted)));
-    const holds = all.filter(one => !begins.includes(one) && (one.title + ' ' + one.where).toLowerCase().includes(wanted));
-    for (const one of [...begins, ...holds].slice(0, 14)) {
-      const item = document.createElement('li');
-      item.setAttribute('role', 'button');
-      item.textContent = `${one.title} · ${one.where}`;
-      item.onclick = () => { closePick(); one.act(); };
-      list.lastChild.before(item);
-    }
-  };
-  $('pick').hidden = false;
-  field.focus();
+    const begins = all.filter(one => searchWords(one.title).split(' ').some(word => word.startsWith(wanted)));
+    const holds = all.filter(one => !begins.includes(one) && searchWords(one.title + ' ' + one.where).includes(wanted));
+    return [...begins, ...holds].map(one => ({label: `${one.title} · ${one.where}`, act: one.act}));
+  });
 }
 
 /** The icon's name without its number ("Solarized", not "30 Solarized"). */
@@ -2283,12 +2392,12 @@ const SETTING_GROUPS = [
   {key: 'cores', title: 'Cores', ids: ['cores']},
   {key: 'saves', title: 'Saves', ids: ['saves']},
   {key: 'ocr', title: 'OCR', ids: ['ocr']},
-  {key: 'popup', title: 'Popup', ids: ['settings:POPUP']},
+  {key: 'popup', title: 'Popup', ids: ['popup-editor', 'settings:POPUP']},
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
-  {key: 'controls', title: 'Controls', ids: ['controller', 'settings:CONTROLLER', 'haptics', 'toolbar', 'pad-layout', 'steam-sensitivity', 'steam-acceleration',
+  {key: 'controls', title: 'Controls', ids: ['controller', 'settings:CONTROLLER', 'haptics', 'toolbar', 'pad-layout', 'steam-allow', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
-  {key: 'display', title: 'Display', ids: ['look', 'background', 'icon', 'text-size', 'settings:TEXT_PANEL', 'wide', 'crt', 'home']},
-  {key: 'statistics', title: 'Statistics', ids: ['settings:READING_CLOCK', 'settings:STATS_LINE', 'stats-folder', 'tracker']},
+  {key: 'display', title: 'Display', ids: ['look', 'background', 'icon', 'text-size', 'reduce-motion', 'settings:TEXT_PANEL', 'wide', 'crt', 'home']},
+  {key: 'statistics', title: 'Statistics', ids: ['settings:READING_CLOCK', 'settings:STATS_LINE', 'stats-manage', 'stats-restore', 'stats-folder', 'tracker']},
   {key: 'integrations', title: 'Integrations', ids: ['settings:SAVE_SYNC', 'services', 'achievements', 'hardcore', 'settings:SOURCES']},
   {key: 'about', title: 'About', ids: ['version', 'update', 'share-log', 'licences', 'setup']},
 ];
@@ -2453,9 +2562,15 @@ window.addEventListener('resize', () => {
   if (railMark.at >= 0) requestAnimationFrame(() => moveRailMark(buttons[railMark.at], railMark.at));
 });
 
+/** Whether nothing is to glide or turn: the system asks for it, or *Reduce motion* is on. The styles go by the class `still`. */
 function reduceMotion() {
-  return !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return document.documentElement.classList.contains('still');
 }
+function applyMotion() {
+  const system = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.documentElement.classList.toggle('still', system || !!(LOWER ? window.lowerStill : host.reducedMotion?.()));
+}
+applyMotion();
 
 function drawRail() {
   const rail = $('rail');
@@ -2966,7 +3081,7 @@ function mirror() {
   const row = current.rows[chosenIndex()];
   const theme = state.themes[state.theme] || {};
   host.lower(JSON.stringify({
-    size: textSizeIndex(),
+    size: textSizeIndex(), still: !!host.reducedMotion?.(),
     background: backgroundShown(),
     theme: Object.fromEntries(['ground', 'raised', 'ink', 'muted', 'accent', 'rule'].map(key => [key, theme[key]])),
     head: current.shelf ? current.sub : current.head, shelf: !!current.shelf,
@@ -2976,12 +3091,13 @@ function mirror() {
     at: chosenIndex(), count: current.rows.length, far: current.shelf ? row?.far ?? -1 : -1,
     // A page of settings: its rows too, each a key for a finger on the second display.
     rows: current.shelf ? null : current.rows.map(one => ({title: one.title || '', value: one.value || ''})),
-    place: lowerPlace(current, row),
+    place: lowerPlace(current, row), find: state.games.length > 0,
   }));
 }
 
 function rebuild() {
   makePages();
+  if (!LOWER) $('find-game').hidden = !state.games.length;
   draw();
   tick();
 }
@@ -3075,6 +3191,11 @@ const Front = {
   coresChanged() { state.picking?.refreshCores?.(); },
   /** A line from the app, said along the foot. */
   said(text) { say(text); },
+  /** How much of the page's foot the keyboard covers, in the screen's pixels (0: it is away). */
+  keyboard(pixels) {
+    document.documentElement.style.setProperty('--keyboard', (pixels / devicePixelRatio).toFixed(1) + 'px');
+    if (pixels) document.activeElement?.scrollIntoView({block: 'nearest'});
+  },
   /** Reads everything the page shows again; `games` is the game list where it was just read. */
   reload(games) {
     try {
@@ -3167,8 +3288,9 @@ const Front = {
    * False from the top level: only there does Back leave the app (HomeActivity).
    */
   back() {
-    if (state.picking && window.CrtScreen?.open) { closePick(); return true; }
-    if (window.CrtScreen?.open) { CrtScreen.key('Escape'); return true; }
+    if (state.picking && window.sidePage?.()) { closePick(); return true; }
+    if (window.sidePage?.()) { sidePage().key('Escape'); return true; }
+    if (window.HistoryScreen?.open) { HistoryScreen.key('Escape'); return true; }
     if (window.MapScreen?.open) { MapScreen.key('Backspace'); return true; }
     if (window.BoxArt?.isOpen) { BoxArt.key('Escape'); return true; }
     if (state.picking) { closePick(); return true; }
@@ -3224,6 +3346,25 @@ const Front = {
         if (state.found && !$('pick').hidden && $('pick-title').textContent === 'Games found') {
           Front.reload();
           setTimeout(showFound, 300);
+        } else if (!LOWER && !state.picking && host.coresOffer) {
+          // If setup was skipped earlier and a later scan found games needing cores, offer them once.
+          const done = setupDone();
+          const setupFinished = Array.isArray(done) && !setupSteps().some(s => !done.includes(s));
+          if (setupFinished) {
+            let offer = {};
+            try { offer = JSON.parse(host.coresOffer() || '{}'); } catch (e) { /* ignore */ }
+            const needed = Array.isArray(offer.needed) ? offer.needed : [];
+            const key = needed.map(c => c.id).sort().join(',');
+            if (needed.length && offer.totalBytes > 0 && key !== state.offeredMissingCores) {
+              state.offeredMissingCores = key;
+              const size = Math.max(1, Math.round(offer.totalBytes / (1 << 20)));
+              const what = needed.length === 1 ? needed[0].system : needed.length + ' cores';
+              pick('Cores needed for your games', ['Get ' + what + ' · ' + size + ' MB', 'Choose cores…', 'Not now'], 0, at => {
+                if (at === 0 && host.installCores) host.installCores(needed.map(c => c.id).join(','));
+                else if (at === 1 && host.open) host.open('cores');
+              }, needed.map(c => c.system).filter(Boolean).join(', '));
+            }
+          }
         }
       }, 700);
     }
@@ -3237,6 +3378,7 @@ const Front = {
     if (kind === 'go') page().rows[index]?.act?.();
     else if (kind === 'also') page().rows[index]?.alsoAct?.();
     else if (kind === 'add') addGame();
+    else if (kind === 'find') findTitle();
     else if (kind === 'askalso') {
       // A long press on the title in hand (the second display): its second key, asked first.
       const row = page().rows[index];
@@ -3276,13 +3418,17 @@ const Front = {
   key(name, byFinger) {
     // A controller is in the hand: its hints (L, R, the buttons' letters) are shown from here on.
     if (!byFinger) document.body.classList.add('pad');
-    // A list over the controller map (its combos) or the CRT filter's page comes first, then the page itself.
-    if (state.picking && (window.MapScreen?.open || window.CrtScreen?.open)) {
+    // A list over the controller map (its combos) or a page with a preview comes first, then the page itself.
+    if (state.picking && (window.MapScreen?.open || window.sidePage?.())) {
       pickKey(name);
       return;
     }
-    if (window.CrtScreen?.open) {
-      CrtScreen.key(name);
+    if (window.sidePage?.()) {
+      sidePage().key(name);
+      return;
+    }
+    if (window.HistoryScreen?.open) {
+      HistoryScreen.key(name);
       return;
     }
     if (window.MapScreen?.open) {
@@ -3403,6 +3549,7 @@ if (!LOWER) {
   // One display: "+ Add game" at the end of the tabs (two displays have it on the second).
   $('add-game').hidden = false;
   $('add-game').onclick = () => addGame();
+  $('find-game').onclick = findTitle;
 }
 $('pick').onclick = event => { if (event.target === $('pick')) closePick(); };
 
@@ -3429,6 +3576,7 @@ const Lower = {
   },
   show(json) {
     const shown = JSON.parse(json);
+    if (window.lowerStill !== shown.still) { window.lowerStill = shown.still; applyMotion(); }
     if (shown.size !== undefined && shown.size !== window.lowerTextSize) {
       window.lowerTextSize = shown.size;
       fit();
@@ -3514,6 +3662,7 @@ const Lower = {
     tabs.querySelector('.on')?.scrollIntoView({block: 'nearest'});
     // "+ Add game" asks which way first (a folder, another app's game, a scan): always offered.
     $('add-game').hidden = false;
+    $('find-game').hidden = !shown.find;
     // Removing a title is kept behind a long press on it, not a key beside Continue.
     Lower.removeBehindPress = shown.shelf && /remove/i.test(shown.also || '');
     if (Lower.removeBehindPress) also.hidden = true;
@@ -3610,6 +3759,7 @@ if (LOWER) {
   $('go').onclick = () => host.remote('go');
   $('also').onclick = () => host.remote('also');
   $('add-game').onclick = () => host.remote('add');
+  $('find-game').onclick = () => host.remote('find');
   let pressed = 0;
   $('card').addEventListener('pointerdown', () => { pressed = setTimeout(() => { if (Lower.removeBehindPress) host.remote('askalso'); }, 650); });
   for (const end of ['pointerup', 'pointercancel', 'pointerleave']) $('card').addEventListener(end, () => clearTimeout(pressed));

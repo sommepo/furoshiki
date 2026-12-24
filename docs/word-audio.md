@@ -26,10 +26,10 @@ The Local Audio Server add-on produces two database layouts, and Furoshiki reads
 
 ## Setting up on Windows, Linux, and Steam Deck
 
-1. Open **Settings › Popup › Offline word audio**.
+1. Open **Settings › Popup › More › Word audio › Offline word audio**.
 2. Choose `android.db` or `entries.db` in the file picker.
 3. Furoshiki verifies the database and reports how many recordings it lists (for example `Offline word audio on: 250,000 recordings`).
-4. To switch files or disable it later, open **Offline word audio** again and pick *Choose file…* or *Turn off*.
+4. To switch files or turn it off later, open **Offline word audio** again and pick *Choose file…* or *Turn off*.
 
 ## Setting up on Android
 
@@ -42,13 +42,13 @@ Furoshiki needs *Allow file access* (granted during first-run Setup) so it can r
 
 ## Playback and Anki cards
 
-- Under **Settings › Popup › Word audio** (on Android, *Word audio* is behind *More*), choose *Speaker button* (click or tap the speaker icon, press `Ctrl+P` on desktop, or `L3` on a controller), *Play when the popup opens*, or *Off*.
+- Under **Settings › Popup › More › Word audio › Source** on desktop (or **Settings › Popup › More › Word audio** on Android), choose *Speaker button* (click or tap the speaker icon, press `Ctrl+P` on desktop, or `L3` on a controller), *Auto-play on lookup*, or *Off*.
 - To attach word audio to Anki cards, include `{word-audio}` in a card field under **Settings › Anki › Anki setup**. It can be combined with line audio in the same field (for example `{audio}{word-audio}`).
 - When several recordings match the same word and reading inside the database, Furoshiki prefers them in the add-on's default order: `nhk16`, `shinmeikai8`, `forvo`, `jpod`, `jpod_alternate`, and `ozk5`.
 - If you also want a custom online or local HTTP fallback when a word is missing from the database, add one URL per line under *Audio sources* using `{term}` and `{reading}` (for example `http://127.0.0.1:8770/?term={term}&reading={reading}`).
 
 ## Troubleshooting
 
-- If Android says *"Couldn't open that file where it is"*, open the file picker's sidebar, choose your device's internal storage or SD card, and select `android.db` from its folder instead of from *Recent* or Google Drive.
+- If Android says *"Couldn't open that file. Select it from device storage instead of Recent."*, open the file picker's sidebar, choose your device's internal storage or SD card, and select `android.db` from its folder instead of from *Recent* or Google Drive.
 - If Furoshiki says *"Couldn't read …"*, check that you chose `android.db` or `entries.db` from Local Audio Server (not a zip archive), and if using `entries.db`, check that its `*_files` folders are in the same folder beside it.
 - If you move or rename the file later, the row shows `can't be read`. Open **Offline word audio** and choose the file at its new location.

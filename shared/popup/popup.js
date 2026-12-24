@@ -113,7 +113,7 @@
    * "more", and L3 plays word audio. Hosts can override labels in model.keys (including keys.left
    * and keys.right for tab switching) to match the active controller layout.
    */
-  const KEYS = { add: "△", addAudio: "□", more: "○", say: "L3" };
+  const KEYS = { add: "△", addAudio: "□", more: "○", say: "L3", pick: "Start" };
   function keyOf(kind) {
     const own = model.keys || {};
     // An app that names "say" as "" has no button for it (both stick clicks are taken).
@@ -159,7 +159,12 @@
       press(node);
       // Both pluses say "add"; "audio" says which (an app from before them reads only the index).
       if (kind === "book") post({ type: "book", index: index });
-      else post({ type: "add", index: index, audio: kind === "addAudio" });
+      else {
+        const message = { type: "add", index: index, audio: kind === "addAudio" };
+        const chosenOnes = picks.get(index);
+        if (chosenOnes && chosenOnes.size) message.entries = Array.from(chosenOnes).sort((a, b) => a - b);
+        post(message);
+      }
     });
     return node;
   }
@@ -388,12 +393,17 @@
   function markLine(section, line) {
     activeRoot().querySelectorAll(".dictionary-name.pad-at").forEach((one) => one.classList.remove("pad-at"));
     if (!section || !line) return;
+    unmarkWord();
     line.classList.add("pad-at");
     if (keyOf("more")) {
       section.querySelectorAll(".dictionary-name > .key-mark").forEach((mark) => mark.remove());
       line.appendChild(keyMark(keyOf("more")));
     }
-    const box = line.getBoundingClientRect(), view = popup.getBoundingClientRect();
+    bringIntoView(section, line.getBoundingClientRect());
+  }
+  /** Scrolls [box] of [section] into what the popup shows, clear of the tabs and the pinned headline. */
+  function bringIntoView(section, box) {
+    const view = popup.getBoundingClientRect();
     const row = popup.querySelector(".tabs");
     const top = view.top + (row && getComputedStyle(row).position === "sticky" ? row.offsetHeight : 0) + pinned(section) + 6;
     if (box.top < top) glide(Math.max(0, popup.scrollTop - (top - box.top)));
@@ -409,12 +419,175 @@
     if (at < 0 || at >= lines.length) return false;
     const index = Number(section.dataset.index);
     if (chosen !== index && model.choose) chooseEntry(index, false);
+    letGoOfParts();
     dictCursor = { index: index, fold: lines[at].dataset.fold };
     markLine(section, lines[at]);
     post({ type: "feedback", kind: "step" });
     reportSoon();
     return true;
   }
+
+  // ---- The definitions chosen for the card ----
+  // A dictionary's name or one of its senses is chosen with the mark that shows under the pointer,
+  // a held finger, or a controller's button; the card then has those definitions in place of the
+  // first dictionary's (the "add" message's "entries": their numbers among the word's entries).
+  // Chosen again, it is taken back. Offered only where a word has more than one definition.
+  const picks = new Map(); // an entry's index → the numbers chosen
+  const numbersOf = (node) => node.dataset.pick.split(",").map(Number);
+  /** Gives what can be chosen under [root] its mark, and says which is on the card. */
+  function dressPicks(root, index) {
+    const labels = model.labels || {};
+    const on = picks.get(index) || new Set();
+    root.querySelectorAll("[data-pick]").forEach((node) => {
+      let mark = Array.from(node.children).find((one) => one.classList.contains("pick"));
+      if (!mark) {
+        mark = element("button", "pick");
+        mark.type = "button";
+        mark.appendChild(element("span", "pick-label", ""));
+        if (keyOf("pick")) mark.appendChild(keyMark(keyOf("pick")));
+        mark.addEventListener("click", (event) => { event.stopPropagation(); togglePick(node, index); });
+        node.appendChild(mark);
+      }
+      const chosenNow = numbersOf(node).every((one) => on.has(one));
+      node.classList.toggle("on-card", chosenNow);
+      mark.setAttribute("aria-pressed", chosenNow ? "true" : "false");
+      mark.querySelector(".pick-label").textContent = chosenNow ? labels.picked || "On card" : labels.pick || "Use on card";
+    });
+  }
+  function togglePick(node, index) {
+    const on = picks.get(index) || new Set();
+    const numbers = numbersOf(node);
+    const all = numbers.every((one) => on.has(one));
+    numbers.forEach((one) => { if (all) on.delete(one); else on.add(one); });
+    picks.set(index, on);
+    popup.querySelectorAll('.entry[data-index="' + index + '"]').forEach((section) => dressPicks(section, index));
+    post({ type: "feedback", kind: "step" });
+    reportSoon();
+  }
+  const PICK_HOLD_MS = 450;
+  let holding = 0, heldAt = null, heldPick = false;
+  const letGoOfPick = () => { clearTimeout(holding); heldAt = null; };
+  popup.addEventListener("pointerdown", (event) => {
+    letGoOfPick();
+    heldPick = false;
+    if (event.pointerType !== "touch" || !event.target.closest || event.target.closest("button")) return;
+    const node = event.target.closest("[data-pick]");
+    if (!node) return;
+    heldAt = { x: event.clientX, y: event.clientY };
+    holding = setTimeout(() => {
+      heldAt = null;
+      heldPick = true; // the finger's own click, when it is lifted, is not a tap
+      togglePick(node, Number(node.closest(".entry").dataset.index));
+    }, PICK_HOLD_MS);
+  }, { passive: true });
+  popup.addEventListener("pointermove", (event) => {
+    if (heldAt && Math.hypot(event.clientX - heldAt.x, event.clientY - heldAt.y) > 10) letGoOfPick();
+  }, { passive: true });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((name) => popup.addEventListener(name, letGoOfPick, { passive: true }));
+  popup.addEventListener("click", (event) => {
+    if (!heldPick) return;
+    heldPick = false;
+    event.stopPropagation();
+    event.preventDefault();
+  }, true);
+
+  // ---- A controller's place among the words of the meanings ----
+  // The right stick goes from word to word (and line to line), east looks the word up. The page
+  // does the repeating while the stick is held, so that both apps only pass on where it is.
+  let wordAt = null; // { node, start, end }: a word of a text node
+  const segmenter = window.Intl && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
+  const RUNS = /[㐀-䶿一-鿿豈-﫿々]+[ぁ-ゖ]*|[ァ-ヺー]+|[ぁ-ゖ]+/g;
+  /** The words of [text] worth stopping at, as [start, end]: no lone kana, which is mostly a particle. */
+  function wordsOf(text) {
+    const found = segmenter
+      ? Array.from(segmenter.segment(text), (one) => [one.index, one.index + one.segment.length])
+      : Array.from(text.matchAll(RUNS), (one) => [one.index, one.index + one[0].length]);
+    return found.filter(([start, end]) => {
+      const word = text.slice(start, end);
+      return JAPANESE.test(word) && !/^[ぁ-ゖー]$/.test(word);
+    });
+  }
+  function wordList() {
+    const out = [];
+    const walker = document.createTreeWalker(activeRoot(), 4 /* text */);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || !JAPANESE.test(node.nodeValue) || !insideArea(parent) || parent.closest("rt, rp, .key-mark")) continue;
+      if (!parent.getClientRects().length) continue; // not drawn
+      wordsOf(node.nodeValue).forEach(([start, end]) => out.push({ node: node, start: start, end: end }));
+    }
+    return out;
+  }
+  function boxOf(word) {
+    const range = document.createRange();
+    range.setStart(word.node, word.start);
+    range.setEnd(word.node, word.end);
+    return range.getClientRects()[0] || range.getBoundingClientRect();
+  }
+  function unmarkWord() {
+    wordAt = null;
+    popup.querySelectorAll(".word-mark").forEach((one) => one.remove());
+    popup.querySelectorAll(".pad-sense").forEach((one) => one.classList.remove("pad-sense"));
+  }
+  function markWord(word) {
+    unmarkWord();
+    const section = word.node.parentElement.closest(".entry");
+    if (!section) return;
+    const index = Number(section.dataset.index);
+    if (dictCursor) { dictCursor = null; markLine(null, null); }
+    if (chosen !== index && model.choose) chooseEntry(index, false);
+    wordAt = word;
+    const box = boxOf(word), around = section.getBoundingClientRect();
+    const mark = element("i", "word-mark");
+    mark.style.left = box.left - around.left - section.clientLeft + "px";
+    mark.style.top = box.top - around.top - section.clientTop + "px";
+    mark.style.width = box.width + "px";
+    mark.style.height = box.height + "px";
+    section.appendChild(mark);
+    const sense = word.node.parentElement.closest(".sense[data-pick]");
+    if (sense) sense.classList.add("pad-sense");
+    bringIntoView(section, box);
+  }
+  /** One word along ([dx]) or one line up or down ([dy]); false where there is none that way. */
+  function stepWord(dx, dy) {
+    if ((model.look || {}).inside === "off" || asking >= 0) return false;
+    const words = wordList();
+    if (!words.length) return false;
+    const now = wordAt ? words.findIndex((one) => one.node === wordAt.node && one.start === wordAt.start) : -1;
+    let next = null;
+    if (now < 0) {
+      // The first one in view of the chosen entry, else of any.
+      const view = popup.getBoundingClientRect();
+      const seen = words.filter((one) => { const box = boxOf(one); return box.bottom > view.top && box.top < view.bottom; });
+      const own = seen.filter((one) => Number(one.node.parentElement.closest(".entry").dataset.index) === chosen);
+      next = own[0] || seen[0] || words[0];
+    } else if (dx) {
+      next = words[now + dx];
+    } else {
+      const from = boxOf(words[now]), middle = from.left + from.width / 2;
+      let line = null, nearest = Infinity;
+      for (let at = now + dy; at >= 0 && at < words.length; at += dy) {
+        const box = boxOf(words[at]);
+        const height = Math.min(box.height, (line || from).height) / 2;
+        if (!line) {
+          if (dy > 0 ? box.top < from.bottom - height : box.bottom > from.top + height) continue;
+          line = box;
+        } else if (Math.abs(box.top + box.height / 2 - line.top - line.height / 2) > height) {
+          break;
+        }
+        const away = Math.abs(box.left + box.width / 2 - middle);
+        if (away < nearest) { nearest = away; next = words[at]; }
+      }
+    }
+    if (!next) return false;
+    markWord(next);
+    post({ type: "feedback", kind: "step" });
+    reportSoon();
+    return true;
+  }
+  const STICK_ON = 0.6, STICK_OFF = 0.4, STICK_WAIT_MS = 380, STICK_REPEAT_MS = 120;
+  let stickWay = "", stickTimer = 0;
+  function stopStick() { stickWay = ""; clearTimeout(stickTimer); }
 
   /** Marks entry [index] as the chosen one and brings it into view ([scroll]). */
   function chooseEntry(index, scroll, step) {
@@ -423,6 +596,7 @@
       markLine(null, null);
     }
     chosen = index;
+    tellOpened();
     const root = activeRoot();
     let section = null;
     root.querySelectorAll(".entry").forEach((node) => {
@@ -450,7 +624,14 @@
 
   /** The popup's scroll taken to [to] in about a tenth of a second (at once where motion is unwanted). */
   let gliding = 0;
-  const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const systemStill = !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let still = false;
+  /** Nothing glides or turns: the system asks for it, or the program's setting (model.still). The styles go by the class. */
+  function setStill(on) {
+    still = systemStill || !!on;
+    document.documentElement.classList.toggle("still", still);
+  }
+  setStill(false);
   function glide(to, done) {
     cancelAnimationFrame(gliding);
     const from = popup.scrollTop;
@@ -635,13 +816,74 @@
    * folded sections) and signals the host to ease the popup height. Invokes [change] to apply the
    * DOM update; pass [from] if the height change has already occurred.
    */
-  function grow(section, change, from) {
+  const GROW_MS = 340, GROW_EASE = "cubic-bezier(0.2, 0.9, 0.25, 1)";
+  /** Where each part of [section] is drawn now, from the entry's top (slide). */
+  function places(section) {
+    const top = section.getBoundingClientRect().top;
+    const at = new Map();
+    // Android's entries are not grown frame by frame: the ones below go along with the parts.
+    const after = [];
+    for (let next = section.nextElementSibling; isAndroid && next && after.length < 6; next = next.nextElementSibling) after.push(next);
+    Array.from(section.children).concat(after).forEach((node) => at.set(node, node.getBoundingClientRect().top - top));
+    const box = section.querySelector(":scope > .breakdown:not(.leaving)");
+    const tags = section.querySelector(".head .tags.frequencies");
+    const first = tags && tags.firstElementChild;
+    return { at: at, box: box ? box.offsetHeight : 0, tags: tags, first: first ? first.getBoundingClientRect() : null };
+  }
+  /**
+   * After a change in [section]: each part goes from where it was drawn ([was], places) to its new
+   * place, and what the change added is uncovered by them. Transforms and cuts only, so the page is
+   * laid out once however long the move takes.
+   */
+  function slide(section, was) {
+    if (still || !was || typeof section.animate !== "function") return;
+    was.at.forEach((_, node) => { if (node.sliding) node.sliding.cancel(); });
+    const run = (node, frames, done) => {
+      const move = node.animate(frames, { duration: GROW_MS, easing: GROW_EASE });
+      node.sliding = move;
+      move.onfinish = move.oncancel = () => {
+        if (node.sliding === move) node.sliding = null;
+        if (done) done();
+      };
+    };
+    const top = section.getBoundingClientRect().top;
+    const head = section.querySelector(":scope > .head");
+    const moves = [];
+    was.at.forEach((before, node) => {
+      if (node === head || !node.isConnected || node.classList.contains("leaving")) return;
+      const by = before - (node.getBoundingClientRect().top - top);
+      if (Math.abs(by) >= 0.5) moves.push([node, by]);
+    });
+    const box = section.querySelector(":scope > .breakdown:not(.leaving)");
+    const grew = box && !was.at.has(box) ? box.offsetHeight - was.box : 0;
+    const leaving = section.querySelector(":scope > .breakdown.leaving");
+    const left = leaving ? leaving.offsetHeight : 0;
+    moves.forEach(([node, by], at) => run(node, [{ transform: "translateY(" + by + "px)" }, { transform: "none" }], at === 0 ? pin : null));
+    if (grew > 0) {
+      const shown = { clipPath: "inset(0 -20px 0 -20px)", opacity: 1 };
+      run(box, [{ clipPath: "inset(0 -20px " + grew + "px -20px)", opacity: was.box ? 1 : 0 }, shown]);
+    }
+    if (leaving) {
+      run(leaving, [{ clipPath: "inset(0 -20px 0 -20px)", opacity: 1 }, { clipPath: "inset(0 -20px " + left + "px -20px)", opacity: 0 }],
+        () => leaving.remove());
+    }
+    // The frequency lists opened: the added tags come in, and the first with them where the row
+    // went to a line of its own.
+    const tags = section.querySelector(".head .tags.frequencies");
+    if (tags && was.first && tags !== was.tags) {
+      const stays = tags.firstElementChild && Math.abs(tags.firstElementChild.getBoundingClientRect().top - was.first.top) < 1;
+      Array.from(tags.children).slice(stays ? 1 : 0).forEach((tag) => run(tag, [{ opacity: 0 }, { opacity: 1 }]));
+    }
+  }
+  function grow(section, change, from, seen) {
     if (!section || still) { change(); reportSoon(); return; }
+    const was = seen || places(section);
     if (isAndroid) {
       // On Android, skip the per-frame CSS height transition (which triggers full Blink relayout
       // every frame on WebView); the GPU-composited entry panel and host clip-eased height still
       // animate smoothly.
       change();
+      slide(section, was);
       easeUntil = performance.now() + 600;
       aimEntry(false);
       reportSoon();
@@ -650,14 +892,17 @@
     const before = from === undefined ? section.offsetHeight : from;
     change();
     const after = section.offsetHeight;
+    slide(section, was);
     easeUntil = performance.now() + 600;
     if (Math.abs(after - before) < 2) { reportSoon(); return; }
     aimEntry(false); // the panel to where the entry will end
     section.style.transition = "none";
     section.style.height = before + "px";
-    section.style.overflow = "hidden";
+    // Cut below only: a button's mark reaches past the entry's side, and "hidden" would also keep
+    // the parts' margins inside, which moves them.
+    section.style.overflowY = "clip";
     void section.offsetHeight;
-    section.style.transition = "height 0.34s cubic-bezier(0.2, 0.9, 0.25, 1)";
+    section.style.transition = "height " + GROW_MS + "ms " + GROW_EASE;
     section.style.height = after + "px";
     // Each grow ends once, and only its own: a later grow of the same entry is not cut short by
     // this one's timeout.
@@ -670,7 +915,7 @@
       section.removeEventListener("transitionend", done);
       clearTimeout(timer);
       if (section.growth !== growth) return;
-      section.style.transition = section.style.height = section.style.overflow = "";
+      section.style.transition = section.style.height = section.style.overflowY = "";
       reportSoon();
     };
     section.addEventListener("transitionend", done);
@@ -683,9 +928,10 @@
     const link = event.target.closest && event.target.closest(".more, .sense-more, .more-tags, .more-frequencies");
     const section = link && link.closest(".entry");
     if (!section || still) return;
+    const was = places(section);
     if (isAndroid) {
       easeUntil = performance.now() + 600;
-      requestAnimationFrame(() => { aimEntry(false); reportSoon(); });
+      requestAnimationFrame(() => { slide(section, was); aimEntry(false); reportSoon(); });
       return;
     }
     const before = section.offsetHeight;
@@ -693,7 +939,7 @@
     requestAnimationFrame(() => {
       const after = section.offsetHeight;
       if (Math.abs(after - before) < 2) return;
-      grow(section, () => {}, before); // the link's handler made the change already
+      grow(section, () => {}, before, was); // the link's handler made the change already
     });
   }, true);
 
@@ -808,13 +1054,18 @@
       }
       if (start >= 0) break;
     }
-    if (start < 0 || !JAPANESE.test(text[start])) return "";
+    return start < 0 || !JAPANESE.test(text[start]) ? "" : textFrom(node, start);
+  }
+
+  /** The text from character [start] of [node] to the end of its block, as it is looked up. */
+  function textFrom(node, start) {
+    const range = document.createRange();
     const block = node.parentNode.closest("li, p, td, th, dd, div, .gloss") || node.parentNode;
     range.setStart(node, start);
     range.setEnd(block, block.childNodes.length);
     // A reading over a word (rt) is not part of the sentence.
     const piece = range.cloneContents();
-    piece.querySelectorAll("rt, rp, .key-mark, .more, .sense-more").forEach((one) => one.remove());
+    piece.querySelectorAll("rt, rp, .key-mark, .more, .sense-more, .pick").forEach((one) => one.remove());
     return (piece.textContent || "").replace(/\s+/g, "").slice(0, INSIDE_LENGTH);
   }
 
@@ -827,7 +1078,7 @@
   }
 
   popup.addEventListener("click", (event) => {
-    if (design || (model.look || {}).inside === "off") return;
+    if ((model.look || {}).inside === "off") return;
     const target = event.target;
     if (!target.closest) return;
     // In controller mode, ignore clicks on plain definition text, but still allow clicking
@@ -837,13 +1088,17 @@
     const selected = window.getSelection && String(window.getSelection());
     const link = target.closest(".link");
     let text = selected && JAPANESE.test(selected) ? selected.replace(/\s+/g, "").slice(0, INSIDE_LENGTH) : "";
-    if (!text && link) text = (link.dataset.query || link.textContent || "").replace(/\s+/g, "").slice(0, INSIDE_LENGTH);
+    if (!text && link) text = linkText(link);
     if (!text || !JAPANESE.test(text)) text = textAt(event.clientX, event.clientY);
     if (!text) return;
     clearTimeout(hoverTimer);
     post({ type: "lookup", text: text, whole: !!link });
     post({ type: "feedback", kind: "step" });
   });
+
+  function linkText(link) {
+    return (link.dataset.query || link.textContent || "").replace(/\s+/g, "").slice(0, INSIDE_LENGTH);
+  }
 
   // ---- Mouse hover lookup inside definitions ----
   // Follows model.hover ("always", "shift", or "off"; desktop only). Waits briefly for the
@@ -857,9 +1112,12 @@
   let hoverHeld = null; // Where the pointer was when a result came; null: free to look up
   let hoverLast = "";
 
+  // The desktop's popup editor gives the popup the controller when it is clicked (model.tellPress).
+  document.addEventListener("pointerdown", () => { if (model.tellPress) post({ type: "press" }); }, { capture: true, passive: true });
+
   popup.addEventListener("pointermove", (event) => {
     clearTimeout(hoverTimer);
-    if (event.pointerType !== "mouse" || design || pad || (model.look || {}).inside === "off") return;
+    if (event.pointerType !== "mouse" || pad || (model.look || {}).inside === "off") return;
     const mode = model.hover || "off";
     if (mode === "off" || (mode === "shift" && !event.shiftKey)) return;
     if (event.buttons) return; // a selection being made, or a drag
@@ -1046,7 +1304,8 @@
 
   /** Shows another kind's tab: [kind], or a step along the row (Reader.tab). Keeps built panes cached. */
   function choose(kind) {
-    if (asking >= 0 || design || kind === tab || !tabs.some((one) => one.kind === kind)) return;
+    if (asking >= 0 || kind === tab || !tabs.some((one) => one.kind === kind)) return;
+    letGoOfParts(); // the pieces are the other tab's
     const heightBefore = popup.offsetHeight;
     // The new tab's height is measured without the ease before (report below), which then goes
     // on from where it was.
@@ -1098,6 +1357,7 @@
     easeHeight(heightBefore);
     if (laterTimer) { clearTimeout(laterTimer); laterTimer = 0; } // the old tab's, if still waiting
     scheduleLater();
+    tellOpened(); // of the entry chosen in this tab
     post({ type: "tab", kind: kind });
   }
 
@@ -1159,6 +1419,7 @@
         if (value === undefined || value === null) return;
         const text = String(value);
         if (unsafeCss(text)) return;
+        if (key === "backgroundColor" && solidColour(text)) made.classList.add("own-ground");
         made.style[key] = typeof value === "number" && /^(margin|padding|fontSize|borderWidth|borderRadius)/.test(key) ? value + "em" : text;
       });
     }
@@ -1314,7 +1575,7 @@
   /** The rules of a stylesheet: {prelude, decls, rules} blocks, at-rules among them. */
   function parseCss(text) {
     let at = 0;
-    function block() {
+    function block(top) {
       const out = { decls: [], rules: [] };
       let buffer = "";
       while (at < text.length) {
@@ -1339,7 +1600,8 @@
           inner.prelude = prelude;
           out.rules.push(inner);
         } else if (c === "}") {
-          break;
+          if (!top) break;
+          buffer = ""; // one too many: what comes after it still counts
         } else if (c === ";") {
           if (buffer.trim()) out.decls.push(buffer.trim());
           buffer = "";
@@ -1351,7 +1613,7 @@
       return out;
     }
     text = text.replace(/\/\*[\s\S]*?\*\//g, "");
-    return block();
+    return block(true);
   }
 
   /** A selector list split at its top-level commas. */
@@ -1374,9 +1636,22 @@
     return out.filter(Boolean);
   }
 
+  /**
+   * Whether a CSS colour hides what is behind it. Text on such a ground of a dictionary's own (a
+   * tag) goes without the popup's outline, which has the popup's ground: white round the white
+   * letters of a tag on a light look.
+   */
+  function solidColour(value) {
+    const text = value.replace(/\s*!important\s*$/i, "").trim();
+    if (/^(transparent|none|inherit|initial|unset|revert|currentcolor)$/i.test(text)) return false;
+    return /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]+|(rgb|hsl)a?\([^,\/()]+(,[^,\/()]+){2}\)|(rgb|hsl)\([^,\/()]+\))$/i.test(text);
+  }
+
   /** The rules of [node] written out under [parents] (selectors), flat. */
   function writeCss(node, parents, out) {
     const decls = node.decls.filter((decl) => !unsafeCss(decl) && !/^@/.test(decl));
+    const ground = decls.map((decl) => /^background(?:-color)?\s*:\s*([\s\S]+)$/i.exec(decl)).filter(Boolean).pop();
+    if (ground && solidColour(ground[1]) && !decls.some((decl) => /^text-shadow\s*:/i.test(decl))) decls.push("text-shadow: none");
     if (node.prelude !== undefined && decls.length) out.push(parents.join(",\n") + " { " + decls.join("; ") + "; }");
     node.rules.forEach((rule) => {
       const prelude = rule.prelude || "";
@@ -1441,6 +1716,261 @@
     return out.join("\n");
   }
 
+  // ---- An inflected word's parts (entry.parts: the text's own kana, and what each piece says) ----
+  // The label beside the headword ("« past « negative") opens into the word as it stands in the
+  // text, cut into its pieces in reading order, each with its meaning under it; the piece in hand is
+  // explained in a line. The words are inflections.js's. The label opens by a click, or with a
+  // controller by holding "more" (morePress), whose mark there has a ring that fills meanwhile. The
+  // label stays in the headline while the parts are open, so that nothing beside it moves.
+  const MORE_HOLD_MS = 450;
+  let partsAt = null;      // the breakdown that is open: {index, part}
+  let partsHeld = false;   // L1 and R1 go between its pieces
+  let partsTold = "";      // what the app was last told of that
+  let moreTimer = 0, moreMark = null;
+  const saidOf = (name) => (window.ReaderInflections || {})[name];
+  /** The pieces that can be explained; none for a word without them. */
+  function partsOf(entry) {
+    const parts = (entry && entry.parts) || [];
+    return parts.some((part) => (part.names || []).some(saidOf)) ? parts : [];
+  }
+  function inflectionLabel(entry) {
+    const said = "« " + entry.reasons.join(" « ");
+    if (!partsOf(entry).length) return element("span", "reasons", said);
+    const label = element("button", "reasons opens");
+    label.type = "button";
+    label.setAttribute("aria-expanded", "false");
+    label.appendChild(element("span", "reasons-said", said));
+    label.appendChild(holdMark());
+    label.addEventListener("click", (event) => { event.stopPropagation(); toggleParts(label.closest(".entry")); });
+    return label;
+  }
+  /** "More"'s mark for a held press: the button's letter in a ring. */
+  function holdMark() {
+    const mark = keyMark("", "hold");
+    const ring = document.createElementNS(SVG, "svg");
+    ring.setAttribute("viewBox", "0 0 24 24");
+    ["ring", "ring-fill"].forEach((name) => {
+      const circle = document.createElementNS(SVG, "circle");
+      circle.setAttribute("class", name);
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "10.5");
+      circle.setAttribute("pathLength", "1");
+      ring.appendChild(circle);
+    });
+    mark.appendChild(ring);
+    mark.appendChild(element("span", "hold-key", keyOf("more")));
+    return mark;
+  }
+  /** What a piece means, under it: the word's own meaning under its stem where that is one short English verb. */
+  function meaningOf(entry, part) {
+    const names = part.names || [];
+    if (names.length) return names.map((name) => (saidOf(name) || {}).short || name).join(" · ");
+    // The first gloss, plain or somewhere in the dictionary's own layout.
+    const verb = (node, depth) => {
+      if (typeof node === "string") return /^to [a-z][a-z ]{0,13}$/.test(node.trim()) ? node.trim().slice(3) : "";
+      if (Array.isArray(node)) {
+        for (const one of node) { const found = verb(one, depth + 1); if (found) return found; }
+        return "";
+      }
+      return node && typeof node === "object" && depth < 40 ? verb(node.content || node.text || "", depth + 1) : "";
+    };
+    const sense = (entry.senses || [])[0] || {};
+    return verb(sense.glosses || [], 0) || verb(sense.content || [], 0);
+  }
+  function breakdown(entry, index) {
+    const box = element("div", "breakdown");
+    const row = box.appendChild(element("div", "parts"));
+    const parts = partsOf(entry);
+    const explained = parts.map((part, at) => at).filter((at) => (parts[at].names || []).length);
+    parts.forEach((part, at) => {
+      const own = (part.names || []).length > 0;
+      const piece = element(own ? "button" : "span", "part" + (own ? "" : " stem") + (at === partsAt.part ? " on" : ""));
+      piece.appendChild(element("span", "part-text", part.text));
+      piece.appendChild(element("span", "part-means", meaningOf(entry, part)));
+      if (own) {
+        piece.type = "button";
+        piece.setAttribute("aria-pressed", at === partsAt.part ? "true" : "false");
+        piece.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const section = piece.closest(".entry");
+          if (partsAt && partsAt.part === at) toggleParts(section); else goToPart(section, at);
+        });
+      }
+      row.appendChild(piece);
+    });
+    // Both marks after the pieces, which then stand still as the marks come and go.
+    if (explained.length > 1) {
+      row.appendChild(keyMark(keyOf("partLeft") || "L1", "left"));
+      row.appendChild(keyMark(keyOf("partRight") || "R1", "right"));
+    }
+    ((parts[partsAt.part] || {}).names || []).forEach((name) => {
+      const said = saidOf(name);
+      if (!said) return;
+      const line = box.appendChild(element("div", "part-says"));
+      line.appendChild(element("b", null, said.title));
+      line.appendChild(document.createTextNode(said.text));
+    });
+    return box;
+  }
+  /** Draws or takes away the breakdown of [section], as partsAt says. */
+  function placeParts(section) {
+    if (!section) return;
+    const index = Number(section.dataset.index);
+    const open = !!partsAt && partsAt.index === index;
+    section.querySelectorAll(":scope > .breakdown.leaving").forEach((node) => node.remove());
+    const old = section.querySelector(":scope > .breakdown");
+    const label = section.querySelector(".reasons.opens");
+    const box = open && label ? breakdown((model.entries || [])[index], index) : null;
+    if (old && !box && label && !still && typeof old.animate === "function") {
+      // Out of the layout at once, where it was: slide covers it up and takes it away.
+      const top = old.offsetTop;
+      old.classList.add("leaving");
+      old.style.top = top + "px";
+      old.setAttribute("aria-hidden", "true");
+    } else if (old) {
+      old.remove();
+    }
+    if (box) section.insertBefore(box, label.closest(".head").nextSibling);
+    section.classList.toggle("parted", !!box);
+    if (label) label.setAttribute("aria-expanded", box ? "true" : "false");
+    tellParts();
+  }
+  function toggleParts(section) {
+    if (!section || !section.querySelector(".reasons.opens")) return false;
+    const index = Number(section.dataset.index);
+    const before = partsAt;
+    if (before && before.index !== index) {
+      partsAt = null;
+      placeParts(activeRoot().querySelector('.entry[data-index="' + before.index + '"]'));
+    }
+    if (before && before.index === index) partsAt = null;
+    else partsAt = { index: index, part: partsOf(model.entries[index]).findIndex((part) => (part.names || []).length) };
+    partsHeld = !!partsAt;
+    unmarkWord();
+    grow(section, () => placeParts(section));
+    if (partsAt) {
+      noteOpened({ at: section.querySelector(".head"), close: toggleParts,
+        open: (one) => !!partsAt && partsAt.index === Number(one.dataset.index) });
+    }
+    post({ type: "feedback", kind: "step" });
+    return true;
+  }
+  function goToPart(section, at) {
+    partsAt = { index: Number(section.dataset.index), part: at };
+    partsHeld = true;
+    grow(section, () => placeParts(section));
+    post({ type: "feedback", kind: "step" });
+  }
+  /** The piece [step] along from the one in hand, or -1. */
+  function partAlong(step) {
+    if (!partsAt || !partsHeld) return -1;
+    const parts = partsOf((model.entries || [])[partsAt.index]);
+    for (let at = partsAt.part + step; at >= 0 && at < parts.length; at += step) {
+      if ((parts[at].names || []).length) return at;
+    }
+    return -1;
+  }
+  /** L1 and R1 are the breakdown's only while there is a piece that way: the app hears which. */
+  function tellParts() {
+    const held = !!partsAt && partsHeld;
+    popup.classList.toggle("parts-held", held);
+    // Where the same buttons go from tab to tab, the tabs' marks are off meanwhile.
+    popup.classList.toggle("parts-tabs", held && (keyOf("left") || "L1") === (keyOf("partLeft") || "L1"));
+    const said = { type: "parts", before: partAlong(-1) >= 0, after: partAlong(1) >= 0 };
+    const told = said.before + "," + said.after;
+    if (told === (partsTold || "false,false")) return;
+    partsTold = told;
+    post(said);
+  }
+  /** "More" went on to something else: L1 and R1 have their own work again. */
+  function letGoOfParts() {
+    if (!partsHeld) return;
+    partsHeld = false;
+    tellParts();
+  }
+  // ---- What was opened in an entry, for south to collapse again ----
+  // Only what a press or a click opened: what the look has open from the start stays, so that south
+  // closes such a popup at once. Each is { open(section), close(section), at }: whether it is still
+  // open in that entry, how it is collapsed, and what is kept in view then.
+  let opened = [];
+  let openedTold = false; // what the app was last told
+  function noteOpened(one) {
+    opened.push(one);
+    tellOpened();
+  }
+  /** What was opened last in [section] and still is. */
+  function lastOpened(section) {
+    return section ? opened.filter((one) => one.open(section)).slice(-1)[0] || null : null;
+  }
+  /** Whether south has something to collapse: the app hears it, as the button is else its own. */
+  function tellOpened() {
+    const on = !!lastOpened(chosenSection());
+    if (on === openedTold) return;
+    openedTold = on;
+    post({ type: "opened", on: on });
+  }
+  /** Opens a dictionary's own collapsible part. */
+  function openDetails(node) {
+    grow(node.closest(".entry"), () => { node.open = true; });
+    noteDetails(node);
+  }
+  function noteDetails(node) {
+    noteOpened({ at: node, open: (section) => section.contains(node) && node.open,
+      close: (section) => grow(section, () => { node.open = false; }) });
+  }
+  // One opened by a click opens after the click's handlers have run.
+  popup.addEventListener("click", (event) => {
+    const summary = event.target.closest && event.target.closest("summary");
+    const node = summary && summary.closest("details");
+    if (node && node.closest(".entry") && !node.open) requestAnimationFrame(() => { if (node.open) noteDetails(node); });
+  }, true);
+
+  function stopHolding() {
+    clearTimeout(moreTimer);
+    moreTimer = 0;
+    if (moreMark) moreMark.classList.remove("holding");
+    moreMark = null;
+  }
+
+  /** The chosen entry, else the first one this tab shows (the others' entries are hidden). */
+  function chosenSection() {
+    return activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
+  }
+  /** What east does in [section] apart from the word's parts, as a function; null when there is nothing. */
+  function moreWork(section) {
+    const step = () => post({ type: "feedback", kind: "step" });
+    // A word of a meaning that the right stick is on: looked up.
+    if (wordAt && wordAt.node.isConnected) return () => {
+      const link = wordAt.node.parentElement.closest(".link");
+      post({ type: "lookup", text: link ? linkText(link) : textFrom(wordAt.node, wordAt.start), whole: !!link });
+      step();
+    };
+    // The dictionary the d-pad's left and right are on: opened, or collapsed again.
+    const line = cursorLine(section);
+    if (line && !section.classList.contains("recall")) return () => { line.click(); markLine(section, line); step(); reportSoon(); };
+    // Definitions first, then the tags and the frequency lists behind their "+N".
+    const seen = (query) => Array.from(section.querySelectorAll(query)).find((node) => node.offsetParent !== null);
+    const more = seen(".more, .sense-more, .dictionary-name.folded") || seen(".more-tags, .more-frequencies");
+    if (more) return () => { more.click(); step(); reportSoon(); };
+    const closed = section.querySelector("details:not([open])");
+    if (closed) return () => { openDetails(closed); step(); };
+    const opened = Array.from(section.querySelectorAll("details[open]"));
+    if (opened.length) return () => { grow(section, () => { opened[opened.length - 1].open = false; }); step(); };
+    if (section.classList.contains("all")) return () => { grow(section, () => section.classList.remove("all")); step(); };
+    return null;
+  }
+
+  /** Every frequency list of the words shown, or the first few and "+N" again. */
+  function showFrequencies(all) {
+    allFrequencies = all;
+    document.querySelectorAll(".tags.frequencies").forEach((row) => {
+      const index = Number(row.closest(".entry") ? row.closest(".entry").dataset.index : -1);
+      const one = (model.entries || [])[index];
+      if (one) row.replaceWith(headline(one).querySelector(".tags.frequencies"));
+    });
+    reportSoon();
+  }
   function headline(entry) {
     const head = element("div", "head");
     const word = element("ruby", "headword");
@@ -1476,7 +2006,7 @@
     }
     own.forEach((node) => head.appendChild(node));
     // Game character/place names appear on the Names tab without an inline badge beside the headword.
-    if (entry.reasons && entry.reasons.length) head.appendChild(element("span", "reasons", "« " + entry.reasons.join(" « ")));
+    if (entry.reasons && entry.reasons.length) head.appendChild(inflectionLabel(entry));
     pitches.filter((node) => own.indexOf(node) < 0).forEach((node) => head.appendChild(node));
     if (speaks(entry)) head.appendChild(sayButton());
     if (entry.frequencies && entry.frequencies.length) {
@@ -1499,13 +2029,9 @@
         }
       });
       const showAll = () => {
-        allFrequencies = true;
-        document.querySelectorAll(".tags.frequencies").forEach((row) => {
-          const index = Number(row.closest(".entry") ? row.closest(".entry").dataset.index : -1);
-          const one = (model.entries || [])[index];
-          if (one) row.replaceWith(headline(one).querySelector(".tags.frequencies"));
-        });
-        reportSoon();
+        showFrequencies(true);
+        noteOpened({ at: null, open: (section) => allFrequencies && !!section.querySelector(".head .tags.frequencies"),
+          close: (section) => grow(section, () => showFrequencies(false)) });
       };
       // One number for a word that two or more lists rank (look.frequency "auto", the default):
       // their harmonic mean, which a single list that has the word far down cannot pull away.
@@ -1848,6 +2374,7 @@
   function senseItem(sense, per, state) {
     const item = element("li", "sense");
     if (sense.dictionary) item.dataset.dictionary = sense.dictionary;
+    if (sense.choosable) item.dataset.pick = String(sense.entry);
     item.dataset.kind = senseKind(sense);
     if (sense.name) item.classList.add("name");
     // Every dictionary's layout is its own; look.glossary "compact" runs a word's gloss lists on
@@ -1871,7 +2398,13 @@
         const more = element("span", "tag more-tags", "+" + (tags.length - 2));
         more.dataset.category = "part-of-speech";
         more.title = tags.slice(2).join(" · ");
-        more.addEventListener("click", (event) => { event.stopPropagation(); run.classList.add("all"); reportSoon(); });
+        more.addEventListener("click", (event) => {
+          event.stopPropagation();
+          run.classList.add("all");
+          noteOpened({ at: run, open: (section) => section.contains(run) && run.classList.contains("all"),
+            close: (section) => grow(section, () => run.classList.remove("all")) });
+          reportSoon();
+        });
         run.appendChild(more);
       }
       item.appendChild(run);
@@ -1906,10 +2439,13 @@
     return item;
   }
 
-  /** Opens a folded dictionary under its name, or folds an open one to its line. */
-  function toggleFold(name, mine, per) {
+  /**
+   * Opens a folded dictionary under its name, or folds an open one to its line. The words after
+   * this one follow, unless it is folded on the way out of the popup ([passing]: south).
+   */
+  function toggleFold(name, mine, per, passing) {
     const opening = name.classList.contains("folded");
-    foldChoice[name.dataset.fold] = opening;
+    if (!passing) foldChoice[name.dataset.fold] = opening;
     grow(name.closest(".entry"), () => {
       if (opening) {
         name.classList.remove("folded");
@@ -1917,6 +2453,7 @@
         if (preview) preview.remove();
         const list = element("ol", "senses");
         mine.forEach((sense) => list.appendChild(senseItem(sense, per, null)));
+        dressPicks(list, Number(name.closest(".entry").dataset.index));
         name.after(list);
       } else {
         while (name.nextElementSibling && name.nextElementSibling.classList.contains("senses")) name.nextElementSibling.remove();
@@ -1924,6 +2461,12 @@
         if (mine.length) name.appendChild(element("span", "fold-preview", previewOf(mine[0])));
       }
     });
+    if (opening) {
+      noteOpened({ at: name, open: (section) => section.contains(name) && !name.classList.contains("folded"),
+        close: () => toggleFold(name, mine, per, true) });
+    } else {
+      tellOpened();
+    }
   }
 
   function senses(entry, kind, defer) {
@@ -1943,6 +2486,9 @@
       per[sense.dictionary] = (per[sense.dictionary] || 0) + 1;
       if (names.indexOf(sense.dictionary) < 0) names.push(sense.dictionary);
     });
+    // Where the word has more than one definition, any of them can be the card's (dressPicks).
+    const choosable = !entry.noCard && shown.filter((sense) => sense.entry !== undefined).length > 1;
+    shown.forEach((sense) => { sense.choosable = choosable && sense.entry !== undefined; });
     let count = 0;
     // A dictionary's name says nothing where every sense shown is that dictionary's.
     const several = names.length > 1;
@@ -1957,6 +2503,7 @@
         name.dataset.dictionary = sense.heading;
         name.dataset.fold = sense.dictionary;
         const mine = shown.filter((one) => one.dictionary === sense.dictionary);
+        if (mine.every((one) => one.choosable)) name.dataset.pick = mine.map((one) => one.entry).join(",");
         if (folded[sense.dictionary]) {
           name.classList.add("folded");
           name.appendChild(element("span", "fold-preview", previewOf(mine[0])));
@@ -1982,11 +2529,15 @@
       if (keyOf("more")) more.appendChild(keyMark(keyOf("more")));
       more.addEventListener("click", (event) => {
         event.stopPropagation();
-        more.closest(".entry").classList.add("all");
+        const whole = more.closest(".entry");
+        whole.classList.add("all");
+        noteOpened({ at: whole.querySelector(".head"), open: (section) => section === whole && whole.classList.contains("all"),
+          close: () => grow(whole, () => whole.classList.remove("all")) });
         reportSoon();
       });
       out.appendChild(more);
     }
+    if (choosable) dressPicks(out, (model.entries || []).indexOf(entry));
     return out;
   }
 
@@ -2223,6 +2774,7 @@
       const head = () => {
         const cur = current();
         if (!asCharacter) section.insertBefore(headline(cur), section.firstChild);
+        if (partsAt && partsAt.index === index) placeParts(section);
         if (!cur.kanji && !cur.noCard) placeButtons(section, buttons(cur, index));
       };
       const isVisibleCard = !deck || entryKanji === activeKanji;
@@ -2347,12 +2899,12 @@
     spent.marks = performance.now() - marksFrom;
     report(true);
     scheduleLater();
-    if (design) mark(picked);
   }
 
   /** How tall the popup is, where its buttons are and what it says, for the app. */
   const spent = { marks: 0, report: 0 };
   function report(alreadyPrepared, positionOnly) {
+    if (!positionOnly) tellOpened();
     // While the page eases the box (Reader.easeInPage) its height is held by the ease, and the
     // content would be measured as the height in between: the report waits for the ease's end.
     if (heightEase) { heightEase.owed = true; return; }
@@ -2453,6 +3005,8 @@
         item.classList.remove("clipped");
         item.classList.add("open");
         more.remove();
+        noteOpened({ at: item, open: (section) => section.contains(item) && item.classList.contains("open"),
+          close: (section) => grow(section, () => { item.classList.remove("open"); clampSenses(); }) });
         reportSoon();
       });
       item.after(more);
@@ -2659,166 +3213,7 @@
   }
 
 
-  // ---- The customiser's design mode (Furoshiki's popup customiser) ----
-  // In its preview, a click picks the element under it (the customiser shows its settings), a
-  // block of an entry or a part of its headline is dragged to another place, and the picked
-  // element's corner is dragged to size it. Nothing of it runs in a popup over a game.
-  let design = null;
-  let picked = "";
-  let handle = null, marker = null;
-  function designStyle() {
-    if (document.getElementById("design-mode")) return;
-    const style = element("style", null,
-      ".designing .design-picked { outline: 1px dashed #4aa3ff !important; outline-offset: 2px; }" +
-      ".designing .entry > *, .designing .head > * { cursor: grab; }" +
-      ".designing .design-dragging { opacity: 0.35; }" +
-      "#design-handle { position: fixed; width: 10px; height: 10px; background: #4aa3ff; border: 1px solid #fff; border-radius: 2px; cursor: nwse-resize; z-index: 10; }" +
-      "#design-marker { position: fixed; height: 2px; background: #4aa3ff; z-index: 10; pointer-events: none; }" +
-      "#design-marker.across { width: 2px; }");
-    style.id = "design-mode";
-    document.head.appendChild(style);
-  }
-  function pickOf(node) {
-    for (let at = node; at && at !== document.body; at = at.parentElement) {
-      if (!(at instanceof Element)) continue;
-      for (const [id, selector] of design.pick) if (at.matches(selector)) return id;
-    }
-    return "";
-  }
-  function selectorOf(id) {
-    const found = (design.pick || []).find((one) => one[0] === id);
-    return found ? found[1] : "";
-  }
-  function mark(id) {
-    picked = id || "";
-    document.querySelectorAll(".design-picked").forEach((node) => node.classList.remove("design-picked"));
-    const selector = selectorOf(picked);
-    if (selector) popup.querySelectorAll(selector).forEach((node) => node.classList.add("design-picked"));
-    placeHandle();
-  }
-  function sizeOf(id) {
-    return (design && design.sizes || []).find((one) => one.element === id);
-  }
-  function scale() {
-    return Number(getComputedStyle(document.documentElement).getPropertyValue("--scale")) || 1;
-  }
-  function placeHandle() {
-    if (handle) { handle.remove(); handle = null; }
-    if (!design || !picked) return;
-    const size = sizeOf(picked);
-    const node = popup.querySelector(".design-picked");
-    if (!size || !node) return;
-    const box = node.getBoundingClientRect();
-    handle = element("div");
-    handle.id = "design-handle";
-    handle.style.left = Math.round(Math.min(box.right, innerWidth - 12) - 5) + "px";
-    handle.style.top = Math.round(Math.min(box.bottom, innerHeight - 12) - 5) + "px";
-    handle.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      handle.setPointerCapture(event.pointerId);
-      const start = size.width ? node.getBoundingClientRect().width / scale() : parseFloat(getComputedStyle(node).fontSize) / scale();
-      const x = event.clientX, y = event.clientY;
-      const move = (next) => {
-        const along = size.width ? next.clientX - x : ((next.clientX - x) + (next.clientY - y)) / 3;
-        const value = Math.min(size.high, Math.max(size.low, Math.round((start + along) * 2) / 2));
-        post({ type: "value", key: size.key, value: value });
-      };
-      const done = () => {
-        handle.removeEventListener("pointermove", move);
-        handle.removeEventListener("pointerup", done);
-        handle.removeEventListener("pointercancel", done);
-        post({ type: "valueDone", key: size.key });
-      };
-      handle.addEventListener("pointermove", move);
-      handle.addEventListener("pointerup", done);
-      handle.addEventListener("pointercancel", done);
-    });
-    document.body.appendChild(handle);
-  }
-  /** What a node of an entry or of its headline is as a block or a part: [which, id, parent]. */
-  function movable(node) {
-    for (let at = node; at && at !== popup; at = at.parentElement) {
-      const parent = at.parentElement;
-      if (!parent) break;
-      const list = parent.classList.contains("entry") ? ["entry", design.blocks] : parent.classList.contains("head") ? ["head", design.parts] : null;
-      if (!list) continue;
-      for (const [id, selector] of list[1]) if (at.matches(selector)) return [list[0], id, parent];
-    }
-    return null;
-  }
-  /** The blocks or parts of a parent in the order they stand, each with the box of its first node. */
-  function placesIn(parent, which) {
-    const list = which === "entry" ? design.blocks : design.parts;
-    const seen = new Map();
-    Array.from(parent.children).forEach((child) => {
-      for (const [id, selector] of list) {
-        if (child.matches(selector)) {
-          const box = child.getBoundingClientRect();
-          const was = seen.get(id);
-          seen.set(id, was ? { top: Math.min(was.top, box.top), bottom: Math.max(was.bottom, box.bottom), left: Math.min(was.left, box.left), right: Math.max(was.right, box.right) }
-                           : { top: box.top, bottom: box.bottom, left: box.left, right: box.right });
-        }
-      }
-    });
-    return Array.from(seen.entries()).sort((a, b) => which === "entry" ? a[1].top - b[1].top : (a[1].top - b[1].top) || (a[1].left - b[1].left));
-  }
-  document.addEventListener("click", (event) => {
-    if (!design) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const id = pickOf(event.target);
-    mark(id);
-    post({ type: "pick", element: id });
-  }, true);
-  document.addEventListener("pointerdown", (event) => {
-    if (!design || event.target === handle) return;
-    const found = movable(event.target);
-    if (!found) return;
-    const [which, id, parent] = found;
-    const x = event.clientX, y = event.clientY;
-    let dragging = false, before = null;
-    const nodes = () => Array.from(parent.children).filter((child) => (which === "entry" ? design.blocks : design.parts).some(([one, selector]) => one === id && child.matches(selector)));
-    const move = (next) => {
-      if (!dragging && Math.hypot(next.clientX - x, next.clientY - y) < 6) return;
-      if (!dragging) {
-        dragging = true;
-        nodes().forEach((node) => node.classList.add("design-dragging"));
-        marker = element("div");
-        marker.id = "design-marker";
-        if (which === "head") marker.classList.add("across");
-        document.body.appendChild(marker);
-      }
-      const places = placesIn(parent, which).filter(([one]) => one !== id);
-      before = null;
-      for (const [one, box] of places) {
-        const middle = which === "entry" ? (box.top + box.bottom) / 2 : (box.left + box.right) / 2;
-        if ((which === "entry" ? next.clientY : next.clientX) < middle) { before = [one, box]; break; }
-      }
-      const whole = parent.getBoundingClientRect();
-      if (which === "entry") {
-        const top = before ? before[1].top - 2 : whole.bottom;
-        Object.assign(marker.style, { left: whole.left + "px", width: whole.width + "px", top: top + "px" });
-      } else {
-        const last = places.length ? places[places.length - 1][1] : whole;
-        const left = before ? before[1].left - 3 : last.right + 2;
-        const box = before ? before[1] : last;
-        Object.assign(marker.style, { left: left + "px", top: box.top + "px", height: (box.bottom - box.top) + "px" });
-      }
-    };
-    const done = () => {
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", done);
-      document.removeEventListener("pointercancel", done);
-      if (!dragging) return;
-      nodes().forEach((node) => node.classList.remove("design-dragging"));
-      if (marker) { marker.remove(); marker = null; }
-      post({ type: "move", which: which, id: id, before: before ? before[0] : "" });
-    };
-    document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", done);
-    document.addEventListener("pointercancel", done);
-  }, true);
+  let fontParts = [];
   window.Reader = {
     ask(index) {
       asking = index;
@@ -2853,6 +3248,15 @@
     },
     show(next) {
       asking = -1;
+      picks.clear();
+      partsAt = null;
+      partsHeld = false;
+      stopHolding();
+      tellParts();
+      opened = [];
+      tellOpened();
+      wordAt = null;
+      stopStick();
       // A new result: a word under a resting pointer is not looked up until it moves.
       clearTimeout(hoverTimer);
       if (hoverHeld === null && lastPointer) hoverHeld = { x: lastPointer.x, y: lastPointer.y };
@@ -2861,6 +3265,7 @@
       clearTimeout(autoSay);
       voices.clear();
       model = next || { entries: [] };
+      setStill(model.still);
       if (model.pad !== undefined) pad = !!model.pad;
       if (model.styles !== undefined) dictionaryStyles(model.styles);
       if (model.forgetPictures) pictureStore.clear();
@@ -2949,6 +3354,7 @@
     /** The next tab (1) or the one before (-1), round the row: a controller's R1 and L1. */
     tab(step) {
       if (tabs.length < 2) return;
+      unmarkWord();
       const at = Math.max(0, tabs.findIndex((one) => one.kind === tab));
       choose(tabs[(at + (step < 0 ? tabs.length - 1 : 1)) % tabs.length].kind);
     },
@@ -2958,42 +3364,78 @@
     },
     /** Expands or collapses "more" and <details> sections inside the chosen entry (east on a controller). */
     toggleMore() {
-      // The chosen entry, else the first one this tab shows (the others' entries are hidden).
-      const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
+      const section = chosenSection();
       if (!section) return;
-      // The dictionary the d-pad's left and right are on: opened, or collapsed again.
-      const line = cursorLine(section);
-      if (line && !section.classList.contains("recall")) {
-        line.click();
-        markLine(section, line);
-        post({ type: "feedback", kind: "step" });
-        reportSoon();
-        return;
+      const work = moreWork(section);
+      if (work) { letGoOfParts(); work(); }
+    },
+    /**
+     * East pressed ([release] false) and let go again. A tap is toggleMore; held for MORE_HOLD_MS
+     * on an inflected word it opens the word's parts, or closes them, and nothing else does. On a
+     * word without parts the press acts at once.
+     */
+    morePress() {
+      stopHolding();
+      const section = chosenSection();
+      if (!section || !section.querySelector(".reasons.opens")) { this.toggleMore(); return; }
+      moreMark = section.querySelector(".reasons .key-mark.hold");
+      if (moreMark) {
+        void moreMark.offsetWidth;
+        moreMark.classList.add("holding");
       }
-      const more = Array.from(section.querySelectorAll(".more, .sense-more, .dictionary-name.folded, .more-tags, .more-frequencies"))
-        .find((el) => el.offsetParent !== null);
-      if (more) {
-        more.click();
-        post({ type: "feedback", kind: "step" });
-        reportSoon();
-        return;
-      }
-      const closed = section.querySelector("details:not([open])");
-      if (closed) {
-        grow(section, () => { closed.open = true; });
-        post({ type: "feedback", kind: "step" });
-        return;
-      }
-      const opened = Array.from(section.querySelectorAll("details[open]"));
-      if (opened.length) {
-        grow(section, () => { opened[opened.length - 1].open = false; });
-        post({ type: "feedback", kind: "step" });
-        return;
-      }
-      if (section.classList.contains("all")) {
-        grow(section, () => section.classList.remove("all"));
-        post({ type: "feedback", kind: "step" });
-      }
+      moreTimer = setTimeout(() => { stopHolding(); toggleParts(section); }, MORE_HOLD_MS);
+    },
+    moreRelease() {
+      if (!moreTimer) return;
+      stopHolding();
+      this.toggleMore();
+    },
+    /**
+     * South: collapses what was opened last in the chosen entry, one thing a press. False when
+     * nothing is open there, and south is the app's (back, then closed).
+     */
+    collapse() {
+      stopHolding();
+      const section = chosenSection();
+      const last = lastOpened(section);
+      if (!last) return false;
+      const parts = last.close === toggleParts;
+      last.close(section);
+      if (last.at && last.at.isConnected) bringIntoView(section, last.at.getBoundingClientRect());
+      if (!parts) post({ type: "feedback", kind: "step" }); // toggleParts says it itself
+      tellOpened();
+      return true;
+    },
+    /** L1 (-1) and R1 (1) while the parts are open: the piece before or after. False at an end. */
+    part(step) {
+      const at = partAlong(step < 0 ? -1 : 1);
+      const section = at < 0 ? null : activeRoot().querySelector('.entry[data-index="' + partsAt.index + '"]');
+      if (!section) return false;
+      goToPart(section, at);
+      return true;
+    },
+    /**
+     * Where the controller's right stick is (-1 to 1, down positive): it goes from word to word
+     * of the meanings, on and on while it is held. East (toggleMore) then looks the word up.
+     */
+    stick(x, y) {
+      const most = Math.max(Math.abs(x), Math.abs(y));
+      if (most < (stickWay ? STICK_OFF : STICK_ON)) { stopStick(); return; }
+      const across = Math.abs(x) > Math.abs(y);
+      const dx = across ? Math.sign(x) : 0, dy = across ? 0 : Math.sign(y);
+      if (stickWay === dx + "," + dy) return;
+      stopStick();
+      stickWay = dx + "," + dy;
+      const go = (wait) => {
+        if (stepWord(dx, dy)) stickTimer = setTimeout(() => go(STICK_REPEAT_MS), wait);
+      };
+      go(STICK_WAIT_MS);
+    },
+    /** Puts the sense or the dictionary the controller is at on the card, or takes it off again. */
+    pick() {
+      const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
+      const node = wordAt && wordAt.node.isConnected ? wordAt.node.parentElement.closest("[data-pick]") : cursorLine(section);
+      if (node && node.dataset.pick) togglePick(node, Number(node.closest(".entry").dataset.index));
     },
     /**
      * The next entry (1) or the one before (-1) of the tab, for the controller's d-pad
@@ -3001,6 +3443,8 @@
      * on to what is left of it.
      */
     entry(step) {
+      unmarkWord();
+      letGoOfParts();
       if (isAndroid && !model.choose) {
         model.choose = true;
         popup.classList.add("choosing");
@@ -3067,14 +3511,15 @@
       // The controller's own letters for the marks (model.keys), known once it was used.
       if (keys) {
         model.keys = keys;
-        popup.querySelectorAll(".card .key-mark, .say .key-mark").forEach((mark) => {
-          mark.textContent = keyOf(mark.parentNode.dataset.kind);
+        popup.querySelectorAll(".card .key-mark, .say .key-mark, .pick .key-mark").forEach((mark) => {
+          mark.textContent = keyOf(mark.parentNode.dataset.kind || "pick");
           mark.style.display = mark.textContent ? "" : "none"; // no button for it
         });
         const left = popup.querySelector(".tabs .key-mark.left");
         const right = popup.querySelector(".tabs .key-mark.right");
         if (left) left.textContent = keyOf("left") || "L";
         if (right) right.textContent = keyOf("right") || "R";
+        popup.querySelectorAll(".hold-key").forEach((mark) => { mark.textContent = keyOf("more"); });
       }
       remeasureMarks(); // the L and R marks came or went, and the tabs moved with them
     },
@@ -3169,7 +3614,6 @@
         seeThroughGround();
       }
       reportSoon();
-      if (design) requestAnimationFrame(placeHandle);
     },
     scrollTo(y) {
       popup.scrollTop = y;
@@ -3180,22 +3624,22 @@
       popup.scrollTop += dy;
       reportSoon();
     },
-    /** The customiser's preview: its elements, blocks and sizes (config), or off (null). */
-    design(config) {
-      design = config || null;
-      document.documentElement.classList.toggle("designing", !!design);
-      if (design) designStyle();
-      mark(design ? picked : "");
-    },
-    /** The element the customiser shows the settings of, marked in the preview. */
-    pick(id) {
-      if (design) mark(id);
+    /**
+     * A font the app brings, for a style that names it: [part] of its file in base64, in as many
+     * calls as it takes, [last] with the last of them. The text is drawn in it once it is in.
+     */
+    font(family, part, last) {
+      fontParts.push(part);
+      if (!last) return;
+      const face = new FontFace(family, "url(data:font/ttf;base64," + fontParts.join("") + ")");
+      fontParts = [];
+      face.load().then((ready) => { document.fonts.add(ready); reportSoon(); }, () => {});
     },
   };
   // Prevent mouse/trackpad clicks inside the popup from stealing Win32 focus into WebView2
   // (which would drop Steam Input out of Gamepad mode into desktop mouse mode).
   popup.addEventListener("mousedown", (event) => {
-    if (!design) event.preventDefault();
+    event.preventDefault();
   });
   // Scroll-only scrollbar thumb: visible while actively scrolling, hidden at rest.
   let scrollHideTimer = 0;

@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Looper
+import android.view.KeyEvent
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.text.Spanned
@@ -36,6 +37,7 @@ import org.readers.app.reader.stats.LineAccounting
 import org.readers.app.reader.stats.ReadingCounters
 import org.readers.app.reader.ui.AudioPromptView
 import org.readers.app.reader.ui.LookupLayer
+import org.readers.app.reader.ui.PopupKeys
 import org.readers.app.reader.ui.LookupPopupView
 import org.readers.app.reader.ui.ReaderHost
 import org.readers.app.reader.ui.ReaderOverlay
@@ -190,6 +192,7 @@ class ScreenTextOverlayTest {
     @After
     fun tearDown() {
         anki?.close()
+        root.removeAllViews() // else this overlay answers lookup mode in the tests after it
         Miner.forget()
         Miner.mediaOverride = null
         runningGame("")
@@ -542,6 +545,157 @@ class ScreenTextOverlayTest {
     }
 
     @Test
+    fun aLookupInAChoiceStopsAtItsAnswer() {
+        installDictionary(""",["はい","はい","int","",5,["yes"],6,""],["廃位","はいい","n","",9,["dethronement"],7,""]""")
+        touchPlay()
+        showInGame()
+        showChoice()
+        val (x, y) = answerCentre(0)
+        press(x, y, 800)
+        val popup = awaitPopup("yes")
+        assertFalse(TestSupport.allText(popup).contains("dethronement"))
+    }
+
+    @Test
+    fun lookupModeMakesAnAnswersWordNoLongerThanTheAnswer() {
+        installDictionary(""",["はい","はい","int","",5,["yes"],6,""],["は","は","prt","",5,["topic"],8,""],["廃位","はいい","n","",9,["dethronement"],7,""]""")
+        showInGame()
+        showChoice()
+        val armedBefore = ReadMode.armed
+        val choicesBefore = ReadMode.choicesUp
+        ReadMode.armed = { true }
+        ReadMode.choicesUp = { false }
+        try {
+            ReadMode.start()
+            TestSupport.await("lookup mode to mark a word") { layer.marks.isNotEmpty() }
+            // The choice stands above the message: three rows up to はい, two cells wide. The other
+            // answers are not in the dictionary and get no mark; this one follows its lookup.
+            repeat(3) { overlay.onReadKey(ReadMode.Key.UP) }
+            TestSupport.await("the mark on はい") { layer.marks.singleOrNull()?.top == scaleY(60f) }
+            assertEquals(scaleX(150f), layer.marks.single().left, 0.5f)
+            assertEquals(scaleX(182f), layer.marks.single().right, 0.5f)
+            // Longer changes nothing at the answer's end, so shorter leaves は alone.
+            overlay.onReadKey(ReadMode.Key.LONGER)
+            overlay.onReadKey(ReadMode.Key.SHORTER)
+            TestSupport.await("the mark on は alone") { layer.marks.singleOrNull()?.right == scaleX(166f) }
+        } finally {
+            ReadMode.stop()
+            ReadMode.armed = armedBefore
+            ReadMode.choicesUp = choicesBefore
+        }
+    }
+
+    /** Lookup mode, started over the game's text, for the length of [body]. */
+    private fun inLookupMode(body: () -> Unit) {
+        val armedBefore = ReadMode.armed
+        val choicesBefore = ReadMode.choicesUp
+        ReadMode.armed = { true }
+        ReadMode.choicesUp = { false }
+        // The popup stays up for as long as a test waits.
+        PreferenceManager.getDefaultSharedPreferences(activity).edit().putInt(ReaderSettings.KEY_POPUP_AUTOHIDE, 0).commit()
+        try {
+            ReadMode.start()
+            TestSupport.await("lookup mode to mark a word") { layer.marks.isNotEmpty() }
+            body()
+        } finally {
+            ReadMode.stop()
+            ReadMode.armed = armedBefore
+            ReadMode.choicesUp = choicesBefore
+        }
+    }
+
+    private fun leave(ms: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+        TestSupport.idle()
+        Thread.sleep(150) // the count is written on the lookups' own thread
+    }
+
+    /** The words counted as looked up, and how often. */
+    private fun counted(): Map<String, Int> =
+        ReaderSession.database(activity).oftenLookedUp(1, 100).associate { it.expression to it.count }
+
+    @Test
+    fun southClosesThePopupInLookupModeAndOnlyTheNextPressIsTheGames() {
+        installDictionary()
+        showInGame()
+        fun south(action: Int) = ReadMode.onKey(KeyEvent(action, KeyEvent.KEYCODE_BUTTON_A), inGame = true)
+        inLookupMode {
+            TestSupport.await("the popup of the word it waits on") { PopupKeys.isOpen }
+            assertTrue("the press that closes the popup", south(KeyEvent.ACTION_DOWN))
+            assertFalse(PopupKeys.isOpen)
+            assertTrue("still held", south(KeyEvent.ACTION_DOWN))
+            assertTrue("let go", south(KeyEvent.ACTION_UP))
+            leave(1000)
+            assertFalse("the popup stays closed", PopupKeys.isOpen)
+            assertTrue(ReadMode.active)
+            assertFalse("the next press is the game's", south(KeyEvent.ACTION_DOWN))
+            assertFalse(south(KeyEvent.ACTION_UP))
+        }
+    }
+
+    @Test
+    fun lookupModeCountsAWordMovedToAndNotTheOneItWaitsOn() {
+        installDictionary()
+        showInGame()
+        inLookupMode {
+            // The word it put itself on, however long the line is read.
+            leave(10 * LookupLayer.COUNT_STEPPED_AFTER_MS)
+            assertEquals(emptyMap<String, Int>(), counted())
+            val first = layer.marks.first().left
+            repeat(2) { overlay.onReadKey(ReadMode.Key.RIGHT) } // over は, which has no entry, to 良い
+            TestSupport.await("the next word's mark") { layer.marks.isNotEmpty() && layer.marks.first().left != first }
+            leave(LookupLayer.COUNT_AFTER_MS)
+            assertEquals("passing by", emptyMap<String, Int>(), counted())
+            leave(LookupLayer.COUNT_STEPPED_AFTER_MS)
+            TestSupport.await("the word moved to, counted") { counted() == mapOf("良い" to 1) }
+        }
+    }
+
+    @Test
+    fun lookupModeCountsTheWordItWaitsOnWhenItsPopupIsUsed() {
+        installDictionary()
+        showInGame()
+        inLookupMode {
+            leave(LookupLayer.COUNT_STEPPED_AFTER_MS)
+            assertEquals(emptyMap<String, Int>(), counted())
+            overlay.onReadScroll(40)
+            TestSupport.await("the word whose popup was scrolled, counted") { counted() == mapOf("今日" to 1) }
+        }
+    }
+
+    @Test
+    fun anIgnoredWordIsNotUnknownInLookupMode() {
+        useAnki() // with no cards: every word is new
+        installDictionary()
+        showInGame()
+        // The deck is read once a word was asked about.
+        centreOf(5).let { (x, y) -> tap(x, y) }
+        awaitPopup("weather")
+        TestSupport.await("the mark of a word not in Anki") { markedUnknown("天気") }
+        tap(5f, 5f)
+        val settings = ReaderSettings(activity)
+        inLookupMode { assertEquals("the first new word, 今日", scaleX(40f), layer.marks.first().left, 0.5f) }
+        val today = org.readers.app.reader.store.LookedUpWord("今日", "きょう", 0)
+        settings.setIgnored(today, true)
+        inLookupMode { assertEquals("the next new word, 良い", scaleX(88f), layer.marks.first().left, 0.5f) }
+        settings.setIgnored(today, false)
+        assertTrue(settings.ignoredWords.isEmpty())
+        inLookupMode { assertEquals("今日 again", scaleX(40f), layer.marks.first().left, 0.5f) }
+    }
+
+    @Test
+    fun theWordsLookedUpMostAreSiftedToVocabulary() {
+        installDictionary(""",["は","は","prt","",5,["topic"],8,""]""")
+        val db = ReaderSession.database(activity)
+        repeat(4) { db.countLookup("は", "は", "TEST-1", it.toLong()) }
+        repeat(2) { db.countLookup("天気", "てんき", "TEST-1", it.toLong()) }
+        db.countLookup("天気", "てんき", "TEST-2", 9)
+        repeat(5) { db.countLookup("散歩", "さんぽ", "TEST-2", it.toLong()) }
+        val kept = org.readers.app.reader.ui.OftenWords.sift(activity, db.oftenLookedUp(3, 100))
+        assertEquals(listOf("散歩" to 5, "天気" to 3), kept.map { it.expression to it.count })
+    }
+
+    @Test
     fun touchPlayLeavesTheAppsOwnButtonOverTheGameItsTouches() {
         touchPlay()
         showInGame()
@@ -603,6 +757,31 @@ class ScreenTextOverlayTest {
         assertEquals(View.GONE, popup().visibility)
         assertTrue(layer.marks.isEmpty())
         assertEquals(0, gameTaps)
+    }
+
+    @Test
+    fun aTapOnASpaceBetweenWordsLooksNothingUp() {
+        installDictionary()
+        val spaced = PresentedLine(line.copy(text = text.replace("は", "\u3000")), presented.accounting, presented.backlogId)
+        overlay.onLine(spaced)
+        ReaderSession.screen.adoptLine(spaced)
+        ReaderSession.screen.applyLayout(layout)
+        overlay.onScreenTextChanged()
+        layout()
+        val (x, y) = centreOf(0)
+        tap(x, y)
+        awaitPopup("今日")
+
+        val (x2, y2) = centreOf(2) // the space
+        tap(x2, y2)
+        assertEquals(View.GONE, popup().visibility)
+        assertEquals(0, gameTaps)
+
+        // Played by touch it goes on, as a tap beside the text does.
+        touchPlay()
+        tap(x2, y2)
+        assertEquals(View.GONE, popup().visibility)
+        assertEquals(1, goneOn)
     }
 
     @Test
@@ -780,7 +959,7 @@ class ScreenTextOverlayTest {
         // The word is in Anki now: the box shows the open book, and the book shows the note.
         TestSupport.await("the book") { bookBox() != null }
         assertNull(addBox())
-        assertEquals("Card added", ShadowToast.getTextOfLatestToast())
+        TestSupport.await("the card's answer") { ShadowToast.getTextOfLatestToast() == "Card added" }
         bookBox()!!.performClick()
         TestSupport.await("Anki's browser to be asked for") { stub.received("guiBrowse").isNotEmpty() }
         assertEquals(
@@ -788,6 +967,60 @@ class ScreenTextOverlayTest {
             stub.received("guiBrowse").single().getJSONObject("params").getString("query")
         )
         assertEquals("none of this touched the game", 0, gameTaps)
+    }
+
+    /** An Anki that takes its time does not keep the plus busy: the book is there while the card is sent. */
+    @Test
+    fun theBookIsThereWhileTheCardIsStillOnItsWay() {
+        val stub = useAnki()
+        installDictionary()
+        showInGame()
+        centreOf(5).let { (x, y) -> tap(x, y) }
+        awaitPopup("weather")
+        TestSupport.await("Anki to be asked about the word") { queries(stub).isNotEmpty() }
+        ShadowToast.reset()
+        stub.delayMs = 700
+        addBox()!!.performClick()
+        TestSupport.await("the book") { bookBox() != null }
+        assertTrue("the note is not in Anki yet", stub.received("addNote").isEmpty())
+        assertNull("nothing is said before Anki has answered", ShadowToast.getTextOfLatestToast())
+
+        // Pressed now, the book opens the note as soon as there is one.
+        bookBox()!!.performClick()
+        TestSupport.idle()
+        assertTrue(stub.received("guiBrowse").isEmpty())
+
+        // The same word looked up again meanwhile: still the book, so that it is not added twice.
+        tap(1700f, 60f)
+        TestSupport.await("the popup to close") { popup().visibility != View.VISIBLE }
+        centreOf(5).let { (x, y) -> tap(x, y) }
+        awaitPopup("weather")
+        assertTrue("the note is still not in Anki", ShadowToast.getTextOfLatestToast() == null)
+        assertNotNull(bookBox())
+        assertNull(addBox())
+
+        TestSupport.await("the card's answer") { ShadowToast.getTextOfLatestToast() == "Card added" }
+        TestSupport.await("the note") { stub.received("guiBrowse").isNotEmpty() }
+        assertEquals(1, stub.received("addNote").size)
+        assertNotNull(bookBox())
+    }
+
+    @Test
+    fun aCardAnkiRefusesGivesThePlusBack() {
+        val stub = useAnki()
+        installDictionary()
+        showInGame()
+        centreOf(5).let { (x, y) -> tap(x, y) }
+        awaitPopup("weather")
+        TestSupport.await("Anki to be asked about the word") { queries(stub).isNotEmpty() }
+        stub.delayMs = 300
+        stub.requiredKey = "another"
+        addBox()!!.performClick()
+        TestSupport.await("the book") { bookBox() != null }
+        TestSupport.await("the plus") { addBox() != null }
+        assertNull(bookBox())
+        assertTrue(stub.received("addNote").isEmpty())
+        assertTrue("and it can be pressed again", addBox()!!.isEnabled)
     }
 
     @Test
@@ -961,8 +1194,8 @@ class ScreenTextOverlayTest {
         assertEquals(listOf("天気"), popup().trail)
         assertFalse("whole=true must not include shorter prefix match", TestSupport.allText(nested).contains("weather\n"))
         assertFalse("whole=true must filter out shorter prefix entry", TestSupport.allText(nested).contains("てんき\n"))
-        // Immediately after nested lookup, knownNow with rootLength=2 recognises the note in AnkiIndex.
-        assertNotNull("askAnki must use rootLength so the indexed sentence note matches", bookBox())
+        // The note is found only with rootLength=2, by the copy of the deck or, before it is read, by Anki.
+        TestSupport.await("the sentence's note, found with the game word's length") { bookBox() != null }
 
         // If a back lookup finds nothing (e.g. dictionary disabled), trail and popup must stay intact.
         val db = DictionaryStore.get(activity).database
@@ -997,7 +1230,7 @@ class ScreenTextOverlayTest {
         TestSupport.idle()
         addBox()!!.performClick()
         TestSupport.await("the book") { bookBox() != null }
-        assertEquals("Already in Anki", ShadowToast.getTextOfLatestToast())
+        TestSupport.await("the card's answer") { ShadowToast.getTextOfLatestToast() == "Already in Anki" }
         assertTrue("AnkiConnect Android would have added it: it must not be asked to", stub.received("addNote").isEmpty())
         assertNull(addBox())
     }
@@ -1017,11 +1250,10 @@ class ScreenTextOverlayTest {
         TestSupport.snapshot(root, 1920, 1080, "popup-box-away")
         assertNull(bookBox())
         addBox()!!.performClick()
-        TestSupport.await("the failure to be reported") {
-            ShadowToast.getTextOfLatestToast()?.startsWith("Couldn't add card") == true
+        TestSupport.await("the card to be kept for later") {
+            ShadowToast.getTextOfLatestToast() == "Anki not reachable. Card saved for later"
         }
-        assertNotNull("the plus is there to try again", addBox())
-        assertTrue(addBox()!!.isEnabled)
+        assertEquals("天気", Miner.queue(activity).jobs().single().job.title)
     }
 
     /** What the box shows: "Ring" while Anki is asked, "Away", or the plus or book itself. */
@@ -1445,7 +1677,7 @@ class ScreenTextOverlayTest {
         assertTrue("nothing was stored in Anki's media", stub.received("storeMediaFile").isEmpty())
         assertFalse("the clip is removed", clips.made.single().exists())
         TestSupport.await("the book") { bookBox() != null }
-        assertEquals("Card added", ShadowToast.getTextOfLatestToast())
+        TestSupport.await("the card's answer") { ShadowToast.getTextOfLatestToast() == "Card added" }
         assertEquals("none of this touched the game", 0, gameTaps)
     }
 
@@ -1545,6 +1777,16 @@ class ScreenTextOverlayTest {
         TestSupport.await("the note to be sent") { stub.received("addNote").isNotEmpty() }
         assertEquals("今日は良い天気だ散歩に行こう", sentNote(stub).getString("Expression"))
         assertTrue(sentNote(stub).getString("SentenceAudio").startsWith("[sound:"))
+
+        // The card is taken back out of Anki, once.
+        TestSupport.await("the card to be the last one made") { Miner.canUndo }
+        val answers = ArrayList<Pair<Boolean, String?>>()
+        Miner(activity).undo { undone, failure -> answers += undone to failure }
+        Miner(activity).undo { undone, failure -> answers += undone to failure }
+        TestSupport.await("both answers") { answers.size == 2 }
+        assertEquals(listOf(true to null, false to null), answers.toList())
+        val removed = stub.received("deleteNotes").single().getJSONObject("params").getJSONArray("notes")
+        assertEquals(1, removed.length())
     }
 
     @Test

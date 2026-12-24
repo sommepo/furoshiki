@@ -4,12 +4,13 @@
 package io.github.sommepo.furoshiki.ocr
 
 import android.content.Context
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONObject
 
 /** The engines a game's text is read with. */
 enum class OcrEngine(val id: String) {
-    /** An OCR service on another machine: Furochibi's on a home server, or the OCR helper on a computer. */
+    /** An OCR service on another machine, such as Furochibi's on a home server. */
     SERVICE("service"),
 
     /** meikiocr on this device ([MeikiOcr]), with nothing sent anywhere. */
@@ -49,9 +50,7 @@ data class OcrSettings(val engine: String = "", val address: String = "", val to
         fun read(context: Context): OcrSettings = parse(runCatching { file(context).readText() }.getOrDefault(""))
 
         fun write(context: Context, settings: OcrSettings) {
-            val next = File(file(context).path + ".new")
-            next.writeText(settings.toJson())
-            if (!next.renameTo(file(context))) file(context).writeText(settings.toJson())
+            file(context).replaceText(settings.toJson())
         }
 
         /** An address as typed made one to ask: a scheme where none was given, no slash at its end. */

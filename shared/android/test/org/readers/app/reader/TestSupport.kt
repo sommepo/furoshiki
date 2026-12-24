@@ -20,6 +20,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import org.json.JSONArray
 import org.json.JSONObject
+import org.readers.app.reader.anki.AnkiConnectClient
 import org.robolectric.Shadows.shadowOf
 
 /** Helpers shared by the reader's Robolectric tests. */
@@ -142,6 +143,15 @@ class AnkiConnectStub {
     @Volatile
     var noteFields: Map<Long, Map<String, String>> = emptyMap()
 
+    /** How many times the browser is refused because the collection is busy. */
+    @Volatile
+    var busyBrowses = 0
+
+    /** An answer about more notes than this says it is longer than the client reads. */
+    @Volatile
+    var largestPage = Int.MAX_VALUE
+    private var tooLarge = false
+
     /** Requests of one kind received so far. */
     fun received(action: String): List<JSONObject> =
         synchronized(requests) { requests.filter { it.getString("action") == action } }
@@ -226,7 +236,13 @@ class AnkiConnectStub {
                 "multi" -> JSONArray().apply {
                     val actions = params!!.getJSONArray("actions")
                     for (i in 0 until actions.length()) {
-                        val query = actions.getJSONObject(i).getJSONObject("params").getString("query")
+                        val one = actions.getJSONObject(i)
+                        // The key is asked for in every action of a multi, as AnkiConnect does.
+                        if (requiredKey != null && one.optString("key") != requiredKey) {
+                            put(JSONObject().put("result", JSONObject.NULL).put("error", "valid api key must be provided"))
+                            continue
+                        }
+                        val query = one.getJSONObject("params").getString("query")
                         put(JSONObject().put("result", JSONArray(find(query))).put("error", JSONObject.NULL))
                     }
                 }
@@ -247,6 +263,13 @@ class AnkiConnectStub {
                 else -> JSONObject.NULL
             }
             reply.put("result", result).put("error", JSONObject.NULL)
+            if (action == "guiBrowse" && busyBrowses > 0) {
+                busyBrowses--
+                reply.put("result", JSONObject.NULL).put("error", "A collection operation is active.")
+            }
+            if (action == "notesInfo" && params!!.getJSONArray("notes").length() > largestPage) {
+                tooLarge = true
+            }
         }
         val bytes = reply.toString().toByteArray(Charsets.UTF_8)
         val reason = if (status == 200) "OK" else "Error"
@@ -254,7 +277,7 @@ class AnkiConnectStub {
             val framingHeader = when (framing) {
                 "chunked" -> "Transfer-Encoding: chunked\r\n"
                 "close" -> ""
-                else -> "Content-Length: ${bytes.size}\r\n"
+                else -> "Content-Length: ${if (tooLarge) AnkiConnectClient.MAX_REPLY_BYTES + 1 else bytes.size}\r\n"
             }
             write(
                 (
@@ -273,9 +296,10 @@ class AnkiConnectStub {
                     at += size
                 }
                 write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
-            } else {
+            } else if (!tooLarge) {
                 write(bytes)
             }
+            tooLarge = false
             flush()
         }
     }

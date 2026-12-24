@@ -1,0 +1,21 @@
+{
+ "title": "Soul Link EXTENSION",
+ "english": "Soul Link Extension",
+ "ids": [
+  "SLPM-66437"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v617",
+ "anilist": null,
+ "guide": null,
+ "jiten": 114805,
+ "jiten_figures": {
+  "difficulty": 2.36,
+  "words": 400831,
+  "decks": [
+   114805
+  ],
+  "fetched": "2026-12-21"
+ }
+}

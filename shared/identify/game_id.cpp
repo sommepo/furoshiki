@@ -3,6 +3,9 @@
 
 #include "game_id.h"
 
+#include "kirikiri.h"
+#include "nscripter.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -354,6 +357,86 @@ private:
     uint64_t first_;
     uint32_t unit_;
     Layout layout_;
+};
+
+/// A compressed disc image (.cso): "CISO", the frames' size at 16, the version at 20 and the
+/// places' shift at 21, then each frame's place in the file. The top bit marks a frame that is
+/// stored as it is; the others are raw deflate data.
+class CsoTrack final : public Track {
+public:
+    /// Null for what is no .cso of version 0 or 1 (version 2 mixes in LZ4).
+    static std::unique_ptr<Track> Open(const FilePtr& file) {
+        uint8_t header[24];
+        if (!ReadAt(file.get(), 0, header, sizeof(header)) || std::memcmp(header, "CISO", 4) != 0 || header[20] > 1) {
+            return {};
+        }
+        const uint32_t frame = Le32(header + 16);
+        if (frame < SectorBytes || frame > (1u << 20) || (frame & (frame - 1)) != 0 || header[21] > 31) {
+            return {};
+        }
+        return std::unique_ptr<Track>(new CsoTrack(file, Le64(header + 8), frame, header[21]));
+    }
+
+    bool Read(uint32_t sector, uint8_t* out) override {
+        const uint64_t offset = static_cast<uint64_t>(sector) * SectorBytes;
+        if (offset + SectorBytes > size_ || (offset / frame_.size() != current_ && !ReadFrame(offset / frame_.size()))) {
+            return false;
+        }
+        std::memcpy(out, frame_.data() + offset % frame_.size(), SectorBytes);
+        return true;
+    }
+
+private:
+    CsoTrack(FilePtr file, uint64_t size, uint32_t frame, uint8_t shift)
+        : file_(std::move(file)), size_(size), shift_(shift), frame_(frame) {}
+
+    bool ReadFrame(uint64_t number) {
+        current_ = UINT64_MAX;
+        uint8_t places[8];
+        if (!ReadAt(file_.get(), 24 + number * 4, places, sizeof(places))) {
+            return false;
+        }
+        const uint64_t start = static_cast<uint64_t>(Le32(places) & 0x7FFFFFFF) << shift_;
+        const uint64_t end = static_cast<uint64_t>(Le32(places + 4) & 0x7FFFFFFF) << shift_;
+        if ((Le32(places) & 0x80000000) != 0) {
+            // The image's last frame may be cut short.
+            const size_t stored = static_cast<size_t>(std::min<uint64_t>(frame_.size(), size_ - number * frame_.size()));
+            if (!ReadAt(file_.get(), start, frame_.data(), stored)) {
+                return false;
+            }
+        } else {
+            // Packed data is no longer than the frame, but for the padding that the shift makes.
+            if (end <= start || end - start > frame_.size() + (uint64_t{1} << shift_) || end - start > (2u << 20)) {
+                return false;
+            }
+            Bytes packed(static_cast<size_t>(end - start));
+            if (!Seek(file_.get(), start)) {
+                return false;
+            }
+            packed.resize(std::fread(packed.data(), 1, packed.size(), file_.get()));
+            z_stream stream{};
+            if (packed.empty() || inflateInit2(&stream, -MAX_WBITS) != Z_OK) {
+                return false;
+            }
+            stream.next_in = packed.data();
+            stream.avail_in = static_cast<uInt>(packed.size());
+            stream.next_out = frame_.data();
+            stream.avail_out = static_cast<uInt>(frame_.size());
+            const int said = inflate(&stream, Z_FINISH);
+            inflateEnd(&stream);
+            if (said != Z_STREAM_END) {
+                return false;
+            }
+        }
+        current_ = number;
+        return true;
+    }
+
+    FilePtr file_;
+    uint64_t size_;
+    uint8_t shift_;
+    Bytes frame_;
+    uint64_t current_ = UINT64_MAX;
 };
 
 /// A disc's data tracks in their order (audio tracks are left out).
@@ -1089,6 +1172,34 @@ std::optional<Bytes> WholeFile(const std::filesystem::path& path, uint32_t most)
     return data;
 }
 
+/// Whether a file with this name (in lower case) is in the folder, whatever its case there: the
+/// games are Windows', the file systems they are copied to tell capitals from small letters.
+bool HasFile(const std::filesystem::path& folder, std::string_view name) {
+    std::error_code error;
+    for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error)) {
+        if (Lower(Utf8Of(entry->path().filename())) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A Lucifen game's program: an .exe with the engine's SCRIPT.LPK beside it and the name of the
+/// file the engine reads first in it. The settings program beside it has not that name.
+bool IsLucifenProgram(const std::string& path) {
+    const std::filesystem::path file = PathOf(path);
+    if (!HasFile(file.parent_path(), "script.lpk")) {
+        return false;
+    }
+    const std::optional<Bytes> data = WholeFile(file, 16u << 20);
+    // A game's settings program names the settings file as well, but loads no scripts.
+    static constexpr std::string_view Settings{"SCRIPT\\LL_APP.INF\0", 18}, Scripts{".SOB\0", 5};
+    const auto names = [&data](std::string_view name) {
+        return std::search(data->begin(), data->end(), name.begin(), name.end()) != data->end();
+    };
+    return data && names(Settings) && names(Scripts);
+}
+
 /// A BGI (Ethornell) game's program: an .exe with the engine's sysprg.arc beside it and
 /// "Ethornell" in its version information (UTF-16, as the resources keep it). Its ID is read by
 /// the OpenBGI core from the game's archives; the other programs beside it (a movie player, an
@@ -1180,6 +1291,17 @@ Result IdentifyPath(const std::string& path, Game& game, int depth) {
         disc.data.push_back(std::move(track));
         return IdentifyDisc(disc, game);
     }
+    if (extension == "cso") {
+        const FilePtr opened = Open(path);
+        std::unique_ptr<Track> track = opened ? CsoTrack::Open(opened) : nullptr;
+        if (track) {
+            disc.data.push_back(std::move(track));
+            if (IdentifyDisc(disc, game) == Result::Found) {
+                return Result::Found;
+            }
+        }
+        return Result::Unknown; // its core may read what this does not
+    }
     if (extension == "cue") {
         return OpenCue(path, disc) ? IdentifyDisc(disc, game) : Result::NotAGame;
     }
@@ -1207,8 +1329,8 @@ Result IdentifyPath(const std::string& path, Game& game, int depth) {
         const std::optional<Bytes> sfo = ZipEntry(path, "sce_sys/param.sfo", 1 << 16, is_zip);
         return sfo ? VitaOfSfo(*sfo, game) : Result::NotAGame;
     }
-    if (extension == "exe" && IsBgiProgram(path)) {
-        return Result::Unknown; // the OpenBGI core's to identify
+    if (extension == "exe" && !EngineOfProgram(path).empty()) {
+        return Result::Unknown; // the engine's core gives its ID
     }
     // Programs and homebrew: no core gives them an ID a script could be for.
     if (extension == "elf" || extension == "prx" || extension == "exe" || extension == "psexe" ||
@@ -1235,15 +1357,25 @@ Result IdentifyFile(const std::string& path, Game& game) {
 }
 
 std::string ConsoleOfExtension(const std::string& extension) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 12> consoles{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 15> consoles{{
         {"nsp", "switch"}, {"xci", "switch"}, {"nca", "switch"}, {"nro", "switch"},
         {"ain", "system4"}, {"vpk", "psvita"}, {"3ds", "3ds"}, {"cci", "3ds"}, {"cxi", "3ds"},
-        {"nds", "nds"}, {"gdi", "dc"}, {"cdi", "dc"},
+        {"zcci", "3ds"}, {"cia", "3ds"}, {"cso", "psp"}, {"nds", "nds"}, {"gdi", "dc"}, {"cdi", "dc"},
     }};
     for (const auto& [type, console] : consoles) {
         if (extension == type) {
             return std::string(console);
         }
+    }
+    return {};
+}
+
+std::string EngineOfProgram(const std::string& path) {
+    if (IsBgiProgram(path)) {
+        return "bgi";
+    }
+    if (IsLucifenProgram(path)) {
+        return "lucifen";
     }
     return {};
 }

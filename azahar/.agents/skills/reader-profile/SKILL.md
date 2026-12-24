@@ -107,7 +107,7 @@ screenshots for several minutes of play (`tools/reader/play.py`). Check at least
 - loading a state emits nothing by itself;
 - a deliberately wrong build check is refused with a clear message.
 
-Then build the APK (`tools/reader/build-android.sh`) so the profile is bundled. On a
+Furoshiki's next build for Android (`android/tools/build.sh`) bundles the profile. On a
 device, a profile can also be installed with Reader settings → Game scripts → Install from
 a file (it goes to the app's own folder, `Android/data/<the app's ID>/files/reader/profiles/`)
 and reloaded from the in-game Reader menu without rebuilding.

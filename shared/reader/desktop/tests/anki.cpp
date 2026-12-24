@@ -310,6 +310,24 @@ TEST_CASE("AnkiConnectClient: what goes wrong is said", "[reader][anki]") {
     REQUIRE_THROWS_AS(wrong.Version(), AnkiError);
 }
 
+TEST_CASE("AnkiConnectClient: the key goes with every question of a multi, and a refused one is told apart", "[reader][anki]") {
+    {
+        Stand stand(Ok(R"({"result": [{"result": [5], "error": null}, {"result": [], "error": null}], "error": null})"));
+        AnkiConnectClient client(Url(stand), QStringLiteral("secret"));
+        REQUIRE(client.FindNotesEach(QStringLiteral("Mining"), QStringLiteral("Front"), {Q(u"道"), Q(u"面")}) ==
+                QList<QList<qint64>>{{5}, {}});
+        stand.wait();
+        const QJsonArray actions = Sent(stand).value(QStringLiteral("params")).toObject().value(QStringLiteral("actions")).toArray();
+        REQUIRE(actions.size() == 2);
+        for (const QJsonValue& action : actions) {
+            REQUIRE(action.toObject().value(QStringLiteral("key")).toString() == QStringLiteral("secret"));
+        }
+    }
+    Stand stand(Ok(R"({"result": null, "error": "valid api key must be provided"})"));
+    AnkiConnectClient client(Url(stand), QString());
+    REQUIRE_THROWS_AS(client.Version(), AnkiKeyRefused);
+}
+
 TEST_CASE("AnkiConnectClient: a note is taken back out", "[reader][anki]") {
     Stand stand(Ok(R"({"result": null, "error": null})"));
     AnkiConnectClient client(Url(stand), QString());
@@ -694,7 +712,7 @@ TEST_CASE("CardQueue: a card Anki refuses stays until it is sent again or discar
     QTemporaryDir folder;
     CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
     CardJob job = CatJob(false, Duplicates::RefuseInDeck);
-    REQUIRE(queue.Keep(job, CatMedia));
+    REQUIRE_FALSE(queue.Keep(job, CatMedia).isEmpty());
     CardJob dog = CatJob(false, Duplicates::RefuseInDeck);
     dog.deck = QStringLiteral("Mining 2");
     dog.scope = dog.deck;
@@ -704,7 +722,7 @@ TEST_CASE("CardQueue: a card Anki refuses stays until it is sent again or discar
     dog.word_audio.clear();
     dog.fields[Audio].clear();
     dog.fields[Picture].clear();
-    REQUIRE(queue.Keep(dog, {}));
+    REQUIRE_FALSE(queue.Keep(dog, {}).isEmpty());
     REQUIRE(queue.Count() == 2);
 
     // The deck was renamed before Anki came back: the first card is refused. The version
@@ -737,7 +755,7 @@ TEST_CASE("CardQueue: a card Anki refuses stays until it is sent again or discar
     REQUIRE_FALSE(QFile::exists(folder.filePath(QStringLiteral("card-queue/") + job.picture)));
 
     // A refused card can also be discarded, with its files.
-    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), CatMedia));
+    REQUIRE_FALSE(queue.Keep(CatJob(false, Duplicates::Allow), CatMedia).isEmpty());
     anki.decks = {};
     REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
     jobs = queue.Jobs();
@@ -751,7 +769,9 @@ TEST_CASE("CardQueue: a card Anki refuses stays until it is sent again or discar
 TEST_CASE("CardQueue: Anki going away keeps every card, and a lost answer does not make two notes", "[reader][anki][queue]") {
     QTemporaryDir folder;
     CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
-    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), CatMedia));
+    const QString id = queue.Keep(CatJob(false, Duplicates::Allow), CatMedia);
+    REQUIRE(queue.Jobs().size() == 1);
+    REQUIRE(queue.Jobs()[0].id == id);
 
     // Nothing listens at the address: the card waits on.
     AnkiConnectClient nowhere(QStringLiteral("http://127.0.0.1:1"), QString(), 300, 300);
@@ -770,12 +790,19 @@ TEST_CASE("CardQueue: Anki going away keeps every card, and a lost answer does n
 
     // The next try finds the note that arrived and adds no second one.
     QList<qint64> delivered;
-    REQUIRE(queue.Flush(client, OptionsWith(Spoken), [&](const CardJob&, const CardDelivery::Delivered& result) {
+    REQUIRE(queue.Flush(client, OptionsWith(Spoken), [&](const CardQueue::Entry& entry, const CardDelivery::Delivered& result) {
+        REQUIRE(entry.id == id);
         delivered.append(result.note);
     }));
     REQUIRE(queue.Count() == 0);
     REQUIRE(anki.Notes().size() == 1);
     REQUIRE(delivered == QList<qint64>{anki.Notes()[0].id});
+    REQUIRE_FALSE(queue.Discard(id)); // it has left the queue
+
+    // A card that still waits can be taken back.
+    const QString second = queue.Keep(CatJob(false, Duplicates::Allow), CatMedia);
+    REQUIRE(queue.Discard(second));
+    REQUIRE(queue.Count() == 0);
 }
 
 TEST_CASE("CardQueue: a waiting card follows Update existing card as a live one does", "[reader][anki][queue]") {
@@ -786,7 +813,7 @@ TEST_CASE("CardQueue: a waiting card follows Update existing card as a live one 
     anki.Put({10, QStringLiteral("Mining"), QStringLiteral("Game"), {{Word, QStringLiteral("猫")}, {Sentence, QStringLiteral("old line")}}, {}});
 
     // Allow duplicates with Update existing card, mined offline: the note is updated, not doubled.
-    REQUIRE(queue.Keep(CatJob(true, Duplicates::Allow), CatMedia));
+    REQUIRE_FALSE(queue.Keep(CatJob(true, Duplicates::Allow), CatMedia).isEmpty());
     REQUIRE(queue.Flush(client, OptionsWith(Spoken)));
     REQUIRE(queue.Count() == 0);
     REQUIRE(anki.Notes().size() == 1);
@@ -814,13 +841,13 @@ TEST_CASE("CardQueue: a card is kept only with its files, and one whose file is 
     REQUIRE(blocker.open(QIODevice::WriteOnly));
     blocker.close();
     CardQueue blocked(folder.filePath(QStringLiteral("blocked")));
-    REQUIRE_FALSE(blocked.Keep(CatJob(false, Duplicates::Allow), CatMedia));
+    REQUIRE(blocked.Keep(CatJob(false, Duplicates::Allow), CatMedia).isEmpty());
     REQUIRE(blocked.Count() == 0);
 
     CardQueue queue(folder.filePath(QStringLiteral("card-queue")));
     const CardJob job = CatJob(false, Duplicates::Allow);
-    REQUIRE(queue.Keep(job, CatMedia));
-    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), {QByteArray(), QByteArray()}) == false);
+    REQUIRE_FALSE(queue.Keep(job, CatMedia).isEmpty());
+    REQUIRE(queue.Keep(CatJob(false, Duplicates::Allow), {QByteArray(), QByteArray()}).isEmpty());
     REQUIRE(queue.Count() == 1);
 
     // The clip is removed before Anki is back: the card is not sent with a field that names a

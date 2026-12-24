@@ -43,6 +43,7 @@ import java.text.NumberFormat
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.readers.app.R
+import org.readers.app.reader.Net
 import org.readers.app.reader.ReaderLog
 import org.readers.app.reader.anki.CardBuilder
 import org.readers.app.reader.dict.DictionaryImporter
@@ -964,15 +965,15 @@ class DictionaryManagerActivity : ReaderScreen() {
                             }
                         }
                         files += file
-                    } catch (_: RecommendedDictionaries.Cancelled) {
+                    } catch (_: Net.Cancelled) {
                         break
-                    } catch (e: RecommendedDictionaries.DownloadException) {
+                    } catch (e: Net.DownloadException) {
                         failed = entry
                         problem = when (e.problem) {
-                            RecommendedDictionaries.Problem.NO_CONNECTION -> getString(R.string.reader_dict_download_no_connection)
-                            RecommendedDictionaries.Problem.NO_SPACE -> getString(R.string.reader_dict_download_no_space, (needed / megabyte).toInt())
-                            RecommendedDictionaries.Problem.REFUSED -> getString(R.string.reader_dict_download_refused, e.message ?: "")
-                            RecommendedDictionaries.Problem.OTHER -> {
+                            Net.Problem.NO_CONNECTION -> getString(R.string.reader_dict_download_no_connection)
+                            Net.Problem.NO_SPACE -> getString(R.string.reader_dict_download_no_space, (needed / megabyte).toInt())
+                            Net.Problem.REFUSED -> getString(R.string.reader_dict_download_refused, e.message ?: "")
+                            Net.Problem.OTHER -> {
                                 ReaderLog.warning("recommended dictionary download failed (${entry.name}): ${e.message ?: e.javaClass.simpleName}")
                                 getString(R.string.reader_dict_download_other)
                             }
@@ -1847,7 +1848,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                         }
                     }
                     updated++
-                } catch (e: RecommendedDictionaries.Cancelled) {
+                } catch (e: Net.Cancelled) {
                     break
                 } catch (e: Exception) {
                     problems.add(e.message ?: e.javaClass.simpleName)

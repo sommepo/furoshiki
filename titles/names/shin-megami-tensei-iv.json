@@ -7,7 +7,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:flynn",
@@ -327,7 +327,12 @@
    "name": "西王母",
    "reading": "せいおうぼ",
    "romaji": "Seiou-bo",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "セイオウボ",
+     "reading": "セイオウボ"
+    }
+   ],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
@@ -557,15 +562,14 @@
    "romaji": "Ashura-kai",
    "aliases": [
     {
-     "text": "八部連合阿修羅会"
+     "text": "八部連合阿修羅会",
+     "reading": "はちぶれんごうあしゅらかい"
     }
    ],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "alias:八部連合阿修羅会"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:gaia-kyoudan",
@@ -732,6 +736,18 @@
    "aliases": [],
    "role": null,
    "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:aquila",
+   "kind": "person",
+   "name": "アキュラ",
+   "reading": "アキュラ",
+   "romaji": "Aquila",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
    "spoiler": 0,
    "needs_check": []
   }

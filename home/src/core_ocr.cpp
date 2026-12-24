@@ -47,7 +47,7 @@ qint64 AudioChangeStart() {
 } // namespace
 
 CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
-    tick.setInterval(250); // four looks a second, as every feeder of the helper has it
+    tick.setInterval(250); // four looks a second, as an OCR service's other feeders have it
     connect(&tick, &QTimer::timeout, this, &CoreOcr::Tick);
     connect(&client, &OcrClient::StatusChanged, this, &CoreOcr::StatusChanged);
     connect(&client, &OcrClient::Chosen, this, [this](bool ok, const QString&) {
@@ -83,6 +83,7 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
         last_id = read.id;
         boxes = read.boxes;
         on_screen = true;
+        left = false;
         ++count;
         // Consume this change timestamp so a rapid next line (< tail_ms later) gets a fresh one.
         audio_began = -1;
@@ -92,19 +93,19 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
         session.PostLine(LineOf(read.text, ++sequence, audio));
         Place();
     });
-    // Whether the line stands on the screen is known here, not asked of the helper: no picture
+    // Whether the line stands on the screen is known here, not asked of the client: no picture
     // goes there while the boxes stand still, so it would think the screen gone. The line read
     // last stays until the boxes change again (Took).
 }
 
-bool CoreOcr::Start(const Lines::CoreGame& game_, const Lines::Helper& helper, QString& error) {
+bool CoreOcr::Start(const Lines::CoreGame& game_, const Lines::OcrSettings& use, QString& error) {
     Stop();
-    if (helper.address != Lines::BuiltInAddress && Lines::CleanHelperAddress(helper.address).isEmpty()) {
+    if (use.address != Lines::BuiltInAddress && Lines::CleanServiceAddress(use.address).isEmpty()) {
         error = QStringLiteral("OCR isn't set up yet. Choose an engine in Settings › OCR.");
         return false;
     }
     QString why;
-    if (helper.address == Lines::BuiltInAddress && !LocalOcr::Ready(&why)) {
+    if (use.address == Lines::BuiltInAddress && !LocalOcr::Ready(&why)) {
         error = why;
         return false;
     }
@@ -131,10 +132,10 @@ bool CoreOcr::Start(const Lines::CoreGame& game_, const Lines::Helper& helper, Q
     handed_audio.clear();
     last_id = -1;
     boxes.clear();
-    on_screen = placed = false;
+    on_screen = placed = left = false;
     count = 0;
     gate.Reset();
-    client.Set(helper);
+    client.Set(use);
     // This device's pictures are the ones read there, the game the one played, its area the
     // one in use; then its lines are followed (Chosen).
     client.Choose(game.title.isEmpty() ? game.id : game.title, game.area, game.more);
@@ -184,8 +185,16 @@ void CoreOcr::Took(const QImage& picture, bool always) {
         audio_began = AudioChangeStart();
         if (on_screen) {
             on_screen = false;
+            left = true;
             Place();
         }
+    } else if (left && gate.AsDelivered()) {
+        // Only a symbol beside the line began to move: the line stands there as it did.
+        left = false;
+        on_screen = true;
+        audio_began = began_seen = -1;
+        gate.ResetChange();
+        Place();
     }
     if ((want || always) && !client.Push(picture) && want) {
         gate.Missed();
@@ -233,7 +242,7 @@ void CoreOcr::Place() {
         close();
         return;
     }
-    // The helper's places are of the whole picture; the reader's are of one of the console's screens.
+    // OCR's places are of the whole picture; the reader's are of one of the console's screens.
     const QRectF picture = ReaderUi::PictureArea(), upper = ReaderUi::ScreenArea(0), lower = ReaderUi::ScreenArea(1);
     const QRectF whole = picture.isValid() ? picture : QRectF(0, 0, 1, 1);
     const OcrGate::OnScreen box = OcrGate::Place(all, whole, upper, lower);

@@ -1,5 +1,6 @@
 package io.github.sommepo.furoshiki
 
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import org.json.JSONObject
 
 /**
@@ -59,42 +60,8 @@ object Releases {
     }
 
     /**
-     * Whether release version [there] is newer than [here], number by number ("0.2.10" after
-     * "0.2.9", "0.3" after "0.2.9", "1.0" the same as "1.0.0"). A part with letters after its number
-     * ("0.3.0-rc1") counts as before the plain one. An empty or unreadable [there] is never newer;
-     * an empty [here] (a build that is no release) is never offered one.
+     * Whether release version [there] is newer than [here], as the cores' versions are compared. An
+     * empty [here] (a build that is no release) is never offered one.
      */
-    fun newer(there: String, here: String): Boolean {
-        val a = parts(versionOf(there)) ?: return false
-        val b = parts(versionOf(here)) ?: return false
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { Part(0, "") }
-            val y = b.getOrElse(i) { Part(0, "") }
-            if (x.number != y.number) return x.number > y.number
-            if (x.rest != y.rest) {
-                // The plain number is the release; one with a suffix comes before it.
-                if (x.rest.isEmpty()) return true
-                if (y.rest.isEmpty()) return false
-                return x.rest > y.rest
-            }
-        }
-        return false
-    }
-
-    private data class Part(val number: Long, val rest: String)
-
-    private fun parts(version: String): List<Part>? {
-        if (version.isBlank()) return null
-        // "0.3.0-rc1": the suffix belongs to the last number. Build metadata ("+abc") is not compared.
-        val core = version.trim().substringBefore('+')
-        val numbers = core.substringBefore('-')
-        val suffix = core.drop(numbers.length).trimStart('-')
-        val dotted = numbers.split('.')
-        return dotted.mapIndexed { i, piece ->
-            val digits = piece.takeWhile { it.isDigit() }
-            if (digits.isEmpty()) return null
-            val rest = piece.drop(digits.length) + if (i == dotted.lastIndex) suffix else ""
-            Part(digits.toLongOrNull() ?: return null, rest)
-        }
-    }
+    fun newer(there: String, here: String): Boolean = NativeLogic.newerVersion(there, here)
 }

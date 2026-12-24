@@ -118,6 +118,10 @@ object PadNames {
         .put("addAudio", names.at(placeOf("west")))
         .put("more", names.at(placeOf("east")))
         .put("say", names.l3)
+        .put("pick", "Start")
+        // Between the parts of an inflected word, while they are open.
+        .put("partLeft", names.l1)
+        .put("partRight", names.r1)
         // In lookup mode L1 and R1 step to the next new word, and L2 and R2 change the tab.
         .put("left", if (reading) names.l2 else names.l1)
         .put("right", if (reading) names.r2 else names.r1)

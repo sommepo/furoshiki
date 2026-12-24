@@ -4,7 +4,7 @@
 #pragma once
 
 // Valve's Steam Controller (2026) in Furoshiki itself, without Steam: the same bridge the
-// reader apps play (steam_bridge.h), so that the pads feel here as they will in a game and a
+// cores play (reader/desktop/steam_bridge.h), so that the pads feel here as they will in a game and a
 // slider is felt the moment it moves. The right pad is the pointer, the left the wheel, the
 // buttons are the menu's keys. Windows only (elsewhere this does nothing), only while Steam
 // is not running, and only while Furoshiki is the window in use: a reader app that was
@@ -14,7 +14,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
-#include "steam_bridge.h"
+#include "reader/desktop/steam_bridge.h"
 
 namespace Home {
 

@@ -8,6 +8,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include "pad_setup.h"
+#include "paint_util.h"
+#include "reader/qt/reduced_motion.h"
 
 namespace Home {
 
@@ -16,11 +18,6 @@ namespace {
 constexpr double SheetW = 1280, SheetH = 720;
 constexpr double Left = 160, Right = 1120;
 constexpr qint64 OpenTime = 180, StepTime = 160;
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(std::clamp(alpha, 0.0, 1.0) * colour.alphaF());
-    return colour;
-}
 
 const char* const StepNames[] = {"Letters", "Check", "Shortcuts"};
 
@@ -373,7 +370,7 @@ void PadSetup::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::TextAntialiasing);
-    const double shown = std::clamp(static_cast<double>(clock.elapsed()) / OpenTime, 0.0, 1.0);
+    const double shown = ReaderUi::ShownNow(false, std::clamp(static_cast<double>(clock.elapsed()) / OpenTime, 0.0, 1.0));
     p.setOpacity(shown);
     p.fillRect(rect(), look.ground);
     const double s = Scale();

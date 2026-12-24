@@ -14,6 +14,7 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,9 @@ import org.readers.app.reader.ReaderLog
 class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) : WebView(context) {
     private val main = Handler(Looper.getMainLooper())
     private var ready = false
+
+    /** The page can show nothing any more: its owner takes it away, and makes another when it needs one. */
+    var onGone: () -> Unit = {}
     private val waiting = ArrayList<String>()
 
     init {
@@ -36,6 +40,9 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        // Everything it shows is the app's or handed over by it. A style of the user's own, or a
+        // dictionary's, may name an address, which is not asked.
+        settings.blockNetworkLoads = true
         // A word's recording is played by the page when the app hands it over, which is after
         // the press that asked for it (and without one where words are said as the popup opens).
         settings.mediaPlaybackRequiresUserGesture = false
@@ -47,6 +54,14 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
         webViewClient = object : WebViewClient() {
             // A link in a dictionary's text does not take the popup away.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+            // The system ended the page's process (memory ran short) or it crashed. Unanswered,
+            // the app ends with it, and the game.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                ready = false
+                main.post { onGone() }
+                return true
+            }
         }
         addJavascriptInterface(Bridge(), "readerAndroid")
         loadUrl(PAGE)
@@ -79,18 +94,19 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
          * Compact device stylesheet applied after the active theme (and before custom CSS) on
          * Android. Preserves theme colors and borders while keeping compact spacing, smaller
          * labels, and plain-text (non-pill) frequency tags.
+         * A theme made for large text gives its own sizes (`--device-text` and the rest: ookii.css).
          */
         const val DEVICE_CSS = """
-.popup { font-size: calc(13px * var(--scale)); line-height: 1.35;
+.popup { font-size: calc(var(--device-text, 13px) * var(--scale)); line-height: 1.35;
   padding: calc(5px * var(--scale)) calc(8px * var(--scale)) calc(5px * var(--scale)) calc(8px * var(--scale)); }
 .popup .tabs { margin-bottom: calc(2px * var(--scale)); }
 .popup .entry { padding: calc(2px * var(--scale)) 0 calc(3px * var(--scale)); margin: 0; }
 .popup .entry + .entry { padding-top: calc(4px * var(--scale)); margin-top: 0; }
 .popup .head { gap: 0 0.5em; }
-.popup .headword { font-size: calc(17px * var(--scale)); line-height: 1.45; }
+.popup .headword { font-size: calc(var(--device-headword, 17px) * var(--scale)); line-height: 1.45; }
 .popup .tag, .popup .tag.frequency, .popup .reasons, .popup .pitch, .popup .lookups, .popup .dictionary-name,
 .popup .romaji, .popup .more, .popup .reading, .popup .number {
-  font-size: calc(9.5px * var(--scale)); letter-spacing: 0.04em; }
+  font-size: calc(var(--device-small, 9.5px) * var(--scale)); letter-spacing: 0.04em; }
 .popup .lookups { margin: 0; }
 .popup .tags { gap: 0 0.5em; }
 .popup .tag.frequency, .popup .tag.frequency .tag-name, .popup .tag.frequency .tag-value {
@@ -105,8 +121,8 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
 .popup .name-card { margin: calc(2px * var(--scale)) 0; gap: calc(8px * var(--scale)); }
 .popup .name-card .portrait { width: calc(48px * var(--scale)); }
 .popup[data-portrait="large"] .name-card .portrait { width: calc(72px * var(--scale)); }
-.popup .who-name { font-size: calc(15px * var(--scale)); line-height: 1.6; }
-.popup .about { margin-top: calc(2px * var(--scale)); font-size: calc(12px * var(--scale)); line-height: 1.35; }
+.popup .who-name { font-size: calc(var(--device-name, 15px) * var(--scale)); line-height: 1.6; }
+.popup .about { margin-top: calc(2px * var(--scale)); font-size: calc(var(--device-about, 12px) * var(--scale)); line-height: 1.35; }
 .popup .also { margin-top: calc(2px * var(--scale)); }
 """
 
@@ -205,13 +221,14 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
         }
 
         fun model(entries: JSONArray, message: JSONObject?, corner: String, duplicates: Boolean, markUnknown: Boolean,
-                  scale: Int, console: String, game: String, labels: JSONObject, look: JSONObject? = null): JSONObject = JSONObject().apply {
+                  scale: Int, console: String, game: String, labels: JSONObject, look: JSONObject? = null, still: Boolean = false): JSONObject = JSONObject().apply {
             put("entries", entries)
             put("corner", corner)
             put("duplicates", duplicates)
             put("markUnknown", markUnknown)
             put("scale", scale)
             if (look != null) put("look", look)
+            put("still", still)
             put("console", console)
             put("game", game)
             put("labels", labels)

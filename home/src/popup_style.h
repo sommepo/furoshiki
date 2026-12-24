@@ -30,6 +30,10 @@ namespace Home::PopupStyle {
 /// _portrait).
 [[nodiscard]] QJsonObject LookOf(const std::function<QString(const QString&)>& value);
 
+/// Moves every layer's look that the app no longer has to the closest one
+/// (ReaderSettings::CurrentPopupTheme). How many layers were moved. Not saved: the caller saves.
+int CarryOver(PlaySettings& play);
+
 /// Returns the popup-styles directory (<program>/popup-styles), creating it if needed.
 [[nodiscard]] QString Folder(const QString& program_folder);
 /// The popup's settings as the CONSOLES page shows them, popup.design with a choice for each
@@ -46,6 +50,40 @@ struct Layer {
 [[nodiscard]] Layer PageLayer(const PlaySettings& play, const QString& folder, const QString& console, const QString& game);
 /// What applies from that layer down: its own value of `key`, else the next layer's, else empty.
 [[nodiscard]] QString Resolved(const PlaySettings& play, const QString& key, const Layer& layer);
+/// Whether that layer has any of the popup's settings of its own, and takes them all out of it,
+/// with the changes to the styles that were made for it. Not saved: the caller saves.
+[[nodiscard]] bool HasOwn(const PlaySettings& play, const QString& folder, const Layer& layer);
+void ClearOwn(PlaySettings& play, const QString& folder, const Layer& layer);
+
+// ---- A style and the changes made to it (popup_custom.h), as the Popup page and its editor have them ----
+
+/// One of the styles to choose from on a layer: a style as that layer has it, with its own
+/// changes, or a design with a name of its own over a style.
+struct Choice {
+    QString theme;  ///< popup.theme's value
+    QString design; ///< popup.design's value; empty: the style as it is
+    QString name;   ///< "Kon", "Kon · custom"
+};
+struct Choices {
+    QList<Choice> all;
+    int now{}; ///< The one in use on that layer
+};
+[[nodiscard]] Choices ChoicesOn(const PlaySettings& play, const QString& folder, const Layer& layer);
+void Choose(PlaySettings& play, const Choice& choice, const Layer& layer);
+/// The style in use on a layer, as ReaderSettings::ResolvePopupTheme has it, and its changes.
+struct InUse {
+    QString style;
+    QJsonObject values; ///< The design's values, empty without one
+};
+[[nodiscard]] InUse InUseOn(const PlaySettings& play, const QString& folder, const Layer& layer);
+/// Changes one of popup_custom.h's four on that layer (an empty `value`: the style's own again):
+/// in the layer's own changes to the style, made now from what applied there where it has none.
+/// A chosen text colour that cannot be read on a new background goes. False when the design could
+/// not be written. The settings are not saved: the caller saves.
+bool SetCustom(PlaySettings& play, const QString& folder, const Layer& layer, const QString& key, const QString& value);
+/// Takes all four back on that layer.
+bool ResetCustom(PlaySettings& play, const QString& folder, const Layer& layer);
+
 /// What a layer says for one of the reader's popup settings (reader_popup_theme and so on) on
 /// `console` and `game`, or nothing where no layer has it. reader_popup_css is the stylesheet of
 /// the design in use there over its own look, else empty (never the reader's own).

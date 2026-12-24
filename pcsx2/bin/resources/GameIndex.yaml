@@ -49048,7 +49048,7 @@ SLPM-66302:
   name-en: "Clannad"
   region: "NTSC-J"
   gsHWFixes:
-    gpuTargetCLUT: 1 # Fixes colours.
+    cpuCLUTRender: 1 # Fixes colours, and text that vanished after a savestate was loaded.
     minimumBlendingLevel: 4 # Fixes transparancy.
 SLPM-66303:
   name: "真・三國無双2 [真・三國無双シリーズコレクション 上巻]"

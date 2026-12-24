@@ -3,11 +3,11 @@
   "vndb": "v17",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "少": "しょう",
   "桑古木": "かぶらき",
-  "涼権": "りょうごん",
+  "涼権": "りょうご",
   "優": "ゆう",
   "月海": "つぐみ"
  },
@@ -25,13 +25,18 @@
     },
     {
      "text": "桑古木 涼権",
-     "reading": "かぶらき りょうごん"
+     "reading": "かぶらき りょうご"
     }
    ],
    "role": "main",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "桑古木 涼権"
+    ]
+   }
   },
   {
    "id": "c24",
@@ -46,13 +51,18 @@
    "aliases": [
     {
      "text": "桑古木 涼権",
-     "reading": "かぶらき りょうごん"
+     "reading": "かぶらき りょうご"
     }
    ],
    "role": "main",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "桑古木 涼権"
+    ]
+   }
   },
   {
    "id": "c25",
@@ -121,9 +131,9 @@
    "name": "田中 優美清春香菜",
    "family": "田中",
    "given": "優美清春香菜",
-   "reading": "たなか ゆびせいはるかな",
+   "reading": "たなか ゆうびせいはるかな",
    "family_reading": "たなか",
-   "given_reading": "ゆびせいはるかな",
+   "given_reading": "ゆうびせいはるかな",
    "romaji": "Tanaka Yubiseiharukana",
    "aliases": [
     {
@@ -133,12 +143,25 @@
     {
      "text": "田中 優",
      "reading": "たなか ゆう"
+    },
+    {
+     "text": "優",
+     "reading": "ゆう"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ],
+    "aliases": [
+     "優"
+    ]
+   }
   },
   {
    "id": "c29",
@@ -146,15 +169,21 @@
    "name": "田中 優美清秋香菜",
    "family": "田中",
    "given": "優美清秋香菜",
-   "reading": "たなか ゆびせいあきかな",
+   "reading": "たなか ゆうびせいあきかな",
    "family_reading": "たなか",
-   "given_reading": "ゆびせいあきかな",
+   "given_reading": "ゆうびせいあきかな",
    "romaji": "Tanaka Yubiseiakikana",
    "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c30",
@@ -286,9 +315,9 @@
   {
    "id": "c149084",
    "kind": "person",
-   "name": "守野 茂蔵博",
+   "name": "守野 茂蔵",
    "family": "守野",
-   "given": "茂蔵博",
+   "given": "茂蔵",
    "reading": "もりの しげぞう",
    "family_reading": "もりの",
    "given_reading": "しげぞう",
@@ -297,7 +326,13 @@
    "role": "appears",
    "sex": "m",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "given"
+    ]
+   }
   },
   {
    "id": "place:lemu",
@@ -338,9 +373,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:zweitstock",
@@ -352,9 +385,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:drittstock",
@@ -366,9 +397,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:lemuria-iseki",

@@ -16,9 +16,6 @@
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 #include "frame_host.h"
-#ifdef READER_ANDROID
-#include "reader/core/emulator.h" // Reader fork
-#endif
 
 #include <sdl-frontend/session.h>
 
@@ -341,14 +338,8 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
             break;
         }
 
-#ifdef READER_ANDROID
-        Reader::Emu::GameLoading(emuenv, session); // Reader fork
-#endif
         if (!session.load_and_run()) {
             LOG_ERROR("Failed to load or start the app session.");
-#ifdef READER_ANDROID
-            Reader::Emu::GameEnded(); // Reader fork
-#endif
             exit_code = -1;
             cleanup_launch(app::AppSessionStopReason::LaunchFailure);
             break;
@@ -432,9 +423,6 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
 
             update_mouse_input(emuenv, window);
             update_keyboard(emuenv, window);
-#ifdef READER_ANDROID
-            Reader::Emu::Frame(emuenv, session); // Reader fork
-#endif
 
             if (!pending_launch_request) {
                 if (auto request = emuenv.take_app_launch_request()) {
@@ -456,9 +444,6 @@ int run(EmuEnvState &emuenv, app::AppSessionController &session, AppLaunchReques
         }
 
         LOG_INFO("Shutting down game");
-#ifdef READER_ANDROID
-        Reader::Emu::GameEnded(); // Reader fork
-#endif
 
         if (pending_launch_request && pending_launch_request->reason == AppLaunchReason::ProcessExit) {
             exit_code = pending_launch_request->exit_code;

@@ -1,0 +1,32 @@
+{
+ "title": "時計仕掛けのレイライン -陽炎に彷徨う魔女-",
+ "english": "Tokeijikake no Ley Line: Kagerou ni Samayou Majo",
+ "ids": [
+  "PCSG01015"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v10016",
+ "vndb_also": [
+  "v11093",
+  "v16212"
+ ],
+ "anilist": null,
+ "guide": null,
+ "jiten": 278,
+ "jiten_also": [
+  116,
+  156
+ ],
+ "jiten_note": "One deck for each of the three PC games. The fourth story, new in this edition, is in no deck.",
+ "jiten_figures": {
+  "difficulty": 1.42,
+  "words": 479059,
+  "decks": [
+   278,
+   116,
+   156
+  ],
+  "fetched": "2026-12-22"
+ }
+}

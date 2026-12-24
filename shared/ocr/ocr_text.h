@@ -3,15 +3,15 @@
 
 #pragma once
 
-// From what meikiocr saw to the lines that are read, as Furoshiki for Android does it
-// (OcrText.kt): furigana dropped, lines without Japanese dropped, the game's mark after its text
+// From what meikiocr saw to the lines that are read, on the desktop and Android:
+// furigana dropped, lines without Japanese dropped, the game's mark after its text
 // taken off, upright columns from the right and rows from the top. Plain C++.
 
 #include <array>
 #include <string>
 #include <vector>
 
-#include "meiki_ocr.h"
+#include "ocr_engine.h"
 
 namespace Ocr {
 

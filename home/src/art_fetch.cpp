@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "art_fetch.h"
+#include "reader/desktop/json_file.h"
 
 #include <algorithm>
 #include <functional>
@@ -14,15 +15,19 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCoreApplication>
+#include <QMutex>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QHash>
 #include <QSettings>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -89,7 +94,9 @@ QNetworkRequest Request(const QString& url) {
 
 QString SafeGameId(const QString& game_id) {
     QString safe = game_id.trimmed();
-    safe.replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1f]")), QStringLiteral("_"));
+    // Asked for each cover and spine of each frame the shelf draws.
+    static const QRegularExpression unsafe(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1f]"));
+    safe.replace(unsafe, QStringLiteral("_"));
     while (safe.contains(QStringLiteral(".."))) {
         safe.replace(QStringLiteral(".."), QStringLiteral("_"));
     }
@@ -206,6 +213,23 @@ QString PlainName(const QString& text) {
     return out;
 }
 
+static QString SteamAppOfFile(const QString& exe_name, const QString& steam_root);
+
+/// SteamAppId asked for off the main thread, which reads whole Steam libraries; `then` on the
+/// thread of `owner`, unless that went first.
+static void FindSteamApp(QObject* owner, const QString& exe_path, const QString& exe_name, std::function<void(const QString&)> then) {
+    QThreadPool::globalInstance()->start([owner = QPointer<QObject>(owner), exe_path, exe_name, then = std::move(then)] {
+        const QString app = SteamAppId(exe_path, exe_name);
+        if (QCoreApplication* const program = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(program, [owner, app, then] {
+                if (owner) {
+                    then(app);
+                }
+            }, Qt::QueuedConnection);
+        }
+    });
+}
+
 QString SteamAppId(const QString& exe_path, const QString& exe_name, const QString& steam_root) {
     // From its path: .../steamapps/common/<its folder>/...; or a steam_appid.txt beside it.
     const QStringList parts = QDir::fromNativeSeparators(exe_path).split(QLatin1Char('/'));
@@ -223,10 +247,24 @@ QString SteamAppId(const QString& exe_path, const QString& exe_name, const QStri
             return beside;
         }
     }
-    // Else every game of every Steam library here, for one whose folder holds a file of that name.
-    if (exe_name.isEmpty()) {
+    // Without a path, every game of every Steam library here, for one whose folder holds a file
+    // of that name. That reads whole libraries, so a name is looked for once.
+    if (exe_name.isEmpty() || !exe_path.isEmpty()) {
         return {};
     }
+    static QMutex mutex;
+    static QHash<QString, QString> answers;
+    QMutexLocker lock(&mutex);
+    const QString asked = steam_root + QLatin1Char('\n') + exe_name.toLower();
+    if (const auto known = answers.constFind(asked); known != answers.constEnd()) {
+        return *known;
+    }
+    const QString answer = SteamAppOfFile(exe_name, steam_root);
+    answers.insert(asked, answer);
+    return answer;
+}
+
+QString SteamAppOfFile(const QString& exe_name, const QString& steam_root) {
     for (const QString& library : SteamLibraries(steam_root)) {
         const QString common = library + QStringLiteral("/steamapps/common");
         for (const QString& folder : QDir(common).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -247,8 +285,7 @@ namespace {
 /// shared/art/catalogues.json (tools/art-index.py), built in as :/art.
 const QJsonObject& Catalogues() {
     static const QJsonObject all = [] {
-        QFile file(QStringLiteral(":/art/catalogues.json"));
-        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        return JsonFile::Read(QStringLiteral(":/art/catalogues.json"));
     }();
     return all;
 }
@@ -698,7 +735,10 @@ void Finder::Collections(QStringList left) {
 }
 
 void Finder::Steam() {
-    const QString app = SteamAppId(want.exe_path, want.exe_name);
+    FindSteamApp(this, want.exe_path, want.exe_name, [this](const QString& app) { SteamArt(app); });
+}
+
+void Finder::SteamArt(const QString& app) {
     if (app.isEmpty()) {
         ScreenScraper();
         return;
@@ -988,11 +1028,28 @@ void Lister::Fetch(Candidate candidate, const QString& instead) {
 }
 
 void Lister::Steam() {
-    const QString app = SteamAppId(want.exe_path, want.exe_name);
-    if (app.isEmpty()) {
-        states.append({QStringLiteral("Steam"), QStringLiteral("not a Steam game")});
-        return;
-    }
+    const QString source = QStringLiteral("Steam");
+    Began(source);
+    FindSteamApp(this, want.exe_path, want.exe_name, [this, source, asked = generation](const QString& app) {
+        if (asked != generation) {
+            return;
+        }
+        if (!app.isEmpty()) {
+            SteamArt(app);
+        }
+        Ended(source);
+        if (app.isEmpty()) {
+            for (auto& [name, state] : states) {
+                if (name == source) {
+                    state = QStringLiteral("not a Steam game");
+                }
+            }
+            emit Changed();
+        }
+    });
+}
+
+void Lister::SteamArt(const QString& app) {
     Candidate c;
     c.source = QStringLiteral("Steam");
     c.label = QStringLiteral("Library art");

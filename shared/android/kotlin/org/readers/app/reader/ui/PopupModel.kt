@@ -24,6 +24,8 @@ import org.readers.app.reader.dict.TermMeta
  * (shared/reader/desktop/popup_model.*).
  */
 object PopupModel {
+    private val deinflector = org.readers.app.reader.dict.Deinflector()
+
     /** Builds a popup entry JSON object. [kinds] maps dictionary titles to custom tab kinds (ReaderSettings.dictionaryKinds). */
     fun entry(result: LookupResult, history: String?, kinds: Map<String, String> = emptyMap(), withoutSenses: Boolean = false): JSONObject = JSONObject().apply {
         put("expression", result.expression)
@@ -32,6 +34,11 @@ object PopupModel {
         put("matched", result.matchedText)
         put("reading", result.displayReading)
         put("reasons", JSONArray(result.reasons))
+        // An inflected word cut into its pieces, which the page explains (popup.js, partsOf).
+        val parts = deinflector.partsOf(result.matchedText, result.expression, result.reading, result.reasons)
+        if (parts.isNotEmpty()) {
+            put("parts", JSONArray(parts.map { JSONObject().put("text", it.text).put("names", JSONArray(it.names)) }))
+        }
         put("pitches", JSONArray(result.pitches.map { it.positions.joinToString(",", "[", "]") }))
         // For the graph and the text form: which reading, and where it falls.
         put("pitchAccents", JSONArray(result.pitches.map {
@@ -83,15 +90,15 @@ object PopupModel {
     }
 
     private fun makeText(result: LookupResult, kinds: Map<String, String>): KeptText {
-        val entries = result.entries.filterNot(::isFormsList)
-        val several = entries.map { it.dictionary }.distinct().size > 1
+        val entries = result.entries.withIndex().filterNot { isFormsList(it.value) }
+        val several = entries.map { it.value.dictionary }.distinct().size > 1
         val pictures = ArrayList<Pair<String, () -> String?>>()
         val senses = StringBuilder("[")
         var dictionary: String? = null
         var number = 0
         var lastTags = emptyList<String>()
         var any = false
-        for (entry in entries) {
+        for ((at, entry) in entries) {
             val content = checkedArray(entry.glossaryJson)
             if (content == "[]") continue // nothing to show
             val sense = JSONObject()
@@ -118,6 +125,8 @@ object PopupModel {
             }
             if (entry.scoped) sense.put("name", true)
             sense.put("number", number)
+            // Which of the word's entries it is: the "add" message names the ones chosen for the card.
+            sense.put("entry", at)
             sense.put("tags", JSONArray(if (tags == lastTags) emptyList() else tags))
             // The page reads glosses and notes only where a sense has no content: every sense here has.
             sense.put("glosses", JSONArray())
@@ -371,13 +380,13 @@ object PopupModel {
      * and [media], the pictures it shows.
      */
     fun senses(result: LookupResult, kinds: Map<String, String> = emptyMap()): JSONArray {
-        val entries = result.entries.filterNot(::isFormsList)
-        val several = entries.map { it.dictionary }.distinct().size > 1
+        val entries = result.entries.withIndex().filterNot { isFormsList(it.value) }
+        val several = entries.map { it.value.dictionary }.distinct().size > 1
         val out = JSONArray()
         var dictionary: String? = null
         var number = 0
         var lastTags = emptyList<String>()
-        for (entry in entries) {
+        for ((at, entry) in entries) {
             val definitions = GlossaryRenderer.compact(entry.glossaryJson)
             // A glossary with no text the compact form keeps (a picture alone) still has its layout.
             val laid = runCatching { JSONArray(entry.glossaryJson) }.getOrNull()
@@ -401,6 +410,8 @@ object PopupModel {
             if (entry.media.isNotEmpty()) sense.put("media", JSONObject(entry.media))
             if (entry.scoped) sense.put("name", true)
             sense.put("number", number)
+            // Which of the word's entries it is: the "add" message names the ones chosen for the card.
+            sense.put("entry", at)
             sense.put("tags", JSONArray(if (tags == lastTags) emptyList() else tags))
             sense.put("glosses", JSONArray(definitions.flatMap { it.glosses.split(" | ").filter(String::isNotEmpty) }))
             sense.put("notes", definitions.map { it.notes }.filter { it.isNotEmpty() }.joinToString("; "))

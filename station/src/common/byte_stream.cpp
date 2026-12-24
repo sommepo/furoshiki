@@ -17,6 +17,7 @@
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h> // Reader fork: close
 #endif
 
 Log_SetChannel(ByteStream);
@@ -306,7 +307,12 @@ public:
     if (m_committed)
       return Flush();
 
-    fflush(m_pFile);
+    // Reader fork: what the stream still held may not fit on the disk; the file of before stays.
+    if (!Flush())
+    {
+      m_discarded = true;
+      return false;
+    }
 
 #ifdef WIN32
     // move the atomic file name to the original file name
@@ -1202,7 +1208,9 @@ std::unique_ptr<ByteStream> ByteStream_OpenFileStream(const char* fileName, u32 
 
     // fill in random characters
 #if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
-    mkstemp(temporaryFileName);
+    // Reader fork: the descriptor is closed, or every card written would leave one open.
+    if (const int fd = mkstemp(temporaryFileName); fd >= 0)
+      close(fd);
 #else
     mktemp(temporaryFileName);
 #endif

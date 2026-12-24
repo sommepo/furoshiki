@@ -169,6 +169,9 @@ class SecondScreen(
         private var backlogView: BacklogView? = null
         private var backlogFor: String? = null
 
+        /** Whether the app has buttons over the corners of this display. */
+        private var cornered = false
+
         override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
             val taken = super.dispatchTouchEvent(event)
             if (event.actionMasked == android.view.MotionEvent.ACTION_UP) lifted()
@@ -195,6 +198,7 @@ class SecondScreen(
             val view = BacklogView(themed, game, searchable = false, live = true, offerAnkiSetup = { host.offerAnkiSetup(it) }) { host.openDictionaries() }.apply {
                 setBackgroundColor(MaterialColors.getColor(themed, com.google.android.material.R.attr.colorSurface, Color.BLACK))
                 isClickable = true
+                if (cornered) keepCornersClear()
             }
             slot.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             slot.visibility = View.VISIBLE
@@ -232,6 +236,7 @@ class SecondScreen(
             backlogSlot = slot
             stage.addView(slot, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             corner?.invoke(context)?.let {
+                cornered = true
                 stage.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
             root.addView(stage, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

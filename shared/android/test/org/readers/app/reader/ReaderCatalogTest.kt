@@ -76,6 +76,20 @@ class ReaderCatalogTest {
     }
 
     @Test
+    fun aProfileSaysHowItIsPlayedByTouchAndWhichButtonsItStillNeeds() {
+        val id = Console.Test.SCRIPT_GAME
+        val said = ReaderCatalog.describe(
+            id, "-- reader: title 作り話\n-- reader: touch Press\n-- reader: buttons Up DOWN circle\n", own = false
+        )
+        assertEquals(ReaderCatalog.TOUCH_PRESS, said.touch)
+        assertEquals(listOf("up", "down", "circle"), said.buttons)
+        // No buttons line: none. A word that is not a way to play by touch: not played by touch.
+        assertEquals(emptyList<String>(), ReaderCatalog.describe(id, "-- reader: touch press\n", own = false).buttons)
+        assertEquals("", ReaderCatalog.describe(id, "-- reader: touch sideways\n", own = true).touch)
+        assertEquals("", ReaderCatalog.describe(id, "-- reader: title 作り話\n", own = true).touch)
+    }
+
+    @Test
     fun everyBundledProfileSaysItsGameWhatIsReadAndForWhichVersion() {
         // Whatever is bundled (nothing, until the first game's profile is written).
         val games = ReaderCatalog.games(context)

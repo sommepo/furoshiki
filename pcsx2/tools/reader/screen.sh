@@ -21,8 +21,17 @@ chmod 700 "$home/run"
 if [ ! -f "$data/inis/PCSX2.ini" ]; then
   printf '[UI]\nSetupWizardIncomplete = false\nSettingsVersion = 1\n\n[GameList]\nRecursivePaths = %s\n\n[AutoUpdater]\nCheckAtStartup = false\n' "$home/games" > "$data/inis/PCSX2.ini"
 fi
-# The stand-in screen, once: it stays for the next run.
-if ! [ -S "$home/run/reader-wl" ] || ! pgrep -u "$(id -u)" -f "weston.*--socket=reader-wl" >/dev/null; then
+# The stand-in screen, once: it stays for the next run (desktop-stop.sh stops it unless told to
+# keep it). Only this home's Weston counts: another home's (an agent beside you) is not ours.
+screen_running() {
+  local proc
+  for proc in /proc/[0-9]*; do
+    case "$(readlink "$proc/exe" 2>/dev/null || true)" in */weston) ;; *) continue ;; esac
+    tr '\0' '\n' < "$proc/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/run" && return 0
+  done
+  return 1
+}
+if ! [ -S "$home/run/reader-wl" ] || ! screen_running; then
   rm -f "$home/run/reader-wl" "$home/run/reader-wl.lock"
   setsid nohup "$here/limit.sh" -m 1G env XDG_RUNTIME_DIR="$home/run" LD_LIBRARY_PATH="$weston/lib" \
     PATH="$weston/bin:$PATH" "$weston/bin/weston" --backend=headless --socket=reader-wl \
@@ -40,6 +49,16 @@ cat > "$home/fontconfig/fonts.conf" <<CONF
   <cachedir>$home/fontconfig/cache</cachedir>
 </fontconfig>
 CONF
+# Reader Home's folder, where the reader apps share their settings and dictionaries: one of
+# this run's own, as desktop.sh has it, not the one of the person at this computer. A new one
+# gets a copy of a dictionary (READER_DESKTOP_DICT, the default home's by default) so that a
+# word can be looked up.
+export READER_HOME_DIR="${READER_HOME_DIR:-$home/reader-home}"
+mkdir -p "$READER_HOME_DIR"
+dict="${READER_DESKTOP_DICT:-$root/private/desktop/config/PCSX2Reader/reader/reader_dict.db}"
+if [ ! -e "$READER_HOME_DIR/reader_dict.db" ] && [ -f "$dict" ]; then
+  cp "$dict" "$READER_HOME_DIR/reader_dict.db"
+fi
 binary="${READER_DESKTOP_BUILD:-$root/build-desktop}/bin/pcsx2-reader.$$"
 cp "${READER_DESKTOP_BUILD:-$root/build-desktop}/bin/pcsx2-qt" "$binary"
 trap 'rm -f "$binary"' EXIT

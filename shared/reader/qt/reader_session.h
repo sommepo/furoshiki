@@ -167,6 +167,13 @@ public:
      */
     void TidyReadingTime(std::function<void(const ReaderApp::TidyReport&)> then, bool undo = false);
 
+    /**
+     * A change to the kept statistics (ReaderDatabase::DeleteReading, RestoreReading) on the
+     * worker, with what the open session has not saved yet saved first and its figures read again
+     * after. Then `then` on the main thread.
+     */
+    void ChangeReading(std::function<void(ReaderApp::ReaderDatabase&)> change, std::function<void()> then);
+
     [[nodiscard]] bool IsActive() const {
         return !title_id.isEmpty();
     }
@@ -196,10 +203,18 @@ public:
     }
     /// The ID the game in hand's names dictionary is scoped to: what to give a lookup as its game.
     [[nodiscard]] QString NamesKey() const {
-        return names_of.value(title_id, title_id);
+        return NamesKeyOf(title_id);
+    }
+    /// The same for any game played here.
+    [[nodiscard]] QString NamesKeyOf(const QString& game) const {
+        return names_of.value(game, game);
     }
     [[nodiscard]] const ProfileStatus& Profile() const {
         return profile_status;
+    }
+    /// Whether the lines `ids` (oldest first) were read one right after the other in this run.
+    [[nodiscard]] bool FollowEachOther(const QList<qint64>& ids) const {
+        return ReaderApp::PresentedLine::FollowEachOther(ids, recent);
     }
     /// The line most recently presented.
     [[nodiscard]] const std::optional<ReaderApp::PresentedLine>& Current() const {

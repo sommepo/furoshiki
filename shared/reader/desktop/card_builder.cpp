@@ -11,6 +11,7 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/japanese_text.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/lookup/dictionary_titles.h"
 
 namespace ReaderApp::CardBuilder {
 
@@ -106,14 +107,19 @@ QString GlossaryHtml(const QList<TermEntry>& entries, Label label = Label::Full)
 /// Returns entries eligible for cards, filtering out dictionaries marked "exclude" in
 /// CardContext::dictionary_categories.
 QList<TermEntry> CardEntries(const LookupResult& word, const CardContext& c) {
-    QList<TermEntry> entries = word.entries;
-    entries.removeIf([&c](const TermEntry& entry) {
-        return CategoryOf(entry.dictionary, c.dictionary_categories) == QStringLiteral("exclude");
-    });
+    QList<TermEntry> entries = word.entries.first(word.picked);
+    for (const TermEntry& entry : word.entries.sliced(word.picked)) {
+        if (CategoryOf(entry.dictionary, c.dictionary_categories) != QStringLiteral("exclude")) {
+            entries.append(entry);
+        }
+    }
     return entries;
 }
 
 QString GlossaryHtml(const LookupResult& word, const CardContext& c, bool first_only) {
+    if (first_only && word.picked > 0) {
+        return GlossaryHtml(word.entries.first(word.picked));
+    }
     QList<TermEntry> entries = CardEntries(word, c);
     if (first_only && !entries.isEmpty()) {
         const QString first = entries.first().dictionary;
@@ -135,9 +141,24 @@ QString KebabCase(QString text) {
     return text.toLower();
 }
 
+/// The name in a marker's form of the one of `titles` that `wanted` means, or nothing.
+QString NamedTitle(const QString& wanted, const QStringList& titles) {
+    std::vector<std::string> names;
+    for (const QString& title : titles) {
+        names.push_back(KebabCase(title).toStdString());
+    }
+    const int at = ReaderLookup::NamedDictionary(wanted.toStdString(), names);
+    return at < 0 ? QString() : QString::fromStdString(names[static_cast<std::size_t>(at)]);
+}
+
 /// {single-glossary-NAME}, {single-glossary-NAME-brief}, {single-glossary-NAME-no-dictionary}:
 /// `wanted` is what follows "single-glossary-". A dictionary of that whole name comes first.
-QString SingleGlossary(const LookupResult& word, const QString& wanted) {
+QString SingleGlossary(const LookupResult& word, const QString& wanted, QStringList titles) {
+    if (titles.isEmpty()) {
+        for (const TermEntry& entry : word.entries) {
+            titles.append(entry.dictionary);
+        }
+    }
     static const std::pair<const char*, Label> forms[] = {
         {"", Label::Full}, {"-brief", Label::Brief}, {"-no-dictionary", Label::NoDictionary}};
     for (const auto& [suffix, label] : forms) {
@@ -145,7 +166,10 @@ QString SingleGlossary(const LookupResult& word, const QString& wanted) {
         if (!wanted.endsWith(ending) || wanted.size() == ending.size()) {
             continue;
         }
-        const QString name = wanted.chopped(ending.size());
+        const QString name = NamedTitle(wanted.chopped(ending.size()), titles);
+        if (name.isEmpty()) {
+            continue;
+        }
         QList<TermEntry> entries;
         for (const TermEntry& entry : word.entries) {
             if (KebabCase(entry.dictionary) == name) {
@@ -162,12 +186,14 @@ QString SingleGlossary(const LookupResult& word, const QString& wanted) {
 /// Returns definitions from the first dictionary matching `category` ("monolingual" or "bilingual")
 /// that has an entry for the word, following dictionary priority order.
 QString FirstOfCategory(const LookupResult& word, const CardContext& c, const QString& category, Label label) {
-    for (const TermEntry& first : word.entries) {
+    for (qsizetype at = 0; at < word.entries.size(); ++at) {
+        const TermEntry& first = word.entries[at];
         if (CategoryOf(first.dictionary, c.dictionary_categories, first.scoped) != category) {
             continue;
         }
+        // Of a dictionary with chosen entries, those alone.
         QList<TermEntry> entries;
-        for (const TermEntry& entry : word.entries) {
+        for (const TermEntry& entry : at < word.picked ? word.entries.first(word.picked) : word.entries) {
             if (entry.dictionary == first.dictionary) {
                 entries.append(entry);
             }
@@ -196,6 +222,9 @@ std::optional<QString> CategoryGlossary(const QString& marker, const CardContext
     const QString category = match.captured(1);
     const Label label = match.captured(3) == QStringLiteral("-brief") ? Label::Brief
                         : match.captured(3).isEmpty() ? Label::Full : Label::NoDictionary;
+    if (c.word->picked > 0 && !match.captured(2).isEmpty()) {
+        return GlossaryHtml(c.word->entries.first(c.word->picked), label);
+    }
     QString html = FirstOfCategory(*c.word, c, category, label);
     if (html.isEmpty() && !match.captured(2).isEmpty()) {
         const QString other = category == QStringLiteral("monolingual") ? QStringLiteral("bilingual") : QStringLiteral("monolingual");
@@ -241,8 +270,11 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
         return Value(*same, c);
     }
     if (is(u"popup-selection-text")) {
-        // Text selected in Yomitan's popup. This popup has no selection; note types that show
-        // this field in place of the main definition fall back to it when the field is empty.
+        // Text selected in Yomitan's popup, which note types show in place of the main definition.
+        // Here it is the definitions chosen in the popup.
+        if (word && word->picked > 0) {
+            return GlossaryHtml(*word, c, true);
+        }
         return QString();
     }
     if (is(u"pitch-accent-positions")) {
@@ -459,8 +491,15 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
     }
     if (marker.startsWith(QStringLiteral("single-frequency-"))) {
         if (word) {
+            QStringList titles = c.dictionary_titles;
+            if (titles.isEmpty()) {
+                for (const Frequency& frequency : word->frequencies) {
+                    titles.append(frequency.dictionary);
+                }
+            }
+            const QString name = NamedTitle(marker.mid(17), titles);
             for (const Frequency& frequency : word->frequencies) {
-                if (KebabCase(frequency.dictionary) == marker.mid(17)) {
+                if (!name.isEmpty() && KebabCase(frequency.dictionary) == name) {
                     return EscapeHtml(frequency.display);
                 }
             }
@@ -480,7 +519,7 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
         return GlossaryHtml(names);
     }
     if (marker.startsWith(QStringLiteral("single-glossary-"))) {
-        return word ? SingleGlossary(*word, marker.mid(16)) : QString();
+        return word ? SingleGlossary(*word, marker.mid(16), c.dictionary_titles) : QString();
     }
     if (std::optional<QString> by_category = CategoryGlossary(marker, c)) {
         return by_category;
@@ -1032,6 +1071,25 @@ QString ChooseDeck(const QStringList& decks) {
         }
     }
     return decks.isEmpty() ? QString() : decks.first();
+}
+
+LookupResult Pick(LookupResult word, const QList<int>& chosen) {
+    QList<TermEntry> first, rest;
+    for (qsizetype at = 0; at < word.entries.size(); ++at) {
+        (chosen.contains(static_cast<int>(at)) ? first : rest).append(word.entries[at]);
+    }
+    word.picked = static_cast<int>(first.size());
+    word.entries = first + rest;
+    return word;
+}
+
+QString GameDeck(const QString& usual, const QString& title) {
+    const QString name = QString(title).replace(QStringLiteral("::"), QStringLiteral(":")).simplified();
+    return usual.isEmpty() ? name : usual + QStringLiteral("::") + name;
+}
+
+QString ScopeOf(const QString& deck, const QString& usual) {
+    return !usual.isEmpty() && deck.startsWith(usual + QStringLiteral("::")) ? usual : deck;
 }
 
 QString ChooseNoteType(const QStringList& note_types, const std::function<qsizetype(const QString&)>& notes_in_deck,

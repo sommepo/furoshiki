@@ -290,12 +290,16 @@ QList<Program> Programs() {
 }
 
 std::optional<Program> ProgramNamed(const QString& name) {
+    return name.isEmpty() ? std::nullopt : ProgramNamed(name, Programs());
+}
+
+std::optional<Program> ProgramNamed(const QString& name, const QList<Program>& programs) {
     if (name.isEmpty()) {
         return std::nullopt;
     }
     // The newest of that name; of several, one that shows a window (the game, not its helper).
     std::optional<Program> found;
-    for (const Program& program : Programs()) {
+    for (const Program& program : programs) {
         if (SameName(program.name, name) && (!found || (found->window.isEmpty() && !program.window.isEmpty()))) {
             found = program;
         }

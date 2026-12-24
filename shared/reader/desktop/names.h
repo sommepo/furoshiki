@@ -4,6 +4,7 @@
 #pragma once
 
 #include <optional>
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -69,5 +70,13 @@ struct Card {
 [[nodiscard]] QString Picture(const QString& dictionary, const QString& path);
 /// Says which zip a names dictionary's pictures are in (Ensure does it by itself).
 void Remember(const Pack& pack);
+
+/**
+ * True when a lookup in a game showed `expression` (`reading`) as a name: the game's own names
+ * dictionary has it, whose entry comes first, or only names dictionaries do. `found` is what the
+ * lookup in that game finds, and `kinds` the kinds set for dictionaries (PopupModel::KindOf).
+ */
+[[nodiscard]] bool IsName(const QList<LookupResult>& found, const QString& expression, const QString& reading,
+                          const QHash<QString, QString>& kinds);
 
 } // namespace ReaderApp::Names

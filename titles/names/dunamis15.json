@@ -3,7 +3,7 @@
   "vndb": "v7018",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "黒": "くろ",
   "男": "おとこ"
@@ -187,15 +187,19 @@
      "reading": "クドイチ"
     },
     {
-     "text": "宮藤 一彌"
+     "text": "宮藤 一彌",
+     "reading": "くどう いちや"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:宮藤 一彌"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "宮藤 一彌"
+    ]
+   }
   },
   {
    "id": "c152885",
@@ -332,6 +336,42 @@
    "role": null,
    "sex": null,
    "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:periferiesu",
+   "kind": "thing",
+   "name": "ペリフェリエス",
+   "reading": "ペリフェリエス",
+   "romaji": "Periferiesu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:nomosu",
+   "kind": "thing",
+   "name": "ノモス",
+   "reading": "ノモス",
+   "romaji": "Nomosu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:forumu",
+   "kind": "thing",
+   "name": "フォルム",
+   "reading": "フォルム",
+   "romaji": "Forumu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
    "needs_check": []
   }
  ]

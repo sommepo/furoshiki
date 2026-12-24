@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "popup_design.h"
+#include "popup_custom.h"
+#include "reader/desktop/json_file.h"
+#include "reader/desktop/settings.h"
 
 #include <QColor>
 #include <QDir>
@@ -9,9 +12,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <algorithm>
 #include <optional>
 
@@ -254,14 +255,14 @@ const QList<Element>& Elements() {
     static const QList<Element> all = [] {
         const QList<QPair<QString, QString>> fonts = Fonts();
         QList<Element> list;
-        list.append({QStringLiteral("popup"), QStringLiteral("Popup"), QStringLiteral(".popup"), QStringLiteral("popup.size"),
+        list.append({QStringLiteral("popup"), QStringLiteral("Popup"),
                      {Colour("popup.ground", "Background"), Colour("popup.text", "Text"), Colour("popup.dim", "Secondary text"),
                       Colour("popup.accent", "Accent"), Colour("popup.edge", "Border"), Size("popup.edge_width", "Border width", 0, 6, 1),
                       Colour("popup.top", "Top border"), Size("popup.radius", "Corners", 0, 28, 6),
                       Size("popup.pad_x", "Horizontal padding", 0, 40, 10), Size("popup.pad_y", "Vertical padding", 0, 40, 8),
                       Choice("popup.font", "Font", fonts), Size("popup.size", "Text size", 9, 22, 13, 0.5),
                       Number("popup.line", "Line height", 100, 220, 140, 5, "%"), Size("popup.shadow", "Shadow", 0, 40, 0)}});
-        list.append({QStringLiteral("headword"), QStringLiteral("Headword"), QStringLiteral(".headword"), QStringLiteral("headword.size"),
+        list.append({QStringLiteral("headword"), QStringLiteral("Headword"),
                      {Size("headword.size", "Size", 12, 56, 22), Number("headword.weight", "Weight", 300, 900, 600, 100, ""),
                       Colour("headword.colour", "Colour"), Choice("headword.font", "Font", fonts), Toggle("headword.furigana", "Furigana"),
                       Number("headword.furigana_size", "Furigana size", 30, 80, 50, 2, "%"),
@@ -269,39 +270,47 @@ const QList<Element>& Elements() {
                                                                        {QStringLiteral("underline"), QStringLiteral("Underlined")},
                                                                        {QStringLiteral("colour"), QStringLiteral("Accent colour")},
                                                                        {QStringLiteral("none"), QStringLiteral("None")}})}});
-        list.append({QStringLiteral("reading"), QStringLiteral("Reading"), QStringLiteral(".head > .reading"), QStringLiteral("reading.size"),
+        list.append({QStringLiteral("reading"), QStringLiteral("Reading"),
                      {Toggle("reading.show", "Show"), Size("reading.size", "Size", 8, 24, 11, 0.5), Colour("reading.colour", "Colour")}});
-        list.append({QStringLiteral("pitch"), QStringLiteral("Pitch and inflection"), QStringLiteral(".pitch, .pitch-accent, .pitch-text.over, .reasons"), QStringLiteral("pitch.size"),
+        list.append({QStringLiteral("pitch"), QStringLiteral("Pitch and inflection"),
                      {Toggle("pitch.show", "Show"), Size("pitch.size", "Size", 8, 20, 11, 0.5), Colour("pitch.colour", "Colour")}});
-        list.append({QStringLiteral("frequencies"), QStringLiteral("Frequencies"), QStringLiteral(".tags.frequencies, .tag.frequency"), QStringLiteral("frequencies.size"),
+        list.append({QStringLiteral("frequencies"), QStringLiteral("Frequencies"),
                      {Toggle("frequencies.show", "Show"), Toggle("frequencies.names", "Dictionary names"), Size("frequencies.size", "Size", 8, 20, 11, 0.5),
                       Colour("frequencies.colour", "Number colour")}});
-        list.append({QStringLiteral("tags"), QStringLiteral("Tags"), QStringLiteral(".tag"), QStringLiteral("tags.size"),
+        list.append({QStringLiteral("tags"), QStringLiteral("Tags"),
                      {Size("tags.size", "Size", 8, 20, 11, 0.5), Colour("tags.colour", "Text"), Colour("tags.ground", "Background"), Colour("tags.edge", "Border"),
                       Size("tags.radius", "Corners", 0, 12, 3), Size("tags.pad", "Padding", 0, 12, 4), Size("tags.glow", "Glow", 0, 16, 0),
                       Toggle("tags.capitals", "Small capitals")}});
-        list.append({QStringLiteral("lookups"), QStringLiteral("Times looked up"), QStringLiteral(".lookups"), QStringLiteral("lookups.size"),
+        list.append({QStringLiteral("lookups"), QStringLiteral("Times looked up"),
                      {Toggle("lookups.show", "Show"), Size("lookups.size", "Size", 8, 18, 11, 0.5)}});
-        list.append({QStringLiteral("dictionary"), QStringLiteral("Dictionary names"), QStringLiteral(".dictionary-name"), QStringLiteral("dictionary.size"),
+        list.append({QStringLiteral("dictionary"), QStringLiteral("Dictionary names"),
                      {Toggle("dictionary.show", "Show"), Size("dictionary.size", "Size", 8, 18, 11, 0.5), Colour("dictionary.colour", "Colour"),
                       Toggle("dictionary.rule", "Divider")}});
-        list.append({QStringLiteral("glosses"), QStringLiteral("Meanings"), QStringLiteral(".glosses, .gloss, .sense, .senses"), QStringLiteral("glosses.size"),
+        list.append({QStringLiteral("glosses"), QStringLiteral("Meanings"),
                      {Size("glosses.size", "Size", 9, 26, 13, 0.5), Colour("glosses.colour", "Colour"), Choice("glosses.font", "Font", fonts),
                       Size("glosses.spacing", "Definition spacing", 0, 12, 1),
                       Choice("glosses.separator", "Separator", {{QStringLiteral("bar"), QStringLiteral("|")}, {QStringLiteral("dot"), QStringLiteral("·")},
                                                                        {QStringLiteral("slash"), QStringLiteral("/")}, {QStringLiteral("semicolon"), QStringLiteral(";")},
                                                                        {QStringLiteral("comma"), QStringLiteral(",")}, {QStringLiteral("lines"), QStringLiteral("New line")}}),
                       Toggle("numbers.show", "Numbers"), Colour("numbers.colour", "Number colour"), Toggle("grammar.show", "Grammar tags")}});
-        list.append({QStringLiteral("forms"), QStringLiteral("Other forms"), QStringLiteral(".forms"), QString(), {Toggle("forms.show", "Show")}});
-        list.append({QStringLiteral("card"), QStringLiteral("Name card"), QStringLiteral(".name-card"), QStringLiteral("card.portrait"),
+        list.append({QStringLiteral("forms"), QStringLiteral("Other forms"), {Toggle("forms.show", "Show")}});
+        list.append({QStringLiteral("card"), QStringLiteral("Name card"),
                      {Size("card.portrait", "Portrait", 30, 160, 54), Size("card.name_size", "Name size", 12, 36, 18), Toggle("card.romaji", "Romaji"),
                       Toggle("card.also", "Other names"), Toggle("card.about", "Description")}});
-        list.append({QStringLiteral("buttons"), QStringLiteral("Card buttons"), QStringLiteral(".card-buttons, .card"), QStringLiteral("buttons.size"),
+        list.append({QStringLiteral("buttons"), QStringLiteral("Card buttons"),
                      {Size("buttons.size", "Size", 16, 44, 24), Colour("buttons.colour", "Icon"), Colour("buttons.ground", "Background"), Colour("buttons.edge", "Border"),
                       Size("buttons.radius", "Corners", 0, 22, 4),
                       Choice("buttons.side", "Side", {{QStringLiteral("left"), QStringLiteral("Left")}, {QStringLiteral("right"), QStringLiteral("Right")}})}});
-        list.append({QStringLiteral("entries"), QStringLiteral("Entry dividers"), QStringLiteral(".entry"), QString(),
+        list.append({QStringLiteral("entries"), QStringLiteral("Entry dividers"),
                      {Toggle("entries.rule", "Divider"), Colour("entries.rule_colour", "Colour"), Size("entries.gap", "Spacing", 0, 30, 6)}});
+        // What the popup's editor changes; its rules are popup_custom.h's.
+        QList<QPair<QString, QString>> faces;
+        for (const PopupCustom::FontChoice& one : PopupCustom::FontChoices()) {
+            faces.append({one.id, one.name});
+        }
+        list.append({QStringLiteral("custom"), QStringLiteral("Custom"),
+                     {Choice("custom.font", "Font", faces), Colour("custom.ground", "Background"), Colour("custom.text", "Text"),
+                      Colour("custom.highlight", "Highlight")}});
         return list;
     }();
     return all;
@@ -316,24 +325,6 @@ const Property* PropertyOf(const QString& key) {
         }
     }
     return nullptr;
-}
-
-const QList<QPair<QString, QString>>& Blocks() {
-    static const QList<QPair<QString, QString>> blocks{
-        // Place definitions ahead of lookup counts so meanings stay immediately visible.
-        {QStringLiteral("head"), QStringLiteral("Header")},
-        {QStringLiteral("card"), QStringLiteral("Name card")}, {QStringLiteral("senses"), QStringLiteral("Meanings")},
-        {QStringLiteral("forms"), QStringLiteral("Other forms")}, {QStringLiteral("lookups"), QStringLiteral("Times looked up")},
-        {QStringLiteral("buttons"), QStringLiteral("Card buttons")}};
-    return blocks;
-}
-
-const QList<QPair<QString, QString>>& HeadParts() {
-    static const QList<QPair<QString, QString>> parts{
-        {QStringLiteral("headword"), QStringLiteral("Headword")}, {QStringLiteral("reading"), QStringLiteral("Reading")},
-        {QStringLiteral("reasons"), QStringLiteral("Inflection")},
-        {QStringLiteral("pitch"), QStringLiteral("Pitch")},        {QStringLiteral("frequencies"), QStringLiteral("Frequencies")}};
-    return parts;
 }
 
 namespace {
@@ -395,6 +386,9 @@ QString Css(const Design& design) {
             }
         }
     }
+    if (PopupCustom::Any(design.values)) {
+        out += PopupCustom::Css(design.values, PopupCustom::OwnOf(PopupCustom::StyleSheet()(design.base)));
+    }
     return out;
 }
 
@@ -431,7 +425,7 @@ QJsonValue Clean(const Property& property, const QJsonValue& value) {
 Design FromJson(const QJsonObject& json) {
     Design design;
     design.name = json.value(QStringLiteral("name")).toString();
-    design.base = json.value(QStringLiteral("base")).toString();
+    design.base = ReaderApp::ReaderSettings::CurrentPopupTheme(json.value(QStringLiteral("base")).toString());
     const QJsonObject values = json.value(QStringLiteral("values")).toObject();
     for (auto at = values.begin(); at != values.end(); ++at) {
         if (const Property* property = PropertyOf(at.key())) {
@@ -443,6 +437,7 @@ Design FromJson(const QJsonObject& json) {
     const QJsonObject order = json.value(QStringLiteral("order")).toObject();
     design.entry_order = Strings(order.value(QStringLiteral("entry")));
     design.head_order = Strings(order.value(QStringLiteral("head")));
+    design.place = json.value(QStringLiteral("for")).toString();
     return design;
 }
 
@@ -459,17 +454,16 @@ QJsonObject ToJson(const Design& design) {
     if (!order.isEmpty()) {
         json.insert(QStringLiteral("order"), order);
     }
+    if (!design.place.isEmpty()) {
+        json.insert(QStringLiteral("for"), design.place);
+    }
     return json;
 }
 
 QList<Design> InFolder(const QString& folder, const QString& base) {
     QList<Design> out;
     for (const QFileInfo& file : QDir(folder).entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
-        QFile in(file.filePath());
-        if (!in.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        const QJsonObject json = QJsonDocument::fromJson(in.readAll()).object();
+        const QJsonObject json = JsonFile::Read(file.filePath());
         if (json.value(QStringLiteral("kind")).toString() != Kind) {
             continue;
         }
@@ -494,35 +488,70 @@ std::optional<Design> Load(const QString& folder, const QString& name) {
     return std::nullopt;
 }
 
+namespace {
+/// Letters and digits of any script, "_" and "-": what a design's file is named with.
+bool PlainName(const QString& name) {
+    static const QRegularExpression plain(QStringLiteral("^[\\w\\-]+$"), QRegularExpression::UseUnicodePropertiesOption);
+    return plain.match(name).hasMatch();
+}
+
+QString FileOf(const QString& folder, const QString& name) {
+    return folder + QLatin1Char('/') + name + QStringLiteral(".json");
+}
+} // namespace
+
 bool Save(const QString& folder, const Design& design) {
-    static const QRegularExpression plain(QStringLiteral("^[\\w\\-]+$"));
-    if (!plain.match(design.name).hasMatch()) {
+    if (!PlainName(design.name)) {
         return false;
     }
-    QDir().mkpath(folder);
-    QSaveFile out(folder + QLatin1Char('/') + design.name + QStringLiteral(".json"));
-    return out.open(QIODevice::WriteOnly) && out.write(QJsonDocument(ToJson(design)).toJson()) >= 0 && out.commit();
+    return JsonFile::Write(FileOf(folder, design.name), ToJson(design));
 }
 
 bool Remove(const QString& folder, const QString& name) {
-    static const QRegularExpression plain(QStringLiteral("^[\\w\\-]+$"));
-    return plain.match(name).hasMatch() && QFile::remove(folder + QLatin1Char('/') + name + QStringLiteral(".json"));
+    return PlainName(name) && QFile::remove(FileOf(folder, name));
+}
+
+bool IsDesignFile(const QString& file) {
+    return JsonFile::Read(file).value(QStringLiteral("kind")).toString() == Kind;
+}
+
+QString ImportName(const QString& folder, const Design& design, const QString& name) {
+    static const QRegularExpression other(QStringLiteral("[^\\w\\-]+"), QRegularExpression::UseUnicodePropertiesOption);
+    QString stem = name.normalized(QString::NormalizationForm_C).replace(other, QStringLiteral("-"));
+    if (std::none_of(stem.cbegin(), stem.cend(), [](QChar c) { return c.isLetterOrNumber() || c.isSurrogate(); }) || stem == QStringLiteral("none")) {
+        stem = design.base + QStringLiteral("-mine");
+    }
+    QString free = stem;
+    for (int n = 2; QFileInfo::exists(FileOf(folder, free)); ++n) {
+        // Imported before: the file there is used as it is. One with a place is somebody's own
+        // changes to a style, which the editor writes to.
+        const std::optional<Design> there = Load(folder, free);
+        if (there && there->place.isEmpty() && there->base == design.base && there->values == design.values &&
+            there->entry_order == design.entry_order && there->head_order == design.head_order) {
+            break;
+        }
+        free = stem + QLatin1Char('-') + QString::number(n);
+    }
+    return free;
 }
 
 QString FreeName(const QString& folder, const QString& base) {
     const QString first = base + QStringLiteral("-mine");
     QString name = first;
-    for (int n = 2; QFileInfo::exists(folder + QLatin1Char('/') + name + QStringLiteral(".json")); ++n) {
+    for (int n = 2; QFileInfo::exists(FileOf(folder, name)); ++n) {
         name = first + QLatin1Char('-') + QString::number(n);
     }
     return name;
 }
 
 QString Shown(const QString& name, const QString& base) {
-    // "yomitan-dark-mine" over yomitan-dark: "Serif noir · mine".
+    // "yomitan-dark-mine" over yomitan-dark: "Serif noir · custom".
     const auto words = [](QString text) {
         if (text == QStringLiteral("yomitan-dark")) {
             return QStringLiteral("Serif noir");
+        }
+        if (text == QStringLiteral("furoshiki")) {
+            return QStringLiteral("Yuka");
         }
         text.replace(QLatin1Char('-'), QLatin1Char(' '));
         if (!text.isEmpty()) {
@@ -531,36 +560,13 @@ QString Shown(const QString& name, const QString& base) {
         return text;
     };
     if (!base.isEmpty() && name.startsWith(base + QLatin1Char('-'))) {
-        return words(base) + QStringLiteral(" · ") + QString(name.mid(base.size() + 1)).replace(QLatin1Char('-'), QLatin1Char(' '));
+        QString own = name.mid(base.size() + 1);
+        if (own == QStringLiteral("mine") || own.startsWith(QStringLiteral("mine-"))) {
+            own.replace(0, 4, QStringLiteral("custom"));
+        }
+        return words(base) + QStringLiteral(" · ") + own.replace(QLatin1Char('-'), QLatin1Char(' '));
     }
     return words(name);
-}
-
-QJsonObject PageConfig() {
-    QJsonArray pick, sizes;
-    // The most particular first: a tag in the headline is the frequencies' or 名前's, not "tags".
-    QList<Element> order = Elements();
-    std::stable_sort(order.begin(), order.end(), [](const Element& a, const Element& b) {
-        const auto rank = [](const QString& id) { return id == QStringLiteral("popup") ? 3 : id == QStringLiteral("entries") ? 2 : id == QStringLiteral("tags") ? 1 : 0; };
-        return rank(a.id) < rank(b.id);
-    });
-    for (const Element& element : order) {
-        pick.append(QJsonArray{element.id, element.pick});
-        if (!element.size.isEmpty()) {
-            const Property* property = PropertyOf(element.size);
-            sizes.append(QJsonObject{{QStringLiteral("element"), element.id}, {QStringLiteral("key"), element.size},
-                                     {QStringLiteral("width"), element.id == QStringLiteral("card") || element.id == QStringLiteral("buttons")},
-                                     {QStringLiteral("low"), property->low}, {QStringLiteral("high"), property->high}});
-        }
-    }
-    QJsonArray blocks, parts;
-    for (const auto& [id, label] : Blocks()) {
-        blocks.append(QJsonArray{id, BlockSelector(id)});
-    }
-    for (const auto& [id, label] : HeadParts()) {
-        parts.append(QJsonArray{id, PartSelector(id)});
-    }
-    return {{QStringLiteral("pick"), pick}, {QStringLiteral("sizes"), sizes}, {QStringLiteral("blocks"), blocks}, {QStringLiteral("parts"), parts}};
 }
 
 } // namespace Home::PopupDesign

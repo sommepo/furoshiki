@@ -981,7 +981,10 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
 #endif
 
    if(!NDS::Init())
+   {
+      log_cb(RETRO_LOG_ERROR, "The emulator could not be started\n"); // Reader fork
       return false;
+   }
 
    char game_name[256];
    const char *ptr = path_basename(info->path);
@@ -999,7 +1002,15 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
    NDS::SetConsoleType(Config::ConsoleType);
    Frontend::LoadBIOS();
    NDS::LoadROM((u8*)info->data, info->size, save_path.c_str(), Config::DirectBoot);
-   
+
+   // Reader fork: without its save the game would begin a new one and write it over the file.
+   if (NDSCart_SRAMManager::LoadFailed)
+   {
+      log_cb(RETRO_LOG_ERROR, "The save file can't be read: %s\n", save_path.c_str());
+      NDS::DeInit();
+      return false;
+   }
+
    if (type == SLOT_1_2_BOOT)
    {
       char gba_game_name[256];

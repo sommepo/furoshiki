@@ -4,6 +4,7 @@
 package org.readers.app.reader.anki
 
 import java.io.File
+import org.readers.app.reader.replaceText
 import org.json.JSONObject
 
 /**
@@ -222,12 +223,17 @@ class AnkiIndex {
         if (held == source) put(note, normal(value))
     }
 
+    /** The note [note] is no longer in Anki. Other notes of the same word stay. */
+    @Synchronized
+    fun remove(note: Long) = drop(note)
+
     /** Keeps what it holds in [file]. False when that failed, or when it holds nothing yet. */
     fun save(file: File): Boolean {
-        val text = synchronized(this) {
+        // A lookup on the main thread waits for this lock: only copies are made under it.
+        val values: Map<Long, String>
+        val root = synchronized(this) {
             val source = held ?: return false
-            val notes = JSONObject()
-            for ((id, value) in valueOf) notes.put(id.toString(), value)
+            values = HashMap(valueOf)
             JSONObject()
                 .put("version", FILE_VERSION)
                 .put("anki", source.anki)
@@ -235,7 +241,6 @@ class AnkiIndex {
                 .put("field", source.field)
                 .put("filled_at", filledAt)
                 .put("refreshed_at", refreshedAt)
-                .put("notes", notes)
                 .apply {
                     val (gradedSource, grading) = graded ?: return@apply
                     if (gradedSource != source) return@apply
@@ -246,14 +251,10 @@ class AnkiIndex {
                         .put("known_notes", org.json.JSONArray(knownNotes.toList()))
                         .put("learnt_notes", org.json.JSONArray(learntNotes.toList())))
                 }
-                .toString()
         }
-        return runCatching {
-            file.parentFile?.mkdirs()
-            val temporary = File(file.path + ".new")
-            temporary.writeText(text)
-            temporary.renameTo(file) || run { file.delete(); temporary.renameTo(file) }
-        }.getOrDefault(false)
+        val notes = JSONObject()
+        for ((id, value) in values) notes.put(id.toString(), value)
+        return file.replaceText(root.put("notes", notes).toString())
     }
 
     /** Reads back what [save] kept. False when that failed; a file of another form is left. */
@@ -306,9 +307,22 @@ class AnkiIndex {
     /** The values of [field] of [ids], read a page at a time; null when called off. */
     private fun read(client: AnkiClient, ids: List<Long>, field: String, cancelled: () -> Boolean): Map<Long, String>? {
         val out = HashMap<Long, String>()
-        for (page in ids.chunked(PAGE_SIZE)) {
+        // Notes with long definitions can make a page too large to read; then half as many are
+        // asked for, down to one.
+        var size = PAGE_SIZE
+        var at = 0
+        while (at < ids.size) {
             if (cancelled()) return null
-            for ((id, value) in client.fieldOf(page, field)) out[id] = normal(value)
+            val page = ids.subList(at, minOf(at + size, ids.size))
+            val values = try {
+                client.fieldOf(page, field)
+            } catch (e: AnkiReplyTooLargeException) {
+                if (size == 1) throw e
+                size /= 2
+                continue
+            }
+            for ((id, value) in values) out[id] = normal(value)
+            at += page.size
         }
         return out
     }

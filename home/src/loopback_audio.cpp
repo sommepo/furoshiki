@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <QtGlobal>
+#include <thread>
 #include <vector>
 #include "reader/core/audio_tap.h"
 
@@ -36,8 +38,78 @@ template <class T> void Release(T*& thing) {
         thing = nullptr;
     }
 }
+
+/// What the default output plays, recorded. Made again when that output goes away or another one
+/// becomes the default (headphones put in, a television taken off).
+class Output {
+public:
+    explicit Output(IMMDeviceEnumerator* enumerator) : devices(enumerator) {}
+    ~Output() {
+        Close();
+    }
+    Output(const Output&) = delete;
+    Output& operator=(const Output&) = delete;
+
+    bool Open() {
+        Close();
+        if (FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device)) || FAILED(device->GetId(&id)) ||
+            FAILED(device->Activate(ClientId, CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client))) || FAILED(client->GetMixFormat(&format)) ||
+            FAILED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2'000'000, 0, format, nullptr)) ||
+            FAILED(client->GetService(CaptureId, reinterpret_cast<void**>(&capture))) || FAILED(client->Start())) {
+            Close();
+            return false;
+        }
+        return true;
+    }
+    void Close() {
+        if (client != nullptr) {
+            client->Stop();
+        }
+        Release(capture);
+        Release(client);
+        Release(device);
+        if (format != nullptr) {
+            CoTaskMemFree(format);
+            format = nullptr;
+        }
+        if (id != nullptr) {
+            CoTaskMemFree(id);
+            id = nullptr;
+        }
+    }
+    [[nodiscard]] bool IsOpen() const {
+        return capture != nullptr;
+    }
+    /// Whether it is still the output the computer plays through.
+    [[nodiscard]] bool IsDefault() const {
+        IMMDevice* now = nullptr;
+        LPWSTR now_id = nullptr;
+        const bool known = SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &now)) && SUCCEEDED(now->GetId(&now_id));
+        // With no output at all the old one stays: it fails by itself when it is gone.
+        const bool same = !known || id == nullptr || wcscmp(now_id, id) == 0;
+        if (now_id != nullptr) {
+            CoTaskMemFree(now_id);
+        }
+        Release(now);
+        return same;
+    }
+
+    IAudioCaptureClient* capture = nullptr;
+    WAVEFORMATEX* format = nullptr;
+
+private:
+    IMMDeviceEnumerator* devices;
+    IMMDevice* device = nullptr;
+    IAudioClient* client = nullptr;
+    LPWSTR id = nullptr;
+};
 } // namespace
 #endif
+
+namespace {
+/// As much silence as the audio history keeps.
+constexpr unsigned long long MostSilence = 1ULL * Reader::AudioTap::SampleRate * Reader::AudioTap::DefaultSeconds;
+} // namespace
 
 Loopback& Loopback::Instance() {
     static Loopback one;
@@ -50,15 +122,16 @@ Loopback::~Loopback() {
 
 bool Loopback::Start() {
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
-    if (running.load()) {
+    if (Running()) {
         return true;
     }
-    if (worker.joinable()) {
-        worker.join();
-    }
-    stop = false;
-    running = true;
-    worker = std::thread([this] { Run(); });
+    Stop(); // a recording that ended by itself
+    state = std::make_shared<State>();
+    worker = std::thread([held = state] {
+        Run(*held);
+        held->running = false;
+        held->ended.set_value();
+    });
     return true;
 #else
     return false;
@@ -66,64 +139,77 @@ bool Loopback::Start() {
 }
 
 void Loopback::Stop() {
-    stop = true;
-    if (worker.joinable()) {
-        worker.join();
+    if (!worker.joinable()) {
+        return;
     }
-    running = false;
+    state->stop = true;
+#ifndef _WIN32
+    // Reading waits for sound without a limit, and a sound service that broke gives none.
+    if (state->ended.get_future().wait_for(std::chrono::seconds(1)) != std::future_status::ready) {
+        qWarning("loopback: the sound service doesn't answer; its recording is left behind");
+        worker.detach();
+        state.reset();
+        return;
+    }
+#endif
+    worker.join();
+    state.reset();
 }
 
-void Loopback::Run() {
+void Loopback::Run(State& state) {
 #ifdef _WIN32
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     IMMDeviceEnumerator* devices = nullptr;
-    IMMDevice* device = nullptr;
-    IAudioClient* client = nullptr;
-    IAudioCaptureClient* capture = nullptr;
-    WAVEFORMATEX* format = nullptr;
-    const auto done = [&] {
-        if (client != nullptr) {
-            client->Stop();
-        }
-        Release(capture);
-        Release(client);
-        Release(device);
-        Release(devices);
-        if (format != nullptr) {
-            CoTaskMemFree(format);
-        }
+    if (FAILED(CoCreateInstance(DeviceEnumerator, nullptr, CLSCTX_ALL, EnumeratorId, reinterpret_cast<void**>(&devices)))) {
         CoUninitialize();
-        running = false;
-    };
-    if (FAILED(CoCreateInstance(DeviceEnumerator, nullptr, CLSCTX_ALL, EnumeratorId, reinterpret_cast<void**>(&devices))) ||
-        FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
-        FAILED(device->Activate(ClientId, CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client))) || FAILED(client->GetMixFormat(&format)) ||
-        FAILED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2'000'000, 0, format, nullptr)) ||
-        FAILED(client->GetService(CaptureId, reinterpret_cast<void**>(&capture))) || FAILED(client->Start())) {
-        done();
         return;
     }
-    // What the output mixes at: float or 16-bit, its rate and channels.
-    bool floats = format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT;
-    if (format->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
-        floats = IsEqualGUID(reinterpret_cast<WAVEFORMATEXTENSIBLE*>(format)->SubFormat, FloatFormat);
-    }
-    const unsigned channels = std::max<unsigned>(1, format->nChannels), rate = std::max<DWORD>(1, format->nSamplesPerSec);
-    const unsigned bits = format->wBitsPerSample;
+    auto output = std::make_unique<Output>(devices);
     constexpr unsigned Rate = Reader::AudioTap::SampleRate;
-    // A plain step through the samples from the output's rate to the history's (both are 48 kHz
-    // on most computers, where it passes them through).
-    double step = static_cast<double>(rate) / Rate, at = 0;
+    using Clock = std::chrono::steady_clock;
+    bool floats = false;
+    unsigned channels = 1, bits = 16;
+    double step = 1, at = 0;
     std::vector<qint16> out;
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = Clock::now();
+    auto look = start; // when the output is looked at next
     unsigned long long pushed = 0;
-    while (!stop.load()) {
-        UINT32 waiting = 0;
-        while (SUCCEEDED(capture->GetNextPacketSize(&waiting)) && waiting > 0) {
+    while (!state.stop.load()) {
+        if (const auto now = Clock::now(); now >= look) {
+            look = now + std::chrono::seconds(1);
+            if (output->IsOpen() && !output->IsDefault()) {
+                qInfo("loopback: another output is the default now");
+                output->Close();
+            }
+            if (!output->IsOpen() && output->Open()) {
+                // What the output mixes at: float or 16-bit, its rate and channels.
+                const WAVEFORMATEX* format = output->format;
+                floats = format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT;
+                if (format->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
+                    floats = IsEqualGUID(reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(format)->SubFormat, FloatFormat);
+                }
+                channels = std::max<unsigned>(1, format->nChannels);
+                bits = format->wBitsPerSample;
+                // A plain step through the samples from the output's rate to the history's (both are
+                // 48 kHz on most computers, where it passes them through).
+                step = static_cast<double>(std::max<DWORD>(1, format->nSamplesPerSec)) / Rate;
+                at = 0;
+            }
+        }
+        while (output->IsOpen()) {
+            UINT32 waiting = 0;
+            if (FAILED(output->capture->GetNextPacketSize(&waiting))) {
+                qInfo("loopback: the output is gone");
+                output->Close();
+                break;
+            }
+            if (waiting == 0) {
+                break;
+            }
             BYTE* data = nullptr;
             UINT32 frames = 0;
             DWORD flags = 0;
-            if (FAILED(capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr))) {
+            if (FAILED(output->capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr))) {
                 break;
             }
             const auto sample = [&](UINT32 frame, unsigned channel) -> float {
@@ -151,23 +237,24 @@ void Loopback::Run() {
                 }
             }
             at -= frames;
-            capture->ReleaseBuffer(frames);
+            output->capture->ReleaseBuffer(frames);
             if (!out.empty()) {
                 Reader::AudioTap::Instance().Push(out.data(), out.size() / 2);
                 pushed += out.size() / 2;
             }
         }
         // Nothing plays, nothing comes: the quiet is put in, so that the history keeps time.
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
         const auto due = static_cast<unsigned long long>(seconds * Rate);
         if (due > pushed + Rate / 25) {
-            const std::vector<qint16> quiet(static_cast<std::size_t>(due - pushed) * 2, 0);
-            Reader::AudioTap::Instance().Push(quiet.data(), due - pushed);
-            pushed = due;
+            const std::vector<qint16> quiet(FillGap(pushed, due, MostSilence) * 2, 0);
+            Reader::AudioTap::Instance().Push(quiet.data(), quiet.size() / 2);
         }
         Sleep(10);
     }
-    done();
+    output.reset();
+    Release(devices);
+    CoUninitialize();
 #elif defined(__linux__) && !defined(__ANDROID__)
     // PulseAudio's simple API (PipeWire answers it as well): the default output's monitor, what it
     // plays, recorded as the history keeps it (16-bit stereo at its rate). Loaded when it is
@@ -202,24 +289,38 @@ void Loopback::Run() {
     const std::uint32_t frag_bytes = static_cast<std::uint32_t>((Rate / 50) * 2 * sizeof(qint16));
     const BufferAttr attr{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, frag_bytes};
     int error = 0;
-    void* stream = open != nullptr && read != nullptr && close != nullptr
-                       ? open(nullptr, "Furoshiki", Record, "@DEFAULT_MONITOR@", "Card audio", &spec, nullptr, &attr, &error)
-                       : nullptr;
+    const auto record = [&]() -> void* {
+        return open != nullptr && read != nullptr && close != nullptr
+                   ? open(nullptr, "Furoshiki", Record, "@DEFAULT_MONITOR@", "Card audio", &spec, nullptr, &attr, &error)
+                   : nullptr;
+    };
+    void* stream = record();
     if (stream == nullptr) {
         qWarning("loopback: the computer's sound can't be recorded (%s)", library == nullptr ? "no libpulse-simple" : "no monitor of the output");
         if (library != nullptr) {
             dlclose(library);
         }
-        running = false;
         return;
     }
     qInfo("loopback: recording what the default output plays");
     std::vector<qint16> chunk(static_cast<std::size_t>(Rate / 50) * 2); // 20 ms
     const auto start = std::chrono::steady_clock::now();
     unsigned long long pushed = 0;
-    while (!stop.load()) {
+    while (!state.stop.load()) {
+        if (stream == nullptr) {
+            // The output went away: looked for again every half second, the one that is there now.
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            stream = record();
+            continue;
+        }
         if (read(stream, chunk.data(), chunk.size() * sizeof(qint16), &error) < 0) {
-            break;
+            qInfo("loopback: the output is gone");
+            close(stream);
+            stream = nullptr;
+            continue;
+        }
+        if (state.stop.load()) {
+            break; // left behind meanwhile: another recording may fill the history by now
         }
         const unsigned long long frames = chunk.size() / 2;
         // An output that slept gives nothing for a while: the quiet is put in before what comes,
@@ -227,16 +328,16 @@ void Loopback::Run() {
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const auto due = static_cast<unsigned long long>(seconds * Rate);
         if (due > pushed + frames + Rate / 10) {
-            const std::vector<qint16> quiet(static_cast<std::size_t>(due - pushed - frames) * 2, 0);
-            Reader::AudioTap::Instance().Push(quiet.data(), due - pushed - frames);
-            pushed = due - frames;
+            const std::vector<qint16> quiet(FillGap(pushed, due - frames, MostSilence) * 2, 0);
+            Reader::AudioTap::Instance().Push(quiet.data(), quiet.size() / 2);
         }
         Reader::AudioTap::Instance().Push(chunk.data(), frames);
         pushed += frames;
     }
-    close(stream);
+    if (stream != nullptr) {
+        close(stream);
+    }
     dlclose(library);
-    running = false;
 #endif
 }
 

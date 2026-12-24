@@ -10,8 +10,8 @@
 
 'use strict';
 
-/** The actions the desktop has and this app has not (no card is taken back, no line explained). */
-const NOT_HERE = new Set(['reader_undo_card', 'reader_explain']); // Explain is added again where a home server is known (actions())
+/** The actions the desktop has and this app has not (no line explained). */
+const NOT_HERE = new Set(['reader_explain']); // Explain is added again where a home server is known (actions())
 
 /** The buttons the pointer can be held on (ButtonMap.POINTER_BUTTONS). */
 const POINTER_BUTTONS = new Set([102, 103, 104, 105, 106, 107, 108, 109]);

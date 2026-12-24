@@ -19,17 +19,26 @@ import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import io.github.sommepo.furoshiki.reader.ButtonMap
+import io.github.sommepo.furoshiki.reader.Net
 import io.github.sommepo.furoshiki.reader.ReaderSettings
 import io.github.sommepo.furoshiki.reader.anki.AnkiDroidClient
+import io.github.sommepo.furoshiki.reader.anki.CardBuilder
+import io.github.sommepo.furoshiki.reader.replaceText
 import io.github.sommepo.furoshiki.reader.stats.ReadingRules
 import io.github.sommepo.furoshiki.reader.stats.SessionSummary
 import io.github.sommepo.furoshiki.reader.store.ReaderDatabase
+import io.github.sommepo.furoshiki.reader.mining.Miner
 import io.github.sommepo.furoshiki.reader.ui.AnkiSetupActivity
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ui.CrtNative
 import io.github.sommepo.furoshiki.reader.ui.CrtSettings
 import io.github.sommepo.furoshiki.reader.ui.DictionaryManagerActivity
+import io.github.sommepo.furoshiki.reader.ui.PadNames
+import io.github.sommepo.furoshiki.reader.ui.PopupModel
+import io.github.sommepo.furoshiki.reader.ui.PopupPage
 import io.github.sommepo.furoshiki.reader.ui.ReaderGamesActivity
 import io.github.sommepo.furoshiki.reader.ui.ReaderSettingsActivity
 import io.github.sommepo.furoshiki.reader.ui.ReaderStatsActivity
@@ -98,8 +107,24 @@ class HomeActivity : AppCompatActivity() {
         page.settings.builtInZoomControls = false
         page.settings.displayZoomControls = false
         page.webChromeClient = WebChromeClient()
+        page.webViewClient = object : android.webkit.WebViewClient() {
+            // The page's process was ended by the system (its memory was wanted) or crashed: the
+            // page is made again. Unanswered, the app ends too.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                recreate()
+                return true
+            }
+        }
         page.isVerticalScrollBarEnabled = false
         page.addJavascriptInterface(Bridge(), "FuroshikiHost")
+        // The keyboard comes over the page without changing its size, so that its text and lists stay
+        // as they are. The page is told how high it is, and puts what is typed in above it.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            page.setOnApplyWindowInsetsListener { view, insets ->
+                callPage("window.Front && Front.keyboard && Front.keyboard(${insets.getInsets(WindowInsets.Type.ime()).bottom})")
+                view.onApplyWindowInsets(insets)
+            }
+        }
         setContentView(page)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(scanned, IntentFilter(Places.SCANNED), Context.RECEIVER_NOT_EXPORTED)
@@ -233,14 +258,11 @@ class HomeActivity : AppCompatActivity() {
                 Thread {
                     val said = runCatching {
                         val form = "r=login2&u=" + java.net.URLEncoder.encode(name, "UTF-8") + "&p=" + java.net.URLEncoder.encode(secret, "UTF-8")
-                        val link = java.net.URL("https://retroachievements.org/dorequest.php").openConnection() as java.net.HttpURLConnection
-                        link.requestMethod = "POST"
-                        link.doOutput = true
-                        link.connectTimeout = 10000
-                        link.readTimeout = 15000
-                        link.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                        link.setRequestProperty("User-Agent", "Furoshiki/1")
-                        link.outputStream.use { it.write(form.toByteArray()) }
+                        val link = Net.open(
+                            "https://retroachievements.org/dorequest.php",
+                            mapOf("Content-Type" to "application/x-www-form-urlencoded", "User-Agent" to "Furoshiki/1"),
+                            form.toByteArray(), connectMs = 10_000, readMs = 15_000,
+                        )
                         val answer = JSONObject((if (link.responseCode < 400) link.inputStream else link.errorStream).bufferedReader().use { it.readText() })
                         val token = answer.optString("Token")
                         if (asked != achievementsAsked.get()) {
@@ -321,6 +343,73 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun setAnki(key: String, value: String, console: String, game: String) {
+        Places.playSettings(this).set(key, value, console, game)
+        callPage("Front.reload()")
+    }
+
+    private fun askAnkiTags(console: String, game: String) {
+        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val field = android.widget.EditText(themed).apply {
+            setText(Places.playSettings(this@HomeActivity).raw(PlaySetting.ANKI_TAGS, console, game))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+        }
+        val box = android.widget.FrameLayout(themed).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(field)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(themed)
+            .setTitle("Extra tags")
+            .setMessage("Tags to add, separated by spaces")
+            .setView(box)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                setAnki(PlaySetting.ANKI_TAGS, field.text.toString().trim(), console, game)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun askAnkiDeck(console: String, game: String, title: String) {
+        val miner = Miner(this)
+        val usual = ReaderSettings(this).ankiDeck
+        fun failed(why: String) = Toast.makeText(this, why, Toast.LENGTH_LONG).show()
+        miner.decks(null) { decks, problem ->
+            if (isFinishing || isDestroyed) return@decks
+            if (problem != null) return@decks failed(getString(R.string.reader_anki_connect_failed, problem))
+            val kept = Places.playSettings(this)
+            // Unset, a game's deck is its console's where that has one, else Anki setup's.
+            val consoles = if (game.isEmpty()) "" else kept.raw(PlaySetting.ANKI_DECK, console)
+            val own = if (game.isEmpty()) "" else CardBuilder.gameDeck(usual, title)
+            val fresh = own.isNotEmpty() && own !in decks
+            val said = ArrayList<String>()
+            said += when {
+                consoles.isNotEmpty() -> "Same as console ($consoles)"
+                usual.isNotEmpty() -> "Same as Anki setup ($usual)"
+                else -> "Same as Anki setup"
+            }
+            if (fresh) said += "New deck: $own"
+            val first = said.size
+            said += decks
+            val now = decks.indexOf(kept.raw(PlaySetting.ANKI_DECK, console, game))
+            androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+                .setTitle("Deck")
+                .setSingleChoiceItems(said.toTypedArray(), if (now >= 0) now + first else 0) { dialog, at ->
+                    dialog.dismiss()
+                    when {
+                        at >= first -> setAnki(PlaySetting.ANKI_DECK, decks[at - first], console, game)
+                        at == 1 -> miner.decks(own) { _, refused ->
+                            if (refused != null) failed(refused) else setAnki(PlaySetting.ANKI_DECK, own, console, game)
+                        }
+                        else -> setAnki(PlaySetting.ANKI_DECK, "", console, game)
+                    }
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
     private fun typeStatsFolder() {
         val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
         val field = android.widget.EditText(themed).apply {
@@ -369,8 +458,47 @@ class HomeActivity : AppCompatActivity() {
         if (intent?.action != Places.ACTION_PLAY) return
         val path = intent.getStringExtra(GameActivity.EXTRA_PATH) ?: return
         intent.action = null // once: not again when the page comes back
-        if (!java.io.File(path).exists()) return
-        startGame(path, intent.getStringExtra(GameActivity.EXTRA_CONSOLE).orEmpty(), intent.getStringExtra(GameActivity.EXTRA_GAME).orEmpty())
+        val console = intent.getStringExtra(GameActivity.EXTRA_CONSOLE).orEmpty()
+        val game = intent.getStringExtra(GameActivity.EXTRA_GAME).orEmpty()
+        // A title another app plays has no file.
+        val app = console == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE
+        if (!app && !java.io.File(path).exists()) return
+        val playing = HomeScreen.playing(this)
+        val running = playing?.optString("path").orEmpty()
+        if (playing == null || running == path || !HomeScreen.gameProcess(this)) {
+            startGame(path, console, game)
+            return
+        }
+        // The page asks the same (front.js, play), but it may not be loaded yet.
+        val other = titleOf(running, playing.optString("console"), "Another game")
+        val said = arrayOf("Resume $other", "Quit and start ${titleOf(path, console, "the other game")}")
+        androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            .setTitle("$other is running")
+            .setItems(said) { _, at ->
+                if (at == 0) startGame(running, playing.optString("console"), playing.optString("game"))
+                else startGame(path, console, game)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** What the library calls the game at [path], or [unknown]. */
+    private fun titleOf(path: String, console: String, unknown: String): String {
+        val list = runCatching {
+            if (console == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) io.github.sommepo.furoshiki.companion.AppTitles.list(this)
+            else JSONArray(Places.gamesFile(this, console).readText())
+        }.getOrDefault(JSONArray())
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            .firstOrNull { it.optString("path") == path }?.optString("title").orEmpty().ifEmpty { unknown }
+    }
+
+    /** The game in play in this app in front again, as it stands; false when there is none. */
+    private fun gameInFront(): Boolean {
+        val playing = HomeScreen.playing(this) ?: return false
+        if (playing.optString("console") == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) return false
+        if (!HomeScreen.gameProcess(this)) return false
+        startActivity(HomeScreen.apart(this, Intent(this, GameActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        return true
     }
 
     private fun startGame(path: String, console: String, game: String) {
@@ -390,8 +518,14 @@ class HomeActivity : AppCompatActivity() {
             return
         }
         pendingPlay = null
+        if (playing?.optString("path") == path && gameInFront()) return
+        // Another game in play here: it is told first (GameActivity.onNewIntent), saves its place
+        // and ends, and the page then starts this one.
+        val inPlay = playing != null && playing.optString("console") != io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE &&
+            HomeScreen.gameProcess(this)
         if (console == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) {
-            startCompanion(path, game)
+            if (inPlay) startActivity(gameIntent(path, console, game).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            else startCompanion(path, game)
             return
         }
         val core = Places.CORES[console]
@@ -450,14 +584,14 @@ class HomeActivity : AppCompatActivity() {
                 .show()
             return
         }
-        startActivity(
-            HomeScreen.apart(
-                this,
-                Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_PATH, path)
-                    .putExtra(GameActivity.EXTRA_CONSOLE, console).putExtra(GameActivity.EXTRA_GAME, game)
-            )
-        )
+        startActivity(gameIntent(path, console, game).apply { if (inPlay) addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) })
     }
+
+    private fun gameIntent(path: String, console: String, game: String): Intent = HomeScreen.apart(
+        this,
+        Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_PATH, path)
+            .putExtra(GameActivity.EXTRA_CONSOLE, console).putExtra(GameActivity.EXTRA_GAME, game)
+    )
 
     /**
      * A title another app plays: Furoshiki on the second display as its companion, which asks for
@@ -547,7 +681,8 @@ class HomeActivity : AppCompatActivity() {
         var waited = 0
         val look = object : Runnable {
             override fun run() {
-                if (HomeScreen.gameProcess(this@HomeActivity) && waited < 40) {
+                // Longer than the old process may take: a state, its saves and a last card.
+                if (HomeScreen.gameProcess(this@HomeActivity) && waited < 150) {
                     waited++
                     page.postDelayed(this, 100)
                 } else {
@@ -629,6 +764,9 @@ class HomeActivity : AppCompatActivity() {
             scanIfDue()
         }
         startNext()
+        if (!HomeScreen.gameProcess(this)) SaveFolders.cutOffSaid(filesDir)?.let {
+            android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show()
+        }
         offerGettingStarted()
         checkRelease()
         // Back from Android's "install unknown apps" switch, turned on: the update goes on.
@@ -903,7 +1041,7 @@ class HomeActivity : AppCompatActivity() {
                 asked && newer == null -> callPage("say('Furoshiki is up to date')")
                 newer != null && (asked || !Updater.told(this, newer)) -> {
                     Updater.markTold(this, newer)
-                    callPage("say(${JSONObject.quote("Furoshiki ${newer.version} is available in Settings › ")} + $ABOUT_GROUP)")
+                    callPage("say(${JSONObject.quote("Furoshiki ${newer.version} is available. Install it in Settings › ")} + $ABOUT_GROUP)")
                 }
             }
             callPage("if (window.Front) Front.reload()")
@@ -961,6 +1099,10 @@ class HomeActivity : AppCompatActivity() {
             view.addJavascriptInterface(LowerBridge(), "FuroshikiHost")
             view.webViewClient = object : android.webkit.WebViewClient() {
                 override fun onPageFinished(page: WebView, url: String) = tell(lowerShown)
+                override fun onRenderProcessGone(page: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    this@HomeActivity.recreate()
+                    return true
+                }
             }
             setContentView(view)
             view.loadUrl("file:///android_asset/front/index.html#lower")
@@ -1190,6 +1332,10 @@ class HomeActivity : AppCompatActivity() {
     @Volatile
     private var rawKeys = false
 
+    /** The popup's editor has the controller, to try the popup with it (tryPopup). */
+    @Volatile
+    private var tryingPopup = false
+
     /** The triggers as buttons, for a controller that has them as axes only. */
     private val triggerDown = booleanArrayOf(false, false)
     private val hatDown = booleanArrayOf(false, false, false, false)
@@ -1246,6 +1392,10 @@ class HomeActivity : AppCompatActivity() {
             for (code in stickDown - stick) callPage("Front.pad($code, false)")
             for (code in stick - stickDown) callPage("Front.pad($code, true)")
             stickDown = stick
+            if (tryingPopup) {
+                val sticks = listOf(android.view.MotionEvent.AXIS_Y, android.view.MotionEvent.AXIS_Z, android.view.MotionEvent.AXIS_RZ)
+                callPage("PopupEditor.sticks(${sticks.joinToString(",") { event.getAxisValue(it).toString() }})")
+            }
             // The sticks too stay here: the screen is the controller's alone while it is open.
             return true
         }
@@ -1502,53 +1652,100 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun crtTable(): String {
             GameNative.ensureLoaded()
-            CrtSettings.load(applicationContext)
             return CrtNative.table()
         }
 
+        /** Whose CRT filter the page can change: all consoles, each console that has one, and the game playing. */
         @JavascriptInterface
-        fun crtValues(): String = CrtNative.values()
+        fun crtTargets(): String = targets({ NativeLogic.takesCrt(it) }) { console, game ->
+            CrtLayers.target(CrtLayers.settings(this@HomeActivity), console, game)
+        }
+
+        /**
+         * The layers a page of settings can change ("Settings for"): all consoles, each console that
+         * [has] them, and the game playing; `at` is the one it opens with, as [target] says for that game.
+         */
+        private fun targets(has: (String) -> Boolean, target: (String, String) -> Pair<String, String>): String {
+            val list = JSONArray().put(JSONObject().put("name", "All consoles").put("console", "").put("game", ""))
+            val all = JSONArray(consoles())
+            for (i in 0 until all.length()) {
+                val one = all.getJSONObject(i)
+                if (has(one.getString("key"))) list.put(JSONObject().put("name", one.getString("short")).put("console", one.getString("key")).put("game", ""))
+            }
+            var at = 0
+            val playing = HomeScreen.playing(this@HomeActivity)
+            val console = playing?.optString("console").orEmpty()
+            if (playing != null && Places.CORES.containsKey(console) && has(console)) {
+                val id = playing.optString("game")
+                if (id.isNotEmpty()) list.put(JSONObject().put("name", titleOf(playing.optString("path"), console, id)).put("console", console).put("game", id))
+                val (ofConsole, ofGame) = target(console, id)
+                at = (0 until list.length()).firstOrNull { list.getJSONObject(it).let { one -> one.getString("console") == ofConsole && one.getString("game") == ofGame } } ?: 0
+            }
+            return JSONObject().put("targets", list).put("at", at).toString()
+        }
+
+        /** What the settings row says of every console at once. */
+        @JavascriptInterface
+        fun crtSummary(): String {
+            GameNative.ensureLoaded()
+            val all = JSONArray(consoles())
+            val keys = List(all.length()) { all.getJSONObject(it).getString("key") }.filter { NativeLogic.takesCrt(it) }
+            return CrtLayers.summary(CrtLayers.settings(this@HomeActivity), CrtLayers.first(), keys, CrtLayers.screens())
+        }
+
+        /** Every value on that layer, as "key=value;...". */
+        @JavascriptInterface
+        fun crtValues(console: String, game: String): String = CrtLayers.values(applicationContext, console, game)
+
+        /** Whether that layer has values of its own. */
+        @JavascriptInterface
+        fun crtOwn(console: String, game: String): Boolean = CrtLayers.settings(applicationContext).isSet(CrtLayers.KEY, console, game)
 
         @JavascriptInterface
         fun crtShader(): String = CrtNative.shader()
 
-        /** Takes "key=value;..." and returns every value; kept when [keep], else only drawn (a slider being moved). */
+        /** Keeps every value ("key=value;...") on that layer; an empty text takes the layer's own out. */
         @JavascriptInterface
-        fun setCrt(text: String, keep: Boolean): String {
-            CrtNative.apply(text)
-            if (keep) {
-                CrtSettings.save(applicationContext)
-                runOnUiThread { CrtMenus.refresh(applicationContext) }
+        fun setCrt(console: String, game: String, text: String): Boolean {
+            val play = CrtLayers.settings(applicationContext)
+            val kept = if (text.isEmpty()) play.set(CrtLayers.KEY, "", console, game)
+            else CrtLayers.store(play, CrtLayers.first(), CrtLayers.parse(text), console, game)
+            runOnUiThread { CrtMenus.refresh(applicationContext) }
+            return kept
+        }
+
+        /** The shader's 32 numbers with those values for a picture of that size, with commas. */
+        @JavascriptInterface
+        fun crtPack(values: String, sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, lines: Int): String =
+            CrtNative.pack(values, sourceWidth, sourceHeight, width, height, lines, false).joinToString(",")
+
+        /** A console's preview picture, handed to the open page (Shots.picture): the one kept, then another where one is found. */
+        @JavascriptInterface
+        fun crtPicture(console: String) = previewShots {
+            showPreview(console)
+            if (PreviewShots.look(applicationContext, previewGames(), previewPlatform(console))) showPreview(console)
+        }
+
+        /** Another screenshot at random: Shots.picture, or Shots.none where none came. */
+        @JavascriptInterface
+        fun crtAnother(console: String) = previewShots {
+            if (!PreviewShots.another(applicationContext, previewGames(), previewPlatform(console)) || !showPreview(console)) {
+                callPage("Shots.none()")
             }
-            return CrtNative.values()
         }
 
-        /** The shader's 32 numbers for a picture of that size, with commas. */
-        @JavascriptInterface
-        fun crtPack(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, lines: Int): String =
-            CrtNative.pack(sourceWidth, sourceHeight, width, height, lines, false).joinToString(",")
-
-        /** The preview's picture, handed to CrtScreen.picture: the one kept, then another where one is found. */
-        @JavascriptInterface
-        fun crtPicture() = previewShots {
-            showPreview()
-            if (PreviewShots.look(applicationContext, previewGames())) showPreview()
-        }
-
-        /** Another screenshot at random: CrtScreen.picture, or CrtScreen.noPicture where none came. */
-        @JavascriptInterface
-        fun crtAnother() = previewShots {
-            if (!PreviewShots.another(applicationContext, previewGames()) || !showPreview()) callPage("CrtScreen.noPicture()")
-        }
+        /** The console's own screenshots where VNDB's can stand for its screen, else all consoles'. */
+        private fun previewPlatform(console: String) =
+            if (console.isEmpty()) "" else ArtFinder.vndbPlatform(console).takeIf { PreviewShots.hasOne(applicationContext, it) }.orEmpty()
 
         private fun previewShots(work: () -> Unit) {
             thread(name = "CrtPreview") { runCatching(work).onFailure { android.util.Log.i("Furoshiki", "CRT preview: ${it.message}") } }
         }
 
-        private fun showPreview(): Boolean {
-            val shot = PreviewShots.kept(applicationContext) ?: return false
+        private fun showPreview(console: String): Boolean {
+            val shot = PreviewShots.kept(applicationContext, previewPlatform(console)) ?: return false
             val data = android.util.Base64.encodeToString(shot.file.readBytes(), android.util.Base64.NO_WRAP)
-            callPage("CrtScreen.picture('data:image/jpeg;base64,$data', ${shot.lines}, ${shot.square})")
+            callPage("Shots.picture('data:image/jpeg;base64,$data', ${shot.lines}, ${shot.square}, '$console')")
             return true
         }
 
@@ -1559,6 +1756,100 @@ class HomeActivity : AppCompatActivity() {
                 val (english, vndb) = Covers.recordOf(applicationContext, it.optString("id"))
                 PreviewShots.Game(it.optString("title"), english, vndb, ArtFinder.vndbPlatform(it.optString("console")))
             }
+        }
+
+        // ---- The popup's editor (popup-editor.js) ----
+
+        @JavascriptInterface
+        fun popupTargets(): String = targets({ true }) { console, game -> PopupLayers.of(this@HomeActivity).target(console, game) }
+
+        /** What the page draws the popup with whatever is set: its document, the sample word, the marks of the buttons. */
+        @JavascriptInterface
+        fun popupBase(): String {
+            val settings = ReaderSettings(applicationContext)
+            val styles = runCatching { io.github.sommepo.furoshiki.reader.dict.DictionaryStore.get(applicationContext).database.styles() }.getOrDefault(emptyMap())
+            return JSONObject().put("page", assets.open("reader/popup/popup.html").bufferedReader().use { it.readText() })
+                .put("sample", PopupPage.SAMPLE).put("console", PopupPage.consoleCss(this@HomeActivity)).put("device", PopupPage.DEVICE_CSS)
+                .put("dictionaries", JSONObject(styles)).put("keys", PadNames.current(this@HomeActivity).let { PadNames.popupKeys(it, false).put("into", it.r3).put("back", it.south) })
+                .put("corner", settings.cardCorner).put("mark", settings.popupMarkUnknown).put("fits", settings.popupFitEntry)
+                .put("height", if (settings.popupFitEntry) ReaderSettings.POPUP_FIT_LIMIT_PERCENT else settings.popupHeightPercent)
+                .put("labels", JSONObject().put("add", getString(R.string.reader_lookup_add)).put("addAudio", getString(R.string.reader_lookup_add_audio))
+                    .put("book", getString(R.string.reader_lookup_in_deck)).put("more", getString(R.string.reader_lookup_more)))
+                .toString()
+        }
+
+        /** Everything set on that layer: the style and the others, what was changed on it, what can be, and the stylesheets. */
+        @JavascriptInterface
+        fun popupState(console: String, game: String): String {
+            val layers = PopupLayers.of(this@HomeActivity)
+            val settings = ReaderSettings(applicationContext)
+            val style = layers.style(console, game)
+            val custom = layers.custom(style, console, game)
+            val values = resources.getStringArray(R.array.reader_popup_theme_values)
+            val names = resources.getStringArray(R.array.reader_popup_theme_entries)
+            val styles = JSONArray()
+            values.forEachIndexed { at, value ->
+                val changed = layers.custom(settings.themeOf(value), console, game).length() > 0
+                styles.put(JSONObject().put("value", value).put("name", names[at]).put("changed", changed))
+            }
+            val opacity = layers.opacity(console, game)
+            return JSONObject().put("styles", styles).put("style", layers.saved(console, game)).put("custom", custom)
+                .put("offered", PopupLayers.offered(this@HomeActivity, style, custom)).put("opacity", opacity)
+                .put("scale", layers.scale(console, game)).put("own", console.isNotEmpty() && layers.hasOwn(console, game))
+                .put("theme", if (style == "console") "" else PopupPage.themeCss(this@HomeActivity, style))
+                .put("css", settings.preferences.getString(ReaderSettings.KEY_POPUP_CSS, "") + "\n" + PopupLayers.css(this@HomeActivity, style, custom))
+                .put("look", settings.popupLook.put("opacity", opacity)).toString()
+        }
+
+        /** Changes one thing on that layer: "style", "opacity", "scale", one of the four custom values, "reset" or "clear". */
+        @JavascriptInterface
+        fun setPopup(console: String, game: String, what: String, value: String): Boolean {
+            val layers = PopupLayers.of(this@HomeActivity)
+            val kept = when (what) {
+                "style" -> layers.setStyle(value, console, game)
+                "opacity" -> layers.setOpacity(value.toInt().coerceIn(20, 100), console, game)
+                "scale" -> layers.setScale(value.toInt().coerceIn(60, 200), console, game)
+                PopupLayers.FONT, PopupLayers.GROUND, PopupLayers.TEXT, PopupLayers.HIGHLIGHT -> layers.setCustom(what, value, console, game)
+                "reset" -> layers.reset(console, game)
+                "clear" -> layers.clear(console, game)
+                else -> false
+            }
+            // For the popups of this process (the backlog's); the game's reads them when it comes back.
+            PopupLayers.load(applicationContext)
+            return kept
+        }
+
+        @Volatile
+        private var popupWords: List<PopupWords.Word> = emptyList()
+
+        /** Reads the console's screenshot and hands its words to PopupEditor.words: their boxes, the one to begin with, why there are none. */
+        @JavascriptInterface
+        fun findPopupWords(console: String, game: String) = previewShots {
+            fun answer(words: List<PopupWords.Word>, note: String) {
+                popupWords = words
+                val boxes = JSONArray(words.map { word -> JSONArray(word.box.map { it.toDouble() }) })
+                callPage("PopupEditor.words($boxes, ${PopupWords.best(words)}, ${JSONObject.quote(note)}, ${JSONObject.quote(console)})")
+            }
+            val shot = PreviewShots.kept(applicationContext, previewPlatform(console)) ?: return@previewShots answer(emptyList(), "")
+            PopupWords.missing(this@HomeActivity)?.let { return@previewShots answer(emptyList(), it) }
+            val found = runCatching { PopupWords.find(this@HomeActivity, android.graphics.BitmapFactory.decodeFile(shot.file.path), game) }
+                .onFailure { android.util.Log.i("Furoshiki", "Popup editor: ${it.message}") }.getOrDefault(emptyList())
+            answer(found, if (found.isEmpty()) getString(R.string.popup_no_words) else "")
+        }
+
+        /** The entries of one of the words found, as the popup's page takes them. */
+        @JavascriptInterface
+        fun popupEntries(index: Int): String {
+            val word = popupWords.getOrNull(index) ?: return "[]"
+            val kinds = ReaderSettings(applicationContext).dictionaryKinds
+            return JSONArray(word.results.mapIndexed { at, result -> PopupModel.entry(result, null, kinds).put("unknown", at == 0) }).toString()
+        }
+
+        /** The controller's buttons go to PopupEditor.pad and its sticks to PopupEditor.sticks, not to the page's rows. */
+        @JavascriptInterface
+        fun tryPopup(on: Boolean) {
+            listenRaw(on)
+            tryingPopup = on
         }
 
         /** Whether the preview can take screenshots, and whether those not rated safe are allowed. */
@@ -1621,10 +1912,14 @@ class HomeActivity : AppCompatActivity() {
         fun hasAccess(): Boolean = this@HomeActivity.hasAccess()
 
         @JavascriptInterface
-        fun askAccess() {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-            )
+        fun askAccess() = runOnUiThread {
+            // Some devices have only the list of every app, and some neither.
+            val opened = listOf(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            ).any { page -> runCatching { startActivity(page) }.isSuccess }
+            if (!opened) android.widget.Toast.makeText(this@HomeActivity,
+                "Couldn't open the setting. Allow access to all files for Furoshiki in Android settings.", android.widget.Toast.LENGTH_LONG).show()
         }
 
         /**
@@ -1830,6 +2125,34 @@ class HomeActivity : AppCompatActivity() {
                 .put("daysRead", byDay.values.count { it[0] > 0 }).toString()
         }
 
+        /** The rows of history.js ([ReadingHistory.rows]). */
+        @JavascriptInterface
+        fun readingHistory(view: String, key: String, from: String): String {
+            val titles = database.gameTotals().associate { it.game to it.title }
+            return ReadingHistory.rows(view, key, from, database.readingRecords(), sharedFigures().first, titles).toString()
+        }
+
+        /** Takes [records], a list of session and day, out of the statistics; the number [undoReading] takes. */
+        @JavascriptInterface
+        fun deleteReading(records: String): Long {
+            val list = JSONArray(records).let { all -> List(all.length()) { i -> all.getJSONArray(i).let { it.getLong(0) to it.getString(1) } } }
+            return changeReading { it.deleteReading(list, System.currentTimeMillis()) }
+        }
+
+        @JavascriptInterface
+        fun undoReading(deletion: Long) = changeReading { it.restoreReading(deletion) }
+
+        @JavascriptInterface
+        fun restoreReading() = changeReading { it.restoreReading() }
+
+        /** The characters of deleted reading that can still be put back. */
+        @JavascriptInterface
+        fun deletedReading(): Long = database.deletedCharacters(System.currentTimeMillis())
+
+        private fun <T> changeReading(change: (ReaderDatabase) -> T): T =
+            io.github.sommepo.furoshiki.reader.ReaderSession.changeReading(this@HomeActivity, change)
+                .also { sharedDue = true } // the shared folder's record of this device is written again
+
         @JavascriptInterface
         fun folders(): String = JSONArray(Places.folders(this@HomeActivity)).toString()
 
@@ -1837,13 +2160,14 @@ class HomeActivity : AppCompatActivity() {
         fun addFolder() = runOnUiThread { pickFolder.launch(null) }
 
         @JavascriptInterface
-        fun removeFolder(path: String) {
+        fun removeFolder(path: String) = runOnUiThread {
             Places.setFolders(this@HomeActivity, Places.folders(this@HomeActivity) - path)
-            scan()
+            this@HomeActivity.scan()
+            callPage("Front.reload()")
         }
 
         @JavascriptInterface
-        fun scan() = this@HomeActivity.scan()
+        fun scan() = runOnUiThread { this@HomeActivity.scan() }
 
         @JavascriptInterface
         fun play(path: String, console: String, game: String) = runOnUiThread { startGame(path, console, game) }
@@ -1876,9 +2200,9 @@ class HomeActivity : AppCompatActivity() {
 
         /** Add game's folder not kept: out of the game folders again, and the library looked through. */
         @JavascriptInterface
-        fun takeFolderBack(path: String) {
+        fun takeFolderBack(path: String) = runOnUiThread {
             Places.setFolders(this@HomeActivity, Places.folders(this@HomeActivity) - path)
-            scan()
+            this@HomeActivity.scan()
             callPage("Front.reload()")
         }
 
@@ -2041,12 +2365,7 @@ class HomeActivity : AppCompatActivity() {
             val playing = HomeScreen.playing(this@HomeActivity) ?: return false
             if (playing.optString("console") == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) return false
             if (!HomeScreen.gameProcess(this@HomeActivity)) return false
-            runOnUiThread {
-                startActivity(
-                    HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, GameActivity::class.java))
-                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                )
-            }
+            runOnUiThread { gameInFront() }
             return true
         }
 
@@ -2084,6 +2403,10 @@ class HomeActivity : AppCompatActivity() {
          */
         @JavascriptInterface
         fun steamPads(): String = io.github.sommepo.furoshiki.steam.SteamSettings.json(this@HomeActivity).toString()
+
+        /** Android's question about the Steam Controller again, after it was turned down. */
+        @JavascriptInterface
+        fun allowSteam() = runOnUiThread { steam.askAgain() }
 
         @JavascriptInterface
         fun setSteamPad(key: String, value: String) = io.github.sommepo.furoshiki.steam.SteamSettings.set(this@HomeActivity, key, value)
@@ -2172,6 +2495,15 @@ class HomeActivity : AppCompatActivity() {
             ReaderSettings.fresh(this@HomeActivity).edit().putBoolean(ReaderSettings.KEY_HAPTICS, on).commit()
         }
 
+        /** *Reduce motion*: the reader's own setting too, so that the popup and the marks follow it. */
+        @JavascriptInterface
+        fun reducedMotion(): Boolean = ReaderSettings.fresh(this@HomeActivity).getBoolean(ReaderSettings.KEY_REDUCED_MOTION, false)
+
+        @JavascriptInterface
+        fun setReducedMotion(on: Boolean) {
+            ReaderSettings.fresh(this@HomeActivity).edit().putBoolean(ReaderSettings.KEY_REDUCED_MOTION, on).commit()
+        }
+
         /** Whether this device can tick at all: the row is for those that can. */
         @JavascriptInterface
         fun hasVibrator(): Boolean = getSystemService(android.os.Vibrator::class.java)?.hasVibrator() == true
@@ -2252,8 +2584,8 @@ class HomeActivity : AppCompatActivity() {
             val kept = runCatching { JSONObject(labelsFile.readText()) }.getOrDefault(JSONObject())
             when {
                 key.isEmpty() -> labelsFile.delete()
-                label.isBlank() -> labelsFile.writeText(kept.apply { remove(key) }.toString(1))
-                else -> labelsFile.writeText(kept.put(key, label.trim()).toString(1))
+                label.isBlank() -> labelsFile.replaceText(kept.apply { remove(key) }.toString(1))
+                else -> labelsFile.replaceText(kept.put(key, label.trim()).toString(1))
             }
         }
 
@@ -2388,7 +2720,15 @@ class HomeActivity : AppCompatActivity() {
                 Places.CORES.keys.flatMap { Places.coreSettings(this@HomeActivity, it) }
                     .filter { it.common }.distinctBy { it.key }
             }
-            return Places.playSettings(this@HomeActivity).page(settings.filter { it.onPage }, console, game).toString()
+            val shown = settings.filter { it.onPage } +
+                if (console.isNotEmpty()) Places.ankiSettings(this@HomeActivity) else emptyList()
+            return Places.playSettings(this@HomeActivity).page(shown, console, game).toString()
+        }
+
+        /** The deck or the extra tags of a console's or a game's cards, chosen or typed. */
+        @JavascriptInterface
+        fun askAnki(key: String, console: String, game: String, title: String) = runOnUiThread {
+            if (key == PlaySetting.ANKI_DECK) askAnkiDeck(console, game, title) else askAnkiTags(console, game)
         }
 
         /** Sets a setting in a layer; an empty value takes it out. */

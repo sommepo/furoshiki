@@ -23,6 +23,8 @@
 #include <QVariant>
 #include <QWheelEvent>
 #include "dictionary_panel.h"
+#include "paint_util.h"
+#include "reader/qt/reduced_motion.h"
 
 namespace Home {
 namespace {
@@ -41,26 +43,8 @@ constexpr double CheckWide = 26;
 constexpr double PlaceRight = 62;
 constexpr double TitleLeft = 74;
 
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
 QString Count(qint64 n) {
     return n <= 0 ? QString() : QLocale(QLocale::English).toString(n);
-}
-
-/// Text at a baseline, left (0), right (1) or centred (2) on x; its width.
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
 }
 
 } // namespace
@@ -164,7 +148,7 @@ void DictionaryPanel::DragStep() {
     const double middle = drag_y - drag_grab + RowTall / 2;
     rest_gap = std::clamp(first + static_cast<int>(std::floor((middle - top) / RowTall)), 0, static_cast<int>(drag_rest.size()));
     // The others ease to their places, a gap's height apart around it.
-    const double ease = 1 - std::exp(-dt / 0.05);
+    const double ease = ReaderUi::ReducedMotion() ? 1 : 1 - std::exp(-dt / 0.05);
     for (int k = 0; k < drag_rest.size(); ++k) {
         const double want = k + (k >= rest_gap ? 1 : 0);
         double& at = slide[drag_rest[k]];

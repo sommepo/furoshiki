@@ -96,6 +96,210 @@ class AnkiSetupOfferTest {
     }
 
     @Test
+    fun aCardMadeWhileAnkiIsAwayIsKeptAndCanBeTakenBack() {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
+            .putString(ReaderSettings.KEY_ANKICONNECT_URL, "http://127.0.0.1:9")
+            .putString(ReaderSettings.KEY_ANKI_DECK, "Mining")
+            .putString(ReaderSettings.KEY_ANKI_MODEL, "Lapis")
+            .putString(ReaderSettings.KEY_ANKI_FIELDS, """{"Sentence":"{sentence}"}""").commit()
+        assertEquals(Miner.Outcome.Queued, outcomeOfACard())
+        val queue = Miner.queue(context)
+        assertEquals(1, queue.count())
+        assertFalse(queue.jobs().single().job.needsAnswer)
+        assertTrue(Miner.canUndo)
+        var undone: Boolean? = null
+        Miner(context).undo { taken, _ -> undone = taken }
+        TestSupport.await("the card to be taken back") { undone != null }
+        assertEquals(true, undone)
+        assertEquals(0, queue.count())
+    }
+
+    private fun useAnkiConnect(url: String, key: String = "", fields: String = """{"Expression":"{expression}"}""") {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
+            .putString(ReaderSettings.KEY_ANKICONNECT_URL, url)
+            .putString(ReaderSettings.KEY_ANKICONNECT_KEY, key)
+            .putString(ReaderSettings.KEY_ANKI_DECK, "Mining")
+            .putString(ReaderSettings.KEY_ANKI_MODEL, "Lapis")
+            .putString(ReaderSettings.KEY_ANKI_FIELDS, fields).commit()
+        Miner.forget()
+    }
+
+    /** A key AnkiConnect refuses while a card waits: nothing is lost, and nothing ends the app. */
+    @Test
+    fun aRefusedKeyLeavesTheCardsWaiting() {
+        useAnkiConnect("http://127.0.0.1:9", fields = """{"Expression":"{sentence}"}""")
+        assertEquals(Miner.Outcome.Queued, outcomeOfACard())
+        val stub = AnkiConnectStub()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        var thrown: Throwable? = null
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> thrown = e }
+        try {
+            stub.requiredKey = "secret"
+            useAnkiConnect(stub.url, "wrong", """{"Expression":"{sentence}"}""")
+            Miner(context).sendWaiting()
+            TestSupport.await("the refusal") { Miner.refusal != null || thrown != null }
+            assertNull(thrown)
+            assertEquals("AnkiConnect refused the API key", Miner.refusal)
+            val waiting = Miner.queue(context).jobs().single()
+            assertFalse(waiting.job.needsAnswer)
+
+            // Sent again by hand, it is not marked as a card that Anki refused.
+            var answer: String? = null
+            Miner(context).retry(waiting.id, false) { answer = it }
+            TestSupport.await("the answer") { answer != null }
+            assertEquals("AnkiConnect refused the API key", answer)
+            assertFalse(Miner.queue(context).jobs().single().job.needsAnswer)
+
+            // A new card says it and is not kept.
+            val failed = outcomeOfACard() as Miner.Outcome.Failed
+            assertEquals("AnkiConnect refused the API key. Check it in Anki setup", failed.message)
+            assertTrue(failed.setup)
+            assertEquals(1, Miner.queue(context).count())
+
+            useAnkiConnect(stub.url, "secret", """{"Expression":"{sentence}"}""")
+            Miner(context).sendWaiting()
+            TestSupport.await("the card to be sent") { Miner.queue(context).count() == 0 }
+            assertNull(Miner.refusal)
+            assertEquals(1, stub.received("addNote").count { it.optString("key") == "secret" })
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            stub.close()
+        }
+    }
+
+    /** The end of a game waits for a card that is on its way, and not for ever. */
+    @Test
+    fun theEndOfAGameWaitsForACard() {
+        assertTrue(Miner.awaitCards(0))
+        val stub = AnkiConnectStub()
+        try {
+            stub.delayMs = 150
+            useAnkiConnect(stub.url, fields = """{"Expression":"{sentence}"}""")
+            var said: Miner.Outcome? = null
+            Miner(context).mine(presented, null, null) { said = it }
+            assertTrue(Miner.isSending)
+            assertFalse(Miner.awaitCards(20))
+            assertTrue(Miner.awaitCards(5000))
+            assertFalse(Miner.isSending)
+            assertEquals(1, stub.received("addNote").size)
+            TestSupport.await("the card's answer") { said != null }
+            assertTrue(said is Miner.Outcome.Added)
+        } finally {
+            stub.close()
+        }
+    }
+
+    @Test
+    fun aWaitingCardThatIsGoneIsNotSaidToBeRemoved() {
+        useAnkiConnect("http://127.0.0.1:9", fields = """{"Expression":"{sentence}"}""")
+        assertEquals(Miner.Outcome.Queued, outcomeOfACard())
+        val queue = Miner.queue(context)
+        assertTrue(queue.discard(queue.jobs().single().id))
+        val answers = ArrayList<Pair<Boolean, String?>>()
+        Miner(context).undo { undone, failure -> answers += undone to failure }
+        TestSupport.await("the answer") { answers.isNotEmpty() }
+        assertEquals(false to null, answers.single())
+        assertFalse(Miner.canUndo)
+    }
+
+    private fun lookedUp(vararg words: String) = words.map { org.readers.app.reader.store.LookedUpWord(it, "", 5) }
+
+    private fun missing(vararg words: String): Pair<List<String>?, String?> {
+        var answer: Pair<List<String>?, String?>? = null
+        Miner(context).notInAnki(lookedUp(*words)) { absent, problem -> answer = absent?.map { it.expression } to problem }
+        TestSupport.await("the words that Anki lacks") { answer != null }
+        return answer!!
+    }
+
+    /** Words in the deck of a console or a game are in Anki too; those of any other deck are not asked about. */
+    @Test
+    fun lookupRecordsCompareWithEveryDeckCardsGoTo() {
+        assertEquals(null to "Set up Anki first", missing("道"))
+        val stub = AnkiConnectStub()
+        try {
+            stub.requiredKey = "secret"
+            stub.find = { query ->
+                when {
+                    "deck:Mining\"" in query && "*" in query -> listOf(1L)
+                    "deck:PSP\"" in query && "面" in query -> listOf(2L)
+                    "deck:" !in query || "deck:Core" in query -> listOf(3L)
+                    else -> emptyList()
+                }
+            }
+            stub.noteFields = mapOf(1L to mapOf("Expression" to "道"))
+            useAnkiConnect(stub.url, "secret")
+            Miner.place = Miner.Companion.Place("PSP") // the game playing does not matter
+            Miner.gameDecks = { listOf("PSP", "Mining::PS2") }
+            assertEquals(listOf("人") to null, missing("道", "面", "人"))
+            Miner.gameDecks = null
+            assertEquals(listOf("面", "人") to null, missing("道", "面", "人"))
+
+            useAnkiConnect(stub.url, "secret", """{"Expression":"{sentence}"}""")
+            assertEquals(null to "Lookup records need the word in the note type's first field", missing("道"))
+            useAnkiConnect("http://127.0.0.1:9", "secret")
+            Miner.gameDecks = { listOf("PSP") }
+            assertEquals(null to "Couldn't check Anki. Open Anki and try again", missing("人"))
+        } finally {
+            Miner.gameDecks = null
+            Miner.place = Miner.Companion.Place()
+            stub.close()
+        }
+    }
+
+    /** A line of another game's backlog is compared with that game's deck. */
+    @Test
+    fun aBacklogLineIsComparedWithItsOwnGamesDeck() {
+        val stub = AnkiConnectStub()
+        try {
+            useAnkiConnect(stub.url)
+            Miner.placeOf = { game -> if (game == "ULJM05887") Miner.Companion.Place("PSP") else Miner.Companion.Place() }
+            val word = org.readers.app.reader.dict.LookupResult("道", "みち", "道", emptyList(), emptyList(), emptyList(), emptyList())
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putString(ReaderSettings.KEY_ANKI_KEY_FIELD, ReaderSettings.keyFieldValue("Lapis", "Expression")).commit()
+            val line = presented.copy(game = "ULJM05887")
+            Miner(context).knownNow(line, word, 0..0)
+            TestSupport.await("the deck to be read") { stub.received("findNotes").isNotEmpty() }
+            val asked = stub.received("findNotes").map { it.getJSONObject("params").getString("query") }
+            assertTrue(asked.toString(), asked.all { "deck:PSP\"" in it })
+        } finally {
+            Miner.placeOf = null
+            stub.close()
+        }
+    }
+
+    @Test
+    fun aGamesOwnDeckAndTagsAreTheCards() {
+        val stub = AnkiConnectStub()
+        try {
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
+                .putString(ReaderSettings.KEY_ANKICONNECT_URL, stub.url)
+                .putString(ReaderSettings.KEY_ANKI_DECK, "Mining")
+                .putString(ReaderSettings.KEY_ANKI_TAGS, "furoshiki ps2")
+                .putString(ReaderSettings.KEY_ANKI_MODEL, "Lapis")
+                .putString(ReaderSettings.KEY_ANKI_FIELDS, """{"Expression":"{sentence}"}""").commit()
+            Miner.place = Miner.Companion.Place("Mining::CLANNAD", "ps2 key")
+            assertEquals("Mining::CLANNAD", (outcomeOfACard() as Miner.Outcome.Added).deck)
+            val note = stub.received("addNote").single().getJSONObject("params").getJSONObject("note")
+            assertEquals("Mining::CLANNAD", note.getString("deckName"))
+            assertEquals("""["furoshiki","ps2","key"]""", note.getJSONArray("tags").toString())
+            // A word mined in another game, into the deck above this one, is still found.
+            val asked = stub.received("findNotes").map { it.getJSONObject("params").getString("query") }
+            assertTrue(asked.toString(), asked.isNotEmpty() && asked.all { "deck:Mining\"" in it })
+
+            Miner.place = Miner.Companion.Place()
+            assertNull((outcomeOfACard() as Miner.Outcome.Added).deck)
+        } finally {
+            Miner.place = Miner.Companion.Place()
+            stub.close()
+        }
+        assertEquals("Other", CardBuilder.scopeOf("Other", "Mining"))
+        assertEquals("Mining::Fate:stay night", CardBuilder.gameDeck("Mining", " Fate::stay  night"))
+    }
+
+    @Test
     fun theMessageGoesToTheScreenThatCanOpenAnkiSetupElseItIsAToast() {
         val failed = Miner.Outcome.Failed("AnkiDroid is not connected yet. Open Anki setup and tap Connect.", setup = true)
         var offered: String? = null

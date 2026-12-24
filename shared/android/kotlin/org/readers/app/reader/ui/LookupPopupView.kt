@@ -77,7 +77,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     }
 
     /** A card of [result]: [audio] with the line's audio (true), without (false), or as the settings say (null). */
-    var onAdd: ((result: LookupResult, audio: Boolean?) -> Unit)? = null
+    var onAdd: ((result: LookupResult, audio: Boolean?, chosen: List<Int>) -> Unit)? = null
     var onShowNotes: ((result: LookupResult) -> Unit)? = null
     var onOpenDictionaries: (() -> Unit)? = null
 
@@ -252,7 +252,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         animatedHeight = currentVisual
         updateEaseTranslation(height.takeIf { it > 0 } ?: layoutHeight)
         fitEase = ValueAnimator.ofInt(currentVisual, clampedTo).apply {
-            duration = 200
+            duration = if (MarkGlide.animationsOn(context)) 200 else 0
             interpolator = android.view.animation.DecelerateInterpolator(1.6f)
             addUpdateListener {
                 animatedHeight = it.animatedValue as Int
@@ -315,7 +315,9 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         val me = IntArray(2).also { getLocationInWindow(it) }
         return android.graphics.Rect(at[0] - me[0], at[1] - me[1], at[0] - me[0] + add.width, at[1] - me[1] + add.height)
     }
-    private var shownResults: List<LookupResult> = emptyList()
+    /** The words the popup shows, in their order. */
+    var shownResults: List<LookupResult> = emptyList()
+        private set
     private var shownHistory: List<LookupHistory> = emptyList()
     private var shownWithWhere = false
     /** The native entries were made without their definitions: the page drew them. */
@@ -345,6 +347,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             if (userCss.isNotEmpty()) it.setStyle("user", userCss)
             forgetSentPictures()
             pageStyles = null
+            it.onGone = { if (page === it) dropPage() }
             page = it
         }
     }
@@ -356,12 +359,13 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             it.destroy()
         }
         page = null
+        hasOpened = false
         background = ConsoleLook.ground(resources.displayMetrics.density)
         elevation = dp(6f)
         scroll.visibility = VISIBLE
         alpha = 1f
         // Its native entries were skipped while the page drew them: make them now.
-        if (leanEntries && shownResults.isNotEmpty()) showResults(shownResults, shownHistory, shownWithWhere)
+        if (leanEntries && shownResults.isNotEmpty()) showAgain()
     }
 
     private var forgetPictures = false
@@ -384,6 +388,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         alpha = 0f
         val labels = JSONObject()
             .put("add", context.getString(R.string.reader_lookup_add))
+            .put("pick", context.getString(R.string.reader_lookup_pick))
+            .put("picked", context.getString(R.string.reader_lookup_picked))
             .put("addAudio", context.getString(R.string.reader_lookup_add_audio))
             .put("book", context.getString(R.string.reader_lookup_in_deck))
             .put("dictionaries", context.getString(R.string.reader_lookup_open_dictionaries))
@@ -399,7 +405,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             .put("noAudio", context.getString(R.string.reader_lookup_no_audio))
         val model = PopupPage.model(
             JSONArray(), message, cardCorner.name.lowercase(), allowDuplicates, markUnknown, textScale,
-            Console.APP_KEY, org.readers.app.reader.ReaderSession.gameKey, labels, look
+            Console.APP_KEY, org.readers.app.reader.ReaderSession.gameKey, labels, look, still = !MarkGlide.animationsOn(context)
         )
         model.remove("entries")
         model.put("pad", pad)
@@ -428,6 +434,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         model.put("choose", pad)
         if (trail.isNotEmpty()) model.put("trail", JSONArray(trail)).put("here", here)
         val head = model.toString()
+        partBefore = false
+        partAfter = false
         page.call("Reader.show(" + head.substring(0, head.length - 1) + ",\"entries\":" + entries + "})")
     }
 
@@ -437,6 +445,9 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             // A page (loaded again) has none of what was sent before.
             forgetSentPictures()
             pageStyles = null
+            partBefore = false
+            partAfter = false
+            hasOpened = false
         }
         when (message.optString("type")) {
             "timing" -> ReaderLog.info("[Reader] popup page: ${message.optInt("entries")} entries drawn in " +
@@ -485,8 +496,17 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             "add" -> shownResults.getOrNull(index)?.let { result ->
                 // The page's two pluses say which: with the line's audio or without.
                 val audio = if (message.has("audio")) message.optBoolean("audio") else null
-                if (cardState(result) != CardState.WORKING) onAdd?.invoke(result, audio)
+                if (cardState(result) != CardState.WORKING) {
+                    val chosen = message.optJSONArray("entries")
+                    onAdd?.invoke(result, audio, List(chosen?.length() ?: 0) { chosen!!.getInt(it) })
+                }
             }
+
+            "parts" -> {
+                partBefore = message.optBoolean("before")
+                partAfter = message.optBoolean("after")
+            }
+            "opened" -> hasOpened = message.optBoolean("on")
 
             // A tick in the hand: a card landed, or the d-pad stepped to another entry (ReaderHaptics).
             "feedback" -> ReaderHaptics.tick(context, message.optString("kind"))
@@ -846,11 +866,13 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         if (page != null && scroll.visibility == GONE) page.call("Reader.scrollBy($dy)") else scroll.scrollBy(0, dy)
     }
 
-    /**
-     * Shows the words found. With [history] (one per result, from the reader database), a quiet
-     * line under each headword says how often it was looked up before; [withWhere] adds when
-     * and in which game first.
-     */
+    /** Makes the shown words' entries again; what Anki said about each stays. */
+    private fun showAgain() {
+        val states = shownResults.map { StateUpdate(it, cardState(it), isUnknown(it)) }
+        showResults(shownResults, shownHistory, shownWithWhere)
+        setAnkiStates(states)
+    }
+
     /**
      * The words shown, again, once the definitions read after them are in (DictionaryLookup
      * .fillIn): the page keeps its tab, its scroll and the entry in hand.
@@ -858,7 +880,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     fun fillIn(prepared: Prepared? = null) {
         val page = page()
         if (page == null || !leanEntries) {
-            if (shownResults.isNotEmpty()) showResults(shownResults, shownHistory, shownWithWhere)
+            if (shownResults.isNotEmpty()) showAgain()
             return
         }
         if (prepared != null && !prepared.forget && delivered(prepared)) {
@@ -971,6 +993,11 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         return true
     }
 
+    /**
+     * Shows the words found. With [history] (one per result, from the reader database), a quiet
+     * line under each headword says how often it was looked up before; [withWhere] adds when
+     * and in which game first.
+     */
     fun showResults(results: List<LookupResult>, history: List<LookupHistory> = emptyList(), withWhere: Boolean = false,
                     prepared: Prepared? = null) {
         cancelEase()
@@ -1121,6 +1148,22 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         page?.call("Reader.kanjiStep(${if (step < 0) -1 else 1})")
     }
 
+    private var stickX = 0f
+    private var stickY = 0f
+
+    /** Where the right stick is: from word to word of the meanings, which the page repeats while it is held. */
+    fun stick(x: Float, y: Float) {
+        if (kotlin.math.abs(x - stickX) < 0.05f && kotlin.math.abs(y - stickY) < 0.05f) return
+        stickX = x
+        stickY = y
+        page?.call("Reader.stick($x, $y)")
+    }
+
+    /** The definition the controller is at, put on the card or taken off it. */
+    fun pick() {
+        page?.call("Reader.pick()")
+    }
+
     /** Says the chosen entry's word, as its speaker does (a controller's L3, P on a keyboard). */
     fun sayChosen() {
         val page = page ?: return
@@ -1131,6 +1174,35 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     fun toggleMore() {
         val page = page ?: return
         if (scroll.visibility == GONE) page.call("Reader.toggleMore()")
+    }
+
+    /** The same button pressed ([down]) and let go: the page tells a tap from a hold (popup.js, morePress). */
+    fun more(down: Boolean) {
+        val page = page ?: return
+        if (scroll.visibility == GONE) page.call(if (down) "Reader.morePress()" else "Reader.moreRelease()")
+    }
+
+    // Whether an inflected word's parts are open with one before or after the one in hand ("parts").
+    private var partBefore = false
+    private var partAfter = false
+
+    /** The part before (-1) or after (1); false when L1 and R1 are not the parts'. */
+    fun part(step: Int): Boolean {
+        val page = page ?: return false
+        if (if (step < 0) !partBefore else !partAfter) return false
+        page.call("Reader.part(${if (step < 0) -1 else 1})")
+        return true
+    }
+
+    /** Whether the chosen entry has something open that was opened by hand ("opened"). */
+    private var hasOpened = false
+
+    /** Collapses what was opened last in the chosen entry; false when nothing is. */
+    fun collapse(): Boolean {
+        val page = page ?: return false
+        if (!hasOpened) return false
+        page.call("Reader.collapse()")
+        return true
     }
 
     /** Presses the chosen entry's card button ([audio]: with the line's audio) through the page. */
@@ -1183,7 +1255,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         }
 
         val add = box(R.drawable.ic_reader_add, R.string.reader_lookup_add, ReaderStyle.POPUP_SIGN, corner)
-        add.setOnClickListener { onAdd?.invoke(result, null) }
+        add.setOnClickListener { onAdd?.invoke(result, null, emptyList()) }
         val book = box(R.drawable.ic_reader_open_book, R.string.reader_lookup_in_deck, ReaderStyle.POPUP_BOOK_SIGN, corner)
         book.setOnClickListener { onShowNotes?.invoke(result) }
         val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }

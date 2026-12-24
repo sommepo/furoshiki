@@ -3,7 +3,7 @@
   "vndb": "v33",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c2937",
@@ -33,14 +33,22 @@
    "romaji": "Tsukimiya Ayu",
    "aliases": [
     {
-     "text": "あゆ あゆ",
-     "reading": "あゆ あゆ"
+     "text": "あゆあゆ",
+     "reading": "あゆあゆ"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "あゆあゆ"
+    ],
+    "not_aliases": [
+     "あゆ あゆ"
+    ]
+   }
   },
   {
    "id": "c2928",

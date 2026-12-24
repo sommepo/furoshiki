@@ -1,0 +1,21 @@
+{
+ "title": "リトルバスターズ！ Converted Edition",
+ "english": "Little Busters! Converted Edition",
+ "ids": [
+  "SLPM-55203"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v5",
+ "anilist": null,
+ "guide": null,
+ "jiten": 113385,
+ "jiten_figures": {
+  "difficulty": 2.22,
+  "words": 562155,
+  "decks": [
+   113385
+  ],
+  "fetched": "2026-12-21"
+ }
+}

@@ -30,13 +30,17 @@ public:
 
     /// Runs `script` in the page once it is ready.
     void Call(const QString& script);
+    /// Sets the page's stylesheet of the user's own ("user"), first giving the page the fonts of
+    /// the program that the stylesheet names: no page can see a font the program alone has.
+    void SetUserStyle(const QString& css);
     [[nodiscard]] bool IsReady() const {
         return ready;
     }
 
 signals:
     /// What the page said: {"type": "size" | "add" | "book" | "dictionaries" | "ready", ...},
-    /// or {"type": "failed"} when the engine could not be started.
+    /// {"type": "failed"} when the engine could not be started, or {"type": "gone"} when the
+    /// process that drew the page ended: this view shows nothing more, and another has to be made.
     void Message(const QJsonObject& message);
 
 protected:
@@ -45,10 +49,14 @@ protected:
     virtual void Run(const QString& script) = 0;
     /// A message from the page, as the JSON text it posted.
     void Received(const QString& text);
+    /// The process that draws the page ended (`how`, for the log). Said once, from the event loop.
+    void Ended(const QString& how);
 
 private:
     bool ready{};
+    bool ended{};
     QStringList waiting;
+    QStringList fonts; ///< Given to the page already
 };
 
 } // namespace ReaderUi

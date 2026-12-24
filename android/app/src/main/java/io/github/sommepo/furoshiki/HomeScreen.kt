@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONObject
 
@@ -94,7 +95,7 @@ object HomeScreen {
         runCatching {
             // Store the PID because the `:game` process can stay alive for non-game work (such as AppSetupService).
             if (path == null) playingFile(context).delete()
-            else playingFile(context).writeText(JSONObject(game(path, console, game)).put("pid", android.os.Process.myPid()).toString())
+            else playingFile(context).replaceText(JSONObject(game(path, console, game)).put("pid", android.os.Process.myPid()).toString())
         }
     }
 
@@ -122,7 +123,7 @@ object HomeScreen {
 
     /** Queues the next game to launch once the currently running `:game` process exits. */
     fun setNext(context: Context, path: String, console: String, game: String) {
-        runCatching { nextFile(context).writeText(game(path, console, game)) }
+        nextFile(context).replaceText(game(path, console, game))
     }
 
     /** Reads and removes the queued next game, or returns null if none is pending. */

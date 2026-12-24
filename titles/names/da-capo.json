@@ -3,7 +3,7 @@
   "vndb": "v264",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "頼子": "よりこ"
  },
@@ -389,14 +389,26 @@
    "id": "c7219",
    "kind": "person",
    "name": "ブリッヂ長官",
+   "reading": "ブリッヂちょうかん",
    "romaji": "Bridge Choukan",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "八木ブリッヂ",
+     "reading": "やぎブリッヂ"
+    }
+   ],
    "role": "appears",
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "八木ブリッヂ"
+    ]
+   }
   },
   {
    "id": "c7546",

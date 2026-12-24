@@ -4,10 +4,13 @@
   "drafted": "2026-11-08",
   "from": [
    "https://ja.wikipedia.org/wiki/ペルソナ4",
-   "backlog speakers"
+   "backlog speakers",
+   "https://megaten.fandom.com/wiki/Samegawa_Flood_Plain",
+   "https://megaten.fandom.com/wiki/Central_Shopping_District",
+   "https://megaten.fandom.com/wiki/Shu_Nakajima"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:hanamura-yousuke",
@@ -375,9 +378,7 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:kuroda-hisano",
@@ -564,6 +565,34 @@
    "needs_check": []
   },
   {
+   "id": "person:sofue-kimiko",
+   "kind": "person",
+   "name": "祖父江 貴美子",
+   "family": "祖父江",
+   "given": "貴美子",
+   "reading": "そふえ きみこ",
+   "family_reading": "そふえ",
+   "given_reading": "きみこ",
+   "romaji": "Sofue Kimiko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kondou",
+   "kind": "person",
+   "name": "近藤",
+   "reading": "こんどう",
+   "romaji": "Kondou",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "place:inaba-shi",
    "kind": "place",
    "name": "稲羽市",
@@ -680,27 +709,25 @@
    "id": "place:samegawa",
    "kind": "place",
    "name": "鮫川",
+   "reading": "さめがわ",
    "romaji": "Samegawa",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:tatsuhime-jinja",
    "kind": "place",
    "name": "辰姫神社",
+   "reading": "たつひめじんじゃ",
    "romaji": "Tatsuhime Jinja",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:velvet-room",
@@ -804,6 +831,54 @@
    "name": "禍津稲羽市",
    "reading": "まがついなばし",
    "romaji": "Magatsu Inaba-shi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "place:shiroku-shouten",
+   "kind": "place",
+   "name": "四六商店",
+   "reading": "しろくしょうてん",
+   "romaji": "Shiroku Shouten",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:yomenaidou-shoten",
+   "kind": "place",
+   "name": "四目内堂書店",
+   "reading": "よめないどうしょてん",
+   "romaji": "Yomenaidou Shoten",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:souzai-daigaku",
+   "kind": "place",
+   "name": "惣菜大学",
+   "reading": "そうざいだいがく",
+   "romaji": "Souzai Daigaku",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:yomotsu-hirasaka",
+   "kind": "place",
+   "name": "黄泉比良坂",
+   "reading": "よもつひらさか",
+   "romaji": "Yomotsu Hirasaka",
    "aliases": [],
    "role": null,
    "sex": null,

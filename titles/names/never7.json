@@ -3,7 +3,12 @@
   "vndb": "v248",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
+ "removed": {
+  "c107574": "運転手",
+  "c150090": "男の子",
+  "c150299": "先輩"
+ },
  "entries": [
   {
    "id": "c11470",
@@ -118,19 +123,6 @@
    "needs_check": []
   },
   {
-   "id": "c150090",
-   "kind": "person",
-   "name": "男の子",
-   "romaji": "Boy",
-   "aliases": [],
-   "role": "side",
-   "sex": "m",
-   "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
-  },
-  {
    "id": "c150192",
    "kind": "person",
    "name": "源さん",
@@ -143,24 +135,11 @@
    "needs_check": []
   },
   {
-   "id": "c107574",
-   "kind": "person",
-   "name": "運転手",
-   "romaji": "Driver",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
-   "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
-  },
-  {
    "id": "c149084",
    "kind": "person",
-   "name": "守野 茂蔵博",
+   "name": "守野 茂蔵",
    "family": "守野",
-   "given": "茂蔵博",
+   "given": "茂蔵",
    "reading": "もりの しげぞう",
    "family_reading": "もりの",
    "given_reading": "しげぞう",
@@ -169,7 +148,13 @@
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "given"
+    ]
+   }
   },
   {
    "id": "c150126",
@@ -180,18 +165,6 @@
    "aliases": [],
    "role": "appears",
    "sex": "f",
-   "spoiler": 1,
-   "needs_check": []
-  },
-  {
-   "id": "c150299",
-   "kind": "person",
-   "name": "先輩",
-   "reading": "せんぱい",
-   "romaji": "Senpai",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
    "spoiler": 1,
    "needs_check": []
   },

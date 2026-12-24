@@ -27,6 +27,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -57,6 +58,7 @@
 #include "reader/core/emulator.h"
 #include "disc_list.h"
 #include "reader_core.h"
+#include "save_notice.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <X11/Xlib.h>
@@ -80,6 +82,15 @@ void Say(uint32_t level, const std::string& message) {
         g_host->log(g_host->user, level, message.c_str());
     }
 }
+
+/// The console is being started, and why it could not be where that is known (the game's thread).
+bool g_starting = false;
+std::string g_start_error;
+/// The memory cards whose last write failed (the game's thread).
+std::set<std::string> g_unwritten_cards;
+
+/// A message for the player.
+void Notify(const char* title, const char* text);
 
 // ---- The console as the reader knows it (the fork's console.h) ----
 
@@ -766,6 +777,12 @@ void GrabPictures() {
 bool HostHas(std::size_t end_of_field);
 #define STATION_HOST_HAS(field) (HostHas(offsetof(reader_core_host, field) + sizeof(g_host->field)) && g_host->field != nullptr)
 
+void Notify(const char* title, const char* text) {
+    if (STATION_HOST_HAS(notify)) {
+        g_host->notify(g_host->user, title, text);
+    }
+}
+
 /// The program's controllers (and the reader's presses, on the first) onto the console's two:
 /// the buttons, a DualShock's sticks; and a DualShock's motors told back as rumble.
 void ApplyPad() {
@@ -959,8 +976,15 @@ void GameThread(std::string path) {
     }
     g_reader_before_present = &BeforePresent;
     SystemBootParameters boot(path);
-    if (!g_station->BootSystem(boot)) {
-        Say(READER_CORE_LOG_ERROR, "Station: the console did not start " + path);
+    g_start_error.clear();
+    g_unwritten_cards.clear();
+    g_starting = true;
+    const bool started = g_station->BootSystem(boot);
+    g_starting = false;
+    if (!started) {
+        // The program shows the last error: the reason, where one was given.
+        Say(READER_CORE_LOG_ERROR,
+            g_start_error.empty() ? "Station: the console did not start " + path : g_start_error);
         g_station->DestroyDisplay();
         if (g_host->game_stopped != nullptr) {
             g_host->game_stopped(g_host->user);
@@ -1170,10 +1194,21 @@ void OnRunningGameChanged(const std::string& code, const std::string& title, voi
 void OnShutdown() {
     // The cards are written now, while the game is still there for save sync: DuckStation would
     // write a changed one only as it closes the cards, after the game had stopped for the program.
+    bool lost = false;
     for (u32 slot = 0; slot < 2; ++slot) {
         if (MemoryCard* card = g_pad.GetMemoryCard(slot); card != nullptr) {
+            g_unwritten_cards.insert(card->GetFilename()); // a failure is said once, below
             card->SaveNowIfChanged();
+            // The last chance to write it: a file another program holds for a moment is waited for.
+            for (int tries = 0; tries < 10 && card->HasUnsavedChanges(); ++tries) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                card->SaveNowIfChanged();
+            }
+            lost = lost || card->HasUnsavedChanges();
         }
+    }
+    if (lost) {
+        Notify(ReaderCore::SaveNotice::LostTitle, ReaderCore::SaveNotice::LostText);
     }
     GameStopped();
 }
@@ -1247,7 +1282,25 @@ void BeforeMemoryCard(int slot, const std::string& path) {
     g_host->saves_opening(g_host->user, &saves);
 }
 
+void OnMemoryCardWriteFailed(const std::string& path) {
+    // Once for each card, until it could be written again: it is tried every few seconds.
+    if (!g_unwritten_cards.insert(path).second) {
+        return;
+    }
+    Notify(ReaderCore::SaveNotice::FailedTitle, ReaderCore::SaveNotice::FailedText);
+}
+
+void OnMemoryCardUnreadable(const std::string& path) {
+    if (g_starting) {
+        g_start_error = std::string(ReaderCore::SaveNotice::UnreadableTitle) + ": " + path;
+        return;
+    }
+    Say(READER_CORE_LOG_WARNING, "Station: the memory card can't be read: " + path);
+    Notify(ReaderCore::SaveNotice::UnreadableTitle, path.c_str());
+}
+
 void OnMemoryCardWritten(const std::string& path) {
+    g_unwritten_cards.erase(path);
     if (g_host->saved != nullptr) {
         g_host->saved(g_host->user, path.c_str());
     }

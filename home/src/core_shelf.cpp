@@ -3,7 +3,7 @@
 
 // The program's side of Settings › Cores (core_shelf.h): the index fetched and kept, a core's
 // zip downloaded into cores/.tmp, then checked, unpacked and put in place in a pool thread
-// (core_store.h), one core at a time, with the cores folder locked meanwhile.
+// (core_store.h, core_folder.h), one core at a time, with the cores folder locked meanwhile.
 
 #include <algorithm>
 #include <atomic>
@@ -14,14 +14,12 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
-#include <QSaveFile>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
@@ -29,7 +27,9 @@
 #include "core_manifest.h"
 #include "core_shelf.h"
 #include "core_store.h"
-#include "ed25519.h"
+#include "unpack.h"
+#include "cores/ed25519.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home {
 
@@ -38,6 +38,10 @@ namespace {
 namespace C = Cores;
 
 const char* const PublicIndex = "https://raw.githubusercontent.com/sommepo/furoshiki/cores-index/index.json";
+
+QString Text(const std::string& text) {
+    return QString::fromStdString(text);
+}
 
 qint64 FolderSize(const QString& folder) {
     qint64 total = 0;
@@ -52,7 +56,8 @@ class ReaderCoreShelf final : public CoreShelf {
 public:
     ReaderCoreShelf(QString program, QString app, CoreShelfHooks given)
         : program_folder(std::move(program)), app_folder(std::move(app)), hooks(std::move(given)),
-          cores_folder(program_folder + QStringLiteral("/cores")), net(new QNetworkAccessManager(&context)) {
+          cores_folder(program_folder + QStringLiteral("/cores")), kept_cores(cores_folder.toStdString()),
+          net(new QNetworkAccessManager(&context)) {
         net->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
         LoadKept();
     }
@@ -78,7 +83,6 @@ public:
     QList<CoreRow> Cores() override {
         QList<CoreRow> rows;
         QHash<QString, int> row_of;
-        const QString program_version = QStringLiteral(FUROSHIKI_VERSION);
         const QString cache = program_folder + QStringLiteral("/core-info");
         // Installed: the program's own folder first, then what came with the program.
         const QStringList folders =
@@ -89,18 +93,18 @@ public:
             row.installed = true;
             row.built_in = !core.user_data;
             const QByteArray json = StoredCoreJson(core, cache);
-            C::Installed installed;
-            QString why;
-            if (!json.isEmpty() && C::ParseInstalled(json, installed, why)) {
-                row.console = installed.manifest.key;
-                row.system = installed.manifest.system;
-                row.name = installed.manifest.name;
-                row.version = installed.manifest.version;
+            ::Cores::PackedCore installed;
+            std::string why;
+            if (::Cores::ParsePackedCore(json.toStdString(), installed, why)) {
+                row.console = Text(installed.manifest.key);
+                row.system = Text(installed.manifest.system);
+                row.name = Text(installed.manifest.name);
+                row.version = Text(installed.manifest.version);
                 row.revision = installed.revision;
                 row.local = installed.local;
-                row.licence = installed.licence;
-                row.source_commit = installed.source_commit;
-                row.source_url = installed.source_url;
+                row.licence = Text(installed.licence);
+                row.source_commit = Text(installed.source_commit);
+                row.source_url = Text(installed.source_url);
             }
             const QFileInfo binary(core.binary);
             if (binary.absoluteDir().dirName() == core.id) {
@@ -109,7 +113,9 @@ public:
             row.installed_size = core.user_data && binary.absoluteDir().dirName() == core.id ? FolderSize(binary.absolutePath())
                                                                                               : binary.size();
             if (core.user_data) {
-                row.has_previous = C::HasPrevious(cores_folder, core.id, &row.previous);
+                const std::optional<int> previous = kept_cores.Previous(core.id.toStdString());
+                row.has_previous = previous.has_value();
+                row.previous = previous.value_or(0);
             }
             row_of.insert(row.id, static_cast<int>(rows.size()));
             rows.append(row);
@@ -125,53 +131,54 @@ public:
             row.installed = false;
             row.built_in_available = true;
             const QByteArray json = StoredCoreJson(core, cache);
-            C::Installed installed;
-            QString why;
-            if (!json.isEmpty() && C::ParseInstalled(json, installed, why)) {
-                row.console = installed.manifest.key;
-                row.system = installed.manifest.system;
-                row.name = installed.manifest.name;
-                row.latest_version = installed.manifest.version;
-                row.licence = installed.licence;
-                row.source_commit = installed.source_commit;
-                row.source_url = installed.source_url;
+            ::Cores::PackedCore installed;
+            std::string why;
+            if (::Cores::ParsePackedCore(json.toStdString(), installed, why)) {
+                row.console = Text(installed.manifest.key);
+                row.system = Text(installed.manifest.system);
+                row.name = Text(installed.manifest.name);
+                row.latest_version = Text(installed.manifest.version);
+                row.licence = Text(installed.licence);
+                row.source_commit = Text(installed.source_commit);
+                row.source_url = Text(installed.source_url);
             }
             row.download_size = QFileInfo(core.binary).size();
             row_of.insert(row.id, static_cast<int>(rows.size()));
             rows.append(row);
         }
         // What the index offers for this computer.
-        for (const C::IndexCore& offered : index) {
-            const C::Pick pick = C::PickRelease(offered, C::Platform(), READER_CORE_API_VERSION, program_version);
-            if (pick.release == nullptr && pick.needs_program.isEmpty()) {
+        for (const ::Cores::IndexCore& offered : index) {
+            const ::Cores::Pick pick = ::Cores::PickRelease(offered, C::Platform, FUROSHIKI_VERSION);
+            if (pick.release == nullptr && pick.needs_program.empty()) {
                 continue; // nothing for this computer
             }
-            int at = row_of.value(offered.id, -1);
+            const QString id = Text(offered.id);
+            int at = row_of.value(id, -1);
             if (at < 0) {
                 at = static_cast<int>(rows.size());
-                row_of.insert(offered.id, at);
+                row_of.insert(id, at);
                 CoreRow added;
-                added.id = offered.id;
+                added.id = id;
                 rows.append(added);
             }
             CoreRow& row = rows[at];
             row.listed = true;
-            row.console = row.console.isEmpty() ? offered.console : row.console;
-            row.system = offered.system.isEmpty() ? row.system : offered.system;
-            row.name = offered.name.isEmpty() ? row.name : offered.name;
-            row.pc_engine = offered.kind == QStringLiteral("pc engine");
-            row.runs_on = offered.runs_on;
-            row.saves_note = offered.saves_note;
-            row.licence = row.licence.isEmpty() ? offered.licence : row.licence;
-            row.source_url = row.source_url.isEmpty() ? offered.source_url : row.source_url;
-            row.needs_program = pick.needs_program;
+            row.console = row.console.isEmpty() ? Text(offered.console) : row.console;
+            row.system = offered.system.empty() ? row.system : Text(offered.system);
+            row.name = offered.name.empty() ? row.name : Text(offered.name);
+            row.pc_engine = offered.kind == "pc engine";
+            row.runs_on = Text(offered.runs_on);
+            row.saves_note = Text(offered.saves_note);
+            row.licence = row.licence.isEmpty() ? Text(offered.licence) : row.licence;
+            row.source_url = row.source_url.isEmpty() ? Text(offered.source_url) : row.source_url;
+            row.needs_program = Text(pick.needs_program);
             if (pick.release != nullptr) {
                 row.latest = pick.release->revision;
-                row.latest_version = pick.release->upstream_version;
+                row.latest_version = Text(pick.release->upstream_version);
                 row.download_size = pick.asset->size;
-                row.notes = pick.release->notes;
+                row.notes = Text(pick.release->notes);
                 if (row.source_commit.isEmpty() || !row.installed) {
-                    row.source_commit = pick.release->source_commit;
+                    row.source_commit = Text(pick.release->source_commit);
                 }
             }
         }
@@ -184,8 +191,8 @@ public:
             // filter finds it.
             row.pc_engine = row.pc_engine || IsPcEngine(row.console);
             row.removed = QFileInfo::exists(cores_folder + QLatin1Char('/') + row.id + QStringLiteral(".disabled"));
-            row.pending = C::PendingOf(cores_folder, row.id);
-            row.crashed = C::CrashedLoading(cores_folder, row.id);
+            row.pending = Text(kept_cores.Pending(row.id.toStdString()));
+            row.crashed = kept_cores.CrashedLoading(row.id.toStdString());
         }
         std::stable_sort(rows.begin(), rows.end(), [](const CoreRow& a, const CoreRow& b) {
             if (a.pc_engine != b.pc_engine) {
@@ -271,17 +278,16 @@ public:
                             }
                             continue;
                         }
-                        QList<C::IndexCore> parsed;
-                        QString why;
-                        if (C::ParseIndex(at.value(), parsed, why)) {
+                        std::string why;
+                        if (::Cores::ParseIndex(at.value().toStdString(), why)) {
                             Keep(name, at.value(), need_sig ? sig : QByteArray());
                             if (name == QStringLiteral("public")) {
                                 public_ok = true;
                             }
                         } else {
-                            qWarning("cores: ignoring invalid %s index: %s", qPrintable(name), qPrintable(why));
+                            qWarning("cores: ignoring invalid %s index: %s", qPrintable(name), why.c_str());
                             if (parse_problem.isEmpty()) {
-                                parse_problem = why;
+                                parse_problem = Text(why);
                             }
                         }
                     }
@@ -307,12 +313,11 @@ public:
     }
 
     void Install(const QStringList& ids) override {
-        const QString program_version = QStringLiteral(FUROSHIKI_VERSION);
         QStringList reenable;
         for (const QString& id : ids) {
             bool downloadable = false;
-            if (const int at = index_of.value(id, -1); at >= 0 && at < index.size()) {
-                const C::Pick pick = C::PickRelease(index[at], C::Platform(), READER_CORE_API_VERSION, program_version);
+            if (const int at = index_of.value(id, -1); at >= 0) {
+                const ::Cores::Pick pick = ::Cores::PickRelease(index[static_cast<std::size_t>(at)], C::Platform, FUROSHIKI_VERSION);
                 downloadable = pick.release != nullptr && pick.asset != nullptr;
             }
             if (downloadable) {
@@ -344,12 +349,12 @@ public:
     }
 
     bool LookAtFile(const QString& zip, QString& system, QString& name, int& revision, QString& error) override {
-        C::Installed installed;
+        ::Cores::PackedCore installed;
         if (!C::PeekZip(zip, installed, error)) {
             return false;
         }
-        system = installed.manifest.system.isEmpty() ? installed.id : installed.manifest.system;
-        name = installed.manifest.name;
+        system = Text(installed.manifest.system.empty() ? installed.manifest.id : installed.manifest.system);
+        name = Text(installed.manifest.name);
         revision = installed.revision;
         return true;
     }
@@ -359,28 +364,27 @@ public:
             Say(QStringLiteral("Couldn't install from the file: a core is being installed. Try again when it's done"));
             return;
         }
-        C::Installed installed;
+        ::Cores::PackedCore installed;
         QString error;
         if (!C::PeekZip(zip, installed, error)) {
             Say(QStringLiteral("Couldn't install from the file: %1").arg(error));
             return;
         }
-        const QString id = installed.id;
-        if (!Lock(installed.manifest.system)) {
+        const QString id = Text(installed.manifest.id), system = Text(installed.manifest.system);
+        if (!Lock(system)) {
             return;
         }
-        const qint64 size = QFileInfo(zip).size();
-        const qint64 need = size > 0 ? (size > std::numeric_limits<qint64>::max() / 5 ? std::numeric_limits<qint64>::max() : size * 5 / 2) : 0;
+        const qint64 need = ::Cores::SpaceNeeded(QFileInfo(zip).size(), 0);
         if (const qint64 free = C::FreeSpace(cores_folder); free >= 0 && free < need) {
-            Say(QStringLiteral("Couldn't install the %1 core: not enough free space").arg(installed.manifest.system));
+            Say(QStringLiteral("Couldn't install the %1 core: not enough free space").arg(system));
             Unlock();
             return;
         }
-        work = {true, id, QStringLiteral("Installing %1").arg(installed.manifest.system), 0, 0, 0};
+        work = {true, id, QStringLiteral("Installing %1").arg(system), 0, 0, 0};
         cancelled = false;
         cancel_flag->store(false);
         Changed();
-        Finish(id, installed.manifest.system, zip, {}, 512LL * 1024 * 1024, true);
+        Finish(id, system, zip, {}, ::Cores::UnpackedLimit(0), true);
     }
 
     /// Puts back cores removed from this profile whose copy came with the program: the
@@ -408,7 +412,7 @@ public:
             } else if (!needs_program.isEmpty()) {
                 Say(QStringLiteral("The %1 core needs Furoshiki %2 or newer. Update Furoshiki first").arg(system, needs_program));
             } else {
-                Say(QStringLiteral("Couldn't install the %1 core. Check the connection and try again").arg(system));
+                Say(QStringLiteral("Couldn't install the %1 core. Check your connection and try again").arg(system));
             }
         }
         if (with_copy.isEmpty()) {
@@ -470,14 +474,13 @@ public:
         QString first_error;
         for (const QString& id : ids) {
             const bool loaded = hooks.loaded && hooks.loaded(id);
-            QString error;
-            bool later = false;
-            if (C::Remove(cores_folder, id, loaded, later, error)) {
+            const std::string error = kept_cores.Remove(id.toStdString(), loaded);
+            if (error.empty()) {
                 ++removed;
-                any_later = any_later || later;
-                any_now = any_now || !later;
+                any_later = any_later || loaded;
+                any_now = any_now || !loaded;
             } else if (first_error.isEmpty()) {
-                first_error = error;
+                first_error = Text(error);
             }
         }
         Unlock();
@@ -537,11 +540,7 @@ private:
         if (!given.isEmpty()) {
             return given;
         }
-        QFile file(program_folder + QStringLiteral("/settings.json"));
-        if (!file.open(QIODevice::ReadOnly)) {
-            return {};
-        }
-        return QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("cores_extra_index")).toString();
+        return JsonFile::Read(program_folder + QStringLiteral("/settings.json")).value(QStringLiteral("cores_extra_index")).toString();
     }
 #endif
 
@@ -559,24 +558,15 @@ private:
         if (!file.open(QIODevice::ReadOnly)) {
             return false;
         }
-        QList<C::IndexCore> parsed;
-        QString why;
-        return C::ParseIndex(file.readAll(), parsed, why) && !parsed.isEmpty();
+        std::string why;
+        const auto parsed = ::Cores::ParseIndex(file.readAll().toStdString(), why);
+        return parsed && !parsed->empty();
     }
 
     void Keep(const QString& name, const QByteArray& text, const QByteArray& sig = {}) {
-        QDir().mkpath(program_folder + QStringLiteral("/core-index"));
-        QSaveFile out(KeptFile(name));
-        if (out.open(QIODevice::WriteOnly)) {
-            out.write(text);
-            out.commit();
-        }
+        JsonFile::WriteBytes(KeptFile(name), text);
         if (!sig.isEmpty()) {
-            QSaveFile sig_out(KeptSigFile(name));
-            if (sig_out.open(QIODevice::WriteOnly)) {
-                sig_out.write(sig);
-                sig_out.commit();
-            }
+            JsonFile::WriteBytes(KeptSigFile(name), sig);
         } else {
             QFile::remove(KeptSigFile(name));
         }
@@ -584,8 +574,8 @@ private:
 
     void LoadKept() {
         problem.clear();
-        QList<C::IndexCore> base, extra;
-        QString error;
+        std::vector<::Cores::IndexCore> base, extra;
+        std::string error;
         if (QFile file(KeptFile(QStringLiteral("public"))); file.open(QIODevice::ReadOnly)) {
             const QByteArray bytes = file.readAll();
             const bool empty_index = bytes.trimmed() == QByteArrayLiteral(R"({"format":1,"cores":[]})");
@@ -600,23 +590,27 @@ private:
             }
             if (!sig_ok) {
                 problem = QStringLiteral("Couldn't verify the core list signature. Try again later.");
-            } else if (!C::ParseIndex(bytes, base, error)) {
-                problem = error;
+            } else if (auto cores = ::Cores::ParseIndex(bytes.toStdString(), error)) {
+                base = std::move(*cores);
+            } else {
+                problem = Text(error);
             }
         }
 #ifndef HOME_PUBLIC
         if (!ExtraUrl().isEmpty()) {
             if (QFile file(KeptFile(QStringLiteral("extra"))); file.open(QIODevice::ReadOnly)) {
-                if (!C::ParseIndex(file.readAll(), extra, error) && problem.isEmpty()) {
-                    problem = error;
+                if (auto cores = ::Cores::ParseIndex(file.readAll().toStdString(), error)) {
+                    extra = std::move(*cores);
+                } else if (problem.isEmpty()) {
+                    problem = Text(error);
                 }
             }
         }
 #endif
-        index = C::MergeIndexes(base, extra);
+        index = ::Cores::MergeIndexes(std::move(base), std::move(extra));
         index_of.clear();
-        for (qsizetype i = 0; i < index.size(); ++i) {
-            index_of.insert(index[i].id, static_cast<int>(i));
+        for (std::size_t i = 0; i < index.size(); ++i) {
+            index_of.insert(Text(index[i].id), static_cast<int>(i));
         }
     }
 
@@ -666,12 +660,12 @@ private:
             if (found == index_of.constEnd()) {
                 continue;
             }
-            const C::IndexCore& offered = index[found.value()];
-            const C::Pick pick = C::PickRelease(offered, C::Platform(), READER_CORE_API_VERSION, QStringLiteral(FUROSHIKI_VERSION));
-            const QString system = offered.system.isEmpty() ? offered.id : offered.system;
+            const ::Cores::IndexCore& offered = index[static_cast<std::size_t>(found.value())];
+            const ::Cores::Pick pick = ::Cores::PickRelease(offered, C::Platform, FUROSHIKI_VERSION);
+            const QString system = Text(offered.system.empty() ? offered.id : offered.system);
             if (pick.release == nullptr) {
-                if (!pick.needs_program.isEmpty()) {
-                    Say(QStringLiteral("The %1 core needs Furoshiki %2 or newer. Update Furoshiki first").arg(system, pick.needs_program));
+                if (!pick.needs_program.empty()) {
+                    Say(QStringLiteral("The %1 core needs Furoshiki %2 or newer. Update Furoshiki first").arg(system, Text(pick.needs_program)));
                 }
                 continue;
             }
@@ -679,22 +673,14 @@ private:
                 queue.clear();
                 break;
             }
-            const C::Asset asset = *pick.asset;
-            const qint64 margin = 16LL * 1024 * 1024;
-            const qint64 max_i64 = std::numeric_limits<qint64>::max();
-            const auto add_clamped = [max_i64](qint64 a, qint64 b) {
-                return a > max_i64 - b ? max_i64 : a + b;
-            };
-            const qint64 size = std::max<qint64>(0, asset.size);
-            const qint64 unpacked = std::max<qint64>(0, asset.unpacked_size);
-            const qint64 est_unpacked = size > max_i64 / 3 ? max_i64 : size * 3 / 2;
-            const qint64 need = add_clamped(add_clamped(size, std::max(unpacked, est_unpacked)), margin);
+            const ::Cores::Asset asset = *pick.asset;
+            const qint64 need = ::Cores::SpaceNeeded(asset.size, asset.unpacked_size);
             if (const qint64 free = C::FreeSpace(cores_folder); free >= 0 && free < need) {
                 Say(QStringLiteral("Couldn't download the %1 core: not enough free space").arg(system));
                 Unlock();
                 continue;
             }
-            Download(offered.id, system, pick.release->revision, asset);
+            Download(id, system, pick.release->revision, asset);
             return;
         }
         if (!reenable_waiting.isEmpty()) {
@@ -705,8 +691,8 @@ private:
         Changed();
     }
 
-    void Download(const QString& id, const QString& system, int revision, const C::Asset& asset) {
-        const QUrl url(asset.url);
+    void Download(const QString& id, const QString& system, int revision, const ::Cores::Asset& asset) {
+        const QUrl url(Text(asset.url));
         if (url.scheme() != QStringLiteral("https") && url.scheme() != QStringLiteral("http")) {
             Say(QStringLiteral("Couldn't download the %1 core: unsupported download address").arg(system));
             Unlock();
@@ -766,20 +752,16 @@ private:
                 } else if (*write_failed) {
                     Say(QStringLiteral("Couldn't download the %1 core: couldn't write to disk. Check that there is free space").arg(system));
                 } else {
-                    qWarning("cores: %s: %s", qPrintable(asset.url), qPrintable(done->errorString()));
-                    Say(QStringLiteral("Couldn't download the %1 core. Check the connection and try again").arg(system));
+                    qWarning("cores: %s: %s", asset.url.c_str(), qPrintable(done->errorString()));
+                    Say(QStringLiteral("Couldn't download the %1 core. Check your connection and try again").arg(system));
                 }
                 Unlock();
                 Next();
                 return;
             }
-            const qint64 max_cap = 2LL << 30;
-            const qint64 cap = asset.unpacked_size > 0
-                                   ? std::min(max_cap, asset.unpacked_size > max_cap / 2 ? max_cap : asset.unpacked_size * 2)
-                                   : 512LL * 1024 * 1024;
             work.doing = QStringLiteral("Checking %1").arg(system);
             Changed();
-            Finish(id, system, part, asset.sha256, cap, false);
+            Finish(id, system, part, Text(asset.sha256), ::Cores::UnpackedLimit(asset.unpacked_size), false);
         });
     }
 
@@ -802,20 +784,18 @@ private:
                 result.cancelled = true;
             } else if (!sha256.isEmpty() && C::Sha256Of(zip) != sha256) {
                 result.error = QStringLiteral("the download was damaged. Try again");
-            } else if (C::SafeUnpack(zip, fresh, cap, result.error)) {
+            } else if (Home::Unpack(zip, fresh, cap, result.error)) {
                 if (stop->load()) {
                     QDir(fresh).removeRecursively();
                     result.cancelled = true;
                 } else {
-                    C::Installed installed;
-                    if (!C::CheckCoreFolder(fresh, id, READER_CORE_API_VERSION, installed, result.error)) {
-                        QDir(fresh).removeRecursively();
-                    } else if (!C::SupportsCore(QStringLiteral(FUROSHIKI_VERSION), installed.min_program)) {
-                        result.error = QStringLiteral("Needs Furoshiki %1 or newer").arg(installed.min_program);
+                    ::Cores::PackedCore installed;
+                    result.error = Text(::Cores::CheckCore(fresh.toStdString(), id.toStdString(), FUROSHIKI_VERSION, installed));
+                    if (!result.error.isEmpty()) {
                         QDir(fresh).removeRecursively();
                     } else {
                         if (from_file) {
-                            C::MarkLocal(fresh);
+                            ::Cores::MarkLocal(fresh.toStdString());
                         }
                         result.ok = true;
                         result.revision = installed.revision;
@@ -846,15 +826,12 @@ private:
                     Next();
                     return;
                 }
-                QString error;
-                bool staged = false;
                 const bool loaded = hooks.loaded && hooks.loaded(id);
-                if (!C::Place(cores_folder, id, loaded, staged, error)) {
-                    Say(QStringLiteral("Couldn't install the %1 core: %2").arg(system, error));
-                } else if (staged) {
+                if (const std::string error = kept_cores.Place(id.toStdString(), loaded); !error.empty()) {
+                    Say(QStringLiteral("Couldn't install the %1 core: %2").arg(system, Text(error)));
+                } else if (loaded) {
                     Say(QStringLiteral("Restart Furoshiki to finish updating the %1 core").arg(system));
                 } else {
-                    C::MarkLoading(cores_folder, id, false);
                     Say(result.revision > 0 ? QStringLiteral("Installed the %1 core, r%2").arg(system).arg(result.revision)
                                             : QStringLiteral("Installed the %1 core").arg(system));
                     if (hooks.cores_changed) {
@@ -880,15 +857,13 @@ private:
             return;
         }
         const bool loaded = hooks.loaded && hooks.loaded(id);
-        QString error;
-        bool later = false;
         const bool remove = what == QStringLiteral("remove");
-        const bool ok = remove ? C::Remove(cores_folder, id, loaded, later, error) : C::RollBack(cores_folder, id, loaded, later, error);
+        const std::string error = remove ? kept_cores.Remove(id.toStdString(), loaded) : kept_cores.RollBack(id.toStdString(), loaded);
         Unlock();
-        if (!ok) {
-            Say(remove ? QStringLiteral("Couldn't remove the %1 core: %2").arg(system, error)
-                       : QStringLiteral("Couldn't roll back the %1 core: %2").arg(system, error));
-        } else if (later) {
+        if (!error.empty()) {
+            Say(remove ? QStringLiteral("Couldn't remove the %1 core: %2").arg(system, Text(error))
+                       : QStringLiteral("Couldn't roll back the %1 core: %2").arg(system, Text(error)));
+        } else if (loaded) {
             Say(QStringLiteral("Restart Furoshiki to finish"));
         } else {
             Say(remove ? QStringLiteral("Removed the %1 core").arg(system) : QStringLiteral("Rolled back the %1 core").arg(system));
@@ -902,9 +877,10 @@ private:
     QString program_folder, app_folder;
     CoreShelfHooks hooks;
     QString cores_folder;
+    ::Cores::CoresFolder kept_cores;
     QObject context;
     QNetworkAccessManager* net;
-    QList<C::IndexCore> index;
+    std::vector<::Cores::IndexCore> index;
     QHash<QString, int> index_of;
     QHash<QString, QByteArray> pending_texts;
     QHash<QString, QByteArray> pending_sigs;

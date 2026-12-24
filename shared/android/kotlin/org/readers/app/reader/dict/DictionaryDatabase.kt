@@ -465,6 +465,7 @@ class DictionaryDatabase(
                     args
                 ).use { c ->
                     while (c.moveToNext()) {
+                        if (column == "reading" && fillerReading(c.getString(5))) continue
                         if (!seen.add(c.getLong(0))) continue
                         val glossary = if (withGlossaries) unpack(c.getBlob(9)) else ""
                         out.add(
@@ -602,6 +603,14 @@ class DictionaryDatabase(
         /** The engine's library, in the app's files. */
         const val LIBRARY_FOLDER = "dictionaries"
         private const val VERSION = 3
+
+        /**
+         * As `Dict::Library::FillerReading`, for the SQLite path: a "reading" of nothing but
+         * long-vowel marks, dots and dashes (what some dictionaries put where there is none)
+         * finds no term.
+         */
+        internal fun fillerReading(reading: String): Boolean =
+            reading.isNotEmpty() && reading.all { it in "\u30FC\uFF70\u30FB\u301C\uFF5E\u2015\uFF0D\u3000-~ " }
         private const val MEDIA_TABLE = "CREATE TABLE IF NOT EXISTS media (dict INTEGER NOT NULL, path TEXT NOT NULL, " +
             "data BLOB NOT NULL, PRIMARY KEY(dict, path)) WITHOUT ROWID"
 

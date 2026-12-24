@@ -48,6 +48,24 @@ class CardBuilderTest {
         CardBuilder.build(mapOf("F" to template), c).getValue("F")
 
     @Test
+    fun theChosenDefinitionsComeFirst() {
+        val four = word.copy(entries = listOf(
+            entry("A", """["one"]"""), entry("A", """["two"]"""), entry("B", """["three"]"""), entry("C", """["four"]""")
+        ))
+        val setup = context.copy(dictionaryCategories = mapOf("A" to "bilingual", "B" to "exclude", "C" to "monolingual"))
+        fun one(marker: String, chosen: List<Int>) =
+            fill(marker, setup.copy(word = CardBuilder.pick(four, chosen))).replace(Regex("<[^>]*>"), "").replace(Regex("\\([^)]*\\) ?"), "")
+        assertEquals("onetwo", one("{glossary-first}", emptyList()))
+        assertEquals("", one("{popup-selection-text}", emptyList()))
+        assertEquals("three", one("{glossary-first}", listOf(2)))
+        assertEquals("three", one("{popup-selection-text}", listOf(2)))
+        assertEquals("threeonetwofour", one("{glossary}", listOf(2)))
+        assertEquals("three", one("{monolingual-definition-fallback}", listOf(2)))
+        assertEquals("four", one("{monolingual-definition}", listOf(2)))
+        assertEquals("two", one("{bilingual-definition}", listOf(1)))
+    }
+
+    @Test
     fun clozePartsThePitchGraphOneFrequencyListAndKanji() {
         assertEquals("ここの道を|見張れ| &lt;now&gt;", fill("{cloze-prefix}|{cloze-body}|{cloze-suffix}"))
         assertEquals(
@@ -130,7 +148,7 @@ class CardBuilderTest {
 
     @Test
     fun tagsWithGameConsoleAndSpeaker() {
-        val card = context.copy(gameTitle = "Test & Game", console = CardBuilder.consoleName("ps2"), line = line.copy(speaker = "成歩堂"))
+        val card = context.copy(gameTitle = "Test & Game", console = NativeLogic.consoleName("ps2"), line = line.copy(speaker = "成歩堂"))
         val tags = listOf("furoshiki", "{source}", "{console}", "by::{speaker}", "furoshiki")
         assertEquals(listOf("furoshiki", "Test_&_Game", "PlayStation_2", "by::成歩堂"), CardBuilder.tags(tags, card))
         // A marker with nothing for this card: its tag is left out.
@@ -499,5 +517,34 @@ class CardBuilderTest {
 
         val templated = fill("{{c1::{cloze-body}}}", clozeContext)
         assertTrue(templated.startsWith("{{c1::"))
+    }
+
+    /** The cases of shared/testdata/dictionary_titles.json. */
+    @Test
+    fun theDictionaryAMarkerMeans() {
+        val cases = TestData.read("dictionary_titles").getJSONArray("named")
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONArray(i)
+            val names = case.getJSONArray(1).let { list -> Array(list.length()) { list.getString(it) } }
+            assertEquals(case.toString(), case.getString(2), names.getOrNull(NativeLogic.namedDictionary(case.getString(0), names)).orEmpty())
+        }
+    }
+
+    @Test
+    fun aMarkerStaysWithADictionaryWhoseTitleHasItsDate() {
+        val updated = context.copy(word = word.copy(
+            entries = listOf(entry("Jitendex.org [2026-11-23]", """["to keep watch"]"""), entry("JMdict", """["other"]""")),
+            frequencies = listOf(Frequency("Freq [2026-11-23]", "9000", 9000.0, true))
+        ))
+        for (suffix in listOf("", "-brief", "-no-dictionary")) {
+            val said = fill("{single-glossary-jitendexorg-2026-10-23$suffix}", updated)
+            assertTrue(suffix + said, "to keep watch" in said && "other" !in said)
+        }
+        assertEquals("9000", fill("{single-frequency-freq-2026-10-23}", updated))
+        assertEquals("", fill("{single-glossary-jmdict-english-2026-10-23}", updated))
+        // Both are installed, and the one meant has nothing for this word.
+        val both = updated.copy(dictionaryTitles = listOf("Jitendex.org [2026-10-23]", "Jitendex.org [2026-11-23]", "Freq [2026-11-23]"))
+        assertEquals("", fill("{single-glossary-jitendexorg-2026-10-23}", both))
+        assertEquals("9000", fill("{single-frequency-freq-2026-10-23}", both))
     }
 }

@@ -2,8 +2,8 @@
 <!-- SPDX-FileCopyrightText: Readers contributors
      SPDX-License-Identifier: GPL-2.0-or-later
      The dictionary popup as a page: README.md here says how it is drawn and what each class is.
-     tools/popup.py puts base.css and popup.js into this page for the desktop (popup_page.inc);
-     the Android app loads the three files from its assets. -->
+     tools/popup.py puts base.css and the scripts into this page for the desktop (popup_page.inc);
+     the Android app loads the files from its assets. -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -16,6 +16,7 @@
 </head>
 <body>
 <div class="popup" id="popup"></div>
+<script src="inflections.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core_hooks.h"
+#include "reader/desktop/json_file.h"
 
 #include <QDir>
 #include <QFile>
@@ -9,7 +10,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <functional>
 #include <optional>
 
@@ -1225,9 +1225,7 @@ int Rebuild(const QString& shared, QString& said) {
     const QString hooks = shared + QStringLiteral("/program/hooks");
     QList<Game> games = ConvertAgent(hooks + QStringLiteral("/scripts"), &agent);
     games += ConvertLuna(hooks + QStringLiteral("/luna-tables"), &luna);
-    QDir().mkpath(hooks);
-    QSaveFile out(IndexFile(shared));
-    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(ToJson(games)).toJson(QJsonDocument::Compact)) < 0 || !out.commit()) {
+    if (!JsonFile::Write(IndexFile(shared), ToJson(games), QJsonDocument::Compact)) {
         said = QStringLiteral("Couldn't save the text hook list to %1. Check that the folder can be written").arg(IndexFile(shared));
         return -1;
     }
@@ -1246,11 +1244,7 @@ int Rebuild(const QString& shared, QString& said) {
 }
 
 QList<Game> Load(const QString& shared) {
-    QFile in(IndexFile(shared));
-    if (!in.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    return FromJson(QJsonDocument::fromJson(in.readAll()).object());
+    return FromJson(JsonFile::Read(IndexFile(shared)));
 }
 
 QList<Game> Find(const QList<Game>& games, const QString& console, const QString& id) {
@@ -1351,9 +1345,7 @@ bool Install(const Game& game, const QString& id, const QString& title, const QS
         error = QStringLiteral("%1 already has a script, so it needs no text hook").arg(id);
         return false;
     }
-    QDir().mkpath(profiles);
-    QSaveFile out(file);
-    if (!out.open(QIODevice::WriteOnly) || out.write(Profile(game, id, title).toUtf8()) < 0 || !out.commit()) {
+    if (!JsonFile::WriteBytes(file, Profile(game, id, title).toUtf8())) {
         error = QStringLiteral("Couldn't write %1. Check that the folder can be written").arg(file);
         return false;
     }
@@ -1376,8 +1368,7 @@ bool Choose(const QString& profiles, const QString& id, const QStringList& only,
         }
         source.replace(QStringLiteral("reader.hooks{\n"), QStringLiteral("reader.hooks{\n    only = { %1 },\n").arg(quoted.join(QStringLiteral(", "))));
     }
-    QSaveFile out(file);
-    if (!out.open(QIODevice::WriteOnly) || out.write(source.toUtf8()) < 0 || !out.commit()) {
+    if (!JsonFile::WriteBytes(file, source.toUtf8())) {
         error = QStringLiteral("Couldn't write %1. Check that the folder can be written").arg(file);
         return false;
     }

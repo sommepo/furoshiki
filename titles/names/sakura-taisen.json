@@ -3,7 +3,7 @@
   "vndb": "v952",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c5738",
@@ -93,14 +93,22 @@
    "name": "李 紅蘭",
    "family": "李",
    "given": "紅蘭",
+   "reading": "り こうらん",
+   "family_reading": "り",
+   "given_reading": "こうらん",
    "romaji": "Li HongLan",
    "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c60819",
@@ -214,14 +222,26 @@
    "id": "c123615",
    "kind": "person",
    "name": "紅のミロク",
+   "reading": "くれないのミロク",
    "romaji": "Crimson Miroku",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ミロク",
+     "reading": "ミロク"
+    }
+   ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "ミロク"
+    ]
+   }
   },
   {
    "id": "c123616",
@@ -229,11 +249,21 @@
    "name": "刹那",
    "reading": "せつな",
    "romaji": "Setsuna",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "蒼き刹那",
+     "reading": "あおきせつな"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "蒼き刹那"
+    ]
+   }
   },
   {
    "id": "c123617",
@@ -241,11 +271,21 @@
    "name": "羅刹",
    "reading": "らせつ",
    "romaji": "Rasetsu",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "白銀の羅刹",
+     "reading": "はくぎんのらせつ"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "白銀の羅刹"
+    ]
+   }
   },
   {
    "id": "c123618",
@@ -257,11 +297,21 @@
    "family_reading": "あおい",
    "given_reading": "さたん",
    "romaji": "Aoi Satan",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "黒き叉丹",
+     "reading": "くろきさたん"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "黒き叉丹"
+    ]
+   }
   },
   {
    "id": "c123619",
@@ -320,6 +370,54 @@
    "aliases": [],
    "role": "appears",
    "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hanakouji-yoritsune",
+   "kind": "person",
+   "name": "花小路 頼恒",
+   "family": "花小路",
+   "given": "頼恒",
+   "reading": "はなこうじ よりつね",
+   "family_reading": "はなこうじ",
+   "given_reading": "よりつね",
+   "romaji": "Hanakouji Yoritsune",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shinguuji-kazuma",
+   "kind": "person",
+   "name": "真宮寺 一馬",
+   "family": "真宮寺",
+   "given": "一馬",
+   "reading": "しんぐうじ かずま",
+   "family_reading": "しんぐうじ",
+   "given_reading": "かずま",
+   "romaji": "Shinguuji Kazuma",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yamazaki-shinnosuke",
+   "kind": "person",
+   "name": "山崎 真之介",
+   "family": "山崎",
+   "given": "真之介",
+   "reading": "やまざき しんのすけ",
+   "family_reading": "やまざき",
+   "given_reading": "しんのすけ",
+   "romaji": "Yamazaki Shinnosuke",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
    "spoiler": 0,
    "needs_check": []
   },
@@ -472,6 +570,23 @@
    "reading": "たいしょう",
    "romaji": "Taishou",
    "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:reiken-arataka",
+   "kind": "thing",
+   "name": "霊剣荒鷹",
+   "reading": "れいけんあらたか",
+   "romaji": "Reiken Arataka",
+   "aliases": [
+    {
+     "text": "荒鷹",
+     "reading": "あらたか"
+    }
+   ],
    "role": null,
    "sex": null,
    "spoiler": 0,

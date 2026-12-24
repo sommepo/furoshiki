@@ -6,7 +6,6 @@
 // Inspect installed cores without loading them or linking Qt.
 //
 // - Finding the installed cores in the cores folders, a folder per core or a file per core.
-// - Reading each core's core.json.
 // - Choosing which core plays a game when a console has several cores.
 // - The identified-games cache (identified.json): what each core said of each file.
 // - The script interface version: a core says which one it offers, a script which one it was
@@ -22,15 +21,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "core_info.h"
 
 namespace Cores {
-
-/// core.json's format this code reads; a file of a newer format is skipped.
-inline constexpr int CoreJsonFormat = 1;
-
-/// The script interface this program offers by default: the version a core.json without
-/// "script_api" offers, and the one a script without "-- reader: script_api N" is written for.
-inline constexpr int DefaultScriptApi = 1;
 
 /// A core's file found in one of the cores folders.
 struct InstalledCore {
@@ -38,10 +31,6 @@ struct InstalledCore {
     std::string binary; ///< The core's file
     bool user_data{};   ///< In the program's user-data folder (downloaded or installed from a file)
 };
-
-/// The id in a core's file name: "pcsx2" for reader_core_pcsx2.dll, libreader_core_pcsx2.so or
-/// reader_core_pcsx2.so; empty for a file that is no core.
-[[nodiscard]] std::string CoreIdOfFile(const std::string& file_name);
 
 /// The folders cores are looked for in, first first: `given` (READER_HOME_CORES, for tests),
 /// the user-data folder `<program>/cores`, then `<app>/cores` and `<app>` beside the program.
@@ -54,37 +43,6 @@ struct InstalledCore {
 /// `user_data` is marked as the user's.
 [[nodiscard]] std::vector<InstalledCore> FindInstalledCores(const std::vector<std::string>& folders,
                                                             const std::string& user_data);
-
-/// One setting a core lists in its core.json.
-struct CoreSetting {
-    std::string key, label, default_value;
-    int kind{};
-    double low{}, high{}, step{};
-    std::vector<std::string> choices, choice_labels;
-    uint32_t flags{};
-};
-
-/// What a core's core.json says.
-struct CoreManifest {
-    std::string id, key, name, version, system, short_name, app, app_name, game_id, script_index_url;
-    int api_version{};
-    int script_api{DefaultScriptApi}; ///< The script interface version the core offers
-    uint32_t features{};
-    bool identifies{}; ///< It can tell a game's ID from its file (reader_core_api.identify)
-    uint32_t ports{1};
-    uint32_t pointer_screens{};
-    int32_t state_slots{};
-    std::vector<std::string> types; ///< The files its games are, lower case without the dot
-    std::vector<CoreSetting> settings;
-
-    /// Whether `app` names this core's console: its app key, or the program's own file of the
-    /// console ("reader-home-<key>").
-    [[nodiscard]] bool Plays(std::string_view app) const;
-    [[nodiscard]] bool TakesType(std::string_view suffix) const;
-};
-
-/// Reads core.json's text. False, with `error`, when it is not one or is of a newer format.
-[[nodiscard]] bool ParseCoreJson(std::string_view text, CoreManifest& manifest, std::string& error);
 
 // ---- The script interface version ----
 

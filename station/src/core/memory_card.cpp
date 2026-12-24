@@ -7,7 +7,11 @@
 #include "common/string_util.h"
 #include "host_interface.h"
 #include "system.h"
+#include <chrono> // Reader fork
 #include <cstdio>
+#include <filesystem>
+#include <system_error>
+#include <thread>
 Log_SetChannel(MemoryCard);
 
 MemoryCard::MemoryCard()
@@ -271,16 +275,23 @@ std::unique_ptr<MemoryCard> MemoryCard::Open(std::string_view filename)
 {
   std::unique_ptr<MemoryCard> mc = std::make_unique<MemoryCard>();
   mc->m_filename = filename;
-  if (!mc->LoadFromFile())
+  // Reader fork: only a card that is not there is made. One that cannot be read (another program
+  // has it locked, it has another size) would lose its saves to a formatted card of its name.
+  switch (mc->LoadFromFile())
   {
-    Log_InfoPrintf("Memory card at '%s' could not be read, formatting.", mc->m_filename.c_str());
-    g_host_interface->AddFormattedOSDMessage(
-      5.0f, g_host_interface->TranslateString("OSDMessage", "Memory card at '%s' could not be read, formatting."),
-      mc->m_filename.c_str());
-    mc->Format();
-  }
+    case LoadResult::Loaded:
+      return mc;
 
-  return mc;
+    case LoadResult::Missing:
+      Log_InfoPrintf("No memory card at '%s', formatting a new one.", mc->m_filename.c_str());
+      mc->Format();
+      return mc;
+
+    case LoadResult::Failed:
+    default:
+      Log_ErrorPrintf("Memory card at '%s' could not be read.", mc->m_filename.c_str());
+      return nullptr;
+  }
 }
 
 void MemoryCard::Format()
@@ -289,9 +300,32 @@ void MemoryCard::Format()
   m_changed = true;
 }
 
-bool MemoryCard::LoadFromFile()
+MemoryCard::LoadResult MemoryCard::LoadFromFile()
 {
-  return MemoryCardImage::LoadFromFile(&m_data, m_filename.c_str());
+  // Reader fork: a file that cannot be read is tried again for a second.
+  const std::filesystem::path path = std::filesystem::u8path(m_filename);
+  for (u32 tries = 0; tries < 10; tries++)
+  {
+    if (tries > 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    std::error_code error;
+    if (std::filesystem::status(path, error).type() == std::filesystem::file_type::not_found)
+      return LoadResult::Missing;
+    if (MemoryCardImage::LoadFromFile(&m_data, m_filename.c_str()))
+      return LoadResult::Loaded;
+  }
+
+  return LoadResult::Failed;
+}
+
+void MemoryCard::TakeUnsavedChanges(const MemoryCard& other)
+{
+  if (!other.HasUnsavedChanges())
+    return;
+
+  m_changed = true;
+  QueueFileSave();
 }
 
 bool MemoryCard::SaveIfChanged(bool display_osd_message)
@@ -314,6 +348,12 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
         20.0f, g_host_interface->TranslateString("OSDMessage", "Failed to save memory card to '%s'"),
         m_filename.c_str());
     }
+
+    // Reader fork: the changes are still to be written, and are tried again a few seconds later.
+    m_changed = true;
+    if (display_osd_message)
+      QueueFileSave();
+    Reader::Emu::OnMemoryCardWriteFailed(m_filename);
 
     return false;
   }

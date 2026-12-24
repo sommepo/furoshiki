@@ -1,0 +1,13 @@
+{
+ "function": [["だ", ""], ["を", "を"], ["する", "する"], ["ヲ", ""], ["から", ""], ["これ", "これ"], ["為る", "する"], ["事", "こと"], ["うん", "うん"], ["ABC", ""], ["12", ""], ["", ""]],
+ "words": [["貰う", "もらう"], ["言う", "いう"], ["諦める", "あきらめる"], ["学園", "がくえん"], ["位置", "いち"], ["目", "め"], ["事", "じ"], ["ふと", "ふと"], ["ネタ", ""], ["わけ", ""], ["𠮟る", "しかる"], ["Ｔシャツ", ""]],
+ "listed": [
+  {"word": "諦める", "reading": "あきらめる", "name": false, "rank": 700, "common": 250, "listed": true},
+  {"word": "言う", "reading": "いう", "name": false, "rank": 12, "common": 250, "listed": false},
+  {"word": "言う", "reading": "いう", "name": false, "rank": 12, "common": 0, "listed": true},
+  {"word": "位置", "reading": "いち", "name": false, "rank": 0, "common": 250, "listed": true},
+  {"word": "学園", "reading": "がくえん", "name": false, "rank": 250, "common": 250, "listed": false},
+  {"word": "久奈", "reading": "", "name": true, "rank": 0, "common": 250, "listed": false},
+  {"word": "だ", "reading": "", "name": false, "rank": 0, "common": 0, "listed": false}
+ ]
+}

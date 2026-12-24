@@ -32,6 +32,12 @@ class AnkiDroidClient(
 
     override fun deckNames(): List<String> = decks().keys.toList()
 
+    override fun createDeck(name: String) {
+        if (name in decks()) return
+        guard { resolver.insert(decksUri, ContentValues().apply { put("deck_name", name) }) }
+            ?: throw AnkiException("${app.label} did not make the deck \"$name\"")
+    }
+
     override fun modelNames(): List<String> = models().map { it.name }
 
     override fun fieldNames(model: String): List<String> =
@@ -90,7 +96,7 @@ class AnkiDroidClient(
         // (deckId is only honoured by bulkInsert, which does not return a note ID). Match
         // AddContentApi by moving the newly created cards to the target deck immediately after insert.
         val created = guard { resolver.insert(notesUri, values) }
-            ?: throw AnkiException("${app.label} did not create the note")
+            ?: throw AnkiException("Couldn't add the card to ${app.label}. Check your deck, note type, and fields in Anki setup")
         markUnsynced(app)
         moveCards(created, deckId, deck)
         afterAdd?.invoke(context)
@@ -177,6 +183,12 @@ class AnkiDroidClient(
         }
         val rows = guard { resolver.update(note, changed, null, null) }
         if (rows <= 0) throw AnkiException("${app.label} did not update the note")
+        markUnsynced(app)
+        afterAdd?.invoke(context)
+    }
+
+    override fun deleteNote(noteId: Long) {
+        guard { resolver.delete(Uri.withAppendedPath(notesUri, noteId.toString()), null, null) }
         markUnsynced(app)
         afterAdd?.invoke(context)
     }

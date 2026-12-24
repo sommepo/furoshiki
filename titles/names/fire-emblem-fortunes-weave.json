@@ -1,7 +1,688 @@
 {
  "source": {
-  "by_hand": "2026-11-08: none yet (not on VNDB); the guide names its cast"
+  "vndb": null,
+  "drafted": "2026-12-23",
+  "from": [
+   "https://ja.wikipedia.org/wiki/ファイアーエムブレム_万紫千紅"
+  ]
  },
- "checked": false,
- "entries": []
+ "checked": true,
+ "entries": [
+  {
+   "id": "person:eshmel",
+   "kind": "person",
+   "name": "イシュマール",
+   "reading": "イシュマール",
+   "romaji": "Eshmel",
+   "aliases": [],
+   "role": "main",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cai",
+   "kind": "person",
+   "name": "カイ・カストール",
+   "reading": "カイ・カストール",
+   "romaji": "Cai",
+   "aliases": [
+    {
+     "text": "カイ",
+     "reading": "カイ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:dietrich",
+   "kind": "person",
+   "name": "ディートリヒ=グレゴール=ラミーヌ",
+   "reading": "ディートリヒ・グレゴール・ラミーヌ",
+   "romaji": "Dietrich",
+   "aliases": [
+    {
+     "text": "ディートリヒ",
+     "reading": "ディートリヒ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:theodora",
+   "kind": "person",
+   "name": "セオドラ・セルヒオ・サバングレーン",
+   "reading": "セオドラ・セルヒオ・サバングレーン",
+   "romaji": "Theodora",
+   "aliases": [
+    {
+     "text": "セオドラ",
+     "reading": "セオドラ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:leda",
+   "kind": "person",
+   "name": "レダ",
+   "reading": "レダ",
+   "romaji": "Leda",
+   "aliases": [
+    {
+     "text": "レイリダーナ・キジェルモ・コーエンディア",
+     "reading": "レイリダーナ・キジェルモ・コーエンディア"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:bertrand",
+   "kind": "person",
+   "name": "ベルトラン・ガイガルド・ブルンヒルド",
+   "reading": "ベルトラン・ガイガルド・ブルンヒルド",
+   "romaji": "Bertrand",
+   "aliases": [
+    {
+     "text": "ベルトラン",
+     "reading": "ベルトラン"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:talimun",
+   "kind": "person",
+   "name": "タリムーン・ヴァンダル",
+   "reading": "タリムーン・ヴァンダル",
+   "romaji": "Talimun",
+   "aliases": [
+    {
+     "text": "タリムーン",
+     "reading": "タリムーン"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:orchel",
+   "kind": "person",
+   "name": "オルヘル",
+   "reading": "オルヘル",
+   "romaji": "Orchel",
+   "aliases": [],
+   "role": "primary",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:anatolia",
+   "kind": "person",
+   "name": "アナトリア",
+   "reading": "アナトリア",
+   "romaji": "Anatolia",
+   "aliases": [],
+   "role": "primary",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hong-hua",
+   "kind": "person",
+   "name": "コウカ",
+   "reading": "コウカ",
+   "romaji": "Hong Hua",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:troy",
+   "kind": "person",
+   "name": "トロイア",
+   "reading": "トロイア",
+   "romaji": "Troy",
+   "aliases": [],
+   "role": "primary",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tialla",
+   "kind": "person",
+   "name": "ティアラ・アウグスト",
+   "reading": "ティアラ・アウグスト",
+   "romaji": "Tialla",
+   "aliases": [
+    {
+     "text": "ティアラ",
+     "reading": "ティアラ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:peter",
+   "kind": "person",
+   "name": "ピーテル",
+   "reading": "ピーテル",
+   "romaji": "Peter",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ultand",
+   "kind": "person",
+   "name": "ウルタンド・セルロワネ",
+   "reading": "ウルタンド・セルロワネ",
+   "romaji": "Ultand",
+   "aliases": [
+    {
+     "text": "ウルタンド",
+     "reading": "ウルタンド"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:fabio",
+   "kind": "person",
+   "name": "ファビオ・ジルトロ・アルヴァレス",
+   "reading": "ファビオ・ジルトロ・アルヴァレス",
+   "romaji": "Fabio",
+   "aliases": [
+    {
+     "text": "ファビオ",
+     "reading": "ファビオ"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:esmeralda",
+   "kind": "person",
+   "name": "エスメラルダ・シンザ",
+   "reading": "エスメラルダ・シンザ",
+   "romaji": "Esmeralda",
+   "aliases": [
+    {
+     "text": "エスメラルダ",
+     "reading": "エスメラルダ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mikaela",
+   "kind": "person",
+   "name": "ミカエラ・オーガスタス",
+   "reading": "ミカエラ・オーガスタス",
+   "romaji": "Mikaela",
+   "aliases": [
+    {
+     "text": "ミカエラ",
+     "reading": "ミカエラ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:bonaventure",
+   "kind": "person",
+   "name": "ボナパルテ・サトルニオ",
+   "reading": "ボナパルテ・サトルニオ",
+   "romaji": "Bonaventure",
+   "aliases": [
+    {
+     "text": "ボナパルテ",
+     "reading": "ボナパルテ"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tobias",
+   "kind": "person",
+   "name": "トビヤス・ビクトリーノ",
+   "reading": "トビヤス・ビクトリーノ",
+   "romaji": "Tobias",
+   "aliases": [
+    {
+     "text": "トビヤス",
+     "reading": "トビヤス"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lilian",
+   "kind": "person",
+   "name": "リリアン・タビサ",
+   "reading": "リリアン・タビサ",
+   "romaji": "Lilian",
+   "aliases": [
+    {
+     "text": "リリアン",
+     "reading": "リリアン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lysander",
+   "kind": "person",
+   "name": "ライサンダー・クレイトス",
+   "reading": "ライサンダー・クレイトス",
+   "romaji": "Lysander",
+   "aliases": [
+    {
+     "text": "ライサンダー",
+     "reading": "ライサンダー"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:buccar",
+   "kind": "person",
+   "name": "バッカニア",
+   "reading": "バッカニア",
+   "romaji": "Buccar",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sirocco",
+   "kind": "person",
+   "name": "シロッコ",
+   "reading": "シロッコ",
+   "romaji": "Sirocco",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:olympia",
+   "kind": "person",
+   "name": "オリンピア・アイリス",
+   "reading": "オリンピア・アイリス",
+   "romaji": "Olympia",
+   "aliases": [
+    {
+     "text": "オリンピア",
+     "reading": "オリンピア"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mu",
+   "kind": "person",
+   "name": "ムウ",
+   "reading": "ムウ",
+   "romaji": "Mu",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:gaitz",
+   "kind": "person",
+   "name": "ゲイツ・レガスピ",
+   "reading": "ゲイツ・レガスピ",
+   "romaji": "Gaitz",
+   "aliases": [
+    {
+     "text": "ゲイツ",
+     "reading": "ゲイツ"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:jester",
+   "kind": "person",
+   "name": "ジェスター",
+   "reading": "ジェスター",
+   "romaji": "Jester",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:goliath",
+   "kind": "person",
+   "name": "ゴライアス",
+   "reading": "ゴライアス",
+   "romaji": "Goliath",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:dante",
+   "kind": "person",
+   "name": "ダンテ",
+   "reading": "ダンテ",
+   "romaji": "Dante",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ursula",
+   "kind": "person",
+   "name": "ウーシュラ",
+   "reading": "ウーシュラ",
+   "romaji": "Ursula",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ludia",
+   "kind": "person",
+   "name": "ルルディヤー・サンゴール",
+   "reading": "ルルディヤー・サンゴール",
+   "romaji": "Ludia",
+   "aliases": [
+    {
+     "text": "ルルディヤー",
+     "reading": "ルルディヤー"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:simon",
+   "kind": "person",
+   "name": "シモン・クレイモン",
+   "reading": "シモン・クレイモン",
+   "romaji": "Simon",
+   "aliases": [
+    {
+     "text": "シモン",
+     "reading": "シモン"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:fianna",
+   "kind": "person",
+   "name": "フィアナ",
+   "reading": "フィアナ",
+   "romaji": "Fianna",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:diego",
+   "kind": "person",
+   "name": "ディエゴ・オロー",
+   "reading": "ディエゴ・オロー",
+   "romaji": "Diego",
+   "aliases": [
+    {
+     "text": "ディエゴ",
+     "reading": "ディエゴ"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:loretta",
+   "kind": "person",
+   "name": "ロレッタ",
+   "reading": "ロレッタ",
+   "romaji": "Loretta",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:seteth",
+   "kind": "person",
+   "name": "セテス",
+   "reading": "セテス",
+   "romaji": "Seteth",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ninae",
+   "kind": "person",
+   "name": "ニネ",
+   "reading": "ニネ",
+   "romaji": "Ninae",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:nadja",
+   "kind": "person",
+   "name": "ナジャ",
+   "reading": "ナジャ",
+   "romaji": "Nadja",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sha-lan",
+   "kind": "person",
+   "name": "サラン",
+   "reading": "サラン",
+   "romaji": "Sha Lan",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:dadao",
+   "kind": "person",
+   "name": "ダイトウ",
+   "reading": "ダイトウ",
+   "romaji": "Dadao",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:halvin",
+   "kind": "person",
+   "name": "ハルヴィン",
+   "reading": "ハルヴィン",
+   "romaji": "Halvin",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:dagda",
+   "kind": "place",
+   "name": "ダグザ",
+   "reading": "ダグザ",
+   "romaji": "Dagda",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:dagushion",
+   "kind": "place",
+   "name": "ダグシオン",
+   "reading": "ダグシオン",
+   "romaji": "Dagushion",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:fodlan",
+   "kind": "place",
+   "name": "フォドラ",
+   "reading": "フォドラ",
+   "romaji": "Fodlan",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:salamis",
+   "kind": "place",
+   "name": "サラミス",
+   "reading": "サラミス",
+   "romaji": "Salamis",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:arago",
+   "kind": "place",
+   "name": "アラゴ",
+   "reading": "アラゴ",
+   "romaji": "Arago",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:brezaland",
+   "kind": "place",
+   "name": "ブレザラント",
+   "reading": "ブレザラント",
+   "romaji": "Burezaranto",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:blaze-arts",
+   "kind": "thing",
+   "name": "ブレイズアーツ",
+   "reading": "ブレイズアーツ",
+   "romaji": "Blaze Arts",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
 }

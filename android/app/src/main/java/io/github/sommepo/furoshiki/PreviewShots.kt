@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.preference.PreferenceManager
+import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,7 +17,8 @@ import kotlin.random.Random
 /**
  * The CRT filter preview's picture: a screenshot VNDB has of a game in the library on its own
  * console, or the one shared/art/preview.json names. It is downloaded when the page asks for it, kept in
- * files/preview, and only while VNDB is on among the box art sources. The desktop has the same
+ * files/preview, one for all consoles and one for each console asked for, and only while VNDB is on
+ * among the box art sources. The desktop has the same
  * rules in home/src/preview_shots.cpp.
  */
 object PreviewShots {
@@ -116,10 +118,16 @@ object PreviewShots {
     fun setNsfw(context: Context, on: Boolean): Boolean {
         prefs(context).edit().putBoolean(ALLOW_NSFW, on).apply()
         // Without the lock, which a download holds: kept() passes over such a one that comes late.
-        if (on || !index(context).optBoolean("nsfw")) return false
-        File(folder(context), "index.json").delete()
-        File(folder(context), "all.jpg").delete()
-        return true
+        if (on) return false
+        var gone = false
+        for (file in folder(context).listFiles { file -> file.extension == "json" }.orEmpty()) {
+            val platform = file.nameWithoutExtension.let { if (it == "index") "" else it }
+            if (!index(context, platform).optBoolean("nsfw")) continue
+            file.delete()
+            picture(context, platform).delete()
+            gone = true
+        }
+        return gone
     }
 
     private fun folder(context: Context) = File(context.filesDir, "preview")
@@ -127,16 +135,20 @@ object PreviewShots {
     private fun table(context: Context) =
         JSONObject(context.assets.open("front/preview.json").bufferedReader().use { it.readText() })
 
-    private fun index(context: Context) = runCatching { JSONObject(File(folder(context), "index.json").readText()) }.getOrDefault(JSONObject())
+    /** The files of a platform's picture; an empty [platform]: the one for all consoles. */
+    private fun picture(context: Context, platform: String) = File(folder(context), platform.ifEmpty { "all" } + ".jpg")
+    private fun indexFile(context: Context, platform: String) = File(folder(context), platform.ifEmpty { "index" } + ".json")
+    private fun index(context: Context, platform: String) =
+        runCatching { JSONObject(indexFile(context, platform).readText()) }.getOrDefault(JSONObject())
 
     // The number goes up when the rules above change, so that a kept picture is looked for again.
     private fun nameOf(games: List<Game>) = "2\n" + games.joinToString("\n") { it.platform + " " + it.vndb.ifEmpty { it.title } }
 
     /** The picture kept from before, or null. */
     @Synchronized
-    fun kept(context: Context): Shot? {
-        val file = File(folder(context), "all.jpg").takeIf { it.isFile } ?: return null
-        val index = index(context)
+    fun kept(context: Context, platform: String = ""): Shot? {
+        val file = picture(context, platform).takeIf { it.isFile } ?: return null
+        val index = index(context, platform)
         if (index.optBoolean("nsfw") && !nsfw(context)) return null
         val how = table(context).getJSONObject("platforms").optJSONObject(index.optString("platform")) ?: return null
         return Shot(file, how.optInt("lines", 480), how.optBoolean("square"))
@@ -144,23 +156,31 @@ object PreviewShots {
 
     /** Looks for a picture where none is kept for these [games], the last read first. True when another is kept now. */
     @Synchronized
-    fun look(context: Context, games: List<Game>): Boolean {
-        if (!ArtSources.load(context).vndb) return false
-        val wanted = usable(context, games).take(MOST_GAMES)
-        if (kept(context) != null && index(context).optString("games") == nameOf(wanted)) return false
+    fun look(context: Context, games: List<Game>, platform: String = ""): Boolean {
+        if (!ArtSources.load(context).vndb || !hasOne(context, platform)) return false
+        val wanted = usable(context, games, platform).take(MOST_GAMES)
+        if (kept(context, platform) != null && index(context, platform).optString("games") == nameOf(wanted)) return false
         val answer = runCatching { find(wanted) }.onFailure { Log.i("Furoshiki", "CRT preview: VNDB: ${it.message}") }
         val found = answer.getOrNull()
-        if (found != null && keep(context, found, nameOf(wanted))) return true
+        if (found != null && keep(context, found, nameOf(wanted), platform)) return true
         val table = table(context)
-        val first = table.getString("first")
+        val first = platform.ifEmpty { table.getString("first") }
         return keep(context, Pick(table.getJSONObject("platforms").getJSONObject(first).getString("url"), first),
             // Where VNDB did not answer, the games are looked for again next time.
-            if (answer.isSuccess) nameOf(wanted) else "?")
+            if (answer.isSuccess) nameOf(wanted) else "?", platform)
     }
 
-    /** The games of consoles that take screenshots (the two-screen handhelds take none). */
-    private fun usable(context: Context, games: List<Game>): List<Game> {
+    /** Whether the table has a screenshot for that platform, or for all of them. */
+    fun hasOne(context: Context, platform: String) =
+        platform.isEmpty() || table(context).getJSONObject("platforms").optJSONObject(platform)?.has("url") == true
+
+    /**
+     * The games of consoles that take screenshots (the two-screen handhelds take none); with a
+     * [platform], its own games, and only its own screenshots of them.
+     */
+    private fun usable(context: Context, games: List<Game>, platform: String): List<Game> {
         val platforms = table(context).getJSONObject("platforms")
+        if (platform.isNotEmpty()) return games.filter { it.platform == platform }.map { it.copy(strict = true) }
         return games.filter { platforms.optJSONObject(it.platform)?.has("url") == true }
     }
 
@@ -171,28 +191,28 @@ object PreviewShots {
 
     /** Another screenshot at random, of a game of the library or else of a well-known one. True when it is kept. */
     @Synchronized
-    fun another(context: Context, games: List<Game>): Boolean {
-        if (!ArtSources.load(context).vndb) return false
-        val usable = usable(context, games)
+    fun another(context: Context, games: List<Game>, platform: String = ""): Boolean {
+        if (!ArtSources.load(context).vndb || !hasOne(context, platform)) return false
+        val usable = usable(context, games, platform)
         val name = nameOf(usable.take(MOST_GAMES))
         return runCatching {
-            val have = found?.takeIf { it.games == name } ?: run {
+            val have = found?.takeIf { it.games == platform + name } ?: run {
                 val pool = usable.filter { it.vndb.isNotEmpty() }.take(MOST_POOL)
                 val entries = if (pool.isEmpty()) JSONArray() else ArtFinder.vndbEntries(idsOf(pool), FIELDS)
-                Found(name, pool, entries, 0).also { found = it }
+                Found(platform + name, pool, entries, 0).also { found = it }
             }
-            val now = index(context).optString("url")
+            val now = index(context, platform).optString("url")
             // Few of VNDB's entries have a screenshot of a given console: well-known games are taken in
             // a hundred at a time, another hundred with each screenshot asked for, so that they vary.
             var pick = if (have.wellKnown in 1 until MOST_PAGES) null else pickAnother(have.pool, have.entries, nsfw(context), now, Random.Default)
             while (pick == null && have.wellKnown < MOST_PAGES) {
                 val platforms = table(context).getJSONObject("platforms")
-                val platform = platforms.keys().asSequence().filter { platforms.getJSONObject(it).has("url") }.toList().random()
+                val from = platform.ifEmpty { platforms.keys().asSequence().filter { platforms.getJSONObject(it).has("url") }.toList().random() }
                 fun so(what: String, value: Any) = JSONArray().put(what).put("=").put(value)
-                val filters = JSONArray().put("and").put(so("olang", "ja")).put(so("platform", platform)).put(so("has_screenshot", 1))
+                val filters = JSONArray().put("and").put(so("olang", "ja")).put(so("platform", from)).put(so("has_screenshot", 1))
                 val more = ArtFinder.vndbEntries(filters, FIELDS, sort = "votecount", page = have.wellKnown + 1)
                 val ids = (0 until more.length()).map { more.getJSONObject(it) }
-                have.pool += ids.map { Game("", "", it.optString("id"), platform, strict = true) }
+                have.pool += ids.map { Game("", "", it.optString("id"), from, strict = true) }
                 have.entries = JSONArray().also { all ->
                     for (i in 0 until have.entries.length()) all.put(have.entries.get(i))
                     ids.forEach { all.put(it) }
@@ -200,7 +220,7 @@ object PreviewShots {
                 have.wellKnown++
                 pick = pickAnother(have.pool, have.entries, nsfw(context), now, Random.Default)
             }
-            pick != null && keep(context, pick, name)
+            pick != null && keep(context, pick, name, platform)
         }.onFailure { Log.i("Furoshiki", "CRT preview: VNDB: ${it.message}") }.getOrDefault(false)
     }
 
@@ -220,9 +240,10 @@ object PreviewShots {
         return null
     }
 
-    private fun keep(context: Context, pick: Pick, games: String): Boolean {
-        val folder = folder(context).apply { mkdirs() }
-        val partial = File(folder, "all.jpg.new")
+    private fun keep(context: Context, pick: Pick, games: String, platform: String): Boolean {
+        folder(context).mkdirs()
+        val file = picture(context, platform)
+        val partial = File(file.path + ".new")
         return try {
             val (code, bytes) = ArtFinder.get(pick.url)
             var picture = if (code == 200) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
@@ -234,8 +255,8 @@ object PreviewShots {
             }
             if (pick.nsfw && !nsfw(context)) return false // switched off while it was on its way
             val written = partial.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-            if (!written || !partial.renameTo(File(folder, "all.jpg"))) return false
-            File(folder, "index.json").writeText(
+            if (!written || !partial.renameTo(file)) return false
+            indexFile(context, platform).replaceText(
                 JSONObject().put("platform", pick.platform).put("games", games).put("url", pick.url).put("nsfw", pick.nsfw).toString()
             )
             true

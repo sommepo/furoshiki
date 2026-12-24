@@ -6,6 +6,7 @@ package org.readers.app.reader
 import org.readers.app.reader.model.RubySpan
 import org.readers.app.reader.model.TextLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +45,18 @@ class TextLineTest {
     fun dropsRubyOutsideTheText() {
         val line = TextLine.fromJson("""{"text":"名前","ruby":[[0,2,"なまえ"],[1,5,"x"],[-1,1,"y"]]}""", 0)!!
         assertEquals(listOf(RubySpan(0, 2, "なまえ")), line.ruby)
+    }
+
+    @Test
+    fun aGamesMenuIsPickedLikeAChoiceButIsNotRead() {
+        val menu = TextLine.fromJson(
+            """{"text":"見る・調べる\n移動する\n話す","channel":"menu","window":"menu","id":"menu:1"}""", 0L
+        )!!
+        assertTrue(menu.isChoice) // a tap on an entry picks it
+        assertTrue(menu.isMenu)   // and it stays out of the statistics, the backlog and the panel
+        val choice = TextLine.fromJson("""{"text":"はい\nいいえ","channel":"choice"}""", 0L)!!
+        assertTrue(choice.isChoice)
+        assertFalse(choice.isMenu)
     }
 
     @Test

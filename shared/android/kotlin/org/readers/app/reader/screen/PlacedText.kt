@@ -82,6 +82,26 @@ class PlacedText(
 
     companion object {
         /**
+         * What is under a finger among all the [texts] on the screen. A character drawn there comes
+         * before another text's margin: one text can go on in the row where another ends.
+         */
+        fun hitAmong(texts: List<PlacedText>, x: Float, y: Float): Hit {
+            for (text in texts) {
+                val drawn = text.characters.firstOrNull { it.drawn.contains(x, y) } ?: continue
+                return Hit.OnCharacter(text, drawn)
+            }
+            var box: Hit? = null
+            for (text in texts) {
+                when (val hit = text.hit(x, y)) {
+                    is Hit.OnCharacter -> return hit
+                    is Hit.Box -> if (box == null) box = hit
+                    Hit.Outside -> {}
+                }
+            }
+            return box ?: Hit.Outside
+        }
+
+        /**
          * Returns true when a cursor at ([x], [y]) outside [popup] should keep the current popup
          * open instead of triggering a new lookup. This applies when the cursor is over the
          * popup's own word ([popupsWord]), over a character whose center is covered by [popup]

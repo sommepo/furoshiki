@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit
 
 /** Setting text areas up with a controller; how the area moves is `shared/ocr`'s own test. */
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
 class OcrSetupPadTest {
     /** The area goes where [to] says while the stick or d-pad is held; keeps what it was asked. */
@@ -44,6 +45,7 @@ class OcrSetupPadTest {
 
     private val logic = Logic()
     private var saved: OcrGame? = null
+    private val asked = java.util.Collections.synchronizedList(ArrayList<List<OcrArea>>())
     private var closed = false
     private lateinit var setup: OcrSetup
 
@@ -56,11 +58,11 @@ class OcrSetupPadTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
     }
 
-    private fun open(start: OcrGame = OcrGame(), scripted: Boolean = false) {
+    private fun open(start: OcrGame = OcrGame(), scripted: Boolean = false, layout: OcrLayout = OcrLayout(640, 360, Rect(0, 0, 640, 360))) {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         setup = OcrSetup(
-            activity, Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888), Rect(0, 0, 640, 360), start,
-            read = { throw IllegalStateException("not read here") }, onSave = { saved = it }, onClosed = { closed = true },
+            activity, Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888), layout, start,
+            read = { asked.add(it); "読んだ" }, onSave = { saved = it }, onClosed = { closed = true },
             scripted = scripted, padLogic = logic,
         )
         setup.show()
@@ -144,6 +146,117 @@ class OcrSetupPadTest {
         press(KeyEvent.KEYCODE_BUTTON_A)
         assertEquals(steps, logic.seen.size)
         assertNull(saved)
+    }
+
+    /** The dialog's page, laid out over the whole screen as a device has it. */
+    private fun page(): android.view.View {
+        val root = ShadowDialog.getLatestDialog().findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+        val metrics = root.resources.displayMetrics
+        fun exactly(size: Int) = android.view.View.MeasureSpec.makeMeasureSpec(size, android.view.View.MeasureSpec.EXACTLY)
+        root.measure(exactly(metrics.widthPixels), exactly(metrics.heightPixels))
+        root.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+        return root
+    }
+
+    private fun board(): android.view.View {
+        fun find(view: android.view.View): android.view.View? {
+            if (view.javaClass.simpleName == "Board") return view
+            val group = view as? android.view.ViewGroup ?: return null
+            return (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) }
+        }
+        return find(page())!!
+    }
+
+    private fun drag(fromX: Float, fromY: Float, toX: Float, toY: Float) {
+        val now = SystemClock.uptimeMillis()
+        val view = board()
+        fun send(action: Int, x: Float, y: Float) = view.dispatchTouchEvent(MotionEvent.obtain(now, now, action, x * view.width, y * view.height, 0))
+        send(MotionEvent.ACTION_DOWN, fromX, fromY)
+        send(MotionEvent.ACTION_MOVE, toX, toY)
+        send(MotionEvent.ACTION_UP, toX, toY)
+        ShadowLooper.idleMainLooper(400, TimeUnit.MILLISECONDS)
+        Thread.sleep(100)
+        ShadowLooper.idleMainLooper()
+    }
+
+    private fun picture(name: String) {
+        val dir = System.getenv("READER_PREVIEW_DIR") ?: return
+        val root = page()
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(android.graphics.Canvas(bitmap))
+        java.io.File(dir).mkdirs()
+        java.io.File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun aBoxDrawnByAFingerIsReadAsItIsLetGo() {
+        open()
+        asked.clear()
+        drag(.2f, .7f, .8f, .9f)
+        assertEquals(1, asked.size)
+        val box = asked[0].single()
+        assertTrue(box.width in .4f..<.8f && box.height < .3f)
+    }
+
+    /** An area taken away, or another added, by a button while a finger is on it. */
+    @Test
+    fun anAreaChangedUnderAFingerIsLeftAlone() {
+        open(OcrGame(on = true, areas = listOf(OcrArea(.1f, .7f, .8f, .2f))))
+        val now = SystemClock.uptimeMillis()
+        val view = board()
+        fun send(action: Int, x: Float, y: Float) = view.dispatchTouchEvent(MotionEvent.obtain(now, now, action, x * view.width, y * view.height, 0))
+        for (change in listOf(KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_X)) {
+            send(MotionEvent.ACTION_DOWN, .5f, .8f)
+            send(MotionEvent.ACTION_MOVE, .5f, .7f)
+            press(change)
+            send(MotionEvent.ACTION_MOVE, .5f, .5f)
+            send(MotionEvent.ACTION_UP, .5f, .5f)
+        }
+        press(KeyEvent.KEYCODE_BUTTON_START)
+        // The one a finger began to draw, and the new one where it was put.
+        assertEquals(2, saved!!.areas.size)
+        assertEquals(.06f, saved!!.areas[1].y, .001f)
+    }
+
+    @Test
+    fun aTapDrawsNothingAndKeepsTheLowerThird() {
+        open()
+        asked.clear()
+        drag(.5f, .8f, .5f, .8f)
+        assertEquals(listOf(listOf(OcrArea.LOWER_THIRD)), asked.toList())
+    }
+
+    /** The whole picture can be drawn on: no key lies over it, on a phone held either way. */
+    @Test
+    @Config(qualifiers = "w851dp-h393dp-land-440dpi")
+    fun onALowScreenTheKeysAreBesideThePicture() {
+        open()
+        val root = page()
+        assertEquals(root.height, board().height)
+        assertTrue(board().width in root.width / 2 until root.width)
+        picture("ocr-setup-side")
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h851dp-port-440dpi")
+    fun onAnUprightPhoneTheKeysAreUnderThePicture() {
+        open()
+        val root = page()
+        assertEquals(root.width, board().width)
+        assertTrue(board().height in root.height / 3 until root.height)
+        picture("ocr-setup-upright")
+    }
+
+    /** A console with two screens: a box belongs to the screen it is drawn on. */
+    @Test
+    fun aBoxOnTheLowerScreenIsKeptForIt() {
+        open(layout = OcrLayout(640, 360, Rect(0, 0, 300, 360), Rect(340, 0, 640, 360)))
+        drag(.7f, .6f, .9f, .8f)
+        picture("ocr-setup-two")
+        press(KeyEvent.KEYCODE_BUTTON_START)
+        val box = saved!!.areas.single()
+        assertEquals(1, box.screen)
+        assertTrue(box.right <= 1f && box.x > .1f)
     }
 
     private companion object {

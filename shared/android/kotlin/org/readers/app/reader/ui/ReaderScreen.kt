@@ -40,6 +40,11 @@ abstract class ReaderScreen : AppCompatActivity() {
         if (isFinishing || isDestroyed) return dialog
         openDialogs.add(dialog)
         dialog.setOnDismissListener { openDialogs.remove(dialog) }
+        // Opened whole: on its side a screen is so low that a sheet's first position shows little of it.
+        (dialog as? com.google.android.material.bottomsheet.BottomSheetDialog)?.behavior?.apply {
+            skipCollapsed = true
+            state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        }
         dialog.show()
         return dialog
     }

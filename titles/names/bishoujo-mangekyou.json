@@ -3,7 +3,7 @@
   "vndb": "v8038",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c4061",
@@ -41,14 +41,18 @@
    "id": "c4062",
    "kind": "person",
    "name": "ゾンビ執事",
+   "reading": "ゾンビしつじ",
    "romaji": "Zombie Butler",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c4063",

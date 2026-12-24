@@ -3,7 +3,7 @@
   "vndb": "v661",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "松平": "まつだいら",
   "公平": "こうへい",
@@ -11,6 +11,9 @@
   "有栖川": "ありすがわ",
   "直美": "なおみ",
   "直樹": "なおき"
+ },
+ "removed": {
+  "c137953": "透明人間"
  },
  "entries": [
   {
@@ -38,15 +41,19 @@
    "romaji": "Nami",
    "aliases": [
     {
-     "text": "菊島 奈美"
+     "text": "菊島 奈美",
+     "reading": "きくしま なみ"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:菊島 奈美"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "菊島 奈美"
+    ]
+   }
   },
   {
    "id": "c135899",
@@ -60,28 +67,36 @@
      "reading": "ありすがわ なおみ"
     },
     {
-     "text": "階沢 直美"
+     "text": "階沢 直美",
+     "reading": "かいざわ なおみ"
     }
    ],
    "role": "side",
    "sex": "f",
    "spoiler": 1,
-   "needs_check": [
-    "alias:階沢 直美"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "階沢 直美"
+    ]
+   }
   },
   {
    "id": "c135968",
    "kind": "person",
    "name": "ナオミの母親",
+   "reading": "ナオミのははおや",
    "romaji": "Naomi's mother",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c136149",
@@ -99,6 +114,7 @@
    "id": "c136962",
    "kind": "person",
    "name": "怪魚",
+   "reading": "かいぎょ",
    "romaji": "Fish Monster",
    "aliases": [
     {
@@ -109,9 +125,12 @@
    "role": "side",
    "sex": "m",
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c137267",
@@ -142,14 +161,18 @@
    "id": "c136150",
    "kind": "person",
    "name": "公平の父親",
+   "reading": "こうへいのちちおや",
    "romaji": "Kouhei's father",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c136963",
@@ -165,30 +188,21 @@
    ]
   },
   {
-   "id": "c137953",
-   "kind": "person",
-   "name": "透明人間",
-   "romaji": "Invisible Man",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
-   "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
-  },
-  {
    "id": "c137954",
    "kind": "person",
    "name": "フランケンシュタインの怪物",
+   "reading": "フランケンシュタインのかいぶつ",
    "romaji": "Frankenstein's Monster",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "thing:otogirisou",

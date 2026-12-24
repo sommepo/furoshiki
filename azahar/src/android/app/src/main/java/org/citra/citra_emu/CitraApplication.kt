@@ -51,8 +51,6 @@ class CitraApplication : Application() {
         super.onCreate()
         application = this
         documentsTree = DocumentsTree()
-        // Reader fork: the reader knows the application from here on (reader/ReaderGlue).
-        org.citra.citra_emu.reader.ReaderGlue.onApplication(this)
         if (PermissionsHandler.hasWriteAccess(applicationContext)) {
             DirectoryInitialization.start()
         }

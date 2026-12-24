@@ -27,6 +27,8 @@ import org.readers.app.reader.anki.AnkiClient
 import org.readers.app.reader.anki.AnkiConnectClient
 import org.readers.app.reader.anki.AnkiDroidClient
 import org.readers.app.reader.anki.CardBuilder
+import org.readers.app.reader.anki.CardJob
+import org.readers.app.reader.anki.CardQueue
 import org.readers.app.reader.dict.DictionaryCategories
 import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.mining.Miner
@@ -57,6 +59,7 @@ class AnkiSetupActivity : ReaderScreen() {
     /** A row of the screen: its name, and what it is set to. */
     private class Row(val view: View, val name: TextView, val value: TextView)
 
+    private lateinit var waitingRow: Row
     private lateinit var targetRow: Row
     private lateinit var urlRow: Row
     private lateinit var keyRow: Row
@@ -118,6 +121,8 @@ class AnkiSetupActivity : ReaderScreen() {
         scroll.addView(column, ViewGroup.LayoutParams(MATCH, WRAP))
         content.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
+        waitingRow = row(column, getString(R.string.reader_anki_waiting)) { showWaiting() }
+        waitingRow.view.visibility = View.GONE
         targetRow = row(column, getString(R.string.reader_anki_target)) { chooseTarget() }
         urlRow = row(column, getString(R.string.reader_anki_url)) {
             type(getString(R.string.reader_anki_url), url, getString(R.string.reader_anki_url_hint),
@@ -243,6 +248,7 @@ class AnkiSetupActivity : ReaderScreen() {
         // Connect automatically when no permission prompt is needed; requesting AnkiDroid access
         // waits for an explicit tap on Connection.
         connect(mayAsk = false)
+        countWaiting()
     }
 
     override fun onDestroy() {
@@ -526,6 +532,75 @@ class AnkiSetupActivity : ReaderScreen() {
             .apply()
     }
 
+    // ---- Cards that wait for Anki ----
+
+    private var waiting: List<CardQueue.Entry> = emptyList()
+
+    /** The row of the cards that wait: there only while some do. */
+    private fun countWaiting() {
+        worker.execute {
+            val cards = Miner.queue(applicationContext).jobs()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                waiting = cards
+                val asking = cards.count { it.job.needsAnswer }
+                waitingRow.view.visibility = if (cards.isEmpty()) View.GONE else View.VISIBLE
+                waitingRow.value.text = if (asking > 0) resources.getQuantityString(R.plurals.reader_anki_need_answer, asking, asking)
+                    else resources.getQuantityString(R.plurals.reader_anki_waiting_count, cards.size, cards.size)
+            }
+        }
+    }
+
+    private fun whyWaiting(job: CardJob): String = when {
+        job.refused.isNotEmpty() -> getString(R.string.reader_anki_refused, job.refused)
+        !job.needsAnswer -> Miner.refusal?.takeIf { !connected } ?: getString(R.string.reader_anki_waits)
+        job.missing.size > 1 -> getString(R.string.reader_anki_files_gone)
+        "picture" in job.missing -> getString(R.string.reader_anki_picture_gone)
+        else -> getString(R.string.reader_anki_clip_gone)
+    }
+
+    private fun showWaiting() {
+        val sheet = sheet(getString(R.string.reader_anki_waiting))
+        for (card in waiting) {
+            sheet.row(card.job.title.ifEmpty { getString(R.string.reader_anki_card) }, whyWaiting(card.job)) { answer(card) }
+        }
+        showSheet(sheet)
+    }
+
+    /** What to do with one card: send it, without the files that are gone, or discard it. */
+    private fun answer(card: CardQueue.Entry) {
+        val job = card.job
+        val name = job.title.ifEmpty { getString(R.string.reader_anki_card) }
+        val without = job.missing.isNotEmpty() && !job.withoutMissing
+        val sheet = sheet(name, capitals = false)
+        sheet.note(whyWaiting(job))
+        sheet.row(getString(when {
+            !without -> R.string.reader_anki_send_again
+            job.missing.size > 1 -> R.string.reader_anki_send_without_files
+            "picture" in job.missing -> R.string.reader_anki_send_without_picture
+            else -> R.string.reader_anki_send_without_clip
+        }), job.deck) {
+            Miner(applicationContext).retry(card.id, without) { failure ->
+                if (isFinishing || isDestroyed) return@retry
+                Toast.makeText(this, failure ?: getString(R.string.reader_card_added), Toast.LENGTH_LONG).show()
+                countWaiting()
+            }
+        }
+        sheet.row(getString(R.string.reader_anki_discard)) {
+            val sure = sheet(getString(R.string.reader_anki_discard_ask))
+            sure.note(name)
+            sure.button(getString(R.string.reader_anki_keep), strong = true)
+            sure.button(getString(R.string.reader_anki_discard_yes)) {
+                worker.execute {
+                    Miner.queue(applicationContext).discard(card.id)
+                    countWaiting()
+                }
+            }
+            showSheet(sure)
+        }
+        showSheet(sheet)
+    }
+
     // ---- Fields ----
 
     private fun loadFields(model: String) {
@@ -669,6 +744,7 @@ class AnkiSetupActivity : ReaderScreen() {
         }
         editor.apply()
         Miner.forget()
+        Miner.keepTrying(applicationContext)
         Toast.makeText(this, R.string.reader_anki_saved, Toast.LENGTH_SHORT).show()
         finish()
     }

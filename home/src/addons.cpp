@@ -14,6 +14,7 @@
 #include <QSet>
 #include "addons.h"
 #include "play_settings.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home {
 
@@ -39,24 +40,6 @@ QStringList Strings(const QJsonValue& value) {
         }
     }
     return out;
-}
-
-QJsonObject ReadObject(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    return QJsonDocument::fromJson(file.readAll()).object();
-}
-
-bool WriteObject(const QString& path, const QJsonObject& object) {
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
-    return file.commit();
 }
 
 QByteArray ReadAll(const QString& path) {
@@ -176,7 +159,7 @@ QStringList InstallScripts(const Addon& addon, const QString& profiles, const QS
     if (addon.scripts.isEmpty()) {
         return copied;
     }
-    QJsonObject state = ReadObject(state_file);
+    QJsonObject state = JsonFile::Read(state_file);
     QJsonObject ours = state.value(QStringLiteral("scripts")).toObject();
     const QDir from(addon.scripts);
     QDir().mkpath(profiles);
@@ -205,7 +188,7 @@ QStringList InstallScripts(const Addon& addon, const QString& profiles, const QS
     if (!copied.isEmpty()) {
         state.insert(QStringLiteral("format"), 1);
         state.insert(QStringLiteral("scripts"), ours);
-        WriteObject(state_file, state);
+        JsonFile::Write(state_file, state);
     }
     return copied;
 }
@@ -215,7 +198,7 @@ bool ApplySettings(const Addon& addon, PlaySettings& settings, const QString& co
     if (addon.settings.isEmpty() || !addon.For(console_key, game)) {
         return false;
     }
-    QJsonObject state = ReadObject(state_file);
+    QJsonObject state = JsonFile::Read(state_file);
     QJsonObject applied = state.value(QStringLiteral("settings")).toObject();
     QJsonObject mine = applied.value(addon.name).toObject();
     QStringList done = Strings(mine.value(game));
@@ -239,7 +222,7 @@ bool ApplySettings(const Addon& addon, PlaySettings& settings, const QString& co
         applied.insert(addon.name, mine);
         state.insert(QStringLiteral("settings"), applied);
         state.insert(QStringLiteral("format"), 1);
-        WriteObject(state_file, state);
+        JsonFile::Write(state_file, state);
     }
     return changed;
 }

@@ -294,13 +294,6 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
         }
         mContentView.requestFocus();
 
-        // Reader fork: the reading layer lies over the game's surface.
-        com.github.stenzek.duckstation.reader.ReaderGlue.attach(this, mContentView);
-        com.github.stenzek.duckstation.reader.ReaderGlue.setTouchPlayingListener(playing -> {
-            if (mTouchscreenController != null)
-                mTouchscreenController.setReaderTouchPlay(playing);
-        });
-
         // Sort out rotation.
         updateOrientation();
         updateSustainedPerformanceMode();
@@ -323,23 +316,8 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
         enableFullscreenImmersive();
     }
 
-    // Reader fork: the reading layer is shown only while the activity is in front.
-    @Override
-    protected void onResume() {
-        super.onResume();
-        com.github.stenzek.duckstation.reader.ReaderGlue.onResume();
-    }
-
-    @Override
-    protected void onPause() {
-        com.github.stenzek.duckstation.reader.ReaderGlue.onPause();
-        super.onPause();
-    }
-
     @Override
     protected void onDestroy() {
-        com.github.stenzek.duckstation.reader.ReaderGlue.onDestroy(this);  // Reader fork
-        com.github.stenzek.duckstation.reader.ReaderGlue.setTouchPlayingListener(null);
         super.onDestroy();
         Log.i("EmulationActivity", "OnStop");
         if (mEmulationThread != null) {
@@ -383,10 +361,6 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        // Reader fork: the reader's own buttons (its cursor, its statistics) do not reach the game.
-        if (com.github.stenzek.duckstation.reader.ReaderGlue.onKey(event))
-            return true;
-
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (mContentView.onKeyDown(event.getKeyCode(), event))
                 return true;
@@ -400,10 +374,6 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
-        // Reader fork: while the reader's cursor has the sticks, the game does not.
-        if (com.github.stenzek.duckstation.reader.ReaderGlue.onMotion(ev))
-            return true;
-
         if (mContentView.onGenericMotionEvent(ev))
             return true;
 
@@ -723,9 +693,7 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
         final int touchscreenControllerIndex = getIntSetting("TouchscreenController/PortIndex", 0);
         final String touchscreenControllerPrefix = String.format("Controller%d/", touchscreenControllerIndex + 1);
         final String controllerType = getStringSetting(touchscreenControllerPrefix + "Type", "DigitalController");
-        // Reader fork: at first off on a handheld with controls of its own, as Play by touch is.
-        final String viewType = getStringSetting("Controller1/TouchscreenControllerView",
-                com.github.stenzek.duckstation.reader.ReaderGlue.touchControllerAtFirst());
+        final String viewType = getStringSetting("Controller1/TouchscreenControllerView", "digital");
         final boolean autoHideTouchscreenController = getBooleanSetting("Controller1/AutoHideTouchscreenController", false);
         final boolean touchGliding = getBooleanSetting("Controller1/TouchGliding", false);
         final boolean hapticFeedback = getBooleanSetting("Controller1/HapticFeedback", false);
@@ -751,8 +719,6 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
             }
 
             mTouchscreenController.init(touchscreenControllerIndex, controllerType, viewType, hapticFeedback, touchGliding);
-            // Reader fork: the pad gives way to the reader's buttons while the game is played by touch.
-            mTouchscreenController.setReaderTouchPlay(com.github.stenzek.duckstation.reader.ReaderGlue.getTouchPlaying());
         }
 
         if (vibration)
@@ -957,12 +923,6 @@ public class EmulationActivity extends AppCompatActivity implements SurfaceHolde
             final boolean cheevosActive = AndroidHostInterface.getInstance().isCheevosActive();
             final boolean cheevosChallengeModeEnabled = AndroidHostInterface.getInstance().isCheevosChallengeModeActive();
 
-            // Reader fork: what the reader offers for the running game, over the game.
-            createPreference(R.string.reader_menu_title, R.drawable.ic_baseline_tips_and_updates_24, true, preference -> {
-                menuDialogFragment.close(true);
-                com.github.stenzek.duckstation.reader.ReaderGlue.openPage(emulationActivity, "menu");
-                return true;
-            });
             createPreference(R.string.emulation_menu_load_state, R.drawable.ic_baseline_folder_open_24, !cheevosChallengeModeEnabled, preference -> {
                 menuDialogFragment.close(false);
                 emulationActivity.showSaveStateMenu(false);

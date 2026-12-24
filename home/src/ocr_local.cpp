@@ -5,6 +5,7 @@
 #include "ocr_engines.h"
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <QCoreApplication>
@@ -25,8 +26,7 @@
 #include "one_ocr.h"
 #include "screen_ai.h"
 #include "vocr_ocr.h"
-#include "ocr_text.h"
-#include "ocr_watch.h"
+#include "ocr/ocr_text.h"
 
 namespace Home {
 
@@ -51,31 +51,20 @@ public:
 
     /// Runs `job` on the engine's thread with the engine (null with why it could not open).
     void Run(std::function<void(Ocr::Engine* engine, const QString& error)> job) {
-        QMetaObject::invokeMethod(this, [this, job = std::move(job)] {
-            const QString stored = Reader();
-            {
-                std::lock_guard guard(lock);
-                if (reset) {
-                    engine.reset();
-                    failed.clear();
-                    reset = false;
-                }
+        QMetaObject::invokeMethod(this, [this, job = std::move(job)]() mutable {
+            // Google Lens waits for its answer in an event loop of its own, in which the next job
+            // arrives. It is run after the one that reads, whose engine it may replace.
+            waiting.push_back(std::move(job));
+            if (reading) {
+                return;
             }
-            if (!engine && failed.isEmpty()) {
-                const QString chosen = OcrEngines::Chosen(stored);
-                QString why;
-                if (!LocalOcr::Ready(&why, chosen)) {
-                    job(nullptr, why);
-                    return;
-                }
-                std::string error;
-                engine = Open(chosen, error);
-                if (!engine) {
-                    failed = QString::fromStdString(error);
-                    qWarning("ocr: %s", error.c_str());
-                }
+            reading = true;
+            while (!waiting.empty()) {
+                const auto next = std::move(waiting.front());
+                waiting.pop_front();
+                RunNow(next);
             }
-            job(engine.get(), failed);
+            reading = false;
         }, Qt::QueuedConnection);
     }
 
@@ -84,7 +73,7 @@ public:
         reset = true;
     }
 
-    /// The engine read with: a Lines::Helper::builtin_engine.
+    /// The engine read with: a Lines::OcrSettings::builtin_engine.
     void SetReader(const QString& id) {
         std::lock_guard guard(lock);
         chosen_once = true;
@@ -105,6 +94,33 @@ public:
     }
 
 private:
+    void RunNow(const std::function<void(Ocr::Engine* engine, const QString& error)>& job) {
+        const QString stored = Reader();
+        {
+            std::lock_guard guard(lock);
+            if (reset) {
+                engine.reset();
+                failed.clear();
+                reset = false;
+            }
+        }
+        if (!engine && failed.isEmpty()) {
+            const QString chosen = OcrEngines::Chosen(stored);
+            QString why;
+            if (!LocalOcr::Ready(&why, chosen)) {
+                job(nullptr, why);
+                return;
+            }
+            std::string error;
+            engine = Open(chosen, error);
+            if (!engine) {
+                failed = QString::fromStdString(error);
+                qWarning("ocr: %s", error.c_str());
+            }
+        }
+        job(engine.get(), failed);
+    }
+
     static QString Native(const QString& id) {
         return QDir::toNativeSeparators(OcrEngines::Folder(id));
     }
@@ -176,6 +192,9 @@ private:
     }
 
     std::unique_ptr<Ocr::Engine> engine;
+    /// Jobs that came while one reads (the engine's thread alone).
+    std::deque<std::function<void(Ocr::Engine* engine, const QString& error)>> waiting;
+    bool reading{};
     QString failed;
     std::mutex lock;
     bool reset{};
@@ -202,7 +221,7 @@ QList<QRectF> InOrder(QList<QRectF> areas) {
 
 } // namespace
 
-LocalOcr::LocalOcr(QObject* parent) : QObject(parent), watch(std::make_unique<Ocr::Watch>()) {}
+LocalOcr::LocalOcr(QObject* parent) : QObject(parent) {}
 
 LocalOcr::~LocalOcr() = default;
 
@@ -366,9 +385,10 @@ void LocalOcr::Ask() {
 void LocalOcr::Choose(const QRectF& area_, const QList<Lines::Box>& more_) {
     area = area_;
     more = more_;
-    watch->Forget();
+    watch.Forget();
+    ahead.reset();
     last_text.clear();
-    shown = false;
+    shown = left = false;
     QPointer<LocalOcr> self(this);
     EngineThread::Instance().Run([self](Ocr::Engine* engine, const QString& error) {
         const bool ok = engine != nullptr;
@@ -419,27 +439,92 @@ bool LocalOcr::Push(const QImage& picture) {
     if (areas.isEmpty()) {
         return true;
     }
-    std::vector<Ocr::Signature> parts;
-    const Ocr::Picture whole = PictureOf(last);
-    for (const QRectF& one : InOrder(areas)) {
-        const QRectF part = Clipped(one);
-        parts.push_back(Ocr::Signature::Of(whole, static_cast<float>(part.left()), static_cast<float>(part.top()),
-                                           static_cast<float>(part.right()), static_cast<float>(part.bottom())));
-    }
-    const Ocr::Watch::Verdict verdict = watch->See(Ocr::Signature::Joined(parts), QDateTime::currentMSecsSinceEpoch());
-    if (verdict == Ocr::Watch::Verdict::Changed && shown) {
-        // What was read there is no longer what stands there.
-        shown = false;
-        emit OnScreen(-1);
-    }
-    if (verdict == Ocr::Watch::Verdict::Read) {
+    Ocr::Signature seen = Look();
+    switch (watch.See(seen, QDateTime::currentMSecsSinceEpoch())) {
+    case Ocr::Watch::Verdict::Wait:
+        if (left && watch.ChangingSince() < 0) {
+            // It looks as it did when it was read: only a symbol moved, or something passed over it.
+            left = false;
+            shown = true;
+            emit OnScreen(last_id);
+        }
+        break;
+    case Ocr::Watch::Verdict::Changed:
+        if (shown) {
+            // What was read there is no longer what stands there.
+            shown = false;
+            left = true;
+            emit OnScreen(-1);
+        }
+        break;
+    case Ocr::Watch::Verdict::Early:
+        // Google Lens is asked once for a text: a read ahead that is not used would be a second.
+        if (!reading && ChosenEngine() != OcrEngines::GoogleLens) {
+            ReadAhead(std::move(seen));
+        }
+        break;
+    case Ocr::Watch::Verdict::Read:
+        left = false;
+        if (ahead && watch.Same(ahead->seen, seen)) {
+            ahead->due = true;
+            if (ahead->done) {
+                const std::shared_ptr<Ahead> read = std::exchange(ahead, nullptr);
+                Present(read->text, read->boxes, false, nullptr);
+            }
+            break;
+        }
+        ahead.reset();
         if (reading) {
             again = true;
         } else {
             Read(last, areas, false, nullptr);
         }
+        break;
     }
     return true;
+}
+
+Ocr::Signature LocalOcr::Look() const {
+    std::vector<Ocr::Signature> parts;
+    const Ocr::Picture whole = PictureOf(last);
+    for (const QRectF& one : InOrder(Always())) {
+        const QRectF part = Clipped(one);
+        parts.push_back(Ocr::Signature::Of(whole, static_cast<float>(part.left()), static_cast<float>(part.top()),
+                                           static_cast<float>(part.right()), static_cast<float>(part.bottom())));
+    }
+    return Ocr::Signature::Joined(parts);
+}
+
+void LocalOcr::ReadAhead(Ocr::Signature seen) {
+    ahead = std::make_shared<Ahead>();
+    ahead->seen = std::move(seen);
+    reading = true;
+    again = false;
+    ReadNow(this, last, Always(), [this, mine = generation, read = ahead](bool ok, const QString& text, const QList<QRectF>& boxes, const QString&) {
+        if (mine != generation) {
+            return;
+        }
+        reading = false;
+        if (ahead == read) {
+            if (!ok) {
+                // Read again, where the areas have settled: that one says what is wrong.
+                again = again || read->due;
+                ahead.reset();
+            } else {
+                Say(QStringLiteral("reading"), QString());
+                read->done = true;
+                read->text = text;
+                read->boxes = boxes;
+                if (read->due) {
+                    ahead.reset();
+                    Present(text, boxes, false, nullptr);
+                }
+            }
+        }
+        if (again && following) {
+            Read(last, Always(), false, nullptr);
+        }
+    });
 }
 
 void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, bool asked, std::function<void(bool, const QString&)> then) {
@@ -454,7 +539,7 @@ void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, bool aske
         if (!ok) {
             Say(QStringLiteral("no engine"), why);
             // What was not read is read once the engine answers again.
-            watch->Forget();
+            watch.Forget();
             if (then) {
                 then(false, why);
             }
@@ -470,6 +555,7 @@ void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, bool aske
 
 void LocalOcr::Present(const QString& text_, const QList<QRectF>& boxes, bool asked, std::function<void(bool, const QString&)> then) {
     const QString text = text_.trimmed();
+    left = false;
     if (text.isEmpty() || !Ocr::HasJapanese(text.toStdU32String())) {
         if (shown) {
             shown = false;
@@ -527,15 +613,9 @@ void LocalOcr::ReadAsked(std::function<void(bool ok, const QString& what)> then)
         return;
     }
     // Read once on request: not read again until it changes.
-    std::vector<Ocr::Signature> parts;
-    const Ocr::Picture whole = PictureOf(last);
-    for (const QRectF& one : InOrder(Always())) {
-        const QRectF part = Clipped(one);
-        parts.push_back(Ocr::Signature::Of(whole, static_cast<float>(part.left()), static_cast<float>(part.top()),
-                                           static_cast<float>(part.right()), static_cast<float>(part.bottom())));
-    }
-    if (!parts.empty()) {
-        watch->MarkRead(Ocr::Signature::Joined(parts));
+    if (!Always().isEmpty()) {
+        watch.MarkRead(Look());
+        ahead.reset();
     }
     Read(last, areas, true, std::move(then));
 }
@@ -557,15 +637,17 @@ void LocalOcr::Follow() {
         return;
     }
     following = true;
-    watch->Forget();
+    watch.Forget();
+    ahead.reset();
     last_text.clear();
     last_id = -1;
-    shown = false;
+    shown = left = false;
 }
 
 void LocalOcr::Unfollow() {
     following = false;
     ++generation;
+    ahead.reset();
     reading = false;
     again = false;
 }

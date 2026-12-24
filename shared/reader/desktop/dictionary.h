@@ -236,6 +236,8 @@ struct LookupResult {
     QList<TermEntry> entries;
     QList<Frequency> frequencies;
     QList<PitchAccent> pitches;
+    /// How many of `entries`, from the first, were chosen for the card (CardBuilder::Pick); 0: none.
+    int picked{};
 
     /// The reading to show: empty readings mean the expression is already kana.
     [[nodiscard]] QString DisplayReading() const {
@@ -282,7 +284,7 @@ public:
                                                               const QString& text);
 
     /// Whether, among words of the same length and inflections, the more common comes first
-    /// (by HarmonicRank) before the dictionaries' order is asked. On; the tests turn it off.
+    /// (by the frequency dictionaries) before the dictionaries' order is asked. On; the tests turn it off.
     bool sort_by_frequency{true};
 
 private:

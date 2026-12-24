@@ -174,6 +174,19 @@ builds both folders in and shows a game the pictures of its own console.
 - A reading written in by hand (a person's, or an alias's) is kept when `fetch` runs again and
   VNDB's romanisation still does not give one: correct the file, not the tool's output.
 
+**Corrections by hand.** After correcting a names file, and before committing it, run
+`tools/titles.py hand KEY`. It compares the file with the committed one (`--since REV`: with an
+older one) and records what was changed in VNDB's entries, so that `fetch` keeps it and still takes
+what is new on VNDB. The record is made by the command, not by hand:
+
+- an entry's `hand`: `fields` (those that stay as the file has them), `aliases` (added, or with a
+  reading of their own), `not_aliases` (VNDB's aliases that were taken out) and `added` (a character
+  with a VNDB id that VNDB does not list for this title).
+- the file's `removed`: the characters taken out, by id, with their names.
+
+Entries without a VNDB id need no record. The files looked over on 2026-12-23 have theirs; what was
+corrected before that is recorded only where `hand --since` was run for it.
+
 A romanisation is converted part by part: a part written in kana is its own reading (桑田 怜恩,
 "Kuwata Leon": れおん is not made from "Leon", so it is flagged; 城ケ崎 ノア gives じょうがさき ノア),
 a name written without a space whose romanisation has several words is read as one (御剣怜侍:
@@ -277,7 +290,11 @@ and the title already using each, and prints the `add` command for each hit.
 `tools/titles.py build` makes one Yomitan zip per title, `names-<key>.zip`, titled `名前 · <title>`,
 whose `index.json` has `"furoshikiScope": [ids...]` and `"furoshikiTitle": "<key>"`. Entries: the
 full name (with and without the space), family name, given name, every alias, and the given name
-and aliases with さん, ちゃん, くん, 様, 先輩, 先生; each tagged `名前`.
+and aliases with さん, ちゃん, くん, 様, 先輩, 先生; each tagged `名前`. An alias with a space is there
+without it too. A foreign full name (マリア・タチバナ) gives its first and last part (`short_names`), but
+not a part that is an ordinary word: those are listed in `NOT_SHORT_NAMES` in `tools/titles.py`
+(カスタード). Add to that list when a new title brings one. Where such a word is what everyone calls
+the character, give it as an alias.
 
 **An entry is a card** (since 2026-11-09, `card_gloss`; before: three plain senses, the name,
 "Also: …" and a description). Its one glossary item is Yomitan structured content whose root

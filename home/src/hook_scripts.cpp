@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "hook_scripts.h"
+#include "reader/desktop/json_file.h"
 
 #include <algorithm>
 #include <QDir>
@@ -10,7 +11,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 
 namespace Home::Hooks::Agent {
@@ -353,9 +353,7 @@ QString Bundle(const QString& folder, const QString& script, const QString& host
 }
 
 QJsonObject LoadStorage(const QString& shared, const QString& title, qint64 pid) {
-    QFile in(StorageFile(shared));
-    const QJsonObject all = in.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(in.readAll()).object() : QJsonObject();
-    QJsonObject mine = all.value(title).toObject();
+    QJsonObject mine = JsonFile::Read(StorageFile(shared)).value(title).toObject();
     if (mine.value(QStringLiteral("pid")).toInteger() != pid) {
         mine.insert(QStringLiteral("sessionStorage"), QJsonObject());
     }
@@ -380,15 +378,11 @@ void ApplyStorage(QJsonObject& storage, const QString& which, const QString& op,
 
 bool SaveStorage(const QString& shared, const QString& title, qint64 pid, const QJsonObject& storage) {
     const QString file = StorageFile(shared);
-    QFile in(file);
-    QJsonObject all = in.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(in.readAll()).object() : QJsonObject();
-    in.close();
+    QJsonObject all = JsonFile::Read(file);
     QJsonObject mine = storage;
     mine.insert(QStringLiteral("pid"), pid);
     all.insert(title, mine);
-    QDir().mkpath(QFileInfo(file).path());
-    QSaveFile out(file);
-    return out.open(QIODevice::WriteOnly) && out.write(QJsonDocument(all).toJson(QJsonDocument::Compact)) > 0 && out.commit();
+    return JsonFile::Write(file, all, QJsonDocument::Compact);
 }
 
 } // namespace Home::Hooks::Agent

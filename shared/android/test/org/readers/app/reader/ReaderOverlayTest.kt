@@ -29,6 +29,7 @@ import org.readers.app.reader.ui.ReaderTextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,6 +101,9 @@ class ReaderOverlayTest {
         activity.setContentView(root, ViewGroup.LayoutParams(width, height))
         layout(width, height)
     }
+
+    @After
+    fun tearDown() = root.removeAllViews() // else its overlay answers lookup mode in the tests after it
 
     private fun layout(width: Int = root.width, height: Int = root.height) {
         idle()

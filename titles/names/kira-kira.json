@@ -1,0 +1,569 @@
+{
+ "source": {
+  "vndb": "v414",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c11227",
+   "kind": "person",
+   "name": "前島 鹿子",
+   "family": "前島",
+   "given": "鹿子",
+   "reading": "まえじま しかこ",
+   "family_reading": "まえじま",
+   "given_reading": "しかこ",
+   "romaji": "Maejima Shikako",
+   "aliases": [
+    {
+     "text": "前島 鹿之助",
+     "reading": "まえじま しかのすけ"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c343",
+   "kind": "person",
+   "name": "前島 鹿之助",
+   "family": "前島",
+   "given": "鹿之助",
+   "reading": "まえじま しかのすけ",
+   "family_reading": "まえじま",
+   "given_reading": "しかのすけ",
+   "romaji": "Maejima Shikanosuke",
+   "aliases": [
+    {
+     "text": "前島 鹿子",
+     "reading": "まえじま しかこ"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c344",
+   "kind": "person",
+   "name": "椎野 きらり",
+   "family": "椎野",
+   "given": "きらり",
+   "reading": "しいの きらり",
+   "family_reading": "しいの",
+   "given_reading": "きらり",
+   "romaji": "Shiino Kirari",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c345",
+   "kind": "person",
+   "name": "石動 千絵",
+   "family": "石動",
+   "given": "千絵",
+   "reading": "いするぎ ちえ",
+   "family_reading": "いするぎ",
+   "given_reading": "ちえ",
+   "romaji": "Isurugi Chie",
+   "aliases": [
+    {
+     "text": "千絵姉",
+     "reading": "ちえねえ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c346",
+   "kind": "person",
+   "name": "樫原 紗理奈",
+   "family": "樫原",
+   "given": "紗理奈",
+   "reading": "かしわら さりな",
+   "family_reading": "かしわら",
+   "given_reading": "さりな",
+   "romaji": "Kashiwara Sarina",
+   "aliases": [
+    {
+     "text": "カッシー",
+     "reading": "カッシー"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c349",
+   "kind": "person",
+   "name": "村上",
+   "reading": "むらかみ",
+   "romaji": "Murakami",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c350",
+   "kind": "person",
+   "name": "殿谷 健太",
+   "family": "殿谷",
+   "given": "健太",
+   "reading": "とのや けんた",
+   "family_reading": "とのや",
+   "given_reading": "けんた",
+   "romaji": "Tonoya Kenta",
+   "aliases": [
+    {
+     "text": "トノヤン",
+     "reading": "トノヤン"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11228",
+   "kind": "person",
+   "name": "舞",
+   "reading": "まい",
+   "romaji": "Mai",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c136166",
+   "kind": "person",
+   "name": "翠の母",
+   "reading": "みどりのはは",
+   "romaji": "Midori's Mother",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c136170",
+   "kind": "person",
+   "name": "比嘉 龍平",
+   "family": "比嘉",
+   "given": "龍平",
+   "reading": "ひが りゅうへい",
+   "family_reading": "ひが",
+   "given_reading": "りゅうへい",
+   "romaji": "Higa Ryuuhei",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c136171",
+   "kind": "person",
+   "name": "トーマス・ウィリアム",
+   "reading": "トーマス・ウィリアム",
+   "romaji": "Thomas William",
+   "aliases": [
+    {
+     "text": "トム",
+     "reading": "トム"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c507",
+   "kind": "person",
+   "name": "美雪",
+   "reading": "みゆき",
+   "romaji": "Miyuki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c508",
+   "kind": "person",
+   "name": "吉沢",
+   "reading": "よしざわ",
+   "romaji": "Yoshizawa",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c509",
+   "kind": "person",
+   "name": "八木原",
+   "reading": "やぎはら",
+   "romaji": "Yagihara",
+   "aliases": [
+    {
+     "text": "ヤギハラ",
+     "reading": "ヤギハラ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c510",
+   "kind": "person",
+   "name": "屋代 彰",
+   "family": "屋代",
+   "given": "彰",
+   "reading": "やしろ あきら",
+   "family_reading": "やしろ",
+   "given_reading": "あきら",
+   "romaji": "Yashiro Akira",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c511",
+   "kind": "person",
+   "name": "古暮 智",
+   "family": "古暮",
+   "given": "智",
+   "reading": "こぐれ とも",
+   "family_reading": "こぐれ",
+   "given_reading": "とも",
+   "romaji": "Kogure Tomo",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c513",
+   "kind": "person",
+   "name": "白神 翠",
+   "family": "白神",
+   "given": "翠",
+   "reading": "しらが みどり",
+   "family_reading": "しらが",
+   "given_reading": "みどり",
+   "romaji": "Shiraga Midori",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c518",
+   "kind": "person",
+   "name": "樫原 正次",
+   "family": "樫原",
+   "given": "正次",
+   "reading": "かしわら まさつぐ",
+   "family_reading": "かしわら",
+   "given_reading": "まさつぐ",
+   "romaji": "Kashiwara Masatsugu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c521",
+   "kind": "person",
+   "name": "アキ",
+   "reading": "アキ",
+   "romaji": "Aki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c62600",
+   "kind": "person",
+   "name": "樫原 祐司",
+   "family": "樫原",
+   "given": "祐司",
+   "reading": "かしわら ゆうじ",
+   "family_reading": "かしわら",
+   "given_reading": "ゆうじ",
+   "romaji": "Kashiwara Yuuji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c136167",
+   "kind": "person",
+   "name": "ケイタ",
+   "reading": "ケイタ",
+   "romaji": "Keita",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c136176",
+   "kind": "person",
+   "name": "樫原 健一",
+   "family": "樫原",
+   "given": "健一",
+   "reading": "かしわら けんいち",
+   "family_reading": "かしわら",
+   "given_reading": "けんいち",
+   "romaji": "Kashiwara Ken'ichi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c136179",
+   "kind": "person",
+   "name": "小泉 まゆき",
+   "family": "小泉",
+   "given": "まゆき",
+   "reading": "こいずみ まゆき",
+   "family_reading": "こいずみ",
+   "given_reading": "まゆき",
+   "romaji": "Koizumi Mayuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c136194",
+   "kind": "person",
+   "name": "鹿之助の元カノ",
+   "reading": "しかのすけのもとカノ",
+   "romaji": "Shikanosuke's Ex-girlfriend",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c136202",
+   "kind": "person",
+   "name": "恩田 正雪",
+   "family": "恩田",
+   "given": "正雪",
+   "reading": "おんだ まさゆき",
+   "family_reading": "おんだ",
+   "given_reading": "まさゆき",
+   "romaji": "Onda Masayuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c351",
+   "kind": "person",
+   "name": "前島 祐子",
+   "family": "前島",
+   "given": "祐子",
+   "reading": "まえじま ゆうこ",
+   "family_reading": "まえじま",
+   "given_reading": "ゆうこ",
+   "romaji": "Maejima Yuuko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c512",
+   "kind": "person",
+   "name": "半田 良介",
+   "family": "半田",
+   "given": "良介",
+   "reading": "はんだ りょうすけ",
+   "family_reading": "はんだ",
+   "given_reading": "りょうすけ",
+   "romaji": "Handa Ryousuke",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c516",
+   "kind": "person",
+   "name": "斎木",
+   "reading": "さいき",
+   "romaji": "Saiki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c517",
+   "kind": "person",
+   "name": "美佳",
+   "reading": "みか",
+   "romaji": "Mika",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c519",
+   "kind": "person",
+   "name": "大村 寿太郎",
+   "family": "大村",
+   "given": "寿太郎",
+   "reading": "おおむら じゅたろう",
+   "family_reading": "おおむら",
+   "given_reading": "じゅたろう",
+   "romaji": "Oomura Jutarou",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c523",
+   "kind": "person",
+   "name": "岡路",
+   "reading": "おかじ",
+   "romaji": "Okaji",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c63882",
+   "kind": "person",
+   "name": "恩田 正雪",
+   "family": "恩田",
+   "given": "正雪",
+   "reading": "おんだ まさゆき",
+   "family_reading": "おんだ",
+   "given_reading": "まさゆき",
+   "romaji": "Onda Masayuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:koshino",
+   "kind": "person",
+   "name": "コシノ",
+   "reading": "コシノ",
+   "romaji": "Koshino",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:charlie",
+   "kind": "person",
+   "name": "チャーリー",
+   "reading": "チャーリー",
+   "romaji": "Charlie",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:nobu",
+   "kind": "person",
+   "name": "ノブ",
+   "reading": "ノブ",
+   "romaji": "Nobu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:star-generation",
+   "kind": "thing",
+   "name": "ＳＴＡＲ　ＧＥＮＥＲＡＴＩＯＮ",
+   "reading": "スタージェネレーション",
+   "romaji": "Star Generation",
+   "aliases": [
+    {
+     "text": "スタジェネ",
+     "reading": "スタジェネ"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:dai-ni-bungeibu",
+   "kind": "thing",
+   "name": "第二文芸部",
+   "reading": "だいにぶんげいぶ",
+   "romaji": "Dai-ni Bungeibu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

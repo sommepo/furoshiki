@@ -80,6 +80,11 @@ bool Pad::Report(const std::uint8_t* data, std::size_t size, Sink& sink) {
             sink.PadButton(entry.button, (now & entry.bit) != 0);
         }
     }
+    for (const GripBit& entry : GripBits) {
+        if ((changed & entry.bit) != 0) {
+            sink.ReaderButton(entry.button, (now & entry.bit) != 0);
+        }
+    }
     // A resting stick wanders by a few units in every report: real movement only.
     const auto axis = [&](Axis which, int value, int slack) {
         if (!axis_sent[which] || std::abs(value - axes[which]) > slack) {
@@ -112,7 +117,11 @@ bool Pad::Report(const std::uint8_t* data, std::size_t size, Sink& sink) {
     // The right pad moves the pointer, as a trackball does.
     const double scale = tuning.swipe_pixels / 65536.0;
     const double alpha = std::clamp(tuning.smoothing, 0.05, 1.0);
-    if ((now & RightPadTouch) != 0) {
+    const bool touching = (now & RightPadTouch) != 0;
+    if (touching != right_touched) {
+        sink.PadTouch(touching);
+    }
+    if (touching) {
         const double x = Signed16(data, RightPadXAt);
         const double y = Signed16(data, RightPadYAt);
         if (!right_touched) {
@@ -210,11 +219,19 @@ void Pad::Release(Sink& sink) {
             sink.PadButton(entry.button, false);
         }
     }
+    for (const GripBit& entry : GripBits) {
+        if ((buttons & entry.bit) != 0) {
+            sink.ReaderButton(entry.button, false);
+        }
+    }
     if ((buttons & RightPadClick) != 0) {
         sink.MouseClick(MouseButton::Left, false);
     }
     if ((buttons & LeftPadClick) != 0) {
         sink.MouseClick(MouseButton::Right, false);
+    }
+    if (right_touched) {
+        sink.PadTouch(false);
     }
     for (int which = 0; which < AxisCount; ++which) {
         if (axis_sent[which] && axes[which] != 0) {

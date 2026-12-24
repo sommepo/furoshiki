@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include "core_json.h"
 #include "core_library.h"
+#include "cores/core_info.h"
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -24,7 +25,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s did not load: %s\n", argv[1], qPrintable(error));
         return 1;
     }
-    const std::string id = Home::CoreIdOfFile(QFileInfo(path).fileName().toStdString());
+    const std::string id = Cores::CoreIdOfFile(QFileInfo(path).fileName().toStdString());
     std::printf("%s\n", Home::CoreJson(core, id).c_str());
     return 0;
 }

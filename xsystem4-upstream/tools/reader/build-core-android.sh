@@ -9,7 +9,10 @@
 # the NDK's clang; meson, ninja, pkg-config, flex and bison come from the Linux build's conda
 # prefix. cglm is built from upstream's wrap.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The engine's source and the core's name: the Rance X fork's scripts (xsystem4/) give their own.
+root="${XSYSTEM4_ROOT:-$(cd "$here/../.." && pwd)}"
+name="${XSYSTEM4_CORE:-xsystem4}"
 abi="${1:-arm64-v8a}"; shift || true
 api=29
 host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
@@ -18,7 +21,7 @@ sdk="${ANDROID_HOME:-$HOME/.local/share/azahar-reader/android-sdk}"
 ndk="$sdk/ndk/${READER_NDK:-28.2.13676358}"
 build="$root/build-core-android/$abi"
 jobs="${READER_JOBS:-4}"
-[ -f "$libs/.done-ffi" ] || { echo "no Android libraries: run tools/reader/setup-android.sh $abi" >&2; exit 1; }
+[ -f "$libs/.done-ffi" ] || { echo "no Android libraries: run $here/setup-android.sh $abi" >&2; exit 1; }
 case "$abi" in
   arm64-v8a) triple=aarch64-linux-android; cpu=aarch64 ;;
   x86_64) triple=x86_64-linux-android; cpu=x86_64 ;;
@@ -56,8 +59,8 @@ fi
 "${limit[@]}" ninja -C "$build" -j "$jobs" "$@"
 if [ $# -eq 0 ]; then
   "${limit[@]}" ninja -C "$build" install >/dev/null
-  rm -rf "$build/out/xsystem4"
-  mkdir -p "$build/out/xsystem4"
-  cp -r "$root/shaders" "$root/fonts" "$build/out/xsystem4/"
-  echo "$build/out/reader_core_xsystem4.so"
+  rm -rf "$build/out/$name"
+  mkdir -p "$build/out/$name"
+  cp -r "$root/shaders" "$root/fonts" "$build/out/$name/"
+  echo "$build/out/reader_core_$name.so"
 fi

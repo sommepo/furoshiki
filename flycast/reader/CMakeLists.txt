@@ -235,20 +235,3 @@ if(READER_QT)
 		target_compile_options(${PROJECT_NAME} PRIVATE -UUNICODE -U_UNICODE -UQT_NEEDS_QMAIN)
 	endif()
 endif()
-
-# The Android app's reading layer is Kotlin (shell/android-studio/flycast/src/main/java/com/
-# flycast/emulator/reader); this is its bridge to the engine. Its functions are called by
-# name from Java, so its object file goes into the app's library whole.
-if(ANDROID)
-	add_library(reader_android OBJECT android/reader_jni.cpp ${READER_SHARED}/reader/android/reader_jni_common.cpp)
-	reader_jni_package(com.flycast.emulator)
-	target_include_directories(reader_android PRIVATE ${CMAKE_SOURCE_DIR}
-		$<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>)
-	target_compile_definitions(reader_android PRIVATE
-		$<TARGET_PROPERTY:${PROJECT_NAME},COMPILE_DEFINITIONS>)
-	target_link_libraries(reader_android PRIVATE reader_core ${READER_SAVE_SYNC_LIB})
-	target_compile_options(reader_android PRIVATE -fexceptions)
-	set_target_properties(reader_android PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-		POSITION_INDEPENDENT_CODE ON)
-	target_sources(${PROJECT_NAME} PRIVATE $<TARGET_OBJECTS:reader_android>)
-endif()

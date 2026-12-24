@@ -3,24 +3,11 @@
   "vndb": "v1513",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
+ "removed": {
+  "c12728": "里中 梢"
+ },
  "entries": [
-  {
-   "id": "c12728",
-   "kind": "person",
-   "name": "里中 梢",
-   "family": "里中",
-   "given": "梢",
-   "reading": "さとなか こずえ",
-   "family_reading": "さとなか",
-   "given_reading": "こずえ",
-   "romaji": "Satonaka Kozue",
-   "aliases": [],
-   "role": "primary",
-   "sex": "f",
-   "spoiler": 0,
-   "needs_check": []
-  },
   {
    "id": "c9614",
    "kind": "person",
@@ -281,6 +268,44 @@
    "sex": null,
    "spoiler": 0,
    "needs_check": []
+  },
+  {
+   "id": "c181384",
+   "kind": "person",
+   "name": "春野 陽子",
+   "family": "春野",
+   "given": "陽子",
+   "reading": "はるの ようこ",
+   "family_reading": "はるの",
+   "given_reading": "ようこ",
+   "romaji": "Haruno Youko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c181385",
+   "kind": "person",
+   "name": "愛田 里子",
+   "family": "愛田",
+   "given": "里子",
+   "reading": "あいだ さとこ",
+   "family_reading": "あいだ",
+   "given_reading": "さとこ",
+   "romaji": "Aida Satoko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
   }
  ]
 }

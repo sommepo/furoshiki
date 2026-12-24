@@ -4,12 +4,14 @@
 package io.github.sommepo.furoshiki
 
 import android.content.Context
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The note written when a game is saved and quit (GameActivity): which file it was, when, the
+ * The note written when a game is saved and quit (GameActivity): which file it was (of a game on
+ * several discs, the disc that was in, which the next start is with), when, the
  * newest time of the game's own saves then, and where those saves are. The game's start and the
  * shelf's marks both decide with [decide], the rule the desktop program has too
  * (Saves::DecideResume in shared/saves).
@@ -41,21 +43,41 @@ object ResumeNotes {
     /**
      * The one rule. No state: the game starts as usual. A state with no note, another file's
      * note or saves that changed since is not offered by itself; the player may still ask for it.
+     * [measured] is false for a note written when the core did not say where the game's saves are
+     * and it says so now ([measured] below): [noteSaves] is then of other files than [saves], and
+     * the saves must not be newer than the note itself ([noteSaved]), to two seconds. Notes of
+     * versions before 0.8 can hold the saves' time one millisecond off.
      */
-    fun decide(note: Boolean, notePath: String, noteSaves: Long, gamePath: String, state: Boolean, saves: Long): Resume = when {
+    fun decide(
+        note: Boolean, notePath: String, noteSaves: Long, gamePath: String, state: Boolean, saves: Long,
+        noteSaved: Long = 0, measured: Boolean = true,
+    ): Resume = when {
         !state -> Resume.NONE
-        !note || notePath != gamePath || noteSaves != saves -> Resume.MANUAL
+        !note || notePath != gamePath -> Resume.MANUAL
+        if (measured) kotlin.math.abs(noteSaves - saves) > 1 else saves > noteSaved + 2000 -> Resume.MANUAL
         else -> Resume.OFFER
     }
 
-    /** The note's text: [spots] as the core gave them, kept so that the shelf can look without the core. */
-    fun text(path: String, savedMs: Long, savesMs: Long, spots: String): String {
+    /** Whether the note's saves were found as they are now, with [spots] (as [newestSave] takes them). */
+    fun measured(note: JSONObject, spots: String): Boolean = spotsOf(note).isNullOrBlank() == spots.isBlank()
+
+    /**
+     * Where a DS game's save is, as a line of [newest]: the game file's name with ".sav", in
+     * [saves]. For a note that does not say it (Saves::DsSave in shared/saves).
+     */
+    fun dsSave(saves: String, path: String): String = "1\t\t$saves/${File(path).nameWithoutExtension}.sav\n"
+
+    /**
+     * The note's text: [spots] as the core gave them, kept so that the shelf can look without the
+     * core, and [id], the ID of the disc that was in, which the state is named by.
+     */
+    fun text(path: String, savedMs: Long, savesMs: Long, spots: String, id: String = ""): String {
         val saves = JSONArray()
         for (line in spots.lines()) {
             val parts = line.split('\t', limit = 3)
             if (parts.size == 3) saves.put(JSONObject().put("kind", parts[0].toIntOrNull() ?: 0).put("label", parts[1]).put("path", parts[2]))
         }
-        return JSONObject().put("path", path).put("saved_ms", savedMs).put("saves_ms", savesMs).put("saves", saves).toString()
+        return JSONObject().put("path", path).put("saved_ms", savedMs).put("saves_ms", savesMs).put("saves", saves).put("id", id).toString()
     }
 
     /** The spots a note names, as the lines [newest] takes; null for a note written before they were kept. */
@@ -63,18 +85,6 @@ object ResumeNotes {
         val saves = note.optJSONArray("saves") ?: return null
         return (0 until saves.length()).mapNotNull { saves.optJSONObject(it) }
             .joinToString("") { "${it.optInt("kind")}\t${it.optString("label")}\t${it.optString("path")}\n" }
-    }
-
-    /** Written beside the note and moved over it: a note cut off would read as no note. */
-    fun write(note: File, text: String) {
-        note.parentFile?.mkdirs()
-        val part = File.createTempFile("note-", ".part", note.parentFile)
-        try {
-            part.writeText(text)
-            java.nio.file.Files.move(part.toPath(), note.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            part.delete()
-        }
     }
 
     /**
@@ -112,18 +122,56 @@ object ResumeNotes {
             val note = file(context, console, game.optString("id"), game.optString("path"))
             if (!note.isFile) continue
             val json = runCatching { JSONObject(note.readText()) }.getOrNull() ?: continue
-            val spots = spotsOf(json)
+            var spots = spotsOf(json)
+            if (spots.isNullOrBlank() && console == "nds") spots = dsSave(Places.savedata(context, console), json.optString("path"))
             val saves = if (spots.isNullOrBlank()) newestOfConsole.getOrPut(console) { newestSave(context, console) } else newest(spots)
             val states = statesOfConsole.getOrPut(console) {
                 runCatching { JSONArray(String(listStates(Places.console(context, console, "states")), Charsets.UTF_8)) }.getOrDefault(JSONArray())
             }
-            val kept = stateKept(states, game.optString("id"), game.optString("path"))
-            if (decide(true, json.optString("path"), json.optLong("saves_ms"), game.optString("path"), kept, saves) == Resume.OFFER) {
+            // The file the next start is with: of a game on several discs, the disc that was in.
+            val listed = game.optString("path")
+            val discs = game.optJSONArray("paths")?.let { all -> (0 until all.length()).map { all.optString(it) } }.orEmpty()
+            val start = if (discs.size > 1) startDisc(discs, keptDisc(context, listed), game.optString("id")) else listed
+            // A state is named by the ID of the disc it was saved on.
+            val id = json.optString("id").takeIf { start != listed && it.isNotEmpty() } ?: game.optString("id")
+            val decided = decide(
+                true, json.optString("path"), json.optLong("saves_ms"), start, stateKept(states, id, start), saves,
+                json.optLong("saved_ms"), measured(json, spots.orEmpty()),
+            )
+            if (decided == Resume.OFFER) {
                 out[game.optString("id")] = json.optLong("saved_ms")
             }
         }
         return out
     }
+
+    private const val DISCS = "discs"
+
+    private fun discKey(path: String) = "disc:" + discGroup(path)
+
+    /**
+     * Keeps [disc] for the next start of its game. Written now, in a file only the game's process
+     * writes: the process is ended as the game is quit (an apply() never reached the disk), and
+     * the home page's process keeps its own settings in memory and writes them back whole.
+     */
+    fun keepDisc(context: Context, disc: String) {
+        context.getSharedPreferences(DISCS, Context.MODE_PRIVATE).edit().putString(discKey(disc), disc).commit()
+    }
+
+    /** The disc kept for the game that [path] is a disc of, or null; read again when the game's process wrote it. */
+    @Suppress("DEPRECATION")
+    fun keptDisc(context: Context, path: String): String? =
+        context.getSharedPreferences(DISCS, Context.MODE_MULTI_PROCESS).getString(discKey(path), null)
+
+    /** The disc of [discs] a game starts with: the one kept, but the first for a game that always boots its install disc. */
+    fun startDisc(discs: List<String>, kept: String?, gameId: String): String =
+        kept?.takeIf { it in discs && !bootsFirstDisc(gameId) } ?: discs[0]
+
+    /** Tests replace this, as [newest]. */
+    var discGroup: (String) -> String = { NativeLogic.discGroupKey(it) }
+
+    /** Tests replace this, as [newest]. */
+    var bootsFirstDisc: (String) -> Boolean = { GameNative.requiresBootDisc(it) }
 
     /** Tests replace this, as [newest]. */
     var listStates: (String) -> ByteArray = { GameNative.listStates(it) }

@@ -7,7 +7,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:claude-c-kenny",
@@ -321,9 +321,7 @@
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:clauser-t-cross",
@@ -333,13 +331,16 @@
    "reading": "クロウザー・ティー・クロス",
    "given_reading": "クロウザー",
    "romaji": "Clauser T. Cross",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "クリス",
+     "reading": "クリス"
+    }
+   ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:narl-chronic",
@@ -475,6 +476,58 @@
    "role": "side",
    "sex": null,
    "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:mariana-chronic",
+   "kind": "person",
+   "name": "マリアナ・クロニック",
+   "family": "クロニック",
+   "given": "マリアナ",
+   "reading": "マリアナ・クロニック",
+   "family_reading": "クロニック",
+   "given_reading": "マリアナ",
+   "romaji": "Mariana Chronic",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:mirage",
+   "kind": "person",
+   "name": "ミラージュ",
+   "reading": "ミラージュ",
+   "romaji": "Mirage",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:philia",
+   "kind": "person",
+   "name": "フィリア",
+   "reading": "フィリア",
+   "romaji": "Philia",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "person:lantis",
+   "kind": "person",
+   "name": "ランティス",
+   "reading": "ランティス",
+   "romaji": "Lantis",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
    "needs_check": []
   },
   {
@@ -678,6 +731,18 @@
    "needs_check": []
   },
   {
+   "id": "place:fienal",
+   "kind": "place",
+   "name": "フィーナル",
+   "reading": "フィーナル",
+   "romaji": "Fienal",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
    "id": "thing:earth-federation",
    "kind": "thing",
    "name": "地球連邦",
@@ -770,14 +835,13 @@
    "id": "thing:ten-wise-men",
    "kind": "thing",
    "name": "十賢者",
+   "reading": "じっけんじゃ",
    "romaji": "Ten Wise Men",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:lacour-hope",
@@ -797,6 +861,18 @@
    "name": "クォドラティック・キー",
    "reading": "クォドラティック・キー",
    "romaji": "Quadratic Key",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:houkai-monshou",
+   "kind": "thing",
+   "name": "崩壊紋章",
+   "reading": "ほうかいもんしょう",
+   "romaji": "Houkai Monshou",
    "aliases": [],
    "role": null,
    "sex": null,

@@ -73,15 +73,12 @@ if(ANDROID)
 	# file_redirect_hook/gsl_alloc_hook) that ship in the apk's
 	# lib/<abi>/ and get dlopen'd by the loaded driver.
 	add_subdirectory(3rdparty/adrenotools)
-	# Reader fork: the text engine, and the bridge to the app's reading layer.
+	# Reader fork: the emulator as a core of Furoshiki.
 	add_subdirectory(reader)
 	# As a core of Furoshiki (reader/core_library) there is no app library: the program has all that.
 	if(NOT READER_CORE)
-	reader_jni_package(com.armsx2)
 	add_library(emucore SHARED
 		native-lib.cpp
-		reader/reader_jni.cpp
-		${READER_SHARED}/reader/android/reader_jni_common.cpp
 		tests/arm64/codegen_tests.cpp
 		tests/arm64/codegen_tests_main.cpp
 		tests/arm64/run_tests.cpp

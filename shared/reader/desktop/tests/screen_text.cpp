@@ -150,6 +150,34 @@ TEST_CASE("PlacedText: characters are found where the picture is drawn", "[reade
     REQUIRE(on(50, 310).kind == PlacedText::HitKind::Outside);
 }
 
+TEST_CASE("PlacedText: a text that goes on in another's row keeps its first character", "[reader][screen]") {
+    const auto layout = [](int left) {
+        ScreenLayout one;
+        one.space_width = 1280.0f;
+        one.space_height = 720.0f;
+        for (int i = 0; i < 2; ++i) {
+            one.cells.append(QRectF(left + i * 40, 500, 40, 40));
+        }
+        return one;
+    };
+    const QRectF area(0, 0, 1280, 720);
+    const auto first = PlacedText::Place(Presented(Q(u"あい"), 1, 10), layout(100), area);
+    const auto second = PlacedText::Place(Presented(Q(u"うえ"), 2, 11), layout(180), area);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    const QList<PlacedText> both{*first, *second};
+    // う is drawn where い, the end of the first text's row, has room for a pointer.
+    REQUIRE(first->HitTest(QPointF(190, 520)).kind == PlacedText::HitKind::Character);
+    const PlacedText::Hit hit = PlacedText::HitAmong(both, QPointF(190, 520));
+    REQUIRE(hit.kind == PlacedText::HitKind::Character);
+    REQUIRE(hit.text == &both.at(1));
+    REQUIRE(hit.glyph->offset == 0);
+    // The room is still there where nothing else is drawn.
+    REQUIRE(PlacedText::HitAmong(both, QPointF(90, 520)).text == &both.at(0));
+    REQUIRE(PlacedText::HitAmong(both, QPointF(270, 520)).text == &both.at(1));
+    REQUIRE(PlacedText::HitAmong(both, QPointF(900, 100)).kind == PlacedText::HitKind::Outside);
+}
+
 TEST_CASE("PlacedText: a word is marked row by row", "[reader][screen]") {
     const PresentedLine presented = Presented(Q(u"あいう\nえおか"), 1, 10);
     const auto placed = PlacedText::Place(presented, TwoRows(1), QRectF(0, 0, 1280, 720));
@@ -240,11 +268,54 @@ TEST_CASE("PresentedLine: several lines joined into one for a card", "[reader][s
     REQUIRE(PresentedLine::Join({a, b})->line.speaker.isEmpty());
 }
 
+TEST_CASE("PresentedLine: joined lines that follow each other have one stretch of audio", "[reader][screen]") {
+    const auto line = [](qint64 id) { return Presented(Q(u"道"), 1, id); };
+    const QList<PresentedLine> read{line(10), line(11), line(11), line(12), line(14)};
+    REQUIRE(PresentedLine::Join({line(10), line(12)})->joined == QList<qint64>{10, 12});
+    REQUIRE(PresentedLine::Join({line(10)})->joined.isEmpty());
+    REQUIRE(PresentedLine::FollowEachOther({10, 11}, read));
+    REQUIRE(PresentedLine::FollowEachOther({11, 12, 14}, read));
+    // One left out between them, one of an earlier run, one that is not there.
+    REQUIRE_FALSE(PresentedLine::FollowEachOther({10, 12}, read));
+    REQUIRE_FALSE(PresentedLine::FollowEachOther({9, 10}, read));
+    REQUIRE_FALSE(PresentedLine::FollowEachOther({14, 15}, read));
+}
+
+TEST_CASE("WordWalk: a particle after a noun does not take the next word's first kana", "[reader][screen]") {
+    const auto split = [](const QString& text, const QStringList& entries) {
+        const auto match = [&](int offset, int most) {
+            int longest = 0;
+            for (const QString& entry : entries) {
+                const int length = static_cast<int>(entry.size());
+                if (length > longest && (most == 0 || length <= most) && text.mid(offset, length) == entry) {
+                    longest = length;
+                }
+            }
+            return longest;
+        };
+        QStringList words;
+        for (const WordWalk::Span& span : WordWalk::Words(text, match)) {
+            words.append(text.mid(span.first, span.last - span.first + 1));
+        }
+        return words.join(u'|');
+    };
+    const QStringList entries{Q(u"命"), Q(u"が"), Q(u"がか"), Q(u"かかっている"), Q(u"学生"), Q(u"です"), Q(u"すねる"),
+                              Q(u"ので"), Q(u"できない"), Q(u"やはり"), Q(u"花"), Q(u"はな"), Q(u"なに"), Q(u"は")};
+    REQUIRE(split(Q(u"命がかかっている"), entries) == Q(u"命|が|かかっている"));
+    // Not at the start of a line, not after hiragana, not a pair commonly read together, and not
+    // where the next word ends just after the pair.
+    REQUIRE(split(Q(u"がかかっている"), entries).startsWith(Q(u"がか|")));
+    REQUIRE(split(Q(u"やはりがかかっている"), entries).startsWith(Q(u"やはり|がか|")));
+    REQUIRE(split(Q(u"学生ですねる"), entries).startsWith(Q(u"学生|です|")));
+    REQUIRE(split(Q(u"学生のできない"), entries).startsWith(Q(u"学生|ので|")));
+    REQUIRE(split(Q(u"花はなに"), entries).startsWith(Q(u"花|はな|")));
+}
+
 TEST_CASE("WordWalk: a word wrapped onto the next row is one word", "[reader][screen]") {
     // 住宅 drawn as 住, a line break, 宅: the match is three characters of the line.
     const QString text = QStringLiteral("なり……住\n宅が");
     const int at = static_cast<int>(text.indexOf(u'住'));
-    const QList<WordWalk::Span> words = WordWalk::Words(text, [&](int offset) { return offset == at ? 3 : 0; }, 0);
+    const QList<WordWalk::Span> words = WordWalk::Words(text, [&](int offset, int) { return offset == at ? 3 : 0; }, 0);
     REQUIRE(std::any_of(words.begin(), words.end(), [&](const WordWalk::Span& w) { return w.first == at && w.last == at + 2; }));
     // Made longer by hand, 住 takes the break and 宅 together.
     const WordWalk::Span longer = WordWalk::Resized(text, {at, at}, 1, 16);

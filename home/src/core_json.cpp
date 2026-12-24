@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include "core_json.h"
+#include "cores/core_info.h"
 
 namespace Home {
 
@@ -41,30 +42,11 @@ bool Reaches(const Struct& value, std::size_t end_of_field) {
 
 } // namespace
 
-std::string CoreIdOfFile(const std::string& file_name) {
-    std::string name = file_name;
-    if (name.rfind("lib", 0) == 0) {
-        name.erase(0, 3);
-    }
-    const std::string prefix = "reader_core_";
-    if (name.rfind(prefix, 0) != 0) {
-        return {};
-    }
-    name.erase(0, prefix.size());
-    for (const char* suffix : {".dll", ".so", ".dylib"}) {
-        const std::string end = suffix;
-        if (name.size() > end.size() && name.compare(name.size() - end.size(), end.size(), end) == 0) {
-            return name.substr(0, name.size() - end.size());
-        }
-    }
-    return {};
-}
-
 std::string CoreJson(const Core& core, const std::string& id) {
     const reader_core_info& info = *core.info;
     const reader_core_api& api = *core.api;
     const bool extended = Reaches(info, CORE_JSON_END_OF(reader_core_info, setting_flags));
-    std::string json = "{\"format\":" + std::to_string(CoreJsonFormat) + ",\"id\":" + Text(id.c_str()) +
+    std::string json = "{\"format\":" + std::to_string(::Cores::CoreJsonFormat) + ",\"id\":" + Text(id.c_str()) +
                        ",\"key\":" + Text(info.key) + ",\"name\":" + Text(info.name) +
                        ",\"version\":" + Text(info.version) + ",\"system\":" + Text(info.system) +
                        ",\"short\":" + Text(info.short_name) + ",\"app\":" + Text(info.app_key) +

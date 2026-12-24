@@ -49,11 +49,19 @@ public:
         int near_x{};
         /// The widget those coordinates are in: the popup is placed on screen from them.
         QWidget* owner{};
+
+        /// For a window that is a strip of text itself: the popup goes above or below
+        /// `keep_clear`, beside the word, anywhere on the window's screen.
+        [[nodiscard]] static Anchor OfWindow(QWidget* window, const QRect& keep_clear, qreal near_x);
     };
 
     /// `popup_parent` is the window the popup belongs to and stays above.
     explicit LookupFlow(QWidget* popup_parent);
     ~LookupFlow() override;
+    /// Lets go of the flow of a window that closes. Its popup closes at once; a card still on its
+    /// way to Anki is finished first, without the window waiting for it. `notify` still says how
+    /// it went: it must not belong to the window any more.
+    static void Retire(std::unique_ptr<LookupFlow> flow);
 
     /// Marks [first, last] of the line `backlog_id`'s text, or takes the mark away (-1).
     std::function<void(qint64 backlog_id, int first, int last)> mark;
@@ -70,8 +78,16 @@ public:
      */
     /// `longest` (when above 0): the word is looked for in that many UTF-16 units from `offset`
     /// and no further (a match made shorter or longer by hand: reading with a controller).
+    /// `count_after`: how long its popup is up, in ms, before the word counts as looked up, or
+    /// CountOnUse (CountLookup).
     void Lookup(const ReaderApp::PresentedLine& presented, int offset, const Anchor& beside,
-                bool quiet = false, int longest = -1);
+                bool quiet = false, int longest = -1, int count_after = CountAfterMs);
+    /**
+     * Counts the open popup's word as looked up, once: when the popup stayed up for a moment
+     * (Lookup's `count_after`) or something was done in it. Passing over a word, which looks it
+     * up at once, does not count; nor does the same word in the same line again.
+     */
+    void CountLookup();
     /**
      * Whether `word`, found at [first, last] of `presented`, is in Anki, as this computer's copy
      * of the deck says at once (the popup's "not in Anki" mark asks the same): 1 it is not, 0 it
@@ -102,13 +118,22 @@ public:
         Card,          ///< north: a card without the line's audio (the popup's right plus)
         CardWithAudio, ///< west: a card with it (the popup's left plus)
         ToggleMore,    ///< east: expand/collapse "more" and <details> on the chosen entry
-        Close,         ///< south
+        MoreDown,      ///< east pressed: a tap is ToggleMore, a hold opens the word's parts
+        MoreUp,        ///< east let go again
+        PartBefore,    ///< L1 while an inflected word's parts are open; false when it is not theirs
+        PartNext,      ///< R1, the same
+        Close,         ///< south: collapses what was opened last, else back from a word looked up inside, else the popup closes
+        Pick,          ///< Start: the definition the controller is at, on the card or off it
         Say,           ///< a stick's click (L3): the chosen entry's word said aloud
     };
     /// Does what `key` does in the open popup; false when no popup is open.
     bool OnPad(PadKey key);
+    /// Whether Close would collapse something of the chosen entry, and not go back or close.
+    [[nodiscard]] bool HasOpened() const;
     /// The left stick's up and down while the popup is open: -1 (up) to 1 (down), once a frame.
     void PadScroll(float y);
+    /// The right stick (-1 to 1, down positive), once a frame: from word to word of the meanings.
+    void PadStick(float x, float y);
     /// True when the open popup is about the character at `offset` of the line `backlog_id`.
     [[nodiscard]] bool IsAbout(qint64 backlog_id, int offset) const;
     /**
@@ -126,10 +151,19 @@ public:
     static constexpr int ExitGraceMs = 150;
     /// A popup up this long counts its word as looked up (CountLookup).
     static constexpr int CountAfterMs = 1000;
+    /// The same for a word the d-pad was moved to: it stops at words on its way to others.
+    static constexpr int CountSteppedAfterMs = 2000;
+    /// Counted only when something is done in the popup, however long it is up: it came up by
+    /// itself, and stays while the line is read.
+    static constexpr int CountOnUse = -1;
     /// How long a popup drawn by the page waits for the page's layout at most.
     static constexpr int LayoutWaitMs = 1500;
     [[nodiscard]] LookupPopup* Popup() const {
         return popup.data();
+    }
+    /// The popup shows a word looked up inside a meaning: Close goes back to the one before it.
+    [[nodiscard]] bool IsInside() const {
+        return !trail.isEmpty();
     }
     /// True while a card's question about its audio is up.
     [[nodiscard]] bool IsAsking() const {
@@ -170,6 +204,9 @@ private:
         int root_last{-1};
         /// What was looked up where the settings' rules changed the line's text (scan_text.h).
         std::optional<ReaderApp::ScanText::Replaced> replaced;
+        /// How much of the line the lookup was to take at most (0: no limit): a step back to it
+        /// takes no more.
+        int longest{};
         /// How much of the line a match of `length` characters stands for.
         [[nodiscard]] int LineLength(qsizetype length) const {
             return replaced ? replaced->SourceLength(static_cast<int>(length)) : static_cast<int>(length);
@@ -202,21 +239,16 @@ private:
                       bool quiet, bool has_dictionaries,
                       const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                       const QList<ReaderApp::LookupResult>& results,
-                      const QList<ReaderApp::LookupHistory>& history);
+                      const QList<ReaderApp::LookupHistory>& history, int longest);
     void Keep(const QString& kept_as, const QList<ReaderApp::LookupResult>& results);
     void AskAnki();
     /// Places and shows the popup with what it has been given.
     void ShowNow();
     /// How wide the popup is: as wide as it may be beside its anchor.
     [[nodiscard]] int PopupWidth() const;
-    /**
-     * Counts the open popup's word as looked up, once: when the popup stayed up for a moment
-     * (CountAfterMs) or something was done in it. Passing over a word, which looks it up at
-     * once, does not count; nor does the same word in the same line again.
-     */
-    void CountLookup();
     /// A card of the popup's `index`th word: `audio` with the line's audio or without, or as the settings say.
-    void Mine(int index, std::optional<bool> audio = std::nullopt);
+    /// `entries`: the word's definitions chosen for the card, or none.
+    void Mine(int index, std::optional<bool> audio = std::nullopt, const QList<int>& entries = {});
     void ShowNotes(int index);
     void Report(const Miner::Outcome& outcome);
     void Position();
@@ -241,6 +273,8 @@ private:
     bool pointer_inside{};
     QTimer hide_timer;
     QTimer count_timer;
+    /// The `count_after` of the lookup asked for last.
+    int count_after{CountAfterMs};
     /// The result whose plus asked about a card's audio (its question comes up over it), or -1.
     int asking_index{-1};
     /// The question stands in the popup page (not in its own window).

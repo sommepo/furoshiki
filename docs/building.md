@@ -13,12 +13,13 @@
 | `station/`, `pcsx2/`, `armsx2/`, `ppsspp/`, `flycast/`, `azahar/`, `vita3k/`, `melonds/` | Emulator forks, cores, and game scripts |
 | `xsystem4-upstream/` | System 4 core (xsystem4 with the reading layer) and its game scripts |
 | `openbgi/` | BGI core (OpenBGI with the reading layer) and its game scripts |
+| `lucifen/` | Lucifen core (shinki-emu-lucifen with the reading layer) and its game scripts. `tools/reader/build-core.sh` needs Rust 1.99 |
 
 ## Build steps
 
-All build scripts run on Linux. Each emulator's `tools/reader/env.sh` lists the expected compilers and toolchains; the System 4 and BGI cores say theirs at the top of their build scripts.
+All build scripts run on Linux. Each emulator's `tools/reader/env.sh` lists the expected compilers and toolchains; the System 4, BGI and Lucifen cores say theirs at the top of their build scripts.
 
-1. Fetch the submodule both apps need, and those of each emulator you want to build (`pcsx2`, `armsx2`, `melonds`, `xsystem4-upstream`, and `openbgi` have none):
+1. Fetch the submodule both apps need, and those of each emulator you want to build (`pcsx2`, `armsx2`, `melonds`, `xsystem4-upstream`, `openbgi`, and `lucifen` have none):
    ```bash
    git submodule update --init --recursive -- shared/identify/libchdr <folder>
    ```

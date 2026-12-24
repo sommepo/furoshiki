@@ -3,7 +3,7 @@
   "vndb": "v13",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c6642",
@@ -40,15 +40,20 @@
   {
    "id": "c94262",
    "kind": "person",
-   "name": "Self",
+   "name": "セルフ",
+   "reading": "セルフ",
    "romaji": "Self",
    "aliases": [],
    "role": "main",
    "sex": null,
    "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c6649",
@@ -133,7 +138,7 @@
   {
    "id": "c6659",
    "kind": "person",
-   "name": "榎本　尚哉",
+   "name": "榎本 尚哉",
    "family": "榎本",
    "given": "尚哉",
    "reading": "えのもと なおや",
@@ -144,12 +149,17 @@
    "role": "side",
    "sex": "m",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name"
+    ]
+   }
   },
   {
    "id": "c6660",
    "kind": "person",
-   "name": "涼蔭　穂鳥",
+   "name": "涼蔭 穂鳥",
    "family": "涼蔭",
    "given": "穂鳥",
    "reading": "すずかげ ほとり",
@@ -160,7 +170,12 @@
    "role": "side",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name"
+    ]
+   }
   },
   {
    "id": "c6662",

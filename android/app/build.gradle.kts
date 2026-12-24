@@ -10,6 +10,7 @@ plugins {
 }
 
 val repository = rootDir.parentFile
+val testApp = providers.gradleProperty("furoshikiTestApp").orNull == "true"
 /** The processors to package: arm64-v8a, or x86_64 for an emulator (-PREADER_ABI=...). */
 val readerAbis = ((project.findProperty("READER_ABI") as String?) ?: "arm64-v8a").split(",")
 
@@ -32,12 +33,15 @@ android {
 
     defaultConfig {
         applicationId = "io.github.sommepo.furoshiki"
-        minSdk = 29
+        // -PfuroshikiTestApp=true: an app of its own beside the installed one, with its own data and
+        // without the bundled setup, for tests on a device in use.
+        if (testApp) applicationIdSuffix = ".test"
+        minSdk = 30
         targetSdk = 35
-        versionCode = 269
+        versionCode = 295
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.174"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.200"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -156,11 +160,17 @@ val readerCores = tasks.register<Sync>("readerCores") {
 // (-PreaderBundleScripts=false, in its gradle.properties): it installs them from each console's
 // published list, as the desktop program does.
 val bundleScripts = providers.gradleProperty("readerBundleScripts").orNull != "false"
+/**
+ * The main checkout when this one is a Git worktree, or null. The scripts' character tables
+ * (*.charset) are ignored by Git, so a worktree has the scripts without them.
+ */
+val mainCheckout = File(repository, ".git").takeIf { it.isFile }?.readText()?.trim()?.removePrefix("gitdir: ")
+    ?.let { File(it).parentFile.parentFile.parentFile }?.takeIf { it.isDirectory }
 val scriptFolders = listOf(
     "ppsspp/assets/reader/profiles", "flycast/reader/profiles", "station/reader/profiles",
     "azahar/src/android/app/src/main/assets/reader/profiles", "armsx2/ARMSX2/app/src/main/assets/reader/profiles",
     "vita3k/reader/profiles", "melonds/reader/profiles",
-    "xsystem4-upstream/reader/profiles", "openbgi/reader/profiles",
+    "xsystem4-upstream/reader/profiles", "openbgi/reader/profiles", "lucifen/reader/profiles",
 )
 
 // The games' names dictionaries (tools/titles.py: docs/titles.md), made from titles/, which the
@@ -232,6 +242,13 @@ val readerFront = tasks.register<Sync>("readerFront") {
                 // (*.rec) test the scripts and are not read by the app.
                 exclude("index.json", "README.md", "names-*.zip", "*.rec")
             }
+            // In a worktree, the main checkout's tables for the scripts that are here without one.
+            if (mainCheckout != null) from(File(mainCheckout, folder)) {
+                into("reader/profiles")
+                include("*.charset")
+                exclude { File(repository, "$folder/${it.name}").exists() ||
+                    !File(repository, "$folder/${it.name.removeSuffix(".charset")}.lua").exists() }
+            }
         }
         from(readerNames) { into("reader/names") }
     }
@@ -259,7 +276,7 @@ val readerFront = tasks.register<Sync>("readerFront") {
         include("*.ttf")
     }
     // Local pre-seeded settings bundled when present (excluded from Git and public builds).
-    from(File(repository, "android/private")) { include("setup.json") }
+    if (!testApp) from(File(repository, "android/private")) { include("setup.json") }
     if (bundleCores) {
         from(File(repository, "vita3k/data")) { into("cores/vita3k/data") }
         from(File(repository, "vita3k/vita3k/shaders-builtin")) { into("cores/vita3k/shaders-builtin") }

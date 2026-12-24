@@ -1,0 +1,361 @@
+{
+ "source": {
+  "vndb": "v195",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c10778",
+   "kind": "person",
+   "name": "鏑木 瑞穂",
+   "family": "鏑木",
+   "given": "瑞穂",
+   "reading": "かぶらぎ みずほ",
+   "family_reading": "かぶらぎ",
+   "given_reading": "みずほ",
+   "romaji": "Kaburagi Mizuho",
+   "aliases": [
+    {
+     "text": "宮小路 瑞穂",
+     "reading": "みやのこうじ みずほ"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10779",
+   "kind": "person",
+   "name": "十条 紫苑",
+   "family": "十条",
+   "given": "紫苑",
+   "reading": "じゅうじょう しおん",
+   "family_reading": "じゅうじょう",
+   "given_reading": "しおん",
+   "romaji": "Juujou Shion",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10796",
+   "kind": "person",
+   "name": "御門 まりや",
+   "family": "御門",
+   "given": "まりや",
+   "reading": "みかど まりや",
+   "family_reading": "みかど",
+   "given_reading": "まりや",
+   "romaji": "Mikado Mariya",
+   "aliases": [
+    {
+     "text": "茉莉花の君",
+     "reading": "まつりかのきみ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10797",
+   "kind": "person",
+   "name": "周防院 奏",
+   "family": "周防院",
+   "given": "奏",
+   "reading": "すおういん かな",
+   "family_reading": "すおういん",
+   "given_reading": "かな",
+   "romaji": "Suouin Kana",
+   "aliases": [
+    {
+     "text": "白菊の君",
+     "reading": "しらぎくのきみ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10798",
+   "kind": "person",
+   "name": "上岡 由佳里",
+   "family": "上岡",
+   "given": "由佳里",
+   "reading": "かみおか ゆかり",
+   "family_reading": "かみおか",
+   "given_reading": "ゆかり",
+   "romaji": "Kamioka Yukari",
+   "aliases": [
+    {
+     "text": "琥珀の君",
+     "reading": "こはくのきみ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10799",
+   "kind": "person",
+   "name": "厳島 貴子",
+   "family": "厳島",
+   "given": "貴子",
+   "reading": "いつくしま たかこ",
+   "family_reading": "いつくしま",
+   "given_reading": "たかこ",
+   "romaji": "Itsukushima Takako",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10800",
+   "kind": "person",
+   "name": "高島 一子",
+   "family": "高島",
+   "given": "一子",
+   "reading": "たかしま いちこ",
+   "family_reading": "たかしま",
+   "given_reading": "いちこ",
+   "romaji": "Takashima Ichiko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10801",
+   "kind": "person",
+   "name": "梶浦 緋紗子",
+   "family": "梶浦",
+   "given": "緋紗子",
+   "reading": "かじうら ひさこ",
+   "family_reading": "かじうら",
+   "given_reading": "ひさこ",
+   "romaji": "Kajiura Hisako",
+   "aliases": [
+    {
+     "text": "上村 緋紗"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:上村 緋紗"
+   ]
+  },
+  {
+   "id": "c10802",
+   "kind": "person",
+   "name": "小鳥遊 圭",
+   "family": "小鳥遊",
+   "given": "圭",
+   "reading": "たかなし けい",
+   "family_reading": "たかなし",
+   "given_reading": "けい",
+   "romaji": "Takanashi Kei",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10804",
+   "kind": "person",
+   "name": "高根 美智子",
+   "family": "高根",
+   "given": "美智子",
+   "reading": "たかね みちこ",
+   "family_reading": "たかね",
+   "given_reading": "みちこ",
+   "romaji": "Takane Michiko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10806",
+   "kind": "person",
+   "name": "菅原 君枝",
+   "family": "菅原",
+   "given": "君枝",
+   "reading": "すがわら きみえ",
+   "family_reading": "すがわら",
+   "given_reading": "きみえ",
+   "romaji": "Sugawara Kimie",
+   "aliases": [
+    {
+     "text": "かぐやの君",
+     "reading": "かぐやのきみ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10805",
+   "kind": "person",
+   "name": "長谷川 詩織",
+   "family": "長谷川",
+   "given": "詩織",
+   "reading": "はせがわ しおり",
+   "family_reading": "はせがわ",
+   "given_reading": "しおり",
+   "romaji": "Hasegawa Shiori",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10807",
+   "kind": "person",
+   "name": "美倉 サヱ",
+   "family": "美倉",
+   "given": "サヱ",
+   "reading": "みくら サヱ",
+   "family_reading": "みくら",
+   "given_reading": "サヱ",
+   "romaji": "Mikura Sawe",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10908",
+   "kind": "person",
+   "name": "烏橘 可奈子",
+   "family": "烏橘",
+   "given": "可奈子",
+   "reading": "うきつ かなこ",
+   "family_reading": "うきつ",
+   "given_reading": "かなこ",
+   "romaji": "Ukitsu Kanako",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10909",
+   "kind": "person",
+   "name": "門倉 葉子",
+   "family": "門倉",
+   "given": "葉子",
+   "reading": "かどくら ようこ",
+   "family_reading": "かどくら",
+   "given_reading": "ようこ",
+   "romaji": "Kadokura Youko",
+   "aliases": [
+    {
+     "text": "帝の君",
+     "reading": "みかどのきみ"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10910",
+   "kind": "person",
+   "name": "香原 茅乃",
+   "family": "香原",
+   "given": "茅乃",
+   "reading": "こうはら かやの",
+   "family_reading": "こうはら",
+   "given_reading": "かやの",
+   "romaji": "Kouhara Kayano",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10911",
+   "kind": "person",
+   "name": "鏑木 慶行",
+   "family": "鏑木",
+   "given": "慶行",
+   "reading": "かぶらぎ よしゆき",
+   "family_reading": "かぶらぎ",
+   "given_reading": "よしゆき",
+   "romaji": "Kaburagi Yoshiyuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10912",
+   "kind": "person",
+   "name": "久石",
+   "reading": "ひさいし",
+   "romaji": "Hisaishi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c20078",
+   "kind": "person",
+   "name": "宮小路 幸穂",
+   "family": "宮小路",
+   "given": "幸穂",
+   "reading": "みやのこうじ さちほ",
+   "family_reading": "みやのこうじ",
+   "given_reading": "さちほ",
+   "romaji": "Miyanokouji Sachiho",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c25948",
+   "kind": "person",
+   "name": "十条 菫",
+   "family": "十条",
+   "given": "菫",
+   "reading": "じゅうじょう すみれ",
+   "family_reading": "じゅうじょう",
+   "given_reading": "すみれ",
+   "romaji": "Juujou Sumire",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

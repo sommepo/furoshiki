@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The shared OCR layer's tests: the cleaner and the change detector with made-up lines and
-// pictures; meikiocr itself on a frame of home/publish/media/lookup-remember11.gif where
+// The shared OCR layer's tests: drawing an area, the engines' answers, meikiocr itself on a frame of home/publish/media/lookup-remember11.gif where
 // READER_OCR_ENGINE_DIR names the engine's folder (as Furoshiki for Android's MeikiOcrTest).
 
 #include <chrono>
@@ -24,7 +23,6 @@
 #include "proto_wire.h"
 #include "screen_ai.h"
 #include "ocr_text.h"
-#include "ocr_watch.h"
 #include "textspot.h"
 #include "vocr_ocr.h"
 #include "vocr_reader.h"
@@ -49,74 +47,6 @@ Ocr::Line LineOf(const std::u32string& text, int left, int top, int size, bool u
                                       : Ocr::Glyph{text[i], left + at, top, left + at + size, top + size, 0.9f});
     }
     return line;
-}
-
-void TestText() {
-    Check(Ocr::SameText(U"今日はいい天気ですね本当に", U"今日はいい天気ですね本当に"), "the same text");
-    Check(Ocr::SameText(U"今日はいい天気ですね本当に", U"今日はいい天気ですわ本当に"), "one character apart in thirteen");
-    Check(!Ocr::SameText(U"はい", U"いい"), "short texts must be the same");
-    Check(!Ocr::SameText(U"今日はいい天気ですね本当に", U"明日は悪い天気ですわ本当に"), "three apart");
-    Check(Ocr::StrayAfterEnd(U"行こう。4"), "a digit after a stop");
-    Check(Ocr::StrayAfterEnd(U"行こう。ー"), "a long-vowel mark after a stop");
-    Check(!Ocr::StrayAfterEnd(U"行こう。」"), "a quote's end after a stop");
-    Check(!Ocr::StrayAfterEnd(U"行こう。次"), "a word after a stop");
-    Check(Ocr::AfterLastEnd(U"行こう。のこ") == 2, "two after the last end");
-    Check(Ocr::AfterLastEnd(U"行こう。」") == 0, "a closing quote is text");
-    Check(Ocr::SourceId("") == "ocr:cbf29ce484222325", "FNV-1a of nothing");
-
-    // A row with its furigana over it and a mark after it, and a row of Latin letters.
-    std::vector<Ocr::Line> lines{
-        LineOf(U"しせん", 140, 70, 10),       // furigana over 視線
-        LineOf(U"私は視線をそらした。", 100, 82, 20),
-        LineOf(U"▼", 310, 82, 20),           // the mark after the text, a line of its own
-        LineOf(U"SAVE LOAD", 100, 200, 20),
-    };
-    const Ocr::Text text = Ocr::Clean(lines, 640, 360);
-    Check(text.Joined() == U"私は視線をそらした。", "furigana, the mark and Latin letters dropped: " + Ocr::Utf8(text.Joined()));
-    Check(text.Boxes().size() == text.Joined().size(), "a box a character");
-    if (!text.Boxes().empty()) {
-        Check(std::abs(text.Boxes()[0][0] - 100.0f / 640.0f) < 1e-6f, "boxes are 0-1 of the picture");
-    }
-
-    // Upright columns are read from the right.
-    std::vector<Ocr::Line> columns{LineOf(U"二行目", 100, 20, 20, true), LineOf(U"一行目", 140, 20, 20, true)};
-    Check(Ocr::Clean(columns, 300, 300).Joined() == U"一行目二行目", "columns from the right");
-    Check(Ocr::Utf32(Ocr::Utf8(U"視線𠮟a")) == U"視線𠮟a", "UTF-8 there and back");
-}
-
-void TestWatch() {
-    std::vector<uint32_t> pixels(200 * 100, 0xFF000000u);
-    Ocr::Picture picture{200, 100, pixels.data(), 0};
-    Ocr::Watch watch(350, 0.006f, 0.004f, 4000);
-    auto look = [&] { return Ocr::Signature::Of(picture, 0, 0, 1, 1); };
-    Check(watch.See(look(), 0) == Ocr::Watch::Verdict::Wait, "a first look waits to settle");
-    Check(watch.See(look(), 400) == Ocr::Watch::Verdict::Read, "still for 350 ms: read");
-    Check(watch.See(look(), 500) == Ocr::Watch::Verdict::Wait, "as it was read: nothing");
-    for (int x = 0; x < 100; ++x) {
-        for (int y = 0; y < 50; ++y) {
-            pixels[static_cast<size_t>(y * 200 + x)] = 0xFFFFFFFFu;
-        }
-    }
-    Check(watch.See(look(), 600) == Ocr::Watch::Verdict::Changed, "a change is told once");
-    Check(watch.See(look(), 700) == Ocr::Watch::Verdict::Wait, "then waits");
-    Check(watch.See(look(), 960) == Ocr::Watch::Verdict::Read, "and reads once still");
-
-    // Outlined white text with a black border on a mid-bright background (same average luma as the
-    // background) must still trigger a change when drawn or replaced.
-    std::vector<uint32_t> mid(320 * 120, 0xFF28B4D2u); // cyan ~140 luma
-    Ocr::Picture cyan{320, 120, mid.data(), 0};
-    Ocr::Watch outlined(350, 0.006f, 0.004f, 4000);
-    auto look_cyan = [&] { return Ocr::Signature::Of(cyan, 0, 0, 1, 1); };
-    Check(outlined.See(look_cyan(), 0) == Ocr::Watch::Verdict::Wait, "outlined: waits initially");
-    Check(outlined.See(look_cyan(), 400) == Ocr::Watch::Verdict::Read, "outlined: reads background");
-    // Draw alternating black and white pixels (average luma ~128, close to 140) across a text band.
-    for (int y = 30; y < 50; ++y) {
-        for (int x = 20; x < 220; ++x) {
-            mid[static_cast<size_t>(y * 320 + x)] = ((x + y) & 1) ? 0xFFFFFFFFu : 0xFF000000u;
-        }
-    }
-    Check(outlined.See(look_cyan(), 600) == Ocr::Watch::Verdict::Changed, "outlined: detects text whose mean matches background");
-    Check(outlined.See(look_cyan(), 1000) == Ocr::Watch::Verdict::Read, "outlined: reads after settling");
 }
 
 QImage Frame() {
@@ -414,8 +344,6 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--vocr") {
         return PrintVocr(argc, argv);
     }
-    TestText();
-    TestWatch();
     TestAreaPad();
     TestDark();
     TestAnswers();

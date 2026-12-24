@@ -109,7 +109,8 @@ object ReaderNative {
     var frontend: Frontend? = null
 
     @Volatile
-    private var currentGameId: String = ""
+    var currentGameId: String = ""
+        private set
 
     private var attached = false
 

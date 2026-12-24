@@ -6,7 +6,7 @@
    "https://ja.wikipedia.org/wiki/ゼノブレイド2"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:rex",
@@ -146,7 +146,8 @@
    "id": "person:zeke-b-kiwami-genbu",
    "kind": "person",
    "name": "ジーク・B・極・玄武",
-   "romaji": "Zeke B. Kiwami Genbu",
+   "reading": "ジーク・ビー・アルティメット・ゲンブ",
+   "romaji": "Zeke B. Ultimate Genbu",
    "aliases": [
     {
      "text": "ジーク",
@@ -156,9 +157,7 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:saika",
@@ -315,7 +314,12 @@
    "name": "ネフェル",
    "reading": "ネフェル",
    "romaji": "Nefer",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ネフェル・エル・スペルビア",
+     "reading": "ネフェル・エル・スペルビア"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -483,6 +487,47 @@
    "name": "アデル",
    "reading": "アデル",
    "romaji": "Adel",
+   "aliases": [
+    {
+     "text": "アデル・オルドー",
+     "reading": "アデル・オルドー"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:laura",
+   "kind": "person",
+   "name": "ラウラ",
+   "reading": "ラウラ",
+   "romaji": "Laura",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:klaus",
+   "kind": "person",
+   "name": "クラウス",
+   "reading": "クラウス",
+   "romaji": "Klaus",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "person:hugo",
+   "kind": "person",
+   "name": "ユーゴ",
+   "reading": "ユーゴ",
+   "romaji": "Hugo",
    "aliases": [],
    "role": "appears",
    "sex": "m",
@@ -707,6 +752,18 @@
    "needs_check": []
   },
   {
+   "id": "place:mors-no-dangai",
+   "kind": "place",
+   "name": "モルスの断崖",
+   "reading": "モルスのだんがい",
+   "romaji": "Mors no Dangai",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "thing:arusu",
    "kind": "thing",
    "name": "巨神獣",
@@ -877,6 +934,30 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:sanctus-chain",
+   "kind": "thing",
+   "name": "神聖なる鎖",
+   "reading": "サンクトスチェイン",
+   "romaji": "Sanctus Chain",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:trinity-processor",
+   "kind": "thing",
+   "name": "トリニティ・プロセッサー",
+   "reading": "トリニティ・プロセッサー",
+   "romaji": "Trinity Processor",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
    "needs_check": []
   }
  ]

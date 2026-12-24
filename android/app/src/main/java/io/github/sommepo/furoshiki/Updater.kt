@@ -11,10 +11,10 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import io.github.sommepo.furoshiki.reader.Net
+import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * In-app updater for release builds. Checks the latest GitHub release (`Releases`) at most once
@@ -41,10 +41,7 @@ object Updater {
         runCatching { JSONObject(stateFile(context).readText()) }.getOrDefault(JSONObject())
 
     private fun save(context: Context, state: JSONObject) {
-        val file = stateFile(context)
-        val next = File(file.path + ".new")
-        next.writeText(state.toString())
-        next.renameTo(file)
+        stateFile(context).replaceText(state.toString())
     }
 
     /** The release found last, when it is newer than this build. */
@@ -104,19 +101,10 @@ object Updater {
 
     fun markTold(context: Context, release: Releases.Release) = save(context, state(context).put("told", release.tag))
 
-    private fun get(address: String): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 6000
-        connection.readTimeout = 15000
-        connection.setRequestProperty("Accept", "application/vnd.github+json")
-        connection.setRequestProperty("User-Agent", "Furoshiki-Android")
-        try {
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private val AGENT = mapOf("User-Agent" to "Furoshiki-Android")
+
+    private fun get(address: String): String =
+        Net.text(address, AGENT + ("Accept" to "application/vnd.github+json"), connectMs = 6000, readMs = 15000)
 
     private fun cache(context: Context) = File(context.cacheDir, "update")
 
@@ -162,39 +150,19 @@ object Updater {
     }
 
     private fun download(release: Releases.Release, into: File, progress: (Int) -> Unit): File {
-        val connection = URL(release.apk).openConnection() as HttpURLConnection
-        connection.connectTimeout = 10000
-        connection.readTimeout = 30000
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Furoshiki-Android")
-        try {
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-            val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.size
-            var done = 0L
-            var said = -1
-            connection.inputStream.use { input ->
-                into.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                        done += n
-                        if (total > 0) {
-                            val percent = (done * 100 / total).toInt()
-                            if (percent / 10 != said / 10) { said = percent; progress(percent) }
-                        }
-                    }
-                }
+        var said = -1
+        Net.download(release.apk, into, headers = AGENT) { got, whole ->
+            val total = if (whole > 0) whole else release.size
+            if (total > 0) {
+                val percent = (got * 100 / total).toInt()
+                if (percent / 10 != said / 10) { said = percent; progress(percent) }
             }
-            if (release.size > 0 && into.length() != release.size) {
-                into.delete()
-                error("the download was cut short")
-            }
-            return into
-        } finally {
-            connection.disconnect()
         }
+        if (release.size > 0 && into.length() != release.size) {
+            into.delete()
+            error("the download was cut short")
+        }
+        return into
     }
 }
 

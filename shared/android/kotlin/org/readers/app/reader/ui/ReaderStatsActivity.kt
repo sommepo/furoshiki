@@ -137,6 +137,8 @@ class ReaderStatsActivity : ReaderScreen() {
         column.addView(action(R.string.reader_stats_export_csv) {
             export("${Console.APP_KEY}-sessions.csv") { db.exportSessionsCsv() }
         })
+        column.addView(action(R.string.reader_stats_recalculate) { recalculate() })
+        column.addView(action(R.string.reader_stats_restore) { restore() })
         if (game != null) {
             column.addView(action(R.string.reader_stats_clear_game) { confirmClear(game) })
         }
@@ -247,6 +249,25 @@ class ReaderStatsActivity : ReaderScreen() {
                 }
             }
             .show()
+    }
+
+    private fun recalculate() = worker.execute {
+        val done = ReaderSession.recalculateReadingTime(this)
+        say(
+            if (done.sessions == 0) getString(R.string.reader_stats_recalculate_none)
+            else getString(R.string.reader_stats_recalculated, done.sessions, done.changed, duration(done.beforeMs), duration(done.afterMs))
+        )
+    }
+
+    private fun restore() = worker.execute {
+        say(getString(R.string.reader_stats_restored, ReaderSession.restoreReadingTime(this)))
+    }
+
+    /** Says what was done and shows the figures as they are now. Any thread. */
+    private fun say(message: String) = runOnUiThread {
+        if (isDestroyed) return@runOnUiThread
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        load()
     }
 
     private fun confirmClear(game: String?) {

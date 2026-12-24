@@ -197,6 +197,7 @@ class CursorModeTest {
 
     @After
     fun tearDown() {
+        root.removeAllViews() // else its overlays answer lookup mode in the tests after it
         HoverCursor.reset()
         Miner.forget()
         ReaderSession.screen.clear()

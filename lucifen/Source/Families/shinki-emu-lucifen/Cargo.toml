@@ -1,0 +1,34 @@
+[package]
+name = "shinki-emu-lucifen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+dynamic-plugin-export = []
+default = ["native-host"]
+# The host of ShinkiEMU's own frontend: a GPU renderer and a sound device.
+native-host = ["shinki-emu-sdk/gpu-render", "shinki-emu-sdk/device-audio"]
+# Reader fork: the engine as a core of Furoshiki (src/reader.rs), in the place of native-host.
+reader = []
+
+[dependencies]
+shinki-emu-lucifen-formats.workspace = true
+encoding_rs.workspace = true
+object.workspace = true
+kira.workspace = true
+roukaku-media-core.workspace = true
+roukaku-core.workspace = true
+roukaku-text.workspace = true
+roukaku-byte-source.workspace = true
+roukaku-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+time = { workspace = true, features = ["local-offset"] }
+shinki-emu-abi = { workspace = true, features = ["diagnostic-bridge"] }
+shinki-emu-sdk = { workspace = true, features = ["runtime", "text", "audio", "video", "image"] }
+
+[build-dependencies]
+shinki-emu-build.workspace = true

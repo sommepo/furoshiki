@@ -57,6 +57,15 @@ class AnkiDroidDeckTest {
     }
 
     @Test
+    fun aNoteCanBeRemovedAgain() {
+        val kept = add("Mining deck")
+        val note = add("Mining deck")
+        client.deleteNote(note)
+        assertEquals(setOf(kept), FakeAnkiDroid.cards.keys)
+        client.deleteNote(note) // already gone: no error
+    }
+
+    @Test
     fun noDeckOrNoteTypeIsSetBeforeTheUserChoosesOne() {
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         val settings = ReaderSettings(context)
@@ -107,7 +116,11 @@ class AnkiDroidDeckTest {
 
         override fun onCreate() = true
         override fun getType(uri: Uri): String? = null
-        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int {
+            val path = uri.pathSegments
+            require(path.size == 2 && path[0] == "notes") { "not in the stand-in: $uri" }
+            return if (cards.remove(path[1].toLong()) != null) 1 else 0
+        }
 
         override fun query(
             uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?

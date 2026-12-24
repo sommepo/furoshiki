@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.22)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Android")
 	set(ANDROID 1)
-	# Reader fork: tools/reader/build-android.sh hands the libraries over, without vcpkg.
-	if(NOT READER_ANDROID)
+	# Reader fork: tools/reader/build-core-android.sh hands the libraries over, without vcpkg.
+	if(NOT READER_CORE)
 		set(VCPKG_TARGET_ANDROID 1)
 		# this file must be included before everything else
 		include("cmake/vcpkg_android.cmake")
@@ -21,11 +21,6 @@ if(NOT READER_SHARED)
 	endif()
 endif()
 include("${READER_SHARED}/reader.cmake")
-
-# Reader fork: the Android app with the reader in it (reader/CMakeLists.txt).
-if(READER_ANDROID)
-	add_compile_definitions(READER_ANDROID READER_NO_SAVE_SYNC)
-endif()
 
 # Reader fork: Vita3K as a core of Furoshiki (reader/core_library): every library goes into one
 # module, position-independent and hidden; no Qt and no app (tools/reader/build-core.sh).

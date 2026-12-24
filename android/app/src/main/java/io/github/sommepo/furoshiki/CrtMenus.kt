@@ -42,6 +42,9 @@ object CrtMenus {
     /** Each screen's content, and whether its glass bends (its touches are then brought back: [straighten]). */
     private val screens = WeakHashMap<View, Boolean>()
 
+    /** What the screens are drawn with (CrtLayers), read when they are shown again. */
+    private var values = ""
+
     /** Where the CRT page shows its preview, filtered already: left as it is, the glass flat meanwhile. */
     private var clear: RectF? = null
     private var on = false
@@ -89,9 +92,10 @@ object CrtMenus {
         if (!on && !before) return
         if (on) {
             GameNative.ensureLoaded()
-            CrtSettings.load(context)
-            bend = CrtNative.curve(true)
-            on = CrtNative.values().split(';').any { it.startsWith("screen=") && it.substringAfter('=').toFloat() >= 0.5f }
+            // All consoles' values, whatever the game behind the screen has.
+            values = CrtLayers.values(context)
+            bend = CrtNative.curve(values, true)
+            on = CrtLayers.isOn(values)
         }
         for (view in screens.keys.toList()) show(view)
     }
@@ -135,7 +139,7 @@ object CrtMenus {
         }
     }
 
-    private fun pack(view: View) = CrtNative.pack(view.width, view.height, view.width, view.height, 0, true)
+    private fun pack(view: View) = CrtNative.pack(values, view.width, view.height, view.width, view.height, 0, true)
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun effect(view: View): RenderEffect {

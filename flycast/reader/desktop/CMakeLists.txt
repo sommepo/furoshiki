@@ -96,8 +96,6 @@ add_library(reader_desktop STATIC
     ${READER_SHARED}/reader/desktop/sqlite_db.h
     ${READER_SHARED}/reader/desktop/stats.cpp
     ${READER_SHARED}/reader/desktop/stats.h
-    ${READER_SHARED}/reader/desktop/steam_bridge.cpp
-    ${READER_SHARED}/reader/desktop/steam_bridge.h
     ${READER_TEXT_SERVER_SOURCES}
     ${READER_SHARED}/reader/desktop/text_line.cpp
     ${READER_SHARED}/reader/desktop/text_line.h

@@ -14,14 +14,10 @@ import android.view.Display
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.FrameLayout
 import org.citra.citra_emu.NativeLibrary
 import org.citra.citra_emu.features.settings.model.BooleanSetting
 import org.citra.citra_emu.features.settings.model.IntSetting
-import org.citra.citra_emu.reader.ui.ReaderHost
-import org.citra.citra_emu.reader.ui.ReaderOverlay
 import org.citra.citra_emu.utils.Log
 
 class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
@@ -234,24 +230,7 @@ class SecondaryDisplayPresentation(
             true
         }
 
-        // Reader fork: the reader panel can live on this screen, above the game picture.
-        // Touches it does not take fall through to the SurfaceView's listener above.
-        val root = FrameLayout(context)
-        root.addView(
-            surfaceView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        val activity = parent.context as? android.app.Activity
-        if (activity != null && parent.currentDisplayId != -1) {
-            val host = ReaderHost(activity, secondaryActive = { parent.currentDisplayId != -1 })
-            root.addView(
-                ReaderOverlay(context, host, secondary = true).also { it.gameSurface = surfaceView }
-            )
-        }
-        setContentView(root)
+        setContentView(surfaceView) // Set SurfaceView as content
     }
 
     // Publicly accessible method to get the SurfaceHolder

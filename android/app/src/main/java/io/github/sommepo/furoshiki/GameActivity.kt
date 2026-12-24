@@ -21,11 +21,14 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import io.github.sommepo.furoshiki.reader.ButtonMap
 import io.github.sommepo.furoshiki.reader.Console
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.NextChoice
 import io.github.sommepo.furoshiki.reader.ReaderGlue
 import io.github.sommepo.furoshiki.reader.Routes
 import io.github.sommepo.furoshiki.reader.ReaderSession
 import io.github.sommepo.furoshiki.reader.ReaderSettings
+import io.github.sommepo.furoshiki.reader.mining.Miner
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,6 +42,9 @@ import kotlin.math.abs
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surface: SurfaceView
     private var path = ""
+
+    /** The game as the library lists it: its first disc, where [path] is the disc it starts with. */
+    private var shelfPath = ""
     private var gameId = ""
     private var coreReady = false
     private var surfaceReady = false
@@ -61,21 +67,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (ReaderSettings.hasSecondDisplay(this)) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
+        if (turnedAway()) return
+        live = this
         path = intent.getStringExtra(EXTRA_PATH).orEmpty()
+        shelfPath = path
         gameId = intent.getStringExtra(EXTRA_GAME).orEmpty()
         val key = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
         // Restore a remembered disc unless this set must boot from its install disc.
         discPaths = runCatching { ScanService.discsOf(JSONArray(Places.gamesFile(this, key).readText()), path) }
             .getOrDefault(listOf(path)).filter { File(it).isFile }.ifEmpty { listOf(path) }
         if (discPaths.size > 1) {
-            path = getSharedPreferences(DISC_PREFS, MODE_PRIVATE).getString(KEY_DISC + Discs.groupKey(path), null)
-                ?.takeIf { it in discPaths && !GameNative.requiresBootDisc(gameId) } ?: discPaths[0]
+            path = ResumeNotes.startDisc(discPaths, ResumeNotes.keptDisc(this, path), gameId)
             discPaths = listOf(path) + discPaths.filter { it != path }
         }
-        HomeScreen.setPlaying(this, path, key, gameId)
+        HomeScreen.setPlaying(this, shelfPath, key, gameId)
         Places.refreshCores(this)
         Console.use(key)
-        io.github.sommepo.furoshiki.reader.ui.CrtSettings.never = key == "3ds" || key == "nds"
+        CrtLayers.console = key
+        CrtLayers.game = gameId
+        PopupLayers.load(this, key, gameId)
         // The controller's buttons as this console has them (the mapping screen's layer, ButtonMap).
         ReaderSettings.console = key
         migratePadMap(this)
@@ -114,8 +124,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         this.menuButton = menuButton
         // The guide's next step over the game (GuideCard), when it is asked for.
         guide = GuideCard(this, gameId).also { it.addTo(frame) }
+        shownDensity = resources.configuration.densityDpi
+        shownFont = resources.configuration.fontScale
         addDrawer(frame)
         setContentView(frame)
+        frame.setOnApplyWindowInsetsListener { view, insets ->
+            view.post { layCorner() }
+            insets
+        }
         hideBars()
         surface.holder.addCallback(this)
         // The buttons once given in "Shortcut buttons" are the controller screen's shortcuts now.
@@ -141,7 +157,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 (guide?.shown == true && guide!!.view.let { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom }) ||
                 within(drawerHandle, x, y, 10 * density) || within(drawer, x, y, 0f)
         }
-        ocr = io.github.sommepo.furoshiki.ocr.OcrSource(this, io.github.sommepo.furoshiki.ocr.SurfaceFrames(surface), gameId) { resumedNow && !inMenu && !leaving && started }
+        ocr = io.github.sommepo.furoshiki.ocr.OcrSource(this, io.github.sommepo.furoshiki.ocr.SurfaceFrames(surface) { ReaderGlue.lowerSurface }, gameId) { resumedNow && !inMenu && !leaving && started }
         ocr?.onNoEngine = { askForEngine() }
         ocr?.onTextWithoutArea = { askWhereText() }
         ReaderSession.ocrActive = ocr != null
@@ -173,7 +189,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun prepare(key: String): String? {
         val file = Places.CORES[key] ?: return getString(R.string.game_no_emulator)
         val corePath = Places.corePath(this, file)
-        if (!File(corePath).isFile) return getString(R.string.game_no_emulator)
+        if (!File(corePath).isFile) return getString(R.string.game_no_core)
         val system = Places.system(this, key)
         // The page asks before it starts a game (HomeActivity.startGame); this is for a start that
         // did not come through it. Said in a box that stays, with the folder and the kind of file.
@@ -187,6 +203,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             needsBios = true
             return getString(R.string.game_save_folder_unusable, Bios.shown(Places.chosenSaves(this, key).orEmpty()))
         }
+        if (key == "psp") Places.repairPsp(Places.console(this, key, "saves"))
         // A core's own files. The Dreamcast has none: Flycast plays without a BIOS, on its stand-in.
         CoreAssets.forConsole(this, key)
         // This game's add-ons (Games/Addons): their scripts and settings, before the game's script is read.
@@ -210,6 +227,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             Places.console(this, key, "states"), system
         )
         if (installed) CoreStore.markLoading(cores, id, false)
+        if (key == "psp") Places.takePspRepair()?.let { said ->
+            runOnUiThread { if (!isDestroyed) Toast.makeText(this, said, Toast.LENGTH_LONG).show() }
+        }
         return failed?.let { getString(R.string.game_start_failed, it.removePrefix("core: ")) }
     }
 
@@ -220,6 +240,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val settings = Places.playSettings(this)
             .valuesFor(Console.KEY, gameId, Places.coreSettings(this, Console.KEY))
         for ((key, value) in settings) GameNative.applySetting(key, value)
+        Miner.place = Places.ankiPlace(this, Console.KEY, gameId)
         // What is text and so on no page: this game's codes and patches, the achievements' login.
         Places.playSettings(this).let { kept ->
             for (key in listOf("cheats.codes", "cheats.patches")) {
@@ -256,7 +277,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun resumeNote(): File = ResumeNotes.file(this, Console.KEY, gameId, path)
 
     /** Where the core says this game keeps its own saves (GameNative.saveSpots); empty when it names none. */
-    private fun saveSpots(): String = runCatching { GameNative.saveSpots(gameId) }.getOrDefault("")
+    private fun saveSpots(): String = runCatching { GameNative.saveSpots(runningId()) }.getOrDefault("")
+
+    /** The ID of what runs: of a game on several discs, that of the disc that is in. */
+    private fun runningId(): String =
+        if (discPaths.size > 1) io.github.sommepo.furoshiki.reader.ReaderNative.currentGameId.ifEmpty { gameId } else gameId
 
     /**
      * The newest time a save of this game was written: a save newer than the state forbids the
@@ -419,9 +444,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** After the core has stopped and written its saves; [spots] as the core gave them before it stopped. */
-    private fun noteResume(spots: String) {
+    private fun noteResume(spots: String, id: String) {
         runCatching {
-            ResumeNotes.write(resumeNote(), ResumeNotes.text(path, System.currentTimeMillis(), newestSave(spots), spots))
+            resumeNote().replaceText(ResumeNotes.text(discIn ?: path, System.currentTimeMillis(), newestSave(spots), spots, id))
         }.onFailure { Log.w("Furoshiki", "resume: ${it.message}") }
     }
 
@@ -431,7 +456,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val note = runCatching { JSONObject(resumeNote().readText()) }.getOrNull() ?: return
         // The one rule (ResumeNotes.decide); whether the state is there is looked at next
         // (offerResume), as a core may find it only once the game has booted.
-        if (ResumeNotes.decide(true, note.optString("path"), note.optLong("saves_ms"), path, true, newestSave()) != ResumeNotes.Resume.OFFER) {
+        val spots = saveSpots()
+        val decided = ResumeNotes.decide(
+            true, note.optString("path"), note.optLong("saves_ms"), path, true, newestSave(spots),
+            note.optLong("saved_ms"), ResumeNotes.measured(note, spots),
+        )
+        if (decided != ResumeNotes.Resume.OFFER) {
             Log.i("Furoshiki", "resume: not offered, ${if (note.optString("path") != path) "the note is another file's" else "the saves changed since"}")
             return
         }
@@ -456,6 +486,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val saved = note.optLong("saved_ms")
         window.decorView.postDelayed({
             if (leaving || !started || isFinishing || isDestroyed) return@postDelayed
+            // One menu at a time: asked once the open one is shut.
+            if (inMenu || savingToQuit) {
+                window.decorView.postDelayed({ offerResume(note, tries) }, RESUME_FIND_EVERY_MS)
+                return@postDelayed
+            }
             // Prompt before loading the resume state; if declined, keep it until the next exit.
             val ask = menu(R.string.game_resume_ask)
             if (saved > 0) {
@@ -552,24 +587,26 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun startOver() {
         resumeDropped = true
         resumeNote().delete()
-        HomeScreen.setNext(this, path, Console.KEY, gameId)
+        HomeScreen.setNext(this, shelfPath, Console.KEY, gameId)
         leave()
     }
 
     private var resumeDropped = false
 
-    /** The game's discs: the one started first, then the others in their order (Discs). */
+    /** The game's discs: the one started first, then the others in their order (ScanService.discsOf). */
     private var discPaths: List<String> = emptyList()
+
+    /** The disc in the drive as it was last looked at ([keepDisc]); null for a game on one disc. */
+    @Volatile
+    private var discIn: String? = null
 
     /** The disc in now, kept for the next time the game starts. */
     private fun keepDisc() {
         if (!started || discPaths.size < 2) return
         val now = GameNative.discCurrent()
         val disc = discPaths.getOrNull(now) ?: return
-        // Written now, in a file of the game's process alone: the process is ended as the game is
-        // quit (an apply() never reached the disk), and the home page's process keeps "home" in
-        // memory and writes it back whole.
-        getSharedPreferences(DISC_PREFS, MODE_PRIVATE).edit().putString(KEY_DISC + Discs.groupKey(disc), disc).commit()
+        discIn = disc
+        ResumeNotes.keepDisc(this, disc)
     }
 
     /**
@@ -631,6 +668,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         AudioFocus.take(this, game = true)
         hideBars()
         ReaderGlue.onResume()
+        // The page may have given the game another deck or tags meanwhile.
+        if (started) Miner.place = Places.ankiPlace(this, Console.KEY, gameId)
         // The buttons read again: the page may have changed them while the game stood behind it.
         nintendoFace = FaceButtons.nintendo(this)
         FaceButtons.forgetHandSwap(this)
@@ -643,6 +682,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             ReaderSession.onSettingsChanged()
             // The CRT filter, changed on its page while the game stood behind it.
             io.github.sommepo.furoshiki.reader.ui.CrtSettings.load(this)
+            PopupLayers.load(this, CrtLayers.console, CrtLayers.game)
         }
         ocr?.reload()
         // The menu's button with the on-screen buttons, as they are set now.
@@ -654,6 +694,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // Settings' Toolbar switch, changed while the game was behind them.
         val toolbar = LowerKeys.wanted(this)
         if (!ReaderSettings.hasSecondDisplay(this) && toolbar != (drawer != null)) setToolbarShown(toolbar)
+        // So the text panel's edge: the toolbar keeps to the other one.
+        else if (drawer != null && drawerAtFoot != (ReaderSettings(this).panelPosition == ReaderSettings.POSITION_TOP)) rebuildDrawer()
     }
 
     override fun onPause() {
@@ -664,6 +706,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         AudioFocus.give(this)
         ReaderGlue.onPause()
         applyPause()
+        releasePad()
         steamInput.releaseAll()
         steam.stop()
         // A combo held as the game went behind another screen: its release will not come here.
@@ -858,44 +901,147 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         )
     }
 
-    // ---- One display (a Fold, a tablet): the same keys in a drawer along the foot of the game ----
+    // ---- One display (a phone, a Fold, a tablet): the same keys in a drawer over the game ----
 
     private var drawerHandle: android.view.View? = null
     private var drawer: android.view.View? = null
     private var drawerFrame: FrameLayout? = null
 
+    /** The drawer is along the foot of the game, not its top: where the text panel has the top. */
+    private var drawerAtFoot = false
+
     /**
-     * Where there is no second display the keys lie over the game's foot, out of sight until the
-     * small handle at the middle of the foot is tapped; HIDE puts them away again. Not built
-     * where the keys are switched off (the game's menu).
+     * Where there is no second display the keys lie over the game's top edge, out of sight until
+     * the small arrow in the corner is tapped; HIDE puts them away again. The top, as most games
+     * have their text and choices at the foot, where the text panel is too; with the text panel
+     * set to the top, the foot. Not built where the keys are switched off (the game's menu).
      */
     private fun addDrawer(frame: FrameLayout) {
         drawerFrame = frame
         val second = ReaderSettings.hasSecondDisplay(this)
         if (second || !LowerKeys.wanted(this)) return
         val density = resources.displayMetrics.density
-        val handle = android.widget.TextView(this).apply {
-            text = "⋯"
-            textSize = 18f
-            gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            alpha = .4f
+        drawerAtFoot = ReaderSettings(this).panelPosition == ReaderSettings.POSITION_TOP
+        val edge = if (drawerAtFoot) android.view.Gravity.BOTTOM else android.view.Gravity.TOP
+        val handle = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_reader_down)
+            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            rotation = if (drawerAtFoot) 180f else 0f
             contentDescription = getString(R.string.drawer_show)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 12 * density
-                setColor(0x66000000)
+            // The round mark is 36 across, and a finger has 44.
+            val round = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xA6000000.toInt())
+                setStroke(density.toInt().coerceAtLeast(1), 0x66FFFFFF)
             }
+            background = android.graphics.drawable.InsetDrawable(round, (4 * density).toInt())
+            val pad = (10 * density).toInt()
+            setPadding(pad, pad, pad, pad)
         }
-        val keys = LowerKeys.view(this, keyList() + LowerKeys.Key(getString(R.string.drawer_hide)) { showDrawer(false) })
+        val keys = LowerKeys.view(this, keyList() + LowerKeys.Key(getString(R.string.drawer_hide)) { showDrawer(false) }, rows = true)
         keys.visibility = android.view.View.GONE
+        keys.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) keys.post { layCorner() }
+        }
         handle.setOnClickListener { showDrawer(true) }
-        frame.addView(keys, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM))
-        frame.addView(handle, FrameLayout.LayoutParams((64 * density).toInt(), (26 * density).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = (6 * density).toInt()
-        })
+        frame.addView(keys, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, edge))
+        val side = (HANDLE_DP * density).toInt()
+        frame.addView(handle, FrameLayout.LayoutParams(side, side, edge or android.view.Gravity.END))
         drawer = keys
         drawerHandle = handle
+        layCorner()
     }
+
+    private fun removeDrawer() {
+        drawer?.let { it.animate().cancel(); drawerFrame?.removeView(it) }
+        drawerHandle?.let { drawerFrame?.removeView(it) }
+        drawer = null
+        drawerHandle = null
+        drawerBefore = null
+        layCorner()
+    }
+
+    /** The drawer made again, open or shut as it was: the words' size or the text panel's edge has changed. */
+    private fun rebuildDrawer() {
+        val frame = drawerFrame ?: return
+        if (drawer == null) return
+        val before = drawerBefore
+        val open = (before?.first ?: drawer?.visibility) == android.view.View.VISIBLE
+        removeDrawer()
+        addDrawer(frame)
+        if (open) showDrawer(true)
+        if (before != null) putDrawerAway(true)
+    }
+
+    /**
+     * The game's top right corner: the menu's button, the drawer's arrow to its left, the session
+     * line to the left of both; all of them under the drawer while that is open, and clear of a
+     * camera's hole where one is in the way.
+     */
+    private fun layCorner() {
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val menu = menuButton
+        val menuShown = menu?.visibility == android.view.View.VISIBLE
+        val hole = cutout(dp(64))
+        fun place(view: android.view.View, top: Int, end: Int, bottom: Int = 0) {
+            val at = view.layoutParams as? FrameLayout.LayoutParams ?: return
+            if (at.topMargin == top && at.rightMargin == end && at.bottomMargin == bottom) return
+            at.setMargins(0, top, end, bottom)
+            view.layoutParams = at
+        }
+        menu?.let { place(it, hole.top + dp(10), hole.right + dp(10)) }
+        val besideMenu = menuShown && !drawerAtFoot
+        drawerHandle?.let {
+            if (drawerAtFoot) place(it, 0, dp(4), dp(4))
+            // Level with the menu's button, whose middle is 29 down.
+            else place(it, hole.top + dp(if (besideMenu) 7 else 4), hole.right + dp(if (besideMenu) 50 else 4))
+        }
+        val keys = drawer
+        val open = keys?.visibility == android.view.View.VISIBLE && !drawerAtFoot
+        // Under the open drawer it would show through.
+        menu?.alpha = if (open) 0f else 1f
+        if (keys != null && !drawerAtFoot) {
+            val pad = dp(8)
+            if (keys.paddingTop != pad + hole.top || keys.paddingLeft != pad + hole.left || keys.paddingRight != pad + hole.right) {
+                keys.setPadding(pad + hole.left, pad + hole.top, pad + hole.right, pad)
+            }
+        }
+        guide?.view?.translationY = if (open) keys!!.height.toFloat() else 0f
+        val handleAtTop = drawerHandle != null && !drawerAtFoot
+        when {
+            open -> ReaderGlue.clearCorner(0, keys!!.height)
+            handleAtTop && menuShown -> ReaderGlue.clearCorner(hole.right + dp(50 + HANDLE_DP + 2), hole.top + dp(21))
+            handleAtTop -> ReaderGlue.clearCorner(hole.right + dp(4 + HANDLE_DP + 2), hole.top + dp(18))
+            menuShown -> ReaderGlue.clearCorner(hole.right + dp(10 + 38 + 6), hole.top + dp(21))
+            else -> ReaderGlue.clearCorner(0, 0)
+        }
+    }
+
+    /** What a camera's hole takes of the sides, where it reaches into the top [depth] pixels; nothing otherwise. */
+    private fun cutout(depth: Int): android.graphics.Insets {
+        val hole = window.decorView.rootWindowInsets?.displayCutout ?: return android.graphics.Insets.NONE
+        val strip = android.graphics.Rect(0, 0, window.decorView.width, depth)
+        if (hole.boundingRects.none { android.graphics.Rect.intersects(it, strip) }) return android.graphics.Insets.NONE
+        return android.graphics.Insets.of(hole.safeInsetLeft, hole.safeInsetTop, hole.safeInsetRight, 0)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        val density = shownDensity
+        val font = shownFont
+        super.onConfigurationChanged(newConfig)
+        shownDensity = newConfig.densityDpi
+        shownFont = newConfig.fontScale
+        // The device's font or display size changed: what is drawn over the game follows it.
+        if (density != 0 && (density != shownDensity || font != shownFont)) {
+            rebuildDrawer()
+            ReaderGlue.refresh()
+        }
+        window.decorView.post { layCorner() }
+    }
+
+    private var shownDensity = 0
+    private var shownFont = 0f
 
     /**
      * The Game menu's toolbar row: the same switch as Settings' Toolbar, applied to the game at
@@ -903,30 +1049,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun setToolbarShown(on: Boolean) {
         LowerKeys.want(this, on)
-        if (on) {
-            if (drawer == null) drawerFrame?.let { addDrawer(it) }
-        } else {
-            drawer?.let { it.animate().cancel(); drawerFrame?.removeView(it) }
-            drawerHandle?.let { drawerFrame?.removeView(it) }
-            drawer = null
-            drawerHandle = null
-            drawerBefore = null
-        }
+        if (!on) removeDrawer() else if (drawer == null) drawerFrame?.let { addDrawer(it) }
     }
 
     private fun showDrawer(open: Boolean) {
         val keys = drawer ?: return
         val handle = drawerHandle ?: return
-        val away = keys.height.takeIf { it > 0 }?.toFloat() ?: (80 * resources.displayMetrics.density)
+        val height = keys.height.takeIf { it > 0 }?.toFloat() ?: (80 * resources.displayMetrics.density)
+        val away = if (drawerAtFoot) height else -height
+        val moves = io.github.sommepo.furoshiki.reader.ui.MarkGlide.animationsOn(this)
         if (open) {
             keys.visibility = android.view.View.VISIBLE
             keys.translationY = away
-            keys.animate().translationY(0f).setDuration(180).start()
+            keys.animate().translationY(0f).setDuration(if (moves) 180 else 0).withEndAction(null).start()
             handle.visibility = android.view.View.GONE
         } else {
-            keys.animate().translationY(away).setDuration(160).withEndAction { keys.visibility = android.view.View.GONE }.start()
+            keys.animate().translationY(away).setDuration(if (moves) 160 else 0).withEndAction { keys.visibility = android.view.View.GONE; layCorner() }.start()
             handle.visibility = android.view.View.VISIBLE
         }
+        layCorner()
     }
 
     /** The drawer and its handle as they were before a screen came over the game; null while they are shown. */
@@ -947,6 +1088,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             keys.visibility = before.first
             handle.visibility = before.second
         }
+        layCorner()
     }
 
     private fun within(view: android.view.View?, x: Float, y: Float, slop: Float): Boolean =
@@ -999,7 +1141,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     /** Explain, of the line being read: the game stands still while its answer is read. */
     private fun explain() {
-        if (inMenu) return
+        if (inMenu || savingToQuit) return
         val line = ReaderSession.current?.line?.text?.trim().orEmpty()
         if (line.isEmpty()) {
             Toast.makeText(this, R.string.explain_no_line, Toast.LENGTH_SHORT).show()
@@ -1040,14 +1182,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var menuButton: android.view.View? = null
 
     /**
-     * The menu's button over the game, with the on-screen buttons. The session line in the same
-     * corner moves to its left, level with it, while it is shown.
+     * The menu's button over the game, with the on-screen buttons. The drawer's arrow and the
+     * session line in the same corner move to its left, level with it, while it is shown.
      */
     private fun showMenuButton(on: Boolean) {
         menuButton?.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
-        val density = resources.displayMetrics.density
-        if (on) ReaderGlue.clearCorner(((10 + 38 + 6) * density).toInt(), (21 * density).toInt())
-        else ReaderGlue.clearCorner(0, 0)
+        layCorner()
     }
     private var guide: GuideCard? = null
 
@@ -1058,13 +1198,31 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun ShelfMenu.overGame(at: Int = 0) {
         inMenu = true
         applyPause()
-        onClosed { picked ->
+        menuKeys.clear()
+        shelfMenu = onClosed { picked ->
             inMenu = false
+            shelfMenu = null
             // What was chosen, once the menu is gone: a menu it opens holds the game still itself.
             picked?.invoke()
             applyPause()
             hideBars()
         }.show(at)
+    }
+
+    /** The menu over the game, for the Steam Controller: its keys come to this activity, not to the window in front. */
+    private var shelfMenu: android.app.Dialog? = null
+
+    /** The Steam Controller's keys the menu saw go down. */
+    private val menuKeys = HashSet<Int>()
+
+    /** A key of the Steam Controller for the open menu. The release of one held since before it opened is the game's. */
+    private fun steamKeyToMenu(event: KeyEvent): Boolean {
+        val menu = shelfMenu ?: return false
+        if (event.deviceId != io.github.sommepo.furoshiki.steam.SteamInput.DEVICE_ID) return false
+        if (event.action == KeyEvent.ACTION_DOWN) menuKeys.add(event.keyCode)
+        else if (!menuKeys.remove(event.keyCode)) return false
+        menu.dispatchKeyEvent(event)
+        return true
     }
 
     private fun onOff(on: Boolean) = getString(if (on) R.string.menu_on else R.string.menu_off)
@@ -1075,7 +1233,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * and Anki. Uses [ShelfMenu] styling and pauses emulation while open.
      */
     private fun showReaderMenu() {
-        if (leaving) return
+        if (inMenu || leaving || savingToQuit) return
         val host = ReaderGlue.readerHost ?: return
         val settings = ReaderSettings(this)
         val list = menu(R.string.game_menu_reader)
@@ -1088,6 +1246,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         list.keep(getString(R.string.reader_pref_panel_enabled), { onOff(settings.panelEnabled) }) {
             settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, !settings.panelEnabled).apply()
         }
+        row(R.string.reader_card_undo, Miner.canUndo) { undoCard() }
         list.row(getString(R.string.reader_card_audio_game)) { pickCardAudio() }
         row(if (NextChoice.going) R.string.game_menu_next_choice_stop else R.string.game_menu_next_choice, Console.HAS_NEXT_CHOICE) { NextChoice.toggle() }
         row(R.string.game_menu_routes, Routes.offer() != null) { Routes.show(this) }
@@ -1096,6 +1255,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             .row(getString(R.string.reader_anki_setup)) { host.openAnkiSetup() }
             .row(getString(R.string.reader_reload_profile)) { io.github.sommepo.furoshiki.reader.ReaderNative.reloadProfile() }
             .overGame(at = 1)
+    }
+
+    /** Takes the last card made back out of Anki, and says so. */
+    private fun undoCard() {
+        Miner(this).undo { undone, failure ->
+            if (undone) ReaderSession.dispatch(ReaderSession.Command.CARD_UNDONE)
+            val said = when {
+                undone -> getString(R.string.reader_card_undone)
+                failure == null -> getString(R.string.reader_card_undo_none)
+                else -> getString(R.string.reader_card_undo_failed, failure)
+            }
+            Toast.makeText(this, said, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** What this game's cards do with their line's audio: the setting for every game, or this game's own. */
@@ -1142,7 +1314,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * for the game are still applied as it starts.
      */
     private fun showMenu(returnTo: String? = null) {
-        if (inMenu || leaving) return
+        if (inMenu || leaving || savingToQuit) return
+        releasePad()
         // Eden has no savestates.
         val states = started && hasStates()
         val features = if (started) GameNative.features() else 0
@@ -1162,6 +1335,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             row(key, label, shown) { leaveMenuFor(key, open) }
         row(MENU_RESUME, R.string.game_menu_resume) {}
         row(MENU_BACKLOG, R.string.reader_backlog, host != null) { host?.openBacklog() }
+        row(MENU_UNDO_CARD, R.string.reader_card_undo, Miner.canUndo) { undoCard() }
+        row(MENU_READ_TEXT, R.string.game_menu_ocr_now, ocr?.active == true) { ocr?.readNow() }
         row(MENU_TEXT_AREA, ocrSetupLabel(), ocrOffered()) { setUpOcr() }
         lastLine()?.let { (id, counted) ->
             row(MENU_COUNT, if (counted) R.string.game_menu_uncount_line else R.string.game_menu_count_line) {
@@ -1179,7 +1354,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         row(MENU_TOUCH, if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !settings.twoScreens) {
             toggleTouchButtons()
         }
-        // The toolbar along the foot (its handle and drawer), where there is no second display.
+        // The toolbar over the game (its arrow and drawer), where there is no second display.
         val toolbar = LowerKeys.wanted(this)
         row(MENU_TOOLBAR, if (toolbar) R.string.game_menu_toolbar_off else R.string.game_menu_toolbar_on, !ReaderSettings.hasSecondDisplay(this)) {
             setToolbarShown(!toolbar)
@@ -1345,7 +1520,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * screen to choose another engine. Returns whether it was said.
      */
     private fun askForEngine(): Boolean {
-        if (!started || leaving || inMenu || isFinishing) return false
+        if (!started || leaving || inMenu || savingToQuit || isFinishing) return false
         val download = io.github.sommepo.furoshiki.ocr.OcrDownload
         if (download.status.running) {
             watchOcrDownload()
@@ -1382,7 +1557,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * on the screen. Until an area is set the lower third is read.
      */
     private fun askWhereText() {
-        if (!started || leaving || inMenu || isFinishing || gameId.isBlank()) return
+        if (!started || leaving || inMenu || savingToQuit || isFinishing || gameId.isBlank()) return
         val kept = getSharedPreferences("ocr-area-asked", MODE_PRIVATE)
         if (kept.getBoolean(gameId, false)) return
         kept.edit().putBoolean(gameId, true).apply()
@@ -1425,29 +1600,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun setUpOcr() {
         val source = ocr ?: return
-        if (!started || leaving) return
+        if (!started || leaving || inMenu || savingToQuit) return
         val scripted = ReaderSession.profileStatus.loaded
         inMenu = true
         applyPause()
-        // The picture as it stands, whole, and where the game's own picture is in it.
-        val rect = runCatching {
-            if (Console.TWO_SCREENS) {
-                GameNative.screenRects()?.let { android.graphics.Rect(it[0], it[1], it[0] + it[2], it[1] + it[3]) }
-            } else {
-                io.github.sommepo.furoshiki.reader.ReaderNative.pictureRect(surface.width, surface.height)
-                    ?.takeIf { it.size >= 6 && it[4] > it[2] && it[5] > it[3] }
-                    ?.let { android.graphics.Rect(it[2], it[3], it[4], it[5]) }
-            }
-        }.getOrNull() ?: android.graphics.Rect(0, 0, surface.width, surface.height)
-        io.github.sommepo.furoshiki.reader.ui.ReaderHost.copyFrame(surface, surface.width) { bitmap ->
+        // The picture as it stands, whole, and where the game's own screens are in it.
+        val frames = source.frames
+        val layout = frames.layout(lower = Console.TWO_SCREENS, across = true)
+            ?: io.github.sommepo.furoshiki.ocr.OcrLayout(surface.width, surface.height, android.graphics.Rect(0, 0, surface.width, surface.height))
+        frames.copy(layout.width, layout) { bitmap ->
             if (bitmap == null || leaving || isFinishing || isDestroyed) {
                 inMenu = false
                 applyPause()
-                return@copyFrame
+                return@copy
             }
             ocrSetup = io.github.sommepo.furoshiki.ocr.OcrSetup(
-                this, bitmap, rect, source.game,
-                read = { areas -> source.read(bitmap, rect, areas) },
+                this, bitmap, layout, source.game,
+                read = { areas -> source.read(bitmap, layout, areas).joinToString("\n") { it.read.text }.trim() },
                 // Beside a script, no area left is no OCR at all (never the lower third).
                 onSave = { if (scripted && it.areas.isEmpty()) source.forget() else source.setGame(it) },
                 onClosed = {
@@ -1613,9 +1782,39 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val other = intent.getStringExtra(EXTRA_PATH).orEmpty()
-        if (other.isEmpty() || other == path) return
+        if (other.isEmpty() || other == shelfPath) return
         HomeScreen.setNext(this, other, intent.getStringExtra(EXTRA_CONSOLE).orEmpty(), intent.getStringExtra(EXTRA_GAME).orEmpty())
         leave()
+    }
+
+    /**
+     * Whether this start is not to be one: a game is in play in this process already, whose core
+     * a second start would throw away with everything since its last save, or saves are being copied.
+     * Then this activity goes, and the process stays.
+     */
+    private fun turnedAway(): Boolean {
+        val playing = live?.takeIf { !it.isFinishing && !it.isDestroyed }
+        if (playing == null && !SaveFolders.copying) return false
+        leaving = true // onDestroy leaves the process alone
+        finish()
+        if (playing == null) {
+            Toast.makeText(this, "Saves are being copied. Try again when that's done.", Toast.LENGTH_LONG).show()
+            return true
+        }
+        if (playing.leaving) {
+            // On its way out: the page starts this one once the process is gone.
+            HomeScreen.setNext(this, intent.getStringExtra(EXTRA_PATH) ?: return true, intent.getStringExtra(EXTRA_CONSOLE).orEmpty(),
+                intent.getStringExtra(EXTRA_GAME).orEmpty())
+            return true
+        }
+        playing.onNewIntent(intent)
+        if (!playing.leaving) runCatching {
+            // To the top of its own task, which is another than this one's where the library was
+            // opened by another app or is the home screen since the game started.
+            playing.startActivity(Intent(playing, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            getSystemService(android.app.ActivityManager::class.java).moveTaskToFront(playing.taskId, 0)
+        }.onFailure { Log.w("Furoshiki", "game in play: ${it.message}") }
+        return true
     }
 
     /** The session saved, then this process gone: a core is never unloaded. */
@@ -1644,17 +1843,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 finish()
             }
-            Process.killProcess(Process.myPid())
+            SaveFolders.afterCopy { Process.killProcess(Process.myPid()) }
         }
         val kept = resumeKept
-        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + if (resumes() && !resumeDropped && !kept) RESUME_SAVE_AT_MOST_MS else 0L)
+        val cardWait = if (Miner.isSending) CARD_AT_MOST_MS else 0L
+        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + cardWait + if (resumes() && !resumeDropped && !kept) RESUME_SAVE_AT_MOST_MS else 0L)
         thread(name = "GameEnd") {
             // Written already where the player asked for it by name (quitKeepingPlace).
             val resume = kept || runCatching { saveResume() }.getOrDefault(false)
             // Where the game's saves are, asked while the core still runs the game.
             val spots = if (resume) saveSpots() else ""
+            val id = runningId()
             if (started) GameNative.stop()
-            if (resume) noteResume(spots)
+            if (resume) noteResume(spots, id)
+            // A card still on its way to Anki would be lost with this process.
+            Miner.awaitCards(cardWait)
             runOnUiThread { ReaderSession.stop() }
             ReaderSession.awaitStopped(3000)
             runOnUiThread(go)
@@ -1664,14 +1867,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** The task closed from the system's list: the game goes with it, not left running unseen. */
     override fun onDestroy() {
         super.onDestroy()
+        if (live === this) live = null
         ocrDownloadWatch?.let { io.github.sommepo.furoshiki.ocr.OcrDownload.unlisten(it) }
         ocrDownloadWatch = null
         if (!leaving && isFinishing) {
             HomeScreen.setPlaying(this, null)
             if (started) GameNative.stop()
+            Miner.awaitCards(CARD_AT_CLOSE_MS)
             ReaderSession.stop()
             ReaderSession.awaitStopped(1000)
-            Process.killProcess(Process.myPid())
+            SaveFolders.afterCopy { Process.killProcess(Process.myPid()) }
         }
     }
 
@@ -1700,10 +1905,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      * the rest press the game's buttons ([heldAxes]).
      */
     private fun stickToReader(event: MotionEvent) {
-        val now = ButtonMap.stickDirections(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), stickHeld)
+        stickToReader(ButtonMap.stickDirections(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), stickHeld), event.deviceId)
+    }
+
+    private fun stickToReader(now: Set<Int>, device: Int) {
         fun key(code: Int, action: Int) {
             val at = android.os.SystemClock.uptimeMillis()
-            ReaderGlue.onKey(KeyEvent(at, at, action, code, 0, 0, event.deviceId, 0, 0, InputDevice.SOURCE_GAMEPAD))
+            ReaderGlue.onKey(KeyEvent(at, at, action, code, 0, 0, device, 0, 0, InputDevice.SOURCE_GAMEPAD))
         }
         for (code in stickHeld - now) {
             if (stickAtReader.remove(code)) dpadOf(code)?.let { key(it, KeyEvent.ACTION_UP) }
@@ -1747,7 +1955,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val pulled = IntArray(2)
 
     /** Read as the game comes to the front: the page may have changed them behind it. */
-    private fun loadPad() {
+    internal fun loadPad() {
         val values = ReaderSettings.fresh(this).all
         padPlaces = ButtonMap.padKeys(values, Console.KEY).mapValues { (_, ids) -> ids.map { ButtonMap.PAD_PLACES.indexOf(it) } }
         triggerKeys[0] = ButtonMap.PAD_INPUTS[ButtonMap.padSource(values, "l2", Console.KEY)] ?: -1
@@ -1850,7 +2058,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /**
      * True when [event], a press of a combo's button while the popup or lookup mode has the
      * buttons, is held back: it reaches the reader [CHORD_WAIT_MS] later, or as it is let go
-     * sooner, unless the combo is made meanwhile (chordKey drops it).
+     * sooner, unless the combo is made meanwhile (chordKey drops it). A press the reader has no
+     * use for then is the game's.
      */
     private fun readerHoldsBack(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -1859,16 +2068,52 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 if (code in readerWaiting) return true
                 if (event.repeatCount > 0 || !inChord(code)) return false
                 readerWaiting[code] = KeyEvent(event)
-                window.decorView.postDelayed({ readerWaiting.remove(code)?.let { ReaderGlue.onKey(it) } }, CHORD_WAIT_MS)
+                window.decorView.postDelayed({
+                    readerWaiting.remove(code)?.let { if (!takenLate(it)) pressInGame(code) }
+                }, CHORD_WAIT_MS)
                 return true
             }
             KeyEvent.ACTION_UP -> {
                 // Let go before the moment ended: its press first, then this release as usual.
-                readerWaiting.remove(code)?.let { ReaderGlue.onKey(it) }
-                return false
+                val press = readerWaiting.remove(code) ?: return false
+                if (takenLate(press)) return false
+                tapInGame(code)
+                return true
             }
         }
         return false
+    }
+
+    /** Offers a press that was held back to the reader, then to the button's own shortcut; false when it is the game's. */
+    private fun takenLate(press: KeyEvent) = ReaderGlue.onKey(press) || buttonAction(press)
+
+    /** A press that was held back goes to the game, which has it until the button is let go. */
+    private fun pressInGame(code: Int) {
+        if (PcFaceClick.takes(Console.KEY, code)) {
+            pcFaceClick.onButton(code, true)
+        } else {
+            heldKeys.add(code)
+            pressPad()
+            sendPad()
+        }
+    }
+
+    /** A button let go while its press was held back: the game has it for [CHORD_TAP_MS]. */
+    private fun tapInGame(code: Int) {
+        if (PcFaceClick.takes(Console.KEY, code)) {
+            pcFaceClick.tap()
+            return
+        }
+        heldKeys.add(code)
+        pressPad()
+        sendPad()
+        window.decorView.postDelayed({
+            if (code !in downKeys) {
+                heldKeys.remove(code)
+                pressPad()
+                sendPad()
+            }
+        }, CHORD_TAP_MS)
     }
 
     /**
@@ -1931,6 +2176,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             "reader_pause_stats" -> ReaderSession.toggleStatsPaused()
             "reader_sentence_card" -> ReaderSession.dispatch(ReaderSession.Command.SENTENCE_CARD)
             "reader_word_card" -> ReaderSession.dispatch(ReaderSession.Command.WORD_CARD)
+            "reader_undo_card" -> undoCard()
             "reader_backlog" -> backlogKey()
             "reader_close_popup" -> ReaderSession.dispatch(ReaderSession.Command.CLOSE_POPUP)
             "reader_next_choice" -> NextChoice.toggle()
@@ -1948,8 +2194,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    /**
+     * Lets go of everything the game has held. A stick or trigger moved back while a menu or another
+     * screen has the controller sends the game nothing: it would stay held until it is moved again.
+     */
+    private fun releasePad() {
+        heldKeys.clear()
+        heldAxes.clear()
+        sticks.fill(0)
+        pulled.fill(0)
+        triggers.fill(0)
+        pressPad()
+        if (started) sendPad()
+    }
+
+    /** Where the controller goes: the core (a test puts its own here, having no native library). */
+    internal var padTo: (Long, Int, Int, Int, Int, Int, Int) -> Unit = { bits, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger ->
+        GameNative.setPad(bits, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger)
+    }
+
     private fun sendPad() {
-        GameNative.setPad(buttons, sticks[0], sticks[1], sticks[2], sticks[3], triggers[0], triggers[1])
+        padTo(buttons, sticks[0], sticks[1], sticks[2], sticks[3], triggers[0], triggers[1])
     }
 
     /** Whether the device's own buttons come by their Nintendo letters (FaceButtons), read as the game comes to the front. */
@@ -1960,6 +2225,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun dispatchKeyEvent(raw: KeyEvent): Boolean {
         ocrSetup?.let { return it.sendKey(raw) }
+        if (steamKeyToMenu(raw)) return true
         // The face buttons by place, whatever the device's letters (FaceButtons).
         val event = FaceButtons.byPlace(raw, nintendoFace)
         // What is held, for the input drawn in lookup mode (nothing is kept unless that is on).
@@ -1993,6 +2259,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
             event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
         ) {
+            // The release of a press that closed the popup is the reader's, though no popup is open now.
+            if (event.action == KeyEvent.ACTION_UP && ReaderGlue.onKey(event)) return true
             return super.dispatchKeyEvent(event)
         }
         if (ReaderGlue.onKey(event)) return true
@@ -2007,34 +2275,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // A button of a combo: the game has it a moment late, unless the other one comes.
             chordWaiting.add(code)
             window.decorView.postDelayed({
-                if (chordWaiting.remove(code)) {
-                    if (pcFace) {
-                        pcFaceClick.onButton(code, true)
-                    } else {
-                        heldKeys.add(code)
-                        pressPad()
-                        sendPad()
-                    }
-                }
+                if (chordWaiting.remove(code)) pressInGame(code)
             }, CHORD_WAIT_MS)
             return true
         }
         if (event.action == KeyEvent.ACTION_UP && chordWaiting.remove(code)) {
             // Let go within that moment and no combo: a tap, the game's now, let go after a frame or two.
-            if (pcFace) {
-                pcFaceClick.tap()
-            } else {
-                heldKeys.add(code)
-                pressPad()
-                sendPad()
-                window.decorView.postDelayed({
-                    if (code !in downKeys) {
-                        heldKeys.remove(code)
-                        pressPad()
-                        sendPad()
-                    }
-                }, CHORD_TAP_MS)
-            }
+            tapInGame(code)
             return true
         }
         if (pcFace) {
@@ -2080,6 +2327,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         ocrSetup?.let { return it.sendMotion(event) }
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return super.dispatchGenericMotionEvent(event)
+        // Another window took the controller (a menu opened with a direction held). Android says so
+        // with the last position in the event: read as one, it would hold that direction again.
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            io.github.sommepo.furoshiki.reader.cursor.ReadMode.Input.motion(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+            // Let go of, not forgotten: a trigger still counted as down would make a combo of the next button.
+            for (code in triggersPast.toList()) chordKey(code, false, false, null)
+            triggersPast.clear()
+            stickToReader(emptySet(), event.deviceId)
+            stickAtReader.clear()
+            releasePad()
+            return true
+        }
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.Input.motion(
             event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y),
             event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ),
@@ -2144,12 +2403,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        /** The game in play in this process. */
+        @android.annotation.SuppressLint("StaticFieldLeak")
+        private var live: GameActivity? = null
+
         /** How long a button of a combo is held back from the game, for the other one to come (the desktop's 70 ms). */
         private const val CHORD_WAIT_MS = 70L
         /** How long the game has a button of a combo that was only tapped. */
         private const val CHORD_TAP_MS = 50L
         /** How long the game may take to stop before it is ended anyway. */
         private const val LEAVE_AT_MOST_MS = 4000L
+
+        /** The longest wait for a card that is being sent as the game ends. */
+        private const val CARD_AT_MOST_MS = 5000L
+        /** The same where the main thread waits. */
+        private const val CARD_AT_CLOSE_MS = 2000L
         /** Beyond the slots the menu shows: the state of the last quit. The desktop's number. */
         private const val RESUME_SLOT = 99
         private const val RESUME_SAVE_AT_MOST_MS = 2500L
@@ -2164,7 +2432,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         /** The Game menu's rows, by key ([showMenu]'s `returnTo`). */
         private const val MENU_RESUME = "resume"
         private const val MENU_BACKLOG = "backlog"
+        private const val MENU_UNDO_CARD = "undo_card"
+        private const val MENU_READ_TEXT = "read_text"
         private const val MENU_TEXT_AREA = "text_area"
+        /** The toolbar's arrow, in dp: what a finger has. */
+        private const val HANDLE_DP = 44
         private const val MENU_COUNT = "count"
         private const val MENU_FAST = "fast"
         private const val MENU_VOLUME = "volume"
@@ -2194,8 +2466,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         private const val DEAD_ZONE = 0.12f
 
         private const val KEY_PAD_MAP = "pad_map"
-        private const val KEY_DISC = "disc:"
-        private const val DISC_PREFS = "discs"
 
         /**
          * The old "Buttons" dialog of the game's menu kept one map for every console ("home",

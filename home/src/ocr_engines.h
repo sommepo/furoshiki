@@ -12,8 +12,10 @@
 // downloaded but copied from Windows 11's Snipping Tool into its folder (CopyOneOcr); Google Lens
 // has nothing to install. All of them are read by the program itself (ocr_local.h).
 
+#include <QFile>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 
@@ -55,7 +57,7 @@ struct Engine {
 /// Where an engine is kept: READER_OCR_ENGINE_DIR for meikiocr and READER_OCR_VOCR_DIR for VOCR6
 /// where they are set (tests), else <shared folder>/program/ocr/<id>.
 [[nodiscard]] QString Folder(const QString& id);
-/// The built-in engine that reads, from the one stored (Lines::Helper::builtin_engine): the one
+/// The built-in engine that reads, from the one stored (Lines::OcrSettings::builtin_engine): the one
 /// chosen, else meikiocr, or VOCR6 where only VOCR6 is downloaded (a device that read with it
 /// while VOCR6 was the default goes on with it).
 [[nodiscard]] QString Chosen(const QString& stored);
@@ -95,17 +97,22 @@ public:
 signals:
     /// Bytes come so far of all its files, and how many there are to come.
     void Progress(qint64 done, qint64 total);
-    /// It ended: installed, or not with what went wrong ("Couldn't download meikiocr …").
+    /// It ended: installed, or not with what went wrong ("Couldn't download meikiocr …"); an
+    /// empty `error` when it was cancelled.
     void Finished(bool ok, const QString& error);
 
 private:
     void Next();
     void Fail(const QString& error);
+    /// Ends the request under way and closes the file it writes, then removes what was downloaded:
+    /// Windows removes no folder with an open file in it.
+    void Drop();
     [[nodiscard]] QString Part() const;
 
     Engine engine;
     QNetworkAccessManager* net{};
     QNetworkReply* reply{};
+    QPointer<QFile> writing; ///< The file the request's answer goes to
     int at{};
     qint64 done_before{};
     bool running{};

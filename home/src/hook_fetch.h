@@ -31,6 +31,8 @@ inline const QString LunaVersion = QStringLiteral("12.1.3.9");
 
 [[nodiscard]] QString HooksFolder(const QString& shared);
 [[nodiscard]] QString ScriptsFolder(const QString& shared);
+/// Puts the folder `from` in the place of `to`. Where that can't be done, `to` stays as it was.
+[[nodiscard]] bool ReplaceFolder(const QString& from, const QString& to);
 /// frida-inject: READER_HOME_FRIDA_INJECT, else hooks/ beside the program, else the fetched one.
 /// Empty when there is none.
 [[nodiscard]] QString FridaInject(const QString& shared);

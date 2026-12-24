@@ -1,0 +1,514 @@
+{
+ "source": {
+  "vndb": "v96",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c1156",
+   "kind": "person",
+   "name": "葵 日向",
+   "family": "葵",
+   "given": "日向",
+   "reading": "あおい ひなた",
+   "family_reading": "あおい",
+   "given_reading": "ひなた",
+   "romaji": "Aoi Hinata",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1163",
+   "kind": "person",
+   "name": "ヒィ",
+   "reading": "ヒィ",
+   "romaji": "He",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1166",
+   "kind": "person",
+   "name": "イシュタル",
+   "reading": "イシュタル",
+   "romaji": "Ishtar",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2363",
+   "kind": "person",
+   "name": "イシュタル",
+   "reading": "イシュタル",
+   "romaji": "Ishtar",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1157",
+   "kind": "person",
+   "name": "川原 朔夜",
+   "family": "川原",
+   "given": "朔夜",
+   "reading": "かわはら さくや",
+   "family_reading": "かわはら",
+   "given_reading": "さくや",
+   "romaji": "Kawahara Sakuya",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1158",
+   "kind": "person",
+   "name": "葵 夢月",
+   "family": "葵",
+   "given": "夢月",
+   "reading": "あおい むつき",
+   "family_reading": "あおい",
+   "given_reading": "むつき",
+   "romaji": "Aoi Mutsuki",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1161",
+   "kind": "person",
+   "name": "天音 弥生",
+   "family": "天音",
+   "given": "弥生",
+   "reading": "あまね やよい",
+   "family_reading": "あまね",
+   "given_reading": "やよい",
+   "romaji": "Amane Yayoi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1162",
+   "kind": "person",
+   "name": "エンリル",
+   "reading": "エンリル",
+   "romaji": "Enlil",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15814",
+   "kind": "person",
+   "name": "エア",
+   "reading": "エア",
+   "romaji": "Ea",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c2372",
+   "kind": "person",
+   "name": "井澤 奈美",
+   "family": "井澤",
+   "given": "奈美",
+   "reading": "いざわ なみ",
+   "family_reading": "いざわ",
+   "given_reading": "なみ",
+   "romaji": "Izawa Nami",
+   "aliases": [
+    {
+     "text": "エレシュキガル",
+     "reading": "エレシュキガル"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c2437",
+   "kind": "person",
+   "name": "アイゼーア・ナージ",
+   "reading": "アイゼーア・ナージ",
+   "romaji": "Isaiah Nagy",
+   "aliases": [
+    {
+     "text": "ディルムン",
+     "reading": "ディルムン"
+    },
+    {
+     "text": "預言者イザヤ",
+     "reading": "よげんしゃイザヤ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c1159",
+   "kind": "person",
+   "name": "綾瀬 みか",
+   "family": "綾瀬",
+   "given": "みか",
+   "reading": "あやせ みか",
+   "family_reading": "あやせ",
+   "given_reading": "みか",
+   "romaji": "Ayase Mika",
+   "aliases": [
+    {
+     "text": "マグダレーン",
+     "reading": "マグダレーン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1160",
+   "kind": "person",
+   "name": "宮田 浩介",
+   "family": "宮田",
+   "given": "浩介",
+   "reading": "みやた こうすけ",
+   "family_reading": "みやた",
+   "given_reading": "こうすけ",
+   "romaji": "Miyata Kousuke",
+   "aliases": [
+    {
+     "text": "エクエス",
+     "reading": "エクエス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1164",
+   "kind": "person",
+   "name": "篠塚 真佐実",
+   "family": "篠塚",
+   "given": "真佐実",
+   "reading": "しのずか まさみ",
+   "family_reading": "しのずか",
+   "given_reading": "まさみ",
+   "romaji": "Shinozuka Masami",
+   "aliases": [
+    {
+     "text": "エル",
+     "reading": "エル"
+    },
+    {
+     "text": "サミ",
+     "reading": "サミ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1165",
+   "kind": "person",
+   "name": "篠塚 真佑実",
+   "family": "篠塚",
+   "given": "真佑実",
+   "reading": "しのずか まゆみ",
+   "family_reading": "しのずか",
+   "given_reading": "まゆみ",
+   "romaji": "Shinozuka Mayumi",
+   "aliases": [
+    {
+     "text": "アル",
+     "reading": "アル"
+    },
+    {
+     "text": "ユミ",
+     "reading": "ユミ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2364",
+   "kind": "person",
+   "name": "Kawahara Tooru",
+   "family": "Kawahara",
+   "given": "Tooru",
+   "romaji": "Kawahara Tooru",
+   "aliases": [
+    {
+     "text": "ナブー",
+     "reading": "ナブー"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c2365",
+   "kind": "person",
+   "name": "Igarashi Kousaku",
+   "family": "Igarashi",
+   "given": "Kousaku",
+   "romaji": "Igarashi Kousaku",
+   "aliases": [
+    {
+     "text": "ネルガル",
+     "reading": "ネルガル"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c2367",
+   "kind": "person",
+   "name": "ニンギルス",
+   "reading": "ニンギルス",
+   "romaji": "Ningirsu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2368",
+   "kind": "person",
+   "name": "葵 光彦",
+   "family": "葵",
+   "given": "光彦",
+   "reading": "あおい みつひこ",
+   "family_reading": "あおい",
+   "given_reading": "みつひこ",
+   "romaji": "Aoi Mitsuhiko",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2369",
+   "kind": "person",
+   "name": "アンドラス",
+   "reading": "アンドラス",
+   "romaji": "Andras",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2371",
+   "kind": "person",
+   "name": "ジキジータ",
+   "reading": "ジキジータ",
+   "romaji": "Chiquitita",
+   "aliases": [
+    {
+     "text": "稲垣",
+     "reading": "いながき"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2373",
+   "kind": "person",
+   "name": "レム",
+   "reading": "レム",
+   "romaji": "LEM",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c2438",
+   "kind": "person",
+   "name": "綿津見 恵",
+   "family": "綿津見",
+   "given": "恵",
+   "reading": "わだつみ めぐみ",
+   "family_reading": "わだつみ",
+   "given_reading": "めぐみ",
+   "romaji": "Wadatsumi Megumi",
+   "aliases": [
+    {
+     "text": "エア",
+     "reading": "エア"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15808",
+   "kind": "person",
+   "name": "稲垣",
+   "reading": "いながき",
+   "romaji": "Inagaki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15809",
+   "kind": "person",
+   "name": "葵 媛景",
+   "family": "葵",
+   "given": "媛景",
+   "reading": "あおい ひめか",
+   "family_reading": "あおい",
+   "given_reading": "ひめか",
+   "romaji": "Aoi Himeka",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15856",
+   "kind": "person",
+   "name": "シン",
+   "reading": "シン",
+   "romaji": "Sin",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c2366",
+   "kind": "person",
+   "name": "タンムーズ",
+   "reading": "タンムーズ",
+   "romaji": "Tammuz",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2370",
+   "kind": "person",
+   "name": "柊 みどり",
+   "family": "柊",
+   "given": "みどり",
+   "reading": "ひいらぎ みどり",
+   "family_reading": "ひいらぎ",
+   "given_reading": "みどり",
+   "romaji": "Hiiragi Midori",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c83423",
+   "kind": "person",
+   "name": "宮田 政行",
+   "family": "宮田",
+   "given": "政行",
+   "reading": "みやた まさゆき",
+   "family_reading": "みやた",
+   "given_reading": "まさゆき",
+   "romaji": "Miyata Masayuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c83424",
+   "kind": "person",
+   "name": "篠塚 拓哉",
+   "family": "篠塚",
+   "given": "拓哉",
+   "reading": "しのずか たくや",
+   "family_reading": "しのずか",
+   "given_reading": "たくや",
+   "romaji": "Shinozuka Takuya",
+   "aliases": [
+    {
+     "text": "篠塚博士",
+     "reading": "しのずかはかせ"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c83425",
+   "kind": "person",
+   "name": "フラウロス",
+   "reading": "フラウロス",
+   "romaji": "Flauros",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  }
+ ]
+}

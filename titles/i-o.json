@@ -1,0 +1,21 @@
+{
+ "title": "I/O",
+ "english": "I/O",
+ "ids": [
+  "SLPM-66272"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v96",
+ "jiten": 123719,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 2.85,
+  "words": 327126,
+  "decks": [
+   123719
+  ],
+  "fetched": "2026-12-21"
+ }
+}

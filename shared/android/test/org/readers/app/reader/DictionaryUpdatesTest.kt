@@ -86,14 +86,6 @@ class DictionaryUpdatesTest {
         assertFalse(folds.has("Old [1]"))
     }
 
-    @Test
-    fun readBoundedCapsResponseSizeWithoutApi33ReadNBytes() {
-        val small = "hello".toByteArray()
-        assertEquals("hello", DictionaryUpdates.readBounded(small.inputStream(), 16).decodeToString())
-        val big = ByteArray(20_000) { 'a'.code.toByte() }
-        assertEquals(10_000, DictionaryUpdates.readBounded(big.inputStream(), 10_000).size)
-    }
-
     private fun zipFile(folder: File, name: String, vararg entries: Pair<String, String>): File {
         folder.mkdirs()
         val file = File(folder, name)
@@ -211,8 +203,8 @@ class DictionaryUpdatesTest {
                     cache,
                     keepGoing = { !importStarted }
                 )
-                fail("expected RecommendedDictionaries.Cancelled")
-            } catch (_: RecommendedDictionaries.Cancelled) {
+                fail("expected Net.Cancelled")
+            } catch (_: Net.Cancelled) {
                 // expected
             }
             val now = db.dictionaries()
@@ -287,7 +279,7 @@ class DictionaryUpdatesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val work = java.nio.file.Files.createTempDirectory("dict-check-fail").toFile()
         val prevFetcher = DictionaryUpdates.fetcher
-        val prevOpener = RecommendedDictionaries.connectionOpener
+        val prevOpener = Net.connectionOpener
         try {
             val responses = mapOf(
                 "https://example.org/offline.json" to null,
@@ -318,7 +310,7 @@ class DictionaryUpdatesTest {
                 context.resources.getQuantityString(R.plurals.reader_dict_updates_failed, 4, 4)
             )
 
-            // Real loopback HTTP -> HTTPS redirect test against RecommendedDictionaries.download:
+            // Real loopback HTTP -> HTTPS redirect test against Net.download:
             val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getLoopbackAddress())
             val port = server.localPort
             val thread = Thread {
@@ -336,12 +328,12 @@ class DictionaryUpdatesTest {
             try {
                 val out = File(work, "redir.zip")
                 try {
-                    RecommendedDictionaries.download("http://127.0.0.1:$port/index.zip", out)
+                    Net.download("http://127.0.0.1:$port/index.zip", out)
                     fail("expected connection failure after following redirect to port 1")
-                } catch (e: RecommendedDictionaries.DownloadException) {
+                } catch (e: Net.DownloadException) {
                     assertEquals(
                         "must follow http->https redirect instead of stopping at HTTP 301",
-                        RecommendedDictionaries.Problem.NO_CONNECTION,
+                        Net.Problem.NO_CONNECTION,
                         e.problem
                     )
                 }
@@ -365,7 +357,7 @@ class DictionaryUpdatesTest {
                 }
 
             val seen = ArrayList<String>()
-            RecommendedDictionaries.connectionOpener = { url ->
+            Net.connectionOpener = { url ->
                 seen += url.toString()
                 when (url.toString()) {
                     "http://example.org/index.json" -> fakeConn(url, 301, location = "https://example.org/index.json")
@@ -382,7 +374,7 @@ class DictionaryUpdatesTest {
             assertEquals(listOf("http://example.org/index.json", "https://example.org/index.json"), seen)
 
             val downloaded = File(work, "followed.zip")
-            RecommendedDictionaries.download("http://example.org/dict.zip", downloaded)
+            Net.download("http://example.org/dict.zip", downloaded)
             assertEquals("ZIPBYTES", downloaded.readText())
 
             // HTTP 503, https->http downgrade and file:// redirects all return null (counted as failed).
@@ -390,7 +382,7 @@ class DictionaryUpdatesTest {
             assertNull(DictionaryUpdates.fetch("https://example.org/downgrade"))
             assertNull(DictionaryUpdates.fetch("http://example.org/file-redir"))
         } finally {
-            RecommendedDictionaries.connectionOpener = prevOpener
+            Net.connectionOpener = prevOpener
             DictionaryUpdates.fetcher = prevFetcher
             work.deleteRecursively()
         }

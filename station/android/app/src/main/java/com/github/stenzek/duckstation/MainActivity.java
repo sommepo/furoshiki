@@ -17,7 +17,6 @@ import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.ListView;
 import android.widget.Toast;
 
@@ -94,8 +93,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setTheme() {
-        // Reader fork: dark unless chosen otherwise, as the PlayStation-style home is.
-        String theme = PreferenceManager.getDefaultSharedPreferences(this).getString("Main/Theme", "dark");
+        String theme = PreferenceManager.getDefaultSharedPreferences(this).getString("Main/Theme", "follow_system");
         if (theme == null)
             return;
 
@@ -160,14 +158,6 @@ public class MainActivity extends AppCompatActivity {
         // Set up game list view.
         mGameList = new GameList(this);
         mGameList.addRefreshListener(() -> updateGameListFragment(true));
-        // Reader fork: the PlayStation-style home lies over the game list (reader/ui/PsHome.kt).
-        mGameList.addRefreshListener(() -> {
-            mGamesLookedThrough = true;
-            if (mHome != null)
-                mHome.gamesChanged();
-        });
-        if (com.github.stenzek.duckstation.reader.ui.PsHome.enabled(this))
-            showHome(true);
         mGameListFragment = new GameListFragment(this);
         mGameGridFragment = new GameGridFragment(this);
         mEmptyGameListFragment = new EmptyGameListFragment(this);
@@ -187,11 +177,6 @@ public class MainActivity extends AppCompatActivity {
         AndroidHostInterface.getInstance().setContext(this);
         mGameList.refresh(false, false, this);
         UpdateNotes.displayUpdateNotes(this);
-        // Reader fork: the first settings this app makes by the device, and the reader's first
-        // questions, once, here rather than over a game.
-        com.github.stenzek.duckstation.reader.ReaderGlue.keepFirstSettings(this);
-        ControllerAutoMapper.mapBuiltInControlsOnce(this);
-        com.github.stenzek.duckstation.reader.ReaderGlue.offerStart(this);
     }
 
     public void startAddGameDirectory() {
@@ -260,24 +245,6 @@ public class MainActivity extends AppCompatActivity {
             return true;
         } else if (id == R.id.action_show_version) {
             showVersion();
-            return true;
-        } else if (id == R.id.action_playstation_home) {  // Reader fork: the home back
-            showHome(true);
-            return true;
-        } else if (id == R.id.action_reader_settings) {  // Reader fork: the reader's pages
-            com.github.stenzek.duckstation.reader.ReaderGlue.openPage(this, "settings");
-            return true;
-        } else if (id == R.id.action_reader_stats) {
-            com.github.stenzek.duckstation.reader.ReaderGlue.openPage(this, "stats");
-            return true;
-        } else if (id == R.id.action_reader_games) {
-            com.github.stenzek.duckstation.reader.ReaderGlue.openPage(this, "games");
-            return true;
-        } else if (id == R.id.action_reader_dictionaries) {
-            com.github.stenzek.duckstation.reader.ReaderGlue.openPage(this, "dictionaries");
-            return true;
-        } else if (id == R.id.action_reader_anki) {
-            com.github.stenzek.duckstation.reader.ReaderGlue.openPage(this, "anki");
             return true;
         } else if (id == R.id.action_github_respository) {
             openGithubRepository();
@@ -431,106 +398,6 @@ public class MainActivity extends AppCompatActivity {
         }
 
         menu.show();
-    }
-
-    // Reader fork: the PlayStation-style home (reader/ui/PsHome.kt), over the game list, which
-    // does what it asks.
-    private com.github.stenzek.duckstation.reader.ui.PsHome mHome;
-    private boolean mGamesLookedThrough = false;
-
-    private final com.github.stenzek.duckstation.reader.ui.PsHome.Host mHomeHost =
-            new com.github.stenzek.duckstation.reader.ui.PsHome.Host() {
-        @Override
-        public java.util.List<com.github.stenzek.duckstation.reader.ui.PsHome.Game> games() {
-            final java.util.ArrayList<com.github.stenzek.duckstation.reader.ui.PsHome.Game> games = new java.util.ArrayList<>();
-            for (int i = 0; i < mGameList.getEntryCount(); i++) {
-                final GameListEntry entry = mGameList.getEntry(i);
-                final String region = entry.getRegion() != null ? entry.getRegion().name().replace('_', '-') : null;
-                games.add(new com.github.stenzek.duckstation.reader.ui.PsHome.Game(entry.getPath(), entry.getCode(),
-                        entry.getTitle(), region, entry.getSize(), entry.getCoverPath()));
-            }
-            return games;
-        }
-
-        @Override
-        public boolean gamesReady() {
-            return mGamesLookedThrough || mGameList.getEntryCount() > 0;
-        }
-
-        @Override
-        public void perform(String action, String path) {
-            switch (action) {
-                case "start":
-                    startEmulation(path, shouldResumeStateByDefault());
-                    break;
-                case "file":
-                    startStartFile();
-                    break;
-                case "console":
-                    startEmulation(null, false);
-                    break;
-                case "resume":
-                    startEmulation(null, true);
-                    break;
-                case "settings":
-                    startActivityForResult(new Intent(MainActivity.this, SettingsActivity.class), REQUEST_SETTINGS);
-                    break;
-                case "controllers":
-                    startActivity(new Intent(MainActivity.this, ControllerSettingsActivity.class));
-                    break;
-                case "folders":
-                    startActivityForResult(new Intent(MainActivity.this, GameDirectoriesActivity.class), REQUEST_EDIT_GAME_DIRECTORIES);
-                    break;
-                case "refresh":
-                    mGameList.refresh(false, false, MainActivity.this);
-                    break;
-                case "bios":
-                    importBIOSImage();
-                    break;
-                case "cards":
-                    startActivity(new Intent(MainActivity.this, MemoryCardEditorActivity.class));
-                    break;
-                case "classic":
-                    showHome(false);
-                    break;
-            }
-        }
-    };
-
-    private void showHome(boolean show) {
-        com.github.stenzek.duckstation.reader.ui.PsHome.setEnabled(this, show);
-        if (show) {
-            if (mHome == null) {
-                mHome = new com.github.stenzek.duckstation.reader.ui.PsHome(this, mHomeHost);
-                addContentView(mHome, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
-            }
-            mHome.setVisibility(View.VISIBLE);
-            mHome.gamesChanged();
-            mHome.requestFocus();
-            if (getSupportActionBar() != null)
-                getSupportActionBar().hide();
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
-                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
-                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN |
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        } else {
-            if (mHome != null)
-                mHome.setVisibility(View.GONE);
-            if (getSupportActionBar() != null)
-                getSupportActionBar().show();
-            getWindow().getDecorView().setSystemUiVisibility(0);
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        // Reader fork: the home keeps the keys of a controller when the app comes back.
-        if (mHome != null && mHome.getVisibility() == View.VISIBLE) {
-            mHome.requestFocus();
-            mHome.invalidate();
-        }
     }
 
     public boolean startEmulation(String bootPath, boolean resumeState) {

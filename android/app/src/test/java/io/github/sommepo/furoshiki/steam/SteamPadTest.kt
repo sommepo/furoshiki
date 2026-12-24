@@ -6,39 +6,77 @@ package io.github.sommepo.furoshiki.steam
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
+import io.github.sommepo.furoshiki.reader.TestData
 
-/** Made-up state reports of the Steam Controller (2026), read as the desktop's bridge reads them. */
+/** The Steam Controller's reports as Android gets them from the shared decoder: the cases of shared/testdata/steam_pad.json. */
 class SteamPadTest {
     private class Heard : SteamPad.Sink {
         val said = ArrayList<String>()
-        var moved = intArrayOf(0, 0)
-        override fun button(button: SteamPad.Button, down: Boolean) { said += "$button ${if (down) "down" else "up"}" }
+        var x = 0
+        var y = 0
+        var turned = 0
+        private fun way(down: Boolean) = if (down) "down" else "up"
+        override fun button(button: SteamPad.Button, down: Boolean) { said += "$button ${way(down)}" }
         override fun axis(axis: SteamPad.Axis, value: Int) { said += "$axis $value" }
-        override fun pointerTouch(touching: Boolean) { said += "touch $touching" }
-        override fun pointerMove(dx: Int, dy: Int) { moved = intArrayOf(moved[0] + dx, moved[1] + dy) }
-        override fun pointerClick(left: Boolean, down: Boolean) { said += "click ${if (left) "left" else "right"} $down" }
-        override fun wheel(amount: Int) { said += "wheel $amount" }
+        override fun pointerTouch(touching: Boolean) { said += if (touching) "touch" else "touch ends" }
+        override fun pointerMove(dx: Int, dy: Int) { x += dx; y += dy }
+        override fun pointerClick(left: Boolean, down: Boolean) { said += "click ${if (left) "left" else "right"} ${way(down)}" }
+        override fun wheel(amount: Int) { turned += amount }
+
+        fun all(): List<String> = said + listOfNotNull("move $x $y".takeIf { x != 0 || y != 0 }, "wheel $turned".takeIf { turned != 0 })
     }
 
-    private fun report(
-        buttons: Long = 0, leftX: Int = 0, leftY: Int = 0, triggerLeft: Int = 0,
-        rightPadX: Int = 0, rightPadY: Int = 0, leftPadY: Int = 0,
-    ): ByteArray {
-        val data = ByteArray(SteamPad.STATE_LENGTH + 4)
-        data[0] = SteamPad.STATE_REPORT.toByte()
-        for (i in 0..3) data[2 + i] = ((buttons shr (8 * i)) and 0xFF).toByte()
-        fun put(at: Int, value: Int) {
-            data[at] = (value and 0xFF).toByte()
-            data[at + 1] = ((value shr 8) and 0xFF).toByte()
+    private fun report(step: JSONObject): ByteArray {
+        val data = ByteArray(46)
+        data[0] = 0x42
+        val buttons = step.optLong("buttons")
+        for (i in 0..3) data[2 + i] = (buttons shr (8 * i)).toByte()
+        for ((key, at) in listOf("lt" to 6, "rt" to 8, "lx" to 10, "ly" to 12, "rx" to 14, "ry" to 16, "leftY" to 20, "padX" to 24, "padY" to 26)) {
+            data[at] = step.optInt(key).toByte()
+            data[at + 1] = (step.optInt(key) shr 8).toByte()
         }
-        put(6, triggerLeft)
-        put(10, leftX)
-        put(12, leftY)
-        put(20, leftPadY)
-        put(24, rightPadX)
-        put(26, rightPadY)
         return data
+    }
+
+    @Test
+    fun everyCaseSaysWhatItShould() {
+        val wrong = ArrayList<String>()
+        val cases = TestData.read("steam_pad").getJSONArray("cases")
+        assertTrue(cases.length() >= 11)
+        for (at in 0 until cases.length()) {
+            val case = cases.getJSONObject(at)
+            val given = case.optJSONObject("tuning") ?: JSONObject()
+            val usual = SteamPad.Tuning()
+            val pad = SteamPad(
+                usual.copy(
+                    swipePixels = given.optDouble("swipe", usual.swipePixels),
+                    acceleration = given.optDouble("acceleration", usual.acceleration),
+                    smoothing = given.optDouble("smoothing", usual.smoothing),
+                    trackball = given.optBoolean("trackball", true),
+                    friction = given.optDouble("friction", usual.friction),
+                    haptics = given.optBoolean("haptics", true),
+                    tickMicros = given.optInt("tick", usual.tickMicros),
+                    clickMicros = given.optInt("click", usual.clickMicros),
+                ),
+            )
+            val steps = case.getJSONArray("steps")
+            for (number in 0 until steps.length()) {
+                val step = steps.getJSONObject(number)
+                val heard = Heard()
+                repeat(step.optInt("repeat", 1)) {
+                    if (step.optBoolean("gone")) pad.release(heard) else assertTrue(pad.report(report(step), sink = heard))
+                    while (true) {
+                        val pulse = pad.takePulse() ?: break
+                        heard.said += "tick ${if (pulse.side == 0) "right" else "left"} ${pulse.micros}"
+                    }
+                }
+                val says = step.getJSONArray("says").let { list -> List(list.length()) { list.getString(it) } }
+                if (says != heard.all()) wrong += "${case.getString("what")}, step $number: $says, not ${heard.all()}"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     @Test
@@ -51,99 +89,8 @@ class SteamPadTest {
     }
 
     @Test
-    fun buttonsAreSaidAsTheyChangeTheGripsAndDotsAmongThem() {
-        val heard = Heard()
-        val pad = SteamPad()
-        pad.report(report(), sink = heard)
-        heard.said.clear()
-        pad.report(report(buttons = 0x01L or 0x00020000L or 0x10L), sink = heard)
-        assertEquals(listOf("A down", "GRIP1 down", "DOTS down"), heard.said)
-        heard.said.clear()
-        pad.report(report(buttons = 0x00020000L), sink = heard)
-        assertEquals(listOf("A up", "DOTS up"), heard.said)
-        // Menu (☰, 0x40) is Start and View (⧉, 0x4000) is Back, as in the hand.
-        heard.said.clear()
-        pad.report(report(buttons = 0x40L or 0x4000L), sink = heard)
-        assertTrue("START down" in heard.said && "BACK down" in heard.said && "GRIP1 up" in heard.said)
-    }
-
-    @Test
-    fun aStickUpIsNegativeAndARestingSticksWanderIsNotSaid() {
-        val heard = Heard()
-        val pad = SteamPad()
-        pad.report(report(leftX = 0, leftY = 20000), sink = heard)
-        assertTrue("LEFT_Y -20000" in heard.said)
-        heard.said.clear()
-        pad.report(report(leftX = 50, leftY = 20040), sink = heard)
-        assertTrue(heard.said.none { it.startsWith("LEFT_") })
-        pad.report(report(leftX = 0, leftY = 20000, triggerLeft = 32767), sink = heard)
-        assertTrue("LEFT_TRIGGER 32767" in heard.said)
-    }
-
-    @Test
-    fun theRightPadPointsAndItsPressIsTheLeftClick() {
-        val heard = Heard()
-        val pad = SteamPad(SteamPad.Tuning(trackball = false, haptics = false))
-        val touch = SteamPad.RIGHT_PAD_TOUCH
-        pad.report(report(buttons = touch, rightPadX = 0, rightPadY = 0), sink = heard)
-        assertTrue("touch true" in heard.said)
-        // Rightwards and upwards on the pad: the pointer goes right and up (y negative).
-        for (step in 1..20) pad.report(report(buttons = touch, rightPadX = step * 1000, rightPadY = step * 600), sink = heard)
-        assertTrue(heard.moved[0] > 0)
-        assertTrue(heard.moved[1] < 0)
-        pad.report(report(buttons = touch or SteamPad.RIGHT_PAD_CLICK, rightPadX = 20000, rightPadY = 12000), sink = heard)
-        assertTrue("click left true" in heard.said)
-        pad.report(report(), sink = heard)
-        assertTrue("click left false" in heard.said)
-        assertTrue("touch false" in heard.said)
-    }
-
-    @Test
-    fun aFlickRollsOnAfterTheFingerLeaves() {
-        val heard = Heard()
-        val pad = SteamPad(SteamPad.Tuning(trackball = true, haptics = false))
-        val touch = SteamPad.RIGHT_PAD_TOUCH
-        pad.report(report(buttons = touch), sink = heard)
-        for (step in 1..6) pad.report(report(buttons = touch, rightPadX = step * 5000), sink = heard)
-        val atLift = heard.moved[0]
-        repeat(20) { pad.report(report(), sink = heard) }
-        assertTrue(heard.moved[0] > atLift)
-    }
-
-    @Test
-    fun theLeftPadIsAWheelAndItsPressTheOtherButton() {
-        val heard = Heard()
-        val pad = SteamPad(SteamPad.Tuning(haptics = false))
-        val touch = SteamPad.LEFT_PAD_TOUCH
-        pad.report(report(buttons = touch, leftPadY = 0), sink = heard)
-        pad.report(report(buttons = touch, leftPadY = 20000), sink = heard)
-        assertTrue(heard.said.any { it.startsWith("wheel ") && it.removePrefix("wheel ").toInt() > 0 })
-        pad.report(report(buttons = touch or SteamPad.LEFT_PAD_CLICK, leftPadY = 20000), sink = heard)
-        assertTrue("click right true" in heard.said)
-    }
-
-    @Test
-    fun goneLetsGoOfEverything() {
-        val heard = Heard()
-        val pad = SteamPad()
-        pad.report(report(buttons = 0x01L or SteamPad.RIGHT_PAD_TOUCH, leftX = 30000), sink = heard)
-        heard.said.clear()
-        pad.release(heard)
-        assertTrue("A up" in heard.said)
-        assertTrue("LEFT_X 0" in heard.said)
-        assertTrue("touch false" in heard.said)
-    }
-
-    @Test
     fun theDescriptorWithTheStateReportIsKnown() {
         assertTrue(SteamUsb.hasStateReport(byteArrayOf(0x06, 0x00, 0xFF.toByte(), 0x85.toByte(), 0x42, 0x09)))
         assertFalse(SteamUsb.hasStateReport(byteArrayOf(0x06, 0x00, 0xFF.toByte(), 0x85.toByte(), 0x01)))
-    }
-
-    @Test
-    fun theMessagesAreTheDesktops() {
-        assertEquals(listOf<Byte>(1, 0x87.toByte(), 3, 9, 0, 0), SteamPad.LIZARD_OFF.toList())
-        val tick = SteamPad.hapticMessage(SteamPad.Pulse(1, 0x0384))
-        assertEquals(listOf<Byte>(0x81.toByte(), 1, 0x84.toByte(), 0x03, 0, 0, 1, 0), tick.toList())
     }
 }

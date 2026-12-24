@@ -5,8 +5,8 @@
 
     tools/scripts-index.py FOLDER --system NAME [--check]
 
-The forks' tools/reader/scripts-index.py for any console: Station's and Azahar's, which have
-none, and Furoshiki's published tree (tools/public-tree.py makes its lists with this). Reads
+One tool for every console, and for Furoshiki's published tree (tools/public-tree.py makes its
+lists with this). Reads
 every <ID>.lua in FOLDER and writes FOLDER/index.json: for each script the game's ID, what
 its first lines say of it (title, reads, version, api), and the name, size and SHA-256 of
 the script and of every data file it asks for with reader.data("name") (<ID>.name beside
@@ -28,7 +28,7 @@ Reader::ConsoleTraits::ScriptSystem says it (ps1, ps2, psp, dreamcast, 3ds).
 An ID is what the console's game IDs look like in the forks: a disc's serial (SLPS-01794,
 SLPM-65550, ULJM05718, HDR-0072, T14301M) or a 3DS title ID (0004000000088A00), capitals,
 digits and hyphens, four to sixteen, with a digit among them; or a DS cartridge's game code,
-four capitals (AWIJ); or a PC engine game's name (system4, bgi), capitals, digits and underscores,
+four capitals (AWIJ); or a PC engine game's name (system4, bgi, lucifen, kirikiri, nscripter), capitals, digits and underscores,
 four to thirty-two (RANCE01, SUBARASHIKIHIBI10TH).
 
 The apps fetch the list from the published repository and each file from beside it, and check
@@ -45,9 +45,9 @@ from pathlib import Path
 
 FORMAT = 1
 NAME = re.compile(r"^((?=[A-Z-]*[0-9])[A-Z0-9][A-Z0-9-]{3,15}|[A-Z]{4})\.lua$")
-# A PC engine game's name: the game ID patterns of the System 4 and BGI cores.
+# A PC engine game's name: the game ID patterns of the System 4, BGI, Lucifen, KiriKiri and NScripter cores.
 ENGINE_GAME = re.compile(r"^([A-Z0-9][A-Z0-9_]{3,31})\.lua$")
-ENGINE_CONSOLES = {"system4", "bgi"}
+ENGINE_CONSOLES = {"system4", "bgi", "lucifen", "kirikiri", "nscripter"}
 HEADER = re.compile(r"^--\s*reader:\s*(\S+)\s+(.*?)\s*$")
 DATA = re.compile(r"""reader\.data\(\s*["']([A-Za-z0-9_.-]+)["']\s*\)""")
 NAMES = re.compile(r"^names-[a-z0-9][a-z0-9-]*\.zip$")

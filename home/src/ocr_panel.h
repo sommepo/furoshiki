@@ -28,9 +28,9 @@ class Download;
  * Settings › OCR, drawn as the Game scripts and Saves pages are. Games: every game set up for OCR
  * (a core's game in sources.json's "games", a window read by OCR in its "titles"), with its switch,
  * its text areas and its removal. Engines: where OCR runs (the built-in meikiocr, downloaded and
- * removed here; the OCR helper with its engine; on the dev line the OCR service), one chosen.
+ * removed here; on the dev line the OCR service with its engine), one chosen.
  * Everything is read from and written to program/sources.json (line_titles.h); the library's names,
- * pictures and the OCR helper's settings window are the page's callbacks.
+ * pictures and the OCR service's settings window are the page's callbacks.
  */
 class OcrPanel : public QWidget {
 public:
@@ -59,7 +59,7 @@ public:
     std::function<QString(const QString& console)> system_of;
     /// A game's name as the library shows it, where the library has it.
     std::function<QString(const QString& id, const QString& title)> name_of;
-    /// The settings window of the OCR helper (1) or the OCR service (2): address, source, token.
+    /// The wizard's step that chooses the engine (1), or the OCR service's (2): address, source, token.
     std::function<void(int which)> open_settings;
     /// sources.json was changed here (a game's switch, areas or removal; where OCR runs), or an
     /// engine was downloaded or removed. `titles`: a window read by OCR was taken off the list,
@@ -124,7 +124,7 @@ private:
     void CancelDownload();
     void AskRemoveEngine(Engine engine);
     void ChooseServiceEngine();
-    /// The id of a built-in engine in OcrEngines and in Lines::Helper::builtin_engine.
+    /// The id of a built-in engine in OcrEngines and in Lines::OcrSettings::builtin_engine.
     [[nodiscard]] static QString IdOf(Engine engine);
     /// Whether the engine can read now (downloaded, copied, or Google Lens).
     [[nodiscard]] bool Ready(Engine engine) const;

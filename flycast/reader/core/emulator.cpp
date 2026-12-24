@@ -188,9 +188,6 @@ void GameStarted() {
 std::string g_synced_game;
 
 std::string DeviceName() {
-#if defined(__ANDROID__)
-    return "Android";
-#else
     const char* name = std::getenv("COMPUTERNAME");
     if (name == nullptr || *name == '\0') {
         name = std::getenv("HOSTNAME");
@@ -211,7 +208,6 @@ std::string DeviceName() {
             return host;
         }
     }
-#endif
     return "Computer";
 #endif
 }

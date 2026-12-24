@@ -68,6 +68,11 @@ bool EnsureSaveSync();
 void BeforeMemoryCard(int slot, const std::string& path);
 /// The game's card was written to its file (save sync sends it a moment later).
 void OnMemoryCardWritten(const std::string& path);
+/// A changed card could not be written. Its changes are kept in memory and tried again.
+void OnMemoryCardWriteFailed(const std::string& path);
+/// A game's card is there but cannot be read: the game does not start, or, when only the disc
+/// was changed, its slot is left empty.
+void OnMemoryCardUnreadable(const std::string& path);
 /// The file a game's own card in the first slot is kept in when save sync is built in:
 /// "saves/<serial>/<serial>_1.mcd" in the app's data folder. Empty otherwise (the emulator's
 /// own place is used then), and when the serial cannot name a folder.

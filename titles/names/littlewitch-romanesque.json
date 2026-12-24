@@ -1,0 +1,332 @@
+{
+ "source": {
+  "vndb": "v575",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c14709",
+   "kind": "person",
+   "name": "ドミノ",
+   "reading": "ドミノ",
+   "romaji": "Domino",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9845",
+   "kind": "person",
+   "name": "アリア・ヴァンクリフ",
+   "reading": "アリア・ヴァンクリフ",
+   "romaji": "Aria Vancleef",
+   "aliases": [
+    {
+     "text": "アリア",
+     "reading": "アリア"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9846",
+   "kind": "person",
+   "name": "カヤ・シャビエ",
+   "reading": "カヤ・シャビエ",
+   "romaji": "Kaya Xavier",
+   "aliases": [
+    {
+     "text": "カヤ",
+     "reading": "カヤ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c14707",
+   "kind": "person",
+   "name": "ロゼッタ",
+   "reading": "ロゼッタ",
+   "romaji": "Rosetta",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c14708",
+   "kind": "person",
+   "name": "エルモア",
+   "reading": "エルモア",
+   "romaji": "Elmore",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9847",
+   "kind": "person",
+   "name": "フィアンナ・メロワ",
+   "reading": "フィアンナ・メロワ",
+   "romaji": "Fianna Mellowa",
+   "aliases": [
+    {
+     "text": "フィアンナ",
+     "reading": "フィアンナ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9848",
+   "kind": "person",
+   "name": "ティエ",
+   "reading": "ティエ",
+   "romaji": "Tillet",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9849",
+   "kind": "person",
+   "name": "オリヴィア",
+   "reading": "オリヴィア",
+   "romaji": "Olivia",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9850",
+   "kind": "person",
+   "name": "オルガ・クローゼ",
+   "reading": "オルガ・クローゼ",
+   "romaji": "Olga Klose",
+   "aliases": [
+    {
+     "text": "オルガ",
+     "reading": "オルガ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9851",
+   "kind": "person",
+   "name": "マリエラ・グランバック",
+   "reading": "マリエラ・グランバック",
+   "romaji": "Mariella Grandback",
+   "aliases": [
+    {
+     "text": "マリエラ",
+     "reading": "マリエラ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9852",
+   "kind": "person",
+   "name": "メレット",
+   "reading": "メレット",
+   "romaji": "Merret",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9853",
+   "kind": "person",
+   "name": "コンスタンティーヌ",
+   "reading": "コンスタンティーヌ",
+   "romaji": "Constantine",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9854",
+   "kind": "person",
+   "name": "セファ",
+   "reading": "セファ",
+   "romaji": "Sepha",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c14706",
+   "kind": "person",
+   "name": "モーリスモ",
+   "reading": "モーリスモ",
+   "romaji": "Mauresumo",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c27932",
+   "kind": "person",
+   "name": "グランバック",
+   "reading": "グランバック",
+   "romaji": "Grandback",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c27933",
+   "kind": "person",
+   "name": "トゥピ",
+   "reading": "トゥピ",
+   "romaji": "Toopy",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c27935",
+   "kind": "person",
+   "name": "エドワール・ヴァンクリフ",
+   "reading": "エドワール・ヴァンクリフ",
+   "romaji": "Edouard Vancleef",
+   "aliases": [
+    {
+     "text": "エドワール",
+     "reading": "エドワール"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c27936",
+   "kind": "person",
+   "name": "フェルディナンド",
+   "reading": "フェルディナンド",
+   "romaji": "Ferdinand",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28068",
+   "kind": "person",
+   "name": "キエロ",
+   "reading": "キエロ",
+   "romaji": "Quiero",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28072",
+   "kind": "person",
+   "name": "ハイゼル",
+   "reading": "ハイゼル",
+   "romaji": "Heiser Moss",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kuro-no-tou",
+   "kind": "place",
+   "name": "黒の塔",
+   "reading": "くろのとう",
+   "romaji": "Kuro no Tou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:mahouin",
+   "kind": "place",
+   "name": "魔法院",
+   "reading": "グリモワ",
+   "romaji": "Grimoire",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:vancleef-ke",
+   "kind": "thing",
+   "name": "ヴァンクリフ家",
+   "reading": "ヴァンクリフけ",
+   "romaji": "Vancleef-ke",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:rositari",
+   "kind": "thing",
+   "name": "ロシタリ",
+   "reading": "ロシタリ",
+   "romaji": "Rositari",
+   "aliases": [
+    {
+     "text": "ロシタリ人",
+     "reading": "ロシタリじん"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

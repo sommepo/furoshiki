@@ -6,8 +6,8 @@ To start
   2. Setup asks for your game folders, then offers the cores those games need. The package
      comes without cores: download them there (this needs an internet connection), or later
      in Settings > Cores.
-  3. Say yes when it offers a dictionary (Jitendex, free, 39 MB), or choose your own
-     Yomitan dictionaries. Lookups need one.
+  3. Say yes when it offers recommended dictionaries (Jitendex and KANJIDIC, free, ~40 MB),
+     or choose your own Yomitan dictionaries. Lookups need one.
   4. To add a game later, choose "Add game" and pick a disc image, a folder of games, or a
      game window.
   5. For Anki cards: open Anki with the AnkiConnect add-on (code 2055492159), then

@@ -9,7 +9,7 @@
    "flycast/docs/reader/games/whats-shenmue.md"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:hazuki-ryou",
@@ -122,9 +122,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:sega",

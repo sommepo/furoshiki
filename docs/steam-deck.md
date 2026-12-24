@@ -2,16 +2,16 @@
 
 [Back to README](../README.md) · [General setup](setup.md)
 
-Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.7.1-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
+Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.8.0-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
 
 ## 1. Download and install
 
 1. Switch to **Desktop Mode** (`Steam` button › *Power* › *Switch to Desktop*).
-2. Download [Furoshiki-0.7.1-steamdeck.tar.gz](../../../releases/download/v0.7.1/Furoshiki-0.7.1-steamdeck.tar.gz).
+2. Download [Furoshiki-0.8.0-steamdeck.tar.gz](../../../releases/download/v0.8.0/Furoshiki-0.8.0-steamdeck.tar.gz).
 3. Extract it into your home folder (for example `~/Applications` via Dolphin's *Extract here*, or in Konsole):
    ```bash
    mkdir -p ~/Applications
-   tar -xzf ~/Downloads/Furoshiki-0.7.1-steamdeck.tar.gz -C ~/Applications
+   tar -xzf ~/Downloads/Furoshiki-0.8.0-steamdeck.tar.gz -C ~/Applications
    ```
 4. With **Steam running**, run `~/Applications/Furoshiki/install.sh` (right-click › *Run in Konsole*, or run it from Konsole).
    - `install.sh` adds Furoshiki to your desktop application menu and registers it in Steam's **Non-Steam** library with custom cover/banner artwork.
@@ -28,7 +28,7 @@ Desktop Mode is easiest for your very first setup because folder and file picker
 1. Launch Furoshiki and follow the 4-step Setup wizard (or open **Settings** anytime):
    - **Game folders:** Add your game folders from internal storage or your microSD card (mounted at `/run/media/<user>/<label>` or `/run/media/mmcblk0p1`).
    - **Cores:** Download the cores your games need (the package comes without any), or get them later under **Settings › Cores**. This step needs an internet connection.
-   - **Dictionaries:** Download [Jitendex](https://jitendex.org) directly in-app or import your own Yomitan `.zip` dictionaries.
+   - **Dictionaries:** Download the recommended dictionaries ([Jitendex](https://jitendex.org) and KANJIDIC, free, about 40 MB) in-app or import your own Yomitan `.zip` dictionaries.
    - **Game scripts:** Open **Settings › Game scripts** to download scripts and VNDB character name dictionaries for your titles.
 2. Place required console BIOS/firmware files under `~/.local/share/Furoshiki/program/consoles/<console>/system`:
 
@@ -36,12 +36,12 @@ Desktop Mode is easiest for your very first setup because folder and file picker
 | --- | --- | --- |
 | PlayStation | BIOS (e.g. `SCPH-5500.bin`) | `program/consoles/ps1/system` |
 | PlayStation 2 | BIOS | `program/consoles/ps2/system` |
-| PSP | None | — |
+| PSP | None | Not needed |
 | Dreamcast | None (`dc_boot.bin` optional) | `program/consoles/dc/system/dc` |
 | Nintendo 3DS | Decrypted games (`aes_keys.txt` only if required) | `program/consoles/3ds/system` |
 | PS Vita | Firmware (`PSP2UPDAT.PUP`, plus `PSVUPDAT.PUP` if available) | `program/consoles/psvita/system` |
 
-All settings, dictionaries, saves, savestates, statistics, and logs live in `~/.local/share/Furoshiki`.
+All settings, dictionaries, saves, save states, statistics, and logs live in `~/.local/share/Furoshiki`. See [Game saves and save states](saves.md) for save details.
 
 ## 3. Controls, back grips, and trackpads
 
@@ -52,7 +52,7 @@ All settings, dictionaries, saves, savestates, statistics, and logs live in `~/.
 | Grip | Position | Default action |
 | --- | --- | --- |
 | `L4` | Left upper | Pause game |
-| `L5` | Left lower | Pause reading timer |
+| `L5` | Left lower | Pause stats |
 | `R4` | Right upper | Game menu |
 | `R5` | Right lower | Backlog |
 
@@ -74,11 +74,11 @@ In-game, tap `View` (`Select`) to enter Lookup mode, step word by word with the 
 2. Open Anki **once in Desktop Mode** to complete the initial language/profile prompt, sign in to AnkiWeb if desired, and install **AnkiConnect** (*Tools › Add-ons › Get Add-ons…*, code `2055492159`).
 3. Restart Anki once to confirm AnkiConnect loads, then close it.
 
-Once configured, launching Furoshiki in **Game Mode** automatically starts Anki in the background and cleanly closes (and syncs) it when you quit Furoshiki. If Anki is not running or you disable auto-start, cards you mine wait safely in Furoshiki's queue until Anki is available.
+Once configured, launching Furoshiki in **Game Mode** automatically starts Anki in the background and cleanly closes (and syncs) it when you quit Furoshiki. If Anki isn't running or you turn off auto-start, cards you make wait safely under **Pending cards** until Anki opens. See [Anki cards and Lookup records](anki.md).
 
 ## 5. Supported consoles & performance
 
-The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), and the **System 4** (xsystem4) and **BGI** (OpenBGI) cores for visual novels made for Windows. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
+The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), and the **System 4** (xsystem4), **BGI** (OpenBGI) and **Lucifen** cores for visual novels made for Windows. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
 
 ## 6. Steam launch options
 

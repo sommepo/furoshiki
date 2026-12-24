@@ -1,5 +1,5 @@
 <resources>
-	<string name="app_name">Station Reader</string>
+	<string name="app_name">DuckStation</string>
 	<string name="action_settings">Настройки</string>
 	<string name="action_controller_mapping">Настройки управления</string>
 	<string name="title_activity_settings">Настройки</string>

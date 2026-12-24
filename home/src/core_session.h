@@ -144,7 +144,8 @@ public:
 
     /// READER_CORE_HAS_* the core says it can do (0 for a core of the first version).
     [[nodiscard]] uint32_t Features() const;
-    /// Where the game of `game_id` keeps its saves; nothing when the core does not say.
+    /// Where the game of `game_id` keeps its saves; nothing when the core does not say. A DS
+    /// core that does not say is answered for (Saves::DsSave), for the game loaded last.
     [[nodiscard]] std::vector<SaveLocation> SaveLocations(const std::string& game_id) const;
     /// The running game's discs: how many, the one in (-1: none), a disc's name.
     [[nodiscard]] uint32_t DiscCount() const;
@@ -268,6 +269,8 @@ private:
     /// ends), so it is never freed: when the session goes, it is emptied but for the log, which
     /// needs no session, for a thread of the core's that still writes to it.
     reader_core_host& host = *new reader_core_host{};
+    std::string saves_folder; ///< The saves folder the core was started with
+    std::string game_file;    ///< The game LoadGame was last given
     std::unique_ptr<EngineHost> engine_host;
     ProfileSource profiles;
     mutable std::mutex mutex; ///< Guards what follows (the core's thread and the program's)

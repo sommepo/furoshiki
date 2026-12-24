@@ -9,14 +9,17 @@
 # ninja, pkg-config, flex and bison come from the Linux build's conda prefix (its pkg-config
 # itself, not the wrapper that adds the prefix's own libraries). cglm is built from upstream's wrap.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The engine's source and the core's name: the Rance X fork's scripts (xsystem4/) give their own.
+root="${XSYSTEM4_ROOT:-$(cd "$here/../.." && pwd)}"
+name="${XSYSTEM4_CORE:-xsystem4}"
 host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
 windows="${XSYSTEM4_WINDOWS_PREFIX:-$HOME/.local/share/xsystem4-reader/windows}/root"
 top="$(cd "$root/.." && pwd)"
 mingw="${READER_MINGW:-$(env -i HOME="$HOME" bash -c '. "$1" >/dev/null 2>&1; echo "${READER_MINGW:-}"' _ "$top/home/tools/env.sh")}"
 build="${READER_CORE_WINDOWS_BUILD:-$root/build-core-windows}"
 jobs="${READER_JOBS:-4}"
-[ -f "$windows/mingw64/lib/libSDL2.a" ] || { echo "no Windows libraries: run tools/reader/setup-windows.sh" >&2; exit 1; }
+[ -f "$windows/mingw64/lib/libSDL2.a" ] || { echo "no Windows libraries: run $here/setup-windows.sh" >&2; exit 1; }
 [ -x "$mingw/bin/x86_64-w64-mingw32-gcc-posix" ] || { echo "no MinGW compiler at $mingw: set READER_MINGW" >&2; exit 1; }
 export PATH="$host/bin:$PATH"
 # The compiler was unpacked from its packages, not installed: it finds its libraries here.
@@ -56,8 +59,8 @@ fi
 "${limit[@]}" ninja -C "$build" -j "$jobs" "$@"
 if [ $# -eq 0 ]; then
   "${limit[@]}" ninja -C "$build" install >/dev/null
-  rm -rf "$build/out/xsystem4"
-  mkdir -p "$build/out/xsystem4"
-  cp -r "$root/shaders" "$root/fonts" "$build/out/xsystem4/"
-  echo "$build/out/reader_core_xsystem4.dll"
+  rm -rf "$build/out/$name"
+  mkdir -p "$build/out/$name"
+  cp -r "$root/shaders" "$root/fonts" "$build/out/$name/"
+  echo "$build/out/reader_core_$name.dll"
 fi

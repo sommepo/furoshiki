@@ -1,0 +1,453 @@
+{
+ "source": {
+  "vndb": "v646",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "removed": {
+  "c309": "おっちゃん",
+  "c317": "父親"
+ },
+ "entries": [
+  {
+   "id": "c281",
+   "kind": "person",
+   "name": "如月双七",
+   "reading": "きさらぎそうしち",
+   "romaji": "Kisaragi Soushichi",
+   "aliases": [
+    {
+     "text": "武部涼一",
+     "reading": "たけべりょういち"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c390",
+   "kind": "person",
+   "name": "藤枝あやか",
+   "reading": "ふじえだあやか",
+   "romaji": "Fujieda Ayaka",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c271",
+   "kind": "person",
+   "name": "アントニーナ・アントーノヴナ・ニキーチナ",
+   "reading": "アントニーナ・アントーノヴナ・ニキーチナ",
+   "romaji": "Antonina Antonovna Nikitina",
+   "aliases": [
+    {
+     "text": "トーニャ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c273",
+   "kind": "person",
+   "name": "九鬼耀鋼",
+   "reading": "くきようこう",
+   "romaji": "Kuki Youkou",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c279",
+   "kind": "person",
+   "name": "光念一兵衛",
+   "reading": "こうねんいちべえ",
+   "romaji": "Kounen Ichibee",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c280",
+   "kind": "person",
+   "name": "光念 輝義",
+   "family": "光念",
+   "given": "輝義",
+   "reading": "こうねん てるよし",
+   "family_reading": "こうねん",
+   "given_reading": "てるよし",
+   "romaji": "Kounen Teruyoshi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c295",
+   "kind": "person",
+   "name": "一乃谷 愁厳",
+   "family": "一乃谷",
+   "given": "愁厳",
+   "reading": "いちのたに しゅうげん",
+   "family_reading": "いちのたに",
+   "given_reading": "しゅうげん",
+   "romaji": "Ichinotani Shuugen",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c296",
+   "kind": "person",
+   "name": "一乃谷刀子",
+   "reading": "いちのたにとうこ",
+   "romaji": "Ichinotani Touko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c297",
+   "kind": "person",
+   "name": "如月すず",
+   "reading": "きさらぎすず",
+   "romaji": "Kisaragi Suzu",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c300",
+   "kind": "person",
+   "name": "飯塚薫",
+   "reading": "いいづかかおる",
+   "romaji": "Iizuka Kaoru",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c362",
+   "kind": "person",
+   "name": "氷鷹 零奈",
+   "family": "氷鷹",
+   "given": "零奈",
+   "reading": "ひだか れいな",
+   "family_reading": "ひだか",
+   "given_reading": "れいな",
+   "romaji": "Hidaka Reina",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c363",
+   "kind": "person",
+   "name": "氷鷹 一奈",
+   "family": "氷鷹",
+   "given": "一奈",
+   "reading": "ひだか いちな",
+   "family_reading": "ひだか",
+   "given_reading": "いちな",
+   "romaji": "Hidaka Ichina",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c365",
+   "kind": "person",
+   "name": "逢難",
+   "reading": "ほうなん",
+   "romaji": "Hounan",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c290",
+   "kind": "person",
+   "name": "加藤虎太郎",
+   "reading": "かとうこたろう",
+   "romaji": "Katou Kotarou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c301",
+   "kind": "person",
+   "name": "上杉 刑二郎",
+   "family": "上杉",
+   "given": "刑二郎",
+   "reading": "うえすぎ けいじろう",
+   "family_reading": "うえすぎ",
+   "given_reading": "けいじろう",
+   "romaji": "Uesugi Keijirou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c306",
+   "kind": "person",
+   "name": "愛野 狩人",
+   "family": "愛野",
+   "given": "狩人",
+   "reading": "あいの かりと",
+   "family_reading": "あいの",
+   "given_reading": "かりと",
+   "romaji": "Aino Karito",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c307",
+   "kind": "person",
+   "name": "比良賀渉",
+   "reading": "ひらがわたる",
+   "romaji": "Hiraga Wataru",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c315",
+   "kind": "person",
+   "name": "八咫鴉",
+   "reading": "やたがらす",
+   "romaji": "Yatagarasu",
+   "aliases": [
+    {
+     "text": "八咫烏",
+     "reading": "やたがらす"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c316",
+   "kind": "person",
+   "name": "鴉天狗",
+   "reading": "からすてんぐ",
+   "romaji": "Karasutengu",
+   "aliases": [
+    {
+     "text": "烏天狗",
+     "reading": "からすてんぐ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c330",
+   "kind": "person",
+   "name": "姉川さくら",
+   "reading": "あねかわさくら",
+   "romaji": "Anekawa Sakura",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c331",
+   "kind": "person",
+   "name": "七海伊緒",
+   "reading": "ななみいお",
+   "romaji": "Nanami Io",
+   "aliases": [
+    {
+     "text": "七海伊織",
+     "reading": "ななみいおり"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c332",
+   "kind": "person",
+   "name": "新井 美羽",
+   "family": "新井",
+   "given": "美羽",
+   "reading": "あらい みう",
+   "family_reading": "あらい",
+   "given_reading": "みう",
+   "romaji": "Arai Miu",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c274",
+   "kind": "person",
+   "name": "ウラジミール・ガヴリーロヴィッチ・シューキン",
+   "reading": "ウラジミール・ガヴリーロヴィッチ・シューキン",
+   "romaji": "Vladimir Gavrilovich Shukin",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c282",
+   "kind": "person",
+   "name": "妖",
+   "reading": "あやかし",
+   "romaji": "Ayakashi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c308",
+   "kind": "person",
+   "name": "天",
+   "reading": "てん",
+   "romaji": "Ten",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c318",
+   "kind": "person",
+   "name": "サーシャ・アントーノヴナ・ニキーチナ",
+   "reading": "サーシャ・アントーノヴナ・ニキーチナ",
+   "romaji": "Sasha Antonovna Nikitina",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c336",
+   "kind": "person",
+   "name": "藤原 那美子",
+   "family": "藤原",
+   "given": "那美子",
+   "reading": "ふじわら なみこ",
+   "family_reading": "ふじわら",
+   "given_reading": "なみこ",
+   "romaji": "Fujiwara Namiko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c364",
+   "kind": "person",
+   "name": "静珠",
+   "reading": "しず",
+   "romaji": "Shizu",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c389",
+   "kind": "person",
+   "name": "中",
+   "reading": "ちゅう",
+   "romaji": "Chuu",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "place:kamizawa",
+   "kind": "place",
+   "name": "神沢市",
+   "reading": "かみざわし",
+   "romaji": "Kamizawa-shi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kamizawa-gakuen",
+   "kind": "place",
+   "name": "神沢学園",
+   "reading": "かみざわがくえん",
+   "romaji": "Kamizawa Gakuen",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:orisaki-byouin",
+   "kind": "place",
+   "name": "織咲病院",
+   "reading": "おりさきびょういん",
+   "romaji": "Orisaki Byouin",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

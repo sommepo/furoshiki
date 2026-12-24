@@ -13,8 +13,8 @@
       "sha256": "d5e1c5762919b26a08258bcd93e966431f38c0d7e731e5dbb5b372874612fa4b",
       "names": {
         "file": "names-rance-01.zip",
-        "size": 6339,
-        "sha256": "e3f73fd92bf8cf050fc5da05831c8757901aecaafa093607bb1a0efb0171a498"
+        "size": 8956,
+        "sha256": "d48ddeb738e77b0413b94257e430681bcdf638114b89ad710a310a8452479ddb"
       }
     },
     {
@@ -28,8 +28,8 @@
       "sha256": "1c6fab0787f3263310e130b0b8756568fc7932870fa065b9cfbcd36fc5428b7f",
       "names": {
         "file": "names-rance-02.zip",
-        "size": 5345,
-        "sha256": "ac215d882597402804f516d9381a21f5cf95d173d0d97e65f1555db4686ba0ba"
+        "size": 6845,
+        "sha256": "98ef71b959a29f320142d63b58ca4756b3044f452efc7ec69b2465ff38a6d617"
       }
     },
     {
@@ -43,8 +43,8 @@
       "sha256": "241d6b5dea2f98bfd0d3c90bacd2753e5d256531097dbfdc1a58cd3ee9a3d849",
       "names": {
         "file": "names-rance-vi.zip",
-        "size": 12807,
-        "sha256": "4785e45da0f2e42d2af6ddb5166d7b3ba91d528f0fdf57b0544f43363015566c"
+        "size": 17529,
+        "sha256": "f7bae5dab7f2f519d25cf1e627f035b58f415bf63a1e1d6e22b89d4572f70f32"
       }
     },
     {
@@ -58,8 +58,8 @@
       "sha256": "a6b3639015fb029f9c9ec68c9114a07931d05e9201957914f06870378d1f23ba",
       "names": {
         "file": "names-sengoku-rance.zip",
-        "size": 16613,
-        "sha256": "797a548df21f3f0a9cddbe9f8270bad87ce9aa06be46f72fd50263cd6a3e5319"
+        "size": 17336,
+        "sha256": "df81ee5a3447776b6c908a7af66bb60347ccc52af785d1c4cd57b6c4cd225dc6"
       }
     }
   ],

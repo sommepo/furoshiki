@@ -177,18 +177,18 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             val indexEntry = entries
                 .filter { it.name == "index.json" || it.name.endsWith("/index.json") }
                 .minByOrNull { it.name.length }
-                ?: throw ImportException("Not a dictionary archive: index.json is missing")
+                ?: throw ImportException("This zip file isn't a Yomitan dictionary. Choose a Yomitan dictionary (.zip)")
             val prefix = indexEntry.name.removeSuffix("index.json")
             val index = try {
                 JSONObject(zip.getInputStream(indexEntry).use { it.readBytes().decodeToString() })
             } catch (e: Exception) {
-                throw ImportException("index.json cannot be read: ${e.message}")
+                throw ImportException("Couldn't read this dictionary file. Download the dictionary again")
             }
             val title = index.optString("title").trim()
-            if (title.isEmpty()) throw ImportException("index.json has no title")
+            if (title.isEmpty()) throw ImportException("This dictionary has no title and can't be imported")
             val format = index.optInt("format", index.optInt("version", 3))
             if (format != 1 && format != 3) {
-                throw ImportException("Unsupported dictionary format $format")
+                throw ImportException("This dictionary format ($format) isn't supported. Choose a Yomitan dictionary (.zip)")
             }
 
             fun banks(kind: String): List<ZipEntry> {
@@ -348,7 +348,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
                                 }
                             }
                         } catch (e: BankScanner.Malformed) {
-                            throw ImportException("${entry.name} cannot be read: malformed JSON")
+                            throw ImportException("Couldn't read ${entry.name} in the dictionary. Download the dictionary again")
                         }
                         fill()
                         progress(++done, total, title)
@@ -473,7 +473,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             try {
                 return Bank(chunks = chunks(bytes, scanner, terms, format, packer))
             } catch (e: BankScanner.Malformed) {
-                throw ImportException("${entry.name} cannot be read: malformed JSON")
+                throw ImportException("Couldn't read ${entry.name} in the dictionary. Download the dictionary again")
             }
         }
         try {
@@ -521,7 +521,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
                 }
             }
         } catch (e: BankScanner.Malformed) {
-            throw ImportException("${entry.name} cannot be read: malformed JSON")
+            throw ImportException("Couldn't read ${entry.name} in the dictionary. Download the dictionary again")
         }
         return Bank(termRows, metaRows)
     }

@@ -5,6 +5,8 @@ package io.github.sommepo.furoshiki
 
 import java.io.File
 import java.nio.file.Files
+import io.github.sommepo.furoshiki.reader.NativeLogic
+import io.github.sommepo.furoshiki.reader.TestData
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -33,6 +35,25 @@ class ScanListTest {
     private fun entry(path: String, id: String = "ULJM00001") = JSONObject().put("path", path).put("title", File(path).name).put("id", id)
     private fun paths(list: JSONArray) = List(list.length()) { list.getJSONObject(it).getString("path") }
     private fun onCard(path: String) = path.startsWith("/storage/1A2B-3C4D/")
+
+    /** The cases of shared/testdata/scan_rules.json. */
+    @Test
+    fun fileTypesAndCueSheets() {
+        val cases = TestData.read("scan_rules")
+        val types = cases.getJSONArray("types")
+        assertTrue(types.length() > 0)
+        for (i in 0 until types.length()) {
+            val c = types.getJSONArray(i)
+            assertEquals("$c", c.getBoolean(2), c.getString(1) in NativeLogic.gameTypes(c.getString(0)))
+        }
+        val sheets = cases.getJSONArray("sheets")
+        fun strings(list: JSONArray) = List(list.length()) { list.getString(it) }
+        for (i in 0 until sheets.length()) {
+            val c = sheets.getJSONArray(i)
+            val taken = strings(c.getJSONArray(1)).toTypedArray()
+            assertEquals("$c", strings(c.getJSONArray(2)), NativeLogic.sheetsFor(c.getString(0), taken).toList())
+        }
+    }
 
     @Test
     fun withoutACoreOnlyNewlyIdentifiedGamesAreAdded() {

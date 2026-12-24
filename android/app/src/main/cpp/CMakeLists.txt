@@ -44,7 +44,6 @@ add_library(furoshiki SHARED
 	${HOME}/src/core_session.cpp
 	${HOME}/src/core_json.cpp
 	${HOME}/src/reader_emu.cpp
-	${READER_SHARED}/ocr/area_pad.cpp
 	${LUA_SOURCES})
 
 # Save sync: shared engine and per-console host (home/src/save_sync_host.cpp).
@@ -80,4 +79,9 @@ target_link_libraries(furoshiki PRIVATE reader_identify)
 # What the consoles' folders hold for the Saves screen (shared/saves).
 include("${READER_SHARED}/saves/saves.cmake")
 target_link_libraries(furoshiki PRIVATE reader_saves)
+# The rules shared with the desktop program: in a library of their own for the Kotlin layer
+# (libreader_logic.so), and here what this bridge calls itself.
+set(READER_LOGIC_PACKAGE io.github.sommepo.furoshiki)
+add_subdirectory("${READER_SHARED}/android/native" reader_logic)
+target_link_libraries(furoshiki PRIVATE reader_logic)
 target_link_options(furoshiki PRIVATE "-Wl,--no-undefined" "-Wl,-z,max-page-size=16384")

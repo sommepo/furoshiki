@@ -6,7 +6,7 @@
    "https://ja.wikipedia.org/wiki/東亰ザナドゥ"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:tokisaka-kou",
@@ -18,7 +18,12 @@
    "family_reading": "ときさか",
    "given_reading": "こう",
    "romaji": "Tokisaka Kou",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "コウ",
+     "reading": "コウ"
+    }
+   ],
    "role": "main",
    "sex": "m",
    "spoiler": 0,
@@ -34,7 +39,12 @@
    "family_reading": "ひいらぎ",
    "given_reading": "あすか",
    "romaji": "Hiiragi Asuka",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "アスカ",
+     "reading": "アスカ"
+    }
+   ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
@@ -50,7 +60,12 @@
    "family_reading": "いくしま",
    "given_reading": "そら",
    "romaji": "Ikushima Sora",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ソラ",
+     "reading": "ソラ"
+    }
+   ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
@@ -66,7 +81,12 @@
    "family_reading": "しのみや",
    "given_reading": "ゆうき",
    "romaji": "Shinomiya Yuuki",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ユウキ",
+     "reading": "ユウキ"
+    }
+   ],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
@@ -82,7 +102,12 @@
    "family_reading": "たかはた",
    "given_reading": "しお",
    "romaji": "Takahata Shio",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "シオ",
+     "reading": "シオ"
+    }
+   ],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
@@ -98,7 +123,12 @@
    "family_reading": "ほくと",
    "given_reading": "みつき",
    "romaji": "Hokuto Mitsuki",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ミツキ",
+     "reading": "ミツキ"
+    }
+   ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
@@ -151,7 +181,12 @@
    "family_reading": "くらしき",
    "given_reading": "しおり",
    "romaji": "Kurashiki Shiori",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "シオリ",
+     "reading": "シオリ"
+    }
+   ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
@@ -167,7 +202,12 @@
    "family_reading": "いぶき",
    "given_reading": "りょうた",
    "romaji": "Ibuki Ryouta",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "リョウタ",
+     "reading": "リョウタ"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -183,7 +223,12 @@
    "family_reading": "ここのえ",
    "given_reading": "とわ",
    "romaji": "Kokonoe Towa",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "トワ",
+     "reading": "トワ"
+    }
+   ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
@@ -291,14 +336,15 @@
    "name": "戌井 彰宏",
    "family": "戌井",
    "given": "彰宏",
+   "reading": "いぬい あきひろ",
+   "family_reading": "いぬい",
+   "given_reading": "あきひろ",
    "romaji": "Inui Akihiro",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:gotou-eiji",
@@ -306,14 +352,15 @@
    "name": "梧桐 栄二",
    "family": "梧桐",
    "given": "栄二",
+   "reading": "ごとう えいじ",
+   "family_reading": "ごとう",
+   "given_reading": "えいじ",
    "romaji": "Gotou Eiji",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:terada-mai",
@@ -516,27 +563,25 @@
    "id": "place:hourai-chou",
    "kind": "place",
    "name": "蓬莱町",
+   "reading": "ほうらいちょう",
    "romaji": "Hourai Chou",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:nanahoshi-mall",
    "kind": "place",
    "name": "七星モール",
+   "reading": "ななほしモール",
    "romaji": "Nanahoshi Mall",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:toukyou",
@@ -544,6 +589,18 @@
    "name": "東亰",
    "reading": "とうきょう",
    "romaji": "Toukyou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kokonoe-jinja",
+   "kind": "place",
+   "name": "九重神社",
+   "reading": "ここのえじんじゃ",
+   "romaji": "Kokonoe Jinja",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -698,14 +755,13 @@
    "id": "thing:spika",
    "kind": "thing",
    "name": "SPiKA",
+   "reading": "スピカ",
    "romaji": "SPiKA",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:blaze",

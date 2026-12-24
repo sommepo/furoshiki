@@ -1,0 +1,705 @@
+{
+ "source": {
+  "vndb": "v10016",
+  "fetched": "2026-12-22",
+  "vndb_also": [
+   "v11093",
+   "v16212"
+  ]
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c11209",
+   "kind": "person",
+   "name": "久我 満琉",
+   "family": "久我",
+   "given": "満琉",
+   "reading": "こが みちる",
+   "family_reading": "こが",
+   "given_reading": "みちる",
+   "romaji": "Koga Michiru",
+   "aliases": [
+    {
+     "text": "みーくん",
+     "reading": "みーくん"
+    },
+    {
+     "text": "みっちー",
+     "reading": "みっちー"
+    },
+    {
+     "text": "久我 三厳",
+     "reading": "こが みつよし"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11210",
+   "kind": "person",
+   "name": "鹿ケ谷 憂緒",
+   "family": "鹿ケ谷",
+   "given": "憂緒",
+   "reading": "ししがたに うしお",
+   "family_reading": "ししがたに",
+   "given_reading": "うしお",
+   "romaji": "Shishigatani Ushio",
+   "aliases": [
+    {
+     "text": "モー子",
+     "reading": "もーこ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c20786",
+   "kind": "person",
+   "name": "アーデルハイト・リッター・フォン・ヴァインベルガー",
+   "reading": "アーデルハイト・リッター・フォン・ヴァインベルガー",
+   "romaji": "Adelheid Ritter von Weinberger",
+   "aliases": [
+    {
+     "text": "ハイジ",
+     "reading": "ハイジ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22025",
+   "kind": "person",
+   "name": "烏丸 小太郎",
+   "family": "烏丸",
+   "given": "小太郎",
+   "reading": "からすま こたろう",
+   "family_reading": "からすま",
+   "given_reading": "こたろう",
+   "romaji": "Karasuma Kotarou",
+   "aliases": [
+    {
+     "text": "おまる",
+     "reading": "おまる"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22027",
+   "kind": "person",
+   "name": "風呂屋町 眠子",
+   "family": "風呂屋町",
+   "given": "眠子",
+   "reading": "ふろやまち ねこ",
+   "family_reading": "ふろやまち",
+   "given_reading": "ねこ",
+   "romaji": "Furoyamachi Neko",
+   "aliases": [
+    {
+     "text": "風呂屋",
+     "reading": "ふろや"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22028",
+   "kind": "person",
+   "name": "壬生 鍔姫",
+   "family": "壬生",
+   "given": "鍔姫",
+   "reading": "みぶ つばき",
+   "family_reading": "みぶ",
+   "given_reading": "つばき",
+   "romaji": "Mibu Tsubaki",
+   "aliases": [
+    {
+     "text": "ヒメちゃん",
+     "reading": "ヒメちゃん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22029",
+   "kind": "person",
+   "name": "村雲 静春",
+   "family": "村雲",
+   "given": "静春",
+   "reading": "むらくも しずか",
+   "family_reading": "むらくも",
+   "given_reading": "しずか",
+   "romaji": "Murakumo Shizuka",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22030",
+   "kind": "person",
+   "name": "九折坂 二人",
+   "family": "九折坂",
+   "given": "二人",
+   "reading": "つづらおりざか ふひと",
+   "family_reading": "つづらおりざか",
+   "given_reading": "ふひと",
+   "romaji": "Tsuzuraorizaka Fuhito",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22896",
+   "kind": "person",
+   "name": "ルートヴィヒ・リッター・フォン・ヴァインベルガー",
+   "reading": "ルートヴィヒ・リッター・フォン・ヴァインベルガー",
+   "romaji": "Ludwig Ritter von Weinberger",
+   "aliases": [
+    {
+     "text": "ルイ",
+     "reading": "ルイ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22026",
+   "kind": "person",
+   "name": "リト",
+   "reading": "リト",
+   "romaji": "Rito",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22895",
+   "kind": "person",
+   "name": "聖護院 百花",
+   "family": "聖護院",
+   "given": "百花",
+   "reading": "しょうごいん ももか",
+   "family_reading": "しょうごいん",
+   "given_reading": "ももか",
+   "romaji": "Shougoin Momoka",
+   "aliases": [
+    {
+     "text": "もも先輩",
+     "reading": "ももせんぱい"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22897",
+   "kind": "person",
+   "name": "村雲 春霞",
+   "family": "村雲",
+   "given": "春霞",
+   "reading": "むらくも かすみ",
+   "family_reading": "むらくも",
+   "given_reading": "かすみ",
+   "romaji": "Murakumo Kasumi",
+   "aliases": [
+    {
+     "text": "スミちゃん",
+     "reading": "スミちゃん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22898",
+   "kind": "person",
+   "name": "花立 睦月",
+   "family": "花立",
+   "given": "睦月",
+   "reading": "はなたて むつき",
+   "family_reading": "はなたて",
+   "given_reading": "むつき",
+   "romaji": "Hanatate Mutsuki",
+   "aliases": [
+    {
+     "text": "むっちゃん",
+     "reading": "むっちゃん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22899",
+   "kind": "person",
+   "name": "久我 満琉",
+   "family": "久我",
+   "given": "満琉",
+   "reading": "こが みちる",
+   "family_reading": "こが",
+   "given_reading": "みちる",
+   "romaji": "Koga Michiru",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26103",
+   "kind": "person",
+   "name": "アンデル",
+   "reading": "アンデル",
+   "romaji": "Andel",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26463",
+   "kind": "person",
+   "name": "クラール・ラズリット",
+   "reading": "クラール・ラズリット",
+   "romaji": "Krall Lazulitt",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c27929",
+   "kind": "person",
+   "name": "アーリック・リッター・フォン・ヴァインベルガー",
+   "reading": "アーリック・リッター・フォン・ヴァインベルガー",
+   "romaji": "Ulrick Ritter von Weinberger",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c29975",
+   "kind": "person",
+   "name": "七番 雛",
+   "family": "七番",
+   "given": "雛",
+   "reading": "しちばん ひな",
+   "family_reading": "しちばん",
+   "given_reading": "ひな",
+   "romaji": "Shichiban Hina",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c46883",
+   "kind": "person",
+   "name": "吉田 そあら",
+   "family": "吉田",
+   "given": "そあら",
+   "reading": "よしだ そあら",
+   "family_reading": "よしだ",
+   "given_reading": "そあら",
+   "romaji": "Yoshida Soara",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c46884",
+   "kind": "person",
+   "name": "春日 真由美",
+   "family": "春日",
+   "given": "真由美",
+   "reading": "かすが まゆみ",
+   "family_reading": "かすが",
+   "given_reading": "まゆみ",
+   "romaji": "Kasuga Mayumi",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c46885",
+   "kind": "person",
+   "name": "黒谷 真弥",
+   "family": "黒谷",
+   "given": "真弥",
+   "reading": "くろだに まや",
+   "family_reading": "くろだに",
+   "given_reading": "まや",
+   "romaji": "Kurodani Maya",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c46886",
+   "kind": "person",
+   "name": "射場 久美子",
+   "family": "射場",
+   "given": "久美子",
+   "reading": "いば くみこ",
+   "family_reading": "いば",
+   "given_reading": "くみこ",
+   "romaji": "Iba Kumiko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c55175",
+   "kind": "person",
+   "name": "シグマ",
+   "reading": "シグマ",
+   "romaji": "Sigma",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c123795",
+   "kind": "person",
+   "name": "伏見 みお",
+   "family": "伏見",
+   "given": "みお",
+   "reading": "ふしみ みお",
+   "family_reading": "ふしみ",
+   "given_reading": "みお",
+   "romaji": "Fushimi Mio",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:suwa-aoi",
+   "kind": "person",
+   "name": "諏訪 葵",
+   "family": "諏訪",
+   "given": "葵",
+   "family_reading": "すわ",
+   "given_reading": "あおい",
+   "reading": "すわ あおい",
+   "romaji": "Suwa Aoi",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ninomae",
+   "kind": "person",
+   "name": "ニノマエ",
+   "reading": "ニノマエ",
+   "romaji": "Ninomae",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:dorothea-ritter-von-weinberger",
+   "kind": "person",
+   "name": "ドロテア・リッター・フォン・ヴァインベルガー",
+   "reading": "ドロテア・リッター・フォン・ヴァインベルガー",
+   "romaji": "Dorothea Ritter von Weinberger",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cedi",
+   "kind": "person",
+   "name": "セディ",
+   "reading": "セディ",
+   "romaji": "Cedi",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:diiche",
+   "kind": "person",
+   "name": "ディーチェ",
+   "reading": "ディーチェ",
+   "romaji": "Diiche",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:morphy",
+   "kind": "person",
+   "name": "モルフィ",
+   "reading": "モルフィ",
+   "romaji": "Morphy",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:pii",
+   "kind": "person",
+   "name": "ぴぃ",
+   "reading": "ぴぃ",
+   "romaji": "Pii",
+   "aliases": [
+    {
+     "text": "ぴぃちゃん",
+     "reading": "ぴぃちゃん"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:yoru-no-sekai",
+   "kind": "place",
+   "name": "夜の世界",
+   "reading": "よるのせかい",
+   "romaji": "Yoru no Sekai",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:houmotsuko",
+   "kind": "place",
+   "name": "宝物庫",
+   "reading": "ほうもつこ",
+   "romaji": "Houmotsuko",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:mist",
+   "kind": "thing",
+   "name": "遺品",
+   "reading": "ミスト",
+   "romaji": "Mist",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:magier",
+   "kind": "thing",
+   "name": "魔女",
+   "reading": "マギエ",
+   "romaji": "Magier",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:janus-no-kagi",
+   "kind": "thing",
+   "name": "ヤヌスの鍵",
+   "reading": "ヤヌスのかぎ",
+   "romaji": "Janus no Kagi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:heiter-sprite",
+   "kind": "thing",
+   "name": "ハイタースプライト",
+   "reading": "ハイタースプライト",
+   "romaji": "Heiter Sprite",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:skidbladnir",
+   "kind": "thing",
+   "name": "スキッドブラドニール",
+   "reading": "スキッドブラドニール",
+   "romaji": "Skidbladnir",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:scapegoat",
+   "kind": "thing",
+   "name": "スケープゴート",
+   "reading": "スケープゴート",
+   "romaji": "Scapegoat",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:lazulitt-bloodstone",
+   "kind": "thing",
+   "name": "ラズリット・ブロッドストーン",
+   "reading": "ラズリット・ブロッドストーン",
+   "romaji": "Lazulitt Bloodstone",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:la-guestia",
+   "kind": "thing",
+   "name": "ラ・グエスティア",
+   "reading": "ラ・グエスティア",
+   "romaji": "La Guestia",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:corvus-albus",
+   "kind": "thing",
+   "name": "コルウス・アルブス",
+   "reading": "コルウス・アルブス",
+   "romaji": "Corvus Albus",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:pisky-caplet",
+   "kind": "thing",
+   "name": "ピスキー・カプレット",
+   "reading": "ピスキー・カプレット",
+   "romaji": "Pisky Caplet",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:morpheus-no-ishi",
+   "kind": "thing",
+   "name": "モルフェウスの石",
+   "reading": "モルフェウスのいし",
+   "romaji": "Morpheus no Ishi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:henri-chevreau",
+   "kind": "thing",
+   "name": "アンリ・シェブロ",
+   "reading": "アンリ・シェブロ",
+   "romaji": "Henri Chevreau",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:tokusa",
+   "kind": "thing",
+   "name": "特殊事案調査分室",
+   "reading": "とくしゅじあんちょうさぶんしつ",
+   "romaji": "Tokushu Jian Chousa Bunshitsu",
+   "aliases": [
+    {
+     "text": "特査",
+     "reading": "とくさ"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

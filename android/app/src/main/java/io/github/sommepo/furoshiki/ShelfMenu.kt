@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.github.sommepo.furoshiki.reader.ReaderSettings
 
 /**
  * Every menu and question over a game, drawn as the home page draws a list (front.css, #pick): a
@@ -31,6 +32,10 @@ import android.widget.TextView
  * A finger taps a row; a controller walks the rows with the d-pad, A (or Enter) does the row in
  * hand, B or Back shuts the menu. A row that [keep]s the menu open is a switch: it shows its
  * value at the right and changes it in place.
+ *
+ * On a device with one display, rows that do not fit the screen's height go in two columns where
+ * the screen is wide enough, left and right going from one to the other; rows still out of sight
+ * fade at the edge they go on past.
  */
 class ShelfMenu(private val context: Context) {
     private class Row(val label: CharSequence, val value: (() -> String)?, val keep: Boolean, val act: () -> Unit)
@@ -68,6 +73,15 @@ class ShelfMenu(private val context: Context) {
         val look = ShelfLook.of(context)
         val density = context.resources.displayMetrics.density
         fun dp(value: Float) = (value * density).toInt()
+        val metrics = context.resources.displayMetrics
+        val oneDisplay = !ReaderSettings.hasSecondDisplay(context)
+        val short = oneDisplay && metrics.heightPixels < dp(480f)
+        val edge = dp(if (short) 8f else 16f)
+        val rowHeight = dp(if (short) 42f else 48f)
+        val header = if (title.isEmpty()) 0 else dp(if (short) 40f else 46f)
+        val columns = if (oneDisplay && metrics.widthPixels >= dp(600f) && rows.size > 3 &&
+            header + rows.size * (rowHeight + 1) > metrics.heightPixels - 2 * edge) 2 else 1
+        val inColumn = (rows.size + columns - 1) / columns
         var picked: (() -> Unit)? = null
         val views = ArrayList<View>()
         val marks = ArrayList<(Boolean) -> Unit>()
@@ -80,20 +94,32 @@ class ShelfMenu(private val context: Context) {
         // Intercept controller keys before ViewRootImpl's touch-mode exit / focus search can
         // swallow the first press or paint a full-screen focus highlight over the dialog.
         val dialog = object : Dialog(context, android.R.style.Theme_Translucent_NoTitleBar) {
+            /** The key pressed in this menu: one held since before it opened does nothing as it is let go. */
+            private var pressed = 0
+
+            private fun done(event: KeyEvent, act: () -> Unit): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pressed = event.keyCode
+                if (event.action == KeyEvent.ACTION_UP && pressed == event.keyCode) {
+                    pressed = 0
+                    if (!event.isCanceled) act()
+                }
+                return true
+            }
+
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (event.action == KeyEvent.ACTION_DOWN) mark(inHand + if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
                         return true
                     }
-                    KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        if (event.action == KeyEvent.ACTION_UP) views.getOrNull(inHand)?.performClick()
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (columns > 1) {
+                        val left = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                        if (event.action == KeyEvent.ACTION_DOWN && left == (inHand >= inColumn)) mark(inHand + if (left) -inColumn else inColumn)
                         return true
                     }
-                    KeyEvent.KEYCODE_BUTTON_B -> {
-                        if (event.action == KeyEvent.ACTION_UP) dismiss()
-                        return true
-                    }
+                    KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                        return done(event) { views.getOrNull(inHand)?.performClick() }
+                    KeyEvent.KEYCODE_BUTTON_B -> return done(event) { dismiss() }
                 }
                 return super.dispatchKeyEvent(event)
             }
@@ -128,7 +154,8 @@ class ShelfMenu(private val context: Context) {
                 textSize = 12f
                 letterSpacing = .14f
                 setTextColor(look.muted)
-                setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
+                val above = dp(if (short) 11f else 14f)
+                setPadding(dp(18f), above, dp(18f), above)
             })
             box.addView(hairline())
         }
@@ -148,7 +175,7 @@ class ShelfMenu(private val context: Context) {
             box.addView(hairline())
         }
 
-        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val lists = List(columns) { LinearLayout(context).apply { orientation = LinearLayout.VERTICAL } }
         val faint = Color.argb(158, Color.red(look.ink), Color.green(look.ink), Color.blue(look.ink))
         rows.forEachIndexed { index, row ->
             val bar = View(context).apply { setBackgroundColor(look.accent); visibility = View.INVISIBLE }
@@ -168,7 +195,7 @@ class ShelfMenu(private val context: Context) {
             val line = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(48f)
+                minimumHeight = rowHeight
                 isClickable = true
                 contentDescription = row.label.toString() + (row.value?.invoke()?.let { ", $it" } ?: "")
                 addView(bar, LinearLayout.LayoutParams(dp(3f), ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = 1; bottomMargin = 1 })
@@ -193,25 +220,38 @@ class ShelfMenu(private val context: Context) {
                 bar.visibility = if (on) View.VISIBLE else View.INVISIBLE
                 label.setTextColor(if (on) look.ink else faint)
             }
+            val list = lists[index / inColumn]
             list.addView(line)
-            if (index < rows.lastIndex) list.addView(hairline())
+            if (index < rows.lastIndex && (index + 1) % inColumn != 0) list.addView(hairline())
         }
         box.addView(ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = oneDisplay
+            if (oneDisplay) {
+                // Rows out of sight are told by the fade at that edge, and by the bar, which stays.
+                isScrollbarFadingEnabled = false
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(36f))
+            }
             noFocusHighlight(this)
-            addView(list)
+            addView(if (columns == 1) lists[0] else LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
+                lists.forEachIndexed { index, list ->
+                    if (index > 0) addView(View(context).apply { setBackgroundColor(look.rule) }, LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT))
+                    addView(list, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+            })
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val metrics = context.resources.displayMetrics
         val root = FrameLayout(context).apply {
             // The page behind, dimmed in the theme's ground; a tap beside the sheet shuts it.
             setBackgroundColor(Color.argb(209, Color.red(look.ground), Color.green(look.ground), Color.blue(look.ground)))
             setOnClickListener { dialog.dismiss() }
             noFocusHighlight(this)
-            setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
+            setPadding(edge, edge, edge, edge)
             addView(
                 box,
-                FrameLayout.LayoutParams(minOf(dp(440f), metrics.widthPixels - dp(32f)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                FrameLayout.LayoutParams(minOf(dp(if (columns > 1) 780f else 440f), metrics.widthPixels - 2 * edge), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
             )
         }
         dialog.setContentView(root)

@@ -459,14 +459,8 @@ void CartRetail::LoadSave(const char* path, u32 type)
         memset(SRAM, 0xFF, SRAMLength);
     }
 
-    FILE* f = Platform::OpenFile(path, "rb");
-    if (f)
-    {
-        fseek(f, 0, SEEK_SET);
-        fread(SRAM, 1, SRAMLength, f);
-
-        fclose(f);
-    }
+    // Reader fork: a save that is there and cannot be read is not taken for no save (libretro.cpp).
+    NDSCart_SRAMManager::LoadFailed = !NDSCart_SRAMManager::ReadFile(path, SRAM, SRAMLength);
 
     SRAMFileDirty = false;
     NDSCart_SRAMManager::Setup(path, SRAM, SRAMLength);
@@ -1657,6 +1651,7 @@ bool LoadROMCommon(u32 filelength, const char *sram, bool direct)
     Key1_InitKeycode(false, gamecode, 2, 2);
 
     // save
+    NDSCart_SRAMManager::LoadFailed = false; // Reader fork
     printf("Save file: %s\n", sram);
     if (Cart) Cart->LoadSave(sram, romparams.SaveMemType);
 

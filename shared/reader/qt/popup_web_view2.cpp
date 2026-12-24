@@ -67,6 +67,7 @@ using ControllerDone =
     Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>;
 using MessageHeard =
     Callback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>;
+using ProcessFailed = Callback<ICoreWebView2ProcessFailedEventHandler, ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs*>;
 using ScriptDone = Callback<ICoreWebView2ExecuteScriptCompletedHandler, HRESULT, LPCWSTR>;
 
 template <>
@@ -84,6 +85,10 @@ REFIID MessageHeard::Iid() {
 template <>
 REFIID Callback<ICoreWebView2FocusChangedEventHandler, ICoreWebView2Controller*, IUnknown*>::Iid() {
     return IID_ICoreWebView2FocusChangedEventHandler;
+}
+template <>
+REFIID ProcessFailed::Iid() {
+    return IID_ICoreWebView2ProcessFailedEventHandler;
 }
 template <>
 REFIID ScriptDone::Iid() {
@@ -175,6 +180,9 @@ public:
         if (webview && has_message_token) {
             webview->remove_WebMessageReceived(message_token);
         }
+        if (webview && has_ended_token) {
+            webview->remove_ProcessFailed(ended_token);
+        }
         if (controller && has_focus_token) {
             controller->remove_GotFocus(focus_token);
         }
@@ -251,6 +259,10 @@ private:
                     }
                     QWidget* popup = self->window();
                     QWidget* owner = popup ? popup->parentWidget() : nullptr;
+                    // A page that is part of a window (a preview) gives it back to that window.
+                    if (!owner && popup && popup != self && popup->windowType() == Qt::Window) {
+                        owner = popup;
+                    }
                     if (owner) {
                         QWidget* host = owner->window();
                         const Qt::WindowFlags f = host ? host->windowFlags() : Qt::WindowFlags{};
@@ -281,6 +293,20 @@ private:
         });
         has_message_token = SUCCEEDED(webview->add_WebMessageReceived(msg_handler, &message_token));
         msg_handler->Release();
+        // The engine's browser process or the page's own ended: the view is closed or shows an
+        // error page. Its other processes (GPU, utility) come back by themselves.
+        auto* ended_handler = new ProcessFailed([self](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) {
+            COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+            if (self && SUCCEEDED(args->get_ProcessFailedKind(&kind)) &&
+                (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
+                 kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)) {
+                self->Ended(kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ? QStringLiteral("WebView2's browser")
+                                                                                          : QStringLiteral("WebView2's page"));
+            }
+            return S_OK;
+        });
+        has_ended_token = SUCCEEDED(webview->add_ProcessFailed(ended_handler, &ended_token));
+        ended_handler->Release();
         Place();
         controller->put_IsVisible(TRUE);
         const std::wstring page = QString::fromUtf8(PopupPage).toStdWString();
@@ -300,8 +326,10 @@ private:
     ICoreWebView2* webview{};
     EventRegistrationToken focus_token{};
     EventRegistrationToken message_token{};
+    EventRegistrationToken ended_token{};
     bool has_focus_token{};
     bool has_message_token{};
+    bool has_ended_token{};
     bool failed{};
 };
 

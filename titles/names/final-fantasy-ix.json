@@ -7,7 +7,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:zidane-tribal",
@@ -204,9 +204,7 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:hildagarde-fabool",
@@ -584,14 +582,13 @@
    "id": "place:iifa-tree",
    "kind": "place",
    "name": "イーファの樹",
+   "reading": "イーファのき",
    "romaji": "Iifa Tree",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:esto-gaza",
@@ -832,6 +829,114 @@
    "name": "チョコボ",
    "reading": "チョコボ",
    "romaji": "Chocobo",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:evil-forest",
+   "kind": "place",
+   "name": "魔の森",
+   "reading": "まのもり",
+   "romaji": "Evil Forest",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ice-cavern",
+   "kind": "place",
+   "name": "氷の洞窟",
+   "reading": "こおりのどうくつ",
+   "romaji": "Ice Cavern",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:gizamaluke",
+   "kind": "place",
+   "name": "ギザマルークの洞窟",
+   "reading": "ギザマルークのどうくつ",
+   "romaji": "Gizamaluke's Grotto",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:mount-gulug",
+   "kind": "place",
+   "name": "グルグ火山",
+   "reading": "グルグかざん",
+   "romaji": "Mount Gulug",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ipsens-castle",
+   "kind": "place",
+   "name": "イプセンの古城",
+   "reading": "イプセンのこじょう",
+   "romaji": "Ipsen's Castle",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shimmering-island",
+   "kind": "place",
+   "name": "輝く島",
+   "reading": "かがやくしま",
+   "romaji": "Shimmering Island",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:memoria",
+   "kind": "place",
+   "name": "記憶の場所",
+   "reading": "きおくのばしょ",
+   "romaji": "Memoria",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:black-waltz",
+   "kind": "thing",
+   "name": "黒のワルツ",
+   "reading": "くろのワルツ",
+   "romaji": "Black Waltz",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:shuryousai",
+   "kind": "thing",
+   "name": "狩猟祭",
+   "reading": "しゅりょうさい",
+   "romaji": "Shuryousai",
    "aliases": [],
    "role": null,
    "sex": null,

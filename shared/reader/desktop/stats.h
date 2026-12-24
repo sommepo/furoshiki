@@ -142,7 +142,8 @@ inline constexpr qsizetype FreshWindow = 12;
  *  - narrative characters exclude whitespace; choices are counted separately;
  *  - a source presented again is rereading, not unique text;
  *  - active time accrues only while reading is visible, not manually paused and within the
- *    idle timeout of the last reading activity; one heartbeat credits at most five seconds;
+ *    idle timeout of the last reading activity (longer for a long line: IdleLimit); one
+ *    heartbeat credits at most five seconds;
  *  - a break shorter than four hours continues the session, a longer one closes it at its
  *    last activity;
  *  - days begin at 04:01 local time.
@@ -203,6 +204,9 @@ public:
 
 private:
     void Add(qint64 now, const ReadingCounters& delta);
+    /// How long after the last activity the line now shown still counts as being read
+    /// (ReadingTime::LineLimit): the idle timeout, or longer for a long line.
+    [[nodiscard]] qint64 IdleLimit() const;
     qint64 EnsureSession(qint64 now);
 
     ActivityStore& store;
@@ -212,6 +216,7 @@ private:
     std::optional<ReadingCounters> session;
     qint64 last_activity{}; ///< Last reading activity credited to the session
     qint64 last_heartbeat{};
+    int line_characters{}; ///< New characters of the line now shown
     bool has_narrative{};
     /// True when `line` was counted in this session already; notes it when it was not.
     bool IsRepeat(const TextLine& line);
@@ -223,47 +228,6 @@ private:
     /// Unsaved contributions per reading day, in the order the days were met.
     QList<std::pair<QString, ReadingCounters>> pending;
 };
-
-/**
- * Recomputes reading time from line presentation timestamps so that idle time accrued while
- * playing without new text does not deflate the reported reading speed.
- *
- * A line is read from when it comes until the next one does. The reader's own pace is taken
- * from the gaps that look like reading (no longer than the idle timeout, no word looked up in
- * them): a fixed part (pressing on, the box opening, a voice) and a part per character, each a
- * median, so a few long gaps do not move it; and how much slower than that a line read at a
- * slow but real pace still is (the gaps' ninetieth percentile against the pace, between 1.5
- * and 3 times). A line then counts its gap, but at most what that slow pace would take for its
- * characters (never less than four seconds, never more than the idle timeout). A word looked
- * up within a gap shows the reader was there: up to it the gap counts in steps of at most the
- * idle timeout, and the slow pace counts from it. The last line of a session counts that slow
- * pace. A session with too few gaps to tell takes the pace of the others (`fallback`), else
- * 6,000 characters an hour.
- *
- * Tidying never adds time: a day keeps the smaller of what was counted and this.
- */
-namespace ReadingTime {
-struct Event {
-    qint64 ts{};
-    int characters{}; ///< Narrative or choice characters counted; 0 for a word looked up
-    bool line{true};  ///< false: a word looked up
-};
-struct Pace {
-    double fixed_ms{1500};
-    double ms_per_character{600}; ///< 6,000 characters an hour
-    double slow_factor{2.0};
-    int samples{};
-};
-inline constexpr int MinSamples = 8;
-inline constexpr qint64 MinLineMs = 4000;
-/// The reader's pace in `events` (sorted by time), or `fallback` with too few gaps.
-[[nodiscard]] Pace PaceOf(const QList<Event>& events, qint64 idle_timeout_ms, const Pace& fallback = {});
-/// The longest a line of `characters` is believed to be read for.
-[[nodiscard]] qint64 Allowance(const Pace& pace, int characters, qint64 idle_timeout_ms);
-/// The reading time of each line of `events` (sorted by time), as (its time, credited ms).
-[[nodiscard]] QList<std::pair<qint64, qint64>> Credit(const QList<Event>& events, const Pace& pace,
-                                                      qint64 idle_timeout_ms);
-} // namespace ReadingTime
 
 /// What tidying the reading time did.
 struct TidyReport {

@@ -7,7 +7,7 @@
    "https://game8.jp/mgs3r/"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:naked-snake",
@@ -581,27 +581,25 @@
    "id": "thing:gru",
    "kind": "thing",
    "name": "GRU",
+   "reading": "グルー",
    "romaji": "GRU",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:kgb",
    "kind": "thing",
    "name": "KGB",
+   "reading": "ケージービー",
    "romaji": "KGB",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:cqc",
@@ -615,6 +613,54 @@
    "needs_check": [
     "reading"
    ]
+  },
+  {
+   "id": "thing:kenjin-kaigi",
+   "kind": "thing",
+   "name": "賢人会議",
+   "reading": "けんじんかいぎ",
+   "romaji": "Kenjin Kaigi",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:yamaneko-butai",
+   "kind": "thing",
+   "name": "山猫部隊",
+   "reading": "やまねこぶたい",
+   "romaji": "Yamaneko Butai",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ponizovje",
+   "kind": "place",
+   "name": "ポニゾヴィエ",
+   "reading": "ポニゾヴィエ",
+   "romaji": "Ponizovje",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sokrovenno",
+   "kind": "place",
+   "name": "ソクロヴィエノ",
+   "reading": "ソクロヴィエノ",
+   "romaji": "Sokrovenno",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
   }
  ]
 }

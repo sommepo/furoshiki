@@ -4,6 +4,8 @@
 package io.github.sommepo.furoshiki.companion
 
 import android.content.Context
+import android.content.pm.PackageManager
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -69,7 +71,7 @@ object AppTitles {
             .put("via", label)
             .put("added", System.currentTimeMillis())
         list.put(entry)
-        file(context).writeText(list.toString())
+        file(context).replaceText(list.toString())
         return entry
     }
 
@@ -78,11 +80,11 @@ object AppTitles {
         if ((0 until exported.length()).any { exported.getJSONObject(it).optString("id") == id }) {
             val hidden = read(hiddenFile(context))
             hidden.put(id)
-            hiddenFile(context).writeText(hidden.toString())
-            exportedFile(context).writeText(without(exported, id).toString())
+            hiddenFile(context).replaceText(hidden.toString())
+            exportedFile(context).replaceText(without(exported, id).toString())
             return
         }
-        file(context).writeText(without(added(context), id).toString())
+        file(context).replaceText(without(added(context), id).toString())
     }
 
     private fun without(list: JSONArray, id: String): JSONArray {
@@ -129,7 +131,7 @@ object AppTitles {
         val before = read(exportedFile(context))
         val found = exportedEntries(files, installed, launcherOf, hidden, before)
         if (found.toString() == before.toString()) return false
-        exportedFile(context).writeText(found.toString())
+        exportedFile(context).replaceText(found.toString())
         return true
     }
 
@@ -185,6 +187,27 @@ object AppTitles {
         val activity = body.substringAfter('/', "")
         if (app.isEmpty() || activity.isEmpty()) return null
         return app to activity
+    }
+
+    /**
+     * Whether [app] may run a game in another task than the one its [launcher] activity opens, as
+     * Armbat does: starting the app again then shows its library, not the game.
+     */
+    fun playsInOwnTask(context: Context, app: String, launcher: String): Boolean = runCatching {
+        val activities = context.packageManager.getPackageInfo(app, PackageManager.GET_ACTIVITIES).activities.orEmpty()
+        playsInOwnTask(launcher, activities.map { OneActivity(it.name, it.taskAffinity, it.exported) })
+    }.getOrDefault(false)
+
+    /** What [playsInOwnTask] needs of an app's activity; [affinity] names the task it belongs to. */
+    data class OneActivity(val name: String, val affinity: String?, val exported: Boolean)
+
+    /**
+     * True when an activity that only the app itself can start belongs to another task than
+     * [launcher]'s. The app's other doors (sharing, signing in) are open to other apps, and are no game's.
+     */
+    fun playsInOwnTask(launcher: String, activities: List<OneActivity>): Boolean {
+        val library = activities.firstOrNull { it.name == launcher } ?: return false
+        return activities.any { !it.exported && it.affinity != library.affinity }
     }
 
     /**

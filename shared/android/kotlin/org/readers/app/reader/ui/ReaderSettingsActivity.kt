@@ -311,6 +311,7 @@ class ReaderSettingsActivity : ReaderScreen() {
         /** The unit beside a slider's value, where the value is not a plain count. */
         private val valueUnits = mapOf(
             ReaderSettings.KEY_POPUP_SCALE to "%",
+            ReaderSettings.KEY_POPUP_OPACITY to "%",
             ReaderSettings.KEY_STATS_SCALE to "%",
             ReaderSettings.KEY_POPUP_AUTOHIDE to " s",
             ReaderSettings.KEY_POPUP_HEIGHT to "%",
@@ -499,13 +500,13 @@ class ReaderSettingsActivity : ReaderScreen() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             val section = section(requireArguments().getString(SECTION)) ?: Section.POPUP
             if (section == Section.POPUP) {
-                // Migrate legacy SeekBarPreference Int values to ListPreference preset Strings.
+                // A value kept in the other form is converted to what its row reads: a slider's
+                // number, a list's text.
                 val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
                 val edit = prefs.edit()
                 var changed = false
-                (prefs.all[ReaderSettings.KEY_POPUP_OPACITY] as? Number)?.toInt()?.let { v ->
-                    val snapped = when { v >= 90 -> "100"; v >= 70 -> "80"; v >= 50 -> "60"; else -> "40" }
-                    edit.putString(ReaderSettings.KEY_POPUP_OPACITY, snapped)
+                (prefs.all[ReaderSettings.KEY_POPUP_OPACITY] as? String)?.let { v ->
+                    edit.putInt(ReaderSettings.KEY_POPUP_OPACITY, v.toIntOrNull() ?: ReaderSettings.POPUP_OPACITY_DEFAULT)
                     changed = true
                 }
                 (prefs.all[ReaderSettings.KEY_POPUP_RADIUS] as? Number)?.toInt()?.let { v ->
@@ -604,6 +605,13 @@ class ReaderSettingsActivity : ReaderScreen() {
                 startActivity(Intent(requireContext(), AnkiSetupActivity::class.java))
                 true
             }
+            findPreference<Preference>("reader_often_words")?.let { row ->
+                val often = OftenWords(requireActivity())
+                row.setOnPreferenceClickListener {
+                    often.open()
+                    true
+                }
+            }
             // A frequency rank, typed: 0 passes no word over and shows as Off.
             findPreference<EditTextPreference>(ReaderSettings.KEY_READ_SKIP_RANK)?.apply {
                 setOnBindEditTextListener {
@@ -655,8 +663,16 @@ class ReaderSettingsActivity : ReaderScreen() {
         }
 
 
+        /** The Anki row says how many cards wait for Anki, while any do. */
+        private fun showWaitingCards() {
+            val row = findPreference<Preference>("reader_open_anki") ?: return
+            val count = org.readers.app.reader.mining.Miner.queue(requireContext()).count()
+            row.summary = if (count == 0) null else resources.getQuantityString(R.plurals.reader_anki_waiting_count, count, count)
+        }
+
         override fun onResume() {
             super.onResume()
+            showWaitingCards()
         }
 
         override fun onPause() {

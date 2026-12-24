@@ -3,6 +3,7 @@
 
 package org.readers.app.reader.anki
 
+import org.readers.app.reader.NativeLogic
 import org.readers.app.reader.dict.DictionaryCategories
 import org.readers.app.reader.dict.DictionaryKinds
 import org.readers.app.reader.dict.DictionaryLookup
@@ -43,7 +44,12 @@ data class CardContext(
      * "exclude" to omit from general glossary markers (except explicit {single-glossary-...}),
      * "none" for uncategorized; omitted titles fall back to [DictionaryCategories.of].
      */
-    val dictionaryCategories: Map<String, String> = emptyMap()
+    val dictionaryCategories: Map<String, String> = emptyMap(),
+    /**
+     * The titles of the dictionaries in use, for {single-glossary-NAME} and
+     * {single-frequency-NAME}; empty: those the word was found in.
+     */
+    val dictionaryTitles: List<String> = emptyList()
 )
 
 /**
@@ -271,19 +277,6 @@ object CardBuilder {
         return out
     }
 
-    /** The console of [key] as the desktop's cores name it, for {console}. */
-    fun consoleName(key: String?): String = when (key) {
-        "psp" -> "PlayStation Portable"
-        "dc" -> "Dreamcast"
-        "ps1" -> "PlayStation"
-        "ps2" -> "PlayStation 2"
-        "3ds" -> "Nintendo 3DS"
-        "nds" -> "Nintendo DS"
-        "psvita", "vita" -> "PlayStation Vita"
-        "switch" -> "Nintendo Switch"
-        else -> ""
-    }
-
     fun build(templates: Map<String, String>, context: CardContext): Map<String, String> =
         templates.mapValues { (_, template) ->
             MARKER.replace(template) { match ->
@@ -337,8 +330,18 @@ object CardBuilder {
         val with = if (context.wordAudioName.isNullOrEmpty()) {
             context.copy(wordAudioName = keptWordAudio(templates, existing))
         } else context
-        val hasWordAudio = !with.wordAudioName.isNullOrEmpty()
-        return build(templates, with).filter { (name, value) ->
+        return updatable(templates, build(templates, with), keyField, !with.wordAudioName.isNullOrEmpty(), existing)
+    }
+
+    /** The same rules for [fields] that are built already. */
+    fun updatable(
+        templates: Map<String, String>,
+        fields: Map<String, String>,
+        keyField: String,
+        hasWordAudio: Boolean,
+        existing: Map<String, String>
+    ): Map<String, String> =
+        fields.filter { (name, value) ->
             val markers = markersIn(listOf(templates[name].orEmpty()))
             val forWordAudio = !hasWordAudio && "word-audio" in markers
             // A field for the pronunciation alone is never written on an update, also when one
@@ -348,7 +351,11 @@ object CardBuilder {
                 soundsIn(existing[name].orEmpty()).any { !isLineClip(it) }
             name != keyField && value.isNotBlank() && !onlyWordAudio && !mayHoldPronunciation
         }
-    }
+
+    /** How a field shows a picture, and plays a sound, that Anki keeps under [name]. */
+    fun pictureTag(name: String) = "<img src=\"${JapaneseText.escapeHtml(name)}\">"
+
+    fun soundTag(name: String) = "[sound:$name]"
 
     /** Yomitan's names for markers that have another name here (CardBuilder::Value on the desktop). */
     private val yomitanNames = mapOf(
@@ -364,7 +371,7 @@ object CardBuilder {
         return when (marker) {
             // Text selected in Yomitan's popup. This popup has no selection; note types that show
             // this field in place of the main definition fall back to it when the field is empty.
-            "popup-selection-text" -> ""
+            "popup-selection-text" -> word?.takeIf { it.picked > 0 }?.let { glossary(it.entries.take(it.picked)) } ?: ""
 
             // As Yomitan writes them: "[3]" in a span that names the position, several in a list.
             "pitch-accent-positions" -> {
@@ -392,7 +399,9 @@ object CardBuilder {
 
             "glossary" -> word?.let { glossary(cardEntries(it, c), firstOnly = false) } ?: ""
 
-            "glossary-first" -> word?.let { glossary(cardEntries(it, c), firstOnly = true) } ?: ""
+            "glossary-first" -> word?.let {
+                if (it.picked > 0) glossary(it.entries.take(it.picked)) else glossary(cardEntries(it, c), firstOnly = true)
+            } ?: ""
 
             "glossary-plain" -> word?.let { cardEntries(it, c) }?.joinToString("\n") { entry ->
                 GlossaryRenderer.toPlainText(entry.glossaryJson)
@@ -414,11 +423,11 @@ object CardBuilder {
 
             "sentence-furigana-html" -> c.line.toRubyHtml().replace("<br>", "")
 
-            "screenshot" -> c.screenshotName?.let { "<img src=\"${JapaneseText.escapeHtml(it)}\">" } ?: ""
+            "screenshot" -> c.screenshotName?.let(::pictureTag) ?: ""
 
-            "audio" -> c.audioName?.let { "[sound:$it]" } ?: ""
+            "audio" -> c.audioName?.let(::soundTag) ?: ""
 
-            "word-audio" -> c.wordAudioName?.let { "[sound:$it]" } ?: ""
+            "word-audio" -> c.wordAudioName?.let(::soundTag) ?: ""
 
             "speaker" -> JapaneseText.escapeHtml(c.line.speaker)
 
@@ -491,10 +500,11 @@ object CardBuilder {
             "matched-text" -> word?.matchedText?.let(JapaneseText::escapeHtml) ?: ""
 
             else -> when {
-                marker.startsWith(SINGLE) -> word?.let { singleGlossary(it, marker.removePrefix(SINGLE)) } ?: ""
-                marker.startsWith(SINGLE_FREQUENCY) -> word?.frequencies
-                    ?.firstOrNull { kebabCase(it.dictionary) == marker.removePrefix(SINGLE_FREQUENCY) }
-                    ?.display?.let(JapaneseText::escapeHtml) ?: ""
+                marker.startsWith(SINGLE) -> word?.let { singleGlossary(it, marker.removePrefix(SINGLE), c.dictionaryTitles) } ?: ""
+                marker.startsWith(SINGLE_FREQUENCY) -> word?.frequencies?.let { all ->
+                    val name = named(marker.removePrefix(SINGLE_FREQUENCY), c.dictionaryTitles.ifEmpty { all.map { it.dictionary } })
+                    all.firstOrNull { kebabCase(it.dictionary) == name }?.display?.let(JapaneseText::escapeHtml)
+                } ?: ""
                 else -> categoryGlossary(marker, c)
             }
         }
@@ -502,7 +512,17 @@ object CardBuilder {
 
     /** Returns lookup entries eligible for cards, excluding dictionaries marked as excluded. */
     private fun cardEntries(word: LookupResult, c: CardContext): List<TermEntry> =
-        word.entries.filter { DictionaryCategories.of(it.dictionary, c.dictionaryCategories) != DictionaryCategories.EXCLUDE }
+        word.entries.take(word.picked) + word.entries.drop(word.picked).filter { DictionaryCategories.of(it.dictionary, c.dictionaryCategories) != DictionaryCategories.EXCLUDE }
+
+    /**
+     * [word] with the entries chosen in the popup (their numbers in its entries) first. The markers
+     * of one definition ({glossary-first}, the category ones) then give those alone, and {glossary}
+     * begins with them, a dictionary kept off cards included.
+     */
+    fun pick(word: LookupResult, chosen: Collection<Int>): LookupResult {
+        val (first, rest) = word.entries.withIndex().partition { it.index in chosen }
+        return word.copy(entries = (first + rest).map { it.value }, picked = first.size)
+    }
 
     private val CATEGORY = Regex("^(monolingual|bilingual)-definition(-fallback)?(-brief|-no-dictionary)?$")
 
@@ -520,6 +540,7 @@ object CardBuilder {
             "-no-dictionary" -> Label.NO_DICTIONARY
             else -> Label.FULL
         }
+        if (word.picked > 0 && match.groupValues[2].isNotEmpty()) return glossary(word.entries.take(word.picked), label)
         val first = firstOfCategory(word, c, category, label)
         if (first.isNotEmpty() || match.groupValues[2].isEmpty()) return first
         val other = if (category == DictionaryCategories.MONOLINGUAL) DictionaryCategories.BILINGUAL else DictionaryCategories.MONOLINGUAL
@@ -529,10 +550,12 @@ object CardBuilder {
     /** Returns formatted definitions from the first dictionary matching [category], in configured priority order. */
     private fun firstOfCategory(word: LookupResult, c: CardContext, category: String, label: Label): String {
         val seen = HashSet<String>()
-        for (first in word.entries) {
+        for ((at, first) in word.entries.withIndex()) {
             if (!seen.add(first.dictionary)) continue
             if (DictionaryCategories.of(first.dictionary, c.dictionaryCategories, first.scoped) != category) continue
-            val html = glossary(word.entries.filter { it.dictionary == first.dictionary }, label)
+            // Of a dictionary with chosen entries, those alone.
+            val among = if (at < word.picked) word.entries.take(word.picked) else word.entries
+            val html = glossary(among.filter { it.dictionary == first.dictionary }, label)
             if (html.isNotEmpty()) return html
         }
         return ""
@@ -542,14 +565,21 @@ object CardBuilder {
      * {single-glossary-NAME}, {single-glossary-NAME-brief}, {single-glossary-NAME-no-dictionary}:
      * [wanted] is what follows "single-glossary-". A dictionary of that whole name comes first.
      */
-    private fun singleGlossary(word: LookupResult, wanted: String): String {
+    private fun singleGlossary(word: LookupResult, wanted: String, installed: List<String>): String {
+        val titles = installed.ifEmpty { word.entries.map { it.dictionary } }
         for ((suffix, label) in listOf("" to Label.FULL, "-brief" to Label.BRIEF, "-no-dictionary" to Label.NO_DICTIONARY)) {
             if (!wanted.endsWith(suffix) || wanted.length == suffix.length) continue
-            val name = wanted.removeSuffix(suffix)
+            val name = named(wanted.removeSuffix(suffix), titles) ?: continue
             val entries = word.entries.filter { kebabCase(it.dictionary) == name }
             if (entries.isNotEmpty()) return glossary(entries, label)
         }
         return ""
+    }
+
+    /** The name in a marker's form of the one of [titles] that [wanted] means, or null. */
+    private fun named(wanted: String, titles: List<String>): String? {
+        val names = titles.map(::kebabCase).toTypedArray()
+        return names.getOrNull(NativeLogic.namedDictionary(wanted, names))
     }
 
     /** The line before the word (0), the word as the line has it (1), the line after it (2); a sentence card's line is all before. */
@@ -725,6 +755,19 @@ object CardBuilder {
      * template its guide sets up, in this app's markers.
      */
     fun knownNoteType(fields: List<String>): String? = templateFor(fields)?.name
+
+    /** A game's own deck as it is offered: named after the game, inside the deck cards usually go to. */
+    fun gameDeck(usual: String, title: String): String {
+        val name = title.replace("::", ":").trim().replace(Regex("\\s+"), " ")
+        return if (usual.isEmpty()) name else "$usual::$name"
+    }
+
+    /**
+     * The deck a word is looked for in when a card goes to [deck]: the usual deck where that one is
+     * inside it, so that a word mined in another game is still known.
+     */
+    fun scopeOf(deck: String, usual: String): String =
+        if (usual.isNotEmpty() && deck.startsWith("$usual::")) usual else deck
 
     fun suggestMapping(fields: List<String>): Map<String, String> {
         templateFor(fields)?.let { known ->

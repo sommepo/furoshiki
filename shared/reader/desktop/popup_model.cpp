@@ -11,6 +11,7 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/deinflector.h"
 
 namespace ReaderApp::PopupModel {
 
@@ -128,6 +129,8 @@ QJsonArray Senses(const LookupResult& result, const QHash<QString, QString>& kin
             sense.insert(QStringLiteral("name"), true);
         }
         sense.insert(QStringLiteral("number"), number);
+        // Which of the word's entries it is: the "add" message names the ones chosen for the card.
+        sense.insert(QStringLiteral("entry"), static_cast<int>(entry - result.entries.constData()));
         sense.insert(QStringLiteral("tags"), QJsonArray::fromStringList(tags == last_tags ? QStringList() : tags));
         sense.insert(QStringLiteral("glosses"), glosses);
         sense.insert(QStringLiteral("notes"), notes.join(QStringLiteral("; ")));
@@ -509,6 +512,8 @@ KeptText MakeText(const LookupResult& result, const QHash<QString, QString>& kin
             sense.insert(QStringLiteral("name"), true);
         }
         sense.insert(QStringLiteral("number"), number);
+        // Which of the word's entries it is: the "add" message names the ones chosen for the card.
+        sense.insert(QStringLiteral("entry"), static_cast<int>(entry - result.entries.constData()));
         sense.insert(QStringLiteral("tags"), QJsonArray::fromStringList(tags == last_tags ? QStringList() : tags));
         // The page reads glosses and notes only where a sense has no content: every sense here has.
         sense.insert(QStringLiteral("glosses"), QJsonArray());
@@ -711,6 +716,15 @@ QJsonObject Entry(const LookupResult& result, const QString& history, const QHas
 
                       {QStringLiteral("state"), QStringLiteral("add")},
                       {QStringLiteral("unknown"), false}};
+    // An inflected word cut into its pieces, which the page explains (popup.js, partsOf).
+    static const Deinflector deinflector;
+    QJsonArray parts;
+    for (const InflectionPart& part : deinflector.PartsOf(result.matched_text, result.expression, result.reading, result.reasons)) {
+        parts.append(QJsonObject{{QStringLiteral("text"), part.text}, {QStringLiteral("names"), QJsonArray::fromStringList(part.names)}});
+    }
+    if (!parts.isEmpty()) {
+        entry.insert(QStringLiteral("parts"), parts);
+    }
     if (!without_senses) {
         entry.insert(QStringLiteral("senses"), kept.senses);
         entry.insert(QStringLiteral("forms"), kept.forms);

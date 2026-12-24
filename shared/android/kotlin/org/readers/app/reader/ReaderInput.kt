@@ -77,7 +77,7 @@ object ReaderInput {
                 }
                 // An open popup is modal and consumes gamepad buttons (PopupKeys), except while
                 // reading mode is walking words on screen (ReadMode.active && !ReadMode.inPopup),
-                // where South, Start, and the left stick stay with the game.
+                // where Start and the left stick stay with the game (South closes the popup there).
                 if (PopupKeys.isOpen && (!ReadMode.active || ReadMode.inPopup) &&
                     (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_P ||
                         code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
@@ -116,6 +116,7 @@ object ReaderInput {
             }
             KeyEvent.ACTION_UP -> {
                 if (!taken.remove(code)) return false
+                PopupKeys.onKey(code, false)
                 if (code == HoverCursor.button) {
                     HoverCursor.onButton(code, false, HoverCursor.SOURCE_KEY)
                 }
@@ -148,6 +149,8 @@ object ReaderInput {
                 event.getAxisValue(MotionEvent.AXIS_Y),
                 event.getAxisValue(MotionEvent.AXIS_HAT_X),
                 event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+                event.getAxisValue(MotionEvent.AXIS_Z),
+                event.getAxisValue(MotionEvent.AXIS_RZ),
             )
         ) return true
         // Only while the sticks steer the cursor: with a second display as the trackpad they,

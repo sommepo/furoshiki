@@ -3,6 +3,7 @@
 
 package org.readers.app.reader.stats
 
+import org.readers.app.reader.NativeLogic
 import org.readers.app.reader.model.TextLine
 
 /**
@@ -40,6 +41,13 @@ class ActivityTracker(
     private var lastActivity: Long = 0 // last reading activity credited to the session
     private var lastHeartbeat: Long = 0
     private var hasNarrative = false
+    private var lineCharacters = 0 // new characters of the line now shown
+
+    /**
+     * How long after the last activity the line now shown still counts as being read (the shared
+     * stats/reading_time.h, LineLimit): the idle timeout, or longer for a long line.
+     */
+    private fun idleLimit(): Long = NativeLogic.lineLimit(lineCharacters, idleTimeoutMs)
 
     // What this session has counted: its sources, and the text of its last lines (a game may
     // give the same words another source when it shows them again).
@@ -69,10 +77,11 @@ class ActivityTracker(
             return LineAccounting(characters, reread = false, counted = false, sessionId = null)
         }
         // Coming back from a pause in reading: time before this line is not reading time.
-        val resuming = sessionId == null || now - lastActivity > idleTimeoutMs
+        val resuming = sessionId == null || now - lastActivity > idleLimit()
         val id = ensureSession(now)
         val fresh = if (line.isChoice) characters else
             ReadingRules.countCharacters(ReadingRules.withoutOverlap(line.text, recentTexts))
+        lineCharacters = fresh
         if (isRepeat(line) || fresh == 0) {
             // Shown again (a menu closed over it, a save loaded, the game repeating itself):
             // the reader is still there, and nothing new was read.
@@ -113,7 +122,7 @@ class ActivityTracker(
     /** Records an active reading interaction (lookup, line advance, scroll) to extend the idle timer. */
     fun onInteraction(now: Long) {
         if (paused || sessionId == null) return
-        if (now - lastActivity <= idleTimeoutMs) lastActivity = now
+        if (now - lastActivity <= idleLimit()) lastActivity = now
     }
 
     /**
@@ -124,7 +133,7 @@ class ActivityTracker(
         val previous = lastHeartbeat
         lastHeartbeat = now
         if (paused || !reading || !hasNarrative || sessionId == null || previous == 0L) return
-        if (now <= previous || now - lastActivity > idleTimeoutMs) return
+        if (now <= previous || now - lastActivity > idleLimit()) return
         if (now - lastActivity > ReadingRules.SESSION_GAP_MS) return
         val credit = minOf(now - previous, ReadingRules.MAX_HEARTBEAT_MS)
         add(now, ReadingCounters(activeMs = credit))
@@ -133,11 +142,13 @@ class ActivityTracker(
     /** Writes unsaved contributions. Call regularly and whenever reading stops. */
     fun flush() {
         val id = sessionId ?: return
-        if (pending.isEmpty()) return
-        for ((day, delta) in pending) {
+        // Each day goes as it is written: were the next one to fail, the first is not added twice.
+        val days = pending.entries.iterator()
+        while (days.hasNext()) {
+            val (day, delta) = days.next()
             store.addActivity(id, game, day, delta, lastActivity)
+            days.remove()
         }
-        pending.clear()
     }
 
     /** Clears in-memory state for the active session, such as after session deletion or reset. */
@@ -149,6 +160,7 @@ class ActivityTracker(
         session = null
         hasNarrative = false
         lastActivity = 0
+        lineCharacters = 0
         lastHeartbeat = 0
     }
 

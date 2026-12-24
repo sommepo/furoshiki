@@ -23,10 +23,12 @@ import android.widget.Toast
 import io.github.sommepo.furoshiki.HomeScreen
 import io.github.sommepo.furoshiki.LowerKeys
 import io.github.sommepo.furoshiki.R
+import io.github.sommepo.furoshiki.ocr.OcrLayout
 import io.github.sommepo.furoshiki.ocr.OcrSetup
 import io.github.sommepo.furoshiki.ocr.OcrSource
 import io.github.sommepo.furoshiki.reader.ReaderSession
 import io.github.sommepo.furoshiki.reader.cursor.HoverCursor
+import io.github.sommepo.furoshiki.reader.mining.Miner
 import io.github.sommepo.furoshiki.reader.screen.Area
 import io.github.sommepo.furoshiki.reader.screen.ScreenGeometry
 import io.github.sommepo.furoshiki.reader.ui.ReaderHost
@@ -49,6 +51,11 @@ class CompanionActivity : Activity() {
     private var ocr: OcrSource? = null
     private lateinit var stage: FrameLayout
 
+    /** One display: the game's picture and what to do next, beside or above the line ([layPage]). */
+    private lateinit var page: LinearLayout
+    private lateinit var pictureView: GamePicture
+    private lateinit var hint: TextView
+
     /** Over the game: the layer on the main display, while it is there. */
     private var above: ReaderOverlay? = null
 
@@ -59,6 +66,18 @@ class CompanionActivity : Activity() {
     /** This page is in front (between onStart and onStop). */
     private var pageInFront = false
     private var launched = false
+
+    /** One display: this page was opened from the button over the game, which is right behind it. */
+    private var overGame = false
+
+    /** The game as it was just before this page covered it ([comeBack]); [ScreenCapture.Frames.held] meanwhile. */
+    private var gamePicture: android.graphics.Bitmap? = null
+
+    /** This page itself is opening the next screen (the settings...), and it comes back here after. */
+    private var opening = false
+
+    /** The app runs its games in a task of their own, which its launcher icon does not lead to. */
+    private val gameInOwnTask: Boolean by lazy { AppTitles.playsInOwnTask(this, app, appActivity) }
     private var ended = false
 
     /**
@@ -132,7 +151,20 @@ class CompanionActivity : Activity() {
         root.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // The line and its lookups (the panel holds the line large), or the trackpad over the game.
         stage = FrameLayout(this)
-        root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        pictureView = GamePicture(this).apply {
+            contentDescription = getString(R.string.companion_key_area)
+            setOnClickListener { setUpArea() }
+        }
+        hint = TextView(this).apply {
+            text = getString(R.string.companion_page_hint)
+            setTextColor(0xFFECE5D3.toInt())
+            textSize = 16f
+            gravity = Gravity.CENTER
+            val pad = (28 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        page = LinearLayout(this)
+        root.addView(page, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // OCR's lines are what is pointed at here, a game script or not; the main display's layer
         // is the whole captured screen, as the places of the text read are fractions of it.
         HoverCursor.armed = { ReaderSession.isActive }
@@ -143,7 +175,19 @@ class CompanionActivity : Activity() {
         }
         keys = FrameLayout(this)
         root.addView(keys, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        layPage()
         setContentView(root)
+        // The status bar and a camera's hole are Android's: nothing of the page goes under them.
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val at = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                view.setPadding(at.left, at.top, at.right, at.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
 
         // Screen capture includes Furoshiki's own overlay; exclude drawn areas (popup, word
         // highlight, cursor) from change detection so advancing text is still detected while
@@ -173,6 +217,7 @@ class CompanionActivity : Activity() {
         frames.onChanged = { capturing ->
             showKeys()
             say()
+            sayHint()
             if (capturing) {
                 ocr?.start()
                 if (!launched) startGame()
@@ -191,6 +236,50 @@ class CompanionActivity : Activity() {
             oneScreen && !android.provider.Settings.canDrawOverlays(this) -> askLayer()
             else -> askCapture()
         }
+    }
+
+    /**
+     * The page's middle. One display: the game's picture, where there is one, beside the line on a
+     * screen held sideways and above it on one held upright. Two displays: the line, or the trackpad.
+     */
+    private fun layPage() {
+        for (view in listOf(pictureView, stage)) (view.parent as? ViewGroup)?.removeView(view)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val config = resources.configuration
+        val beside = config.screenWidthDp > config.screenHeightDp
+        page.orientation = if (beside) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        if (oneScreen && gamePicture != null && backlog == null) {
+            pictureView.picture = gamePicture
+            markAreas()
+            page.addView(pictureView, if (beside) LinearLayout.LayoutParams(0, match, 1f) else LinearLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else {
+            pictureView.picture = null
+        }
+        page.addView(stage, if (beside) LinearLayout.LayoutParams(0, match, 1f) else LinearLayout.LayoutParams(match, 0, 1f))
+        sayHint()
+    }
+
+    private fun markAreas() {
+        val game = ocr?.game ?: return
+        pictureView.areas = if (game.areas.isEmpty()) game.always else game.areas
+        pictureView.drawn = game.areas.isNotEmpty()
+        pictureView.invalidate()
+    }
+
+    /** While there is no line: where one will be beside the game's picture, without a picture what to do next. */
+    private fun sayHint() {
+        val wanted = oneScreen && frames.capturing && backlog == null && ReaderSession.current == null
+        hint.setText(if (gamePicture == null) R.string.companion_page_hint else R.string.ocr_setup_read_here)
+        if (!wanted) (hint.parent as? ViewGroup)?.removeView(hint)
+        else if (hint.parent == null) stage.addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::page.isInitialized) return
+        layPage()
+        showKeys()
+        above?.refresh()
     }
 
     private fun askLayer() {
@@ -233,6 +322,7 @@ class CompanionActivity : Activity() {
             if (oneScreen) addTouches()
         }
         HoverCursor.refresh()
+        sayHint()
     }
 
     /**
@@ -315,7 +405,9 @@ class CompanionActivity : Activity() {
             contentDescription = getString(R.string.companion_back_to_page)
         }
         val kept = getSharedPreferences("game", MODE_PRIVATE)
-        val screen = resources.displayMetrics
+        // Asked each time: the page's own metrics may be from before the screen was turned.
+        fun across() = (manager.maximumWindowMetrics.bounds.width() - size).coerceAtLeast(0)
+        fun down() = (manager.maximumWindowMetrics.bounds.height() - size).coerceAtLeast(0)
         val at = WindowManager.LayoutParams(
             size, size, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -323,8 +415,8 @@ class CompanionActivity : Activity() {
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = kept.getInt(KEY_BUTTON_X, (6 * density).toInt()).coerceIn(0, (screen.widthPixels - size).coerceAtLeast(0))
-            y = kept.getInt(KEY_BUTTON_Y, (screen.heightPixels * .3f).toInt()).coerceIn(0, (screen.heightPixels - size).coerceAtLeast(0))
+            x = kept.getInt(KEY_BUTTON_X, (6 * density).toInt()).coerceIn(0, across())
+            y = kept.getInt(KEY_BUTTON_Y, (manager.maximumWindowMetrics.bounds.height() * .3f).toInt()).coerceIn(0, down())
             title = "Furoshiki: back to the companion"
         }
         // A tap opens the page; a drag moves the button, and it stays where it is let go.
@@ -349,8 +441,8 @@ class CompanionActivity : Activity() {
                     val dy = event.rawY - downY
                     if (!dragged && dx * dx + dy * dy > slop * slop) dragged = true
                     if (dragged) {
-                        at.x = (fromX + dx).toInt().coerceIn(0, (screen.widthPixels - size).coerceAtLeast(0))
-                        at.y = (fromY + dy).toInt().coerceIn(0, (screen.heightPixels - size).coerceAtLeast(0))
+                        at.x = (fromX + dx).toInt().coerceIn(0, across())
+                        at.y = (fromY + dy).toInt().coerceIn(0, down())
                         runCatching { manager.updateViewLayout(view, at) }
                     }
                 }
@@ -435,14 +527,27 @@ class CompanionActivity : Activity() {
         }
     }
 
-    /** One display: this page, with the line and its keys, in front of the game. */
+    /**
+     * One display: this page, with the line and its keys, in front of the game. The game's picture
+     * is taken first and held while the page covers it: the text area is drawn on it, *Read* reads
+     * it, and a card made here gets it.
+     */
     private fun comeBack() {
-        startActivity(
-            Intent(this, CompanionActivity::class.java)
-                .putExtra(EXTRA_PAGE, true)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        if (comingBack) return
+        comingBack = true
+        copyClean(frames.width) { picture ->
+            comingBack = false
+            if (ended) return@copyClean
+            gamePicture = picture
+            startActivity(
+                Intent(this, CompanionActivity::class.java)
+                    .putExtra(EXTRA_PAGE, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
+
+    private var comingBack = false
 
     /** The *Over game* key: changes the way, asking Android first for the layer over other apps. */
     private fun toggleWay() {
@@ -472,6 +577,7 @@ class CompanionActivity : Activity() {
     private fun showBacklog(shown: Boolean) {
         if (!shown) {
             closeBacklog()
+            layPage()
             showKeys()
             return
         }
@@ -499,6 +605,7 @@ class CompanionActivity : Activity() {
         stage.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         backlog = sheet
         backlogView = view
+        layPage()
         showKeys()
     }
 
@@ -530,6 +637,8 @@ class CompanionActivity : Activity() {
     override fun onStart() {
         super.onStart()
         pageInFront = true
+        if (oneScreen) frames.held = gamePicture
+        if (oneScreen && ::page.isInitialized) layPage()
         ReaderSession.setReading(true)
         // One display: this page in front, the layer over the game stands aside until it is back.
         // Two displays: this page back from under another screen, the layer over the game with it.
@@ -548,11 +657,13 @@ class CompanionActivity : Activity() {
         // Two displays: another screen of the app over this page (a settings page on the lower
         // display): the layer over the game and its pointer stand aside until this page is back.
         if (!oneScreen) { ReaderSession.setReading(false); showAbove(false) } else if (!ended) showAbove(true)
+        frames.held = null
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        opening = false
         ocr?.reload()
         if (launched && !oneScreen) {
             leaveFocusToGame()
@@ -560,7 +671,7 @@ class CompanionActivity : Activity() {
             // back (the backlog is shown here, in this window, so as not to take them at all).
             if (ownScreen) {
                 ownScreen = false
-                frontGame()
+                focusGame()
             }
         }
         if (waitingForLayer && android.provider.Settings.canDrawOverlays(this)) {
@@ -588,7 +699,11 @@ class CompanionActivity : Activity() {
     override fun onNewIntent(next: Intent) {
         super.onNewIntent(next)
         // The button over the game asked for this page: it stays in front.
-        if (next.getBooleanExtra(EXTRA_PAGE, false)) return
+        overGame = next.getBooleanExtra(EXTRA_PAGE, false)
+        if (overGame) return
+        dropPicture()
+        // The notification's tap: this page, over whatever is in front.
+        if (next.getBooleanExtra(EXTRA_NOTIFICATION, false)) return
         val quit = next.getBooleanExtra(EXTRA_QUIT, false)
         val nextPath = next.getStringExtra(EXTRA_NEXT_PATH) ?: next.getStringExtra(EXTRA_PATH)?.takeIf { it != intent.getStringExtra(EXTRA_PATH) }
         if (!quit && nextPath == null) {
@@ -619,7 +734,14 @@ class CompanionActivity : Activity() {
             )
         }
         finishAndRemoveTask()
-        window.decorView.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+        val main = android.os.Handler(mainLooper)
+        main.postDelayed({
+            // Off the main thread, which a card that is still being made needs.
+            kotlin.concurrent.thread(name = "CompanionEnd") {
+                Miner.awaitCards(CARD_AT_MOST_MS)
+                main.post { io.github.sommepo.furoshiki.SaveFolders.afterCopy { android.os.Process.killProcess(android.os.Process.myPid()) } }
+            }
+        }, END_AFTER_MS)
     }
 
     override fun onDestroy() {
@@ -645,6 +767,15 @@ class CompanionActivity : Activity() {
     // ---- The capture and the game ----
 
     private fun askCapture() {
+        // Once: without it Android hides the notification that says the screen is read and stops it.
+        val asked = getSharedPreferences("game", MODE_PRIVATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !asked.getBoolean(KEY_NOTIFICATIONS_ASKED, false) &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            asked.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFICATIONS)
+            return
+        }
         val manager = getSystemService(MediaProjectionManager::class.java)
         // The whole screen, never one app: Android 14 offers to share a single app, which would be
         // chosen before the game's app is even open, and OCR would then see nothing of the game.
@@ -670,6 +801,12 @@ class CompanionActivity : Activity() {
         }
     }
 
+    /** Whatever the answer about notifications was, the capture is next. */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == ASK_NOTIFICATIONS && !ended && !frames.capturing) askCapture()
+    }
+
     /**
      * Restores focus to the game on the main display shortly after this window gains focus.
      * Android routes gamepad input to the last-touched display, so without refocusing, controller
@@ -678,17 +815,66 @@ class CompanionActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || !launched || oneScreen || ended) return
-        window.decorView.postDelayed({ if (hasWindowFocus() && !ended) frontGame() }, 350)
+        window.decorView.postDelayed({ if (hasWindowFocus() && !ended) focusGame() }, 350)
     }
 
     /** A controller's buttons are the game's, never this page's (no B closing it meanwhile). */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val pad = event.source and (android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_JOYSTICK) != 0
         if (!oneScreen && (pad || android.view.KeyEvent.isGamepadButton(event.keyCode))) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && launched) frontGame()
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && launched) focusGame()
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Any screen this page opens goes through here; see [onUserLeaveHint]. */
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        opening = true
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    /** Left for the home screen or another app: the game is no longer what is behind this page. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!opening) {
+            overGame = false
+            dropPicture()
+        }
+        opening = false
+    }
+
+    private fun dropPicture() {
+        gamePicture = null
+        frames.held = null
+        if (::page.isInitialized) layPage()
+    }
+
+    /**
+     * The *Open game* key. An app that runs its games in a task of their own (Armbat) would show its
+     * library if it were started again, and a game picked there starts from the beginning. On one
+     * display the game is right behind this page, so the page steps back instead.
+     */
+    private fun openGame() {
+        // The game goes on from here: the picture taken before is not what it shows later.
+        dropPicture()
+        if (launched && oneScreen && overGame && gameInOwnTask && moveTaskToBack(true)) return
+        // A game started by itself is not started again (GameNative would be asked to launch it a
+        // second time): its app is brought to the front.
+        if (launched && launch != null) frontGame() else startGame()
+    }
+
+    /**
+     * Two displays: the keys back to the game on the main display. An app that runs its games in a
+     * task of their own would show its library over the game: [FocusActivity] gives the display the
+     * keys and leaves what is on it as it is.
+     */
+    private fun focusGame() {
+        if (!gameInOwnTask) return frontGame()
+        val intent = Intent(this, FocusActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        runCatching { startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()) }
     }
 
     /** The game's app to the front of the main display again, as it is (no new start). */
@@ -759,15 +945,13 @@ class CompanionActivity : Activity() {
                 getString(R.string.lower_key_stats_on)
             ) { ReaderSession.toggleStatsPaused() },
             LowerKeys.Key(getString(R.string.lower_key_log), { backlog != null }) { showBacklog(backlog == null) },
-            // A game started by itself is not started again (GameNative would be asked to launch
-            // it a second time): its app is brought to the front.
-            LowerKeys.Key(getString(R.string.companion_key_game)) { if (launched && launch != null) frontGame() else startGame() },
+            LowerKeys.Key(getString(R.string.companion_key_game)) { openGame() },
             LowerKeys.Key(getString(R.string.companion_key_end)) { finish() },
         ).filterNotNull() else listOf(
             LowerKeys.Key(getString(R.string.companion_key_allow)) { if (oneScreen && !android.provider.Settings.canDrawOverlays(this)) askLayer() else askCapture() },
             LowerKeys.Key(getString(R.string.companion_key_end)) { finish() },
         )
-        keys.addView(LowerKeys.view(this, list))
+        keys.addView(LowerKeys.view(this, list, rows = oneScreen))
     }
 
     /** The text area drawn over the screen as it stands (the same setup as over a console's game). */
@@ -780,18 +964,19 @@ class CompanionActivity : Activity() {
                 setting = false
                 return@copy
             }
-            val whole = android.graphics.Rect(0, 0, bitmap.width, bitmap.height)
+            val whole = OcrLayout(bitmap.width, bitmap.height, android.graphics.Rect(0, 0, bitmap.width, bitmap.height))
             OcrSetup(
                 this, bitmap, whole, source.game,
-                read = { areas -> source.read(bitmap, whole, areas) },
+                read = { areas -> source.read(bitmap, whole, areas).joinToString("\n") { it.read.text }.trim() },
                 onSave = {
                     source.setGame(it)
+                    markAreas()
                     showKeys()
                 },
                 onClosed = {
                     setting = false
                     // The box took the keys: the game has them again.
-                    if (!oneScreen) frontGame()
+                    if (!oneScreen) focusGame()
                 },
             ).show()
         }
@@ -810,6 +995,13 @@ class CompanionActivity : Activity() {
         const val EXTRA_NEXT_CONSOLE = "next_console"
         const val EXTRA_NEXT_GAME = "next_game"
         private const val ASK_CAPTURE = 41
+        private const val END_AFTER_MS = 300L
+        private const val CARD_AT_MOST_MS = 5000L
+        private const val ASK_NOTIFICATIONS = 42
+        private const val KEY_NOTIFICATIONS_ASKED = "companion_notifications_asked"
+
+        /** From the capture's notification: this page in front, with no picture of the game. */
+        const val EXTRA_NOTIFICATION = "notification"
         private const val KEY_OVER = "companion_over"
         private const val KEY_BUTTON_X = "companion_button_x"
         private const val KEY_BUTTON_Y = "companion_button_y"

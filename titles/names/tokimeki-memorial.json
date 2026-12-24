@@ -3,7 +3,7 @@
   "vndb": "v19",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c140623",
@@ -254,6 +254,22 @@
    "romaji": "Ijuuin Rei",
    "aliases": [],
    "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sotoi-yukinojou",
+   "kind": "person",
+   "name": "外井 雪之丞",
+   "family": "外井",
+   "given": "雪之丞",
+   "reading": "そとい ゆきのじょう",
+   "family_reading": "そとい",
+   "given_reading": "ゆきのじょう",
+   "romaji": "Sotoi Yukinojou",
+   "aliases": [],
+   "role": "appears",
    "sex": "m",
    "spoiler": 0,
    "needs_check": []

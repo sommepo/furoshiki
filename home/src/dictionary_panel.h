@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QWidget>
 #include "dictionary_shelf.h"
+#include "page_theme.h"
 
 class QLineEdit;
 
@@ -28,8 +29,7 @@ namespace Home {
 class DictionaryPanel : public QWidget {
 public:
     /// The page's look: colours, and faces at the sheet's sizes (painted scaled).
-    struct Style {
-        QColor ground, raised, ink, muted, accent, rule;
+    struct Style : ThemeColours {
         QFont row, mono, mono_small, head;
         QFont heading; ///< The look's own face, for a page's name
         double scale{1}; ///< The window's pixels for one of the sheet's

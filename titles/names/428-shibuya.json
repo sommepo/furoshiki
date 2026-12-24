@@ -3,10 +3,14 @@
   "vndb": "v1299",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "泣": "な",
   "虫": "むし"
+ },
+ "removed": {
+  "c130210": "犯人",
+  "c140251": "都知事"
  },
  "entries": [
   {
@@ -201,15 +205,19 @@
    "romaji": "Tsue no Otoko",
    "aliases": [
     {
-     "text": "建野 京三"
+     "text": "建野 京三",
+     "reading": "たての きょうぞう"
     }
    ],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:建野 京三"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "建野 京三"
+    ]
+   }
   },
   {
    "id": "c74846",
@@ -265,15 +273,23 @@
    "name": "君塚 八郎",
    "family": "君塚",
    "given": "八郎",
-   "reading": "きみずか はちろ",
-   "family_reading": "きみずか",
-   "given_reading": "はちろ",
-   "romaji": "Kimizuka Hachiro",
+   "reading": "きみづか はちろう",
+   "family_reading": "きみづか",
+   "given_reading": "はちろう",
+   "romaji": "Kimizuka Hachirou",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c129743",
@@ -281,15 +297,22 @@
    "name": "工藤 静夫",
    "family": "工藤",
    "given": "静夫",
-   "reading": "くうど しずお",
-   "family_reading": "くうど",
+   "reading": "くどう しずお",
+   "family_reading": "くどう",
    "given_reading": "しずお",
-   "romaji": "Kuudo Shizuo",
+   "romaji": "Kudou Shizuo",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c129746",
@@ -313,28 +336,39 @@
    "name": "工藤 留美",
    "family": "工藤",
    "given": "留美",
-   "reading": "くうど るみ",
-   "family_reading": "くうど",
+   "reading": "くどう るみ",
+   "family_reading": "くどう",
    "given_reading": "るみ",
-   "romaji": "Kuudo Rumi",
+   "romaji": "Kudou Rumi",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c129906",
    "kind": "person",
    "name": "エコ吉",
+   "reading": "エコきち",
    "romaji": "Eco-kichi",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c130029",
@@ -498,15 +532,21 @@
    "name": "小津 朝雄",
    "family": "小津",
    "given": "朝雄",
-   "reading": "おず あさお",
-   "family_reading": "おず",
+   "reading": "おづ あさお",
+   "family_reading": "おづ",
    "given_reading": "あさお",
    "romaji": "Ozu Asao",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c93375",
@@ -636,13 +676,18 @@
    "id": "c129738",
    "kind": "person",
    "name": "マー君",
-   "reading": "まあくん",
+   "reading": "マーくん",
    "romaji": "Maa-kun",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 1,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c129739",
@@ -666,15 +711,22 @@
    "name": "大宮 育美",
    "family": "大宮",
    "given": "育美",
-   "reading": "おみや いくみ",
-   "family_reading": "おみや",
+   "reading": "おおみや いくみ",
+   "family_reading": "おおみや",
    "given_reading": "いくみ",
-   "romaji": "Omiya Ikumi",
+   "romaji": "Oomiya Ikumi",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c129741",
@@ -710,15 +762,22 @@
    "name": "大門 拓",
    "family": "大門",
    "given": "拓",
-   "reading": "おかど たく",
-   "family_reading": "おかど",
+   "reading": "おおかど たく",
+   "family_reading": "おおかど",
    "given_reading": "たく",
-   "romaji": "Okado Taku",
+   "romaji": "Ookado Taku",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c129745",
@@ -744,15 +803,19 @@
    "romaji": "Sen'nyuu Sousa-kan",
    "aliases": [
     {
-     "text": "沢渡 貴一"
+     "text": "沢渡 貴一",
+     "reading": "さわたり きいち"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:沢渡 貴一"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "沢渡 貴一"
+    ]
+   }
   },
   {
    "id": "c129765",
@@ -770,14 +833,18 @@
    "id": "c129767",
    "kind": "person",
    "name": "マー君の彼女",
+   "reading": "マーくんのかのじょ",
    "romaji": "Maa-kun no kanojo",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c129905",
@@ -839,15 +906,19 @@
    "romaji": "Totsuka Yukio",
    "aliases": [
     {
-     "text": "天野 健太"
+     "text": "天野 健太",
+     "reading": "あまの けんた"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 2,
-   "needs_check": [
-    "alias:天野 健太"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "天野 健太"
+    ]
+   }
   },
   {
    "id": "c129988",
@@ -949,38 +1020,18 @@
    "id": "c130162",
    "kind": "person",
    "name": "ジュース東郷",
+   "reading": "ジュースとうごう",
    "romaji": "Juusu Tougou",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
-  },
-  {
-   "id": "c130210",
-   "kind": "person",
-   "name": "犯人",
-   "reading": "はんにん",
-   "romaji": "Han'nin",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
-   "spoiler": 2,
-   "needs_check": []
-  },
-  {
-   "id": "c140251",
-   "kind": "person",
-   "name": "都知事",
-   "reading": "とちじ",
-   "romaji": "To Chiji",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
-   "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c140252",
@@ -1061,14 +1112,18 @@
    "id": "c140502",
    "kind": "person",
    "name": "マー君のばあちゃん",
+   "reading": "マーくんのばあちゃん",
    "romaji": "Maa-kun no baachan",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c140503",
@@ -1358,7 +1413,12 @@
    "name": "渋谷署",
    "reading": "しぶやしょ",
    "romaji": "Shibuya-sho",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "渋谷中央署",
+     "reading": "しぶやちゅうおうしょ"
+    }
+   ],
    "role": null,
    "sex": null,
    "spoiler": 0,
@@ -1370,6 +1430,18 @@
    "name": "遠藤電気店",
    "reading": "えんどうでんきてん",
    "romaji": "Endou Denkiten",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:midoriyama-gakuin-daigaku",
+   "kind": "place",
+   "name": "緑山学院大学",
+   "reading": "みどりやまがくいんだいがく",
+   "romaji": "Midoriyama Gakuin Daigaku",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -1399,6 +1471,42 @@
    "name": "渋谷NOW!",
    "reading": "しぶやナウ",
    "romaji": "Shibuya NOW!",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:ookoshi-seiyaku",
+   "kind": "thing",
+   "name": "大越製薬",
+   "reading": "おおこしせいやく",
+   "romaji": "Ookoshi Seiyaku",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:heaven-shuppan",
+   "kind": "thing",
+   "name": "ヘブン出版",
+   "reading": "ヘブンしゅっぱん",
+   "romaji": "Heaven Shuppan",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:burning-hammer",
+   "kind": "thing",
+   "name": "バーニング・ハンマー",
+   "reading": "バーニング・ハンマー",
+   "romaji": "Burning Hammer",
    "aliases": [],
    "role": null,
    "sex": null,

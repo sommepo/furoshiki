@@ -129,6 +129,41 @@ class PopupKindsTest {
     }
 
     @Test
+    fun everyPopupThemeCanBeChosen() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val files = context.assets.list("reader/popup/themes")!!.map { it.removeSuffix(".css") }.toSet()
+        // "auto" follows the shelf and "console" the running game; neither has a file.
+        assertEquals(files, ReaderSettings.POPUP_THEMES.toSet() - setOf("auto", "console"))
+    }
+
+    @Test
+    fun aLookTheAppNoLongerHasIsTheClosestOfTodays() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val before = ReaderSettings(context).preferences
+        before.edit().clear().putString(ReaderSettings.KEY_POPUP_THEME, "inaba")
+            .putString(ReaderSettings.KEY_STATS_STYLE, "kon-neo").commit()
+        val settings = ReaderSettings(context)
+        assertEquals("kumihan", settings.popupTheme)
+        assertEquals("kumihan", settings.preferences.getString(ReaderSettings.KEY_POPUP_THEME, null))
+        assertEquals("kon", settings.statsStyle)
+        for (old in listOf("kon-neo", "inaba", "obsidian", "bunko", "notebook", "ki")) {
+            assertFalse(old in ReaderSettings.POPUP_THEMES)
+            assertTrue(settings.themeOf(old) in ReaderSettings.POPUP_THEMES)
+        }
+        org.readers.app.reader.ui.PopupStyle.import(org.json.JSONObject("""{"kind":"reader-popup-style","format":1,"theme":"notebook"}"""), settings.preferences)
+        assertEquals("paper", settings.popupTheme)
+        // The popup drawn without a web page is never chosen: a saved one opens as Kon.
+        settings.preferences.edit().putString(ReaderSettings.KEY_POPUP_THEME, "classic").commit()
+        assertEquals("kon", ReaderSettings(context).popupTheme)
+        // A published build has no FF7 look: one from another build opens as Kon.
+        assertEquals(if ("ff7" in ReaderSettings.POPUP_THEMES) "ff7" else "kon", ReaderSettings.currentPopupTheme("ff7"))
+        org.readers.app.reader.ui.PopupStyle.import(org.json.JSONObject("""{"kind":"reader-popup-style","format":1,"theme":"classic"}"""), settings.preferences)
+        assertEquals("kon", settings.popupTheme)
+        val offered = context.resources.getStringArray(org.readers.app.R.array.reader_popup_theme_values)
+        assertFalse("classic" in offered)
+    }
+
+    @Test
     fun withNoPopupOpenTheShouldersAreNotThePopups() {
         assertFalse(PopupKeys.isOpen)
         assertFalse(PopupKeys.onKey(KeyEvent.KEYCODE_BUTTON_L1, true))

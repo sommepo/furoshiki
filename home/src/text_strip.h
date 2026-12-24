@@ -17,6 +17,7 @@
 #include <QTextLayout>
 #include <QWidget>
 #include "reader/desktop/screen_text.h"
+#include "page_theme.h"
 
 namespace ReaderUi {
 class LookupFlow;
@@ -29,10 +30,7 @@ class TextStrip : public QWidget {
 
 public:
     /// The shelf's theme, as far as the strip is drawn with it.
-    struct Look {
-        QColor ground, ink, muted, accent, rule;
-        QFont text, mono;
-    };
+    using Look = StripTheme;
 
     explicit TextStrip(QWidget* parent = nullptr);
     ~TextStrip() override;

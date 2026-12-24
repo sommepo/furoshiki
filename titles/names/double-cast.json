@@ -3,7 +3,7 @@
   "vndb": "v4355",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c70126",
@@ -24,9 +24,9 @@
   {
    "id": "c70127",
    "kind": "person",
-   "name": "篠原 遙",
+   "name": "篠原 遥",
    "family": "篠原",
-   "given": "遙",
+   "given": "遥",
    "reading": "しのはら はるか",
    "family_reading": "しのはら",
    "given_reading": "はるか",
@@ -35,14 +35,20 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "given"
+    ]
+   }
   },
   {
    "id": "c70128",
    "kind": "person",
-   "name": "二村 秀樹",
+   "name": "二村 英樹",
    "family": "二村",
-   "given": "秀樹",
+   "given": "英樹",
    "reading": "ふたむら ひでき",
    "family_reading": "ふたむら",
    "given_reading": "ひでき",
@@ -51,7 +57,13 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "given"
+    ]
+   }
   },
   {
    "id": "c70129",
@@ -115,6 +127,38 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:gouda-gou",
+   "kind": "person",
+   "name": "剛田 豪",
+   "family": "剛田",
+   "given": "豪",
+   "reading": "ごうだ ごう",
+   "family_reading": "ごうだ",
+   "given_reading": "ごう",
+   "romaji": "Gouda Gou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:akasaka-shiho",
+   "kind": "person",
+   "name": "赤坂 志穂",
+   "family": "赤坂",
+   "given": "志穂",
+   "reading": "あかさか しほ",
+   "family_reading": "あかさか",
+   "given_reading": "しほ",
+   "romaji": "Akasaka Shiho",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
    "needs_check": []
   }
  ]

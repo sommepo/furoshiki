@@ -23,6 +23,7 @@ class ActivityTrackerTest {
         val sessions = ArrayList<Session>()
         val daily = LinkedHashMap<Pair<Long, String>, ReadingCounters>()
         val seen = HashSet<String>()
+        var fullOn: String? = null // a day that cannot be written
 
         override fun openSession(game: String): SessionRecord? =
             sessions.lastOrNull { it.game == game && it.ended == null }
@@ -48,6 +49,7 @@ class ActivityTrackerTest {
             delta: ReadingCounters,
             lastActivity: Long
         ) {
+            if (day == fullOn) throw IllegalStateException("disk full")
             val key = sessionId to day
             daily[key] = (daily[key] ?: ReadingCounters()) + delta
             sessions.first { it.id == sessionId }.let { it.last = maxOf(it.last, lastActivity) }
@@ -63,6 +65,22 @@ class ActivityTrackerTest {
         sequence = 0, frame = 0, audioPosition = 0, channel = channel, speaker = "声", text = text,
         ruby = emptyList(), sourceId = id, meta = emptyMap(), timestamp = 0
     )
+
+    @Test
+    fun aDayThatCannotBeWrittenDoesNotCountAnotherTwice() {
+        val store = FakeStore()
+        val midnight = t0 + 60 * second
+        val reader = tracker(store) { if (it < midnight) "first" else "second" }
+        reader.onLine(line("あいうえお", "1"), midnight - second)
+        reader.onLine(line("かきくけこ", "2"), midnight + second)
+        store.fullOn = "second"
+        assertTrue(runCatching { reader.flush() }.isFailure)
+        assertEquals(5L, store.total().characters)
+        store.fullOn = null
+        reader.flush()
+        reader.flush()
+        assertEquals(10L, store.total().characters)
+    }
 
     @Test
     fun scrollingDialogueOnlyCreditsNewCharacters() {
@@ -204,6 +222,23 @@ class ActivityTrackerTest {
         tracker.onHeartbeat(now + 3 * second, reading = true)
         tracker.flush()
         assertEquals(301 * second, store.total().activeMs)
+    }
+
+    @Test
+    fun aLongLineIsReadForLongerThanTheIdleTimeout() {
+        val store = FakeStore()
+        val tracker = tracker(store).apply { idleTimeoutMs = 30 * second }
+        var now = t0
+        // Sixty characters get 111 seconds; the short line after them the idle timeout again.
+        for (text in listOf("あ".repeat(60), "一行")) {
+            tracker.onLine(line(text, text), now)
+            repeat(200) {
+                now += second
+                tracker.onHeartbeat(now, reading = true)
+            }
+        }
+        tracker.flush()
+        assertEquals(141 * second, store.total().activeMs)
     }
 
     @Test

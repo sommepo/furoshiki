@@ -1,0 +1,46 @@
+{
+ "source": {
+  "vndb": "v10",
+  "fetched": "2026-12-23"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c940",
+   "kind": "person",
+   "name": "阿東 優",
+   "family": "阿東",
+   "given": "優",
+   "reading": "あとう ゆう",
+   "family_reading": "あとう",
+   "given_reading": "ゆう",
+   "romaji": "Atou Yuu",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c939",
+   "kind": "person",
+   "name": "佐倉 瀬津美",
+   "family": "佐倉",
+   "given": "瀬津美",
+   "reading": "さくら せつみ",
+   "family_reading": "さくら",
+   "given_reading": "せつみ",
+   "romaji": "Sakura Setsumi",
+   "aliases": [
+    {
+     "text": "セツミ",
+     "reading": "セツミ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

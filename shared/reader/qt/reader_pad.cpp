@@ -13,6 +13,7 @@
 #include <QSocketNotifier>
 #include <QTimer>
 
+#include "reader/desktop/steam_bridge.h"
 #include "reader/qt/reader_pad.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -24,29 +25,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #elif defined(_WIN32)
-#include <windows.h>
-#include <setupapi.h>
-extern "C" {
-#include <hidsdi.h>
-}
+#include "reader/qt/hid_look.h"
 #endif
 
 namespace ReaderUi {
 
 namespace {
 
-// Valve's 2026 controller: wired, through its puck, through a Steam Machine's receiver.
-[[maybe_unused]] constexpr unsigned ValveVendor = 0x28DE;
-[[maybe_unused]] constexpr unsigned ValveProducts[] = {0x1302, 0x1304, 0x1305};
-// Its state report, and where the buttons are in it (as SDL's SDL_hidapi_steam_triton.c and
-// the Batocera bridge read it): report 0x42, a counter, then 32 bits of buttons.
-[[maybe_unused]] constexpr unsigned char StateReport = 0x42;
-struct GripBit {
-    quint32 bit;
-    int button;
-};
-[[maybe_unused]] constexpr GripBit GripBits[] = {
-    {0x00020000, 1}, {0x00040000, 2}, {0x00000080, 3}, {0x00000100, 4}, {0x00000010, 5}};
+// Valve's 2026 controller, its state report and the bits of its grips.
+using ReaderApp::SteamBridge::GripBit;
+using ReaderApp::SteamBridge::GripBits;
+using ReaderApp::SteamBridge::StateReport;
+using ReaderApp::SteamBridge::ValveProducts;
+using ReaderApp::SteamBridge::ValveVendor;
 // The Steam Deck's controller (the LCD and the OLED model alike).
 [[maybe_unused]] constexpr unsigned DeckProduct = 0x1205;
 
@@ -282,6 +273,7 @@ struct ReaderPad::Private {
         std::atomic<bool> gone{false};
     };
     std::map<std::wstring, std::unique_ptr<Listener>> listeners; ///< by device path
+    std::unique_ptr<HidLook> look;
 
     void Scan() {
         for (auto it = listeners.begin(); it != listeners.end();) {
@@ -292,57 +284,25 @@ struct ReaderPad::Private {
                 ++it;
             }
         }
-        GUID hid;
-        HidD_GetHidGuid(&hid);
-        const HDEVINFO set = SetupDiGetClassDevsW(&hid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-        if (set == INVALID_HANDLE_VALUE) {
-            return;
+        std::set<std::wstring> have;
+        for (const auto& [path, listener] : listeners) {
+            have.insert(path);
         }
-        SP_DEVICE_INTERFACE_DATA item{};
-        item.cbSize = sizeof(item);
-        for (DWORD index = 0; SetupDiEnumDeviceInterfaces(set, nullptr, &hid, index, &item); ++index) {
-            DWORD needed = 0;
-            SetupDiGetDeviceInterfaceDetailW(set, &item, nullptr, 0, &needed, nullptr);
-            if (needed == 0) {
-                continue;
-            }
-            std::vector<char> buffer(needed);
-            auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
-            detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-            if (!SetupDiGetDeviceInterfaceDetailW(set, &item, detail, needed, nullptr, nullptr)) {
-                continue;
-            }
-            const std::wstring path = detail->DevicePath;
-            if (listeners.count(path) != 0) {
-                continue;
-            }
+        if (!look) {
             // Shared with whoever else reads the controller; nothing is ever written.
-            const HANDLE device = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                              nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
-            if (device == INVALID_HANDLE_VALUE) {
-                continue;
-            }
-            HIDD_ATTRIBUTES attributes{};
-            attributes.Size = sizeof(attributes);
-            bool ours = false;
-            if (HidD_GetAttributes(device, &attributes) && attributes.VendorID == ValveVendor) {
-                for (const unsigned product : ValveProducts) {
-                    ours = ours || attributes.ProductID == product;
+            look = std::make_unique<HidLook>(owner, GENERIC_READ, [this](std::vector<HidLook::Found> found, bool) {
+                for (const HidLook::Found& each : found) {
+                    auto listener = std::make_unique<Listener>();
+                    listener->device = each.device;
+                    listener->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                    Listener* raw = listener.get();
+                    ReaderPad* pad = owner;
+                    listener->thread = std::thread([raw, pad] { Listen(*raw, pad); });
+                    listeners[each.path] = std::move(listener);
                 }
-            }
-            if (!ours) {
-                CloseHandle(device);
-                continue;
-            }
-            auto listener = std::make_unique<Listener>();
-            listener->device = device;
-            listener->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            Listener* raw = listener.get();
-            ReaderPad* pad = owner;
-            listener->thread = std::thread([raw, pad] { Listen(*raw, pad); });
-            listeners[path] = std::move(listener);
+            });
         }
-        SetupDiDestroyDeviceInfoList(set);
+        look->Start(std::move(have));
     }
 
     /// On the listener's own thread. Says a press to the reader's thread and touches nothing

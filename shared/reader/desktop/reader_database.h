@@ -43,6 +43,19 @@ struct LookupHistory {
     QString first_title;
 };
 
+/// A word looked up here, in every game together.
+struct LookedUpWord {
+    QString expression;
+    QString reading;
+    int count{};
+};
+
+/// Lines to read a word in: the game, and what SearchLines finds them by.
+struct WordPlace {
+    QString game;
+    QString query;
+};
+
 /**
  * Reading history kept on this machine: the backlog of presented lines, which sources were
  * seen, and reading activity per session and reading day. The file has the Android app's
@@ -55,6 +68,14 @@ struct LookupHistory {
  */
 class ReaderDatabase : public ActivityStore {
 public:
+    /// What one session read on one day.
+    struct ReadingRecord {
+        qint64 session{};
+        QString day, game;
+        qint64 started{}, last_activity{}; ///< The session's
+        qint64 characters{}, active_ms{};
+    };
+
     static constexpr const char* FileName = "reader.db";
 
     /// Opens (and creates) the database file, or ":memory:".
@@ -62,12 +83,16 @@ public:
 
     // ---- Games ----
     void SetGameTitle(const QString& game, const QString& title);
+    /// A game's title, or empty where none was kept.
+    [[nodiscard]] QString GameTitle(const QString& game);
 
     // ---- Backlog ----
     qint64 InsertLine(const QString& game, const TextLine& line, const LineAccounting& accounting);
     /// The newest lines of `game`, newest first, optionally only those older than `before_id`.
     [[nodiscard]] QList<BacklogEntry> RecentLines(const QString& game, int limit,
                                                   std::optional<qint64> before_id = {});
+    /// The lines of `game` that came right after line `after_id`, oldest first.
+    [[nodiscard]] QList<BacklogEntry> LinesAfter(const QString& game, qint64 after_id, int limit);
     /// Lines of `game` whose text or speaker contains `query`, newest first.
     [[nodiscard]] QList<BacklogEntry> SearchLines(const QString& game, const QString& query,
                                                   int limit);
@@ -122,13 +147,13 @@ public:
      * looked up (ReadingTime in stats.h), with `idle_timeout_ms` as the longest a passage is
      * read, and lowers each of its days to that where it was counted higher. Time is never
      * added. The time as counted is kept (`raw_active_ms`), so tidying again, with another
-     * timeout, starts from it, and UntidyReadingTime puts it back. One session, or every one
-     * but `skip_session` (one still being added to). `day_of` is the tracker's.
+     * timeout, starts from it. One session (as its game stops), or every one but `skip_session`
+     * (one still being added to), which UntidyReadingTime undoes. `day_of` is the tracker's.
      */
     TidyReport TidyReadingTime(qint64 idle_timeout_ms, std::optional<qint64> only_session = std::nullopt,
                                std::optional<qint64> skip_session = std::nullopt,
                                const std::function<QString(qint64)>& day_of = {});
-    /// Every tidied day's time back as it was counted; how many sessions had any.
+    /// Puts back the time from before every session was tidied at once; how many sessions had any.
     int UntidyReadingTime();
 
     [[nodiscard]] bool HasSeen(const QString& game, const QString& source_id);
@@ -157,6 +182,18 @@ public:
     [[nodiscard]] QList<GameTotals> AllGameTotals();
     /// Sessions of `game` (or all games), newest first, each with its totals.
     [[nodiscard]] QList<SessionRecord> Sessions(const QString& game = {});
+    /// What every session read on each of its days, the newest day first, then the newest session.
+    [[nodiscard]] QList<ReadingRecord> ReadingRecords();
+    /**
+     * Takes what those sessions read on those days out of the statistics; a session with no day
+     * left goes with it. The backlog and the seen sources stay. What is taken out is kept for
+     * ReadingHistory::KeepDeletedMs. Returns the number RestoreReading puts it back by.
+     */
+    qint64 DeleteReading(const QList<std::pair<qint64, QString>>& records, qint64 now);
+    /// Puts back what one DeleteReading took out, or everything that is still kept.
+    void RestoreReading(std::optional<qint64> deletion = std::nullopt);
+    /// The characters of everything deleted that can still be put back; older ones are forgotten.
+    [[nodiscard]] qint64 DeletedCharacters(qint64 now);
     /// Removes one session and everything it contributed to the totals.
     void DeleteSession(qint64 id);
     /**
@@ -181,11 +218,18 @@ public:
      * (furochibi/server/console_ocr/library.py, merge_lookups).
      */
     [[nodiscard]] QJsonArray LookupsRecord(int limit = RecordLookups);
+    /// The words looked up at least `times` times, the most looked up first, at most `limit`.
+    [[nodiscard]] QList<LookedUpWord> OftenLookedUp(int times, int limit);
+    /// How often a word was looked up in each game it was looked up in.
+    [[nodiscard]] QList<std::pair<QString, int>> LookupsByGame(const QString& expression, const QString& reading);
+    /// Where a word that was looked up can be read again: the game it was looked up in last, of
+    /// those that still have a line with it.
+    [[nodiscard]] std::optional<WordPlace> PlaceOfWord(const QString& expression, const QString& reading);
     /// One CSV row per session, oldest first.
     [[nodiscard]] QString ExportSessionsCsv();
 
 private:
-    QList<BacklogEntry> QueryLines(const char* where, const QList<QString>& arguments, int limit);
+    QList<BacklogEntry> QueryLines(const char* where, const QList<QString>& arguments, int limit, bool oldest_first = false);
     ReadingCounters SumDaily(const char* where, const QList<QString>& arguments);
     QList<SessionRecord> SessionsLocked(const QString& game);
     QList<GameTotals> AllGameTotalsLocked();

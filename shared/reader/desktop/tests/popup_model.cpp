@@ -219,6 +219,24 @@ TEST_CASE("PopupModel: pitch accents with their readings, and a glossary's pictu
             QStringLiteral("data:image/png;base64,AAAA"));
 }
 
+TEST_CASE("ReaderSettings: a look the app no longer has is the closest of today's", "[reader][popup]") {
+    for (const QString& old : {QStringLiteral("kon-neo"), QStringLiteral("inaba"), QStringLiteral("obsidian"), QStringLiteral("bunko"),
+                               QStringLiteral("notebook"), QStringLiteral("ki")}) {
+        REQUIRE(!ReaderSettings::PopupThemes().contains(old));
+        REQUIRE(ReaderSettings::PopupThemes().contains(ReaderSettings::ResolvePopupTheme(old)));
+    }
+    REQUIRE(ReaderSettings::ResolvePopupTheme(QStringLiteral("obsidian")) == QStringLiteral("kumihan"));
+    // The popup drawn without a web page is never chosen: a saved one opens as Kon.
+    REQUIRE(ReaderSettings::CurrentPopupTheme(QStringLiteral("classic")) == QStringLiteral("kon"));
+    REQUIRE(ReaderSettings::ResolvePopupTheme(QStringLiteral("classic")) == QStringLiteral("kon"));
+    // A published build has no FF7 look: one kept from an older build opens as Kon.
+    REQUIRE(ReaderSettings::CurrentPopupTheme(QStringLiteral("ff7")) ==
+            (ReaderSettings::PopupThemes().contains(QStringLiteral("ff7")) ? QStringLiteral("ff7") : QStringLiteral("kon")));
+    for (const QString& look : ReaderSettings::PopupThemes()) {
+        REQUIRE(ReaderSettings::CurrentPopupTheme(look) == look);
+    }
+}
+
 TEST_CASE("ReaderSettings: Kon stays independent of the shelf unless Match theme is selected", "[reader][popup]") {
     REQUIRE(ReaderSettings::PopupThemeOfShelf(QStringLiteral("kon")) == QStringLiteral("kon"));
     REQUIRE(ReaderSettings::PopupThemeOfShelf(QStringLiteral("solarized")) == QStringLiteral("solarized-dark"));

@@ -137,7 +137,7 @@ object GameNative {
     /** Starts save sync for console [key] with its save directory, state directory, and device name. */
     external fun startSaveSync(key: String, savedata: String, data: String, device: String)
 
-    /** Callback for displaying save sync status messages from the active screen. */
+    /** Shows a message from save sync or from the running core over the active screen. */
     @Volatile
     var say: ((String) -> Unit)? = null
 

@@ -7,7 +7,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:nitta-isamu",
@@ -72,7 +72,12 @@
    "family_reading": "ひじり",
    "given_reading": "じょうじ",
    "romaji": "Hijiri Jouji",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ヒジリ",
+     "reading": "ヒジリ"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -99,18 +104,6 @@
    "aliases": [],
    "role": "side",
    "sex": "m",
-   "spoiler": 0,
-   "needs_check": []
-  },
-  {
-   "id": "person:rouba",
-   "kind": "person",
-   "name": "老婆",
-   "reading": "ろうば",
-   "romaji": "Rouba",
-   "aliases": [],
-   "role": "side",
-   "sex": "f",
    "spoiler": 0,
    "needs_check": []
   },
@@ -335,6 +328,18 @@
    "needs_check": []
   },
   {
+   "id": "person:aradia",
+   "kind": "person",
+   "name": "アラディア",
+   "reading": "アラディア",
+   "romaji": "Aradia",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
    "id": "place:vortex-kai",
    "kind": "place",
    "name": "ボルテクス界",
@@ -530,6 +535,30 @@
    "name": "邪教の館",
    "reading": "じゃきょうのやかた",
    "romaji": "Jakyou no Yakata",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shibuya",
+   "kind": "place",
+   "name": "シブヤ",
+   "reading": "シブヤ",
+   "romaji": "Shibuya",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:amara-shinden",
+   "kind": "place",
+   "name": "アマラ神殿",
+   "reading": "アマラしんでん",
+   "romaji": "Amara Shinden",
    "aliases": [],
    "role": null,
    "sex": null,

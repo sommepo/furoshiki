@@ -5,11 +5,16 @@
 #include <cmath>
 #include <exception>
 #include <utility>
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QPointer>
+#include <QScreen>
 #include <QStandardPaths>
+#include <QThread>
 #include <QThreadPool>
+#include "reader/desktop/card_builder.h"
 #include "reader/desktop/word_audio.h"
 #include "reader/qt/host.h"
 #include "reader/qt/lookup_flow.h"
@@ -54,7 +59,6 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
         }
     });
     count_timer.setSingleShot(true);
-    count_timer.setInterval(CountAfterMs);
     connect(&count_timer, &QTimer::timeout, this, &LookupFlow::CountLookup);
     exit_timer.setSingleShot(true);
     exit_timer.setInterval(ExitGraceMs);
@@ -91,9 +95,9 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
             popup->AskPlaying(playing);
         }
     });
-    connect(popup, &LookupPopup::AddRequested, this, [this](int index, int audio) {
+    connect(popup, &LookupPopup::AddRequested, this, [this](int index, int audio, const QList<int>& entries) {
         // The page's two pluses: -1 as the settings say, 0 without the line's audio, 1 with it.
-        Mine(index, audio < 0 ? std::nullopt : std::optional<bool>(audio == 1));
+        Mine(index, audio < 0 ? std::nullopt : std::optional<bool>(audio == 1), entries);
     });
     connect(popup, &LookupPopup::NotesRequested, this, &LookupFlow::ShowNotes);
     connect(popup, &LookupPopup::DictionariesRequested, this, [this] {
@@ -113,12 +117,53 @@ LookupFlow::~LookupFlow() {
     delete popup.data();
 }
 
+void LookupFlow::Retire(std::unique_ptr<LookupFlow> flow) {
+    if (!flow) {
+        return;
+    }
+    flow->Close();
+    // What it called back was the window's (`notify` is the caller's to replace).
+    flow->mark = nullptr;
+    flow->open_dictionaries = nullptr;
+    flow->pointer_inside_now = nullptr;
+    QCoreApplication* const app = QCoreApplication::instance();
+    const auto busy = [](const LookupFlow& one) { return one.miner.Busy() || one.worker.activeThreadCount() > 0; };
+    if (!busy(*flow) || app == nullptr || QThread::currentThread()->loopLevel() == 0) {
+        return; // idle, or the program is ending: it goes now
+    }
+    auto* const check = new QTimer(app);
+    check->setInterval(200);
+    const std::shared_ptr<LookupFlow> kept(std::move(flow));
+    QElapsedTimer since;
+    since.start();
+    connect(check, &QTimer::timeout, check, [check, kept, busy, since] {
+        // A picture or clip that never comes does not keep it for ever.
+        if (!busy(*kept) || since.hasExpired(120000)) {
+            check->stop();
+            check->deleteLater();
+        }
+    });
+    connect(app, &QCoreApplication::aboutToQuit, check, [check] { delete check; });
+    // The popup goes with the window it is in, and the flow does not work without it.
+    if (kept->home) {
+        connect(kept->home, &QObject::destroyed, check, [check] { delete check; });
+    }
+    check->start();
+}
+
 bool LookupFlow::IsOpen() const {
     return popup->isVisible();
 }
 
+bool LookupFlow::HasOpened() const {
+    return IsOpen() && !asking_on_page && popup->HasOpened();
+}
+
 bool LookupFlow::OnPad(PadKey key) {
     if (!IsOpen()) {
+        return false;
+    }
+    if ((key == PadKey::PartBefore || key == PadKey::PartNext) && (asking_on_page || !popup->HasPart(key == PadKey::PartNext ? 1 : -1))) {
         return false;
     }
     KeepOpen();
@@ -140,6 +185,9 @@ bool LookupFlow::OnPad(PadKey key) {
         }
         return true;
     }
+    if (key != PadKey::Close) {
+        CountLookup();
+    }
     switch (key) {
     case PadKey::EntryBefore:
     case PadKey::EntryNext:
@@ -155,14 +203,34 @@ bool LookupFlow::OnPad(PadKey key) {
         break;
     case PadKey::Card:
     case PadKey::CardWithAudio:
-        CountLookup();
         popup->PadAdd(key == PadKey::CardWithAudio);
         break;
     case PadKey::ToggleMore:
         popup->PadToggleMore();
         break;
+    case PadKey::MoreDown:
+        popup->PadMore(true);
+        break;
+    case PadKey::MoreUp:
+        popup->PadMore(false);
+        break;
+    case PadKey::PartBefore:
+    case PadKey::PartNext:
+        popup->PadPart(key == PadKey::PartNext ? 1 : -1);
+        break;
     case PadKey::Close:
-        Close();
+        // What was opened first, then from a word looked up inside a meaning back to the one before
+        // it, then out.
+        if (HasOpened()) {
+            popup->PadCollapse();
+        } else if (!trail.isEmpty()) {
+            Back(-1);
+        } else {
+            Close();
+        }
+        break;
+    case PadKey::Pick:
+        popup->PadPick();
         break;
     case PadKey::Say:
         popup->PadSay();
@@ -171,12 +239,24 @@ bool LookupFlow::OnPad(PadKey key) {
     return true;
 }
 
+void LookupFlow::PadStick(float x, float y) {
+    if (!IsOpen()) {
+        return;
+    }
+    if (std::abs(x) > 0.25F || std::abs(y) > 0.25F) {
+        KeepOpen();
+        CountLookup();
+    }
+    popup->PadStick(x, y);
+}
+
 void LookupFlow::PadScroll(float y) {
     if (!IsOpen() || std::abs(y) < 0.25F) {
         return;
     }
     // Further over, faster: the square of how far the stick is pushed (as on Android).
     KeepOpen();
+    CountLookup();
     popup->ScrollBy(static_cast<int>(y * std::abs(y) * 26.0F));
 }
 
@@ -261,8 +341,14 @@ int LookupFlow::NotInAnki(const PresentedLine& presented, const LookupResult& wo
     return known.answer == ReaderApp::AnkiIndex::Answer::Absent || weak ? 1 : 0;
 }
 
+LookupFlow::Anchor LookupFlow::Anchor::OfWindow(QWidget* window, const QRect& keep_clear, qreal near_x) {
+    const QScreen* on = window->screen();
+    const QRect area = on != nullptr ? on->availableGeometry() : QRect(window->mapToGlobal(QPoint(0, 0)), window->size());
+    return {QRect(window->mapFromGlobal(area.topLeft()), area.size()), keep_clear, static_cast<int>(near_x), window};
+}
+
 void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor& beside,
-                        bool quiet, int longest) {
+                        bool quiet, int longest, int count_after_) {
     const QString& text = presented.line.text;
     if (offset < 0 || offset >= text.size()) {
         return;
@@ -274,25 +360,28 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
     auto& session = ReaderSession::Instance();
     session.NoteInteraction();
     const int request = ++asked;
+    count_after = count_after_;
     // The line's breaks and the settings' text replacements change what is looked up, never the
-    // line (scan_text.h): a word wrapped onto the next row is found whole.
+    // line (scan_text.h): a word wrapped onto the next row is found whole, and a lookup in a
+    // choice stops at the end of its answer.
     const QString rules_text = session.Settings().ScanReplacements();
     if (rules_text != scan_rules_text) {
         scan_rules_text = rules_text;
         scan_rules = rules_text.trimmed().isEmpty() ? QList<ReaderApp::ScanText::Rule>{} : ReaderApp::ScanText::Parse(rules_text);
     }
     const std::optional<ReaderApp::ScanText::Replaced> replaced =
-        ReaderApp::ScanText::ForLookup(longest > 0 ? text.mid(offset, longest) : text.mid(offset), scan_rules);
+        ReaderApp::ScanText::ForLookup(presented.line, offset, scan_rules, longest);
     const QString rest = replaced->text;
     anchor = beside;
     ReaderApp::DictionaryDatabase* dictionaries = &session.Dictionaries();
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
     ReaderApp::ReaderDatabase* database = &session.Database();
     const bool histories = session.Settings().PopupLookups() != QStringLiteral("off");
-    // The running game's names dictionaries are used, and first (DictionaryLookup::Lookup).
-    const QString game = session.NamesKey();
+    // The running game's names dictionaries are used, and first (DictionaryLookup::Lookup); for a
+    // line of another game's backlog, that game's.
+    const QString game = session.NamesKeyOf(presented.game.isEmpty() ? session.GameKey() : presented.game);
     worker.start([this, request, presented, offset, quiet, rest, dictionaries, lookup, database,
-                  histories, game, replaced] {
+                  histories, game, replaced, longest] {
         if (request != asked) {
             return; // the pointer has gone on to another word since
         }
@@ -329,9 +418,9 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
         }
         QMetaObject::invokeMethod(
             this,
-            [this, request, presented, offset, quiet, has_dictionaries, replaced, results, history] {
+            [this, request, presented, offset, quiet, has_dictionaries, replaced, results, history, longest] {
                 OnLookupDone(request, presented, offset, quiet, has_dictionaries, replaced, results,
-                             history);
+                             history, longest);
             },
             Qt::QueuedConnection);
     });
@@ -380,6 +469,9 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     if (!pinned) {
         return;
     }
+    if (step > 0) {
+        CountLookup(); // the word whose meaning it was found in
+    }
     auto& session = ReaderSession::Instance();
     session.NoteInteraction();
     const int request = ++asked;
@@ -399,7 +491,7 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     // A step back to the game's own word looks its line up again, restoring pinned->replaced.
     QString rest;
     if (text.isNull()) {
-        replaced = ReaderApp::ScanText::ForLookup(pinned->presented.line.text.mid(pinned->offset), scan_rules);
+        replaced = ReaderApp::ScanText::ForLookup(pinned->presented.line, pinned->offset, scan_rules, pinned->longest);
         rest = replaced->text;
     } else {
         rest = !scan_rules.isEmpty() ? ReaderApp::ScanText::Apply(text, scan_rules).text : text;
@@ -407,7 +499,8 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
     ReaderApp::ReaderDatabase* database = &session.Database();
     const bool histories = session.Settings().PopupLookups() != QStringLiteral("off");
-    const QString game = session.NamesKey();
+    const QString& line_game = pinned->presented.game;
+    const QString game = session.NamesKeyOf(line_game.isEmpty() ? session.GameKey() : line_game);
     worker.start([this, request, text, step, whole, back_to, replaced, rest, lookup, database, histories, game] {
         if (request != asked) {
             return;
@@ -457,6 +550,7 @@ void LookupFlow::OnInsideDone(int request, const QString& text, int step, bool w
     const int root_last = text.isNull() ? -1 : (pinned->root_last >= 0 ? pinned->root_last : word_last);
     Pinned next{pinned->presented, pinned->offset, results, {}};
     next.root_last = root_last;
+    next.longest = pinned->longest;
     next.replaced = text.isNull() ? replaced : std::nullopt;
     pinned = next;
     auto& settings = ReaderSession::Instance().Settings();
@@ -467,7 +561,7 @@ void LookupFlow::OnInsideDone(int request, const QString& text, int step, bool w
     popup->SetTrail(words, shown_word);
     popup->ShowResults(results, history, settings.PopupLookups() == QStringLiteral("where"));
     AskAnki();
-    count_timer.start();
+    count_timer.start(CountAfterMs);
     hide_timer.stop();
 }
 
@@ -488,7 +582,7 @@ void LookupFlow::Keep(const QString& kept_as, const QList<LookupResult>& results
 void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int offset, bool quiet,
                               bool has_dictionaries, const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                               const QList<LookupResult>& results,
-                              const QList<ReaderApp::LookupHistory>& history) {
+                              const QList<ReaderApp::LookupHistory>& history, int longest) {
     if (request != asked) {
         return;
     }
@@ -532,12 +626,17 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
         word_last = offset + length - 1;
         pinned = Pinned{presented, offset, results, {}};
         pinned->replaced = replaced;
+        pinned->longest = longest;
         popup->SetAllowDuplicates(settings.AnkiAllowDuplicates() || settings.AnkiUpdateExisting());
         popup->SetCardCorner(LookupPopup::CornerOf(settings.CardCorner()));
         popup->SetMarkUnknown(settings.PopupMarkUnknown());
         popup->ShowResults(results, history, settings.PopupLookups() == QStringLiteral("where"));
         AskAnki();
-        count_timer.start();
+        if (count_after == CountOnUse) {
+            count_timer.stop();
+        } else {
+            count_timer.start(count_after);
+        }
     }
     if (!popup->HasLayout()) {
         // Shown once the page has said how tall it is (LayoutChanged): no jump. A page that
@@ -828,7 +927,7 @@ void LookupFlow::CountLookup() {
     auto& session = ReaderSession::Instance();
     ReaderApp::ReaderDatabase* database = &session.Database();
     worker.start([database, expression = word.expression, reading = word.reading, line = pinned->presented.line.text,
-                  game = session.GameKey(), now = QDateTime::currentMSecsSinceEpoch()] {
+                  game = pinned->presented.game.isEmpty() ? session.GameKey() : pinned->presented.game, now = QDateTime::currentMSecsSinceEpoch()] {
         try {
             database->CountLookupOnce(expression, reading, game, line, now);
         } catch (const std::exception& error) {
@@ -837,7 +936,7 @@ void LookupFlow::CountLookup() {
     });
 }
 
-void LookupFlow::Mine(int index, std::optional<bool> audio) {
+void LookupFlow::Mine(int index, std::optional<bool> audio, const QList<int>& entries) {
     if (!pinned || index < 0 || index >= pinned->results.size()) {
         return;
     }
@@ -858,7 +957,8 @@ void LookupFlow::Mine(int index, std::optional<bool> audio) {
     const int last = pinned->root_last >= 0 ? pinned->root_last
                                              : pinned->offset + pinned->LineLength(result.matched_text.size()) - 1;
     asking_index = index; // the question about its audio comes up over its plus
-    miner.Mine(pinned->presented, result, pinned->offset, last,
+    miner.Mine(pinned->presented, entries.isEmpty() ? result : ReaderApp::CardBuilder::Pick(result, entries),
+               pinned->offset, last,
                [this](const MediaCapture::Clip& clip, Miner::AudioAnswer answer) {
                    Ask(clip, std::move(answer));
                },
@@ -934,6 +1034,11 @@ void LookupFlow::UndoLast() {
     miner.Undo([this](bool undone, const QString& failure) {
         if (undone) {
             emit ReaderSession::Instance().CardUndone();
+            // An open popup may still show the removed card's button.
+            if (pinned) {
+                pinned->notes.clear();
+                AskAnki();
+            }
         }
         if (!notify) {
             return;
@@ -955,21 +1060,22 @@ void LookupFlow::Report(const Miner::Outcome& outcome) {
     if (!notify) {
         return;
     }
+    const QString note = outcome.note.isEmpty() ? QString() : QStringLiteral(". ") + outcome.note;
     switch (outcome.kind) {
     case Miner::Outcome::Kind::Added:
-        notify(tr("Card added"));
+        notify((outcome.deck.isEmpty() ? tr("Card added") : tr("Card added to %1").arg(outcome.deck)) + note);
         break;
     case Miner::Outcome::Kind::Exists:
         notify(tr("Already in Anki"));
         break;
     case Miner::Outcome::Kind::Updated:
-        notify(tr("Card updated"));
+        notify(tr("Card updated") + note);
         break;
     case Miner::Outcome::Kind::Failed:
         notify(tr("Couldn't add card: %1").arg(outcome.message));
         break;
     case Miner::Outcome::Kind::Queued:
-        notify(tr("Anki not reachable. Card saved for later"));
+        notify(tr("Anki not reachable. Card saved for later") + note);
         break;
     case Miner::Outcome::Kind::Cancelled:
         break; // cancelled: no notification needed

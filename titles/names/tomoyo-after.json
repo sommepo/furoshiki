@@ -1,0 +1,159 @@
+{
+ "source": {
+  "vndb": "v12",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c45751",
+   "kind": "person",
+   "name": "岡崎 朋也",
+   "family": "岡崎",
+   "given": "朋也",
+   "reading": "おかざき ともや",
+   "family_reading": "おかざき",
+   "given_reading": "ともや",
+   "romaji": "Okazaki Tomoya",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15847",
+   "kind": "person",
+   "name": "坂上 鷹文",
+   "family": "坂上",
+   "given": "鷹文",
+   "reading": "さかがみ たかふみ",
+   "family_reading": "さかがみ",
+   "given_reading": "たかふみ",
+   "romaji": "Sakagami Takafumi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15848",
+   "kind": "person",
+   "name": "河南子",
+   "reading": "かなこ",
+   "romaji": "Kanako",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15849",
+   "kind": "person",
+   "name": "三島 とも",
+   "family": "三島",
+   "given": "とも",
+   "reading": "みしま とも",
+   "family_reading": "みしま",
+   "given_reading": "とも",
+   "romaji": "Mishima Tomo",
+   "aliases": [
+    {
+     "text": "坂上 とも",
+     "reading": "さかがみ とも"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c45746",
+   "kind": "person",
+   "name": "坂上 智代",
+   "family": "坂上",
+   "given": "智代",
+   "reading": "さかがみ ともよ",
+   "family_reading": "さかがみ",
+   "given_reading": "ともよ",
+   "romaji": "Sakagami Tomoyo",
+   "aliases": [
+    {
+     "text": "岡崎 智代",
+     "reading": "おかざき ともよ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c33460",
+   "kind": "person",
+   "name": "三島 有子",
+   "family": "三島",
+   "given": "有子",
+   "reading": "みしま ゆうこ",
+   "family_reading": "みしま",
+   "given_reading": "ゆうこ",
+   "romaji": "Mishima Yuuko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15863",
+   "kind": "person",
+   "name": "岡崎 直幸",
+   "family": "岡崎",
+   "given": "直幸",
+   "reading": "おかざき なおゆき",
+   "family_reading": "おかざき",
+   "given_reading": "なおゆき",
+   "romaji": "Okazaki Naoyuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4941",
+   "kind": "person",
+   "name": "春原 陽平",
+   "family": "春原",
+   "given": "陽平",
+   "reading": "すのはら ようへい",
+   "family_reading": "すのはら",
+   "given_reading": "ようへい",
+   "romaji": "Sunohara Youhei",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c501",
+   "kind": "person",
+   "name": "伊吹 風子",
+   "family": "伊吹",
+   "given": "風子",
+   "reading": "いぶき ふうこ",
+   "family_reading": "いぶき",
+   "given_reading": "ふうこ",
+   "romaji": "Ibuki Fuuko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

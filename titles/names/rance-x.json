@@ -3,7 +3,7 @@
   "vndb": "v20802",
   "fetched": "2026-12-01"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c68412",
@@ -392,14 +392,26 @@
    "id": "c120757",
    "kind": "person",
    "name": "3G",
+   "reading": "さんじい",
    "romaji": "3G",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "３Ｇ",
+     "reading": "さんじい"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "３Ｇ"
+    ]
+   }
   },
   {
    "id": "c120758",
@@ -753,14 +765,26 @@
    "id": "c25632",
    "kind": "person",
    "name": "あてな2号",
+   "reading": "あてなにごう",
    "romaji": "Athena 2.0",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "あてな２号",
+     "reading": "あてなにごう"
+    }
+   ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "あてな２号"
+    ]
+   }
   },
   {
    "id": "c2855",
@@ -774,15 +798,19 @@
    "romaji": "Oda Kou",
    "aliases": [
     {
-     "text": "香姫"
+     "text": "香姫",
+     "reading": "こうひめ"
     }
    ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:香姫"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "香姫"
+    ]
+   }
   },
   {
    "id": "c2859",
@@ -844,7 +872,8 @@
    "romaji": "Tokugawa Sen",
    "aliases": [
     {
-     "text": "千姫"
+     "text": "千姫",
+     "reading": "せんひめ"
     },
     {
      "text": "戦姫",
@@ -854,9 +883,12 @@
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:千姫"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "千姫"
+    ]
+   }
   },
   {
    "id": "c2870",
@@ -1069,11 +1101,21 @@
    "name": "パットン・ミスナルジ",
    "reading": "パットン・ミスナルジ",
    "romaji": "Patton Misnarge",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "パットン・ヘルマン",
+     "reading": "パットン・ヘルマン"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "パットン・ヘルマン"
+    ]
+   }
   },
   {
    "id": "c56483",
@@ -1282,10 +1324,10 @@
   {
    "id": "c75992",
    "kind": "person",
-   "name": "シルキィ リトルレーズン",
+   "name": "シルキィ・リトルレーズン",
    "family": "シルキィ",
    "given": "リトルレーズン",
-   "reading": "シルキィ リトルレーズン",
+   "reading": "シルキィ・リトルレーズン",
    "family_reading": "シルキィ",
    "given_reading": "リトルレーズン",
    "romaji": "Silky Littleraisin",
@@ -1293,7 +1335,13 @@
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c75993",
@@ -1394,10 +1442,10 @@
   {
    "id": "c76002",
    "kind": "person",
-   "name": "ニミッツ リーク",
+   "name": "ニミッツ・リーク",
    "family": "ニミッツ",
    "given": "リーク",
-   "reading": "ニミッツ リーク",
+   "reading": "ニミッツ・リーク",
    "family_reading": "ニミッツ",
    "given_reading": "リーク",
    "romaji": "Nimitz Leak",
@@ -1405,15 +1453,21 @@
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c76004",
    "kind": "person",
-   "name": "アリオス テオマン",
+   "name": "アリオス・テオマン",
    "family": "アリオス",
    "given": "テオマン",
-   "reading": "アリオス テオマン",
+   "reading": "アリオス・テオマン",
    "family_reading": "アリオス",
    "given_reading": "テオマン",
    "romaji": "Arios Theoman",
@@ -1421,7 +1475,13 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c76005",
@@ -1574,174 +1634,228 @@
   {
    "id": "c95524",
    "kind": "person",
-   "name": "使徒 火炎書士",
-   "family": "使徒",
-   "given": "火炎書士",
+   "name": "火炎書士",
+   "reading": "かえんしょし",
    "romaji": "Apostle Kaen Shoshi",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95525",
    "kind": "person",
-   "name": "使徒 ユキ",
-   "family": "使徒",
-   "given": "ユキ",
+   "name": "ユキ",
+   "reading": "ユキ",
    "romaji": "Apostle Yuki",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95529",
    "kind": "person",
-   "name": "使徒 アトランタ",
-   "family": "使徒",
-   "given": "アトランタ",
+   "name": "アトランタ",
+   "reading": "アトランタ",
    "romaji": "Apostle Atlanta",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95534",
    "kind": "person",
-   "name": "使徒 ジュノー",
-   "family": "使徒",
-   "given": "ジュノー",
+   "name": "ジュノー",
+   "reading": "ジュノー",
    "romaji": "Apostle Juno",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95535",
    "kind": "person",
-   "name": "使徒 シャロン",
-   "family": "使徒",
-   "given": "シャロン",
+   "name": "シャロン",
+   "reading": "シャロン",
    "romaji": "Apostle Sharon",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95537",
    "kind": "person",
-   "name": "使徒 エルシール",
-   "family": "使徒",
-   "given": "エルシール",
+   "name": "エルシール",
+   "reading": "エルシール",
    "romaji": "Apostle Elsill",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95538",
    "kind": "person",
-   "name": "使徒 パレロア",
-   "family": "使徒",
-   "given": "パレロア",
+   "name": "パレロア",
+   "reading": "パレロア",
    "romaji": "Apostle Paleloa",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95541",
    "kind": "person",
-   "name": "使徒 バーバラ",
-   "family": "使徒",
-   "given": "バーバラ",
+   "name": "バーバラ",
+   "reading": "バーバラ",
    "romaji": "Apostle Barbara",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95546",
    "kind": "person",
-   "name": "使徒 加奈代",
-   "family": "使徒",
-   "given": "加奈代",
+   "name": "加奈代",
+   "reading": "かなよ",
    "romaji": "Apostle Kanayo",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95547",
    "kind": "person",
-   "name": "使徒 リリム",
-   "family": "使徒",
-   "given": "リリム",
+   "name": "リリム",
+   "reading": "リリム",
    "romaji": "Apostle Lilim",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95548",
    "kind": "person",
-   "name": "使徒 アルカリア",
-   "family": "使徒",
-   "given": "アルカリア",
+   "name": "アルカリア",
+   "reading": "アルカリア",
    "romaji": "Apostle Alcarria",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95551",
    "kind": "person",
-   "name": "使徒 戯骸",
-   "family": "使徒",
-   "given": "戯骸",
+   "name": "戯骸",
+   "reading": "ぎがい",
    "romaji": "Apostle Gigai",
    "aliases": [
     {
@@ -1752,16 +1866,21 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95553",
    "kind": "person",
-   "name": "使徒 オーロラ",
-   "family": "使徒",
-   "given": "オーロラ",
+   "name": "オーロラ",
+   "reading": "オーロラ",
    "romaji": "Apostle Aurora",
    "aliases": [
     {
@@ -1776,22 +1895,33 @@
    "sex": "f",
    "spoiler": 0,
    "needs_check": [
-    "reading",
     "alias:等々力 亮子"
-   ]
+   ],
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95916",
    "kind": "person",
    "name": "聖刀日光",
+   "reading": "せいとうにっこう",
    "romaji": "Holy Katana Nikkou",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c95917",
@@ -1988,15 +2118,20 @@
   {
    "id": "c96984",
    "kind": "person",
-   "name": "カスミ K. 香澄",
+   "name": "カスミ・Ｋ・香澄",
+   "reading": "カスミ・ケー・かすみ",
    "romaji": "Kasumi K. Kasumi",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c96998",
@@ -2010,15 +2145,19 @@
    "romaji": "Oda Kou",
    "aliases": [
     {
-     "text": "香姫"
+     "text": "香姫",
+     "reading": "こうひめ"
     }
    ],
    "role": "side",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": [
-    "alias:香姫"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "香姫"
+    ]
+   }
   },
   {
    "id": "c97105",
@@ -2119,14 +2258,20 @@
   {
    "id": "c97872",
    "kind": "person",
-   "name": "ハニー・キング",
-   "reading": "ハニー・キング",
+   "name": "ハニーキング",
+   "reading": "ハニーキング",
    "romaji": "Hanny King",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
   },
   {
    "id": "c97873",
@@ -2148,15 +2293,19 @@
    "romaji": "Rolex Gadras",
    "aliases": [
     {
-     "text": "人斬り鬼"
+     "text": "人斬り鬼",
+     "reading": "ひときりおに"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:人斬り鬼"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "人斬り鬼"
+    ]
+   }
   },
   {
    "id": "c98322",
@@ -2304,14 +2453,18 @@
    "id": "c98335",
    "kind": "person",
    "name": "タイガー将軍",
+   "reading": "タイガーしょうぐん",
    "romaji": "General Tiger",
    "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 2,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c98383",
@@ -2638,6 +2791,754 @@
    "needs_check": [
     "reading"
    ]
+  },
+  {
+   "id": "person:redeye",
+   "kind": "person",
+   "name": "レッドアイ",
+   "reading": "レッドアイ",
+   "romaji": "RedEye",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kaybnyan",
+   "kind": "person",
+   "name": "ケイブニャン",
+   "reading": "ケイブニャン",
+   "romaji": "Kaybnyan",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kaybwan",
+   "kind": "person",
+   "name": "ケイブワン",
+   "reading": "ケイブワン",
+   "romaji": "Kaybwan",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:stroganoff",
+   "kind": "person",
+   "name": "ストロガノフ",
+   "reading": "ストロガノフ",
+   "romaji": "Stroganoff",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:zedong",
+   "kind": "person",
+   "name": "ツォトン",
+   "reading": "ツォトン",
+   "romaji": "Zedong",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:pizarro",
+   "kind": "person",
+   "name": "ピサロ",
+   "reading": "ピサロ",
+   "romaji": "Pizarro",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yosif",
+   "kind": "person",
+   "name": "ヨシフ",
+   "reading": "ヨシフ",
+   "romaji": "Yosif",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lemay",
+   "kind": "person",
+   "name": "ルメイ",
+   "reading": "ルメイ",
+   "romaji": "LeMay",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:raunea",
+   "kind": "person",
+   "name": "ラウネア",
+   "reading": "ラウネア",
+   "romaji": "Raunea",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:alefgard",
+   "kind": "person",
+   "name": "アレフガルド",
+   "reading": "アレフガルド",
+   "romaji": "Alefgard",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:bezeleye",
+   "kind": "person",
+   "name": "ベゼルアイ",
+   "reading": "ベゼルアイ",
+   "romaji": "Bezeleye",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:wenlina",
+   "kind": "person",
+   "name": "ウェンリーナー",
+   "reading": "ウェンリーナー",
+   "romaji": "Wenlina",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:serachrolas",
+   "kind": "person",
+   "name": "セラクロラス",
+   "reading": "セラクロラス",
+   "romaji": "Serachrolas",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:housesnurse",
+   "kind": "person",
+   "name": "ハウセスナース",
+   "reading": "ハウセスナース",
+   "romaji": "Housesnurse",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lucy-julietta",
+   "kind": "person",
+   "name": "ルーシー・ジュリエッタ",
+   "reading": "ルーシー・ジュリエッタ",
+   "romaji": "Lucy Julietta",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mercy-julietta",
+   "kind": "person",
+   "name": "マーシー・ジュリエッタ",
+   "reading": "マーシー・ジュリエッタ",
+   "romaji": "Mercy Julietta",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:masuzoe",
+   "kind": "person",
+   "name": "ますぞゑ",
+   "reading": "ますぞゑ",
+   "romaji": "Masuzoe",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:la-vaswald",
+   "kind": "person",
+   "name": "ラ・バスワルド",
+   "reading": "ラ・バスワルド",
+   "romaji": "La Vaswald",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:quelplan",
+   "kind": "person",
+   "name": "クエルプラン",
+   "reading": "クエルプラン",
+   "romaji": "Quelplan",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cantel",
+   "kind": "person",
+   "name": "キャンテル",
+   "reading": "キャンテル",
+   "romaji": "Cantel",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:zeta",
+   "kind": "person",
+   "name": "ゼータ",
+   "reading": "ゼータ",
+   "romaji": "Zeta",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sigma",
+   "kind": "person",
+   "name": "シグマ",
+   "reading": "シグマ",
+   "romaji": "Sigma",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:toppos",
+   "kind": "person",
+   "name": "トッポス",
+   "reading": "トッポス",
+   "romaji": "Toppos",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:krutche-muffin",
+   "kind": "person",
+   "name": "クルーチェ・マフィン",
+   "reading": "クルーチェ・マフィン",
+   "romaji": "Krutche Muffin",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:chaka-cadmium",
+   "kind": "person",
+   "name": "チャカ・カドミュウム",
+   "reading": "チャカ・カドミュウム",
+   "romaji": "Chaka Cadmium",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:martina-curry",
+   "kind": "person",
+   "name": "マルチナ・カレー",
+   "reading": "マルチナ・カレー",
+   "romaji": "Martina Curry",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:parsley-rig-zeth",
+   "kind": "person",
+   "name": "パセリ・リグ・ゼス",
+   "reading": "パセリ・リグ・ゼス",
+   "romaji": "Parsley Rig Zeth",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:chochoman-public",
+   "kind": "person",
+   "name": "チョチョマン・パブリ",
+   "reading": "チョチョマン・パブリ",
+   "romaji": "Chochoman Public",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tera",
+   "kind": "person",
+   "name": "テラ",
+   "reading": "テラ",
+   "romaji": "Tera",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:megassu",
+   "kind": "person",
+   "name": "メガッス",
+   "reading": "メガッス",
+   "romaji": "Megassu",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:megawasu",
+   "kind": "person",
+   "name": "メガワス",
+   "reading": "メガワス",
+   "romaji": "Megawasu",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:megaforce",
+   "kind": "person",
+   "name": "メガフォース",
+   "reading": "メガフォース",
+   "romaji": "Megaforce",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:jhahlckas",
+   "kind": "person",
+   "name": "ジャハルッカス",
+   "reading": "ジャハルッカス",
+   "romaji": "Jhahlckas",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:battling-senters",
+   "kind": "person",
+   "name": "バッティング・センターズ",
+   "reading": "バッティング・センターズ",
+   "romaji": "Battling Senters",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:am-yisael",
+   "kind": "person",
+   "name": "アム・イスエル",
+   "reading": "アム・イスエル",
+   "romaji": "Am Yisael",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yutin-fulz",
+   "kind": "person",
+   "name": "ユーティン・フルズ",
+   "reading": "ユーティン・フルズ",
+   "romaji": "Yutin Fulz",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cecil-carna",
+   "kind": "person",
+   "name": "セシル・カーナ",
+   "reading": "セシル・カーナ",
+   "romaji": "Cecil Carna",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:katyusha-bosch",
+   "kind": "person",
+   "name": "カチューシャ・ボッシュ",
+   "reading": "カチューシャ・ボッシュ",
+   "romaji": "Katyusha Bosch",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:papademas-silsabun",
+   "kind": "person",
+   "name": "パパデマス・シルサブン",
+   "reading": "パパデマス・シルサブン",
+   "romaji": "Papademas Silsabun",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:patricia-bacon",
+   "kind": "person",
+   "name": "パトリシア・ベーコン",
+   "reading": "パトリシア・ベーコン",
+   "romaji": "Patricia Bacon",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:biyonhou-osman",
+   "kind": "person",
+   "name": "ビヨンホウ・オスマン",
+   "reading": "ビヨンホウ・オスマン",
+   "romaji": "Biyonhou Osman",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:pespo-tontone",
+   "kind": "person",
+   "name": "ペスポ・トントーネ",
+   "reading": "ペスポ・トントーネ",
+   "romaji": "Pespo Tontone",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mary-ann",
+   "kind": "person",
+   "name": "メアリー・アン",
+   "reading": "メアリー・アン",
+   "romaji": "Mary Ann",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:don-doessky",
+   "kind": "person",
+   "name": "ドン・ドエススキー",
+   "reading": "ドン・ドエススキー",
+   "romaji": "Don Doessky",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cola",
+   "kind": "person",
+   "name": "コーラ",
+   "reading": "コーラ",
+   "romaji": "Cola",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cafe-artful",
+   "kind": "person",
+   "name": "カフェ・アートフル",
+   "reading": "カフェ・アートフル",
+   "romaji": "Café Artful",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:british",
+   "kind": "person",
+   "name": "ブリティシュ",
+   "reading": "ブリティシュ",
+   "romaji": "British",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ho-raga",
+   "kind": "person",
+   "name": "ホ・ラガ",
+   "reading": "ホ・ラガ",
+   "romaji": "Ho-Raga",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mysteria-tou",
+   "kind": "person",
+   "name": "ミステリア・トー",
+   "reading": "ミステリア・トー",
+   "romaji": "Mysteria Tou",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:root-ari",
+   "kind": "person",
+   "name": "ルート・アリ",
+   "reading": "ルート・アリ",
+   "romaji": "Root Ari",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:silbarrel-silbarella",
+   "kind": "person",
+   "name": "シルバレル・シルバレラ",
+   "reading": "シルバレル・シルバレラ",
+   "romaji": "Silbarrel Silbarella",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shinoda-gengorou",
+   "kind": "person",
+   "name": "篠田 源五郎",
+   "family": "篠田",
+   "given": "源五郎",
+   "reading": "しのだ げんごろう",
+   "family_reading": "しのだ",
+   "given_reading": "げんごろう",
+   "romaji": "Shinoda Gengorou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kurobe",
+   "kind": "person",
+   "name": "黒部",
+   "reading": "くろべ",
+   "romaji": "Kurobe",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:leazas",
+   "kind": "place",
+   "name": "リーザス",
+   "reading": "リーザス",
+   "romaji": "Leazas",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:helman",
+   "kind": "place",
+   "name": "ヘルマン",
+   "reading": "ヘルマン",
+   "romaji": "Helman",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:zeth",
+   "kind": "place",
+   "name": "ゼス",
+   "reading": "ゼス",
+   "romaji": "Zeth",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:lang-bau",
+   "kind": "place",
+   "name": "ラング・バウ",
+   "reading": "ラング・バウ",
+   "romaji": "Lang Bau",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ragnarokarc",
+   "kind": "place",
+   "name": "ラグナロックアーク",
+   "reading": "ラグナロックアーク",
+   "romaji": "Ragnarokarc",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:maginot-line",
+   "kind": "place",
+   "name": "マジノライン",
+   "reading": "マジノライン",
+   "romaji": "Maginot Line",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kaizu",
+   "kind": "place",
+   "name": "カイズ",
+   "reading": "カイズ",
+   "romaji": "Kaizu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:poppins",
+   "kind": "thing",
+   "name": "ポピンズ",
+   "reading": "ポピンズ",
+   "romaji": "Poppins",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:hols",
+   "kind": "thing",
+   "name": "ホルス",
+   "reading": "ホルス",
+   "romaji": "Hols",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
   }
  ]
 }

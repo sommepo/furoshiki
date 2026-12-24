@@ -3,7 +3,7 @@
   "vndb": "v3091",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "女": "おんな"
  },
@@ -57,15 +57,19 @@
    "romaji": "Sakihata Rimi",
    "aliases": [
     {
-     "text": "悪魔女"
+     "text": "悪魔女",
+     "reading": "あくまおんな"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:悪魔女"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "悪魔女"
+    ]
+   }
   },
   {
    "id": "c4657",
@@ -121,19 +125,22 @@
    "romaji": "Kusunoki Yua",
    "aliases": [
     {
-     "text": "女子Ａ"
-    },
-    {
-     "text": "楠 美愛"
+     "text": "楠 美愛",
+     "reading": "くすのき みあ"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:女子Ａ",
-    "alias:楠 美愛"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "楠 美愛"
+    ],
+    "not_aliases": [
+     "女子Ａ"
+    ]
+   }
   },
   {
    "id": "c4660",
@@ -145,17 +152,16 @@
    "family_reading": "あおい",
    "given_reading": "セナ",
    "romaji": "Aoi Sena",
-   "aliases": [
-    {
-     "text": "女子Ｂ"
-    }
-   ],
+   "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:女子Ｂ"
-   ]
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "女子Ｂ"
+    ]
+   }
   },
   {
    "id": "c4661",
@@ -190,15 +196,19 @@
    "romaji": "Seira Orgel",
    "aliases": [
     {
-     "text": "天之河 星来"
+     "text": "天之河 星来",
+     "reading": "あまのがわ せいら"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:天之河 星来"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "天之河 星来"
+    ]
+   }
   },
   {
    "id": "c4730",

@@ -317,12 +317,15 @@ Sounds::Sounds() : d{std::make_unique<Impl>()} {
     d->thread.setObjectName(QStringLiteral("menu sounds"));
     d->host = new QObject;
     d->host->moveToThread(&d->thread);
+    d->mixer = new Mixer(&d->waves);
+    d->mixer->moveToThread(&d->thread);
     d->thread.start();
     Impl* impl = d.get();
+    // Not waited for: a sound device can take a second and more to open (one on Bluetooth), and
+    // the window is not there yet. A sound played before that is heard once it is open.
     QMetaObject::invokeMethod(
         d->host,
         [impl] {
-            impl->mixer = new Mixer(&impl->waves);
             impl->mixer->setParent(impl->host);
             auto* devices = new QMediaDevices(impl->host);
             QObject::connect(devices, &QMediaDevices::audioOutputsChanged, impl->host, [impl] { impl->Open(); });
@@ -337,7 +340,7 @@ Sounds::Sounds() : d{std::make_unique<Impl>()} {
             });
             idle->start(500);
         },
-        Qt::BlockingQueuedConnection);
+        Qt::QueuedConnection);
 }
 
 Sounds::~Sounds() {

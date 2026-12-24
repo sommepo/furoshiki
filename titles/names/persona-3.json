@@ -7,7 +7,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:takeba-yukari",
@@ -205,7 +205,12 @@
    "name": "タカヤ",
    "reading": "タカヤ",
    "romaji": "Takaya",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "榊貴 隆也",
+     "reading": "さかき たかや"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -217,7 +222,12 @@
    "name": "ジン",
    "reading": "ジン",
    "romaji": "Jin",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "白戸 陣",
+     "reading": "しらと じん"
+    }
+   ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -229,7 +239,12 @@
    "name": "チドリ",
    "reading": "チドリ",
    "romaji": "Chidori",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "吉野 千鳥",
+     "reading": "よしの ちどり"
+    }
+   ],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
@@ -537,9 +552,7 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:mutatsu",
@@ -936,6 +949,94 @@
    "role": null,
    "sex": null,
    "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "person:hayase-mamoru",
+   "kind": "person",
+   "name": "早瀬 護",
+   "family": "早瀬",
+   "given": "護",
+   "reading": "はやせ まもる",
+   "family_reading": "はやせ",
+   "given_reading": "まもる",
+   "romaji": "Hayase Mamoru",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ekota",
+   "kind": "person",
+   "name": "江古田",
+   "reading": "えこた",
+   "romaji": "Ekota",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:oonishi",
+   "kind": "person",
+   "name": "大西",
+   "reading": "おおにし",
+   "romaji": "Oonishi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ono",
+   "kind": "person",
+   "name": "小野",
+   "reading": "おの",
+   "romaji": "Ono",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:takenozuka",
+   "kind": "person",
+   "name": "竹ノ塚",
+   "reading": "たけのづか",
+   "romaji": "Takenozuka",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:terauchi",
+   "kind": "person",
+   "name": "寺内",
+   "reading": "てらうち",
+   "romaji": "Terauchi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:miyahara",
+   "kind": "person",
+   "name": "宮原",
+   "reading": "みやはら",
+   "romaji": "Miyahara",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
    "needs_check": []
   }
  ]

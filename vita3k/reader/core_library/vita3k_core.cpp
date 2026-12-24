@@ -37,7 +37,9 @@
 #include <regex>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -1039,6 +1041,25 @@ void ApplyToConfig() {
             ", pstv-mode " + std::to_string(cfg.pstv_mode) + ", file-loading-delay " + std::to_string(cfg.file_loading_delay));
 }
 
+/// Games that cannot be played with Surface sync off: they read back a picture the GPU has drawn.
+/// ダンガンロンパ１・２ Reload looks up what the pointer is on that way, so nothing in a room can be
+/// examined and the first game never gets past its first investigation.
+constexpr std::array SurfaceSyncGames{ std::string_view{ "PCSG00202" } };
+
+/// Set when a game starts with a setting it needs that the player had off, for Watch to say so
+/// once there is a picture to say it over.
+bool g_tell_surface_sync = false;
+
+/// Turns on what the game about to start cannot do without. The player's own setting is kept.
+void ApplyGameNeeds(const std::string &id) {
+    g_tell_surface_sync = false;
+    if (std::ranges::find(SurfaceSyncGames, id) == SurfaceSyncGames.end() || !g_emu->cfg.disable_surface_sync)
+        return;
+    g_emu->cfg.disable_surface_sync = false;
+    g_tell_surface_sync = true;
+    Say(READER_CORE_LOG_INFO, id + " needs Surface sync: turned on for this game");
+}
+
 /// Whether this is Sony's kind of game (PCSA00000 and the like) and the firmware is missing: such
 /// a game crashes the whole program without it, so it is refused with a word on what is missing.
 /// Homebrew has IDs of its own and mostly runs on Vita3K's own system functions.
@@ -1228,6 +1249,8 @@ std::optional<AppLaunchRequest> Watch() {
             TellPicture(picture);
             if (g_host->frame != nullptr)
                 g_host->frame(g_host->user, static_cast<uint32_t>(Traits::ScreenWidth), static_cast<uint32_t>(Traits::ScreenHeight));
+            if (std::exchange(g_tell_surface_sync, false))
+                Notify("", "Surface sync enabled for compatibility with this game");
             AnswerGrabs();
         }
         if (auto request = emu.take_app_launch_request())
@@ -1306,6 +1329,7 @@ void Run(std::string game) {
             Say(READER_CORE_LOG_ERROR, "the emulator could not be set up");
         } else if (const auto title = Install(game)) {
             ApplyToConfig();
+            ApplyGameNeeds(*title);
             // Vita3K keeps a title's licence for as long as the process lives, and an empty one
             // if it had none: a game installed since would never start.
             g_emu->license.rif.erase(*title);
@@ -1572,9 +1596,6 @@ reader_core_api g_api;
 #if defined(__ANDROID__)
 // What Vita3K's Android files ask of its app, which is not here: sound reaches the program and
 // the reader through ProgramAudio, and no keyboard of Android's comes up for the game.
-namespace Reader::Emu {
-void OnAudio(const void *, const int16_t *, std::size_t, uint32_t, int) {}
-} // namespace Reader::Emu
 
 namespace ime {
 void set_keyboard_active(bool) {}

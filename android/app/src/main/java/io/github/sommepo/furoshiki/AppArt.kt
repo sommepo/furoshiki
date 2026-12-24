@@ -6,6 +6,7 @@ package io.github.sommepo.furoshiki
 import android.content.Context
 import android.util.Log
 import io.github.sommepo.furoshiki.companion.AppTitles
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import java.net.URLEncoder
 import org.json.JSONArray
@@ -107,7 +108,7 @@ object AppArt {
                 any = true
             }
         }
-        runCatching { tried.writeText(before.toString()) }
+        tried.replaceText(before.toString())
         return any
     }
 

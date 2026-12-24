@@ -21,18 +21,7 @@ plugins {
  * next 680 years.
  */
 val autoVersion = (((System.currentTimeMillis() / 1000) - 1451606400) / 10).toInt()
-// Reader fork: -PreaderAbi=arm64-v8a builds a single ABI (faster device builds).
-val abiFilter = (project.findProperty("readerAbi") as String?)?.split(",")
-    ?: listOf("arm64-v8a", "x86_64")
-
-// Reader fork: -PreaderCmakeArgs="-DFOO=1 -DBAR=2" appends CMake arguments, e.g. job pools
-// that bound parallel compiles on a shared machine.
-val readerCmakeArgs = (project.findProperty("readerCmakeArgs") as String?)
-    ?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
-
-// Reader fork: false in a published build (-PreaderSaveSync=false): no save sync, natively
-// (READER_SAVE_SYNC) or on the reader's pages (BuildConfig.READER_SAVE_SYNC).
-val readerSaveSync = (project.findProperty("readerSaveSync") as String?) != "false"
+val abiFilter = listOf("arm64-v8a", "x86_64")
 
 val downloadedJniLibsPath = "${layout.buildDirectory.get().asFile.path}/downloadedJniLibs"
 
@@ -65,12 +54,6 @@ android {
         buildConfig = true
     }
 
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-        }
-    }
-
     lint {
         // This is important as it will run lint but not abort on error
         // Lint has some overly obnoxious "errors" that should really be warnings
@@ -78,9 +61,9 @@ android {
     }
 
     defaultConfig {
-        // Reader fork: its own application ID, so it installs beside Azahar instead of
-        // replacing it. The Kotlin/JNI namespace stays org.citra.citra_emu.
-        applicationId = "io.github.sommepo.azaharreader"
+        // The application ID refers to Lime3DS to allow for
+        // the Play Store listing, which was originally set up for Lime3DS, to still be used.
+        applicationId = "org.azahar_emu.azahar"
         minSdk = 29
         targetSdk = 37
         versionCode = autoVersion
@@ -101,14 +84,9 @@ android {
                     // sizes
                     "-DENABLE_GDBSTUB=OFF" // Disable GDB stub
                 )
-                arguments(*readerCmakeArgs.toTypedArray())
-                if (!readerSaveSync) {
-                    arguments("-DREADER_SAVE_SYNC=OFF")
-                }
             }
         }
 
-        buildConfigField("boolean", "READER_SAVE_SYNC", readerSaveSync.toString())
         buildConfigField("String", "GIT_VERSION", "\"${getGitVersion()}\"")
         // ^ Has no suffix, unlike VERSION_NAME
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
@@ -240,12 +218,6 @@ dependencies {
     implementation("io.coil-kt:coil:2.7.0")
     implementation("org.ini4j:ini4j:0.5.4")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.2")
-
-    // Reader fork: JVM tests for the reader layer (Robolectric supplies SQLite and JsonReader).
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("androidx.test:core:1.6.1")
 }
 
 // Download Vulkan Validation Layers from the KhronosGroup GitHub.
@@ -349,6 +321,3 @@ android.applicationVariants.configureEach {
     }
     tasks.named("bundle$capitalizedName").configure { finalizedBy(copyTask) }
 }
-// Reader fork: the reader layer's Kotlin, tests and resources every reader app shares, from the
-// repository's shared/android, written into this app's package at build time.
-apply(from = "../../../../shared/android/reader.gradle")

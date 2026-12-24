@@ -116,12 +116,12 @@ void HookSource::Look() {
     plan.title = title.id;
     plan.shared = shared;
     QString error;
+    waiting.clear(); // an engine that can't be started may say so while Start runs (Runner::Ended)
     if (!runner.Start(plan, error)) {
         waiting = error;
         look.setInterval(6000); // what is missing does not come by itself in a second
     } else {
-        waiting.clear();
-        look.setInterval(1500);
+        look.setInterval(runner.Running() ? 1500 : 6000);
         feeds.clear();
         pending_audio.clear();
         handed_audio.clear();

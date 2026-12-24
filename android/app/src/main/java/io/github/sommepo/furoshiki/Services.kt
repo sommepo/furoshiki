@@ -4,35 +4,22 @@
 package io.github.sommepo.furoshiki
 
 import android.content.Context
+import io.github.sommepo.furoshiki.reader.Net
+import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 
-/** Minimal HTTP GET/POST helper throwing on non-2xx responses. Call off the main thread. */
+/** Asks one of the user's own services. Throws when the answer is not a 2xx. Call off the main thread. */
 object Http {
-    fun get(address: String, bearer: String = "", timeoutMs: Int = 15000): String = ask(address, null, bearer, timeoutMs)
+    fun get(address: String, bearer: String = "", timeoutMs: Int = 15000): String =
+        Net.text(address, authorised(bearer), connectMs = 6000, readMs = timeoutMs)
 
-    fun post(address: String, body: String, bearer: String = "", timeoutMs: Int = 20000): String = ask(address, body, bearer, timeoutMs)
+    fun post(address: String, body: String, bearer: String = "", timeoutMs: Int = 20000): String =
+        Net.text(address, authorised(bearer) + ("Content-Type" to "application/json"), body.toByteArray(), connectMs = 6000, readMs = timeoutMs)
 
-    private fun ask(address: String, body: String?, bearer: String, timeoutMs: Int): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 6000
-        connection.readTimeout = timeoutMs
-        if (bearer.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $bearer")
-        try {
-            if (body != null) {
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toByteArray()) }
-            }
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun authorised(bearer: String) =
+        if (bearer.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $bearer")
 }
 
 /**

@@ -8,6 +8,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.readers.app.reader.NativeLogic
 import org.readers.app.reader.model.TextLine
 import org.readers.app.reader.stats.ActivityStore
 import org.readers.app.reader.stats.LineAccounting
@@ -36,6 +37,19 @@ data class LookupHistory(
     /** The first game's name, as the games table has it (empty when it has none). */
     val firstTitle: String = ""
 )
+
+/** A word looked up here, in every game together. */
+data class LookedUpWord(val expression: String, val reading: String, val count: Int) {
+    val key: String get() = "$expression\t$reading"
+
+    companion object {
+        /** The word of a [key], without its lookups. */
+        fun of(key: String) = LookedUpWord(key.substringBefore('\t'), key.substringAfter('\t', ""), 0)
+    }
+}
+
+/** Lines to read a word in: the game, and what [ReaderDatabase.searchLines] finds them by. */
+data class WordPlace(val game: String, val query: String)
 
 /** A game's totals; [lastDay] is the newest reading day it has ("2026-10-02"). */
 data class GameTotals(val game: String, val title: String, val counters: ReadingCounters, val lastDay: String? = null)
@@ -104,6 +118,8 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
                 reread_chars INTEGER NOT NULL DEFAULT 0,
                 lines INTEGER NOT NULL DEFAULT 0,
                 choice_chars INTEGER NOT NULL DEFAULT 0,
+                raw_active_ms INTEGER,
+                before_recalc_ms INTEGER,
                 PRIMARY KEY (session_id, day)
             ) WITHOUT ROWID"""
         )
@@ -112,11 +128,42 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         createLookups(db)
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        // Reading that was deleted, with its session ([deleteReading]). A table of its own that
+        // nothing older reads, so the version stays and an older app still opens the file.
+        if (!db.isReadOnly) db.execSQL(
+            """CREATE TABLE IF NOT EXISTS deleted_reading (
+               deletion INTEGER NOT NULL,
+               deleted_ts INTEGER NOT NULL,
+               session_id INTEGER NOT NULL,
+               day TEXT NOT NULL,
+               game TEXT NOT NULL,
+               started INTEGER NOT NULL,
+               last_activity INTEGER NOT NULL,
+               ended INTEGER,
+               active_ms INTEGER NOT NULL,
+               chars INTEGER NOT NULL,
+               unique_chars INTEGER NOT NULL,
+               reread_chars INTEGER NOT NULL,
+               lines INTEGER NOT NULL,
+               choice_chars INTEGER NOT NULL,
+               raw_active_ms INTEGER,
+               before_recalc_ms INTEGER,
+               PRIMARY KEY (deletion, session_id, day)) WITHOUT ROWID"""
+        )
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Version 2 counts Japanese characters only: the same tables, counted again.
         if (oldVersion < 2) recountCharacters(db)
         // Version 3 keeps the words looked up, per game.
         if (oldVersion < 3) createLookups(db)
+        // Version 4 keeps a day's time as counted beside its recalculated time
+        // (recalculateReadingTime): null until then, and still added to afterwards.
+        if (oldVersion < 4) db.execSQL("ALTER TABLE daily ADD COLUMN raw_active_ms INTEGER")
+        // Version 5 keeps a day's time from before *Recalculate reading time*, for restoreReadingTime:
+        // the time as counted is also kept for a session corrected as its game stopped.
+        if (oldVersion < 5) db.execSQL("ALTER TABLE daily ADD COLUMN before_recalc_ms INTEGER")
     }
 
     private fun createLookups(db: SQLiteDatabase) = db.execSQL(
@@ -183,6 +230,33 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
             }
         }
         return out
+    }
+
+    /** The words looked up at least [times] times, the most looked up first, at most [limit]. */
+    fun oftenLookedUp(times: Int, limit: Int): List<LookedUpWord> = readableDatabase.rawQuery(
+        "SELECT expression, reading, SUM(count) AS times FROM lookups GROUP BY expression, reading " +
+            "HAVING times >= CAST(? AS INTEGER) ORDER BY times DESC, MAX(last_ts) DESC LIMIT ?",
+        arrayOf(times.toString(), limit.toString())
+    ).use { c -> buildList { while (c.moveToNext()) add(LookedUpWord(c.getString(0), c.getString(1), c.getInt(2))) } }
+
+    /** How often a word was looked up in each game it was looked up in. */
+    fun lookupsByGame(expression: String, reading: String): List<Pair<String, Int>> = readableDatabase.rawQuery(
+        "SELECT game, count FROM lookups WHERE expression = ? AND reading = ? ORDER BY count DESC, game", arrayOf(expression, reading)
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getInt(1)) } }
+
+    /**
+     * Where a word that was looked up can be read again: the game it was looked up in last, of
+     * those that still have a line with it.
+     */
+    fun placeOfWord(expression: String, reading: String): WordPlace? {
+        val games = readableDatabase.rawQuery(
+            "SELECT game FROM lookups WHERE expression = ? AND reading = ? ORDER BY last_ts DESC", arrayOf(expression, reading)
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        val forms = NativeLogic.wordForms(expression, reading)
+        for (game in games) {
+            forms.firstOrNull { searchLines(game, it, 1).isNotEmpty() }?.let { return WordPlace(game, it) }
+        }
+        return null
     }
 
     /** How often the word was looked up before, in every game together. */
@@ -618,12 +692,19 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         val db = writableDatabase
         db.beginTransaction()
         try {
+            // A session that was deleted while another process had its game open goes on as a new one.
+            db.execSQL(
+                "INSERT OR IGNORE INTO sessions(id, game, started, last_activity) VALUES(?, ?, ?, ?)",
+                arrayOf<Any>(sessionId, game, lastActivity, lastActivity)
+            )
             db.execSQL(
                 """INSERT INTO daily(session_id, day, game, active_ms, chars, unique_chars,
                        reread_chars, lines, choice_chars)
                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(session_id, day) DO UPDATE SET
                        active_ms = active_ms + excluded.active_ms,
+                       raw_active_ms = raw_active_ms + excluded.active_ms,
+                       before_recalc_ms = before_recalc_ms + excluded.active_ms,
                        chars = chars + excluded.chars,
                        unique_chars = unique_chars + excluded.unique_chars,
                        reread_chars = reread_chars + excluded.reread_chars,
@@ -643,6 +724,117 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** What recalculating the reading time did: the desktop's TidyReport. */
+    data class Recalculated(val sessions: Int, val changed: Int, val beforeMs: Long, val afterMs: Long, val characters: Long)
+
+    /**
+     * Works the time read out again from when the lines came and words were looked up (the shared
+     * stats/reading_time.h), as the desktop's TidyReadingTime does: time a game was played with
+     * no new text is not reading. A day never gains time. The time as counted is kept and is what
+     * a later call starts from. One session with [only] (as its game stops), else every one but
+     * [skip], which [restoreReadingTime] undoes.
+     */
+    fun recalculateReadingTime(
+        idleTimeoutMs: Long,
+        only: Long? = null,
+        skip: Long? = null,
+        dayOf: (Long) -> String = { ReadingRules.readingDay(it) }
+    ): Recalculated {
+        val db = writableDatabase
+        val sessionsOf = LinkedHashMap<String, MutableSet<Long>>()
+        db.rawQuery(
+            "SELECT id, game FROM sessions" + (if (only == null) " ORDER BY id" else " WHERE id = ?"),
+            if (only == null) emptyArray() else arrayOf(only.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                if (c.getLong(0) != skip) sessionsOf.getOrPut(c.getString(1)) { LinkedHashSet() }.add(c.getLong(0))
+            }
+        }
+        var looked = 0
+        var changed = 0
+        var before = 0L
+        var after = 0L
+        var characters = 0L
+        db.beginTransaction()
+        try {
+            for ((game, sessions) in sessionsOf) {
+                for ((session, credited) in creditedDays(db, game, idleTimeoutMs, only, dayOf)) {
+                    if (session !in sessions) continue
+                    looked++
+                    var was = 0L
+                    var now = 0L
+                    db.rawQuery(
+                        "SELECT day, active_ms, COALESCE(raw_active_ms, active_ms), chars + choice_chars FROM daily WHERE session_id = ?",
+                        arrayOf(session.toString())
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            val counted = c.getLong(2)
+                            val kept = minOf(counted, credited[c.getString(0)] ?: 0L)
+                            was += c.getLong(1)
+                            now += kept
+                            characters += c.getLong(3)
+                            db.execSQL(
+                                "UPDATE daily SET active_ms = ?, raw_active_ms = ?" +
+                                    (if (only == null) ", before_recalc_ms = COALESCE(before_recalc_ms, active_ms)" else "") +
+                                    " WHERE session_id = ? AND day = ?",
+                                arrayOf<Any>(kept, counted, session, c.getString(0))
+                            )
+                        }
+                    }
+                    before += was
+                    after += now
+                    if (now < was) changed++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return Recalculated(looked, changed, before, after, characters)
+    }
+
+    /** The reading time of [game]'s sessions by day, from its counted lines; without the sessions that have none. */
+    private fun creditedDays(
+        db: SQLiteDatabase, game: String, idleTimeoutMs: Long, only: Long?, dayOf: (Long) -> String
+    ): Map<Long, Map<String, Long>> {
+        val times = ArrayList<Long>()
+        val characters = ArrayList<Int>()
+        val sessions = ArrayList<Long>()
+        db.rawQuery(
+            "SELECT ts, chars, session_id FROM lines WHERE game = ? AND session_id IS NOT NULL ORDER BY ts, id", arrayOf(game)
+        ).use { c ->
+            while (c.moveToNext()) {
+                times.add(c.getLong(0))
+                characters.add(c.getInt(1))
+                sessions.add(c.getLong(2))
+            }
+        }
+        val lookups = ArrayList<Long>()
+        db.rawQuery("SELECT first_ts, last_ts FROM lookups WHERE game = ?", arrayOf(game)).use { c ->
+            while (c.moveToNext()) {
+                lookups.add(c.getLong(0))
+                lookups.add(c.getLong(1))
+            }
+        }
+        val credits = NativeLogic.readingCredits(
+            times.toLongArray(), characters.toIntArray(), sessions.toLongArray(), lookups.toLongArray(), idleTimeoutMs, only ?: -1
+        )
+        val out = LinkedHashMap<Long, MutableMap<String, Long>>()
+        for (i in credits.indices) {
+            if (credits[i] >= 0) out.getOrPut(sessions[i]) { HashMap() }.merge(dayOf(times[i]), credits[i], Long::plus)
+        }
+        return out
+    }
+
+    /** Puts back the time from before every session was recalculated; how many sessions had been. */
+    fun restoreReadingTime(): Int {
+        val db = writableDatabase
+        val sessions = db.rawQuery("SELECT COUNT(DISTINCT session_id) FROM daily WHERE before_recalc_ms IS NOT NULL", emptyArray())
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        db.execSQL("UPDATE daily SET active_ms = before_recalc_ms, before_recalc_ms = NULL WHERE before_recalc_ms IS NOT NULL")
+        return sessions
     }
 
     override fun sessionSources(id: Long): Collection<String> {
@@ -734,6 +926,98 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
             args
         ).use { c -> while (c.moveToNext()) out.add(sessionFrom(c, countersFrom(c, 5))) }
         return out
+    }
+
+    /** What one session read on one day. */
+    data class ReadingRecord(
+        val session: Long,
+        val day: String,
+        val game: String,
+        val started: Long,
+        val lastActivity: Long,
+        val characters: Long,
+        val activeMs: Long,
+    )
+
+    /** What every session read on each of its days, the newest day first, then the newest session. */
+    fun readingRecords(): List<ReadingRecord> {
+        val out = ArrayList<ReadingRecord>()
+        readableDatabase.rawQuery(
+            """SELECT d.session_id, d.day, d.game, s.started, s.last_activity, d.chars, d.active_ms
+               FROM daily d JOIN sessions s ON s.id = d.session_id
+               ORDER BY d.day DESC, s.started DESC, s.id DESC""",
+            emptyArray()
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(ReadingRecord(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getLong(4), c.getLong(5), c.getLong(6)))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Takes what those sessions read on those days out of the statistics; a session with no day
+     * left goes with it. The backlog and the seen sources stay. What is taken out is kept for
+     * [NativeLogic.keepDeletedMs]. Returns the number [restoreReading] puts it back by.
+     */
+    fun deleteReading(records: List<Pair<Long, String>>, now: Long): Long = inTransaction { db ->
+        val deletion = db.rawQuery("SELECT COALESCE(MAX(deletion), 0) + 1 FROM deleted_reading", emptyArray())
+            .use { if (it.moveToFirst()) it.getLong(0) else 1L }
+        for ((session, day) in records) {
+            db.execSQL(
+                """INSERT INTO deleted_reading SELECT ?, ?, d.session_id, d.day, d.game, s.started, s.last_activity,
+                       s.ended, d.active_ms, d.chars, d.unique_chars, d.reread_chars, d.lines, d.choice_chars,
+                       d.raw_active_ms, d.before_recalc_ms FROM daily d JOIN sessions s ON s.id = d.session_id
+                   WHERE d.session_id = ? AND d.day = ?""",
+                arrayOf<Any>(deletion, now, session, day)
+            )
+            db.execSQL("DELETE FROM daily WHERE session_id = ? AND day = ?", arrayOf<Any>(session, day))
+            db.execSQL(
+                "DELETE FROM sessions WHERE id = ? AND NOT EXISTS (SELECT 1 FROM daily WHERE session_id = ?)",
+                arrayOf<Any>(session, session)
+            )
+        }
+        deletion
+    }
+
+    /** Puts back what one [deleteReading] took out, or everything that is still kept when null. */
+    fun restoreReading(deletion: Long? = null) = inTransaction { db ->
+        val which = if (deletion == null) "1" else "deletion = $deletion"
+        db.execSQL(
+            """INSERT OR IGNORE INTO sessions(id, game, started, last_activity, ended)
+               SELECT session_id, game, started, last_activity, ended FROM deleted_reading WHERE $which"""
+        )
+        // A session that went on after its day was deleted has that day again: the two are added up.
+        db.execSQL(
+            """INSERT INTO daily(session_id, day, game, active_ms, chars, unique_chars, reread_chars, lines,
+                   choice_chars, raw_active_ms, before_recalc_ms)
+               SELECT session_id, day, game, active_ms, chars, unique_chars, reread_chars, lines, choice_chars,
+                   raw_active_ms, before_recalc_ms FROM deleted_reading WHERE $which
+               ON CONFLICT(session_id, day) DO UPDATE SET active_ms = active_ms + excluded.active_ms,
+                   raw_active_ms = raw_active_ms + COALESCE(excluded.raw_active_ms, excluded.active_ms),
+                   before_recalc_ms = before_recalc_ms + COALESCE(excluded.before_recalc_ms, excluded.active_ms),
+                   chars = chars + excluded.chars, unique_chars = unique_chars + excluded.unique_chars,
+                   reread_chars = reread_chars + excluded.reread_chars, lines = lines + excluded.lines,
+                   choice_chars = choice_chars + excluded.choice_chars"""
+        )
+        db.execSQL("DELETE FROM deleted_reading WHERE $which")
+    }
+
+    /** The characters of everything deleted that can still be put back; older ones are forgotten. */
+    fun deletedCharacters(now: Long): Long {
+        writableDatabase.execSQL("DELETE FROM deleted_reading WHERE deleted_ts < ?", arrayOf<Any>(now - NativeLogic.keepDeletedMs()))
+        return readableDatabase.rawQuery("SELECT COALESCE(SUM(chars), 0) FROM deleted_reading", emptyArray())
+            .use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    }
+
+    private fun <T> inTransaction(work: (SQLiteDatabase) -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            return work(db).also { db.setTransactionSuccessful() }
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** Removes one session and everything it contributed to the totals. */
@@ -916,7 +1200,7 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
 
         /** How many lookups are remembered by their line, so that one line counts a word once. */
         const val COUNTED_LINES = 5000
-        private const val VERSION = 3
+        private const val VERSION = 5
         private const val SUM_COLUMNS =
             "COALESCE(SUM(active_ms), 0), COALESCE(SUM(chars), 0), " +
                 "COALESCE(SUM(unique_chars), 0), COALESCE(SUM(reread_chars), 0), " +

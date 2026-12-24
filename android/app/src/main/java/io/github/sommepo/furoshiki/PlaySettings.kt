@@ -3,6 +3,7 @@
 
 package io.github.sommepo.furoshiki
 
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,6 +52,8 @@ class PlaySetting(
         key == "sound.volume" || key in PERCENT_KEYS -> "$value%"
         key == "nds.gap" -> if (value.toIntOrNull() == 0) "Off" else "$value px"
         key == "psvita.loading_delay" -> "$value ms"
+        key == ANKI_DECK && value.isEmpty() -> "Same as Anki setup"
+        key == ANKI_TAGS && value.isEmpty() -> "None"
         kind == CHOICE -> choiceLabels.getOrNull(choices.indexOf(value))?.takeIf { it.isNotEmpty() } ?: said(value)
         else -> value
     }
@@ -65,6 +68,18 @@ class PlaySetting(
         const val CHOICE = 2
         const val TEXT = 3
         const val FOLDER = 4
+
+        const val ANKI_DECK = "anki.deck"
+        const val ANKI_TAGS = "anki.tags"
+
+        /**
+         * The app's own settings of a console's or a game's cards: its deck, and the tags added to
+         * Anki setup's. On every console's page and every game's; no core is handed them.
+         */
+        fun anki(groups: Map<String, String>): List<PlaySetting> = listOf(
+            PlaySetting(ANKI_DECK, "Deck", TEXT, "", group = groups[ANKI_DECK].orEmpty()),
+            PlaySetting(ANKI_TAGS, "Extra tags", TEXT, "", group = groups[ANKI_TAGS].orEmpty()),
+        )
 
         // The renderer is shown where a core lists it (the old apps had it); the speed is the
         // menu over a game's Fast forward.
@@ -211,6 +226,21 @@ class PlaySettings(private val file: File) {
         return Resolved(setting.default, Layer.DEFAULT)
     }
 
+    /** Every game with settings of its own: its console's key and its ID. */
+    fun games(): List<Pair<String, String>> {
+        val consoles = root.optJSONObject("games") ?: return emptyList()
+        return consoles.keys().asSequence().toList().flatMap { console ->
+            consoles.optJSONObject(console)?.keys()?.asSequence()?.map { console to it }?.toList().orEmpty()
+        }
+    }
+
+    /** What any layer (all games, a console, a game) sets [key] to, each value once. */
+    fun values(key: String): List<String> {
+        val consoles = root.optJSONObject("consoles")?.keys()?.asSequence()?.toList().orEmpty()
+        return (listOf(raw(key)) + consoles.map { raw(key, it) } + games().map { (console, game) -> raw(key, console, game) })
+            .filter { it.isNotBlank() }.distinct()
+    }
+
     /** What that layer alone holds for [key] (a game's codes and patches, the achievements' login). */
     fun raw(key: String, console: String = "", game: String = ""): String = layer(console, game)?.optString(key).orEmpty()
 
@@ -290,15 +320,7 @@ class PlaySettings(private val file: File) {
         return runCatching { file.copyTo(copy) }.isSuccess
     }
 
-    private fun write(whole: JSONObject): Boolean {
-        val partial = File(file.path + ".new")
-        val done = runCatching {
-            partial.writeText(whole.toString(1))
-            partial.renameTo(file)
-        }.getOrDefault(false)
-        if (!done) partial.delete()
-        return done
-    }
+    private fun write(whole: JSONObject): Boolean = file.replaceText(whole.toString(1))
 
     /**
      * Runs [block] with the settings file locked: within this process by [LOCK], between the

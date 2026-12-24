@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <QDir>
 #include <QLibrary>
+#include <QtGlobal>
 #include "core_library.h"
 
 #ifdef _WIN32
@@ -191,32 +192,38 @@ bool LoadCore(const QString& path, Core& core, QString& error) {
 #endif
     QLibrary library(path);
     if (!library.load()) {
-        error = library.errorString();
+        qWarning("core_library: couldn't load %s: %s", qPrintable(path), qPrintable(library.errorString()));
+        error = QStringLiteral("Couldn't load this core. Reinstall it from Settings › Cores");
         return false;
     }
     const auto get = reinterpret_cast<reader_core_get_fn>(library.resolve(READER_CORE_ENTRY));
     if (get == nullptr) {
-        error = QStringLiteral("%1 is not a reader core (it has no %2)").arg(path, QLatin1String(READER_CORE_ENTRY));
+        qWarning("core_library: %s is not a reader core (it has no %s)", qPrintable(path), READER_CORE_ENTRY);
+        error = QStringLiteral("This file isn't a Furoshiki core. Reinstall it from Settings › Cores");
         return false;
     }
     const reader_core_api* api = get(READER_CORE_API_VERSION);
     if (api == nullptr) {
-        error = QStringLiteral("%1 does not serve version %2 of the interface").arg(path).arg(READER_CORE_API_VERSION);
+        qWarning("core_library: %s does not serve version %d of the interface", qPrintable(path), READER_CORE_API_VERSION);
+        error = QStringLiteral("This core isn't compatible with this version of Furoshiki. Update the core in Settings › Cores, or update Furoshiki");
         return false;
     }
     // The table's size and version are read before anything else of it.
     if (api->struct_size < READER_END_OF(reader_core_api, info) || api->info == nullptr) {
-        error = QStringLiteral("%1: its table of functions is too short").arg(path);
+        qWarning("core_library: %s: its table of functions is too short", qPrintable(path));
+        error = QStringLiteral("This core isn't compatible with this version of Furoshiki. Update the core in Settings › Cores, or update Furoshiki");
         return false;
     }
     const reader_core_info* info = api->info();
     if (info == nullptr) {
-        error = QStringLiteral("%1 says nothing of itself").arg(path);
+        qWarning("core_library: %s says nothing of itself", qPrintable(path));
+        error = QStringLiteral("Couldn't load this core. Reinstall it from Settings › Cores");
         return false;
     }
     const QStringList problems = CheckCore(*api, *info);
     if (!problems.isEmpty()) {
-        error = QStringLiteral("%1: %2").arg(path, problems.join(QStringLiteral("; ")));
+        qWarning("core_library: %s: %s", qPrintable(path), qPrintable(problems.join(QStringLiteral("; "))));
+        error = QStringLiteral("Couldn't load this core. Reinstall it from Settings › Cores");
         return false;
     }
     core = Core{path.toStdString(), api, info};

@@ -6,7 +6,7 @@
    "https://ja.wikipedia.org/wiki/ドラゴンクエストIII_そして伝説へ…"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:ortega",
@@ -355,9 +355,9 @@
   {
    "id": "person:lars-xvi",
    "kind": "person",
-   "name": "ラルス16世",
-   "reading": "ラルスじゅうろくせい",
-   "romaji": "Lars XVI",
+   "name": "ラルス1世",
+   "reading": "ラルスいっせい",
+   "romaji": "Lars I",
    "aliases": [],
    "role": "appears",
    "sex": "m",
@@ -374,6 +374,18 @@
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:garai",
+   "kind": "person",
+   "name": "ガライ",
+   "reading": "ガライ",
+   "romaji": "Garai",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
    "needs_check": []
   },
   {
@@ -694,6 +706,138 @@
    "needs_check": []
   },
   {
+   "id": "place:shanpaani-no-tou",
+   "kind": "place",
+   "name": "シャンパーニの塔",
+   "reading": "シャンパーニのとう",
+   "romaji": "Shanpaani no Tou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ejinbea",
+   "kind": "place",
+   "name": "エジンベア",
+   "reading": "エジンベア",
+   "romaji": "Ejinbea",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:aapu-no-tou",
+   "kind": "place",
+   "name": "アープの塔",
+   "reading": "アープのとう",
+   "romaji": "Aapu no Tou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ruzami",
+   "kind": "place",
+   "name": "ルザミ",
+   "reading": "ルザミ",
+   "romaji": "Ruzami",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:gurinraddo",
+   "kind": "place",
+   "name": "グリンラッド",
+   "reading": "グリンラッド",
+   "romaji": "Gurinraddo",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:reiamurando",
+   "kind": "place",
+   "name": "レイアムランド",
+   "reading": "レイアムランド",
+   "romaji": "Reiamurando",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:maira",
+   "kind": "place",
+   "name": "マイラ",
+   "reading": "マイラ",
+   "romaji": "Maira",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "place:rimurudaaru",
+   "kind": "place",
+   "name": "リムルダール",
+   "reading": "リムルダール",
+   "romaji": "Rimurudaaru",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "place:merukido",
+   "kind": "place",
+   "name": "メルキド",
+   "reading": "メルキド",
+   "romaji": "Merukido",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "place:domudoora",
+   "kind": "place",
+   "name": "ドムドーラ",
+   "reading": "ドムドーラ",
+   "romaji": "Domudoora",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "place:rubisu-no-tou",
+   "kind": "place",
+   "name": "ルビスの塔",
+   "reading": "ルビスのとう",
+   "romaji": "Rubisu no Tou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
    "id": "thing:orb",
    "kind": "thing",
    "name": "オーブ",
@@ -799,27 +943,30 @@
    "id": "thing:sword-of-kings",
    "kind": "thing",
    "name": "王者の剣",
+   "reading": "おうじゃのけん",
    "romaji": "Sword of Kings",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:sword-of-gaia",
    "kind": "thing",
    "name": "ガイアの剣",
+   "reading": "ガイアのつるぎ",
    "romaji": "Sword of Gaia",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ガイアのつるぎ",
+     "reading": "ガイアのつるぎ"
+    }
+   ],
    "role": null,
    "sex": null,
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:yousei-no-fue",

@@ -12,6 +12,10 @@ in lines), `kuro` (a black sheet at 85 %, a block per dictionary),
 (組版: type and hairlines only, one accent), and `kon` (cream on indigo: a white headword in Gothic
 with its furigana at 64%, unknown words lightly tinted, white accent and top edge, 24 px card
 buttons, and 12.5 px frequency tags).
+`furoshiki` is shown as Yuka. `kon-neo`, `inaba`, `obsidian`, `bunko`,
+`notebook` and `ki` went on 2026-12-20; a setting, a design or a style file that names one gets the
+closest look (`ReaderSettings::CurrentPopupTheme`, `ReaderSettings.currentPopupTheme`): a look
+that goes is added there.
 **Which look by default** (since 2026-11-17): `auto`, the look of the app's home theme: Kon →
 `kon`, Solarized → `solarized-dark`, Paper → `paper`, Mono → `kumihan`; the console's colours in
 an app without one. A look the user chose wins. Android keeps the home page's theme as
@@ -50,7 +54,7 @@ After any change here: `tools/popup.py inc` (and `tools/popup.py check` says whe
   "labels": { "add": "Add to Anki", "book": "Already in Anki: show the note", "forms": "forms",
               "dictionaries": "Open the dictionaries" },
   "styles": { "Jitendex.org [2026-10-03]": "span[data-sc-class=\"tag\"] { … }" },
-  "entries": [ { "expression": "客", "reading": "きゃく", "reasons": [], "pitches": ["[0]"],
+  "entries": [ { "expression": "客", "reading": "きゃく", "reasons": [], "parts": [], "pitches": ["[0]"],
                  "pitchAccents": [ { "dictionary": "Kanjium", "reading": "きゃく", "positions": [0] } ],
                  "frequencies": [ { "dictionary": "JPDB", "value": "1234" } ],
                  "history": "Looked up 2 times", "unknown": true, "state": "add",
@@ -60,6 +64,12 @@ After any change here: `tools/popup.py inc` (and `tools/popup.py check` says whe
                  "forms": ["客"] } ],
   "message": { "text": "No entry for …", "dictionaries": false } }
 ```
+
+`parts` is an inflected word's text cut into pieces, in reading order: `[{"text": "食べ", "names": []},
+{"text": "なかっ", "names": ["negative"]}, {"text": "た", "names": ["past"]}]`. With it `.reasons` is a
+button that opens `.breakdown` (`.parts` of `.part`, the one in hand `.on`, and `.part-says`), whose
+words are in `inflections.js`. `Reader.part(±1)` goes between the pieces, and the page posts
+`{"type": "parts", "before", "after"}` when there is one that way.
 
 ## Dictionary layout, styles, and pictures (2026-11-22)
 
@@ -124,8 +134,10 @@ hard), made to need no setting up. All three are the page's; the apps only pass 
   set on each app's Dictionaries page under "Collapsible dictionary" / "Collapsible dictionaries…")
   forces one dictionary to always expand or always collapse. A word never shows with every
   dictionary collapsed: the first one with a match expands. Tapping a collapsed name expands it,
-  tapping an expanded name collapses it, and manual toggles last until the page reloads. A
-  collapsed dictionary's senses are not built until expanded. Expanding uses the same growth
+  tapping an expanded name collapses it, and manual toggles last until the page reloads.
+  Pressing the controller's south button collapses a manually expanded dictionary for the current
+  word only; the next word shows it expanded again.
+  A collapsed dictionary's senses are not built until expanded. Expanding uses the same growth
   animation and controller button as "more" (`Reader.toggleMore`, marked on the first collapsed
   dictionary). With a controller (since 2026-12-05), D-pad left and right move between
   dictionaries of the chosen word outside the Kanji tab (`Reader.kanjiStep` falls back to
@@ -214,6 +226,8 @@ compound there is a word); else words.
   computer says the controller's own: **Y**, **X** and **B** on the Steam Controller and an Xbox-style
   pad (Y north, X west, B east), △ □ ○ L1 R1 on a PlayStation pad, X, Y and A on a Switch Pro
   Controller. `Reader.toggleMore()` opens or closes the chosen entry's "more" (east).
+  `Reader.morePress()` and `Reader.moreRelease()` are the same button held: a tap is `toggleMore`, a
+  hold opens an inflected word's parts. `"partLeft"` and `"partRight"` name the buttons between them.
 - **An entry chosen by the d-pad** (2026-11-19, Furoshiki on a computer; `"choose": true` in the
   model): the first entry of the tab is chosen as it is drawn, `Reader.entry(±1)` goes to the next
   or the one before and brings it into view (past the last, down scrolls on), and
@@ -296,7 +310,9 @@ popup's bottom edge. So:
 - **What is pressed answers**: `.card.pressing` (it gives, a ring goes out), `.card.making` (the
   one pressed turns while its card is made), `.card.landing` (the book lands in its place), and
   `.entry.arriving` for the d-pad's step, which also glides the scroll (about a tenth of a
-  second). None of it with `prefers-reduced-motion`.
+  second). None of it with reduced motion: the system's
+  (`prefers-reduced-motion`) or the program's own setting, which the model says as `still: true`;
+  the script then puts the class `still` on the page, and the styles go by it.
 - **Android's d-pad** goes from entry to entry too (`model.choose` with `pad`, `Reader.entry`).
 - **On a computer** a controller is the input from its first press or push of a stick
   (`MainWindow::PollPads`), so a popup comes up with its buttons marked.
@@ -328,16 +344,14 @@ style…*:
 `look` is since 2026-11-09; a reader from before it passes it by, and a file without it changes
 none of those settings.
 
-## Designs (Furoshiki's popup customiser, since 2026-11-10)
+## The editor's own styles (Furoshiki, since 2026-12-20)
 
-The user's own CSS is gone from Furoshiki: its customiser makes a **design** over a look
-(`home/src/popup_design.*`) and hands the page the stylesheet made from it, through the same
-`Reader.setStyle("user", css)`. In the customiser's preview the page is put in **design mode**,
-`Reader.design({pick, sizes, blocks, parts})` (null: off) and `Reader.pick(id)`: a click marks an
-element (`.design-picked`) and says `{"type": "pick", "element"}`; a block of an entry or a part of
-its headline dragged says `{"type": "move", "which": "entry"|"head", "id", "before"}`; the picked
-element's corner handle says `{"type": "value", "key", "value"}` as it is dragged. A popup over a
-game never enters it.
+Furoshiki's Popup editor changes a style's font, background, text and highlight colour
+(`home/src/popup_custom.*`) and gives the page the stylesheet made from them, through the same
+`Reader.setStyle("user", css)`. A design of the earlier editor, with its finer values
+(`home/src/popup_design.*`), is still drawn the same way. `Reader.font(family, part, last)` gives the
+page a font file the app brings (base64, in parts), which a page cannot see otherwise:
+`PopupWeb::SetUserStyle` sends the ones the stylesheet names. The page's design mode is gone.
 
 ## The classes, for a theme or the user's own CSS
 

@@ -9,9 +9,11 @@ import android.os.IBinder
 import android.os.Process
 import android.util.Log
 import io.github.sommepo.furoshiki.reader.Console
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ReaderCatalog
 import io.github.sommepo.furoshiki.reader.ReaderNative
 import io.github.sommepo.furoshiki.reader.ScriptStore
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -75,11 +77,7 @@ class ScanService : Service() {
             for (entry in ScriptStore.parseIndex(list)) {
                 if (entry.id !in missing || entry.api > ScriptStore.API) continue
                 runCatching {
-                    val files = (listOf(entry.script) + entry.data).associate { it.file to ScriptStore.fetcher(ScriptStore.urlOf(it.file, index)) }.toMutableMap()
-                    entry.names?.let { names ->
-                        runCatching { ScriptStore.fetcher(ScriptStore.urlOf(names.file, index)) }.getOrNull()?.let { files[names.file] = it }
-                    }
-                    folder.install(entry, files)
+                    ScriptStore.install(entry, folder, index)
                     Log.i("Furoshiki", "Script installed for ${entry.id}")
                 }.onFailure { Log.w("Furoshiki", "No script for ${entry.id}: ${it.message}") }
             }
@@ -100,7 +98,7 @@ class ScanService : Service() {
         val core = Places.corePath(this, file)
         val coreFile = File(core)
         val installed = coreFile.isFile
-        if (!installed && key !in sharedTypes) return false
+        if (!installed && NativeLogic.gameTypes(key).isEmpty()) return false
         GameNative.ensureLoaded()
         val stamp = "${coreFile.length()}:${coreFile.lastModified()}"
         var opened = false
@@ -125,14 +123,15 @@ class ScanService : Service() {
         val kept = runCatching { JSONObject(Places.coreFile(this, key).readText()) }.getOrNull()
         val info = if (!installed) {
             JSONObject().put("system", Places.fullName(key)).put("short", Places.shortName(key))
-                .put("types", JSONArray(sharedTypes.getValue(key)))
+                .put("types", JSONArray(NativeLogic.gameTypes(key).toList()))
         } else if (kept != null && kept.optString(CORE_STAMP) == stamp && kept.has("types")) kept else {
             open()
             val about = GameNative.info() ?: return opened
-            JSONObject(about).put(CORE_STAMP, stamp).also { Places.coreFile(this, key).writeText(it.toString()) }
+            JSONObject(about).put(CORE_STAMP, stamp).also { Places.coreFile(this, key).replaceText(it.toString()) }
         }
         val typesList = info.getJSONArray("types")
         val types = List(typesList.length()) { typesList.getString(it) }.toSet()
+        val typesOfCore = types.toTypedArray()
         val found = JSONArray()
         val all = getSharedPreferences("home", MODE_PRIVATE).getBoolean(Places.KEY_ALL_GAMES, true)
         // Identify all matching files first, then auto-download any missing published scripts so
@@ -144,10 +143,7 @@ class ScanService : Service() {
         val paths = filesUnder(roots, key)
             .filter { it.extension.lowercase() in types }
             // A disc image and its cue sheet are one game: the sheet is what is played.
-            .filter {
-                "cue" !in types || it.extension.lowercase() != "bin" ||
-                    !File(it.parentFile, it.nameWithoutExtension + ".cue").isFile
-            }
+            .filter { game -> NativeLogic.sheetsFor(game.path, typesOfCore).none { File(it).isFile } }
         var needsEngine = false
         for (game in paths) {
             val shared = runCatching { GameNative.readId(game.path) }.getOrDefault(arrayOf("error"))
@@ -178,8 +174,8 @@ class ScanService : Service() {
                 said.getOrNull(1)?.takeIf { all && it.isNotBlank() } ?: (if (all) game.nameWithoutExtension else continue)
             )
             // Two discs of one game have one ID and one script: the file tells them apart.
-            val disc = DISC.find(game.name)?.takeUnless { "ディスク" in title }
-                ?.let { " (Disc ${it.groupValues[1]})" }.orEmpty()
+            val disc = NativeLogic.discNumber(game.name).takeIf { it > 0 && "ディスク" !in title }
+                ?.let { " (Disc $it)" }.orEmpty()
             val entry = JSONObject().put("id", said[0]).put("title", title + disc).put("path", game.path)
                 .put("script", scripted != null)
                 .put("console", key)
@@ -234,7 +230,7 @@ class ScanService : Service() {
                 tried.parentFile?.mkdirs()
                 tried.writeText("")
             }
-            val cleanTitle = Discs.withoutDisc(game.optString("title"))
+            val cleanTitle = NativeLogic.withoutDisc(game.optString("title"))
             Covers.fetch(this, key, id, File(game.getString("path")), cleanTitle, wantCover = !game.has("cover"), wantSpine = wantSpine)?.let {
                 game.put("cover", it.path)
                 fetched = true
@@ -249,31 +245,16 @@ class ScanService : Service() {
     }
 
     private fun save(key: String, found: JSONArray) {
-        val out = Places.gamesFile(this, key)
-        val partial = File(out.path + ".new")
-        partial.writeText(found.toString())
-        if (!partial.renameTo(out)) partial.delete()
+        Places.gamesFile(this, key).replaceText(found.toString())
     }
 
     companion object {
         const val EXTRA_CONSOLE = "console"
-        /** File types the shared reader can check without opening a core. */
-        private val sharedTypes = mapOf(
-            "ps1" to listOf("bin", "img", "iso", "mdf", "cue", "chd", "m3u", "pbp"),
-            "ps2" to listOf("bin", "img", "iso", "mdf", "chd", "m3u"),
-            "psp" to listOf("iso", "pbp", "chd"),
-            "dc" to listOf("gdi", "cue", "chd", "m3u"),
-            "3ds" to listOf("3ds", "cci", "cxi", "app"),
-            "nds" to listOf("nds"),
-            "psvita" to listOf("vpk", "zip"),
-            "system4" to listOf("ain"),
-            "bgi" to listOf("exe"),
-        )
 
-        // The shared reader returns "none" for ordinary executables. Only an Ethornell
-        // program with sysprg.arc beside it is left for the BGI core to identify.
+        // The shared reader returns "none" for ordinary executables. Only an engine's
+        // own program (Ethornell, Lucifen, KiriKiri, NScripter) is left for that engine's core to identify.
         internal fun engineCandidate(key: String, game: File, result: String): Boolean =
-            result == "unknown" && Places.isPcEngine(key) && game.extension.lowercase() in sharedTypes.getValue(key)
+            result == "unknown" && Places.isPcEngine(key) && game.extension.lowercase() in NativeLogic.gameTypes(key)
 
         fun addIdentified(last: JSONArray, found: JSONArray): JSONArray {
             val ids = HashSet<String>()
@@ -390,39 +371,34 @@ class ScanService : Service() {
             return out
         }
 
-        private val DISC = Regex("\\(Disc (\\d+)\\)")
-
         /**
          * Collapses multi-disc games into a single entry using the first disc's metadata, stripped
          * title, disc count (`discs`), and ordered file list (`paths`) for [GameActivity].
-         * Similarly named discs are merged only when their game IDs share the same title record in
-         * [records] (`titles.json`), keeping separate-title multi-disc compilations distinct.
+         * Similarly named discs are merged when their game IDs share a title record in [records]
+         * (`titles.json`) or when neither has one, keeping separate-title compilations distinct.
          * The page reads a list through this too: an [UNAVAILABLE] game whose file can be read
          * again loses its mark there, before the next scan.
          */
         fun oneEntryAGame(found: JSONArray, records: Map<String, String> = emptyMap()): JSONArray {
-            val groups = LinkedHashMap<String, MutableList<JSONObject>>()
-            for (i in 0 until found.length()) {
-                val entry = found.getJSONObject(i)
-                val path = entry.optString("path")
-                val id = entry.optString("id")
-                if (entry.optBoolean(UNAVAILABLE) && File(path).exists()) entry.remove(UNAVAILABLE)
-                val key = if (Discs.number(File(path).name) != null) Discs.groupKey(path) + "\u0000" + (records[id] ?: id) else "one:$path"
-                groups.getOrPut(key) { ArrayList() }.add(entry)
-            }
+            val all = List(found.length()) { found.getJSONObject(it) }
+            for (entry in all) if (entry.optBoolean(UNAVAILABLE) && File(entry.optString("path")).exists()) entry.remove(UNAVAILABLE)
+            val games = NativeLogic.joinDiscs(
+                Array(all.size) { all[it].optString("path") },
+                Array(all.size) { records[all[it].optString("id")].orEmpty() }
+            )
             val out = JSONArray()
-            for (entries in groups.values) {
-                if (entries.size == 1) {
-                    out.put(entries[0])
+            for (discs in games) {
+                val ordered = discs.map { all[it] }
+                if (ordered.size == 1) {
+                    out.put(ordered[0])
                     continue
                 }
-                val ordered = entries.sortedBy { Discs.number(File(it.optString("path")).name) ?: Int.MAX_VALUE }
                 val first = ordered[0]
                 if (!first.has("cover")) ordered.firstNotNullOfOrNull { it.optString("cover").takeIf(String::isNotEmpty) }?.let { first.put("cover", it) }
                 if (!first.has("spine")) ordered.firstNotNullOfOrNull { it.optString("spine").takeIf(String::isNotEmpty) }?.let { first.put("spine", it) }
                 if (!first.has("spine") && !first.has("drawn")) ordered.firstNotNullOfOrNull { it.optString("drawn").takeIf(String::isNotEmpty) }?.let { first.put("drawn", it) }
-                first.put("title", Discs.withoutDisc(first.optString("title")))
-                first.put("discs", entries.size)
+                first.put("title", NativeLogic.withoutDisc(first.optString("title")))
+                first.put("discs", ordered.size)
                 first.put("paths", JSONArray(ordered.map { it.optString("path") }))
                 out.put(first)
             }
@@ -432,10 +408,10 @@ class ScanService : Service() {
         @Volatile
         private var cachedRecords: Map<String, String>? = null
 
-        /** Each game ID's title record (the app's titles.json, tools/titles-index.py), or none. */
+        /** The title record of each game ID that has one (the app's titles.json, tools/titles-index.py). */
         fun records(context: android.content.Context): Map<String, String> = cachedRecords ?: runCatching {
             val all = JSONObject(context.assets.open("front/titles.json").bufferedReader().use { it.readText() })
-            all.keys().asSequence().associateWith { all.getJSONObject(it).optString("key", it) }
+            all.keys().asSequence().associateWith { all.getJSONObject(it).optString("key") }
         }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) cachedRecords = it }
 
         /**

@@ -207,13 +207,13 @@ public class TouchscreenControllerView extends FrameLayout {
         alpha = (alpha < 0.0f) ? 0.0f : ((alpha > 1.0f) ? 1.0f : alpha);
 
         for (TouchscreenControllerButtonView buttonView : mButtonViews) {
-            buttonView.setAlpha(readerHides(buttonView) ? 0.0f : alpha);  // Reader fork
+            buttonView.setAlpha(alpha);
         }
         for (TouchscreenControllerAxisView axisView : mAxisViews) {
-            axisView.setAlpha(readerHides(axisView) ? 0.0f : alpha);  // Reader fork
+            axisView.setAlpha(alpha);
         }
         if (mDPadView != null)
-            mDPadView.setAlpha(readerHides(mDPadView) ? 0.0f : alpha);  // Reader fork
+            mDPadView.setAlpha(alpha);
     }
 
     private String getOrientationString() {
@@ -603,7 +603,7 @@ public class TouchscreenControllerView extends FrameLayout {
         final int pointerCount = event.getPointerCount();
         final int liftedPointerIndex = (actionMasked == MotionEvent.ACTION_POINTER_UP) ? event.getActionIndex() : -1;
         for (TouchscreenControllerButtonView buttonView : mButtonViews) {
-            if (buttonView.getVisibility() != VISIBLE || readerHides(buttonView))
+            if (buttonView.getVisibility() != VISIBLE)
                 continue;
 
             buttonView.getHitRect(rect);
@@ -632,7 +632,7 @@ public class TouchscreenControllerView extends FrameLayout {
         }
 
         for (TouchscreenControllerAxisView axisView : mAxisViews) {
-            if (axisView.getVisibility() != VISIBLE || readerHides(axisView))
+            if (axisView.getVisibility() != VISIBLE)
                 continue;
 
             axisView.getHitRect(rect);
@@ -657,7 +657,7 @@ public class TouchscreenControllerView extends FrameLayout {
                 axisView.setUnpressed();
         }
 
-        if (mDPadView != null && mDPadView.getVisibility() == VISIBLE && !readerHides(mDPadView)) {  // Reader fork
+        if (mDPadView != null && mDPadView.getVisibility() == VISIBLE) {
             mDPadView.getHitRect(rect);
 
             boolean pressed = false;
@@ -702,43 +702,6 @@ public class TouchscreenControllerView extends FrameLayout {
         return true;
     }
 
-    // Reader fork: while the reader plays the game by touch (Play by touch, a game whose script
-    // says so), its own small buttons stand in for this pad, as in the other reader apps: the
-    // pad is not drawn and takes no touch; the pause menu's button stays.
-    private boolean mReaderTouchPlay = false;
-
-    public void setReaderTouchPlay(boolean playing) {
-        if (mReaderTouchPlay == playing)
-            return;
-        mReaderTouchPlay = playing;
-        updateOpacity();
-    }
-
-    private boolean readerHides(View view) {
-        return mReaderTouchPlay && !(view instanceof TouchscreenControllerButtonView &&
-                ((TouchscreenControllerButtonView) view).isHotkey());
-    }
-
-    // Reader fork: whether a point is on one of the controller's buttons, sticks or d-pad.
-    private boolean touchesControl(int x, int y) {
-        final Rect rect = new Rect();
-        for (TouchscreenControllerButtonView buttonView : mButtonViews) {
-            buttonView.getHitRect(rect);
-            if (buttonView.getVisibility() == VISIBLE && !readerHides(buttonView) && rect.contains(x, y))
-                return true;
-        }
-        for (TouchscreenControllerAxisView axisView : mAxisViews) {
-            axisView.getHitRect(rect);
-            if (axisView.getVisibility() == VISIBLE && !readerHides(axisView) && rect.contains(x, y))
-                return true;
-        }
-        if (mDPadView != null && mDPadView.getVisibility() == VISIBLE && !readerHides(mDPadView)) {
-            mDPadView.getHitRect(rect);
-            return rect.contains(x, y);
-        }
-        return false;
-    }
-
     private boolean handleTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_UP: {
@@ -768,12 +731,6 @@ public class TouchscreenControllerView extends FrameLayout {
             }
 
             case MotionEvent.ACTION_DOWN:
-                // Reader fork: a first touch beside every button is not the controller's: it goes
-                // on to the reader's layer under it (a word looked up), unless the touch is the
-                // pointer's (a light gun).
-                if (mPointerButtonCode < 0 && !touchesControl((int) event.getX(), (int) event.getY()))
-                    return false;
-                // fall through
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_POINTER_UP: {
                 final int pointerId = event.getPointerId(event.getActionIndex());

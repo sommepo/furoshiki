@@ -3,13 +3,13 @@
 //
 // The CRT filter's page (Settings, Display, CRT filter): a picture drawn live through the games' own
 // shader over most of the window, the settings beside it. The rows come from the table the native
-// side has (shared/reader/core/crt.cpp); every change is kept at once. Loaded after front.js, whose
-// host, state and helpers it uses.
+// side has (shared/reader/core/crt.cpp); every change is kept at once. Loaded after front.js and
+// side.js, whose helpers it uses.
 
 'use strict';
 
 (() => {
-  const crt = {open: false, table: [], values: {}, rows: [], at: 0, adjust: false, menus: false, dragging: false, shots: false, nsfw: false, loading: false, failed: false};
+  const crt = {open: false, table: [], targets: [], target: 0, own: false, values: {}, rows: [], at: 0, adjust: false, menus: false, shots: false, nsfw: false, loading: false, failed: false};
   const SCREEN = 'screen';
   let canvas = null, gl = null, at = null, plain = null, asked = 0, failed = false;
 
@@ -18,22 +18,35 @@
   const parse = text => Object.fromEntries(String(text || '').split(';').map(one => one.split('=')).filter(one => one.length === 2)
     .map(one => [one[0], Number(one[1])]));
 
+  const join = values => Object.entries(values).map(([key, value]) => `${key}=${value.toFixed(3)}`).join(';');
+  const target = () => crt.targets[crt.target] || {name: 'All consoles', console: '', game: ''};
+
+  /** The values of the console or game in hand, read again. */
+  function read() {
+    const {console, game} = target();
+    crt.values = parse(host.crtValues(console, game));
+    crt.own = host.crtOwn(console, game);
+  }
+
   // ---- The rows ----
 
   function rowsNow() {
     const shown = crt.table.filter(one => one.screens.includes(screen()));
     const rows = shown.filter(one => !one.adjust).map(one => ({key: one.key, title: one.name, param: one}));
+    const all = !target().console;
+    rows.unshift({key: 'scope', title: 'Settings for'});
+    const changed = all ? crt.table.some(one => one.key !== SCREEN && Math.abs(crt.values[one.key] - one.first) > .0005) : crt.own;
+    const reset = changed ? [{key: 'reset', title: all ? 'Reset to defaults' : target().game ? "Use the console's settings" : "Use all consoles' settings"}] : [];
     const shots = crt.shots ? [{key: 'another', title: 'New screenshot'}, {key: 'nsfw', title: 'Allow NSFW', box: true}] : [];
-    if (screen() === 0) return [...rows, ...shots];
-    rows.push({key: 'menus', title: 'Show in menus'}, {key: 'adjust', title: 'Adjust'});
+    if (screen() === 0) return [...rows, ...(all ? [] : reset), ...shots];
+    if (all) rows.push({key: 'menus', title: 'Show in menus'});
+    rows.push({key: 'adjust', title: 'Adjust'});
     if (crt.adjust) rows.push(...shown.filter(one => one.adjust).map(one => ({key: one.key, title: one.name, param: one, inside: true})));
-    if (crt.table.some(one => one.key !== SCREEN && Math.abs(crt.values[one.key] - one.first) > .0005)) {
-      rows.push({key: 'reset', title: 'Reset to defaults'});
-    }
-    return [...rows, ...shots];
+    return [...rows, ...reset, ...shots];
   }
 
-  const said = row => row.key === 'menus' ? (crt.menus ? 'On' : 'Off')
+  const said = row => row.key === 'scope' ? target().name
+    : row.key === 'menus' ? (crt.menus ? 'On' : 'Off')
     : row.key === 'adjust' ? (crt.adjust ? '▴' : '▾')
     : row.key === 'another' ? (crt.loading ? 'Loading…' : crt.failed ? "Couldn't load" : '')
       : !row.param ? ''
@@ -43,8 +56,23 @@
               : Math.round(crt.values[row.key] * 100) + '%';
 
   function set(key, value, keep = true) {
-    crt.values = parse(host.setCrt(`${key}=${value.toFixed(3)}`, keep));
+    crt.values[key] = value;
+    if (keep) store(join(crt.values));
     draw();
+  }
+
+  /** Kept on the layer in hand; an empty text takes the layer's own values out. */
+  function store(text) {
+    if (!host.setCrt(target().console, target().game, text)) say("Couldn't save the CRT filter");
+    read();
+  }
+
+  function aim(at) {
+    crt.target = at;
+    crt.loading = crt.failed = false;
+    read();
+    draw();
+    host.crtPicture(target().console);
   }
 
   function setMenus(on) {
@@ -56,7 +84,7 @@
   function setNsfw(on) {
     crt.nsfw = on;
     // A screenshot that is no longer allowed goes at once, and a safe one is looked for.
-    if (host.setCrtNsfw(on)) { keepPicture(null); host.crtPicture(); }
+    if (host.setCrtNsfw(on)) { keepPicture(null); host.crtPicture(target().console); }
     draw();
   }
 
@@ -64,7 +92,7 @@
     if (crt.loading) return;
     crt.loading = true;
     crt.failed = false;
-    host.crtAnother();
+    host.crtAnother(target().console);
     draw();
   }
 
@@ -76,7 +104,8 @@
   /** Left and right on the row in hand. */
   function step(by) {
     const row = crt.rows[crt.at];
-    if (row.key === 'menus') setMenus(!crt.menus);
+    if (row.key === 'scope') aim((crt.target + by + crt.targets.length) % crt.targets.length);
+    else if (row.key === 'menus') setMenus(!crt.menus);
     else if (row.key === 'nsfw') setNsfw(!crt.nsfw);
     else if (row.key === 'another') another();
     else if (row.key === 'adjust') { crt.adjust = by > 0; draw(); }
@@ -93,69 +122,37 @@
   /** A, or a tap on the row. */
   function take() {
     const row = crt.rows[crt.at];
-    if (row.key === 'menus') setMenus(!crt.menus);
+    if (row.param?.kind === 'slider') return;
+    if (row.key === 'scope') pick(row.title, crt.targets.map(one => one.name), crt.target, aim);
+    else if (row.key === 'menus') setMenus(!crt.menus);
     else if (row.key === 'nsfw') setNsfw(!crt.nsfw);
     else if (row.key === 'another') another();
     else if (row.key === 'adjust') { crt.adjust = !crt.adjust; draw(); }
     else if (row.key === 'reset') {
-      crt.values = parse(host.setCrt(crt.table.filter(one => one.key !== SCREEN).map(one => `${one.key}=${one.first.toFixed(3)}`).join(';'), true));
+      // For all consoles, how the screen draws and not which one it is; else what is the layer's own.
+      store(target().console ? '' : join({...Object.fromEntries(crt.table.map(one => [one.key, one.first])), screen: crt.values.screen}));
       draw();
     } else if (row.param.kind === 'choice') {
       pick(row.title, row.param.choices, Math.round(crt.values[row.key] - row.param.low), one => set(row.key, row.param.low + one));
     } else if (row.param.kind === 'toggle') set(row.key, crt.values[row.key] >= .5 ? 0 : 1);
   }
 
+  const show = sideRows($('crt-rows'), {
+    take(at) { crt.at = at; draw(); take(); },
+    slide(at, share, keep) { crt.at = at; slide(crt.rows[at], share, keep); },
+  });
+
   function draw() {
     const held = crt.rows[crt.at]?.key;
     crt.rows = rowsNow();
-    const still = crt.rows.findIndex(row => row.key === held);
-    crt.at = still >= 0 ? still : Math.min(crt.at, crt.rows.length - 1);
-    const list = $('crt-rows');
-    // The rows are made once and changed in place, so that a finger on a slider keeps it.
-    if (list.children.length !== crt.rows.length || [...list.children].some((item, i) => item.dataset.key !== crt.rows[i].key)) {
-      list.textContent = '';
-      crt.rows.forEach((row, i) => list.append(made(row, i)));
-    }
-    crt.rows.forEach((row, i) => {
-      const item = list.children[i];
-      item.classList.toggle('on', i === crt.at);
-      item.querySelector('.crt-value').textContent = said(row);
-      if (row.box) item.setAttribute('aria-checked', crt.nsfw);
+    crt.at = heldRow(crt.rows, held, crt.at);
+    show(crt.rows.map(row => {
       const one = row.param;
-      if (one?.kind === 'slider') item.querySelector('.crt-line i').style.width = (crt.values[row.key] - one.low) / (one.high - one.low) * 100 + '%';
-    });
-    list.children[crt.at]?.scrollIntoView({block: 'nearest'});
+      return {key: row.key, title: row.title, inside: row.inside, value: said(row), on: crt.nsfw,
+        kind: row.box ? 'box' : one?.kind === 'slider' ? 'slider' : undefined,
+        share: one?.kind === 'slider' ? (crt.values[row.key] - one.low) / (one.high - one.low) : 0};
+    }), crt.at);
     picture();
-  }
-
-  function made(row, i) {
-    const item = document.createElement('li');
-    item.dataset.key = row.key;
-    item.classList.toggle('inside', !!row.inside);
-    item.setAttribute('role', row.box ? 'checkbox' : 'button');
-    const name = document.createElement('span'), value = document.createElement('span');
-    name.className = 'crt-name';
-    name.textContent = row.title;
-    value.className = row.box ? 'crt-value crt-box' : 'crt-value';
-    item.append(name, value);
-    if (row.param?.kind !== 'slider') {
-      item.onclick = () => { crt.at = i; draw(); take(); };
-      return item;
-    }
-    const line = document.createElement('span');
-    line.className = 'crt-line';
-    line.append(document.createElement('i'));
-    item.append(line);
-    const follow = (event, keep) => {
-      const box = line.getBoundingClientRect();
-      slide(row, (event.clientX - box.left) / box.width, keep);
-    };
-    line.onpointerdown = event => { crt.at = i; crt.dragging = true; line.setPointerCapture(event.pointerId); follow(event, false); };
-    line.onpointermove = event => { if (crt.dragging) follow(event, false); };
-    line.onpointerup = event => { crt.dragging = false; follow(event, true); };
-    line.onpointercancel = () => { crt.dragging = false; set(row.key, crt.values[row.key]); };
-    item.onclick = event => { if (!line.contains(event.target)) { crt.at = i; draw(); } };
-    return item;
   }
 
   // ---- The picture ----
@@ -188,7 +185,8 @@
     if (gl) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, shown.image);
   }
 
-  function keepPicture(address, lines, square) {
+  function keepPicture(address, lines, square, console = target().console) {
+    if (console !== target().console) return; // another console was chosen meanwhile
     if (!address) { shown = none(); upload(); place(); return; }
     const image = new Image();
     image.onload = () => {
@@ -248,7 +246,7 @@
       const width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       gl.viewport(0, 0, width, height);
-      gl.uniform4fv(at, new Float32Array(host.crtPack(shown.width, shown.height, width, height, shown.lines).split(',').map(Number)));
+      gl.uniform4fv(at, new Float32Array(host.crtPack(join(crt.values), shown.width, shown.height, width, height, shown.lines).split(',').map(Number)));
       gl.uniform1f(plain, screen() === 0 ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (screen() !== 0 && crt.values.signal >= .5 && param('signal')?.screens.includes(screen())) setTimeout(picture, 1000 / 30);
@@ -273,13 +271,18 @@
     if (failed) { say("Couldn't open the CRT filter"); return; }
     try { crt.table = JSON.parse(host.crtTable?.() || '[]'); } catch (e) { crt.table = []; }
     if (!crt.table.length) { say("Couldn't open the CRT filter"); return; }
-    crt.values = parse(host.crtValues());
+    try {
+      const all = JSON.parse(host.crtTargets());
+      crt.targets = all.targets;
+      crt.target = all.at;
+    } catch (e) { crt.targets = []; crt.target = 0; }
+    read();
     crt.menus = !!host.crtInMenus();
     crt.shots = !!host.crtScreenshots?.();
     crt.nsfw = !!host.crtNsfw?.();
     crt.failed = false;
     crt.adjust = false;
-    crt.at = 0;
+    crt.at = 1;
     crt.rows = [];
     crt.open = true;
     $('crt').hidden = false;
@@ -288,7 +291,7 @@
       if (!gl && !prepare()) { failed = true; close(); say("Couldn't open the CRT filter"); return; }
       draw();
       place();
-      host.crtPicture?.();
+      host.crtPicture?.(target().console);
     });
     draw();
     fresh($('crt'), 'fresh-page');
@@ -309,12 +312,9 @@
     show: open,
     picture: keepPicture,
     noPicture() { crt.loading = false; crt.failed = true; if (crt.open) draw(); },
-    /** What the settings row says: the kind of screen. */
+    /** What the settings row says: the kind of screen, or how many consoles have one. */
     name() {
-      try {
-        if (!crt.table.length) crt.table = JSON.parse(host.crtTable?.() || '[]');
-        return param(SCREEN)?.choices[Math.round(parse(host.crtValues()).screen || 0)] || '';
-      } catch (e) { return ''; }
+      try { return host.crtSummary?.() || ''; } catch (e) { return ''; }
     },
     key(name) {
       if (name === 'Escape' || name === 'Backspace') close();

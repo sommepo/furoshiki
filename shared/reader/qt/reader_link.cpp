@@ -114,4 +114,62 @@ bool Write(const About& about, const QList<Game>* games, const QJsonObject* stat
     return file.commit();
 }
 
+void WriteStats(const QString& prefix, const QString& except, const QJsonObject& record) {
+    const QDir folder(Folder() + QStringLiteral("/apps"));
+    const QJsonObject all_games = record.value(QStringLiteral("games")).toObject();
+    const QJsonArray all_days = record.value(QStringLiteral("days")).toArray();
+    for (const QString& name : folder.entryList({prefix + QStringLiteral("*.json")}, QDir::Files)) {
+        if (name == except + QStringLiteral(".json")) {
+            continue;
+        }
+        QJsonObject root;
+        {
+            QFile file(folder.filePath(name));
+            if (!file.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            root = QJsonDocument::fromJson(file.readAll()).object();
+        }
+        if (root.isEmpty()) {
+            continue;
+        }
+        const QJsonObject before = root.value(QStringLiteral("stats")).toObject();
+        QSet<QString> ids;
+        for (const QJsonValue& game : root.value(QStringLiteral("games")).toArray()) {
+            ids.insert(game.toObject().value(QStringLiteral("id")).toString());
+        }
+        for (const QString& id : before.value(QStringLiteral("games")).toObject().keys()) {
+            ids.insert(id);
+        }
+        for (const QJsonValue& day : before.value(QStringLiteral("days")).toArray()) {
+            ids.insert(day.toObject().value(QStringLiteral("game")).toString());
+        }
+        QJsonObject games;
+        for (auto game = all_games.begin(); game != all_games.end(); ++game) {
+            if (ids.contains(game.key())) {
+                games.insert(game.key(), game.value());
+            }
+        }
+        QJsonArray days;
+        for (const QJsonValue& day : all_days) {
+            if (ids.contains(day.toObject().value(QStringLiteral("game")).toString())) {
+                days.append(day);
+            }
+        }
+        QJsonObject stats = record;
+        stats.insert(QStringLiteral("games"), games);
+        stats.insert(QStringLiteral("days"), days);
+        if (stats == before) {
+            continue;
+        }
+        root.insert(QStringLiteral("stats"), stats);
+        root.insert(QStringLiteral("written"), QDateTime::currentMSecsSinceEpoch());
+        QSaveFile file(folder.filePath(name));
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+            file.commit();
+        }
+    }
+}
+
 } // namespace ReaderUi::HomeLink

@@ -3,7 +3,7 @@
   "vndb": "v3",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c411",
@@ -544,15 +544,56 @@
   {
    "id": "c8412",
    "kind": "person",
-   "name": "Mutikapa",
+   "name": "ムティカパ",
+   "reading": "ムティカパ",
    "romaji": "Mutikapa",
    "aliases": [],
    "role": "appears",
    "sex": null,
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ]
+   }
+  },
+  {
+   "id": "person:gachatara",
+   "kind": "person",
+   "name": "ガチャタラ",
+   "reading": "ガチャタラ",
+   "romaji": "Gachatara",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:rakushain",
+   "kind": "person",
+   "name": "ラクシャイン",
+   "reading": "ラクシャイン",
+   "romaji": "Rakushain",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:iceman",
+   "kind": "person",
+   "name": "アイスマン",
+   "reading": "アイスマン",
+   "romaji": "Iceman",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
   },
   {
    "id": "place:yamayura",
@@ -651,6 +692,30 @@
    "needs_check": []
   },
   {
+   "id": "place:rarumanionu",
+   "kind": "place",
+   "name": "ラルマニオヌ",
+   "reading": "ラルマニオヌ",
+   "romaji": "Rarumanionu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:noseshechika",
+   "kind": "place",
+   "name": "ノセシェチカ",
+   "reading": "ノセシェチカ",
+   "romaji": "Noseshechika",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "thing:giriyagina",
    "kind": "thing",
    "name": "ギリヤギナ",
@@ -696,6 +761,30 @@
    "role": null,
    "sex": null,
    "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "thing:onkamiyaryuu",
+   "kind": "thing",
+   "name": "オンカミヤリュー",
+   "reading": "オンカミヤリュー",
+   "romaji": "Onkamiyaryuu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:shakukoporu",
+   "kind": "thing",
+   "name": "シャクコポル",
+   "reading": "シャクコポル",
+   "romaji": "Shakukoporu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
    "needs_check": []
   }
  ]

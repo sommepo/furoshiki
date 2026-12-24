@@ -11,7 +11,11 @@ The format is docs/titles.md. Commands:
   titles.py add KEY --title T --ids ID [ID...] [--vndb vN] [--also vN...] [--guide SLUG]
                                       write titles/KEY.json, then fetch its names; --also adds
                                       more VNDB entries the title holds (a trilogy's games)
-  titles.py fetch KEY [KEY...]        (re)fetch names and notes from VNDB for these titles
+  titles.py fetch KEY [KEY...]        (re)fetch names and notes from VNDB for these titles; what
+                                      `hand` recorded stays as it was corrected
+  titles.py hand [KEY...] [--since REV]
+                                      after names files were corrected by hand: record in them what
+                                      differs from the committed file (or the one of REV), for fetch
   titles.py notes [KEY...]            fetch only the notes (descriptions, picture addresses) of
                                       the people VNDB has again; names and readings are left alone
   titles.py spines [KEY...]           fetch each title's box spine, one for each console it is played
@@ -96,10 +100,28 @@ PROFILE_FOLDERS = {
     "xsystem4-upstream/reader/profiles": "system4",
     "xsystem4/reader/profiles": "system4",
     "openbgi/reader/profiles": "bgi",
+    "lucifen/reader/profiles": "lucifen",
+    "kirikiri/reader/profiles": "kirikiri",
+    "nscripter/reader/profiles": "nscripter",
 }
 KINDS = ("person", "place", "thing")
 ROLES = ("main", "primary", "side", "appears")
 HONORIFICS = ["さん", "ちゃん", "くん", "君", "様", "さま", "先輩", "先生", "氏"]
+# Words that are no name by themselves, though they are a part of someone's (マリア・カスタード: マリア
+# is looked up, カスタード is not). An alias in the names file still makes one of them a name.
+NOT_SHORT_NAMES = frozenset("""
+ガラン レタス ブランチ ムラサキ リス ブラック ボルト リード シリア フラット ロス クライム セイバー オルタナティブ
+ケット シー ドン ティアラ ハート エッグ ハッチ レディファスト ルンバ バリケード ビリジアン グリーン バルブ マザー
+オリーブ アルデンテ ミスト ソリッド スネーク リボルバー リキッド ネイキッド ビッグ ボス ゴールド ミラージュ コロン
+サマー カスタード ミリ ラン トマト ピューレ サッキュバス キング ドラゴン セル ドット マジック バンク クリケット
+ハニー スケート ラドン クラウン キムチ ドライブ セスナ バンド パパイア サーバー フット ロット ハッピネス ニャンコ
+ライトニング カラー エール ミックス リセット クリーム チャオ モダン ビビッド フル ナガサキ メイト フラワー
+セーリング ミラクル パステル イージス キャベツ シャープ バーン バンケット プロムナード ロレックス サード コンバート
+タックス マフィン カレー パセリ バッティング カチューシャ ベーコン カフェ ルート アリ タイム タスク レモン
+テンペスト バン チュン ラージ タール きれいなそら パーカー エンゼル フォックス ファン フェアプレイ カド エクス
+真冬 玄武 神楽 スズラン ヒイラギ ストロガノフ ボーゲン パピヨン リーザス ヘルマン ゼス キングジョージ ラグナロックアーク センターズ
+ブルースピリット グリーンスピリット レッドスピリット ブラックスピリット ホワイトスピリット
+""".split())
 ROLE_SCORE = {"main": 30, "primary": 20, "side": 10, "appears": 0}
 
 
@@ -393,11 +415,12 @@ def slug(text: str) -> str:
 
 
 README = ROOT / "home" / "publish" / "README.md"
+SUPPORTED_GAMES = ROOT / "home" / "publish" / "docs" / "supported-games.md"
 
 
 def title_page(rec: dict) -> str | None:
-    """A page about the game for a reader of the README: its VNDB entry, or where VNDB has none
-    (it lists visual novels only) its Giant Bomb Wiki page."""
+    """A page about the game for a reader of the supported games guide: its VNDB entry, or where
+    VNDB has none (it lists visual novels only) its Giant Bomb Wiki page."""
     if rec.get("vndb"):
         return "https://vndb.org/" + rec["vndb"]
     if rec.get("giantbomb"):
@@ -406,36 +429,48 @@ def title_page(rec: dict) -> str | None:
 
 
 def cmd_readme_links(args) -> int:
-    """Makes each game's name in the public README's table of supported games a link to its
-    page (title_page), found by the IDs in the row's last cell. `--check` only says what it
-    would change. A row whose IDs no title has, or whose title has no page, is left and said."""
+    """Makes each game's name a link to its page (title_page) in the tables of the public README
+    and of docs/supported-games.md, found by the IDs in the row. `--check` only says what it would
+    change. A row whose IDs no title has, or whose title has no page, is left and said."""
     by_id = {i.upper(): r for r in records().values() for i in r.get("ids", [])}
-    lines = README.read_text(encoding="utf-8").split("\n")
+    # The README's table starts with the console, the guide's tables with the game.
+    for file, name_at, ids_at in ((README, 1, 3), (SUPPORTED_GAMES, 0, 2)):
+        link_games(file, name_at, ids_at, by_id, args.check)
+    return 0
+
+
+def link_games(file: pathlib.Path, name_at: int, ids_at: int, by_id: dict, check: bool) -> None:
+    lines = file.read_text(encoding="utf-8").split("\n")
     changed = 0
+    in_games = False
     for n, line in enumerate(lines):
-        cells = line.split(" | ")
-        if not line.startswith("| ") or len(cells) != 4 or cells[1] in ("Game", "---"):
+        if line.startswith("## Supported games"):
+            in_games = True
             continue
-        ids = re.findall(r"[A-Za-z0-9-]{4,}", cells[3])
+        if not in_games or not line.startswith("| ") or not line.endswith(" |"):
+            continue
+        cells = line[2:-2].split(" | ")
+        if len(cells) != 4 or cells[name_at] in ("Game", "---"):
+            continue
+        ids = re.findall(r"[A-Za-z0-9_-]{4,}", cells[ids_at])
         rec = next((by_id[i.upper()] for i in ids if i.upper() in by_id), None)
         page = title_page(rec) if rec else None
-        name = re.sub(r"^\[(.*)\]\(https?://[^)]*\)", r"\1", cells[1])
+        name = re.sub(r"^\[(.*)\]\(https?://[^)]*\)", r"\1", cells[name_at])
         note = ""
-        if (m := re.search(r" \((Windows only for now|Android)\)$", name)):
+        if (m := re.search(r" \((Windows only(?: for now)?|Android(?: only)?|experimental)\)$", name)):
             name, note = name[:m.start()], m.group(0)
         if not page:
             print(f"  no page: {name}" + ("" if rec else " (no title has its IDs)"))
             continue
         shown = name.replace("[", "\\[").replace("]", "\\]") if "[" in name and "\\[" not in name else name
-        cells[1] = f"[{shown}]({page}){note}"
-        new = " | ".join(cells)
+        cells[name_at] = f"[{shown}]({page}){note}"
+        new = "| " + " | ".join(cells) + " |"
         if new != line:
             lines[n] = new
             changed += 1
-    print(f"{changed} rows {'would change' if args.check else 'changed'}")
-    if changed and not args.check:
-        README.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-    return 0
+    print(f"{file.name}: {changed} rows {'would change' if check else 'changed'}")
+    if changed and not check:
+        file.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def cmd_search(args) -> int:
@@ -522,6 +557,102 @@ def fill_readings(entries: list[dict], table: dict[str, str], old: list[dict]) -
         e["needs_check"] = flags
 
 
+# What a correction by hand may change in a VNDB entry, besides its aliases.
+CORRECTED = ("kind", "name", "family", "given", "reading", "family_reading", "given_reading", "romaji", "role",
+             "sex", "spoiler")
+
+
+def from_vndb(entry: dict) -> bool:
+    return re.fullmatch(r"c\d+", str(entry.get("id", ""))) is not None
+
+
+def record_corrections(names: dict, before: dict) -> int:
+    """Writes into `names` what a person changed in its VNDB entries since `before`, an earlier
+    version of the file (docs/titles.md, "Corrections by hand"). Returns how many entries of
+    `names` have or got a record."""
+    old = {e["id"]: e for e in before.get("entries", []) if from_vndb(e)}
+    now = {e["id"]: e for e in names.get("entries", []) if from_vndb(e)}
+    fetched_since = names.get("source", {}).get("fetched") != before.get("source", {}).get("fetched")
+    for entry_id, e in now.items():
+        hand = e.pop("hand", {})
+        was = old.get(entry_id)
+        if was is None:
+            # Not by hand when the file was fetched again in between: VNDB has a new character.
+            if not fetched_since:
+                hand["added"] = True
+        else:
+            settled = set(was.get("needs_check", [])) - set(e.get("needs_check", []))
+            fields = {f for f in CORRECTED if e.get(f) != was.get(f)} | ({"reading"} & settled)
+            fields |= set(hand.get("fields", []))
+            texts, texts_were = ({a["text"]: a.get("reading") for a in x.get("aliases", [])} for x in (e, was))
+            aliases = {t for t, r in texts.items() if t not in texts_were or texts_were[t] != r or f"alias:{t}" in settled}
+            aliases |= set(hand.get("aliases", [])) & set(texts)
+            gone = (set(texts_were) | set(hand.get("not_aliases", []))) - set(texts)
+            hand = {**({"added": True} if hand.get("added") else {}),
+                    **({"fields": [f for f in CORRECTED if f in fields]} if fields else {}),
+                    **({"aliases": [t for t in texts if t in aliases]} if aliases else {}),
+                    **({"not_aliases": sorted(gone)} if gone else {})}
+        if hand:
+            e["hand"] = hand
+    removed = {**names.pop("removed", {}), **{i: e["name"] for i, e in old.items() if i not in now}}
+    removed = {i: removed[i] for i in sorted(removed) if i not in now}
+    if removed:
+        entries = names.pop("entries")
+        names.update(removed=removed, entries=entries)
+    return sum(1 for e in now.values() if e.get("hand"))
+
+
+def keep_corrections(entries: list[dict], old: dict) -> list[dict]:
+    """The entries just made from VNDB with the corrections that `old`, the names file, records."""
+    before = {e["id"]: e for e in old.get("entries", []) if from_vndb(e)}
+    out = []
+    for e in entries:
+        if e["id"] in old.get("removed", {}):
+            continue
+        was = before.pop(e["id"], {})
+        hand = was.get("hand", {})
+        if hand.get("added"):
+            e = was
+        elif hand:
+            flags = e.get("needs_check", [])
+            for field in hand.get("fields", []):
+                if field in was:
+                    e[field] = was[field]
+                else:
+                    e.pop(field, None)
+            if "reading" in hand.get("fields", []):
+                flags = [f for f in flags if f != "reading"]
+            mine = {a["text"]: a for a in was.get("aliases", []) if a["text"] in hand.get("aliases", [])}
+            theirs = {a["text"]: a for a in e.get("aliases", []) if a["text"] not in hand.get("not_aliases", [])}
+            # In the order the file had them, then what VNDB has new.
+            order = dict.fromkeys([a["text"] for a in was.get("aliases", [])] + list(theirs))
+            e["aliases"] = [mine.get(t) or theirs[t] for t in order if t in mine or t in theirs]
+            open_aliases = {f"alias:{t}" for t in theirs if t not in mine}
+            e["needs_check"] = [f for f in flags if not f.startswith("alias:") or f in open_aliases]
+            e["hand"] = hand
+        out.append(e)
+    # A character that a person added and VNDB does not list for this title.
+    return out + [e for e in before.values() if e.get("hand", {}).get("added")]
+
+
+def cmd_hand(args) -> int:
+    for key in args.keys or sorted(p.stem for p in NAMES.glob("*.json")):
+        path = NAMES / f"{key}.json"
+        shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{args.since}:{path.relative_to(ROOT).as_posix()}"],
+                               capture_output=True)
+        if shown.returncode != 0:
+            if args.keys:
+                print(f"{key}: not in {args.since}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        names = json.loads(text)
+        count = record_corrections(names, json.loads(shown.stdout))
+        if json.loads(text) != names:
+            write_json(path, names)
+            print(f"{key}: {count} entries with corrections, {len(names.get('removed', {}))} removed")
+    return 0
+
+
 def fetch(key: str) -> None:
     rec = records()[key]
     if not rec.get("vndb"):
@@ -532,7 +663,7 @@ def fetch(key: str) -> None:
     names_path, notes_path = NAMES / f"{key}.json", NOTES / f"{key}.json"
     old = json.loads(names_path.read_text(encoding="utf-8")) if names_path.is_file() else {"entries": []}
     # Entries added by hand (places, things, people VNDB lacks) are kept.
-    kept = [e for e in old.get("entries", []) if not re.fullmatch(r"c\d+", str(e.get("id", "")))]
+    kept = [e for e in old.get("entries", []) if not from_vndb(e)]
     entries, notes = [], {}
     for c in chars:
         if not (c.get("original") or c.get("name")):
@@ -543,17 +674,21 @@ def fetch(key: str) -> None:
             notes[c["id"]] = note
     entries.sort(key=lambda e: (-ROLE_SCORE.get(e.get("role") or "appears", 0), e["id"]))
     fill_readings(entries, old.get("readings", {}), old.get("entries", []))
+    entries = keep_corrections(entries, old)
     source = {"vndb": vid[0], "fetched": dt.date.today().isoformat()}
     if len(vid) > 1:
         source["vndb_also"] = vid[1:]
     names = {"source": source, "checked": False}
     if old.get("readings"):
         names["readings"] = old["readings"]
+    if old.get("removed"):
+        names["removed"] = old["removed"]
     names["entries"] = entries + kept
     write_json(names_path, names)
-    # Notes of the entries added by hand are kept with them.
+    # Notes of the entries added by hand are kept with them; those of removed ones go.
     old_notes = json.loads(notes_path.read_text(encoding="utf-8")) if notes_path.is_file() else {}
-    kept_ids = {e.get("id") for e in kept}
+    kept_ids = {e.get("id") for e in kept} | {e["id"] for e in entries if e.get("hand", {}).get("added")}
+    notes = {k: v for k, v in notes.items() if k not in old.get("removed", {})}
     notes.update({k: v for k, v in old_notes.items() if k in kept_ids})
     write_json(notes_path, notes)
     unsure = sum(1 for e in entries if e["needs_check"])
@@ -602,7 +737,11 @@ def refetch_notes(key: str) -> tuple[int, int]:
     notes_path = NOTES / f"{key}.json"
     old = json.loads(notes_path.read_text(encoding="utf-8")) if notes_path.is_file() else {}
     notes = {k: v for k, v in old.items() if not re.fullmatch(r"c\d+", k)}
+    names_path = NAMES / f"{key}.json"
+    removed = json.loads(names_path.read_text(encoding="utf-8")).get("removed", {}) if names_path.is_file() else {}
     for c in vndb_characters(vndb_ids(rec)):
+        if c["id"] in removed:
+            continue
         note = note_of(c)
         if note.get("description") or note.get("image"):
             notes[c["id"]] = note
@@ -668,7 +807,8 @@ COVERS = BUILD / "covers"
 
 
 def spine_platform(game_id: str) -> str | None:
-    """VNDB's name of the console a Furoshiki game ID is of, as far as the ID says."""
+    """VNDB's name of the console a Furoshiki game ID is of, as far as the ID says. The programs' own
+    copy of these rules is shared/library/console_rules.cpp; both are tested with the same IDs."""
     i = game_id.upper()
     if re.match(r"(ULJ|NPJ|UCJ|ULA)", i):
         return "psp"
@@ -678,13 +818,10 @@ def spine_platform(game_id: str) -> str | None:
         return "n3d"
     if re.fullmatch(r"[0-9A-F]{16}", i):
         return "swi"
-    # A DS cartridge's game code: four letters or figures (BSKJ, AWIJ).
-    if re.fullmatch(r"[A-Z0-9]{4}", i):
-        return "nds"
     # SCPS-10… is the PlayStation's (Aconcagua, Double Cast); the PS2's are SCPS-15…, 55…, 56…
-    if re.match(r"(SLPS-?2|SLPM-?[5-7]|SCPS-?(1[5-9]|[5-7])|SLPS-?7)", i):
+    if re.match(r"(SLPS-?[27]|SLPM-?[5-7]|SCPS-?(1[5-79]|[5-7]))", i):
         return "ps2"
-    if re.match(r"(SLPS-?[0189]|SLPM-?8|SCPS-?[14]0|SCPS-?45)", i):
+    if re.match(r"(SLPS-?[0189]|SLPM-?8|SCPS-?(10|18|45|91))", i):
         return "ps1"
     # The Dreamcast's: T-…, HDR-…, MK-…, and Sega's own seven figures (610-7179 as 6107179).
     if re.match(r"(T-?\d|HDR-|MK-)", i) or re.fullmatch(r"\d{7}", i):
@@ -1333,6 +1470,24 @@ def short(text: str, limit: int = 220) -> str:
     return out[:limit]
 
 
+def short_names(entry: dict) -> list[tuple[str, str]]:
+    """The first and the last part of a person's foreign name (マリア・タチバナ: マリア and タチバナ)
+    with their readings, where the file gives no family or given name. A part of one letter, one
+    with no reading and one of NOT_SHORT_NAMES is left out, and so is a name with an article
+    (ザ・ボス), which is a title and has no parts."""
+    if entry.get("kind") != "person" or entry.get("family") or entry.get("given"):
+        return []
+    parts = re.split("[・＝=]", entry["name"])
+    if len(parts) < 2 or parts[0] in ("ザ", "ジ"):
+        return []
+    reads = re.split("[・＝=]", entry.get("reading") or "")
+    if len(reads) != len(parts):
+        reads = [p if is_kana(p) else "" for p in parts]
+    pairs = dict(zip(parts, reads))
+    return [(p, pairs[p]) for p in dict.fromkeys([parts[0], parts[-1]])
+            if len(p) > 1 and has_japanese(p) and pairs[p] and p not in NOT_SHORT_NAMES]
+
+
 def dictionary_rows(rec: dict, names: dict, notes: dict, public: bool,
                     images: dict[str, str] | None = None) -> list[list]:
     """The dictionary's term rows. `images`: an entry's id to its picture's path in the zip."""
@@ -1347,6 +1502,12 @@ def dictionary_rows(rec: dict, names: dict, notes: dict, public: bool,
             return
         seen.add(key)
         rows.append([expression, reading if reading != expression else "", tags, "", score, gloss, seq, ""])
+
+    # What other entries are called: a short name that is another entry's is left to it.
+    called: dict[str, set] = {}
+    for e in names.get("entries", []):
+        for text in [e["name"]] + [a["text"] for a in e.get("aliases", [])]:
+            called.setdefault(text.replace(" ", ""), set()).add(e["id"])
 
     for e in names.get("entries", []):
         seq += 1
@@ -1364,8 +1525,12 @@ def dictionary_rows(rec: dict, names: dict, notes: dict, public: bool,
             parts.append((e["family"], to_hiragana(e.get("family_reading", "") or "")))
         if e.get("given"):
             parts.append((e["given"], to_hiragana(e.get("given_reading", "") or "")))
+        parts += [(text, to_hiragana(read)) for text, read in short_names(e) if called.get(text, {e["id"]}) == {e["id"]}]
         for alias in e.get("aliases", []):
-            parts.append((alias["text"], to_hiragana(alias.get("reading", "") or "")))
+            read = to_hiragana(alias.get("reading", "") or "")
+            parts.append((alias["text"], read))
+            if " " in alias["text"] and not re.search("[A-Za-z]", alias["text"]):
+                parts.append((alias["text"].replace(" ", ""), read.replace(" ", "")))
         for text, read in parts:
             add(text, read, gloss, score)
             if e.get("kind") == "person":
@@ -1389,9 +1554,9 @@ def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool)
     rows = dictionary_rows(rec, names, notes, public, images)
     source = names.get("source", {})
     # Revision suffix tracks schema/content changes beyond the source date:
-    # c2 includes every family member under a shared family name (replacing c1), "-dev" marks
+    # c3 includes the aliases without their space and the short forms of foreign names, "-dev" marks
     # dev-line notes, and the portrait hash ensures devices pick up updated images.
-    marks = "-c2" + ("" if public else "-dev")
+    marks = "-c3" + ("" if public else "-dev")
     if pictures:
         digest = hashlib.sha256(b"".join(pictures[k] for k in sorted(pictures))).hexdigest()[:8]
         marks += f"-p{len(pictures)}.{digest}"
@@ -1467,6 +1632,16 @@ def validate(names: dict) -> list[str]:
             problems.append(f"{who}: role {e.get('role')!r}")
         if e.get("spoiler", 0) not in (0, 1, 2):
             problems.append(f"{who}: spoiler {e.get('spoiler')!r}")
+        hand = e.get("hand", {})
+        if not from_vndb(e) and hand:
+            problems.append(f"{who}: only VNDB's entries have corrections")
+        if set(hand) - {"added", "fields", "aliases", "not_aliases"} or set(hand.get("fields", [])) - set(CORRECTED):
+            problems.append(f"{who}: hand {hand!r}")
+        texts = {a.get("text") for a in e.get("aliases", [])}
+        if set(hand.get("aliases", [])) - texts or set(hand.get("not_aliases", [])) & texts:
+            problems.append(f"{who}: the aliases are not what `hand` says of them")
+        if e.get("id") in names.get("removed", {}):
+            problems.append(f"{who}: listed as removed")
         for field in ("reading", "family_reading", "given_reading"):
             r = (e.get(field) or "").replace(" ", "")
             if r and not is_kana(r):
@@ -1664,6 +1839,8 @@ def main(argv: list[str]) -> int:
     a.add_argument("--vndb"); a.add_argument("--also", nargs="+", metavar="vN"); a.add_argument("--guide")
     a.set_defaults(fn=cmd_add)
     f = sub.add_parser("fetch"); f.add_argument("keys", nargs="*"); f.set_defaults(fn=cmd_fetch)
+    h = sub.add_parser("hand"); h.add_argument("keys", nargs="*"); h.add_argument("--since", metavar="REV", default="HEAD")
+    h.set_defaults(fn=cmd_hand)
     b = sub.add_parser("build"); b.add_argument("keys", nargs="*"); b.add_argument("--out"); b.add_argument("--public", action="store_true")
     b.add_argument("--quiet", action="store_true")
     b.set_defaults(fn=cmd_build)

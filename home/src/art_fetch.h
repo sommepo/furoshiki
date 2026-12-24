@@ -126,6 +126,7 @@ signals:
 
 private:
     void Steam();
+    void SteamArt(const QString& app);
     void ScreenScraper();
     void ScreenScraperGame(const QJsonObject& game, int generation_);
     void Vndb();
@@ -166,6 +167,7 @@ signals:
 
 private:
     void Steam();
+    void SteamArt(const QString& app);
     void ScreenScraper();
     void ScreenScraperGame(const QJsonObject& game);
     void ScreenScraperSearch(const QStringList& names);

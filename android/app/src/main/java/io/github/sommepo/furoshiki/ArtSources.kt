@@ -4,6 +4,7 @@
 package io.github.sommepo.furoshiki
 
 import android.content.Context
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONObject
 
@@ -26,13 +27,10 @@ data class ArtSources(
     val screenScraperReady: Boolean get() = screenScraper && ssDevId.isNotEmpty() && ssDevPassword.isNotEmpty()
 
     fun save(context: Context) {
-        val file = file(context)
-        val partial = File(file.path + ".new")
-        partial.writeText(
+        file(context).replaceText(
             JSONObject().put("vndb", vndb).put("collections", collections).put("screenscraper", screenScraper).put("ss_user", ssUser)
                 .put("ss_password", ssPassword).put("ss_dev_id", ssDevId).put("ss_dev_password", ssDevPassword).toString()
         )
-        if (!partial.renameTo(file)) partial.delete()
     }
 
     companion object {

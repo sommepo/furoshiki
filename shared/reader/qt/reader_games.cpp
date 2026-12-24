@@ -214,14 +214,6 @@ std::optional<QByteArray> Fetch(const QUrl& url, QString* error) {
     return out;
 }
 
-std::optional<QByteArray> BundledScript(const QString& id) {
-    QFile file(Bundled + u'/' + id + QStringLiteral(".lua"));
-    if (!file.open(QIODevice::ReadOnly)) {
-        return std::nullopt;
-    }
-    return file.readAll();
-}
-
 /// A game in the window: what is installed of it and what the list has.
 struct Row {
     QString id;
@@ -357,7 +349,7 @@ void RunGameScriptsDialog(QWidget* parent) {
                 row.user = folder.Script(entry.id).has_value();
                 row.bundled = ReaderBridge::HasBundledProfile(entry.id);
                 row.state = ReaderApp::Scripts::StateOf(entry, folder.Script(entry.id),
-                                                        BundledScript(entry.id),
+                                                        ReaderApp::Scripts::BundledScript(entry, Bundled),
                                                         folder.Recorded(entry.id));
             }
         }
@@ -420,7 +412,7 @@ void RunGameScriptsDialog(QWidget* parent) {
                 }
             }
         } else {
-            status->setText(Tr("Couldn't load the list of game scripts: %1. Check the internet connection, then press Refresh").arg(error));
+            status->setText(Tr("Couldn't load the list of game scripts: %1. Check your connection, then press Refresh").arg(error));
         }
         fill();
     };

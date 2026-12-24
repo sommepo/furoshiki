@@ -1,0 +1,459 @@
+{
+ "source": {
+  "vndb": "v11660",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c15469",
+   "kind": "person",
+   "name": "天王寺 綯",
+   "family": "天王寺",
+   "given": "綯",
+   "reading": "てんのうじ なえ",
+   "family_reading": "てんのうじ",
+   "given_reading": "なえ",
+   "romaji": "Tennouji Nae",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6487",
+   "kind": "person",
+   "name": "牧瀬 紅莉栖",
+   "family": "牧瀬",
+   "given": "紅莉栖",
+   "reading": "まきせ くりす",
+   "family_reading": "まきせ",
+   "given_reading": "くりす",
+   "romaji": "Makise Kurisu",
+   "aliases": [
+    {
+     "text": "クリス",
+     "reading": "クリス"
+    },
+    {
+     "text": "クリスチィーナ",
+     "reading": "クリスチィーナ"
+    },
+    {
+     "text": "助手",
+     "reading": "じょしゅ"
+    },
+    {
+     "text": "栗悟飯とカメハメ波"
+    },
+    {
+     "text": "＠ちゃんねらークリス"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:栗悟飯とカメハメ波",
+    "alias:＠ちゃんねらークリス"
+   ]
+  },
+  {
+   "id": "c6491",
+   "kind": "person",
+   "name": "椎名 まゆり",
+   "family": "椎名",
+   "given": "まゆり",
+   "reading": "しいな まゆり",
+   "family_reading": "しいな",
+   "given_reading": "まゆり",
+   "romaji": "Shiina Mayuri",
+   "aliases": [
+    {
+     "text": "まゆしぃ",
+     "reading": "まゆしぃ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6492",
+   "kind": "person",
+   "name": "阿万音 鈴羽",
+   "family": "阿万音",
+   "given": "鈴羽",
+   "reading": "あまね すずは",
+   "family_reading": "あまね",
+   "given_reading": "すずは",
+   "romaji": "Amane Suzuha",
+   "aliases": [
+    {
+     "text": "ジョン・タイター",
+     "reading": "ジョン・タイター"
+    },
+    {
+     "text": "バイト戦士",
+     "reading": "バイトせんし"
+    },
+    {
+     "text": "橋田 鈴",
+     "reading": "はしだ すず"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6493",
+   "kind": "person",
+   "name": "橋田 至",
+   "family": "橋田",
+   "given": "至",
+   "reading": "はしだ いたる",
+   "family_reading": "はしだ",
+   "given_reading": "いたる",
+   "romaji": "Hashida Itaru",
+   "aliases": [
+    {
+     "text": "スーパーハッカー",
+     "reading": "スーパーハッカー"
+    },
+    {
+     "text": "ダル",
+     "reading": "ダル"
+    },
+    {
+     "text": "バレル・タイター",
+     "reading": "バレル・タイター"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6494",
+   "kind": "person",
+   "name": "秋葉 留未穂",
+   "family": "秋葉",
+   "given": "留未穂",
+   "reading": "あきは るみほ",
+   "family_reading": "あきは",
+   "given_reading": "るみほ",
+   "romaji": "Akiha Rumiho",
+   "aliases": [
+    {
+     "text": "フェイリス",
+     "reading": "フェイリス"
+    },
+    {
+     "text": "フェリス",
+     "reading": "フェリス"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6495",
+   "kind": "person",
+   "name": "天王寺 裕吾",
+   "family": "天王寺",
+   "given": "裕吾",
+   "reading": "てんのうじ ゆうご",
+   "family_reading": "てんのうじ",
+   "given_reading": "ゆうご",
+   "romaji": "Tennouji Yuugo",
+   "aliases": [
+    {
+     "text": "ミスター ブラウン",
+     "reading": "ミスター ブラウン"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6496",
+   "kind": "person",
+   "name": "桐生 萌郁",
+   "family": "桐生",
+   "given": "萌郁",
+   "reading": "きりゅう もえか",
+   "family_reading": "きりゅう",
+   "given_reading": "もえか",
+   "romaji": "Kiryuu Moeka",
+   "aliases": [
+    {
+     "text": "閃光の指圧師",
+     "reading": "せんこうのしあつし"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6497",
+   "kind": "person",
+   "name": "漆原 るか",
+   "family": "漆原",
+   "given": "るか",
+   "reading": "うるしばら るか",
+   "family_reading": "うるしばら",
+   "given_reading": "るか",
+   "romaji": "Urushibara Ruka",
+   "aliases": [
+    {
+     "text": "ルカニャン",
+     "reading": "ルカニャン"
+    },
+    {
+     "text": "ルカ子",
+     "reading": "るかこ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6498",
+   "kind": "person",
+   "name": "岡部 倫太郎",
+   "family": "岡部",
+   "given": "倫太郎",
+   "reading": "おかべ りんたろう",
+   "family_reading": "おかべ",
+   "given_reading": "りんたろう",
+   "romaji": "Okabe Rintarou",
+   "aliases": [
+    {
+     "text": "オカリン",
+     "reading": "オカリン"
+    },
+    {
+     "text": "鳳凰院 凶真",
+     "reading": "ほうおういん きょうま"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c24992",
+   "kind": "person",
+   "name": "秋葉 幸高",
+   "family": "秋葉",
+   "given": "幸高",
+   "reading": "あきは ゆきたか",
+   "family_reading": "あきは",
+   "given_reading": "ゆきたか",
+   "romaji": "Akiha Yukitaka",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c24993",
+   "kind": "person",
+   "name": "中鉢博士",
+   "romaji": "Doctor Nakabachi",
+   "aliases": [
+    {
+     "text": "牧瀬 章一",
+     "reading": "まきせ しょういち"
+    },
+    {
+     "text": "中鉢",
+     "reading": "なかばち"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "なかばちはかせ"
+  },
+  {
+   "id": "c24994",
+   "kind": "person",
+   "name": "鈴木 功一",
+   "family": "鈴木",
+   "given": "功一",
+   "reading": "すずき こういち",
+   "family_reading": "すずき",
+   "given_reading": "こういち",
+   "romaji": "Suzuki Kouichi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43791",
+   "kind": "person",
+   "name": "アルパカマン",
+   "reading": "アルパカマン",
+   "romaji": "Alpaca-man",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c38155",
+   "kind": "person",
+   "name": "阿万音 由季",
+   "family": "阿万音",
+   "given": "由季",
+   "reading": "あまね ゆき",
+   "family_reading": "あまね",
+   "given_reading": "ゆき",
+   "romaji": "Amane Yuki",
+   "aliases": [
+    {
+     "text": "あまゆき",
+     "reading": "あまゆき"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c73598",
+   "kind": "person",
+   "name": "阿万音 鈴羽",
+   "family": "阿万音",
+   "given": "鈴羽",
+   "reading": "あまね すずは",
+   "family_reading": "あまね",
+   "given_reading": "すずは",
+   "romaji": "Amane Suzuha",
+   "aliases": [
+    {
+     "text": "スズ",
+     "reading": "スズ"
+    },
+    {
+     "text": "橋田 鈴羽",
+     "reading": "はしだ すずは"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c73599",
+   "kind": "person",
+   "name": "阿万音 鈴羽",
+   "family": "阿万音",
+   "given": "鈴羽",
+   "reading": "あまね すずは",
+   "family_reading": "あまね",
+   "given_reading": "すずは",
+   "romaji": "Amane Suzuha",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c97423",
+   "kind": "person",
+   "name": "漆原 栄輔",
+   "family": "漆原",
+   "given": "栄輔",
+   "reading": "うるしばら えいすけ",
+   "family_reading": "うるしばら",
+   "given_reading": "えいすけ",
+   "romaji": "Urushibara Eisuke",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:4c",
+   "kind": "person",
+   "name": "４℃",
+   "reading": "シド",
+   "romaji": "Shido",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:yanabayashi-jinja",
+   "kind": "place",
+   "name": "柳林神社",
+   "reading": "やなばやしじんじゃ",
+   "romaji": "Yanabayashi Jinja",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:akihabara",
+   "kind": "place",
+   "name": "秋葉原",
+   "reading": "あきはばら",
+   "romaji": "Akihabara",
+   "aliases": [
+    {
+     "text": "アキバ",
+     "reading": "アキバ"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ohiyama-biru",
+   "kind": "place",
+   "name": "大檜山ビル",
+   "reading": "おおひやまビル",
+   "romaji": "Oohiyama Biru",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ],
+ "readings": {
+  "鳳凰院": "ほうおういん",
+  "凶真": "きょうま"
+ }
+}

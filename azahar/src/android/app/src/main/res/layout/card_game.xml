@@ -38,9 +38,7 @@
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_bias="1.0" />
 
-        <!-- Reader fork: named, so that the 3DS-style list can put the text away. -->
         <LinearLayout
-            android:id="@+id/text_container"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_marginStart="8dp"

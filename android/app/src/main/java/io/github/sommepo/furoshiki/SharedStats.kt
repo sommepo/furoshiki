@@ -6,6 +6,7 @@ package io.github.sommepo.furoshiki
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import java.util.UUID
 import io.github.sommepo.furoshiki.reader.ReaderSettings
@@ -77,9 +78,7 @@ object SharedStats {
         val was = runCatching { JSONObject(file.readText()).apply { remove("written") } }.getOrNull()
         if (was != null && was.toString() == record.toString()) return true
         val out = JSONObject(record.toString()).put("written", System.currentTimeMillis())
-        val part = File(dir, file.name + ".part")
-        part.writeText(out.toString(1))
-        part.renameTo(file)
+        file.replaceText(out.toString(1))
     }.getOrDefault(false)
 
     /**
@@ -124,8 +123,7 @@ object SharedStats {
             val was = runCatching { JSONObject(file.readText()).apply { remove("written") } }.getOrNull()
             if (was != null && was.toString() == made.toString()) continue
             val out = JSONObject(made.toString()).put("written", record.optLong("sent"))
-            val part = File(folder, file.name + ".part")
-            if (runCatching { part.writeText(out.toString()); part.renameTo(file) }.getOrDefault(false)) changed++
+            if (file.replaceText(out.toString())) changed++
         }
         return changed
     }
@@ -222,8 +220,6 @@ object SharedStats {
         val dir = folder(context).apply { mkdirs() }
         val goals = JSONObject().put("format", "furoshiki.goals").put("written", now)
         for (kind in listOf("daily", "weekly", "monthly", "yearly")) goals.put(kind, p.getInt("goal_$kind", 0))
-        val part = File(dir, "goals.json.part")
-        part.writeText(goals.toString(1))
-        part.renameTo(File(dir, "goals.json"))
+        File(dir, "goals.json").replaceText(goals.toString(1))
     }
 }

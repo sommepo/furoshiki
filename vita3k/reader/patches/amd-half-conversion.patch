@@ -1,0 +1,93 @@
+Half floats are converted with OpFConvert on AMD's Vulkan, no longer with packHalf2x16 and
+unpackHalf2x16. AMD's Windows compiler crashes on some chains of the two: when both channels of a
+texture sample are packed and only one is unpacked again, vkCreateGraphicsPipelines writes to
+address 0 in amdvlk64.dll and the program ends. Seen on a Radeon 8060S with driver 32.0.31032.1003
+(Vulkan 2.0.395), each time that vertex shader 5fe48b57... and fragment shader 88826284... are made
+into a pipeline. Other makers' GPUs are not changed. The new bit in the renderer's features mask
+makes AMD users' shader caches be built again once.
+From upstream: commit bdad8dabefdf97d0255051265a00ac5c0492904e, "shader: Convert halves with
+OpFConvert on AMD Vulkan" (pull request 4556, merged 2026-12-06), with only its comments changed.
+Made against upstream 55239f9. The next update from upstream brings it, and this file goes then.
+The change is already in this tree (Vita3K's build makes no copy to apply patches to).
+Game: STEINS;GATE 線形拘束のフェノグラム (PCSG00250), whose TIPS list needs these shaders.
+
+diff --git a/vita3k/vita3k/features/include/features/state.h b/vita3k/vita3k/features/include/features/state.h
+index 28f041b5b2..8bdfea1866 100644
+--- a/vita3k/vita3k/features/include/features/state.h
++++ b/vita3k/vita3k/features/include/features/state.h
+@@ -30,6 +30,7 @@ struct FeatureState {
+     bool enable_memory_mapping = false; ///< Is the host GPU memory directly mapped with gxm memory?
+     bool support_scaled_attribute_formats = true; // can we pass integer to the shader and read them as floats? This is not supported on some Android GPUs
+     bool use_texture_viewport = false; ///< Are we using texture viewports in the shader
++    bool use_f16_conversion = false; ///< Reader fork, from upstream: convert halves with OpFConvert, the AMD Vulkan compiler crashes on some packHalf2x16/unpackHalf2x16 chains
+ 
+     bool is_programmable_blending_supported() const {
+         return support_shader_interlock || support_texture_barrier || direct_fragcolor;
+diff --git a/vita3k/vita3k/renderer/src/vulkan/renderer.cpp b/vita3k/vita3k/renderer/src/vulkan/renderer.cpp
+index 0cf29e205f..03643a01ef 100644
+--- a/vita3k/vita3k/renderer/src/vulkan/renderer.cpp
++++ b/vita3k/vita3k/renderer/src/vulkan/renderer.cpp
+@@ -789,6 +789,8 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
+             auto props = physical_device.getFeatures2KHR<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceShaderFloat16Int8Features>();
+             support_fsr = static_cast<bool>(props.get<vk::PhysicalDeviceShaderFloat16Int8Features>().shaderFloat16);
+         }
++        // Reader fork, from upstream (reader/patches/amd-half-conversion.patch): shaderFloat16 is only enabled along with FSR
++        features.use_f16_conversion = support_fsr && physical_device_properties.vendorID == 0x1002;
+ 
+         if (support_rasterized_order_access) {
+             auto props = physical_device.getFeatures2KHR<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT>();
+@@ -1304,6 +1306,7 @@ uint32_t VKState::get_features_mask() {
+             bool use_memory_mapping : 1;
+             bool use_rgb_attributes : 1;
+             bool use_scaled_attributes : 1;
++            bool use_f16_conversion : 1;
+         };
+         uint32_t value;
+     } features_mask;
+@@ -1315,6 +1318,7 @@ uint32_t VKState::get_features_mask() {
+     features_mask.use_memory_mapping = features.enable_memory_mapping;
+     features_mask.use_rgb_attributes = features.support_rgb_attributes;
+     features_mask.use_scaled_attributes = pipeline_cache.support_scaled_vertex_attribute;
++    features_mask.use_f16_conversion = features.use_f16_conversion;
+ 
+     return features_mask.value;
+ }
+diff --git a/vita3k/vita3k/shader/src/usse_utilities.cpp b/vita3k/vita3k/shader/src/usse_utilities.cpp
+index 5963090e85..661cfc0023 100644
+--- a/vita3k/vita3k/shader/src/usse_utilities.cpp
++++ b/vita3k/vita3k/shader/src/usse_utilities.cpp
+@@ -464,8 +464,15 @@ static spv::Function *make_f16_unpack_func(spv::Builder &b, const SpirvUtilFunct
+ 
+     spv::Id extracted = f16_unpack_func->getParamId(0);
+ 
+-    extracted = b.createUnaryOp(spv::OpBitcast, type_ui32, extracted);
+-    extracted = b.createBuiltinCall(type_f32_v2, utils.std_builtins, GLSLstd450UnpackHalf2x16, { extracted });
++    if (features.use_f16_conversion) {
++        b.addCapability(spv::CapabilityFloat16);
++        const spv::Id type_f16_v2 = b.makeVectorType(b.makeFloatType(16), 2);
++        extracted = b.createUnaryOp(spv::OpBitcast, type_f16_v2, extracted);
++        extracted = b.createUnaryOp(spv::OpFConvert, type_f32_v2, extracted);
++    } else {
++        extracted = b.createUnaryOp(spv::OpBitcast, type_ui32, extracted);
++        extracted = b.createBuiltinCall(type_f32_v2, utils.std_builtins, GLSLstd450UnpackHalf2x16, { extracted });
++    }
+ 
+     b.makeReturn(false, extracted);
+     b.setBuildPoint(last_build_point);
+@@ -491,8 +498,14 @@ static spv::Function *make_f16_pack_func(spv::Builder &b, const SpirvUtilFunctio
+     f16_pack_func->addParamPrecision(0, spv::DecorationRelaxedPrecision);
+     spv::Id extracted = f16_pack_func->getParamId(0);
+ 
+-    // use packHalf2x16
+-    extracted = b.createBuiltinCall(type_ui32, utils.std_builtins, GLSLstd450PackHalf2x16, { extracted });
++    if (features.use_f16_conversion) {
++        b.addCapability(spv::CapabilityFloat16);
++        const spv::Id type_f16_v2 = b.makeVectorType(b.makeFloatType(16), 2);
++        extracted = b.createUnaryOp(spv::OpFConvert, type_f16_v2, extracted);
++    } else {
++        // use packHalf2x16
++        extracted = b.createBuiltinCall(type_ui32, utils.std_builtins, GLSLstd450PackHalf2x16, { extracted });
++    }
+     extracted = b.createUnaryOp(spv::OpBitcast, type_f32, extracted);
+ 
+     b.makeReturn(false, extracted);

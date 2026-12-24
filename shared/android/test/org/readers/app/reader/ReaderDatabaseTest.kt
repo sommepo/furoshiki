@@ -4,6 +4,7 @@
 package org.readers.app.reader
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import org.readers.app.reader.model.RubySpan
 import org.readers.app.reader.model.TextLine
@@ -53,6 +54,109 @@ class ReaderDatabaseTest {
         assertTrue(db.countLookupOnLine("悪魔", "あくま", other, line, 6000))
         assertEquals(3, db.lookups("悪魔", "あくま").count)
         assertEquals(1, db.lookups("道", "みち").count)
+    }
+
+    /** The desktop's test in shared/reader/desktop/tests/stats.cpp, with the tracker's beats as here. */
+    @Test
+    fun readingTimeIsRecalculatedAndPutBack() {
+        val minute = 60_000L
+        val day = { ms: Long -> "day-${ms / (24 * 60 * minute)}" }
+        val tracker = ActivityTracker(db, game, day, 30 * minute)
+        var now = 10 * 60 * minute
+        var number = 0
+        fun play(ms: Long) {
+            val end = now + ms
+            while (now < end) { now += 1000; tracker.onHeartbeat(now, true) }
+        }
+        fun read(count: Int) = repeat(count) {
+            val text = String(CharArray(14) { (0x4E00 + number * 14 + it).toChar() }) // no text of another line
+            val line = line(text, "id${number++}", now)
+            db.insertLine(game, line, tracker.onLine(line, now))
+            play(3000)
+        }
+        read(20)
+        val stretch = now - 10 * 60 * minute
+        play(4 * minute)
+        read(10)
+        tracker.flush()
+        val session = tracker.currentSessionId!!
+        val counted = db.totals(game).activeMs
+        assertTrue(counted > stretch + 4 * minute)
+        val done = db.recalculateReadingTime(30_000, only = session, dayOf = day)
+        assertEquals(1, done.sessions)
+        assertEquals(1, done.changed)
+        assertEquals(counted, done.beforeMs)
+        val kept = db.totals(game).activeMs
+        assertEquals(kept, done.afterMs)
+        assertTrue("$kept of $counted", kept in 80_000..120_000)
+        // Again: nothing more goes. Time added later is added to the time as counted too.
+        assertEquals(kept, db.recalculateReadingTime(30_000, dayOf = day).afterMs)
+        read(2)
+        tracker.flush()
+        val more = db.totals(game).activeMs - kept
+        assertTrue(more > 0)
+        assertEquals(1, db.restoreReadingTime())
+        // The correction made as the game stopped stays: only what every session had is undone.
+        assertEquals(kept + more, db.totals(game).activeMs)
+        assertEquals(0, db.restoreReadingTime())
+        assertEquals(0, db.recalculateReadingTime(30_000, skip = session, dayOf = day).sessions)
+    }
+
+    /** A database of an earlier version keeps its reading time and takes the columns added since. */
+    @Test
+    fun anEarlierDatabaseKeepsItsReadingTime() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        for ((version, missing) in listOf(3 to listOf("raw_active_ms", "before_recalc_ms"), 4 to listOf("before_recalc_ms"))) {
+            val name = "earlier-$version.db"
+            ReaderDatabase(context, name).use { it.writableDatabase }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { old ->
+                var table = old.rawQuery("SELECT sql FROM sqlite_master WHERE name = 'daily'", null).use { it.moveToFirst(); it.getString(0) }
+                for (column in missing) table = table.replace(Regex("\\b$column INTEGER,\\s*"), "")
+                old.execSQL("DROP TABLE daily")
+                old.execSQL(table)
+                old.execSQL("INSERT INTO daily (session_id, day, game, active_ms, chars) VALUES (1, '2026-12-01', '$game', 90000, 500)")
+                val columns = old.rawQuery("SELECT * FROM daily", null).use { it.columnNames.toList() }
+                assertTrue(missing.none { it in columns })
+                old.version = version
+            }
+            ReaderDatabase(context, name).use { now ->
+                assertEquals(90_000L, now.totals(game).activeMs)
+                now.recalculateReadingTime(30_000, dayOf = { "2026-12-01" })
+                now.restoreReadingTime()
+                assertEquals(90_000L, now.totals(game).activeMs)
+            }
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun theWordsLookedUpOftenAreEveryGamesTogether() {
+        db.countLookup("悪魔", "あくま", game, 1000)
+        db.countLookup("悪魔", "あくま", other, 2000)
+        db.countLookup("悪魔", "あくま", other, 3000)
+        db.countLookup("道", "みち", game, 4000)
+        val often = db.oftenLookedUp(2, 10)
+        assertEquals(listOf("悪魔"), often.map { it.expression })
+        assertEquals("あくま", often[0].reading)
+        assertEquals(3, often[0].count)
+        assertEquals(1, db.oftenLookedUp(1, 1).size)
+        assertEquals(listOf(other to 2, game to 1), db.lookupsByGame("悪魔", "あくま"))
+    }
+
+    @Test
+    fun aWordLookedUpIsFoundAgainWhereALineStillHasIt() {
+        val counted = LineAccounting(5, false, true, null)
+        db.insertLine(game, line("もう食べた。", "a", 1000), counted)
+        db.insertLine(other, line("疲れた。", "b", 1000), counted)
+        db.countLookup("食べる", "たべる", game, 1000)
+        assertEquals("食べ", db.placeOfWord("食べる", "たべる")!!.query)
+        // Looked up later in a game that has no such line: the one that does.
+        db.countLookup("食べる", "たべる", other, 2000)
+        assertEquals(game, db.placeOfWord("食べる", "たべる")!!.game)
+        db.insertLine(other, line("たべるよ。", "c", 3000), counted)
+        assertEquals(other, db.placeOfWord("食べる", "たべる")!!.game)
+        db.countLookup("猫", "ねこ", other, 10)
+        assertNull(db.placeOfWord("猫", "ねこ"))
     }
 
     private fun line(text: String, id: String, ts: Long, speaker: String = "", channel: String = "dialogue") =
@@ -408,5 +512,43 @@ class ReaderDatabaseTest {
         assertFalse(db.hasSeen(game, "2"))
         assertEquals(0, db.duplicateLineCount(game))
         assertEquals(0, db.clearDuplicateLines(game))
+    }
+
+    /** The desktop's tests in shared/reader/desktop/tests/stats.cpp. */
+    @Test
+    fun readingIsDeletedBySessionAndDayAndPutBack() {
+        val night = db.createSession(game, 1000)
+        db.addActivity(night, game, "2026-12-20", ReadingCounters(60_000, 100, 80, 20, 5, 3), 2000)
+        db.addActivity(night, game, "2026-12-21", ReadingCounters(30_000, 40, 40, 0, 2, 0), 3000)
+        db.closeSession(night, 3000)
+        val day = db.createSession(game, 5000)
+        db.addActivity(day, game, "2026-12-21", ReadingCounters(10_000, 7, 7, 0, 1, 0), 6000)
+        val before = db.totals()
+        assertEquals(listOf(day to 7L, night to 40L, night to 100L), db.readingRecords().map { it.session to it.characters })
+
+        val month = 30L * 24 * 60 * 60 * 1000
+        val one = db.deleteReading(listOf(night to "2026-12-20"), 1000)
+        assertEquals(47, db.totals().characters)
+        val two = db.deleteReading(listOf(night to "2026-12-21", day to "2026-12-21"), 1000)
+        assertTrue(one != two)
+        assertEquals(0, db.totals().characters)
+        assertTrue(db.readingRecords().isEmpty())
+        assertEquals(147, db.deletedCharacters(1000))
+
+        db.restoreReading(two)
+        assertEquals(47, db.totals().characters)
+        db.restoreReading()
+        assertEquals(before, db.totals())
+        assertEquals(0, db.deletedCharacters(1000))
+
+        // Read on after its day was deleted: the two are added up. Forgotten after thirty days.
+        val again = db.deleteReading(listOf(day to "2026-12-21"), 1000)
+        db.addActivity(day, game, "2026-12-21", ReadingCounters(5000, 3, 3, 0, 1, 0), 7000)
+        assertEquals(43 + 100, db.readingRecords().sumOf { it.characters }.toInt())
+        db.restoreReading(again)
+        assertEquals(150, db.totals().characters)
+        db.deleteReading(listOf(day to "2026-12-21"), 1000)
+        assertEquals(10, db.deletedCharacters(1000 + month))
+        assertEquals(0, db.deletedCharacters(1001 + month))
     }
 }

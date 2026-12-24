@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Vibrator;
 import android.text.InputType;
-import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -146,46 +145,6 @@ public class ControllerAutoMapper {
             process(deviceList.get(which));
         });
         builder.create().show();
-    }
-
-    // Reader fork: on a handheld with controls of its own (an AYN Thor), its controls are the
-    // first controller from the first start: the touchscreen controller is off there (as the
-    // reader's Play by touch is), and DuckStation binds nothing by itself. Once, and only while
-    // nothing is bound to the first controller.
-    public static void mapBuiltInControlsOnce(Context context) {
-        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-        if (prefs.getBoolean("Reader/BuiltInControlsMapped", false))
-            return;
-        for (final String key : prefs.getAll().keySet()) {
-            if (key.startsWith("Controller1/Button") || key.startsWith("Controller1/Axis")) {
-                prefs.edit().putBoolean("Reader/BuiltInControlsMapped", true).apply();
-                return;
-            }
-        }
-        final boolean ayn = android.os.Build.MANUFACTURER.equalsIgnoreCase("AYN");
-        for (final int deviceId : InputDevice.getDeviceIds()) {
-            final InputDevice device = InputDevice.getDevice(deviceId);
-            if (device == null || device.isVirtual() || !EmulationSurfaceView.isBindableDevice(device) ||
-                    !EmulationSurfaceView.isGamepadDevice(device))
-                continue;
-            final boolean builtIn = ayn || android.os.Build.VERSION.SDK_INT < 29 || !device.isExternal();
-            if (!builtIn)
-                continue;
-            final ControllerAutoMapper mapper = new ControllerAutoMapper(context, 1, null);
-            mapper.prefs = prefs;
-            mapper.editor = prefs.edit();
-            mapper.log = new StringBuilder();
-            mapper.device = device;
-            mapper.keyBase = "Controller1/";
-            mapper.controllerType = ControllerSettingsCollectionFragment.getControllerType(prefs, 1);
-            mapper.setButtonBindings();
-            mapper.setAxisBindings();
-            mapper.setVibrationBinding();
-            mapper.editor.putBoolean("Reader/BuiltInControlsMapped", true);
-            mapper.editor.commit();
-            Log.i("ControllerAutoMapper", "Bound the built-in controls " + device.getName() + ":\n" + mapper.log);
-            return;
-        }
     }
 
     private void process(InputDevice device) {

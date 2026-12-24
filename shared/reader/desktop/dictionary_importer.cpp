@@ -551,7 +551,7 @@ DictionaryImporter::Result DictionaryImporter::ImportTimed(const QString& archiv
         const QString prefix = index_name.left(index_name.size() - 10); // "index.json"
         const QJsonDocument index_document = QJsonDocument::fromJson(ReadEntry(zip, index_name));
         if (!index_document.isObject()) {
-            throw ImportFailure{QStringLiteral("Couldn't read the dictionary's index.json. Download the dictionary again")};
+            throw ImportFailure{QStringLiteral("Couldn't read this dictionary file. Download the dictionary again")};
         }
         const QJsonObject index = index_document.object();
         const QString title = index.value(QStringLiteral("title")).toString().trimmed();
@@ -863,7 +863,7 @@ QString ApplyDictionaryUpdate(
         rev_text = static_cast<double>(whole) == n ? QString::number(whole) : QString::number(n);
     }
     if (rev_text == old_revision.trimmed()) {
-        return QStringLiteral("%1: already the newest revision").arg(old_title);
+        return QStringLiteral("%1: already the latest version").arg(old_title);
     }
     const QList<DictionaryInfo> before = database.Dictionaries();
     const auto old = std::find_if(before.cbegin(), before.cend(), [&](const auto& info) { return info.id == old_id; });
@@ -878,7 +878,7 @@ QString ApplyDictionaryUpdate(
     DictionaryImporter importer(database);
     const DictionaryImporter::Result result = importer.Import(archive_path, progress, keep_going, old_id);
     if (!result.ok) {
-        return QStringLiteral("%1: couldn't import the new revision (%2)").arg(old_title, result.error);
+        return QStringLiteral("%1: couldn't import the new version (%2)").arg(old_title, result.error);
     }
     if (title != prev_title && on_renamed) {
         on_renamed(prev_title, title);

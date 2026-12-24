@@ -53,6 +53,12 @@ public:
     explicit AnkiRefused(const QString& message) : AnkiError(message) {}
 };
 
+/// AnkiConnect wants an API key and was given none or another one.
+class AnkiKeyRefused : public AnkiRefused {
+public:
+    AnkiKeyRefused() : AnkiRefused(QStringLiteral("AnkiConnect refused the API key")) {}
+};
+
 /// What Anki itself is asked to do about a note whose first field it already has.
 enum class Duplicates { Allow, RefuseInDeck, RefuseAnywhere };
 
@@ -135,6 +141,8 @@ public:
                                int read_timeout_ms_ = ReadTimeoutMs);
 
     [[nodiscard]] QStringList DeckNames();
+    /// Makes the deck (and those above it); one that is there already is no error.
+    void CreateDeck(const QString& name);
     [[nodiscard]] QStringList ModelNames();
     [[nodiscard]] QStringList FieldNames(const QString& model);
     /// Puts `data` into the collection's media. Returns the name it was stored under.
@@ -308,14 +316,15 @@ public:
         }
     };
 
-    /// Keeps `job` with its files. False when any of it could not be written: nothing is kept.
-    bool Keep(CardJob job, const CardDelivery::Media& media);
+    /// Keeps `job` with its files and returns its id. Empty when any of it could not be written:
+    /// nothing is kept.
+    QString Keep(CardJob job, const CardDelivery::Media& media);
     /// The cards that wait, oldest first.
     [[nodiscard]] QList<Entry> Jobs() const;
     [[nodiscard]] int Count() const;
 
     /// False when Anki stopped answering before the end: the rest wait on.
-    using OnDelivered = std::function<void(const CardJob&, const CardDelivery::Delivered&)>;
+    using OnDelivered = std::function<void(const Entry&, const CardDelivery::Delivered&)>;
     /// Sends the cards that do not wait for an answer, oldest first.
     bool Flush(AnkiConnectClient& client, const CardDelivery::Options& options, const OnDelivered& delivered = {});
     /// The user's answers for one card. Retry sends a refused card again; SendWithoutMissing
@@ -324,7 +333,8 @@ public:
                   const OnDelivered& delivered = {});
     QString SendWithoutMissing(const QString& id, AnkiConnectClient& client, const CardDelivery::Options& options,
                                const OnDelivered& delivered = {});
-    void Discard(const QString& id);
+    /// False when no such card waits any more.
+    bool Discard(const QString& id);
 
 private:
     enum class Sent { Gone, Kept, Unreachable };

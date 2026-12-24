@@ -5,6 +5,10 @@
 
 #include <string>
 #include <catch2/catch_tostring.hpp>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include "reader/core/console.h"
@@ -12,6 +16,17 @@
 /// Text of a test, as the QString the code under test works with.
 inline QString Q(const char16_t* text) {
     return QString::fromUtf16(text);
+}
+
+/// The cases of shared/testdata/<name>.json, which the Android tests read too. An empty object
+/// when the file is missing or is not JSON: a test checks that its lists are not empty.
+inline QJsonObject TestData(const char* name) {
+    QFile file(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() +
+               QStringLiteral("/../../../testdata/") + QString::fromLatin1(name) + QStringLiteral(".json"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QJsonDocument::fromJson(file.readAll()).object();
 }
 
 /// Made-up game IDs of the console's form (reader/core/console.h), and the app's key.

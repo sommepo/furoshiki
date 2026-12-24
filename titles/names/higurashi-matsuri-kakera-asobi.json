@@ -3,11 +3,11 @@
   "vndb": "v31157",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "圭": "けい",
   "様": "さま",
-  "礼奈": "れな",
+  "礼奈": "れいな",
   "蔵": "くら",
   "律子": "りつこ"
  },
@@ -188,13 +188,18 @@
    "aliases": [
     {
      "text": "竜宮 礼奈",
-     "reading": "りゅうぐう れな"
+     "reading": "りゅうぐう れいな"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "竜宮 礼奈"
+    ]
+   }
   },
   {
    "id": "c3788",
@@ -206,16 +211,16 @@
    "family_reading": "そのざき",
    "given_reading": "みおん",
    "romaji": "Sonozaki Mion",
-   "aliases": [
-    {
-     "text": "園崎 詩音",
-     "reading": "そのざき しおん"
-    }
-   ],
+   "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "園崎 詩音"
+    ]
+   }
   },
   {
    "id": "c3789",
@@ -243,16 +248,16 @@
    "family_reading": "そのざき",
    "given_reading": "しおん",
    "romaji": "Sonozaki Shion",
-   "aliases": [
-    {
-     "text": "園崎 魅音",
-     "reading": "そのざき みおん"
-    }
-   ],
+   "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "園崎 魅音"
+    ]
+   }
   },
   {
    "id": "c3828",
@@ -505,15 +510,19 @@
    "romaji": "Houjou Teppei",
    "aliases": [
     {
-     "text": "鉄っちゃん"
+     "text": "鉄っちゃん",
+     "reading": "てっちゃん"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:鉄っちゃん"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "鉄っちゃん"
+    ]
+   }
   },
   {
    "id": "c3829",
@@ -726,14 +735,18 @@
    "id": "c93818",
    "kind": "person",
    "name": "雲雀13",
+   "reading": "ひばりじゅうさん",
    "romaji": "Hibari 13",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c93819",
@@ -749,6 +762,102 @@
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tomita-daiki",
+   "kind": "person",
+   "name": "富田 大樹",
+   "family": "富田",
+   "given": "大樹",
+   "reading": "とみた だいき",
+   "family_reading": "とみた",
+   "given_reading": "だいき",
+   "romaji": "Tomita Daiki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:okamura-suguru",
+   "kind": "person",
+   "name": "岡村 傑",
+   "family": "岡村",
+   "given": "傑",
+   "reading": "おかむら すぐる",
+   "family_reading": "おかむら",
+   "given_reading": "すぐる",
+   "romaji": "Okamura Suguru",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:maebara-ichirou",
+   "kind": "person",
+   "name": "前原 伊知郎",
+   "family": "前原",
+   "given": "伊知郎",
+   "reading": "まえばら いちろう",
+   "family_reading": "まえばら",
+   "given_reading": "いちろう",
+   "romaji": "Maebara Ichirou",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:maebara-aiko",
+   "kind": "person",
+   "name": "前原 藍子",
+   "family": "前原",
+   "given": "藍子",
+   "reading": "まえばら あいこ",
+   "family_reading": "まえばら",
+   "given_reading": "あいこ",
+   "romaji": "Maebara Aiko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:akasaka-yukie",
+   "kind": "person",
+   "name": "赤坂 雪絵",
+   "family": "赤坂",
+   "given": "雪絵",
+   "reading": "あかさか ゆきえ",
+   "family_reading": "あかさか",
+   "given_reading": "ゆきえ",
+   "romaji": "Akasaka Yukie",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:takano-hifumi",
+   "kind": "person",
+   "name": "高野 一二三",
+   "family": "高野",
+   "given": "一二三",
+   "reading": "たかの ひふみ",
+   "family_reading": "たかの",
+   "given_reading": "ひふみ",
+   "romaji": "Takano Hifumi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
    "needs_check": []
   },
   {

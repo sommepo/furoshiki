@@ -12,15 +12,8 @@
 
 namespace Home {
 
-/// What core.json's format is; a reader skips a file of a newer one.
-inline constexpr int CoreJsonFormat = 1;
-
 /// The core's description as core.json. `id` is the core's own name, from its file
 /// (reader_core_<id>), which can differ from its console's key ("pcsx2" plays "ps2").
 [[nodiscard]] std::string CoreJson(const Core& core, const std::string& id);
-
-/// The id in a core's file name: "pcsx2" for reader_core_pcsx2.dll, libreader_core_pcsx2.so or
-/// reader_core_pcsx2.so; empty for a file that is no core.
-[[nodiscard]] std::string CoreIdOfFile(const std::string& file_name);
 
 } // namespace Home

@@ -8,6 +8,8 @@ import android.graphics.RectF
 import android.provider.Settings
 import android.view.View
 import android.view.animation.AnimationUtils
+import androidx.preference.PreferenceManager
+import org.readers.app.reader.ReaderSettings
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -158,32 +160,33 @@ class MarkGlide(private val view: View) {
         fade = fadeEdge(1f, 1f)
     }
 
-    private companion object {
+    companion object {
         /**
          * Spring angular frequency (~0.1s transition between words) so the highlight keeps up with
          * cursor movement along a line.
          */
-        const val OMEGA = (2 * PI / 0.12).toFloat()
-        const val FADE_OMEGA = (2 * PI / 0.10).toFloat()
-        const val LEAD = 1.15f
-        const val TRAIL = 0.9f
-        const val APPEAR_SCALE = 0.9f
+        private const val OMEGA = (2 * PI / 0.12).toFloat()
+        private const val FADE_OMEGA = (2 * PI / 0.10).toFloat()
+        private const val LEAD = 1.15f
+        private const val TRAIL = 0.9f
+        private const val APPEAR_SCALE = 0.9f
 
-        fun fadeEdge(from: Float, to: Float) = Edge(from, to, closeEnough = 0.002f, slowEnough = 0.06f)
+        private fun fadeEdge(from: Float, to: Float) = Edge(from, to, closeEnough = 0.002f, slowEnough = 0.06f)
 
-        fun quickness(towards: Float) = when {
+        private fun quickness(towards: Float) = when {
             towards > 0.5f -> LEAD
             towards < -0.5f -> TRAIL
             else -> 1f
         }
 
-        fun bounds(rects: List<RectF>): RectF {
+        private fun bounds(rects: List<RectF>): RectF {
             val out = RectF(rects.first())
             rects.forEach { out.union(it) }
             return out
         }
 
-        fun animationsOn(context: Context): Boolean =
+        /** Whether things may glide: the system's animations are on and *Reduce motion* is off. */
+        fun animationsOn(context: Context): Boolean = !PreferenceManager.getDefaultSharedPreferences(context).getBoolean(ReaderSettings.KEY_REDUCED_MOTION, false) &&
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
 }

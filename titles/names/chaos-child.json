@@ -1,0 +1,502 @@
+{
+ "source": {
+  "vndb": "v14018",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c26308",
+   "kind": "person",
+   "name": "宮代 拓留",
+   "family": "宮代",
+   "given": "拓留",
+   "reading": "みやしろ たくる",
+   "family_reading": "みやしろ",
+   "given_reading": "たくる",
+   "romaji": "Miyashiro Takuru",
+   "aliases": [
+    {
+     "text": "タク",
+     "reading": "タク"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26309",
+   "kind": "person",
+   "name": "尾上 世莉架",
+   "family": "尾上",
+   "given": "世莉架",
+   "reading": "おのえ せりか",
+   "family_reading": "おのえ",
+   "given_reading": "せりか",
+   "romaji": "Onoe Serika",
+   "aliases": [
+    {
+     "text": "せり",
+     "reading": "せり"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26310",
+   "kind": "person",
+   "name": "来栖 乃々",
+   "family": "来栖",
+   "given": "乃々",
+   "reading": "くるす のの",
+   "family_reading": "くるす",
+   "given_reading": "のの",
+   "romaji": "Kurusu Nono",
+   "aliases": [
+    {
+     "text": "のんちゃん",
+     "reading": "のんちゃん"
+    },
+    {
+     "text": "女帝",
+     "reading": "じょてい"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26311",
+   "kind": "person",
+   "name": "有村 雛絵",
+   "family": "有村",
+   "given": "雛絵",
+   "reading": "ありむら ひなえ",
+   "family_reading": "ありむら",
+   "given_reading": "ひなえ",
+   "romaji": "Arimura Hinae",
+   "aliases": [
+    {
+     "text": "ひな",
+     "reading": "ひな"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26312",
+   "kind": "person",
+   "name": "山添 うき",
+   "family": "山添",
+   "given": "うき",
+   "reading": "やまぞえ うき",
+   "family_reading": "やまぞえ",
+   "given_reading": "うき",
+   "romaji": "Yamazoe Uki",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26321",
+   "kind": "person",
+   "name": "香月 華",
+   "family": "香月",
+   "given": "華",
+   "reading": "かづき はな",
+   "family_reading": "かづき",
+   "given_reading": "はな",
+   "romaji": "Kazuki Hana",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26322",
+   "kind": "person",
+   "name": "久野里 澪",
+   "family": "久野里",
+   "given": "澪",
+   "reading": "くのさと みお",
+   "family_reading": "くのさと",
+   "given_reading": "みお",
+   "romaji": "Kunosato Mio",
+   "aliases": [
+    {
+     "text": "ケイ",
+     "reading": "ケイ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26323",
+   "kind": "person",
+   "name": "南沢 泉理",
+   "family": "南沢",
+   "given": "泉理",
+   "reading": "みなみさわ せんり",
+   "family_reading": "みなみさわ",
+   "given_reading": "せんり",
+   "romaji": "Minamisawa Senri",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c26326",
+   "kind": "person",
+   "name": "伊藤 真二",
+   "family": "伊藤",
+   "given": "真二",
+   "reading": "いとう しんじ",
+   "family_reading": "いとう",
+   "given_reading": "しんじ",
+   "romaji": "Itou Shinji",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c47552",
+   "kind": "person",
+   "name": "神成 岳志",
+   "family": "神成",
+   "given": "岳志",
+   "reading": "しんじょう たけし",
+   "family_reading": "しんじょう",
+   "given_reading": "たけし",
+   "romaji": "Shinjou Takeshi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c175675",
+   "kind": "person",
+   "name": "杯田 理子",
+   "reading": "はいだ りこ",
+   "romaji": "Haida Riko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": [],
+   "family": "杯田",
+   "given": "理子",
+   "family_reading": "はいだ",
+   "given_reading": "りこ"
+  },
+  {
+   "id": "c175725",
+   "kind": "person",
+   "name": "渡部 友昭",
+   "family": "渡部",
+   "given": "友昭",
+   "reading": "わたべ ともあき",
+   "family_reading": "わたべ",
+   "given_reading": "ともあき",
+   "romaji": "Watabe Tomoaki",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26324",
+   "kind": "person",
+   "name": "川原 雅司",
+   "family": "川原",
+   "given": "雅司",
+   "reading": "かわはら まさし",
+   "family_reading": "かわはら",
+   "given_reading": "まさし",
+   "romaji": "Kawahara Masashi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c26325",
+   "kind": "person",
+   "name": "和久井 修一",
+   "family": "和久井",
+   "given": "修一",
+   "reading": "わくい しゅういち",
+   "family_reading": "わくい",
+   "given_reading": "しゅういち",
+   "romaji": "Wakui Shuuichi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4668",
+   "kind": "person",
+   "name": "百瀬 克子",
+   "family": "百瀬",
+   "given": "克子",
+   "reading": "ももせ かつこ",
+   "family_reading": "ももせ",
+   "given_reading": "かつこ",
+   "romaji": "Momose Katsuko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c47553",
+   "kind": "person",
+   "name": "橘 結衣",
+   "family": "橘",
+   "given": "結衣",
+   "reading": "たちばな ゆい",
+   "family_reading": "たちばな",
+   "given_reading": "ゆい",
+   "romaji": "Tachibana Yui",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c47554",
+   "kind": "person",
+   "name": "橘 結人",
+   "family": "橘",
+   "given": "結人",
+   "reading": "たちばな ゆうと",
+   "family_reading": "たちばな",
+   "given_reading": "ゆうと",
+   "romaji": "Tachibana Yuuto",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c47556",
+   "kind": "person",
+   "name": "佐久間 恒",
+   "family": "佐久間",
+   "given": "恒",
+   "reading": "さくま わたる",
+   "family_reading": "さくま",
+   "given_reading": "わたる",
+   "romaji": "Sakuma Wataru",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c85066",
+   "kind": "person",
+   "name": "ゲンさん",
+   "reading": "ゲンさん",
+   "romaji": "Gen",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c176010",
+   "kind": "person",
+   "name": "有村 恵美",
+   "family": "有村",
+   "given": "恵美",
+   "reading": "ありむら めぐみ",
+   "family_reading": "ありむら",
+   "given_reading": "めぐみ",
+   "romaji": "Arimura Megumi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c4655",
+   "kind": "person",
+   "name": "西條 拓巳",
+   "family": "西條",
+   "given": "拓巳",
+   "reading": "にしじょう たくみ",
+   "family_reading": "にしじょう",
+   "given_reading": "たくみ",
+   "romaji": "Nishijou Takumi",
+   "aliases": [
+    {
+     "text": "タク",
+     "reading": "タク"
+    },
+    {
+     "text": "タッキ",
+     "reading": "タッキ"
+    },
+    {
+     "text": "ナイトハルト",
+     "reading": "ナイトハルト"
+    },
+    {
+     "text": "リーゼロッテ",
+     "reading": "リーゼロッテ"
+    },
+    {
+     "text": "拓巳しゃん",
+     "reading": "たくみしゃん"
+    },
+    {
+     "text": "疾風迅雷ナイトハルト",
+     "reading": "しっぷうじんらいナイトハルト"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c4670",
+   "kind": "person",
+   "name": "高科 史男",
+   "family": "高科",
+   "given": "史男",
+   "reading": "たかしな ふみお",
+   "family_reading": "たかしな",
+   "given_reading": "ふみお",
+   "romaji": "Takashina Fumio",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c47557",
+   "kind": "person",
+   "name": "エリン",
+   "reading": "エリン",
+   "romaji": "Erin",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ootani-yuuma",
+   "kind": "person",
+   "name": "大谷 悠馬",
+   "family": "大谷",
+   "given": "悠馬",
+   "reading": "おおたに ゆうま",
+   "family_reading": "おおたに",
+   "given_reading": "ゆうま",
+   "romaji": "Ootani Yuuma",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:takayanagi-momone",
+   "kind": "person",
+   "name": "高柳 桃寧",
+   "family": "高柳",
+   "given": "桃寧",
+   "reading": "たかやなぎ ももね",
+   "family_reading": "たかやなぎ",
+   "given_reading": "ももね",
+   "romaji": "Takayanagi Momone",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kakita-hironori",
+   "kind": "person",
+   "name": "柿田 広宣",
+   "family": "柿田",
+   "given": "広宣",
+   "reading": "かきた ひろのり",
+   "family_reading": "かきた",
+   "given_reading": "ひろのり",
+   "romaji": "Kakita Hironori",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tashita-hiroko",
+   "kind": "person",
+   "name": "田下 博子",
+   "family": "田下",
+   "given": "博子",
+   "reading": "たした ひろこ",
+   "family_reading": "たした",
+   "given_reading": "ひろこ",
+   "romaji": "Tashita Hiroko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:hekihou-gakuen",
+   "kind": "place",
+   "name": "碧朋学園",
+   "reading": "へきほうがくえん",
+   "romaji": "Hekihou Gakuen",
+   "aliases": [
+    {
+     "text": "碧朋",
+     "reading": "へきほう"
+    }
+   ],
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

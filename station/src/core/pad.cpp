@@ -166,6 +166,7 @@ bool Pad::DoStateMemcard(StateWrapper& sw, u32 i)
       if (m_memory_cards[i]->GetData() == card_from_state->GetData())
       {
         card_from_state->SetFilename(m_memory_cards[i]->GetFilename());
+        card_from_state->TakeUnsavedChanges(*m_memory_cards[i]); // Reader fork
         m_memory_cards[i] = std::move(card_from_state);
       }
       else

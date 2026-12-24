@@ -1,0 +1,228 @@
+{
+ "source": {
+  "vndb": "v710",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c352",
+   "kind": "person",
+   "name": "小山内 梢子",
+   "family": "小山内",
+   "given": "梢子",
+   "reading": "おさない しょうこ",
+   "family_reading": "おさない",
+   "given_reading": "しょうこ",
+   "romaji": "Osanai Shouko",
+   "aliases": [
+    {
+     "text": "オサ",
+     "reading": "オサ"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c353",
+   "kind": "person",
+   "name": "相沢 保美",
+   "family": "相沢",
+   "given": "保美",
+   "reading": "あいざわ やすみ",
+   "family_reading": "あいざわ",
+   "given_reading": "やすみ",
+   "romaji": "Aizawa Yasumi",
+   "aliases": [
+    {
+     "text": "ざわっち",
+     "reading": "ざわっち"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c354",
+   "kind": "person",
+   "name": "ナミ",
+   "reading": "ナミ",
+   "romaji": "Nami",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c355",
+   "kind": "person",
+   "name": "喜屋武 汀",
+   "family": "喜屋武",
+   "given": "汀",
+   "reading": "きやん みぎわ",
+   "family_reading": "きやん",
+   "given_reading": "みぎわ",
+   "romaji": "Kiyan Migiwa",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c356",
+   "kind": "person",
+   "name": "カヤ",
+   "reading": "カヤ",
+   "romaji": "Kaya",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c357",
+   "kind": "person",
+   "name": "コハク",
+   "reading": "コハク",
+   "romaji": "Kohaku",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10792",
+   "kind": "person",
+   "name": "馬瓏琉",
+   "reading": "ばろうりゅう",
+   "romaji": "Barouryuu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c10793",
+   "kind": "person",
+   "name": "根方 宗次",
+   "family": "根方",
+   "given": "宗次",
+   "reading": "ねかた むねつぐ",
+   "family_reading": "ねかた",
+   "given_reading": "むねつぐ",
+   "romaji": "Nekata Munetsugu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c358",
+   "kind": "person",
+   "name": "秋田 百子",
+   "family": "秋田",
+   "given": "百子",
+   "reading": "あきた ももこ",
+   "family_reading": "あきた",
+   "given_reading": "ももこ",
+   "romaji": "Akita Momoko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c359",
+   "kind": "person",
+   "name": "葵 花子",
+   "family": "葵",
+   "given": "花子",
+   "reading": "あおい はなこ",
+   "family_reading": "あおい",
+   "given_reading": "はなこ",
+   "romaji": "Aoi Hanako",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c360",
+   "kind": "person",
+   "name": "桜井 綾代",
+   "family": "桜井",
+   "given": "綾代",
+   "reading": "さくらい あやしろ",
+   "family_reading": "さくらい",
+   "given_reading": "あやしろ",
+   "romaji": "Sakurai Ayashiro",
+   "aliases": [
+    {
+     "text": "姫",
+     "reading": "ひめ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c361",
+   "kind": "person",
+   "name": "鈴木 佑快",
+   "family": "鈴木",
+   "given": "佑快",
+   "reading": "すずき ゆうかい",
+   "family_reading": "すずき",
+   "given_reading": "ゆうかい",
+   "romaji": "Suzuki Yuukai",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10499",
+   "kind": "person",
+   "name": "浅間 サクヤ",
+   "family": "浅間",
+   "given": "サクヤ",
+   "reading": "あさま サクヤ",
+   "family_reading": "あさま",
+   "given_reading": "サクヤ",
+   "romaji": "Asama Sakuya",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:onigashima",
+   "kind": "place",
+   "name": "鬼ヶ島",
+   "reading": "おにがしま",
+   "romaji": "Onigashima",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

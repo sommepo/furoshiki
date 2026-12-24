@@ -6,7 +6,19 @@ package org.readers.app.reader.anki
 import java.io.File
 
 /** Error communicating with Anki; the message is suitable for display in UI error dialogs. */
-class AnkiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class AnkiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * No usable answer came: Anki is closed, the address is wrong or the reply was cut short. Any other
+ * [AnkiException] of a client is Anki's own refusal.
+ */
+class AnkiUnreachableException(message: String, cause: Throwable? = null) : AnkiException(message, cause)
+
+/** AnkiConnect wants an API key and was given none or another one. */
+class AnkiKeyException : AnkiException("AnkiConnect refused the API key")
+
+/** Anki's answer was longer than what is read at once: ask for less. */
+class AnkiReplyTooLargeException : AnkiException("AnkiConnect's answer was too large to read")
 
 /** What Anki itself is asked to do about a note whose first field it already has. */
 enum class Duplicates { ALLOW, REFUSE_IN_DECK, REFUSE_ANYWHERE }
@@ -18,6 +30,9 @@ enum class Duplicates { ALLOW, REFUSE_IN_DECK, REFUSE_ANYWHERE }
  */
 interface AnkiClient {
     fun deckNames(): List<String>
+
+    /** Makes the deck [name] (and those above it); one that is there already is no error. */
+    fun createDeck(name: String)
 
     fun modelNames(): List<String>
 
@@ -63,6 +78,11 @@ interface AnkiClient {
      */
     fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {
         throw AnkiException("This Anki cannot update a note")
+    }
+
+    /** Removes the note [noteId] and its cards. One that is already gone is no error. */
+    fun deleteNote(noteId: Long) {
+        throw AnkiException("This Anki cannot remove a card")
     }
 
     /** Opens Anki's card browser on [noteIds]. */

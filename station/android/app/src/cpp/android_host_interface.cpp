@@ -1,5 +1,4 @@
 #include "android_host_interface.h"
-#include "reader/core/emulator.h" // Reader fork
 #include "android_controller_interface.h"
 #include "android_progress_callback.h"
 #include "common/assert.h"
@@ -214,15 +213,6 @@ bool AndroidHostInterface::Initialize()
   if (!CommonHostInterface::Initialize())
     return false;
 
-  // Reader fork: the reader keeps its files (and save sync its cards) in the user folder.
-  Reader::Emu::SetDataDirectory(m_user_directory);
-  Reader::Emu::Install();
-  // Reader fork: touch play's presses come from the UI thread; make them on the emulation
-  // thread, as SetControllerButtonState does, never while the controllers are destroyed.
-  Reader::Emu::SetPressPoster([this](std::function<void()> press) {
-    if (IsEmulationThreadRunning())
-      RunOnEmulationThread(std::move(press), false);
-  });
   return true;
 }
 

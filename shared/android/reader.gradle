@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The reader layer's Kotlin, its JVM tests and its resources, written once here (kotlin/,
-// test/, res/) in the package org.readers.app.reader for every reader app. An app's
+// test/, res/) in the package org.readers.app.reader for Furoshiki and Furochibi. An app's
 // build.gradle.kts applies this file after its android { } block. Before anything is compiled
 // the files are written into the app's build/generated/reader with the app's own package
-// (android.namespace: com.flycast.emulator.reader and so on, its R and BuildConfig) and added
+// (android.namespace: io.github.sommepo.furoshiki.reader and so on, its R and BuildConfig) and added
 // to its sources, so each app is built from the same text as when it kept a copy. What is the
 // app's own (Console.kt, ReaderGlue.kt, ui/ConsoleLook.kt, ui/ReaderStyle.kt,
 // strings_console.xml, its themes...) stays in the app, in the same package.
@@ -36,3 +36,58 @@ readerAdd(android.sourceSets.main.res, new File(readerOut, "res"))
 readerAdd(android.sourceSets.main.assets, new File(readerOut, "assets"))
 readerAdd(android.sourceSets.test.kotlin, new File(readerOut, "test"))
 tasks.named("preBuild") { dependsOn readerSources }
+
+// libreader_logic.so, the rules every app shares (native/). An app with a native build of its own
+// takes the folder in there; one without has it built from here.
+if (android.externalNativeBuild.cmake.path == null) {
+    android.externalNativeBuild.cmake.path = new File(readerShared, "native/CMakeLists.txt")
+    android.defaultConfig.externalNativeBuild.cmake.arguments("-DREADER_LOGIC_PACKAGE=" + android.namespace)
+    android.defaultConfig.externalNativeBuild.cmake.targets("reader_logic_jni")
+}
+
+// The cases the tests read from shared/testdata (TestData.kt) are an input of every test task:
+// without this a change to a case alone would leave the tests marked as up to date and not run.
+tasks.withType(Test).configureEach {
+    inputs.dir(new File(readerShared, "../testdata")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// libreader_logic.so built for this computer, which NativeLogic.kt loads in the JVM tests: they run
+// the C++ that the app runs (native/, ../logic.cmake). CMake and Ninja are the Android SDK's, the
+// compiler is CXX, else the toolchains' (READER_HOST_PREFIX), else the system's c++.
+def readerLogicBuild = layout.buildDirectory.dir("reader-logic-host").get().asFile
+def readerLogicHost = tasks.register("readerLogicHost") {
+    def app = android.namespace
+    def sdk = project.extensions.getByName("androidComponents").sdkComponents.sdkDirectory
+    def sdkCmake = { ->
+        def tools = new File(sdk.get().asFile, "cmake").listFiles()?.findAll { new File(it, "bin/ninja").isFile() }
+        tools ? new File(tools.max { it.name }, "bin").path + "/" : ""
+    }
+    def ownCompiler = System.getenv("READER_HOST_PREFIX") ? new File(System.getenv("READER_HOST_PREFIX"), "bin/x86_64-conda-linux-gnu-g++") : null
+    def compiler = System.getenv("CXX") ?: (ownCompiler?.isFile() ? ownCompiler.path : "c++")
+    def native_ = new File(readerShared, "native")
+    def java_ = System.getProperty("java.home")
+    // Ninja says what is out of date, so this runs at each test run and is done at once when
+    // nothing changed.
+    outputs.upToDateWhen { false }
+    doLast {
+        def run = { List<String> command ->
+            def process = new ProcessBuilder(command).redirectErrorStream(true)
+            process.environment().put("JAVA_HOME", java_)
+            def started = process.start()
+            def said = started.inputStream.getText("UTF-8")
+            if (started.waitFor() != 0) {
+                throw new GradleException("The shared rules did not build for this computer (${command.join(' ')}):\n$said")
+            }
+        }
+        def bin = sdkCmake()
+        run([bin + "cmake", "-S", native_.path, "-B", readerLogicBuild.path, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+             "-DCMAKE_MAKE_PROGRAM=" + (bin ? bin + "ninja" : "ninja"), "-DCMAKE_CXX_COMPILER=" + compiler,
+             "-DREADER_LOGIC_PACKAGE=" + app])
+        run([bin + "cmake", "--build", readerLogicBuild.path, "--target", "reader_logic_jni", "-j", "4"])
+    }
+}
+tasks.withType(Test).configureEach {
+    dependsOn readerLogicHost
+    systemProperty "reader.logic.library", new File(readerLogicBuild, "libreader_logic.so").path
+    inputs.files(fileTree(readerLogicBuild) { include "libreader_logic.so" }).withPathSensitivity(PathSensitivity.NONE)
+}

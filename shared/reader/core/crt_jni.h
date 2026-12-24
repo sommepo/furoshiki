@@ -102,25 +102,28 @@ inline std::string Text(JNIEnv* env, jstring text) {
         return env->NewStringUTF(Reader::Crt::Jni::Shader().c_str());                              \
     }                                                                                              \
     JNIEXPORT jfloatArray JNICALL Java_##package##_reader_ui_CrtNative_pack(                       \
-        JNIEnv* env, jobject, jint sw, jint sh, jint ow, jint oh, jint lines, jboolean menu) {     \
+        JNIEnv* env, jobject, jstring text, jint sw, jint sh, jint ow, jint oh, jint lines,        \
+        jboolean menu) {                                                                           \
         Reader::Crt::Picture picture;                                                              \
         picture.source_width = static_cast<float>(sw);                                             \
         picture.source_height = static_cast<float>(sh);                                            \
         picture.output_width = static_cast<float>(ow);                                             \
         picture.output_height = static_cast<float>(oh);                                            \
         float values[Reader::Crt::UniformFloats];                                                  \
-        Reader::Crt::Pack(Reader::Crt::Now(), picture, {lines, menu == JNI_TRUE}, values);         \
+        Reader::Crt::Pack(Reader::Crt::Read(Reader::Crt::Jni::Text(env, text)), picture,           \
+                          {lines, menu == JNI_TRUE}, values);                                      \
         jfloatArray out = env->NewFloatArray(Reader::Crt::UniformFloats);                          \
         if (out != nullptr) {                                                                      \
             env->SetFloatArrayRegion(out, 0, Reader::Crt::UniformFloats, values);                  \
         }                                                                                          \
         return out;                                                                                \
     }                                                                                              \
-    JNIEXPORT jfloatArray JNICALL Java_##package##_reader_ui_CrtNative_curve(JNIEnv* env, jobject, \
-                                                                             jboolean menu) {      \
+    JNIEXPORT jfloatArray JNICALL Java_##package##_reader_ui_CrtNative_curve(                      \
+        JNIEnv* env, jobject, jstring text, jboolean menu) {                                       \
         float values[2] = {0.f, 0.f};                                                              \
-        if (Reader::Crt::Enabled()) {                                                              \
-            Reader::Crt::Curve(Reader::Crt::Now(), menu == JNI_TRUE, values);                      \
+        const Reader::Crt::Values now = Reader::Crt::Read(Reader::Crt::Jni::Text(env, text));      \
+        if (now[Reader::Crt::kScreen] >= 0.5f) {                                                   \
+            Reader::Crt::Curve(now, menu == JNI_TRUE, values);                                     \
         }                                                                                          \
         jfloatArray out = env->NewFloatArray(2);                                                   \
         if (out != nullptr) {                                                                      \

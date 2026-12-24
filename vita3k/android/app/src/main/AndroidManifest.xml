@@ -67,14 +67,6 @@
     <!-- <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" /> -->
 
     <!-- Allow access to the vibrator -->
-    <!-- Reader fork: adding cards to AnkiDroid through its content provider. -->
-    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
-
-    <queries>
-        <package android:name="com.ichi2.anki" />
-        <provider android:authorities="com.ichi2.anki.flashcards" />
-    </queries>
-
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -121,68 +113,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Reader fork: the reading layer's own screens, and the files it hands to Anki. -->
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.ReaderSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_settings"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.ReaderStatsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_statistics"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.ReaderGamesActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.CrtSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.DictionaryManagerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_dictionaries"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.AnkiSetupActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_anki_setup"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.ReaderStartActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_start_title"/>
-        <activity
-            android:name="org.vita3k.emulator.reader.ui.ReaderBacklogActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_backlog"/>
-
-        <provider
-            android:name="org.vita3k.emulator.reader.ReaderFileProvider"
-            android:authorities="${applicationId}.reader.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/reader_file_paths" />
-        </provider>
 
         <!-- SDL game rendering activity -->
         <activity android:name=".Emulator"

@@ -47,7 +47,7 @@ class OcrSource(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Ocr").apply { priority = Thread.MIN_PRIORITY + 1 } }
     private val areas = OcrAreas(File(activity.filesDir, "ocr-areas.json"))
-    private val watch = OcrWatch(earlyMs = EARLY_MS)
+    private val watch = OcrWatch()
     private val backoff = OcrBackoff()
 
     /**
@@ -119,14 +119,24 @@ class OcrSource(
     @Volatile
     private var audioBegan = -1L
     private var sequence = 0L
-    private var lastText = ""
 
-    /** What was read as the newest line, its places among it. */
-    private var lastRead: OcrRead? = null
-    private var placed = false
+    /**
+     * What one of the game's screens has as its newest line: a console with two has a line for
+     * each, in a window of its own, as a line's characters are all on one screen.
+     */
+    private class Shown(val screen: Int, val window: String) {
+        var text = ""
+
+        /** What was read as the line, its places among it. */
+        var read: OcrRead? = null
+        var sequence = 0L
+        var placed = false
+    }
+
+    private val shown = listOf(Shown(0, WINDOW), Shown(1, WINDOW_LOWER))
 
     /** A read made ahead ([OcrWatch.Verdict.EARLY]) of what the areas looked like then. */
-    private class Ahead(val seen: OcrSignature, val read: OcrRead)
+    private class Ahead(val seen: OcrSignature, val read: List<ScreenRead>)
 
     @Volatile
     private var ahead: Ahead? = null
@@ -160,7 +170,7 @@ class OcrSource(
         if (stopped) return
         stopped = true
         main.removeCallbacksAndMessages(null)
-        worker.execute { synchronized(this) { device?.close(); device = null } }
+        worker.execute { synchronized(this) { device?.close(); device = null }; watch.close() }
         worker.shutdown()
     }
 
@@ -188,8 +198,10 @@ class OcrSource(
         ahead = null
         movingSeen = -1L
         audioBegan = -1L
-        lastText = ""
-        if (!game.on) clearPlacement()
+        for (one in shown) {
+            one.text = ""
+            if (!game.on || (game.always + game.asked).none { it.screen == one.screen }) clearPlacement(one)
+        }
     }
 
     /** No record for this game any more: read by OCR again only if it has no script. */
@@ -199,8 +211,10 @@ class OcrSource(
         recorded = false
         watch.forget()
         ahead = null
-        lastText = ""
-        clearPlacement()
+        for (one in shown) {
+            one.text = ""
+            clearPlacement(one)
+        }
     }
 
     /** Reads the areas read on request (a menu); where there are none, the others, even if unchanged. */
@@ -236,19 +250,20 @@ class OcrSource(
                 warmed = true
                 if (engine() == OcrEngine.DEVICE) worker.execute { warm() }
             }
-            val picture = frames.picture() ?: return
-            frames.copy(LOOK_WIDTH) { copied ->
-                if (copied == null) return@copy
+            val layout = layoutOf(game.always) ?: return
+            val look = game.always.filter { layout.picture(it.screen) != null }
+            if (look.isEmpty()) return
+            frames.copy(LOOK_WIDTH, layout) { copied ->
+                if (copied == null || worker.isShutdown) return@copy // the game ended meanwhile
                 val bitmap = withoutKept(copied)
                 val now = SystemClock.uptimeMillis()
                 val audioAtLook = frames.audioPosition()
                 val rate = frames.audioSampleRate()
-                val look = game.always
                 val over = drawn()
-                val hidden = if (over.isEmpty()) null else hiddenCells(picture, look, over)
+                val hidden = if (over.isEmpty()) null else hiddenCells(layout, look, over)
                 worker.execute {
                     val seen = try {
-                        signature(bitmap, picture, look)
+                        signature(bitmap, layout, look)
                     } finally {
                         bitmap.recycle()
                     }
@@ -281,7 +296,7 @@ class OcrSource(
                             main.post {
                                 when {
                                     // The app's own marks lie over the text: read once they are gone.
-                                    hidden?.any { it } == true && overText(picture, look) -> watch.forget()
+                                    hidden?.any { it } == true && overText(layout, look) -> watch.forget()
                                     done != null -> present(done.read, startAudio, asked = false)
                                     backoff.mayAsk(SystemClock.uptimeMillis()) -> copyAndRead(look, asked = false, startAudio = startAudio)
                                     else -> watch.forget()
@@ -301,13 +316,14 @@ class OcrSource(
     }
 
     /** The cells of the areas' look (as [signature] lays them) that one of [over] lies on. */
-    private fun hiddenCells(picture: Rect, look: List<OcrArea>, over: List<android.graphics.RectF>): BooleanArray {
+    private fun hiddenCells(layout: OcrLayout, look: List<OcrArea>, over: List<android.graphics.RectF>): BooleanArray {
         val columns = OcrSignature.COLUMNS
         val rows = OcrSignature.ROWS
         val hidden = BooleanArray(columns * rows * look.size)
-        val width = frames.width.coerceAtLeast(1).toFloat()
-        val height = frames.height.coerceAtLeast(1).toFloat()
+        val width = layout.width.coerceAtLeast(1).toFloat()
+        val height = layout.height.coerceAtLeast(1).toFloat()
         look.forEachIndexed { index, area ->
+            val picture = layout.picture(area.screen) ?: return@forEachIndexed
             val left = (picture.left + area.x * picture.width()) / width
             val top = (picture.top + area.y * picture.height()) / height
             val right = (picture.left + area.right * picture.width()) / width
@@ -328,25 +344,28 @@ class OcrSource(
     }
 
     /** Whether one of the app's own layers lies over the text areas now. */
-    private fun overText(picture: Rect, look: List<OcrArea>): Boolean {
+    private fun overText(layout: OcrLayout, look: List<OcrArea>): Boolean {
         val over = drawn()
-        return over.isNotEmpty() && hiddenCells(picture, look, over).any { it }
+        return over.isNotEmpty() && hiddenCells(layout, look, over).any { it }
     }
 
-    /** The areas' look in a copy of the surface [bitmap] ([picture] in the surface's pixels). */
-    private fun signature(bitmap: Bitmap, picture: Rect, look: List<OcrArea>): OcrSignature {
+    /** What a copy has to hold for [look]: the lower screen too, where an area is on it. */
+    private fun layoutOf(look: List<OcrArea>): OcrLayout? = frames.layout(lower = look.any { it.screen == 1 })
+
+    /** The areas' look in [bitmap], a copy of what [layout] says. */
+    private fun signature(bitmap: Bitmap, layout: OcrLayout, look: List<OcrArea>): OcrSignature {
         val whole = pixels(bitmap)
-        val scaleX = bitmap.width.toFloat() / frames.width.coerceAtLeast(1)
-        val scaleY = bitmap.height.toFloat() / frames.height.coerceAtLeast(1)
-        return OcrSignature.joined(look.map { area ->
-            OcrSignature.of(
-                whole,
+        val scaleX = bitmap.width.toFloat() / layout.width.coerceAtLeast(1)
+        val scaleY = bitmap.height.toFloat() / layout.height.coerceAtLeast(1)
+        return OcrSignature.of(whole, look.flatMap { area ->
+            val picture = layout.picture(area.screen) ?: Rect()
+            listOf(
                 (picture.left + area.x * picture.width()) * scaleX / bitmap.width,
                 (picture.top + area.y * picture.height()) * scaleY / bitmap.height,
                 (picture.left + area.right * picture.width()) * scaleX / bitmap.width,
                 (picture.top + area.bottom * picture.height()) * scaleY / bitmap.height
             )
-        })
+        }.toFloatArray())
     }
 
     private fun pixels(bitmap: Bitmap): OcrPicture {
@@ -364,19 +383,19 @@ class OcrSource(
      */
     private fun copyAndRead(look: List<OcrArea>, asked: Boolean, startAudio: Long = -1L, readAhead: OcrSignature? = null) {
         if (reading || stopped || look.isEmpty()) return
-        val picture = frames.picture() ?: return
+        val layout = layoutOf(look) ?: return
         reading = true
         // Where the game's sound was when the line began changing (or now for a manual read).
         val audio = if (!asked && startAudio >= 0L) startAudio else frames.audioPosition()
-        frames.copy(FULL_WIDTH) { copied ->
-            if (copied == null) {
+        frames.copy(FULL_WIDTH, layout) { copied ->
+            if (copied == null || worker.isShutdown) {
                 reading = false
                 return@copy
             }
             val bitmap = withoutKept(copied)
             worker.execute {
                 try {
-                    val read = read(bitmap, picture, look)
+                    val read = read(bitmap, layout, look)
                     if (readAhead != null) {
                         ahead = Ahead(readAhead, read)
                         return@execute
@@ -403,12 +422,17 @@ class OcrSource(
     }
 
     /**
-     * [look] read in [bitmap], a copy of the surface ([picture] in its pixels): the areas one after
-     * the other, from the top, as one line, each character's place made a place in the game's picture.
+     * [look] read in [bitmap], a copy of what [layout] says: each screen's areas one after the other,
+     * from the top, as one line, each character's place made a place in that screen's picture.
      */
-    fun read(bitmap: Bitmap, picture: Rect, look: List<OcrArea>): OcrRead {
-        val scaleX = bitmap.width.toFloat() / frames.width.coerceAtLeast(1)
-        val scaleY = bitmap.height.toFloat() / frames.height.coerceAtLeast(1)
+    fun read(bitmap: Bitmap, layout: OcrLayout, look: List<OcrArea>): List<ScreenRead> =
+        look.groupBy { it.screen }.toSortedMap().mapNotNull { (screen, areas) ->
+            layout.picture(screen)?.let { ScreenRead(screen, readScreen(bitmap, layout, it, areas)) }
+        }
+
+    private fun readScreen(bitmap: Bitmap, layout: OcrLayout, picture: Rect, look: List<OcrArea>): OcrRead {
+        val scaleX = bitmap.width.toFloat() / layout.width.coerceAtLeast(1)
+        val scaleY = bitmap.height.toFloat() / layout.height.coerceAtLeast(1)
         val left = picture.left * scaleX
         val top = picture.top * scaleY
         val width = picture.width() * scaleX
@@ -520,46 +544,55 @@ class OcrSource(
 
     // ---- To the reading session ----
 
-    /** [read] as the session's newest line, and its place in the picture. Main thread. */
-    private fun present(read: OcrRead, audio: Long, asked: Boolean) {
+    /** [reads] as the session's newest lines, one for each screen read, and their places. Main thread. */
+    private fun present(reads: List<ScreenRead>, audio: Long, asked: Boolean) {
+        var found = false
+        for (one in reads) if (present(shown[one.screen], one.read, audio, asked)) found = true
+        if (asked && !found) say(activity.getString(R.string.ocr_nothing))
+    }
+
+    /** What was read on one screen; false when it was no text. */
+    private fun present(on: Shown, read: OcrRead, audio: Long, asked: Boolean): Boolean {
         val text = read.text.trim()
         if (text.isEmpty() || !OcrText.hasJapanese(text)) {
-            if (asked) say(activity.getString(R.string.ocr_nothing))
-            else if (placed) {
+            if (!asked && on.placed) {
                 // The text is gone from the area: nothing of it is pointed at any more.
-                clearPlacement()
-                lastText = ""
+                clearPlacement(on)
+                on.text = ""
                 onChanged()
             }
-            return
+            return false
         }
         // The same text again (a window shut and opened on it, a cursor that blinked, a character
         // read a little otherwise): not a new line. Its places are those of the line as it was
         // read, where the reading differs, so that each still lies on its own character.
-        if (!asked && OcrText.sameText(text, lastText)) {
-            place(if (text == lastText) read else lastRead ?: read)
-            return
+        if (!asked && OcrText.sameText(text, on.text)) {
+            place(on, if (text == on.text) read else on.read ?: read)
+            return true
         }
         // Another text: the popup over the one before closes.
-        if (lastText.isNotEmpty()) onChanged()
-        lastText = text
-        lastRead = read
-        sequence++
+        if (on.text.isNotEmpty()) onChanged()
+        on.text = text
+        on.read = read
+        on.sequence = ++sequence
         val meta = JSONObject().put(TextLine.META_SOURCE, TextLine.SOURCE_OCR).put("engine", read.engine)
+        if (on.screen == 1) meta.put(TextLine.META_SCREEN, TextLine.SCREEN_LOWER)
         val line = JSONObject()
-            .put("seq", sequence).put("frame", 0).put("audio", audio).put("channel", TextLine.CHANNEL_DIALOGUE)
+            .put("seq", on.sequence).put("frame", 0).put("audio", audio).put("channel", TextLine.CHANNEL_DIALOGUE)
             .put("speaker", "").put("text", text).put("ruby", JSONArray()).put("id", OcrText.sourceId(text))
             .put("meta", meta)
         val places = placesOf(read)
-        if (places != null) line.put("window", WINDOW)
-        Log.i("Furoshiki", "OCR: a line of ${text.codePointCount(0, text.length)} characters, ${read.boxes?.size ?: 0} places" + if (places == null) " (not placed)" else "")
+        if (places != null) line.put("window", on.window)
+        Log.i("Furoshiki", "OCR: a line of ${text.codePointCount(0, text.length)} characters, ${read.boxes?.size ?: 0} places" +
+            (if (places == null) " (not placed)" else "") + if (on.screen == 1) ", lower screen" else "")
         ReaderSession.onNativeEvent(line.toString())
         if (!asked && !recorded && scripted == false && text.length >= 4) onTextWithoutArea()
-        place(read)
+        place(on, read)
+        return true
     }
 
     /** Where the newest line's characters are, for a tap on the game's own text. */
-    private fun place(read: OcrRead) {
+    private fun place(on: Shown, read: OcrRead) {
         val boxes = placesOf(read) ?: return
         val glyphs = JSONArray()
         var left = Float.MAX_VALUE
@@ -573,12 +606,12 @@ class OcrSource(
             right = maxOf(right, box[0] + box[2])
             bottom = maxOf(bottom, box[1] + box[3])
         }
-        val layout = JSONObject().put("window", WINDOW).put("seq", sequence)
+        val layout = JSONObject().put("window", on.window).put("seq", on.sequence).put("screen", on.screen)
             .put("space", JSONArray(listOf(SPACE.toDouble(), SPACE.toDouble())))
             .put("box", JSONArray(listOf(left * SPACE, top * SPACE, (right - left) * SPACE, (bottom - top) * SPACE).map { it.toDouble() }))
             .put("glyphs", glyphs)
         ReaderSession.onNativeLayout(layout.toString())
-        placed = true
+        on.placed = true
     }
 
     /** Each character's place, when there is one for every character of the line as it is sent. */
@@ -589,10 +622,10 @@ class OcrSource(
     }
 
     /** The text read is no longer on the screen: nothing of it is tapped. */
-    private fun clearPlacement() {
-        if (!placed) return
-        placed = false
-        ReaderSession.onNativeLayout(JSONObject().put("window", WINDOW).put("seq", sequence).put("closed", true).toString())
+    private fun clearPlacement(on: Shown) {
+        if (!on.placed) return
+        on.placed = false
+        ReaderSession.onNativeLayout(JSONObject().put("window", on.window).put("seq", on.sequence).put("closed", true).toString())
     }
 
     private fun say(text: String) {
@@ -603,12 +636,11 @@ class OcrSource(
         private const val LOOK_MS = 250L
         private const val LOOK_BUSY_MS = 100L
 
-        /** Still this long, a read is made ahead ([OcrWatch.Verdict.EARLY]); [OcrWatch]'s settle is 350 ms. */
-        private const val EARLY_MS = 150L
         private const val LOOK_WIDTH = 480
         private const val FULL_WIDTH = 1920
         private const val NO_SCRIPT_AFTER_MS = 4000L
         private const val WINDOW = "ocr"
+        private const val WINDOW_LOWER = "ocr-lower"
 
         /** The units the places are given in (ScreenLayout's space): fractions of the picture, finer. */
         private const val SPACE = 10000f

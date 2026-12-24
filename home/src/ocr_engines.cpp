@@ -5,6 +5,7 @@
 #include "library.h"
 
 #include <memory>
+#include <utility>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -19,6 +20,8 @@
 #include <QUrl>
 
 #include "one_ocr.h"
+#include "unpack.h"
+#include "reader/desktop/json_file.h"
 
 #ifdef HOME_QUAZIP
 #include <quazip.h>
@@ -38,6 +41,9 @@ QString Platform() {
     return QStringLiteral("linux");
 #endif
 }
+
+/// The most a zip with an engine's folder may unpack to: the largest is about 125 MB.
+constexpr qint64 MaxUnpackedSize = 512LL << 20;
 
 /// The file that says which version was downloaded.
 constexpr const char* Receipt = "engine.json";
@@ -89,61 +95,6 @@ bool Unzip(const QString& archive, const QString& member, const QString& out, QS
 #else
     Q_UNUSED(archive);
     Q_UNUSED(member);
-    Q_UNUSED(out);
-    error = QStringLiteral("zip extraction isn't supported in this build");
-    return false;
-#endif
-}
-
-/// Every file of the zip `archive` under `prefix` written under `out`, with its folders, the
-/// prefix taken off.
-bool UnzipAll(const QString& archive, const QString& prefix, const QString& out, QString& error) {
-#ifdef HOME_QUAZIP
-    QuaZip zip(archive);
-    if (!zip.open(QuaZip::mdUnzip)) {
-        error = QStringLiteral("invalid zip file");
-        return false;
-    }
-    int written = 0;
-    for (bool more = zip.goToFirstFile(); more; more = zip.goToNextFile()) {
-        const QString name = zip.getCurrentFileName();
-        if (!name.startsWith(prefix) || name.endsWith(QLatin1Char('/'))) {
-            continue;
-        }
-        const QString relative = name.mid(prefix.size());
-        if (relative.isEmpty() || relative.contains(QStringLiteral("..")) || QDir::isAbsolutePath(relative)) {
-            continue;
-        }
-        const QString path = QDir(out).filePath(relative);
-        QDir().mkpath(QFileInfo(path).path());
-        QuaZipFile in(&zip);
-        QSaveFile file(path);
-        if (!in.open(QIODevice::ReadOnly) || !file.open(QIODevice::WriteOnly)) {
-            error = QStringLiteral("couldn't extract %1").arg(relative);
-            return false;
-        }
-        char block[1 << 16];
-        for (qint64 read; (read = in.read(block, sizeof block)) > 0;) {
-            if (file.write(block, read) != read) {
-                error = QStringLiteral("couldn't write %1").arg(path);
-                return false;
-            }
-        }
-        in.close();
-        if (in.getZipError() != 0 || !file.commit()) {
-            error = QStringLiteral("couldn't extract %1").arg(relative);
-            return false;
-        }
-        ++written;
-    }
-    if (written == 0) {
-        error = QStringLiteral("%1 is not in the download").arg(prefix);
-        return false;
-    }
-    return true;
-#else
-    Q_UNUSED(archive);
-    Q_UNUSED(prefix);
     Q_UNUSED(out);
     error = QStringLiteral("zip extraction isn't supported in this build");
     return false;
@@ -291,11 +242,7 @@ bool Installed(const QString& id) {
 }
 
 QString InstalledVersion(const QString& id) {
-    QFile file(QDir(Folder(id)).filePath(QString::fromLatin1(Receipt)));
-    if (!file.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    return QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("version")).toString();
+    return JsonFile::Read(QDir(Folder(id)).filePath(QString::fromLatin1(Receipt))).value(QStringLiteral("version")).toString();
 }
 
 bool Remove(const QString& id, QString* error) {
@@ -350,9 +297,19 @@ bool CopyOneOcr(QString* error) {
 Download::Download(const Engine& engine_, QObject* parent) : QObject(parent), engine(engine_), net(new QNetworkAccessManager(this)) {}
 
 Download::~Download() {
-    if (reply) {
-        reply->abort();
+    if (std::exchange(running, false)) {
+        Drop();
     }
+}
+
+void Download::Drop() {
+    if (QNetworkReply* const ended = std::exchange(reply, nullptr)) {
+        ended->disconnect(this);
+        ended->abort();
+        ended->deleteLater();
+    }
+    delete writing.data(); // closes it
+    QDir(Part()).removeRecursively();
 }
 
 QString Download::Part() const {
@@ -380,24 +337,13 @@ void Download::Cancel() {
         return;
     }
     running = false;
-    if (reply) {
-        reply->disconnect(this);
-        reply->abort();
-        reply->deleteLater();
-        reply = nullptr;
-    }
-    QDir(Part()).removeRecursively();
+    Drop();
     emit Finished(false, QString());
 }
 
 void Download::Fail(const QString& error) {
     running = false;
-    if (reply) {
-        reply->disconnect(this);
-        reply->deleteLater();
-        reply = nullptr;
-    }
-    QDir(Part()).removeRecursively();
+    Drop();
     emit Finished(false, error);
 }
 
@@ -466,30 +412,37 @@ void Download::Next() {
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Furoshiki"));
     request.setTransferTimeout(60000);
     reply = net->get(request);
+    writing = out;
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
-    connect(reply, &QNetworkReply::readyRead, this, [this, out, hash] {
+    auto written = std::make_shared<bool>(true); // false once a block did not go to the disk whole
+    connect(reply, &QNetworkReply::readyRead, this, [this, out, hash, written] {
         const QByteArray block = reply->readAll();
         hash->addData(block);
-        out->write(block);
+        *written = out->write(block) == block.size() && *written;
     });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, file](qint64 received, qint64) {
         emit Progress(done_before + std::min(received, file.size), engine.Size());
     });
-    connect(reply, &QNetworkReply::finished, this, [this, out, hash, file, target] {
+    connect(reply, &QNetworkReply::finished, this, [this, out, hash, written, file, target] {
         QNetworkReply* done = reply;
         reply = nullptr;
         done->deleteLater();
         const QByteArray rest = done->readAll();
         hash->addData(rest);
-        out->write(rest);
+        *written = out->write(rest) == rest.size() && out->flush() && *written;
         out->close();
         out->deleteLater();
+        writing = nullptr;
         const QString sum = QString::fromLatin1(hash->result().toHex());
         if (!running) {
             return;
         }
         if (done->error() != QNetworkReply::NoError) {
-            Fail(QStringLiteral("Couldn't download %1. Check the connection and try again (%2)").arg(engine.name, done->errorString()));
+            Fail(QStringLiteral("Couldn't download %1. Check your connection and try again (%2)").arg(engine.name, done->errorString()));
+            return;
+        }
+        if (!*written) {
+            Fail(QStringLiteral("Couldn't download %1: couldn't write to disk. Check that there is free space").arg(engine.name));
             return;
         }
         if (sum != file.sha256) {
@@ -498,7 +451,16 @@ void Download::Next() {
         }
         if (!file.unpack.isEmpty()) {
             QString error;
-            const bool ok = UnzipAll(target, file.unpack, Part(), error);
+            // Into a folder of its own, then beside the engine's files that came before it.
+            const QString unpacked = Part() + QStringLiteral("/unpacked");
+            bool ok = Unpack(target, unpacked, MaxUnpackedSize, error, file.unpack);
+            for (const QString& name : QDir(unpacked).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot)) {
+                if (ok && !QDir().rename(QDir(unpacked).filePath(name), QDir(Part()).filePath(name))) {
+                    error = QStringLiteral("couldn't write %1").arg(name);
+                    ok = false;
+                }
+            }
+            QDir(unpacked).removeRecursively();
             QFile::remove(target);
             if (!ok || !QFileInfo(QDir(Part()).filePath(file.name)).isFile()) {
                 Fail(QStringLiteral("Couldn't download %1: %2").arg(engine.name, ok ? QStringLiteral("%1 is not in the download").arg(file.name) : error));

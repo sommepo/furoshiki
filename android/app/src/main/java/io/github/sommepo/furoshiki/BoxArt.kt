@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.util.Log
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -58,7 +59,7 @@ object BoxArt {
                     }
                 }, {
                     Log.i("Furoshiki", "Box art from $source: ${it.message}")
-                    "Couldn't be reached"
+                    "Couldn't connect · check connection"
                 })
                 if (current()) state(search, source, said)
             }.apply { isDaemon = true }.start()
@@ -170,9 +171,7 @@ object BoxArt {
                 val game = list.optJSONObject(i) ?: continue
                 if (game.optString("id") == id) game.put(field, cover)
             }
-            val partial = File(file.path + ".new")
-            partial.writeText(list.toString())
-            if (!partial.renameTo(file)) partial.delete()
+            file.replaceText(list.toString())
         }
     }
 }

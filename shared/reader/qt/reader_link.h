@@ -57,4 +57,9 @@ struct Game {
 /// existing values in the file. Returns true if written or if only the timestamp differed.
 bool Write(const About& about, const QList<Game>* games, const QJsonObject* stats);
 
+/// Puts new figures in every app file whose name begins with `prefix`, but for `except`'s, and
+/// leaves the rest of each file as it is. `record` is every game's (ReaderDatabase::StatsRecord):
+/// a file gets those of the games that it lists or had figures for.
+void WriteStats(const QString& prefix, const QString& except, const QJsonObject& record);
+
 } // namespace ReaderUi::HomeLink

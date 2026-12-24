@@ -144,10 +144,6 @@ class Settings {
         const val HOTKEY_QUICKLOAD = "hotkey_quickpause"
         const val HOTKEY_TURBO_LIMIT = "hotkey_turbo_limit"
         const val HOTKEY_BUTTON_COMBO = "hotkey_button_combo"
-        const val HOTKEY_READER_PANEL = "hotkey_reader_panel"
-        const val HOTKEY_READER_CARD = "hotkey_reader_card"
-        const val HOTKEY_READER_BACKLOG = "hotkey_reader_backlog"
-        const val HOTKEY_READER_CURSOR = "hotkey_reader_cursor"
 
         val buttonKeys = listOf(
             KEY_BUTTON_A,
@@ -216,11 +212,7 @@ class Settings {
             HOTKEY_QUICKSAVE,
             HOTKEY_QUICKLOAD,
             HOTKEY_TURBO_LIMIT,
-            HOTKEY_BUTTON_COMBO,
-            HOTKEY_READER_PANEL,
-            HOTKEY_READER_CARD,
-            HOTKEY_READER_BACKLOG,
-            HOTKEY_READER_CURSOR
+            HOTKEY_BUTTON_COMBO
         )
         val hotkeyTitles = listOf(
             R.string.controller_hotkey_enable_button,
@@ -231,11 +223,7 @@ class Settings {
             R.string.emulation_quicksave,
             R.string.emulation_quickload,
             R.string.turbo_limit_hotkey,
-            R.string.button_combo,
-            R.string.reader_hotkey_panel,
-            R.string.reader_hotkey_card,
-            R.string.reader_hotkey_backlog,
-            R.string.reader_hotkey_cursor
+            R.string.button_combo
         )
 
         // TODO: Move these in with the other setting keys in GenerateSettingKeys.cmake

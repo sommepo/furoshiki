@@ -9,6 +9,7 @@
 #include <jni.h>
 #include <cstdint>
 #include <string>
+#include "android/native/jni_text.h"
 #include "reader/core/emulator.h"
 #include "reader/core/engine.h"
 #ifndef READER_NO_SAVE_SYNC
@@ -86,21 +87,17 @@ JNIEXPORT jstring JNICALL READER_JNI(ReaderNative_progress)(JNIEnv *env, jobject
 				",\"group\":" + JsonQuoted(item.group) + ",\"done\":" + (item.done ? "true" : "false") + "}";
 	}
 	json += "]}";
-	return env->NewStringUTF(json.c_str());
+	return Jni::ToJava(env, json.c_str());
 }
 
 // Marks one; null when done, else what went wrong.
 JNIEXPORT jstring JNICALL READER_JNI(ReaderNative_markProgress)(JNIEnv *env, jobject, jstring id, jboolean done) {
-	const char *chars = env->GetStringUTFChars(id, nullptr);
-	const std::string name = chars ? chars : "";
-	if (chars) {
-		env->ReleaseStringUTFChars(id, chars);
-	}
+	const std::string name = Jni::FromJava(env, id);
 	std::string error;
 	if (Reader::Engine::Instance().MarkProgress(name, done != JNI_FALSE, error)) {
 		return nullptr;
 	}
-	return env->NewStringUTF(error.c_str());
+	return Jni::ToJava(env, error.c_str());
 }
 
 // ---- What the player may do in the game (reader.action) ----

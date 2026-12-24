@@ -18,6 +18,7 @@
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/registers.h"
+#include "saves_index.h"
 
 namespace Home {
 
@@ -41,6 +42,9 @@ const char* ScriptListOf(const char* key) {
         {"nds", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nds/index.json"},
         {"psvita", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/vita/index.json"},
         {"system4", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/system4/index.json"},
+        {"lucifen", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/lucifen/index.json"},
+        {"kirikiri", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/kirikiri/index.json"},
+        {"nscripter", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nscripter/index.json"},
         {"bgi", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/bgi/index.json"},
         {"switch", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/switch/index.json"},
     };
@@ -172,12 +176,26 @@ bool CoreSession::Start(const reader_core_paths& paths, std::string& error) {
         return true;
     }
     if (core.api->init(&host, &paths) != 0) {
-        error = "Couldn't start the " + std::string(core.info->name) + " emulator. Unzip Furoshiki again with its cores folder";
+        error = "Couldn't start the " + std::string(core.info->name) + " core. Install it again in Settings › Cores";
         return false;
     }
     started = true;
+    saves_folder = Or(paths.saves, "");
     return true;
 }
+
+namespace {
+
+/// A file's path as the system writes it. The page keeps paths with '/', and on Windows a core
+/// may not find a file by such a path (PCSX2's extended-length paths take only '\\').
+std::string NativePath(std::string path) {
+#ifdef _WIN32
+    std::replace(path.begin(), path.end(), '/', '\\');
+#endif
+    return path;
+}
+
+} // namespace
 
 bool CoreSession::LoadGame(const std::string& game, std::string& error) {
     if (!started) {
@@ -194,7 +212,8 @@ bool CoreSession::LoadGame(const std::string& game, std::string& error) {
         start_failed = false;
     }
     ended = false;
-    if (core.api->load_game(game.c_str()) != 0) {
+    game_file = game;
+    if (core.api->load_game(NativePath(game).c_str()) != 0) {
         ended = true;
         error = "Couldn't start " + game + ". Check that the file is a " + std::string(core.info->name) + " game";
         return false;
@@ -317,10 +336,10 @@ bool CoreSession::Grab(uint32_t what, GrabDone done) {
 
 uint32_t CoreSession::Features() const {
     uint32_t features = Home::Features(*core.info);
-    // A PC game engine's core (System 4, BGI) cannot put a game back from a savestate: the
+    // A PC game engine's core (System 4, BGI, Lucifen, KiriKiri, NScripter) cannot put a game back from a savestate: the
     // menus offer none, and a game is never resumed from one.
     const std::string_view key = core.info->key != nullptr ? core.info->key : "";
-    if (key == "system4" || key == "bgi") {
+    if (key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" || key == "nscripter") {
         features &= ~static_cast<uint32_t>(READER_CORE_HAS_STATES);
     }
     return features;
@@ -328,18 +347,27 @@ uint32_t CoreSession::Features() const {
 
 std::vector<CoreSession::SaveLocation> CoreSession::SaveLocations(const std::string& game_id) const {
     std::vector<SaveLocation> out;
-    if (!started || (Features() & READER_CORE_HAS_SAVE_SYNC) == 0 || !READER_CORE_HAS_FIELD(*core.api, save_locations)) {
+    if (!started) {
         return out;
     }
-    core.api->save_locations(
-        game_id.c_str(),
-        [](void* context, const reader_core_save_location* where) {
-            if (where != nullptr) {
-                static_cast<std::vector<SaveLocation>*>(context)->push_back(
-                    {where->kind, Or(where->label, ""), Or(where->path, "")});
-            }
-        },
-        &out);
+    // The DS core says where a game's save is without taking part in save sync.
+    const bool ds = core.info->key != nullptr && std::string_view(core.info->key) == "nds";
+    if ((ds || (Features() & READER_CORE_HAS_SAVE_SYNC) != 0) && READER_CORE_HAS_FIELD(*core.api, save_locations)) {
+        core.api->save_locations(
+            game_id.c_str(),
+            [](void* context, const reader_core_save_location* where) {
+                if (where != nullptr) {
+                    static_cast<std::vector<SaveLocation>*>(context)->push_back(
+                        {where->kind, Or(where->label, ""), Or(where->path, "")});
+                }
+            },
+            &out);
+    }
+    if (ds && out.empty() && !game_file.empty() && !saves_folder.empty()) {
+        const std::filesystem::path folder{std::u8string(saves_folder.begin(), saves_folder.end())};
+        const std::u8string file = Saves::DsSave(folder, game_file).path.u8string();
+        out.push_back({READER_CORE_SAVE_FILE, game_id, std::string(file.begin(), file.end())});
+    }
     return out;
 }
 
@@ -365,7 +393,7 @@ bool CoreSession::InsertDisc(int32_t index) {
 
 int32_t CoreSession::AddDisc(const std::string& path) {
     return started && (Features() & READER_CORE_HAS_DISCS) != 0 && READER_CORE_HAS_FIELD(*core.api, disc_add)
-               ? core.api->disc_add(path.c_str())
+               ? core.api->disc_add(NativePath(path).c_str())
                : -1;
 }
 

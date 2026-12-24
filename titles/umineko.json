@@ -1,0 +1,22 @@
+{
+ "title": "うみねこのなく頃に",
+ "english": "Umineko When They Cry",
+ "ids": [
+  "NS_76C8204F"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v24",
+ "anilist": null,
+ "guide": null,
+ "jiten": 105993,
+ "jiten_note": "The deck is the first four episodes (the question arcs); the trial is the first episode.",
+ "jiten_figures": {
+  "difficulty": 3.37,
+  "words": 510977,
+  "decks": [
+   105993
+  ],
+  "fetched": "2026-12-23"
+ }
+}

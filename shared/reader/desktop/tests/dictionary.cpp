@@ -20,6 +20,7 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/scan_text.h"
 #include "reader/desktop/settings.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -381,6 +382,24 @@ TEST_CASE("Dictionary: the longest match comes first", "[reader][dictionary]") {
     }));
 }
 
+TEST_CASE("Dictionary: a choice's answer is found by itself, a wrapped word whole", "[reader][dictionary]") {
+    Fixture f;
+    REQUIRE(f.importer.Import(f.Archive(QStringLiteral("answers.zip"),
+                {{QStringLiteral("index.json"), Q(uR"({"title":"Answers","revision":"1","format":3})")},
+                 {QStringLiteral("term_bank_1.json"), Q(uR"([
+                    ["はい","","int","",5,["yes"],1,""],
+                    ["廃位","はいい","n","",5,["dethronement"],2,""],
+                    ["住","じゅう","n","",5,["dwelling"],3,""],
+                    ["住宅","じゅうたく","n","",5,["housing"],4,""]])")}})).ok);
+    TextLine line;
+    line.channel = ChannelChoice();
+    line.text = Q(u"はい\nいいえ");
+    REQUIRE(Expressions(f.lookup.Lookup(ScanText::ForLookup(line, 0, {}).text)) == QStringList{Q(u"はい")});
+    line.channel = ChannelDialogue();
+    line.text = Q(u"住\n宅が増えてくる。");
+    REQUIRE(f.lookup.Lookup(ScanText::ForLookup(line, 0, {}).text).at(0).expression == Q(u"住宅"));
+}
+
 TEST_CASE("Dictionary: kana matches by reading, katakana as written", "[reader][dictionary]") {
     Fixture f;
     REQUIRE(f.importer.Import(f.Main()).ok);
@@ -444,6 +463,17 @@ TEST_CASE("Dictionary: a change to the dictionaries is counted", "[reader][dicti
     const quint64 before = f.db.Changes();
     REQUIRE(f.importer.Import(f.Names()).ok);
     REQUIRE(f.db.Changes() != before);
+    // Also one moved or switched off: the popup's order and what a card gets follow it.
+    QList<qint64> ids;
+    for (const DictionaryInfo& info : f.db.Dictionaries()) {
+        ids.prepend(info.id);
+    }
+    const quint64 imported = f.db.Changes();
+    f.db.SetOrder(ids);
+    const quint64 moved = f.db.Changes();
+    REQUIRE(moved != imported);
+    f.db.SetEnabled(ids.first(), false);
+    REQUIRE(f.db.Changes() != moved);
 }
 
 TEST_CASE("Dictionary: the scan stops at punctuation", "[reader][dictionary]") {
@@ -571,6 +601,53 @@ TEST_CASE("Dictionary: of two words of the same length, the more common comes fi
     REQUIRE(readings(Q(u"今日")) == unsorted);
 }
 
+TEST_CASE("Dictionary: a reading that a frequency list leaves out does not come forward",
+          "[reader][dictionary]") {
+    int ran = 0;
+    for (const QJsonValue& value : TestData("reading_order").value(QStringLiteral("groups")).toArray()) {
+        const QJsonObject group = value.toObject();
+        const auto json = [](const QJsonArray& rows) {
+            return QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact));
+        };
+        Fixture f;
+        QJsonArray terms;
+        for (const QJsonValue& term : group.value(QStringLiteral("terms")).toArray()) {
+            terms.append(QJsonArray{term[0], term[1], QStringLiteral("n"), QString(), 10,
+                                    QJsonArray{QStringLiteral("meaning")}, terms.size() + 1, QString()});
+        }
+        REQUIRE(f.importer.Import(f.Archive(QStringLiteral("words.zip"),
+                                            {{QStringLiteral("index.json"), Q(uR"({"title":"Words","revision":"1","format":3})")},
+                                             {QStringLiteral("term_bank_1.json"), json(terms)}}))
+                    .ok);
+        for (const QJsonValue& list : group.value(QStringLiteral("lists")).toArray()) {
+            QJsonArray rows;
+            for (const QJsonValue& row : list[QStringLiteral("rows")].toArray()) {
+                rows.append(QJsonArray{row[0], QStringLiteral("freq"), row[1]});
+            }
+            REQUIRE(f.importer.Import(f.Archive(QStringLiteral("list.zip"),
+                                                {{QStringLiteral("index.json"),
+                                                  Q(uR"({"title":"%1","revision":"1","format":3,"frequencyMode":"rank-based"})")
+                                                      .arg(list[QStringLiteral("title")].toString())},
+                                                 {QStringLiteral("term_meta_bank_1.json"), json(rows)}}))
+                        .ok);
+        }
+        for (const QJsonValue& one : group.value(QStringLiteral("cases")).toArray()) {
+            QStringList want, got;
+            for (const QJsonValue& headword : one[1].toArray()) {
+                want.append(headword[0].toString() + u' ' + headword[1].toString());
+            }
+            for (const LookupResult& result : f.lookup.Lookup(one[0].toString())) {
+                got.append(result.expression + u' ' + result.reading);
+            }
+            INFO(group.value(QStringLiteral("what")).toString().toStdString()
+                 << ": " << one[0].toString().toStdString() << " gave " << got.join(QStringLiteral(", ")).toStdString());
+            CHECK(got.mid(0, want.size()) == want);
+            ++ran;
+        }
+    }
+    REQUIRE(ran >= 7);
+}
+
 TEST_CASE("Dictionary: order, enabling and deletion are respected", "[reader][dictionary]") {
     Fixture f;
     REQUIRE(f.importer.Import(f.Main()).ok);
@@ -614,6 +691,15 @@ TEST_CASE("Dictionary: a names dictionary is used only for its games, and first"
     REQUIRE(Expressions(named) == QStringList{Q(u"マリアさん"), Q(u"マリア")});
     REQUIRE(named.at(0).entries.at(0).scoped);
     REQUIRE(DictionariesOf(named.at(1)) == QStringList{Q(u"名前 · Test"), QStringLiteral("Test Dict")});
+
+    // A name in its game, a word in any other; and a name wherever only names dictionaries have it.
+    const auto is_name = [&f](const QString& word, const QString& game, const QHash<QString, QString>& kinds = {}) {
+        return Names::IsName(f.lookup.Lookup(word, 24, game), word, QString(), kinds);
+    };
+    REQUIRE(is_name(Q(u"マリア"), QStringLiteral("TEST-001")));
+    REQUIRE_FALSE(is_name(Q(u"マリア"), QStringLiteral("OTHER-1")));
+    REQUIRE(is_name(Q(u"マリア"), {}, {{QStringLiteral("Test Dict"), QStringLiteral("name")}}));
+    REQUIRE_FALSE(is_name(Q(u"どこにもない"), QStringLiteral("TEST-001")));
 
     // A name of the same length as another word comes first; a longer word still wins.
     const QList<LookupResult> same = f.lookup.Lookup(Q(u"名は"), 24, QStringLiteral("TEST-002"));
@@ -1083,4 +1169,25 @@ TEST_CASE("DictionaryLookup: whole-link filtering keeps exact matches and falls 
     // Falls back to prefix matches when the full string has no exact entry.
     const QList<LookupResult> fallback = DictionaryLookup::FilterWholeMatch(both, Q(u"天気予報を"));
     REQUIRE(fallback.size() == 2);
+}
+
+TEST_CASE("Settings: ignored words are kept, once each, and can be taken back", "[reader][settings]") {
+    QTemporaryDir folder;
+    const QString file = folder.filePath(QStringLiteral("reader.ini"));
+    {
+        ReaderSettings settings(file);
+        REQUIRE(settings.IgnoredWords().isEmpty());
+        settings.SetIgnored(Q(u"位置"), Q(u"いち"), true);
+        settings.SetIgnored(Q(u"位置"), Q(u"いち"), true);
+        settings.SetIgnored(Q(u"学園"), Q(u"がくえん"), true);
+        settings.SetIgnored(Q(u"ネタ"), QString(), true);
+    }
+    ReaderSettings settings(file);
+    REQUIRE(settings.IgnoredWords() == QStringList{ReaderSettings::IgnoredWord(Q(u"位置"), Q(u"いち")),
+                                                   ReaderSettings::IgnoredWord(Q(u"学園"), Q(u"がくえん")),
+                                                   ReaderSettings::IgnoredWord(Q(u"ネタ"), QString())});
+    settings.SetIgnored(Q(u"位置"), Q(u"いち"), false);
+    settings.SetIgnored(Q(u"ない"), QString(), false);
+    REQUIRE(settings.IgnoredWords().size() == 2);
+    REQUIRE_FALSE(settings.IgnoredWords().contains(ReaderSettings::IgnoredWord(Q(u"位置"), Q(u"いち"))));
 }

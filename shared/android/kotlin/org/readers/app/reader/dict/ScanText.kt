@@ -3,6 +3,8 @@
 
 package org.readers.app.reader.dict
 
+import org.readers.app.reader.model.TextLine
+
 /**
  * Regex text replacements applied before dictionary lookup (the "Text replacements" setting):
  * one rule per line in the form `pattern => replacement` ($1..$9 capture groups, $0 full match,
@@ -69,6 +71,25 @@ object ScanText {
      * breaks included. Matches desktop ScanText::ForLookup.
      */
     fun forLookup(text: String, rules: List<Rule>): Replaced = apply(text, listOf(breaks) + rules)
+
+    /**
+     * Where a lookup that starts at [offset] in [line] has to stop: the end of the answer it is in
+     * for a choice or a menu, whose rows are separate texts, and the end of the text for all else.
+     */
+    fun lookupEnd(line: TextLine, offset: Int): Int {
+        if (!line.isChoice) return line.text.length
+        val end = line.text.indexOfAny(charArrayOf('\n', '\r'), offset)
+        return if (end < 0) line.text.length else end
+    }
+
+    /**
+     * What a lookup scans from [offset] in [line], up to [lookupEnd], and no more than [longest]
+     * characters of the line. Matches desktop ScanText::ForLookup.
+     */
+    fun forLookup(line: TextLine, offset: Int, rules: List<Rule>, longest: Int = Int.MAX_VALUE): Replaced {
+        val length = minOf(lookupEnd(line, offset) - offset, longest)
+        return forLookup(line.text.substring(offset, offset + length), rules)
+    }
 
     private fun expand(replacement: String, match: MatchResult): String {
         if (replacement.indexOf('$') < 0) return replacement

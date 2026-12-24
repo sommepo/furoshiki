@@ -3,7 +3,7 @@
   "vndb": "v147",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "目": "め",
   "前": "まえ",
@@ -23,15 +23,19 @@
    "romaji": "Amagi Kojirou",
    "aliases": [
     {
-     "text": "天智 小次郎"
+     "text": "天智 小次郎",
+     "reading": "あまち こじろう"
     }
    ],
    "role": "main",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:天智 小次郎"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "天智 小次郎"
+    ]
+   }
   },
   {
    "id": "c1407",
@@ -135,29 +139,34 @@
     {
      "text": "プリシア",
      "reading": "プリシア"
-    },
-    {
-     "text": "目の前の子供",
-     "reading": "めのまえのこども"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "目の前の子供"
+    ]
+   }
   },
   {
    "id": "c97265",
    "kind": "person",
    "name": "ロス＝御堂",
+   "reading": "ロスみどう",
    "romaji": "Ross Midou",
    "aliases": [],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c1408",
@@ -255,16 +264,16 @@
    "name": "ストールマン・孔",
    "reading": "ストールマン・こう",
    "romaji": "Stoleman Kou",
-   "aliases": [
-    {
-     "text": "ディーブ",
-     "reading": "ディーブ"
-    }
-   ],
+   "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "ディーブ"
+    ]
+   }
   },
   {
    "id": "c36726",
@@ -497,6 +506,30 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:deeb",
+   "kind": "person",
+   "name": "ディーブ",
+   "reading": "ディーブ",
+   "romaji": "Deeb",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:doleman-kou",
+   "kind": "person",
+   "name": "ドールマン・孔",
+   "reading": "ドールマン・こう",
+   "romaji": "Doleman Kou",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
    "needs_check": []
   }
  ]

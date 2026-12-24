@@ -5,10 +5,9 @@ package org.readers.app.reader.dict
 
 import android.content.SharedPreferences
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.zip.ZipFile
 import org.json.JSONObject
+import org.readers.app.reader.Net
 
 /**
  * Checks for and applies in-app updates to installed Yomitan dictionaries. Updatable dictionaries
@@ -132,7 +131,7 @@ object DictionaryUpdates {
     /**
      * Downloads [update] into [folder] and replaces the existing dictionary in place. [progress]
      * reports overall progress from 0 to 1 (download is the first half). Returns the new title.
-     * Throws [Failed] with a UI-ready error message, or [RecommendedDictionaries.Cancelled] on
+     * Throws [Failed] with a UI-ready error message, or [Net.Cancelled] on
      * cancellation; the existing dictionary is kept until the new revision imports cleanly, and
      * the temporary download is always deleted afterwards.
      */
@@ -151,7 +150,7 @@ object DictionaryUpdates {
                 RecommendedDictionaries.downloader(update.downloadUrl, archive, keepGoing) { got, whole ->
                     if (whole > 0) progress(got.toDouble() / whole / 2)
                 }
-            } catch (e: RecommendedDictionaries.Cancelled) {
+            } catch (e: Net.Cancelled) {
                 throw e
             } catch (e: Exception) {
                 throw Failed("Couldn't download ${update.title}: ${e.message ?: e.javaClass.simpleName}")
@@ -170,7 +169,7 @@ object DictionaryUpdates {
             }
             val downloadedRevision = if (index.isNull("revision")) "" else index.optString("revision").trim()
             if (downloadedRevision.isNotEmpty() && !isNewerRevision(update.revision, downloadedRevision)) {
-                throw Failed("${update.title} is already the newest revision")
+                throw Failed("${update.title} is already the latest version")
             }
             val before = database.dictionaries()
             val old = before.firstOrNull { it.id == update.id }
@@ -186,7 +185,7 @@ object DictionaryUpdates {
                     replaceId = old.id
                 )
             } catch (e: Exception) {
-                if (!keepGoing()) throw RecommendedDictionaries.Cancelled()
+                if (!keepGoing()) throw Net.Cancelled()
                 throw Failed("Couldn't import the new ${update.title}: ${e.message ?: e.javaClass.simpleName}")
             }
             if (title != old.title) carry(preferences, old.title, title)
@@ -215,28 +214,7 @@ object DictionaryUpdates {
         "reader_dictionary_categories", "reader_dictionary_folds"
     )
 
-    /** Reads at most [limit] bytes from [input] without API 33's InputStream.readNBytes (minSdk is 29). */
-    internal fun readBounded(input: java.io.InputStream, limit: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var left = limit
-        while (left > 0) {
-            val got = input.read(buffer, 0, minOf(buffer.size, left))
-            if (got <= 0) break
-            out.write(buffer, 0, got)
-            left -= got
-        }
-        return out.toByteArray()
-    }
-
-    internal fun fetch(url: String): String? = runCatching {
-        val connection = RecommendedDictionaries.openFollowingRedirects(url, 10_000, 15_000)
-        try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
-            // An index is small: one that is not is no index.
-            connection.inputStream.use { readBounded(it, 1024 * 1024).decodeToString() }
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrNull()
+    /** An index is small: one that is not is no index. */
+    internal fun fetch(url: String): String? =
+        runCatching { Net.text(url, connectMs = 10_000, readMs = 15_000, limit = 1 shl 20) }.getOrNull()
 }

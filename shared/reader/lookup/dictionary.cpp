@@ -5,8 +5,11 @@
 // each function here says which of those it follows; the logic is theirs, step for step.
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
@@ -107,6 +110,8 @@ struct Headword {
     std::vector<std::u16string> reasons;
     bool validated{};
     std::vector<TermEntry> entries;
+    /// How common the word is, by the enabled frequency dictionaries (1: the most common).
+    std::optional<double> rank;
 
     [[nodiscard]] int BestPriority() const {
         int best = std::numeric_limits<int>::max();
@@ -131,6 +136,45 @@ struct Headword {
         return best;
     }
 };
+
+/// Dict::Library::FillerReading: a "reading" of nothing but long-vowel marks, dots and dashes
+/// (what some dictionaries put where there is none) finds no term.
+bool FillerReading(const std::string& reading) {
+    const std::u16string text = Utf16(reading);
+    return !text.empty() && text.find_first_not_of(u"\u30FC\uFF70\u30FB\u301C\uFF5E\u2015\uFF0D\u3000-~ ") == text.npos;
+}
+
+/// The number of one frequency row for a word read `reading` (dictionary.cpp: Frequencies);
+/// nothing when it has none or is for another reading.
+std::optional<double> FrequencyValue(const std::string& data, const std::string& reading) {
+    nlohmann::json value = nlohmann::json::parse(data, nullptr, false);
+    if (value.is_object() && value.contains("frequency")) {
+        const auto of = value.find("reading");
+        const std::string for_reading = of != value.end() && of->is_string() ? of->get<std::string>() : std::string();
+        if (!reading.empty() && !for_reading.empty() &&
+            JapaneseText::KatakanaToHiragana(Utf16(for_reading)) != JapaneseText::KatakanaToHiragana(Utf16(reading))) {
+            return std::nullopt;
+        }
+        nlohmann::json inner = value["frequency"];
+        value = std::move(inner);
+    }
+    if (value.is_object()) {
+        const auto number = value.find("value");
+        return number != value.end() && number->is_number() ? std::optional(number->get<double>()) : std::nullopt;
+    }
+    if (value.is_number()) {
+        return value.get<double>();
+    }
+    if (value.is_string()) {
+        const std::string text = value.get<std::string>();
+        char* end = nullptr;
+        const double number = std::strtod(text.c_str(), &end);
+        if (!text.empty() && end == text.c_str() + text.size()) {
+            return number;
+        }
+    }
+    return std::nullopt;
+}
 
 // ---- Glossaries (glossary.cpp: Plain, OneLine, CollectMarked, CompactContent) ----
 
@@ -417,6 +461,9 @@ std::vector<TermEntry> Dictionary::FindTerms(const std::vector<std::string>& ter
                 if (std::find(seen.begin(), seen.end(), row) != seen.end()) {
                     continue;
                 }
+                if (column[0] == 'r' && FillerReading(Column(statement, 5))) {
+                    continue;
+                }
                 seen.push_back(row);
                 TermEntry entry;
                 entry.dictionary_id = sqlite3_column_int64(statement, 1);
@@ -436,6 +483,30 @@ std::vector<TermEntry> Dictionary::FindTerms(const std::vector<std::string>& ter
             }
             sqlite3_finalize(statement);
         }
+    }
+    return out;
+}
+
+std::vector<Dictionary::FrequencyRow> Dictionary::FindFrequencies(const std::vector<std::string>& expressions) {
+    std::vector<FrequencyRow> out;
+    for (std::size_t from = 0; from < expressions.size(); from += MaxParameters) {
+        const std::size_t count = std::min<std::size_t>(MaxParameters, expressions.size() - from);
+        const std::string sql = "SELECT m.expression, m.dict, m.data FROM term_meta m JOIN dictionaries d ON d.id = m.dict "
+                                "WHERE m.expression IN (" + Placeholders(count) +
+                                ") AND m.mode = 'freq' AND d.enabled = 1 AND d.frequency_mode != 'occurrence-based'";
+        sqlite3_stmt* statement = nullptr;
+        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, nullptr) != SQLITE_OK) {
+            return out;
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::string& expression = expressions[from + i];
+            sqlite3_bind_text(statement, static_cast<int>(i) + 1, expression.data(),
+                              static_cast<int>(expression.size()), SQLITE_TRANSIENT);
+        }
+        while (sqlite3_step(statement) == SQLITE_ROW) {
+            out.push_back({Column(statement, 0), Column(statement, 1), Column(statement, 2)});
+        }
+        sqlite3_finalize(statement);
     }
     return out;
 }
@@ -488,8 +559,9 @@ std::vector<LookupResult> Dictionary::Lookup(const std::string& text, int max_re
             continue;
         }
         const std::u16string source = scan.substr(0, length);
+        const std::u16string following = scan.substr(length, 2);
         for (const std::u16string& variant : Variants(source)) {
-            for (const Deinflection& deinflection : deinflector.Deinflect(variant)) {
+            for (const Deinflection& deinflection : deinflector.Deinflect(variant, following)) {
                 auto found = by_term.find(deinflection.term);
                 if (found == by_term.end()) {
                     found = by_term.emplace(deinflection.term, std::vector<Candidate>{}).first;
@@ -575,6 +647,45 @@ std::vector<LookupResult> Dictionary::Lookup(const std::string& text, int max_re
             confirmed.push_back(headword);
         }
     }
+    // Of two words of the same length, the more common one comes first, by the desktop's rule
+    // (OrderRank in ../desktop/dictionary.cpp): the harmonic mean over the lists that rank the
+    // spelling, each with its smallest figure for this reading; a list that ranks only other
+    // readings of the spelling adds nothing to the sum, which puts this reading after those.
+    std::vector<std::string> expressions;
+    for (const Headword& headword : confirmed) {
+        if (std::find(expressions.begin(), expressions.end(), headword.expression) == expressions.end()) {
+            expressions.push_back(headword.expression);
+        }
+    }
+    const std::vector<FrequencyRow> frequencies = FindFrequencies(expressions);
+    for (Headword& headword : confirmed) {
+        std::vector<std::pair<std::string, double>> smallest; // 0: ranked by that list, not this reading
+        for (const FrequencyRow& row : frequencies) {
+            if (row.expression != headword.expression) {
+                continue;
+            }
+            const std::optional<double> any = FrequencyValue(row.data, std::string());
+            if (!any || *any <= 0) {
+                continue;
+            }
+            auto it = std::find_if(smallest.begin(), smallest.end(),
+                                   [&row](const auto& one) { return one.first == row.dictionary; });
+            if (it == smallest.end()) {
+                it = smallest.insert(smallest.end(), {row.dictionary, 0.0});
+            }
+            const std::optional<double> value = FrequencyValue(row.data, headword.reading);
+            if (value && (it->second == 0 || *value < it->second)) {
+                it->second = *value;
+            }
+        }
+        double sum = 0.0;
+        for (const auto& [list, rank] : smallest) {
+            sum += rank > 0 ? 1.0 / rank : 0.0;
+        }
+        if (sum > 0) {
+            headword.rank = static_cast<double>(smallest.size()) / sum;
+        }
+    }
     std::stable_sort(confirmed.begin(), confirmed.end(), [](const Headword& a, const Headword& b) {
         if (a.source_length != b.source_length) {
             return a.source_length > b.source_length;
@@ -586,6 +697,13 @@ std::vector<LookupResult> Dictionary::Lookup(const std::string& text, int max_re
         }
         if (a.reasons.size() != b.reasons.size()) {
             return a.reasons.size() < b.reasons.size();
+        }
+        // A word no frequency dictionary lists comes after those listed.
+        if (a.rank != b.rank) {
+            if (!a.rank || !b.rank) {
+                return a.rank.has_value();
+            }
+            return *a.rank < *b.rank;
         }
         const int a_priority = a.BestPriority();
         const int b_priority = b.BestPriority();

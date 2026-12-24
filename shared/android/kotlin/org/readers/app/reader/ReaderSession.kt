@@ -11,7 +11,6 @@ import android.os.Looper
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import org.readers.app.reader.cursor.HoverCursor
 import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.dict.NamesDictionaries
@@ -30,7 +29,13 @@ import org.readers.app.reader.ui.PopupKeys
 import org.readers.app.reader.ui.CrtSettings
 
 /** A line after it was counted and stored in the backlog. */
-data class PresentedLine(val line: TextLine, val accounting: LineAccounting, val backlogId: Long)
+data class PresentedLine(
+    val line: TextLine,
+    val accounting: LineAccounting,
+    val backlogId: Long,
+    /** The game's ID for a line out of the backlog; empty for one of the game being read. */
+    val game: String = ""
+)
 
 /** Whether a text profile is active for the running game. */
 data class ProfileStatus(
@@ -52,6 +57,9 @@ object ReaderSession {
         fun onLine(presented: PresentedLine) {}
         fun onProfileStatus(status: ProfileStatus) {}
         fun onActivityChanged() {}
+
+        /** The figures of this session were saved, every quarter of a minute: nothing else changed. */
+        fun onFiguresSaved() {}
         fun onCommand(command: Command) {}
 
         /** What [onScreen] returns changed: text appeared on screen, moved or went away. */
@@ -62,7 +70,7 @@ object ReaderSession {
     }
 
     /** Actions that can be bound to controller buttons. */
-    enum class Command { TOGGLE_PANEL, SENTENCE_CARD, BACKLOG, WORD_CARD, CLOSE_POPUP }
+    enum class Command { TOGGLE_PANEL, SENTENCE_CARD, BACKLOG, WORD_CARD, CLOSE_POPUP, CARD_UNDONE }
 
     /** Sends [command] to whichever overlay holds the reader panel. Any thread. */
     fun dispatch(command: Command) {
@@ -239,7 +247,7 @@ object ReaderSession {
         clearScreenTexts()
         profileStatus = ProfileStatus(key, false, 0, "")
 
-        val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "ReaderWorker") }
+        val executor = SafeWorker("ReaderWorker")
         worker = executor
         val own = java.util.concurrent.atomic.AtomicReference<ActivityTracker?>()
         ownTracker = own
@@ -321,6 +329,11 @@ object ReaderSession {
         executor?.execute {
             val ending = own?.getAndSet(null)
             ending?.flush()
+            // Time the game was played with no new text is not reading.
+            ending?.currentSessionId?.let { id ->
+                runCatching { database?.recalculateReadingTime(ending.idleTimeoutMs, only = id) }
+                    .onFailure { android.util.Log.w("Reader", "reading time not recalculated", it) }
+            }
             if (tracker === ending) tracker = null
         }
         executor?.shutdown()
@@ -572,6 +585,42 @@ object ReaderSession {
     }
 
     /**
+     * Recalculates the time read in every session but the one a game is open in
+     * ([ReaderDatabase.recalculateReadingTime]). Not on the main thread.
+     */
+    fun recalculateReadingTime(context: Context): ReaderDatabase.Recalculated {
+        val db = database(context)
+        val idle = ReaderSettings(context).idleTimeoutMs
+        return onWorkerAndWait({ db.recalculateReadingTime(idle) }) { db.recalculateReadingTime(idle, skip = tracker?.currentSessionId) }
+            .also { main.post { listeners.forEach { it.onActivityChanged() } } }
+    }
+
+    /** Puts every session's time back as it was counted: how many had been changed. Not on the main thread. */
+    fun restoreReadingTime(context: Context): Int {
+        val db = database(context)
+        return onWorkerAndWait({ db.restoreReadingTime() }) {
+            db.restoreReadingTime().also {
+                tracker?.reload()
+                publishActivity()
+            }
+        }.also { main.post { listeners.forEach { it.onActivityChanged() } } }
+    }
+
+    /**
+     * A change to the kept statistics ([ReaderDatabase.deleteReading], [ReaderDatabase.restoreReading])
+     * with the running game's unsaved figures saved first and read again after. Not on the main thread.
+     */
+    fun <T> changeReading(context: Context, change: (ReaderDatabase) -> T): T {
+        val db = database(context)
+        return onWorkerAndWait({ change(db) }) {
+            change(db).also {
+                tracker?.reset()
+                publishActivity()
+            }
+        }.also { main.post { listeners.forEach { it.onActivityChanged() } } }
+    }
+
+    /**
      * Runs [task] on the session's worker, with its tracker's unsaved figures saved first, and
      * waits for it; [alone] where no game runs here (or its session is ending), with the database
      * only. What either throws is thrown here.
@@ -772,7 +821,7 @@ object ReaderSession {
                 if (now - lastFlush > FLUSH_INTERVAL_MS) {
                     tracker?.flush()
                     lastFlush = now
-                    main.post { listeners.forEach { it.onActivityChanged() } }
+                    main.post { listeners.forEach { it.onFiguresSaved() } }
                 }
             }
             main.postDelayed(this, HEARTBEAT_MS)

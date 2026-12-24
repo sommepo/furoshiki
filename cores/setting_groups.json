@@ -104,6 +104,7 @@
       "dc.fast_loading",
       "psp.io_timing", "psp.cache_iso",
       "ps2.fast_cdvd", "ps2.precache"
-    ]}
+    ]},
+    {"name": "Anki", "keys": ["anki.deck", "anki.tags"]}
   ]
 }

@@ -228,7 +228,7 @@ private:
     [[nodiscard]] bool KeptByPopup(const QPointF& position,
                                    const ReaderApp::PlacedText::Hit& hit) const;
     void LookUp(const ReaderApp::PresentedLine& presented, int offset, const QRectF& rows,
-                qreal near_x, bool quiet, int longest = -1);
+                qreal near_x, bool quiet, int longest = -1, int count_after = LookupFlow::CountAfterMs);
     [[nodiscard]] LookupFlow::Anchor AnchorFor(const QRectF& rows, qreal near_x) const;
     void UpdateMarks();
     void UpdateSessionLine();
@@ -381,6 +381,8 @@ private:
     ReaderApp::WordWalk::Span read_span;
     /// The newest line the cursor was put on, and the word last looked up for it.
     qint64 read_landed_for{-1};
+    /// The cursor waits where it was put for a new line: nobody has moved it since.
+    bool read_landed{};
     qint64 read_looked_line{-1};
     ReaderApp::WordWalk::Span read_looked;
     QTimer read_timer;

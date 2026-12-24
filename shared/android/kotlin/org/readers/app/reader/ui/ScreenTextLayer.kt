@@ -252,16 +252,16 @@ class ScreenTextLayer(
         invalidate()
     }
 
-    private fun hitAt(x: Float, y: Float): PlacedText.Hit {
-        var box: PlacedText.Hit? = null
-        for (text in placed) {
-            when (val hit = text.hit(x, y)) {
-                is PlacedText.Hit.OnCharacter -> return hit
-                is PlacedText.Hit.Box -> if (box == null) box = hit
-                PlacedText.Hit.Outside -> {}
-            }
-        }
-        return box ?: PlacedText.Hit.Outside
+    private fun hitAt(x: Float, y: Float): PlacedText.Hit = PlacedText.hitAmong(placed, x, y)
+
+    /** Whether the character is a space: there is no word to look up there. */
+    private fun onSpace(hit: PlacedText.Hit.OnCharacter): Boolean =
+        hit.text.presented.line.text.getOrNull(hit.character.offset)?.isWhitespace() == true
+
+    private fun textOf(hit: PlacedText.Hit?): PlacedText? = when (hit) {
+        is PlacedText.Hit.OnCharacter -> hit.text
+        is PlacedText.Hit.Box -> hit.text
+        else -> null
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -318,14 +318,15 @@ class ScreenTextLayer(
                 downOnPicture = false
                 if (!moved) {
                     val held = event.eventTime - downTime >= longPress
+                    val besideWords = hit is PlacedText.Hit.Box || hit is PlacedText.Hit.OnCharacter && onSpace(hit)
                     when {
                         onPicture -> listener?.onPictureTap()
                         hit is PlacedText.Hit.OnCharacter && playing && !gameTakesTouch() && isAnswer(hit) && !held ->
                             listener?.onAnswerTap(hit.text, answerAt(hit.text, hit.character))
-                        hit is PlacedText.Hit.OnCharacter -> listener?.onCharacterTap(hit.text, hit.character)
-                        hit is PlacedText.Hit.Box && playing && !gameTakesTouch() && !hit.text.presented.line.isChoice ->
+                        besideWords && playing && !gameTakesTouch() && !textOf(hit)!!.presented.line.isChoice ->
                             listener?.onPictureTap()
-                        hit is PlacedText.Hit.Box -> listener?.onBoxTap(hit.text)
+                        besideWords -> listener?.onBoxTap(textOf(hit)!!)
+                        hit is PlacedText.Hit.OnCharacter -> listener?.onCharacterTap(hit.text, hit.character)
                         else -> {}
                     }
                 }

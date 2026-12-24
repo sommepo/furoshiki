@@ -99,6 +99,15 @@ public:
     [[nodiscard]] static std::string Unpack(const void* blob, std::size_t size);
 
 private:
+    /// One rank-based frequency row of an enabled dictionary: the word, the
+    /// dictionary and the row's JSON.
+    struct FrequencyRow {
+        std::string expression;
+        std::string dictionary;
+        std::string data;
+    };
+    [[nodiscard]] std::vector<FrequencyRow> FindFrequencies(const std::vector<std::string>& expressions);
+
     sqlite3* db = nullptr;
     /// Whether the file knows scopes (version 2 of its tables): an older one has none.
     bool has_scope = false;

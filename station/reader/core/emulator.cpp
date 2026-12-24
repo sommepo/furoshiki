@@ -216,9 +216,6 @@ void GameStarted(const std::string& game_id, const std::string& title, CDImage* 
 std::string g_synced_game;
 
 std::string DeviceName() {
-#if defined(__ANDROID__)
-    return "Android";
-#else
     const char* name = std::getenv("COMPUTERNAME");
     if (name == nullptr || *name == '\0') {
         name = std::getenv("HOSTNAME");
@@ -239,7 +236,6 @@ std::string DeviceName() {
             return host;
         }
     }
-#endif
     return "Computer";
 #endif
 }
@@ -427,6 +423,12 @@ void OnMemoryCardWritten(const std::string& path) {
 #else
     (void)path;
 #endif
+}
+
+void OnMemoryCardWriteFailed(const std::string&) {} // memory_card.cpp says it on the picture
+
+void OnMemoryCardUnreadable(const std::string& path) {
+    g_host_interface->ReportFormattedError("The memory card can't be read: %s", path.c_str());
 }
 
 std::string MemoryCardPathOf(const std::string& game_id) {

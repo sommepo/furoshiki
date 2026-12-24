@@ -84,8 +84,8 @@ object Console {
         yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        touchAll = listOf("up", "down", "left", "right", "y", "a", "b", "x", "start"),
-        touchLeft = setOf("up", "down", "left", "right"),
+        touchAll = listOf("up", "down", "left", "right", "l", "y", "a", "b", "x", "start", "r"),
+        touchLeft = setOf("up", "down", "left", "right", "l"),
         touchFace = listOf("y", "b", "a", "x"),
         touchButtons = mapOf(
             "up" to TouchButtons.Button(4, "▲", 0xFFE8ECF2.toInt()),
@@ -97,6 +97,9 @@ object Console {
             "x" to TouchButtons.Button(1, "X", 0xFFFFD54F.toInt()),
             "y" to TouchButtons.Button(9, "Y", 0xFF6EE7A8.toInt()),
             "start" to TouchButtons.Button(3, "START", 0xFFE8ECF2.toInt()),
+            // The triggers: libretro's L2 and R2.
+            "l" to TouchButtons.Button(12, "L", 0xFFE8ECF2.toInt()),
+            "r" to TouchButtons.Button(13, "R", 0xFFE8ECF2.toInt()),
         ),
     )
 
@@ -112,8 +115,8 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        touchAll = listOf("up", "down", "left", "right", "l", "r", "y", "a", "b", "x", "select", "start"),
-        touchLeft = setOf("up", "down", "left", "right", "l"),
+        touchAll = listOf("up", "down", "left", "right", "l", "zl", "r", "zr", "y", "a", "b", "x", "select", "start"),
+        touchLeft = setOf("up", "down", "left", "right", "l", "zl"),
         touchFace = listOf("x", "a", "b", "y"),
         touchButtons = mapOf(
             "up" to TouchButtons.Button(4, "▲", 0xFFE8ECF2.toInt()),
@@ -122,6 +125,8 @@ object Console {
             "right" to TouchButtons.Button(7, "▶", 0xFFE8ECF2.toInt()),
             "l" to TouchButtons.Button(10, "L", 0xFFE8ECF2.toInt()),
             "r" to TouchButtons.Button(11, "R", 0xFFE8ECF2.toInt()),
+            "zl" to TouchButtons.Button(12, "ZL", 0xFFE8ECF2.toInt()),
+            "zr" to TouchButtons.Button(13, "ZR", 0xFFE8ECF2.toInt()),
             "a" to TouchButtons.Button(8, "A", 0xFFE8ECF2.toInt()),
             "b" to TouchButtons.Button(0, "B", 0xFFE8ECF2.toInt()),
             "x" to TouchButtons.Button(9, "X", 0xFFE8ECF2.toInt()),
@@ -144,10 +149,10 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        touchAll = THREE_DS.touchAll,
-        touchLeft = THREE_DS.touchLeft,
+        touchAll = THREE_DS.touchAll - setOf("zl", "zr"),
+        touchLeft = THREE_DS.touchLeft - "zl",
         touchFace = THREE_DS.touchFace,
-        touchButtons = THREE_DS.touchButtons,
+        touchButtons = THREE_DS.touchButtons - setOf("zl", "zr"),
     )
 
     private val PLAYSTATION = Info(
@@ -251,9 +256,13 @@ object Console {
     )
 
 
+    /** R2 skips in the PC engines' cores; in System 4 it turns the mouse wheel forward. */
+    private val R2 = mapOf("r2" to TouchButtons.Button(13, "R2", 0xFFE8ECF2.toInt()))
+
     /**
      * AliceSoft's System 4 games (xsystem4's core): a PC game, played by touch as with a mouse.
-     * Its buttons are libretro's bits: A is Enter, B the right button, R holds Ctrl to skip.
+     * Its buttons are libretro's bits: A is Enter, B the right button, R holds Ctrl to skip,
+     * L and R2 turn the mouse wheel (L opens the backlog).
      */
     private val SYSTEM4 = Info(
         key = "system4",
@@ -267,10 +276,10 @@ object Console {
         yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        touchAll = listOf("up", "down", "left", "right", "r", "a", "b", "start"),
-        touchLeft = setOf("up", "down", "left", "right"),
+        touchAll = listOf("up", "down", "left", "right", "l", "r", "a", "b", "start", "r2"),
+        touchLeft = setOf("up", "down", "left", "right", "l"),
         touchFace = listOf("r", "a", "b", "start"),
-        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") },
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "l", "r", "a", "b", "start") } + R2,
     )
 
     /**
@@ -289,15 +298,82 @@ object Console {
         yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
         pressMs = 80L,
         pickStepMs = 220L,
-        touchAll = listOf("up", "down", "left", "right", "r", "b", "a", "start"),
+        touchAll = listOf("up", "down", "left", "right", "r", "b", "a", "start", "r2"),
         touchLeft = setOf("up", "down", "left", "right"),
         touchFace = listOf("r", "b", "a", "start"),
-        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") },
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") } + R2,
+    )
+
+    /**
+     * Lucifen games (the Lucifen core): a PC game, played by touch as with a mouse. Its
+     * buttons are libretro's bits: B (south) confirms, A (east) cancels, R2 skips.
+     */
+    private val LUCIFEN = Info(
+        key = "lucifen",
+        appName = "lucifen",
+        appKey = "lucifen",
+        mediaPrefix = "lucifen_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "ORE_TUBA.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/lucifen/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "r", "b", "a", "start", "r2"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("r", "b", "a", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") } + R2,
+    )
+
+    /**
+     * KiriKiri games (the KiriKiri core): a PC game, played by touch as with a mouse. Its
+     * buttons are libretro's bits: B (south) confirms, A (east) is the right mouse button, R2 skips.
+     */
+    private val KIRIKIRI = Info(
+        key = "kirikiri",
+        appName = "kirikiri",
+        appKey = "kirikiri",
+        mediaPrefix = "kirikiri_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "MY_GAME.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/kirikiri/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "r", "b", "a", "start", "r2"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("r", "b", "a", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "r", "a", "b", "start") } + R2,
+    )
+
+    /**
+     * NScripter games (the NScripter core): a PC game, played by touch as with a mouse. Its
+     * buttons are libretro's bits: B (south) confirms, A (east) is the right mouse button, L and R are
+     * the mouse wheel (L opens the backlog), R2 skips.
+     */
+    private val NSCRIPTER = Info(
+        key = "nscripter",
+        appName = "nscripter",
+        appKey = "nscripter",
+        mediaPrefix = "nscripter_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "MY_GAME.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nscripter/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "l", "b", "a", "start", "r2"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("l", "b", "a", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "l", "a", "b", "start") } + R2,
     )
 
     private val TABLE = listOf(
         PSP, DREAMCAST, THREE_DS, PLAYSTATION, PS2, VITA, DS,
-        SYSTEM4, BGI,
+        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER,
     ).associateBy { it.key }
 
     /** Before a game: any console's ID, so that the reader's screens list every game's script. */
@@ -319,8 +395,8 @@ object Console {
             scriptExample = "", gamePage = { "" }, scriptIndexUrl = "",
             yes = bit(8), no = bit(0), up = bit(4), down = bit(5), left = bit(6), right = bit(7),
             pressMs = 80L, pickStepMs = 220L,
-            touchAll = THREE_DS.touchAll, touchLeft = THREE_DS.touchLeft, touchFace = THREE_DS.touchFace,
-            touchButtons = THREE_DS.touchButtons.mapValues { (_, button) -> button.copy(code = bit(button.code)) },
+            touchAll = DS.touchAll, touchLeft = DS.touchLeft, touchFace = DS.touchFace,
+            touchButtons = DS.touchButtons.mapValues { (_, button) -> button.copy(code = bit(button.code)) },
             pad = pad,
         )
     }

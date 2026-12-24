@@ -13,11 +13,5 @@ enum class Hotkey(val button: Int) {
     QUICKLOAD(10006),
     TURBO_LIMIT(10007),
     ENABLE(10008),
-    COMBO_BUTTON(10009),
-
-    // Reader fork
-    READER_PANEL(10010),
-    READER_CARD(10011),
-    READER_BACKLOG(10012),
-    READER_CURSOR(10013)
+    COMBO_BUTTON(10009)
 }

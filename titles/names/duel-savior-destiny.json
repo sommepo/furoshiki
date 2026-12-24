@@ -1,0 +1,317 @@
+{
+ "source": {
+  "vndb": "v309",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c8673",
+   "kind": "person",
+   "name": "当真 大河",
+   "family": "当真",
+   "given": "大河",
+   "reading": "とうま たいが",
+   "family_reading": "とうま",
+   "given_reading": "たいが",
+   "romaji": "Touma Taiga",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10297",
+   "kind": "person",
+   "name": "当真 未亜",
+   "family": "当真",
+   "given": "未亜",
+   "reading": "とうま みあ",
+   "family_reading": "とうま",
+   "given_reading": "みあ",
+   "romaji": "Touma Mia",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10298",
+   "kind": "person",
+   "name": "リリィ・シアフィールド",
+   "reading": "リリィ・シアフィールド",
+   "romaji": "Lilly Sheerfield",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10299",
+   "kind": "person",
+   "name": "リコ・リス",
+   "reading": "リコ・リス",
+   "romaji": "Rico-Risu",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10300",
+   "kind": "person",
+   "name": "ナナシ",
+   "reading": "ナナシ",
+   "romaji": "Nanashi",
+   "aliases": [
+    {
+     "text": "名無し",
+     "reading": "ななし"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10301",
+   "kind": "person",
+   "name": "ベリオ・トロープ",
+   "reading": "ベリオ・トロープ",
+   "romaji": "Berio Trope",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10302",
+   "kind": "person",
+   "name": "クレア",
+   "reading": "クレア",
+   "romaji": "Clea",
+   "aliases": [
+    {
+     "text": "クレシーダ・バーンフリート",
+     "reading": "クレシーダ・バーンフリート"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c9234",
+   "kind": "person",
+   "name": "ヒイラギ・カエデ",
+   "reading": "ヒイラギ・カエデ",
+   "romaji": "Hiiragi Kaede",
+   "aliases": [
+    {
+     "text": "柊 カエデ",
+     "reading": "ひいらぎ カエデ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10303",
+   "kind": "person",
+   "name": "ミュリエル・シアフィールド",
+   "reading": "ミュリエル・シアフィールド",
+   "romaji": "Muriel Sheerfield",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10304",
+   "kind": "person",
+   "name": "ブラック・パピヨン",
+   "reading": "ブラック・パピヨン",
+   "romaji": "Black Papillon",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c10305",
+   "kind": "person",
+   "name": "セルビウム・ボルト",
+   "reading": "セルビウム・ボルト",
+   "romaji": "Cellubium Bolt",
+   "aliases": [
+    {
+     "text": "セル",
+     "reading": "セル"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10306",
+   "kind": "person",
+   "name": "ダリア・クラフォード",
+   "reading": "ダリア・クラフォード",
+   "romaji": "Daria Craford",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10307",
+   "kind": "person",
+   "name": "ダウニー・リード",
+   "reading": "ダウニー・リード",
+   "romaji": "Dawny Reed",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10308",
+   "kind": "person",
+   "name": "ロベリア・リード",
+   "reading": "ロベリア・リード",
+   "romaji": "Lobelia Reed",
+   "aliases": [
+    {
+     "text": "ダークナイト",
+     "reading": "ダークナイト"
+    },
+    {
+     "text": "ネクロマンサー",
+     "reading": "ネクロマンサー"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c10309",
+   "kind": "person",
+   "name": "ルビナス・フローリアス",
+   "reading": "ルビナス・フローリアス",
+   "romaji": "Rubinas Floriace",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c10310",
+   "kind": "person",
+   "name": "シェザル",
+   "reading": "シェザル",
+   "romaji": "Shezall",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10311",
+   "kind": "person",
+   "name": "シェザル",
+   "reading": "シェザル",
+   "romaji": "Shezall",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c10312",
+   "kind": "person",
+   "name": "ムドウ",
+   "reading": "ムドウ",
+   "romaji": "Mudou",
+   "aliases": [
+    {
+     "text": "八虐 無道",
+     "reading": "はちぎゃく むどう"
+    },
+    {
+     "text": "悪逆のムドウ",
+     "reading": "あくぎゃくのムドウ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c10313",
+   "kind": "person",
+   "name": "イムニティ",
+   "reading": "イムニティ",
+   "romaji": "Imnty",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c8450",
+   "kind": "person",
+   "name": "相馬 透",
+   "family": "相馬",
+   "given": "透",
+   "reading": "そうま とおる",
+   "family_reading": "そうま",
+   "given_reading": "とおる",
+   "romaji": "Souma Tooru",
+   "aliases": [
+    {
+     "text": "水坂 信一"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:水坂 信一"
+   ]
+  },
+  {
+   "id": "c8457",
+   "kind": "person",
+   "name": "リャン",
+   "reading": "リャン",
+   "romaji": "Liang",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

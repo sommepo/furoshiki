@@ -1,0 +1,145 @@
+{
+  "about": "What both apps' OCR rules answer (shared/ocr/ocr_text.h, ocr_watch.h). A line is [text, left, top, size of a character, upright]; a watch's look is [picture, time in ms, answer], the picture made by the test: 'marks N' has N light blocks, 'outlined' a band of black and white dots as bright as the background it lies on.",
+  "clean": [
+    {
+      "size": [400, 200],
+      "lines": [["今日はいい天気だ。▼", 20, 100, 20, false], ["きょう", 20, 86, 8, false], ["アリス", 20, 60, 20, false], ["12:00", 250, 5, 10, false]],
+      "out": ["アリス", "今日はいい天気だ。"],
+      "first_box": [0.05, 0.3, 0.05, 0.1]
+    },
+    {"size": [200, 200], "lines": [["ふたつめ", 100, 10, 20, true], ["一行目です", 140, 10, 20, true], ["いちぎょうめ", 162, 10, 8, true]], "out": ["一行目です", "ふたつめ"]},
+    {
+      "size": [600, 200],
+      "lines": [["お待ちしておりました。", 20, 100, 20, false], ["っ", 245, 112, 18, false], ["よくぞお越しくださいました。のこ", 20, 130, 20, false]],
+      "out": ["お待ちしておりました。", "よくぞお越しくださいました。"]
+    },
+    {
+      "size": [640, 360],
+      "lines": [["しせん", 140, 70, 10, false], ["私は視線をそらした。", 100, 82, 20, false], ["▼", 310, 82, 20, false], ["SAVE LOAD", 100, 200, 20, false]],
+      "out": ["私は視線をそらした。"]
+    },
+    {"size": [640, 360], "lines": [["𠮟られた　その 後で", 10, 10, 20, false]], "out": ["𠮟られたその後で"]},
+    {"size": [640, 360], "lines": [["はい。4", 10, 10, 20, false], ["次です。ー▼", 10, 50, 20, false]], "out": ["はい。", "次です。"]},
+    {"size": [640, 360], "lines": [["ふりがな", 10, 10, 20, false], ["本文です", 10, 40, 20, false]], "out": ["ふりがな", "本文です"]},
+    {"size": [640, 360], "lines": [["右の行", 200, 12, 20, false], ["左の行", 10, 10, 20, false]], "out": ["左の行", "右の行"]},
+    {"size": [640, 360], "lines": [["縦の行", 200, 10, 20, true], ["横の行", 10, 100, 20, false]], "out": ["縦の行", "横の行"]},
+    {"size": [640, 360], "lines": [["▼", 10, 10, 20, false], ["12:00", 10, 40, 20, false]], "out": []},
+    {"size": [10, 10], "lines": [], "out": []}
+  ],
+  "stray": [
+    ["お聞きくださいませ。4", "お聞きくださいませ。"],
+    ["ございます。。、", "ございます。"],
+    ["「はい」1", "「はい」"],
+    ["ＦＩＬＥ38", "ＦＩＬＥ38"],
+    ["第3話", "第3話"],
+    ["ませ。・", "ませ。"],
+    ["ませ。ー", "ませ。"],
+    ["「はい。」", "「はい。」"],
+    ["本当？！", "本当？！"],
+    ["行こう。次", "行こう。次"], ["行こう。𠮟", "行こう。𠮟"],
+    ["。", "。"],
+    ["", ""]
+  ],
+  "after_end": [["ました。のこ", 2], ["ました。・人", 2], ["「はい。」", 0], ["それは", 0], ["はい。それで、彼は", 0], ["行こう。", 0]],
+  "same": [
+    ["今日はいい天気ですね本当に", "今日はいい天気ですね本当に", true],
+    ["今日はいい天気ですね本当に", "今日はいい天気ですわ本当に", true],
+    ["はい", "いい", false],
+    ["今日はいい天気ですね本当に", "明日は悪い天気ですわ本当に", false],
+    ["……お待ちしておりました。っよくぞお越しくださいました。", "……お待ちしておりました。つよくぞお越しくださいました。", true],
+    ["……お待ちしておりました。よくぞお越しくださいました。", "……お待ちしておりました。つよくぞお越しくださいました。", true],
+    ["はい。", "いいえ。", false],
+    ["まず こちらのゲームですが", "まず こちらのゲームですがオートセーブに対応しております。", false],
+    ["𠮟られた𠮟られた", "𠮟られた𠮟られて", true],
+    ["𠮟られた", "𠮟られて", false],
+    ["", "", true],
+    ["", "はい", false]
+  ],
+  "japanese": [["abc。あ", true], ["12:00 HP", false], ["𠮟", false], ["々", true], ["ｱ", true], ["、。", false], ["", false]],
+  "id": [["", "ocr:cbf29ce484222325"], ["今日は", "ocr:d4ae91fb78593825"], ["𠮟る", "ocr:6f08fe2aa373918"], ["……お待ちしておりました。", "ocr:7fd1d305a7ffdd3d"]],
+  "watch": [
+    {
+      "what": "read only once a change has settled",
+      "settle": 300,
+      "early": 0,
+      "looks": [
+        ["marks 1", 0, "wait"],
+        ["marks 1", 250, "wait"],
+        ["marks 1", 300, "read"],
+        ["marks 1", 5000, "wait"],
+        ["marks 2", 5250, "changed"],
+        ["marks 3", 5500, "wait"],
+        ["marks 4", 5750, "wait"],
+        ["marks 4", 6000, "wait"],
+        ["marks 4", 6050, "read"],
+        ["marks 5", 6300, "changed"],
+        ["marks 4", 6550, "wait"],
+        ["marks 4", 9000, "wait"]
+      ],
+      "changing_since": [0, 0, -1, -1, 5250, 5250, 5250, 5250, -1, 6300, -1, -1]
+    },
+    {
+      "what": "read ahead once while it settles",
+      "settle": 350,
+      "early": 150,
+      "looks": [
+        ["marks 1", 0, "wait"],
+        ["marks 1", 200, "early"],
+        ["marks 1", 400, "read"],
+        ["marks 2", 1000, "changed"],
+        ["marks 3", 1100, "wait"],
+        ["marks 3", 1200, "wait"],
+        ["marks 3", 1300, "early"],
+        ["marks 3", 1400, "wait"],
+        ["marks 3", 1500, "read"],
+        ["marks 3", 1600, "wait"]
+      ]
+    },
+    {
+      "what": "never read ahead without the time for it",
+      "settle": 350,
+      "early": 0,
+      "looks": [["marks 1", 0, "wait"], ["marks 1", 100, "wait"], ["marks 1", 200, "wait"], ["marks 1", 300, "wait"], ["marks 1", 400, "read"]]
+    },
+    {
+      "what": "an area that never rests is read anyway",
+      "settle": 300,
+      "longest": 1000,
+      "early": 0,
+      "looks": [
+        ["marks 1", 0, "wait"],
+        ["marks 1", 400, "read"],
+        ["marks 5", 600, "changed"],
+        ["marks 2", 800, "wait"],
+        ["marks 5", 1000, "wait"],
+        ["marks 2", 1200, "wait"],
+        ["marks 5", 1400, "wait"],
+        ["marks 2", 1600, "read"],
+        ["marks 5", 1800, "changed"],
+        ["forget", 1900, "wait"],
+        ["marks 5", 2000, "wait"],
+        ["marks 5", 2400, "read"]
+      ]
+    },
+    {
+      "what": "outlined text as bright as its background",
+      "settle": 350,
+      "early": 0,
+      "looks": [["marks 0", 0, "wait"], ["marks 0", 400, "read"], ["outlined", 600, "changed"], ["outlined", 1000, "read"], ["outlined", 1100, "wait"]]
+    },
+    {
+      "what": "what lies under the app's own marks counts as unchanged",
+      "settle": 350,
+      "early": 0,
+      "looks": [
+        ["marks 1", 0, "wait"],
+        ["marks 1", 400, "read"],
+        ["marks 1 + hidden", 600, "wait"],
+        ["marks 1 + hidden", 1200, "wait"],
+        ["marks 2 + hidden", 1300, "changed"],
+        ["marks 2", 1400, "wait"],
+        ["marks 2", 1800, "read"]
+      ]
+    }
+  ]
+}

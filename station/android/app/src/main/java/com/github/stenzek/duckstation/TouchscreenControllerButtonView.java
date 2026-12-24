@@ -121,12 +121,6 @@ public final class TouchscreenControllerButtonView extends View {
         mAutoFireSlot = slot;
     }
 
-    // Reader fork: whether the button is a hotkey (the pause menu's), which stays while the
-    // reader plays the game by touch.
-    public boolean isHotkey() {
-        return mHotkey != Hotkey.NONE;
-    }
-
     public void setHotkey(Hotkey hotkey) {
         mHotkey = hotkey;
     }

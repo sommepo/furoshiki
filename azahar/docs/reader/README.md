@@ -16,9 +16,8 @@ It only does this for games that have a **text profile** (see
 ## Install
 
 The app is called **Azahar Reader** and has its own application ID, so it installs
-beside regular Azahar and does not replace it. Build it with
-`tools/reader/build-android.sh`; the APK is written to
-`src/android/app/build/outputs/apk/vanilla/relWithDebInfo/`.
+beside regular Azahar and does not replace it. It runs on Windows and Linux
+([desktop.md](desktop.md)); on Android, play these games in Furoshiki.
 
 On first start, choose a user folder as in Azahar. Choosing the folder your Azahar
 already uses shares saves and settings between the two apps (do not run both at once). The

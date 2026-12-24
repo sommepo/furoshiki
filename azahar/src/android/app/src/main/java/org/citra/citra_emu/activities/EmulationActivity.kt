@@ -45,8 +45,6 @@ import org.citra.citra_emu.features.settings.model.view.InputBindingSetting
 import org.citra.citra_emu.fragments.EmulationFragment
 import org.citra.citra_emu.fragments.MessageDialogFragment
 import org.citra.citra_emu.model.Game
-import org.citra.citra_emu.reader.ReaderGlue
-import org.citra.citra_emu.reader.cursor.HoverCursor
 import org.citra.citra_emu.ui.main.MainActivity
 import org.citra.citra_emu.utils.BuildUtil
 import org.citra.citra_emu.utils.CitraDirectoryUtils
@@ -481,39 +479,21 @@ class EmulationActivity : AppCompatActivity() {
         }
 
         // Circle-Pad and C-Stick status
-        // Reader fork: while the reader's cursor is held, the sticks move it instead.
-        if (!ReaderGlue.onStick(
-                NativeLibrary.ButtonType.STICK_LEFT,
-                axisValuesCirclePad[0],
-                axisValuesCirclePad[1]
-            )
-        ) {
-            NativeLibrary.onGamePadMoveEvent(
-                input.descriptor,
-                NativeLibrary.ButtonType.STICK_LEFT,
-                axisValuesCirclePad[0],
-                axisValuesCirclePad[1]
-            )
-        }
-        if (!ReaderGlue.onStick(
-                NativeLibrary.ButtonType.STICK_C,
-                axisValuesCStick[0],
-                axisValuesCStick[1]
-            )
-        ) {
-            NativeLibrary.onGamePadMoveEvent(
-                input.descriptor,
-                NativeLibrary.ButtonType.STICK_C,
-                axisValuesCStick[0],
-                axisValuesCStick[1]
-            )
-        }
+        NativeLibrary.onGamePadMoveEvent(
+            input.descriptor,
+            NativeLibrary.ButtonType.STICK_LEFT,
+            axisValuesCirclePad[0],
+            axisValuesCirclePad[1]
+        )
+        NativeLibrary.onGamePadMoveEvent(
+            input.descriptor,
+            NativeLibrary.ButtonType.STICK_C,
+            axisValuesCStick[0],
+            axisValuesCStick[1]
+        )
 
         // Triggers L/R and ZL/ZR
-        if (isTriggerPressedLMapped &&
-            // Reader fork: not the game's when it holds the reader's cursor.
-            !ReaderGlue.onButton(NativeLibrary.ButtonType.TRIGGER_L, isTriggerPressedL, HoverCursor.SOURCE_AXIS)
-        ) {
+        if (isTriggerPressedLMapped) {
             NativeLibrary.onGamePadEvent(
                 NativeLibrary.TOUCHSCREEN_DEVICE,
                 NativeLibrary.ButtonType.TRIGGER_L,
@@ -524,10 +504,7 @@ class EmulationActivity : AppCompatActivity() {
                 }
             )
         }
-        if (isTriggerPressedRMapped &&
-            // Reader fork: not the game's when it holds the reader's cursor.
-            !ReaderGlue.onButton(NativeLibrary.ButtonType.TRIGGER_R, isTriggerPressedR, HoverCursor.SOURCE_AXIS)
-        ) {
+        if (isTriggerPressedRMapped) {
             NativeLibrary.onGamePadEvent(
                 NativeLibrary.TOUCHSCREEN_DEVICE,
                 NativeLibrary.ButtonType.TRIGGER_R,
@@ -538,10 +515,7 @@ class EmulationActivity : AppCompatActivity() {
                 }
             )
         }
-        if (isTriggerPressedZLMapped &&
-            // Reader fork: not the game's when it holds the reader's cursor.
-            !ReaderGlue.onButton(NativeLibrary.ButtonType.BUTTON_ZL, isTriggerPressedZL, HoverCursor.SOURCE_AXIS)
-        ) {
+        if (isTriggerPressedZLMapped) {
             NativeLibrary.onGamePadEvent(
                 NativeLibrary.TOUCHSCREEN_DEVICE,
                 NativeLibrary.ButtonType.BUTTON_ZL,
@@ -552,10 +526,7 @@ class EmulationActivity : AppCompatActivity() {
                 }
             )
         }
-        if (isTriggerPressedZRMapped &&
-            // Reader fork: not the game's when it holds the reader's cursor.
-            !ReaderGlue.onButton(NativeLibrary.ButtonType.BUTTON_ZR, isTriggerPressedZR, HoverCursor.SOURCE_AXIS)
-        ) {
+        if (isTriggerPressedZRMapped) {
             NativeLibrary.onGamePadEvent(
                 NativeLibrary.TOUCHSCREEN_DEVICE,
                 NativeLibrary.ButtonType.BUTTON_ZR,

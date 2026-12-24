@@ -42,7 +42,7 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
    --halo is the ground without its alpha (popup.js, seeThroughGround). */
 .popup { text-shadow: 1px 0 var(--halo, transparent), -1px 0 var(--halo, transparent),
   0 1px var(--halo, transparent), 0 -1px var(--halo, transparent); }
-.key-mark, .tab.inked, .card { text-shadow: none; }
+.key-mark, .tab.inked, .card, .own-ground { text-shadow: none; }
 .popup.translucent {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
@@ -82,6 +82,30 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
 .headword rt { display: none; font-size: 0.62em; font-weight: 400; color: var(--text); }
 .reading, .frequency, .lookups, .number, .notes, .dictionary-name, .pitch { color: var(--dim); font-size: calc(11px * var(--scale)); }
 .reasons, .pitch { color: var(--accent); font-size: calc(11px * var(--scale)); }
+/* An inflected word's label opens into the word's parts (popup.js, breakdown). */
+button.reasons {
+  font: inherit; font-size: calc(11px * var(--scale)); letter-spacing: inherit; text-transform: inherit; text-align: left;
+  background: none; border: 0; margin: calc(-6px * var(--scale)) 0; padding: calc(6px * var(--scale)) 0; cursor: pointer;
+}
+.reasons-said { text-decoration: underline dotted color-mix(in srgb, currentColor 65%, transparent); text-underline-offset: 0.3em; }
+.breakdown { margin: calc(6px * var(--scale)) 0 calc(8px * var(--scale)); }
+/* Closed: out of the layout, still drawn where it was while the meanings go back over it. */
+.breakdown.leaving { position: absolute; left: 0; right: 0; margin: 0; pointer-events: none; }
+.parts { display: flex; flex-wrap: wrap; align-items: stretch; gap: calc(3px * var(--scale)) calc(4px * var(--scale)); }
+.part {
+  display: flex; flex-direction: column; font: inherit; color: var(--text); text-align: left;
+  background: none; border: 0; border-bottom: calc(2px * var(--scale)) solid var(--edge);
+  padding: 0 calc(5px * var(--scale)) calc(3px * var(--scale)); cursor: pointer;
+}
+.part.stem { cursor: default; border-color: transparent; color: var(--dim); padding-left: 0; }
+.part.on { border-color: var(--accent); }
+.part-text { font-size: calc(16px * var(--scale)); font-weight: 500; line-height: 1.4; }
+.part-means { font-size: calc(11px * var(--scale)); line-height: 1.35; min-height: 1.35em; color: var(--dim); white-space: nowrap; }
+.part.on .part-means { color: var(--text); }
+.part-says { margin-top: calc(6px * var(--scale)); font-size: calc(12.5px * var(--scale)); line-height: 1.5; }
+.part-says b { font-weight: 600; margin-right: 0.6em; }
+html.android .popup:not(.pad) .part { min-width: calc(40px * var(--scale)); padding-block: calc(4px * var(--scale)); }
+html.android .popup:not(.pad) .part.stem { min-width: 0; }
 .entry.unknown .headword {
   background: color-mix(in srgb, var(--accent) 19%, transparent);
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 63%, transparent);
@@ -170,12 +194,11 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   border-radius: 50%; background: #8a8aa0; border: 1px solid var(--box);
 }
 @keyframes reader-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .card[data-state="checking"] svg, .card.pressing, .card.landing, .card.landing svg, .card.pressing::before,
-  .card.landing::before, .entry.arriving, .entry.arriving::before { animation: none; }
-  .rising, .settling { animation: none; }
-  .kanji-card, .kanji-card.on { transition: none; }
-}
+/* Reduced motion (popup.js, setStill). */
+.still .card[data-state="checking"] svg, .still .card.pressing, .still .card.landing, .still .card.landing svg,
+.still .card.pressing::before, .still .card.landing::before, .still .entry.arriving, .still .entry.arriving::before,
+.still .rising, .still .settling { animation: none; }
+.still .kanji-card, .still .kanji-card.on { transition: none; }
 .card-buttons.ask .card { width: calc(30px * var(--scale)); }
 .card-buttons.ask .ask-keep { border-color: var(--accent); }
 .message { font-size: calc(13px * var(--scale)); padding: 2px 0; }
@@ -257,6 +280,24 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   position: absolute; right: calc(-6px * var(--scale)); bottom: calc(-6px * var(--scale)); z-index: 1;
   box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
 }
+/* "More" to be held: the same cap in a ring, which fills while the button is down. */
+.popup.pad .key-mark.hold {
+  position: relative; display: inline-grid; vertical-align: middle; width: calc(14px * var(--scale)); padding: 0;
+  margin: calc(-1px * var(--scale)) calc(5px * var(--scale)) calc(-1px * var(--scale)) calc(9px * var(--scale));
+}
+.key-mark.hold svg {
+  position: absolute; left: calc(-4px * var(--scale)); top: calc(-4px * var(--scale));
+  width: calc(22px * var(--scale)); height: calc(22px * var(--scale)); transform: rotate(-90deg); overflow: visible;
+}
+.key-mark.hold circle { fill: none; stroke: var(--text); stroke-width: 2; }
+.key-mark.hold .ring { opacity: 0.32; }
+.key-mark.hold .ring-fill { stroke-width: 2.6; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.14s ease-out; }
+.key-mark.hold.holding .ring-fill { stroke-dashoffset: 0; transition: stroke-dashoffset 0.45s linear; }
+.popup.pad.choosing .entry:not(.chosen) .key-mark.hold { display: none; }
+.popup.pad .parts .key-mark { align-self: center; }
+.popup.pad .parts .key-mark.left { margin-left: calc(6px * var(--scale)); }
+.popup.pad:not(.parts-held) .parts .key-mark { display: none; }
+.popup.pad.parts-tabs .tabs .key-mark { visibility: hidden; }
 /* The entry the d-pad is on (Reader.entry): a hairline in the accent down its side, and only its
    card buttons marked, for they are the ones the controller presses. */
 .popup.pad.choosing .entry:not(.chosen) .card .key-mark { display: none; }
@@ -485,6 +526,27 @@ html:not(.blur-behind) .popup, html:not(.blur-behind) .popup.translucent {
   .alias { background: rgba(128, 128, 128, 0.12); border: 1px solid var(--edge); }
   .about, .sc [data-sc-content="example-sentence"], .sc [data-sc-content="examples"], .sc [data-sc-content="example"] { color: var(--text); }
 }
+
+/* The mark that puts a dictionary's or a sense's definition on the card (dressPicks): seen under the
+   pointer, where a controller is, and on what was chosen. */
+.pick { all: unset; cursor: pointer; order: 2; flex: none; display: inline-flex; align-items: center; gap: 0.4em;
+  color: var(--dim); font-size: calc(10px * var(--scale)); line-height: 1.4; opacity: 0; pointer-events: none; }
+.sense { position: relative; }
+.sense > .pick { position: absolute; right: 0; top: 0; padding: 0 0.4em; background: var(--ground, var(--panel)); border-radius: 3px; }
+html:not(.android) .popup:not(.pad) .dictionary-name:hover > .pick,
+html:not(.android) .popup:not(.pad) .sense:hover > .pick,
+.popup.pad .pad-at > .pick, .popup.pad .pad-sense > .pick { opacity: 1; pointer-events: auto; }
+.on-card > .pick { opacity: 1; pointer-events: auto; color: var(--accent); }
+.sense.on-card > .pick { position: static; display: flex; width: max-content; margin-left: auto; background: none; }
+/* A name's mark takes no room while it is not seen; it also speaks for the senses under it. */
+.dictionary-name:not(.on-card):not(.pad-at):not(:hover) > .pick { display: none; }
+.dictionary-name.on-card + .senses > .sense:not(.pad-sense) > .pick { display: none; }
+.popup:not(.pad) .pick > .key-mark, .popup.pad .on-card:not(.pad-at):not(.pad-sense) > .pick > .key-mark { display: none; }
+
+/* The word a controller's right stick is on (Reader.stick). */
+.word-mark { position: absolute; z-index: 1; pointer-events: none; border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: 0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--accent) 24%, transparent); }
 
 /* A dictionary folded to its name and the start of its first meaning (look.fold, look.folds): a
    tap on the name opens it, a tap on an open one's name folds it. Only a folded one has the mark. */

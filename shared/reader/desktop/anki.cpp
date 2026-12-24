@@ -38,6 +38,19 @@ QString Start(const QByteArray& bytes) {
     return bytes.size() > 120 ? text + QStringLiteral("...") : text;
 }
 
+/// Throws what `error` of a reply says went wrong, if anything did.
+void ThrowIfRefused(const QJsonValue& error) {
+    if (error.isNull() || error.isUndefined()) {
+        return;
+    }
+    const QString said = error.isString() ? error.toString() : QStringLiteral("AnkiConnect reported an error");
+    // "valid api key must be provided"
+    if (said.contains(QStringLiteral("api key"), Qt::CaseInsensitive)) {
+        throw AnkiKeyRefused();
+    }
+    throw AnkiRefused(said);
+}
+
 QStringList Strings(const QJsonValue& value) {
     if (!value.isArray()) {
         throw AnkiError(QStringLiteral("Couldn't understand AnkiConnect's answer. Update the AnkiConnect add-on"));
@@ -204,6 +217,11 @@ QStringList AnkiConnectClient::DeckNames() {
     return Strings(Invoke(QStringLiteral("deckNames")));
 }
 
+void AnkiConnectClient::CreateDeck(const QString& name) {
+    const QJsonObject params{{QStringLiteral("deck"), name}};
+    Invoke(QStringLiteral("createDeck"), &params);
+}
+
 QStringList AnkiConnectClient::ModelNames() {
     return Strings(Invoke(QStringLiteral("modelNames")));
 }
@@ -305,11 +323,16 @@ QList<QList<qint64>> AnkiConnectClient::FindNotesEach(const QString& deck, const
     }
     QJsonArray actions;
     for (const QString& value : std::as_const(unique)) {
-        actions.append(QJsonObject{
+        QJsonObject one{
             {QStringLiteral("action"), QStringLiteral("findNotes")},
             {QStringLiteral("version"), 6},
             {QStringLiteral("params"),
-             QJsonObject{{QStringLiteral("query"), AnkiSearch::FieldIs(deck, field, value)}}}});
+             QJsonObject{{QStringLiteral("query"), AnkiSearch::FieldIs(deck, field, value)}}}};
+        if (!key.isEmpty()) {
+            // AnkiConnect checks the key of every action inside a multi as well.
+            one.insert(QStringLiteral("key"), key);
+        }
+        actions.append(one);
     }
     const QJsonObject params{{QStringLiteral("actions"), actions}};
     const QJsonValue result = Invoke(QStringLiteral("multi"), &params);
@@ -323,11 +346,7 @@ QList<QList<qint64>> AnkiConnectClient::FindNotesEach(const QString& deck, const
         // an older AnkiConnect answers with the bare result.
         if (item.isObject()) {
             const QJsonObject reply = item.toObject();
-            const QJsonValue error = reply.value(QStringLiteral("error"));
-            if (!error.isNull() && !error.isUndefined()) {
-                throw AnkiRefused(error.isString() ? error.toString()
-                                                 : QStringLiteral("AnkiConnect reported an error"));
-            }
+            ThrowIfRefused(reply.value(QStringLiteral("error")));
             unique_out.append(Ids(reply.value(QStringLiteral("result"))));
         } else {
             unique_out.append(Ids(item));
@@ -446,11 +465,7 @@ QJsonValue AnkiConnectClient::Invoke(const QString& action, const QJsonObject* p
                                  .arg(Start(text)));
     }
     const QJsonObject object = reply.object();
-    const QJsonValue error = object.value(QStringLiteral("error"));
-    if (!error.isNull() && !error.isUndefined()) {
-        throw AnkiRefused(error.isString() ? error.toString()
-                                         : QStringLiteral("AnkiConnect reported an error"));
-    }
+    ThrowIfRefused(object.value(QStringLiteral("error")));
     return object.value(QStringLiteral("result"));
 }
 
@@ -948,10 +963,10 @@ void CardQueue::Remove(const QString& id, const CardJob& job) const {
     }
 }
 
-bool CardQueue::Keep(CardJob job, const CardDelivery::Media& media) {
+QString CardQueue::Keep(CardJob job, const CardDelivery::Media& media) {
     QMutexLocker lock(&queue_files);
     if (!QDir().mkpath(folder)) {
-        return false;
+        return {};
     }
     qint64 stamp = QDateTime::currentMSecsSinceEpoch();
     while (QFile::exists(PathOf(QString::number(stamp)))) {
@@ -981,8 +996,9 @@ bool CardQueue::Keep(CardJob job, const CardDelivery::Media& media) {
             QFile::remove(path);
         }
         QFile::remove(PathOf(id));
+        return {};
     }
-    return kept;
+    return id;
 }
 
 QList<CardQueue::Entry> CardQueue::Jobs() const {
@@ -1052,7 +1068,7 @@ CardQueue::Sent CardQueue::Send(const QString& id, AnkiConnectClient& client, co
             Remove(id, job);
         }
         if (delivered) {
-            delivered(job, result);
+            delivered(Entry{id, job}, result);
         }
         return Sent::Gone;
     } catch (const AnkiRefused& error) {
@@ -1121,13 +1137,13 @@ QString CardQueue::SendWithoutMissing(const QString& id, AnkiConnectClient& clie
     return failure;
 }
 
-void CardQueue::Discard(const QString& id) {
+bool CardQueue::Discard(const QString& id) {
     QMutexLocker lock(&queue_files);
     if (const std::optional<CardJob> job = Read(id)) {
         Remove(id, *job);
-    } else {
-        QFile::remove(PathOf(id));
+        return true;
     }
+    return QFile::remove(PathOf(id));
 }
 
 } // namespace ReaderApp

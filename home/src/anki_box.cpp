@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QFontMetricsF>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -25,6 +27,7 @@
 #include "reader/desktop/settings.h"
 #include "reader/qt/reader_media.h"
 #include "reader/qt/reader_session.h"
+#include "paint_util.h"
 
 namespace Home {
 
@@ -39,24 +42,6 @@ constexpr double ListTop = 172;
 constexpr double ContentLeft = 250; ///< A field's content, right of its name
 constexpr double MenuW = 620;
 constexpr double MenuRowTall = 24;
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
-/// Text at a baseline, left (0), right (1) or centred (2) on x; its width.
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
-}
 
 /// A small triangle that says a list opens (down) or a part does (right).
 void Arrow(QPainter& p, const QPointF& centre, bool down, const QColor& colour) {
@@ -200,6 +185,13 @@ void AnkiBox::Save() {
     // Cards with nothing in them help nobody: said here, while the fields are in front of the
     // user, instead of at the first card.
     const bool any = std::any_of(kept.cbegin(), kept.cend(), [](const QString& value) { return !value.trimmed().isEmpty(); });
+    if (enabled && (deck.trimmed().isEmpty() || model.trimmed().isEmpty())) {
+        status = QStringLiteral("Connect to Anki and choose a deck and note type first, or turn Anki off.");
+        trouble = true;
+        Play(3);
+        update();
+        return;
+    }
     if (enabled && !names.isEmpty() && !any) {
         status = QStringLiteral("Nothing saved: map at least one field first.");
         trouble = true;
@@ -283,6 +275,7 @@ void AnkiBox::Connect(bool quiet) {
     Run([this, address, secret, wanted, choose, quiet]() -> std::function<void()> {
         QStringList all_decks, all_models, names;
         QString problem, first_deck, first_model;
+        bool key_refused = false;
         int version = 0;
         try {
             ReaderApp::AnkiConnectClient anki(address, secret, 4000, 15000);
@@ -307,10 +300,20 @@ void AnkiBox::Connect(bool quiet) {
             if (!of.isEmpty() && all_models.contains(of)) {
                 names = anki.FieldNames(of);
             }
+        } catch (const ReaderApp::AnkiKeyRefused& error) {
+            problem = error.Message();
+            key_refused = true;
         } catch (const ReaderApp::AnkiError& error) {
             problem = error.Message();
         }
-        return [this, all_decks, all_models, names, problem, first_deck, first_model, version, choose, quiet, wanted]() mutable {
+        return [this, all_decks, all_models, names, problem, key_refused, first_deck, first_model, version, choose, quiet, wanted]() mutable {
+            if (key_refused) {
+                // Anki is there: the key is what to correct, also when the page connects by itself.
+                trouble = true;
+                more = true;
+                status = problem + QStringLiteral(". Check it, then press Connect.");
+                return;
+            }
             if (!problem.isEmpty()) {
                 // Explain connection prerequisites when the initial connect attempt fails.
                 trouble = !quiet;
@@ -633,7 +636,7 @@ void AnkiBox::AnswerPending(const QString& id, int answer) {
             trouble = !failure.isEmpty();
             status = trouble ? failure
                      : asked == ReaderUi::Miner::Answer::Discard ? QStringLiteral("Card discarded.")
-                                                                 : QStringLiteral("Card removed from queue.");
+                                                                 : QStringLiteral("Card sent to Anki.");
             Play(trouble ? 3 : 1);
         });
     });
@@ -945,12 +948,22 @@ void AnkiBox::paintEvent(QPaintEvent*) {
         const double said_wide = QFontMetricsF(style.mono).horizontalAdvance(said) + 24;
         const double wide = QFontMetricsF(style.mono).horizontalAdvance(QStringLiteral("CONNECTING…")) + 24;
         button(connect_left + said_wide, 64, said, false, [this] { Connect(false); });
+        double status_right = right;
+        if (!busy && decks.isEmpty() && status.contains(QStringLiteral("2055492159"))) {
+            status_right = button(right, 64, QStringLiteral("COPY CODE"), false, [this] {
+                if (QClipboard* clip = QGuiApplication::clipboard()) {
+                    clip->setText(QStringLiteral("2055492159"));
+                }
+                status = QStringLiteral("Copied 2055492159. Paste it in Anki › Tools › Add-ons › Get Add-ons, restart Anki, then press Connect.");
+                trouble = false;
+            }) - 12;
+        }
         p.setFont(style.row);
         p.setPen(trouble ? style.accent : style.muted);
         QTextOption wrap;
         wrap.setWrapMode(QTextOption::WordWrap);
         wrap.setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        p.drawText(QRectF(connect_left + wide + 16, 58, right - connect_left - wide - 16, 40), status, wrap);
+        p.drawText(QRectF(connect_left + wide + 16, 58, std::max(80.0, status_right - connect_left - wide - 16), 40), status, wrap);
     }
 
     // Where the cards go.
@@ -1148,7 +1161,8 @@ void AnkiBox::paintEvent(QPaintEvent*) {
             add(link, [this] { AskPending(); });
         }
     }
-    const double save_left = button(right, foot_top + 15, QStringLiteral("SAVE"), true, [this] { Save(); });
+    const bool can_save = !enabled || (!deck.trimmed().isEmpty() && !model.trimmed().isEmpty());
+    const double save_left = button(right, foot_top + 15, QStringLiteral("SAVE"), can_save, [this] { Save(); });
     button(save_left - 10, foot_top + 15, QStringLiteral("CANCEL"), false, [this] { Close(false); });
 
     if (menu_on) {

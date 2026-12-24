@@ -1,0 +1,21 @@
+{
+ "title": "ToHeart",
+ "ids": [
+  "SLPS-25412"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v30616",
+ "anilist": null,
+ "guide": null,
+ "english": "ToHeart",
+ "jiten": 126634,
+ "jiten_figures": {
+  "difficulty": 1.92,
+  "words": 261418,
+  "decks": [
+   126634
+  ],
+  "fetched": "2026-12-21"
+ }
+}

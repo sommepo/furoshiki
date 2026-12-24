@@ -27,7 +27,7 @@ Anki
 Controls
 - The Deck's gamepad works the page and the games. The right trackpad moves the pointer (pressed:
   a click), the left one scrolls.
-- L4 pauses the game, L5 the reading timer, R4 opens the Game menu, R5 the backlog (Settings >
+- L4 pauses the game, L5 pauses stats, R4 opens the Game menu, R5 opens the backlog (Settings >
   Controls > Button mapping changes them).
 - Furoshiki's menu over a game: hold View and Menu together, or Escape.
 

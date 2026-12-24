@@ -44,6 +44,7 @@ const QString ReaderSettings::KeyPopupFold = QStringLiteral("reader_popup_fold")
 const QString ReaderSettings::KeyPopupFrequency = QStringLiteral("reader_popup_frequency");
 const QString ReaderSettings::KeyPopupRecall = QStringLiteral("reader_popup_recall");
 const QString ReaderSettings::KeyPopupAudio = QStringLiteral("reader_popup_audio");
+const QString ReaderSettings::KeyIgnoredWords = QStringLiteral("reader_often_hidden");
 const QString ReaderSettings::KeyWordAudioSources = QStringLiteral("reader_word_audio_sources");
 const QString ReaderSettings::KeyWordAudioLocal = QStringLiteral("reader_word_audio_local");
 const QString ReaderSettings::KeyScanReplacements = QStringLiteral("reader_scan_replacements");
@@ -355,6 +356,29 @@ QString ReaderSettings::PopupAudio() const {
     const QString value = String(KeyPopupAudio, QStringLiteral("button"));
     return value == QStringLiteral("auto") || value == QStringLiteral("off") ? value : QStringLiteral("button");
 }
+QStringList ReaderSettings::IgnoredWords() const {
+    return String(KeyIgnoredWords, {}).split(u'\n', Qt::SkipEmptyParts);
+}
+
+void ReaderSettings::SetIgnored(const QString& expression, const QString& reading, bool ignored) {
+    QStringList words = IgnoredWords();
+    const QString word = IgnoredWord(expression, reading);
+    if (words.contains(word) == ignored) {
+        return;
+    }
+    if (ignored) {
+        words.append(word);
+    } else {
+        words.removeAll(word);
+    }
+    SetValue(KeyIgnoredWords, words.join(u'\n'));
+    Sync();
+}
+
+QString ReaderSettings::IgnoredWord(const QString& expression, const QString& reading) {
+    return expression + u'\t' + reading;
+}
+
 QString ReaderSettings::WordAudioSources() const {
     return String(KeyWordAudioSources, {});
 }
@@ -621,7 +645,7 @@ bool ReaderSettings::SessionHud() const {
 QString ReaderSettings::StatsStyle() const {
     // "paper" and "paper-dark" were styles of their own and are popup looks too; "card", "ink" and
     // anything else unknown follow the popup.
-    const QString value = String(KeyStatsStyle, QStringLiteral("popup"));
+    const QString value = CurrentPopupTheme(String(KeyStatsStyle, QStringLiteral("popup")));
     return value == QStringLiteral("console") || PopupThemes().contains(value) ? value : QStringLiteral("popup");
 }
 QString ReaderSettings::StatsScope() const {

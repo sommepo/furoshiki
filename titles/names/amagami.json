@@ -3,7 +3,7 @@
   "vndb": "v1281",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c79909",
@@ -144,15 +144,21 @@
    "name": "夕月 琉璃子",
    "family": "夕月",
    "given": "琉璃子",
-   "reading": "ゆずき るりこ",
-   "family_reading": "ゆずき",
+   "reading": "ゆづき るりこ",
+   "family_reading": "ゆづき",
    "given_reading": "るりこ",
    "romaji": "Yuzuki Ruriko",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c8750",
@@ -288,11 +294,21 @@
    "name": "マイケル・ギャラガー",
    "reading": "マイケル・ギャラガー",
    "romaji": "Michael Gallagher",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "マイク・キッド",
+     "reading": "マイク・キッド"
+    }
+   ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "マイク・キッド"
+    ]
+   }
   },
   {
    "id": "c141163",
@@ -316,15 +332,21 @@
    "name": "樹里 路美雄",
    "family": "樹里",
    "given": "路美雄",
-   "reading": "きさと ろめお",
+   "reading": "きさと ろみお",
    "family_reading": "きさと",
-   "given_reading": "ろめお",
+   "given_reading": "ろみお",
    "romaji": "Kisato Romeo",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c141167",
@@ -336,11 +358,21 @@
    "family_reading": "みきもと",
    "given_reading": "くおん",
    "romaji": "Mikimoto Kuon",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "撃墜王ミッキー",
+     "reading": "げきついおうミッキー"
+    }
+   ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "撃墜王ミッキー"
+    ]
+   }
   },
   {
    "id": "c141168",
@@ -394,8 +426,8 @@
    "id": "place:kibitou-koukou",
    "kind": "place",
    "name": "輝日東高校",
-   "reading": "きびとうこうこう",
-   "romaji": "Kibitou Koukou",
+   "reading": "きびとこうこう",
+   "romaji": "Kibito Koukou",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -406,8 +438,8 @@
    "id": "place:kibitou",
    "kind": "place",
    "name": "輝日東",
-   "reading": "きびとう",
-   "romaji": "Kibitou",
+   "reading": "きびと",
+   "romaji": "Kibito",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -420,6 +452,37 @@
    "name": "創設祭",
    "reading": "そうせつさい",
    "romaji": "Sousetsusai",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c181469",
+   "kind": "person",
+   "name": "七咲 郁夫",
+   "family": "七咲",
+   "given": "郁夫",
+   "reading": "ななさき いくお",
+   "family_reading": "ななさき",
+   "given_reading": "いくお",
+   "romaji": "Nanasaki Ikuo",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "place:kibina",
+   "kind": "place",
+   "name": "輝日南",
+   "reading": "きびな",
+   "romaji": "Kibina",
    "aliases": [],
    "role": null,
    "sex": null,

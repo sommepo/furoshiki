@@ -5,10 +5,11 @@
   "from": [
    "https://ja.wikipedia.org/wiki/シャドウハーツ",
    "guides/src/guides/shadow-hearts (from coool.noor.jp/aeris)",
-   "backlog speakers"
+   "backlog speakers",
+   "https://shadowhearts.fandom.com/wiki/Shadow_Hearts/Translation"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:urmnaf-bort-hyuga",
@@ -163,9 +164,7 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:hyuuga-anne",
@@ -548,7 +547,67 @@
    "kind": "person",
    "name": "超神",
    "reading": "ちょうじん",
-   "romaji": "Choushin",
+   "romaji": "Choujin",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "person:kitsunemen",
+   "kind": "person",
+   "name": "キツネ面",
+   "reading": "きつねめん",
+   "romaji": "Kitsunemen",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shouhoushi",
+   "kind": "person",
+   "name": "小方師",
+   "reading": "しょうほうし",
+   "romaji": "Shouhoushi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sharon",
+   "kind": "person",
+   "name": "シャロン",
+   "reading": "シャロン",
+   "romaji": "Sharon",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yonkamen",
+   "kind": "person",
+   "name": "四仮面",
+   "reading": "よんかめん",
+   "romaji": "Yonkamen",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tengaiou",
+   "kind": "person",
+   "name": "天凱凰",
+   "reading": "てんがいおう",
+   "romaji": "Tengaiou",
    "aliases": [],
    "role": "appears",
    "sex": null,
@@ -754,17 +813,33 @@
    "needs_check": []
   },
   {
+   "id": "place:neameto",
+   "kind": "place",
+   "name": "ネアメート",
+   "reading": "ネアメート",
+   "romaji": "Neameto",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
    "id": "thing:emigre-monjo",
    "kind": "thing",
-   "name": "エミグレ文書",
-   "romaji": "Emigre Monjo",
-   "aliases": [],
+   "name": "エミグレ写本",
+   "reading": "エミグレしゃほん",
+   "romaji": "Emigre Shahon",
+   "aliases": [
+    {
+     "text": "エミグレ文書"
+    }
+   ],
    "role": null,
    "sex": null,
    "spoiler": 0,
    "needs_check": [
-    "name",
-    "reading"
+    "alias:エミグレ文書"
    ]
   },
   {
@@ -833,6 +908,35 @@
    "name": "南満州鉄道",
    "reading": "みなみまんしゅうてつどう",
    "romaji": "Minami Manshuu Tetsudou",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:kimon-goryoue",
+   "kind": "thing",
+   "name": "鬼門御霊会",
+   "reading": "きもんごりょうえ",
+   "romaji": "Kimon Goryoue",
+   "aliases": [
+    {
+     "text": "裏鬼門御霊会",
+     "reading": "うらきもんごりょうえ"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:enraou",
+   "kind": "thing",
+   "name": "閻羅王",
+   "reading": "えんらおう",
+   "romaji": "Enraou",
    "aliases": [],
    "role": null,
    "sex": null,

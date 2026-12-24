@@ -7,7 +7,7 @@
    "https://ja.wikipedia.org/wiki/メタルギアソリッド2_サブスタンス"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:solid-snake",
@@ -357,12 +357,7 @@
    "family_reading": "ジョンソン",
    "given_reading": "ジェームズ",
    "romaji": "James Johnson",
-   "aliases": [
-    {
-     "text": "大統領",
-     "reading": "だいとうりょう"
-    }
-   ],
+   "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -634,14 +629,13 @@
    "id": "thing:gw",
    "kind": "thing",
    "name": "G.W",
+   "reading": "ジーダブル",
    "romaji": "G.W",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:s3-plan",
@@ -662,6 +656,18 @@
    "name": "ゴルルコビッチ隊",
    "reading": "ゴルルコビッチたい",
    "romaji": "Gurlukovich Mercenaries",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:kenjin-kaigi",
+   "kind": "thing",
+   "name": "賢人会議",
+   "reading": "けんじんかいぎ",
+   "romaji": "Kenjin Kaigi",
    "aliases": [],
    "role": null,
    "sex": null,

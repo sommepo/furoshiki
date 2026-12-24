@@ -34,10 +34,6 @@ class QPlainTextEdit;
 class QTabWidget;
 class QTimer;
 
-namespace ReaderUi {
-class PopupWeb;
-}
-
 namespace ReaderApp {
 struct TidyReport;
 }
@@ -62,12 +58,6 @@ class SettingsWindow : public QDialog {
 
 public:
     struct Hooks {
-        /// The game playing now, if any: its console's key, its ID and title.
-        std::function<void(QString& console, QString& game, QString& title)> playing;
-        /// After a console setting changed: the running core is handed the values again.
-        std::function<void()> applied;
-        /// The popup's settings and CSS files changed (an imported style, a new file).
-        std::function<void()> popup_files_changed;
 #ifndef READER_NO_SAVE_SYNC
         /// Save sync's folders of its notes (each console's), the newest state.json among them
         /// is when a save was last synced here.
@@ -75,19 +65,14 @@ public:
 #endif
         /// Invoked after reading time is edited so statistics are recalculated and re-synced.
         std::function<void()> stats_changed;
-        /// Invoked when a console's game folders change so the library rescans.
-        std::function<void()> folders_changed;
     };
 
-    SettingsWindow(QWidget* parent, PlaySettings& play, const QList<PlayConsole>& consoles, QString popup_folder,
-                   HomeWindow* home, Hooks hooks);
+    SettingsWindow(QWidget* parent, PlaySettings& play, HomeWindow* home, Hooks hooks);
 
     /// Reloads controls from current settings.
     void Refresh();
-    /// Switches to the named tab ("Popup", "Save sync", "Achievements", "Reading").
+    /// Switches to the named tab ("Save sync", "Achievements", "Reading").
     void ShowTab(const QString& name);
-    /// Opens the Popup tab's theme list at item `index` (used by screenshot scripts: "settings Popup theme N").
-    void TryTheme(int index);
 #ifndef READER_NO_SAVE_SYNC
     /// Parses and applies a pairing link into the Save sync tab. Returns false with `error` if invalid.
     bool UsePairing(const QString& link, QString* error = nullptr);
@@ -99,20 +84,6 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    /// The layer chosen in a tab: all consoles (both empty), a console, or the game playing.
-    struct Layer {
-        QString console;
-        QString game;
-    };
-    [[nodiscard]] Layer LayerOf(const QComboBox* chooser) const;
-    void FillLayers(QComboBox* chooser);
-    /// One row of `form` for `setting` on that layer: a choice whose first entry is the next
-    /// layer's value ("same as ..."), or a number whose lowest is that.
-    void AddSettingRow(QFormLayout* form, const PlaySetting& setting, const Layer& layer);
-    [[nodiscard]] QString Next(const PlaySetting& setting, const Layer& layer) const;
-    void Set(const QString& key, const QString& value, const Layer& layer);
-
-    QWidget* PopupTab();
 #ifndef READER_NO_SAVE_SYNC
     QWidget* SyncTab();
 #endif
@@ -129,52 +100,11 @@ private:
     void StoreAchievements();
     void LogInAchievements();
     void TidyReading(bool undo);
-    void FillPopupRows();
     void Calm(QWidget* box);
-    void ShowPreview();
-    // The popup customiser (popup_design.h): the elements, the one picked, its settings.
-    QWidget* CustomiserPanel(QWidget* parent);
-    /// The look in use on the popup tab's layer, and the design over it there (none: empty).
-    [[nodiscard]] QString PopupBase() const;
-    [[nodiscard]] QString PopupDesignName() const;
-    /// The design being changed: the layer's, else a new one over its look, chosen there at once.
-    PopupDesign::Design& EditedDesign();
-    void LoadDesign();
-    void DesignChanged(bool refill);
-    void PickElement(const QString& id);
-    void FillInspector();
-    void PreviewMessage(const QJsonObject& message);
-
     PlaySettings& play;
-    QList<PlayConsole> consoles;
-    QString popup_folder;
     HomeWindow* home;
     Hooks hooks;
 
-    QComboBox* popup_layer{};
-    QFormLayout* popup_form{};
-    QListWidget* design_elements{};
-    QFormLayout* look_form{};   ///< The look, at the head of the tab
-    QFormLayout* design_form{}; ///< The design over it, beside it
-    class QStackedWidget* inspector_stack{}; ///< The element's settings, or what the popup shows
-    QWidget* settings_page{};
-    QWidget* inspector{};
-    QLabel* design_title{};
-    QPushButton* design_reset_element{};
-    QPushButton* design_reset_all{};
-    QPushButton* design_rename{};
-    QPushButton* design_remove{};
-    PopupDesign::Design design; ///< As it is in its file (or about to be)
-    bool design_loaded{};
-    QString picked_element{QStringLiteral("headword")};
-    /// The popup theme the open theme list is on, shown in the preview before it is taken
-    /// (ReaderUi::PreviewWhileOpen); empty: the setting's own.
-    QString trying_theme;
-    QPointer<QComboBox> theme_box; ///< The Popup tab's theme list
-    QTimer* design_save_timer{};
-    QHash<QString, std::function<void()>> inspector_sync; ///< Shows a property's value again (by its key)
-    ReaderUi::PopupWeb* preview{};
-    QTimer* preview_timer{};
     QTabWidget* tabs{};
 #ifndef READER_NO_SAVE_SYNC
     // Save sync

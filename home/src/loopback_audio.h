@@ -9,10 +9,23 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
+#include <future>
+#include <memory>
 #include <thread>
 
 namespace Home {
+
+/// The silence to add where no sound came until frame `due`: how many frames, never more than
+/// `most`, what the audio history keeps, for a gap can be the hours the computer slept. `pushed`,
+/// the frames there have been so far, takes in the whole gap, so that the history keeps time.
+[[nodiscard]] inline std::size_t FillGap(unsigned long long& pushed, unsigned long long due, unsigned long long most) {
+    const unsigned long long missing = due > pushed ? due - pushed : 0;
+    pushed += missing;
+    return static_cast<std::size_t>(std::min(missing, most));
+}
 
 class Loopback {
 public:
@@ -22,13 +35,19 @@ public:
     bool Start();
     void Stop();
     [[nodiscard]] bool Running() const {
-        return running.load();
+        return state && state->running.load();
     }
 
 private:
-    void Run();
+    /// What the recording thread and this share. The thread keeps it alive: one that a sound
+    /// service holds in a call that never returns is left behind by Stop.
+    struct State {
+        std::atomic<bool> running{true}, stop{false};
+        std::promise<void> ended;
+    };
+    static void Run(State& state);
     std::thread worker;
-    std::atomic<bool> running{false}, stop{false};
+    std::shared_ptr<State> state;
 };
 
 } // namespace Home

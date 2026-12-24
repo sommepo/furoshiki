@@ -193,22 +193,16 @@ QList<QRectF> TextStrip::RowsOf(int first, int last) const {
 }
 
 bool TextStrip::LookUpAt(int offset, bool quiet) {
-    if (offset < 0 || offset >= line.line.text.size()) {
+    // Not when hidden: a pointer move that was queued while the game stopped arrives after the
+    // window is gone, and its popup would have nothing left to close it.
+    if (!isVisible() || offset < 0 || offset >= line.line.text.size()) {
         return false;
     }
     const QList<QRectF> rows = RowsOf(offset, offset + ReaderApp::CharCountAt(line.line.text, offset) - 1);
     if (rows.isEmpty()) {
         return false;
     }
-    // The popup goes above or below the whole strip, beside the word, anywhere on the screen.
-    const QScreen* on = screen();
-    const QRect area = on != nullptr ? on->availableGeometry() : QRect(mapToGlobal(QPoint(0, 0)), size());
-    ReaderUi::LookupFlow::Anchor anchor;
-    anchor.owner = this;
-    anchor.bounds = QRect(mapFromGlobal(area.topLeft()), area.size());
-    anchor.keep_clear = rect();
-    anchor.near_x = static_cast<int>(rows.first().left());
-    lookups->Lookup(line, offset, anchor, quiet);
+    lookups->Lookup(line, offset, ReaderUi::LookupFlow::Anchor::OfWindow(this, rect(), rows.first().left()), quiet);
     return true;
 }
 

@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.github.stenzek.duckstation">
 
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Reader fork: adding cards to AnkiDroid through its content provider. -->
-    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
-
-    <queries>
-        <package android:name="com.ichi2.anki" />
-        <provider android:authorities="com.ichi2.anki.flashcards" />
-    </queries>
 
     <application
         android:allowBackup="true"
@@ -72,7 +66,6 @@
         </activity>
         <activity
             android:name=".MainActivity"
-            android:exported="true"
             android:configChanges="orientation|keyboard|keyboardHidden|screenSize"
             android:label="@string/app_name"
             android:theme="@style/AppTheme.NoActionBar">
@@ -82,68 +75,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Reader fork: the reading layer's own screens, and the files it hands to Anki. -->
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.ReaderSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_settings"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.ReaderStatsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_statistics"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.ReaderGamesActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.CrtSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.DictionaryManagerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_dictionaries"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.AnkiSetupActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_anki_setup"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.ReaderStartActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_start_title"/>
-        <activity
-            android:name="com.github.stenzek.duckstation.reader.ui.ReaderBacklogActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Reader"
-            android:label="@string/reader_backlog"/>
-
-        <provider
-            android:name="com.github.stenzek.duckstation.reader.ReaderFileProvider"
-            android:authorities="${applicationId}.reader.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/reader_file_paths" />
-        </provider>
-
     </application>
 
 </manifest>

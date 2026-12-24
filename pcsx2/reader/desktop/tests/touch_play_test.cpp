@@ -10,10 +10,7 @@
 #include <string>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
-#include <QDir>
-#include <QFile>
 #include "reader/core/engine.h"
-#include "reader/desktop/catalog.h"
 
 // Touch play (READER.md, "Playing by touch"): a profile says which answer of a choice the game's
 // cursor is on (reader.cursor), which a tap on an answer is turned into presses of the d-pad
@@ -384,31 +381,8 @@ TEST_CASE("FINAL FANTASY X: a choice's answers are a choice, the cursor where th
     CHECK(ffx.game.Cursor() == "none");
 }
 
-TEST_CASE("The visual novels' scripts say they are played by presses, and the other games' nothing",
-          "[touch][profiles]") {
-    const QStringList novels{
-        QStringLiteral("SLPS-25256"), // Never7
-        QStringLiteral("SLPM-65421"), // Ever17
-        QStringLiteral("SLPM-65550"), // Remember11
-        QStringLiteral("SLPM-66302"), // CLANNAD
-        QStringLiteral("SLPS-25918"), // アマガミ
-        QStringLiteral("SLPM-66913"), // ひぐらしのなく頃に祭
-        QStringLiteral("SLPM-65320"), // EVE burst error PLUS
-        QStringLiteral("SLPS-20121"), // Kanon
-    };
-    const QDir folder(QStringLiteral(READER_BUNDLED_PROFILE_DIR));
-    int seen = 0;
-    for (const QString& name : folder.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
-        QFile file(folder.filePath(name));
-        REQUIRE(file.open(QIODevice::ReadOnly));
-        const QString id = name.left(name.size() - 4);
-        const auto info = ReaderApp::Catalog::Describe(id, QString::fromUtf8(file.readAll()), false);
-        INFO(id.toStdString());
-        CHECK(info.touch == (novels.contains(id) ? QStringLiteral("press") : QString()));
-        seen += novels.contains(id) ? 1 : 0;
-    }
-    CHECK(seen == novels.size());
-}
+// Which scripts say "touch press" is each script's own header line and is listed in no test:
+// home/tests/reader/consoles_test.cpp checks the line's word in every script of every console.
 
 namespace {
 /// アマガミ's memory as its script reads it (SLPS-25918.lua's comments): the scene's text values,

@@ -170,7 +170,7 @@ void HomeWindow::WelcomeNext() {
     sounds.Play(Sound::Select);
     if (add) {
         OpenWizard(); // "Add game another way", asked for at the game folders step
-    } else {
+    } else if ((cores == nullptr || !cores->Work().busy) && (dictionaries == nullptr || !dictionaries->Work().busy)) {
         Say(QStringLiteral("Setup is done. To run it again: Settings › About › Setup."));
     }
 }
@@ -214,7 +214,8 @@ void HomeWindow::WelcomeAccept() {
             update();
             return;
         }
-        // Choose cores / Open cores (works offline for From file…)
+        // Choose cores / Open cores (works offline for From file…): return to Setup when closed.
+        cores_from_welcome = true;
         CloseWizard();
         ShowCores();
         update();
@@ -356,6 +357,9 @@ void HomeWindow::PaintWelcome(QPainter& p) {
                 {QStringLiteral("Add game another way"), QStringLiteral("ONE GAME · A WINDOW · A TEXTHOOKER")},
                 {any_folder ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
         facts = {{QStringLiteral("GAMES IN THE LIBRARY"), QString::number(library.games.size())}};
+        if (library.games.isEmpty()) {
+            note = QStringLiteral("Games/PS1, PSP, PS2, PC…");
+        }
         key_label = w.row == 0 ? QStringLiteral("CHOOSE A FOLDER…")
                   : w.row == 1 ? QStringLiteral("ADD GAME AFTER SETUP")
                                : (any_folder ? QStringLiteral("NEXT") : QStringLiteral("SKIP"));
@@ -389,11 +393,12 @@ void HomeWindow::PaintWelcome(QPainter& p) {
             if (plan.available > 0) {
                 facts.append({QStringLiteral("AVAILABLE"), QStringLiteral("%1 CORES").arg(plan.available)});
             }
+            note = QStringLiteral("Emulators and engines for your games.");
             key_label = w.row == 0 ? QStringLiteral("OPEN CORES") : (plan.installed > 0 ? QStringLiteral("NEXT") : QStringLiteral("SKIP"));
         }
     } else if (w.welcome_step == 2) {
         question = QStringLiteral("ADD DICTIONARIES");
-        list = {{QStringLiteral("Download recommended dictionaries"), QStringLiteral("FREE · 40 MB")},
+        list = {{QStringLiteral("Download recommended dictionaries"), QStringLiteral("JITENDEX + KANJIDIC · 40 MB")},
                 {QStringLiteral("Choose your own…"), QStringLiteral("YOMITAN .ZIP FILES")},
                 {has_dict ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
         facts = {{QStringLiteral("DICTIONARIES"), dictionaries.isEmpty() ? QStringLiteral("NONE INSTALLED") : dictionaries}};

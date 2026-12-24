@@ -166,6 +166,13 @@ void TestDecideResume() {
     Saves::ResumeFacts saved = facts;
     saved.saves_ms = 2000;
     CHECK(Saves::DecideResume(saved) == Saves::Resume::Manual);
+    // One millisecond is how far off an older version's note can be; two is another save.
+    saved.saves_ms = 999;
+    CHECK(Saves::DecideResume(saved) == Saves::Resume::Offer);
+    saved.saves_ms = 1001;
+    CHECK(Saves::DecideResume(saved) == Saves::Resume::Offer);
+    saved.saves_ms = 1002;
+    CHECK(Saves::DecideResume(saved) == Saves::Resume::Manual);
     // Another disc's note, and no note (quit without saving since).
     Saves::ResumeFacts other = facts;
     other.note_path = "/games/b.iso";
@@ -173,6 +180,100 @@ void TestDecideResume() {
     Saves::ResumeFacts no_note = facts;
     no_note.note = false;
     CHECK(Saves::DecideResume(no_note) == Saves::Resume::Manual);
+}
+
+void TestDsResume(const fs::path& root) {
+    // The name of a DS game's save, as the core makes it.
+    const auto name = [&](std::string_view game) {
+        const std::u8string text = Saves::DsSave(root, game).path.filename().u8string();
+        return std::string(text.begin(), text.end());
+    };
+    CHECK(name("/games/a.nds") == "a.sav");
+    CHECK(name("/games/v1.2/a (v1.1).nds") == "a (v1.1).sav");
+    CHECK(name("/games/v1.2/a") == "a.sav");
+    CHECK(name("/games/\xE5\x9B\x9E.nds") == "\xE5\x9B\x9E.sav");
+    CHECK(name("/games/" + std::string(300, 'x') + ".nds") == std::string(255, 'x') + ".sav");
+
+    const std::string game = "/games/a.nds";
+    const std::vector<Saves::SaveSpot> spots{Saves::DsSave(root, game)};
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    Put(root / "a.sav", "save");
+    SetTime(root / "a.sav", 500);
+    // A note from before the core said where its save is: no saves, and 0 for their time.
+    Saves::ResumeFacts old_note;
+    old_note.note = old_note.state = true;
+    old_note.note_path = old_note.game_path = game;
+    old_note.note_saved_ms = now - 400 * 1000;
+    old_note.note_measured = false;
+    old_note.saves_ms = Saves::NewestSave(spots);
+    CHECK(old_note.saves_ms > 0 && Saves::DecideResume(old_note) == Saves::Resume::Offer);
+    // The game was never saved.
+    Saves::ResumeFacts none = old_note;
+    none.saves_ms = 0;
+    CHECK(Saves::DecideResume(none) == Saves::Resume::Offer);
+    // Saved after the note was written.
+    SetTime(root / "a.sav", 300);
+    old_note.saves_ms = Saves::NewestSave(spots);
+    CHECK(Saves::DecideResume(old_note) == Saves::Resume::Manual);
+    // A note of now holds the save's own time: any other save in its place counts, an older one
+    // too, and another game's save does not.
+    Saves::ResumeFacts note = old_note;
+    note.note_measured = true;
+    note.note_saves_ms = Saves::NewestSave(spots);
+    Put(root / "b.sav", "another game's");
+    note.saves_ms = Saves::NewestSave(spots);
+    CHECK(note.saves_ms == note.note_saves_ms);
+    CHECK(Saves::DecideResume(note) == Saves::Resume::Offer);
+    SetTime(root / "a.sav", 9000);
+    note.saves_ms = Saves::NewestSave(spots);
+    CHECK(Saves::DecideResume(note) == Saves::Resume::Manual);
+}
+
+/// A file's time is the same milliseconds each time it is asked, also just under a full one.
+void TestSteadyTime(const fs::path& root) {
+    Put(root / "a.sav", "a");
+    const std::vector<Saves::SaveSpot> spots = {{0, "", root / "a.sav"}};
+    const auto second = std::chrono::floor<std::chrono::seconds>(fs::file_time_type::clock::now()) - std::chrono::hours(1);
+    const auto at = [&](auto part) {
+        fs::last_write_time(root / "a.sav", second + std::chrono::duration_cast<fs::file_time_type::duration>(part));
+        return Saves::NewestSave(spots);
+    };
+    const int64_t whole = at(std::chrono::seconds(0));
+    CHECK(whole % 1000 == 0);
+    for (int i = 0; i < 2000; ++i) {
+        CHECK(at(std::chrono::nanoseconds(63'999'900)) == whole + 63);
+        CHECK(at(std::chrono::nanoseconds(64'000'000)) == whole + 64);
+    }
+}
+
+void TestNewerFiles(const fs::path& root) {
+    const fs::path from = root / "chosen", to = root / "default";
+    for (const char* name : {"a.sav", "game/b.mcd", "same.sav", "older.sav", "only here.sav"}) {
+        Put(from / name, "from");
+        SetTime(from / name, 100);
+    }
+    for (const char* name : {"a.sav", "game/b.mcd", "same.sav", "older.sav", "only there.sav"}) {
+        Put(to / name, "to");
+        SetTime(to / name, 200);
+    }
+    SetTime(to / "same.sav", 101);
+    SetTime(to / "older.sav", 50);
+    CHECK(Saves::NewerFiles(from, to) == 2);
+    CHECK(Saves::NewerFiles(to, from) == 1);
+    CHECK(Saves::NewerFiles(from, root / "nothing here") == 0);
+    CHECK(Saves::NewerFiles(root / "nothing here", to) == 0);
+    // A file that goes to another place there is compared with the one in that place.
+    const auto place = [](const std::string& file) -> std::optional<std::string> {
+        if (file == "a.sav") {
+            return std::nullopt;
+        }
+        return file.starts_with("game/") ? file.substr(5) : file;
+    };
+    Put(to / "b.mcd", "to");
+    SetTime(to / "b.mcd", 50);
+    CHECK(Saves::NewerFiles(from, to, place) == 0);
+    SetTime(to / "b.mcd", 200);
+    CHECK(Saves::NewerFiles(from, to, place) == 1);
 }
 
 void TestStateFiles(const fs::path& root) {
@@ -227,6 +328,9 @@ int main() {
     TestListAndAdopt(root / "list");
     TestNewestSave(root / "newest");
     TestDecideResume();
+    TestDsResume(root / "ds");
+    TestSteadyTime(root / "steady");
+    TestNewerFiles(root / "newer");
     TestStateFiles(root / "files");
     std::error_code error;
     fs::remove_all(root, error);

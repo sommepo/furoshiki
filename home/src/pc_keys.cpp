@@ -4,7 +4,7 @@
 #include "pc_keys.h"
 #include <cstddef>
 #include <iterator>
-#include "steam_bridge.h"
+#include "reader/desktop/steam_bridge.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX

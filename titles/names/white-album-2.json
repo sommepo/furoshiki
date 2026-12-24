@@ -4,6 +4,9 @@
   "fetched": "2026-11-21"
  },
  "checked": true,
+ "removed": {
+  "c152856": "担任教師"
+ },
  "entries": [
   {
    "id": "c12978",
@@ -448,18 +451,6 @@
    "sex": "f",
    "spoiler": 0,
    "needs_check": []
-  },
-  {
-   "id": "c152856",
-   "kind": "person",
-   "name": "担任教師",
-   "romaji": "Homeroom Teacher",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
-   "spoiler": 0,
-   "needs_check": [],
-   "reading": "たんにんきょうし"
   },
   {
    "id": "c71198",

@@ -363,7 +363,7 @@ void HomeWindow::ScriptArtNext() {
             covers.remove(Art::CoverFile(SharedFolder(), id));
             covers.remove(Art::SpineFile(SharedFolder(), id));
             art_missing.remove(id);
-            case_shapes.clear();
+            ForgetShapes();
             shelf_tints.clear();
             if (scripts_panel) {
                 scripts_panel->RefreshArt();
@@ -616,7 +616,7 @@ OcrPanel* HomeWindow::EnableOcr() {
         return ShortSystem(library, system);
     };
     ocr_panel->name_of = [this](const QString& id, const QString& title) { return ShelfNameOf(id, title); };
-    // The wizard's step with the helper's or the service's address, source and token.
+    // The wizard's step with the engines (1), or the service's address, source and token (2).
     ocr_panel->open_settings = [this](int which) {
         if (!shelf_on) {
             SetShelf(true, false);
@@ -718,16 +718,13 @@ DictionaryPanel::Style HomeWindow::PageStyle() const {
         return style;
     }
     const ShelfLook& l = *shelf_look;
-    style.ground = l.ground;
-    style.raised = l.raised;
-    style.ink = l.ink;
-    style.muted = l.muted;
-    style.accent = l.accent;
-    style.rule = l.rule.isValid() && l.rule.alpha() > 0 ? l.rule : l.muted;
+    static_cast<ThemeColours&>(style) = {l.ground, l.raised, l.ink, l.muted, l.accent,
+                                         l.rule.isValid() && l.rule.alpha() > 0 ? l.rule : l.muted};
     style.row = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 13.5);
-    style.mono = ShelfFont(l.mono, 10.5, 0.12);
+    // The tables' columns and the row of buttons over them have only so much room.
+    style.mono = PlainFont(l.mono, std::min(11.5, MenuText::Px(10.5)), 0.12);
     style.mono_small = ShelfFont(l.mono, 10, 0.08);
-    style.head = ShelfFont(l.mono, 9, 0.14);
+    style.head = PlainFont(l.mono, std::min(9.8, MenuText::Px(9)), 0.14);
     style.heading = ShelfFont(l.display, 17, 0.04);
     style.scale = std::min(width() / SheetW, height() / SheetH);
     return style;
@@ -742,7 +739,7 @@ void HomeWindow::PlaceDictionaries(bool there) {
         // Both dressed in the page's look, again when the theme or the window's size changes.
         const ShelfLook& l = *shelf_look;
         const double scale = std::min(width() / SheetW, height() / SheetH);
-        const QString dressed = QStringLiteral("%1|%2").arg(l.key).arg(scale);
+        const QString dressed = QStringLiteral("%1|%2|%3").arg(l.key).arg(scale).arg(MenuText::chosen);
         if (dressed != dictionary_style) {
             dictionary_style = dressed;
             const DictionaryPanel::Style style = PageStyle();

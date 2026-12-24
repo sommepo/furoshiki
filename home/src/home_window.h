@@ -26,6 +26,7 @@
 #include <QWidget>
 #include "choice_picker.h"
 #include "line_titles.h"
+#include "cover_files.h"
 #include "library.h"
 #include "dictionary_shelf.h"
 #include "script_shelf.h"
@@ -33,6 +34,7 @@
 #include "play_settings.h"
 #include "sounds.h"
 #include "steam_pad.h"
+#include "page_theme.h"
 #include "window_sizing.h"
 
 #include "dictionary_panel.h"
@@ -165,6 +167,17 @@ public:
         console_setup = std::move(setup);
         console_folders_changed = std::move(folders_changed);
     }
+    /// A console's or a game's own Anki deck: `ask` gets Anki's decks on a thread of its own and
+    /// answers on the main one (the deck of Anki setup, the names, or what went wrong); `make`
+    /// makes a deck that is not there yet, and then runs its callback with what went wrong, or nothing.
+    struct AnkiDecks {
+        std::function<QString()> usual;
+        std::function<void(std::function<void(const QStringList& decks, const QString& problem)>)> ask;
+        std::function<void(const QString& deck, std::function<void(const QString& problem)>)> make;
+    };
+    void SetAnkiDecks(AnkiDecks hooks) {
+        anki_decks = std::move(hooks);
+    }
     /// The game scripts of one console, installed and removed (the CONSOLES page's Game scripts row).
     void SetConsoleScripts(std::function<void(const QString& console)> open) {
         console_scripts = std::move(open);
@@ -276,9 +289,31 @@ public:
         Changed();
     }
     /// Reads the apps' files again (the program has written its own), keeping the choice.
+    /// Takes a game whose file is gone off the shelf (its page's question was answered so).
+    void RemoveMissing(const QString& id, const QString& path);
+    /// The files of the library's games that the last search did not find: said on their pages.
+    void SetMissingFiles(QSet<QString> paths) {
+        missing_files = std::move(paths);
+    }
+    /// The library as the page has it.
+    [[nodiscard]] const Library& Listed() const {
+        return library;
+    }
     void Refresh() {
+        refresh_soon.stop();
         ReloadKeepingChoice();
         Changed();
+    }
+    /// The page drawn again with the library as it was read last.
+    void Redraw() {
+        shelf_stale = true;
+        Changed();
+    }
+    /// The same as Refresh a moment later, once for several files written one after another.
+    void RefreshSoon() {
+        if (!refresh_soon.isActive()) {
+            refresh_soon.start();
+        }
     }
     /// A game plays in the program's window over this page: the page takes no keys, and the
     /// Steam Controller is the game's (Steam(), its ButtonChanged and AxisChanged).
@@ -332,6 +367,11 @@ public:
     /// A short list of actions over the page (as Game folders' picker), for the program's rows.
     void Choose(const QString& title, const QStringList& said, std::function<void(int)> take) {
         OpenChoices(title, said, 0, std::move(take));
+    }
+    /// The folder DS games keep their saves in, for resume notes that do not say where their
+    /// game's save is; empty where it is not known.
+    void SetDsSaves(std::function<QString()> folder) {
+        ds_saves = std::move(folder);
     }
     /// Which other device read each game last, and when (services.h): said on a title's stage
     /// where that is later than this device's own last day.
@@ -415,17 +455,9 @@ public:
     [[nodiscard]] QString TrackerUrl() const;
     void SetTrackerUrl(const QString& url);
     /// The shelf's theme as the text strip over the desktop is drawn with it (text_strip.h).
-    struct StripLook {
-        QColor ground, ink, muted, accent, rule;
-        QFont text, mono;
-    };
-    [[nodiscard]] StripLook LookOfStrip();
+    [[nodiscard]] StripTheme LookOfStrip();
     /// The shelf's colours and faces, for a screen over the window (controller_screen.h).
-    struct ScreenLook {
-        QColor ground, raised, ink, muted, accent, rule;
-        std::function<QFont(int face, double px, double spacing)> font; ///< 0 display, 1 text, 2 mono
-    };
-    [[nodiscard]] ScreenLook LookOfScreen();
+    [[nodiscard]] PageTheme LookOfScreen();
     /// Adds a title read from lines (line_titles.h; `by` "websocket" or "clipboard"), or changes
     /// how one is read; a name that is exactly a title record's is that title. Its game ID, or
     /// nothing with a word said on the page.
@@ -438,8 +470,7 @@ public:
     [[nodiscard]] bool Adding() const {
         return wizard_on;
     }
-    /// The OCR helper's settings (line_titles.h, Lines::Helper), as the wizard writes them.
-    /// The OCR service's settings (Lines::Helper's service_*), and OCR runs there from now on.
+    /// The OCR service's settings (Lines::OcrSettings's service_*), and OCR runs there from now on.
     void SetOcrService(const QString& address, const QString& source, const QString& token);
     /// Where OCR runs: the OCR service, or this computer.
     void SetOcrWhere(bool service);
@@ -509,6 +540,14 @@ public:
     }
     /// Ends the program the library started (RunMusic), where one runs; false where none does.
     bool StopOther();
+    /// Settings › Statistics › Manage statistics.
+    void OpenHistoryPage();
+    /// Everything deleted in the last thirty days put back, once that is confirmed.
+    void RestoreDeletedReading();
+    /// What to do once statistics were deleted or put back.
+    void SetReadingDeleted(std::function<void()> deleted) {
+        reading_deleted = std::move(deleted);
+    }
     void SetLinesChanged(std::function<void()> changed) {
         lines_changed = std::move(changed);
     }
@@ -566,8 +605,8 @@ public:
         Say(text);
     }
     /// A question on the page, in its own look: `take` hears the index of the choice taken.
-    void Ask(const QString& title, const QStringList& choices, std::function<void(int)> take) {
-        OpenChoices(title, choices, 0, std::move(take));
+    void Ask(const QString& title, const QStringList& choices, std::function<void(int)> take, const QString& note = {}) {
+        OpenChoices(title, choices, 0, std::move(take), {}, false, note);
     }
 
 protected:
@@ -670,6 +709,10 @@ private:
     void SetTheme(int index, bool keep);
     void SetFuzz(const QString& level, bool keep);
     void SetMotion(bool on, bool keep);
+    /// How large the menus' small text is (menu_text.h), and whether nothing glides or turns.
+    void SetMenuText(int size, bool keep);
+    [[nodiscard]] QFont FloorFont(const QString& file) const;
+    void SetReducedMotion(bool on, bool keep);
     [[nodiscard]] QString FuzzLevel() const;
     /// Something shown changed: the scene (or only those parts of it) is drawn again at the
     /// next paint.
@@ -765,6 +808,9 @@ private:
     /// The Saves page's Game saves with its choice of a console's save folder open.
     void ChooseSaveFolders();
     void GoToSetting(int index);
+    /// The library's games by their names (F or / on the shelf): the one chosen is in hand on its shelf.
+    void SearchGames(const QString& typed = {});
+    void GoToGame(const QString& path);
     /// Paints the reading Log overlay for the currently selected title.
     void PaintLog(QPainter& p);
     void SetLog(bool on);
@@ -812,12 +858,18 @@ private:
     /// until art is fetched or the library is reloaded.
     [[nodiscard]] bool ArtMissing(const Game& game);
     QHash<QString, bool> art_missing;
+    QSet<QString> missing_files; ///< SetMissingFiles
     /// How wide a game's spine and cover are to their height, read from the pictures' heads: the
     /// shelf needs every game's, and loads only the pictures it shows.
     struct CaseShape {
         double spine{0}, cover{0}; ///< 0: there is no picture
     };
     QHash<QString, CaseShape> case_shapes;
+    mutable PictureFolders picture_folders; ///< Which pictures are there, as long as case_shapes
+    void ForgetShapes() {
+        case_shapes.clear();
+        picture_folders = {};
+    }
     const CaseShape& CaseShapeOf(const Game& game);
     [[nodiscard]] QSize PictureSize(const QString& path) const;
     /// A spine as it stands on the Neo shelf, with its light, round corners and reflection, at the
@@ -889,7 +941,7 @@ private:
     void PaintSortLine(QPainter& p, double baseline);
     // Adding a title (wizard_page.inc): the doors, a window and its text's area, its name.
     struct Wizard;
-    /// `only` 1: the helper's step alone (the OCR helper on this computer); 2: the OCR service's.
+    /// `only` 1: the step that chooses the OCR engine alone; 2: the OCR service's.
     void OpenWizard(int only = 0);
     void CloseWizard();
     void WizardGo(int step);
@@ -897,7 +949,7 @@ private:
     void WizardAccept();
     void WizardBack();
     void WizardArea(const QRectF& area);
-    /// The chosen window is read by OCR: the helper's settings first where it has none.
+    /// The chosen window is read by OCR: the engine is chosen first where none can read.
     void WizardOcr();
     /// The OCR engines the wizard's engine step offers on this computer (OcrEngines ids).
     [[nodiscard]] QStringList WizardEngines() const;
@@ -1021,8 +1073,59 @@ private:
     double stats_range_at{2.0}; ///< Smooth vertical slide position for the period word drum
     bool stats_period_open{false}; ///< True when the period word is selected for vertical sliding
     int stats_focus{0};    ///< Controller focus on Statistics: 0 period word, 1 chars figure, 2 period goal, 3 daily goal, 4 daily dots
-    bool stats_breakdown{false}; ///< Per-game breakdown modal for the chosen period
-    int stats_breakdown_scroll{0};
+    /// Recorded reading, listed to be deleted (history_page.inc): a sheet over Statistics, or with
+    /// `wide` Settings › Statistics › Manage statistics.
+    struct History {
+        enum View { Games, Game, Day };
+        /// What one session read on one day, or what other devices read of a game that day.
+        struct Record {
+            QString day, game;
+            qint64 session{}, started{}, last{}, chars{}, ms{};
+            bool other{};
+        };
+        struct Row {
+            int kind{}; ///< ReadingHistory::Row's, or a game or a day of the list
+            QString key;
+            bool under{};
+            QList<int> records;
+            qint64 chars{}, ms{};
+        };
+        bool open{}, wide{}, loading{}, busy{};
+        bool from_list{}; ///< The sheet's game or day was opened from its list, and goes back to it
+        bool first_load{true};
+        View view{Games};
+        int range{3};
+        QString from;           ///< The period's first day; empty for all time
+        QString game, day;      ///< The one listed
+        int at{}, first{}, rows_shown{};                 ///< The row in hand (-1 the heading's button), and the first drawn
+        int game_at{}, games_first{}, games_shown{};     ///< The same of the wide page's list
+        bool in_games{};        ///< The wide page's list has the keys, not the rows beside it
+        /// A month of the wide page's graph, or with `month` one of its days.
+        struct Column {
+            QString key;
+            qint64 chars{}, ms{};
+            int days{};
+            QList<std::pair<QString, qint64>> games; ///< Read in it, the most read first
+        };
+        bool graph{};           ///< The wide page shows its graph, not a list
+        bool from_graph{};      ///< The day listed was opened from the graph, and goes back to it
+        QString month;          ///< The month whose days the graph shows; empty for the months
+        QList<Column> columns;
+        int column{-1}, columns_first{}; ///< The column in hand, and the first drawn
+        qint64 grown_ms{};      ///< When the columns began to rise
+        QList<Record> records, others;
+        QSet<QString> counted;  ///< The days and games the page's figures have
+        QList<Row> games, rows; ///< The list, of games or of days, and what is shown of the one chosen
+        QHash<QString, std::pair<QString, QString>> names; ///< By game: its title and its console
+        std::optional<Row> ask; ///< What is about to be deleted
+        bool ask_others{}, yes{};
+        bool said{};            ///< The last deletion is said at the foot
+        QList<std::pair<qint64, qint64>> undo; ///< Deletions made here, with their characters
+    };
+    History history;
+    bool history_by_day{};  ///< The list is of days, the last one first, not of games
+    qint64 deleted_chars{}; ///< Deleted reading that can still be put back
+    std::function<void()> reading_deleted;
     int stats_dot_week{51};
     int stats_dot_day{0};
     /// The goal soroban (goal_abacus.h): the goal it is open on, what its beads say so far (kept
@@ -1063,8 +1166,36 @@ private:
     QList<QImage> dot_sprites;
     QString dot_sprites_key;
     qint64 dots_last_ms{0};
+    qint64 tracker_looked{-1000}; ///< When ShelfStep last looked whether to ask the tracker
     void SetStats(bool on);
     void PaintStats(QPainter& p);
+    void OpenHistory(History::View view, const QString& day = {});
+    void OpenHistoryDot();
+    void OpenHistoryRow(int at);     ///< A game's or a day's own rows, from the list
+    void ListHistoryBy(bool by_day);
+    void PaintHistoryBy(QPainter& p, double left, double base);
+    void LoadHistory();     ///< The records read again, on the reader's worker
+    void HistoryLoaded(QList<History::Record> records, const QHash<QString, QString>& titles); ///< What it read, by game the title
+    void HistoryChanged();  ///< The games and rows made again from the records
+    void HistoryRows();
+    [[nodiscard]] History::Row HistoryWhole() const; ///< Everything of this device that is listed
+    void AskHistory(const History::Row& row);
+    void DeleteHistory();
+    void UndoHistory();
+    void HistoryBack();
+    bool HistoryKey(int key);
+    bool HistoryClick(const QPointF& at);
+    void HistoryWheel(int notches);
+    void HistoryHover(int kind, int index);
+    void HistoryColumns(const QString& in_hand);
+    void ShowHistoryGraph(QString month, QString in_hand); // copies: a caller may give history.month
+    void OpenHistoryColumn(int at);
+    void PaintHistoryGraph(QPainter& p);
+    void ReadingDeleted();
+    void CountDeletedReading();
+    void PaintHistory(QPainter& p);
+    void PaintHistoryRows(QPainter& p, const QRectF& area, const QList<History::Row>& rows, bool games, bool in_hand);
+    void PaintHistoryFoot(QPainter& p, double left, double right, double base);
     /// A goal's row on the Statistics page: its words, or its soroban while it is open.
     void PaintGoal(QPainter& p, int which, double x, double baseline);
     void OpenGoal(int which);
@@ -1079,6 +1210,8 @@ private:
     void PaintShelfNeoPanel(QPainter& p, const QRectF& area);
     [[nodiscard]] QString ConsoleKeyOfGame(const QString& id) const;
     void PaintLibraryStageNeo(QPainter& p);
+    /// What the page has to say (Say), in the place of the keys at the foot; false with nothing.
+    bool PaintNotice(QPainter& p) const;
     void PaintLibraryFlowNeo(QPainter& p);
     void PaintNeoStage(QPainter& p);
     void NeoResetShelf();
@@ -1306,6 +1439,7 @@ private:
     QElapsedTimer spin_clock; ///< The rings' turning, never started again
 
     Library library;
+    mutable QHash<QString, QList<Game>> games_of; ///< GamesOf's answers, until the library is read again
     QJsonObject shared;   ///< The settings the reader apps take from here
     Sounds sounds;
     SteamPad pad;         ///< The Steam Controller, played here as the reader apps play it
@@ -1313,12 +1447,21 @@ private:
     QHash<QString, int> row_choice; ///< By an item's label
     qint64 last_second{-1};
     QList<Hit> hits;
-    QHash<QString, QPixmap> covers;
+    /// A picture file as it was when it was read; no file has the empty one.
+    using PictureStamp = std::pair<qint64, qint64>;
+    [[nodiscard]] static PictureStamp StampOf(const QString& path);
+    struct LoadedPicture {
+        QPixmap picture;
+        PictureStamp stamp;
+    };
+    QHash<QString, LoadedPicture> covers;
     QHash<QString, QPixmap> spine_cache;
     QHash<QString, QPixmap> made_spines;
     std::function<QString(const QString&, const QString&)> core_name; ///< SetCoreName
+    std::function<QString()> ds_saves;                                ///< SetDsSaves
     QPixmap SpineOf(const QString& key, const QString& game_id);
     QTimer ticker;
+    QTimer refresh_soon; ///< RefreshSoon
     QElapsedTimer clock;
     QProcess child;
     QString running;      ///< What was started and has not ended
@@ -1336,6 +1479,10 @@ private:
     int wheel_rest{};      ///< A wheel's turn not yet a whole step (1/8 degree)
     /// The CONSOLES page: the settings shown for the layer chosen (all consoles, or one).
     [[nodiscard]] QList<PlaySetting> LayerSettings() const;
+    /// The settings of the console chosen, those of its cards among them.
+    [[nodiscard]] QList<PlaySetting> ConsoleSettings() const;
+    /// The deck or the tags of the cards of the console or game chosen, asked for.
+    void AskAnkiSetting(const PlaySetting& setting);
     [[nodiscard]] QString LayerConsole() const;
     /// A CONSOLES row's setting moved by so many steps; 0 with `clear` takes it back.
     void ChangeConsoleSetting(int row, int steps, bool clear = false);
@@ -1367,10 +1514,20 @@ private:
     QSet<QString> ocr_games;
     /// The resume notes found at the last Reload: a game's ID and file (cleaned) to when it was quit.
     QHash<QString, qint64> resume_notes;
-    /// The game files with a resume state on the disk (SavesPanel::ResumeStates), read at the
+    /// The disc each game on several discs starts with next (ResumeNote::KeptDiscKey to its file,
+    /// cleaned), and that disc's resume note, if it has one: the shelf lists the first disc.
+    struct DiscNote {
+        QString file;
+        QString id;
+        qint64 saved_ms{};
+    };
+    QHash<QString, DiscNote> resume_discs;
+    /// The game files and IDs with a resume state on the disk (SavesPanel::ResumeStates), read at the
     /// first asking after each reload of the library.
     mutable std::optional<QSet<QString>> resume_states;
     [[nodiscard]] bool ResumeStateKept(const Game& game) const;
+    /// The same for what ResumeStates names: a file, or an ID.
+    [[nodiscard]] bool ResumeStateNamed(const QString& name) const;
     std::function<void()> lines_changed;
     /// Reading mode was switched (Settings › Library).
     std::function<void()> reading_changed;
@@ -1416,6 +1573,7 @@ private:
     void ToggleConsoleGroup(const QString& group, bool open);
     QHash<QString, QList<ConsoleGame>> console_games;
     std::function<ConsoleSetup(const QString&)> console_setup;
+    AnkiDecks anki_decks;
     std::function<void(const QString&)> console_folders_changed;
     std::function<void(const QString&)> console_scripts;
     std::function<QString()> save_sync_state;
@@ -1480,7 +1638,8 @@ private:
     bool script_art_quiet{}; ///< The queue was filled by FetchMissingArt: no message when it ends
     QTimer* missing_art_timer{};
     QString dictionary_style; ///< What the panel was dressed for last (theme and scale)
-    bool anki_from_welcome{}; ///< The Anki setup was opened by the first steps, which wait for it
+    bool anki_from_welcome{};  ///< The Anki setup was opened by the first steps, which wait for it
+    bool cores_from_welcome{}; ///< Settings › Cores was opened by the first steps, which resume when it closes
     QPointer<ChoicePicker> picker;
     QPointer<BoxArtBox> box_art; ///< Choosing a game's cover, made when first asked
     QList<ShelfTitle> art_run;    ///< The games of a run through those without a cover

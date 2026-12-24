@@ -10,8 +10,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSaveFile>
 #include "play_settings.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home {
 
@@ -40,8 +40,8 @@ bool PlaySetting::Common() const {
 }
 
 bool PlaySetting::Hidden() const {
-    return key == QStringLiteral("picture.crt") || key == QStringLiteral("picture.screen") || key == QStringLiteral("emulation.speed") || kind == Text ||
-           kind == Folder;
+    return key == QStringLiteral("picture.crt") || key == QStringLiteral("picture.screen") || key == QStringLiteral("emulation.speed") ||
+           (kind == Text && !key.startsWith(QStringLiteral("anki."))) || kind == Folder;
 }
 
 QString PlaySetting::Moved(const QString& value, int steps) const {
@@ -73,6 +73,8 @@ QString PlaySetting::Moved(const QString& value, int steps) const {
 
 QString PlaySetting::Said(const QString& value) const {
     switch (kind) {
+    case Text:
+        return !value.isEmpty() ? value : key == QStringLiteral("anki.deck") ? QStringLiteral("Same as Anki setup") : QStringLiteral("None");
     case Switch:
         return value == QStringLiteral("1") ? QStringLiteral("On") : QStringLiteral("Off");
     case Number:
@@ -96,7 +98,7 @@ QString PlaySetting::Said(const QString& value) const {
             return value.toInt() == 0 ? QStringLiteral("Default") : value + QStringLiteral("%");
         }
         if (key == QStringLiteral("popup.radius")) {
-            return value.toInt() < 0 ? QStringLiteral("Theme default") : value + QStringLiteral(" px");
+            return value.toInt() < 0 ? QStringLiteral("Style default") : value + QStringLiteral(" px");
         }
         if (key == QStringLiteral("popup.compact")) {
             return value.toInt() == 0 ? QStringLiteral("All") : value;
@@ -115,7 +117,7 @@ QString PlaySetting::Said(const QString& value) const {
         static const QList<QPair<QString, QString>> names{
             {QStringLiteral("popup.theme/auto"), QStringLiteral("Match theme")},
             {QStringLiteral("popup.theme/console"), QStringLiteral("Console colours")},
-            {QStringLiteral("popup.theme/furoshiki"), QStringLiteral("Furoshiki glass")},
+            {QStringLiteral("popup.theme/furoshiki"), QStringLiteral("Yuka")},
             {QStringLiteral("popup.theme/yomitan-dark"), QStringLiteral("Serif noir")},
             {QStringLiteral("popup.lookups/where"), QStringLiteral("Count and first seen")},
             {QStringLiteral("popup.glossary/full"), QStringLiteral("Dictionary layout")},
@@ -157,6 +159,9 @@ QString PlaySetting::Said(const QString& value) const {
 }
 
 QString PlaySetting::Shown(const QString& value) const {
+    if (kind == Text && !value.isEmpty()) {
+        return value; // a deck's name and tags as they are written
+    }
     return Said(value).toUpper();
 }
 
@@ -217,6 +222,21 @@ GroupedSettings Grouped(const QList<PlaySetting>& settings) {
     return out;
 }
 
+const QList<PlaySetting>& AnkiSettings() {
+    static const QList<PlaySetting> settings = [] {
+        PlaySetting deck;
+        deck.key = QStringLiteral("anki.deck");
+        deck.label = QStringLiteral("Deck");
+        deck.kind = PlaySetting::Text;
+        deck.group = GroupOf(deck.key);
+        PlaySetting tags = deck;
+        tags.key = QStringLiteral("anki.tags");
+        tags.label = QStringLiteral("Extra tags");
+        return QList<PlaySetting>{deck, tags};
+    }();
+    return settings;
+}
+
 QString CommonLabel(const QString& key) {
     static const QList<QPair<QString, QString>> labels{
         {QStringLiteral("picture.resolution"), QStringLiteral("Internal resolution")},
@@ -267,6 +287,17 @@ void PlaySettings::Make(const Change& change) {
     if (found == Found::Unreadable) {
         unsaved.append(change);
     }
+}
+
+QList<QPair<QString, QString>> PlaySettings::GamesKept() const {
+    QList<QPair<QString, QString>> out;
+    const QJsonObject games = root.value(Games).toObject();
+    for (auto console = games.begin(); console != games.end(); ++console) {
+        for (const QString& game : console.value().toObject().keys()) {
+            out.append({console.key(), game});
+        }
+    }
+    return out;
 }
 
 QList<QPair<QString, QString>> PlaySettings::LayersWith(const QString& key) const {
@@ -381,7 +412,7 @@ QList<QPair<QString, QString>> PlaySettings::ValuesFor(const PlayConsole& consol
         // The reader's own (the CRT picture) are handed over by the reader itself.
         // The popup's (popup_style.h) are the program's: no core is handed them.
         if (setting.key == QStringLiteral("picture.crt") || setting.key == QStringLiteral("emulation.speed") ||
-            setting.key.startsWith(QStringLiteral("popup."))) {
+            setting.key.startsWith(QStringLiteral("popup.")) || setting.key.startsWith(QStringLiteral("anki."))) {
             continue;
         }
         const Resolved resolved = Value(setting, console.key, game);
@@ -447,13 +478,7 @@ bool PlaySettings::Save() {
         }
         found = Found::Read;
     }
-    QDir().mkpath(QFileInfo(file).absolutePath());
-    QSaveFile out(file);
-    if (!out.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    out.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    if (!out.commit()) {
+    if (!JsonFile::Write(file, root)) {
         return false;
     }
     found = Found::Read;

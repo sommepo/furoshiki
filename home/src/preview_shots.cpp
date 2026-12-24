@@ -16,6 +16,7 @@
 #include <QSettings>
 
 #include "art_fetch.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home::Art {
 namespace {
@@ -54,8 +55,7 @@ QJsonArray Results(QNetworkReply* reply) {
 
 const QJsonObject& Table() {
     static const QJsonObject table = [] {
-        QFile file(QStringLiteral(":/art/preview.json"));
-        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        return JsonFile::Read(QStringLiteral(":/art/preview.json"));
     }();
     return table;
 }
@@ -171,10 +171,7 @@ PreviewPick PickAnother(const QList<PreviewGame>& games, const QJsonArray& entri
 
 PreviewShots::PreviewShots(const QString& shared, QObject* parent)
     : QObject(parent), folder(shared + QStringLiteral("/program/art/preview")), net(new QNetworkAccessManager(this)) {
-    QFile file(folder + QStringLiteral("/index.json"));
-    if (file.open(QIODevice::ReadOnly)) {
-        index = QJsonDocument::fromJson(file.readAll()).object();
-    }
+    index = JsonFile::Read(folder + QStringLiteral("/index.json"));
 }
 
 bool PreviewShots::Nsfw() {
@@ -199,10 +196,7 @@ void PreviewShots::SetNsfw(bool on) {
 }
 
 void PreviewShots::WriteIndex() {
-    if (QSaveFile list(folder + QStringLiteral("/index.json")); list.open(QIODevice::WriteOnly)) {
-        list.write(QJsonDocument(index).toJson());
-        list.commit();
-    }
+    JsonFile::Write(folder + QStringLiteral("/index.json"), index);
 }
 
 PreviewShots::Search PreviewShots::SearchFor(const QString& asked_for, const QList<PreviewGame>& games) const {

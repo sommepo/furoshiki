@@ -3,7 +3,7 @@
   "vndb": "v1241",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c65894",
@@ -15,11 +15,21 @@
    "family_reading": "やじま",
    "given_reading": "とおる",
    "romaji": "Yajima Tooru",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "矢島 透",
+     "reading": "やじま とおる"
+    }
+   ],
    "role": "main",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "矢島 透"
+    ]
+   }
   },
   {
    "id": "c65895",
@@ -194,6 +204,34 @@
    "aliases": [],
    "role": "side",
    "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tanaka-ichirou",
+   "kind": "person",
+   "name": "田中 一郎",
+   "family": "田中",
+   "given": "一郎",
+   "reading": "たなか いちろう",
+   "family_reading": "たなか",
+   "given_reading": "いちろう",
+   "romaji": "Tanaka Ichirou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:jennie",
+   "kind": "person",
+   "name": "ジェニー",
+   "reading": "ジェニー",
+   "romaji": "Jennie",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
    "spoiler": 0,
    "needs_check": []
   },

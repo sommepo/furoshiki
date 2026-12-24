@@ -28,12 +28,14 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ReaderCatalog
 import io.github.sommepo.furoshiki.reader.ReaderNative
 import io.github.sommepo.furoshiki.reader.ReaderSession
 import io.github.sommepo.furoshiki.reader.ScriptStore
 import io.github.sommepo.furoshiki.reader.dict.DictionaryStore
 import io.github.sommepo.furoshiki.reader.dict.NamesDictionaries
+import io.github.sommepo.furoshiki.reader.replaceText
 import io.github.sommepo.furoshiki.reader.ui.ListParts
 import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
 import java.io.File
@@ -136,6 +138,18 @@ class GameScriptsActivity : ReaderScreen() {
     /** The consoles whose sections are open (the library's is open unless folded by hand). */
     private val opened = HashSet<String>()
     private var libraryFolded = false
+
+    /** The sections folded by hand among a search's or a filter's results, which start open. */
+    private val foldedResults = HashSet<String>()
+    private var resultsOf: Pair<String, Filter>? = null
+
+    private fun narrowed() = query.isNotEmpty() || filter != Filter.ANY
+
+    private fun isOpen(key: String) = when {
+        narrowed() -> key !in foldedResults
+        key == LIBRARY -> !libraryFolded
+        else -> key in opened
+    }
 
     /** A line of the list: a heading, the library's setup button, or a game. */
     private sealed class Item {
@@ -320,12 +334,6 @@ class GameScriptsActivity : ReaderScreen() {
             }
         }
     }
-    private fun bundledScript(id: String): ByteArray? = try {
-        assets.open("${ReaderNative.PROFILE_ASSET_DIR}/$id.lua").use { it.readBytes() }
-    } catch (_: Exception) {
-        null
-    }
-
     /** Reads everything again and lays the rows out. */
     private fun build() {
         submit {
@@ -366,7 +374,7 @@ class GameScriptsActivity : ReaderScreen() {
                 for (entry in entries) {
                     val upper = entry.id.uppercase()
                     val user = folder.script(entry.id)
-                    val bundled = bundledScript(entry.id)
+                    val bundled = ScriptStore.bundled(entry, ReaderNative::bundledScript)
                     val script = when (ScriptStore.stateOf(entry, user, bundled, folder.recorded(entry.id))) {
                         ScriptStore.State.NOT_INSTALLED -> Script.NOT_INSTALLED
                         ScriptStore.State.INSTALLED -> if (user != null) Script.INSTALLED else Script.BUILT_IN
@@ -455,13 +463,17 @@ class GameScriptsActivity : ReaderScreen() {
 
     /** The lines again: the library's games, then each console's, as the filters and folds let them through. */
     private fun show() {
-        val narrowed = query.isNotEmpty() || filter != Filter.ANY
+        val narrowed = narrowed()
+        if (resultsOf != query to filter) {
+            resultsOf = query to filter
+            foldedResults.clear()
+        }
         shown = games.filter { passes(it) }
         items.clear()
         val library = shown.filter { it.inLibrary }
         if (library.isNotEmpty()) {
             items += Item.Head(LIBRARY)
-            if (narrowed || !libraryFolded) {
+            if (isOpen(LIBRARY)) {
                 if (needingSetup().isNotEmpty() && !narrowed) items += Item.Setup
                 library.forEach { items += Item.Row(it) }
             }
@@ -470,7 +482,7 @@ class GameScriptsActivity : ReaderScreen() {
             val others = shown.filter { !it.inLibrary && it.console == key }
             if (others.isEmpty()) continue
             items += Item.Head(key)
-            if (narrowed || key in opened) others.forEach { items += Item.Row(it) }
+            if (isOpen(key)) others.forEach { items += Item.Row(it) }
         }
         rows.notifyDataSetChanged()
         renderChrome()
@@ -572,10 +584,9 @@ class GameScriptsActivity : ReaderScreen() {
     }
 
     private fun bindHead(head: ListParts.Heading, key: String) {
-        val narrowed = query.isNotEmpty() || filter != Filter.ANY
         val library = key == LIBRARY
         val its = shown.filter { if (library) it.inLibrary else !it.inLibrary && it.console == key }
-        val open = narrowed || if (library) !libraryFolded else key in opened
+        val open = isOpen(key)
         head.open(open)
         head.name.text = when {
             library -> "Your games"
@@ -600,8 +611,11 @@ class GameScriptsActivity : ReaderScreen() {
             show()
         }
         head.setOnClickListener {
-            if (narrowed) return@setOnClickListener
-            if (library) libraryFolded = !libraryFolded else if (!opened.remove(key)) opened.add(key)
+            when {
+                narrowed() -> if (!foldedResults.remove(key)) foldedResults.add(key)
+                library -> libraryFolded = !libraryFolded
+                else -> if (!opened.remove(key)) opened.add(key)
+            }
             show()
         }
     }
@@ -739,12 +753,7 @@ class GameScriptsActivity : ReaderScreen() {
 
     private fun installOne(game: Game) {
         val entry = game.entry!!
-        val base = "$ROOT/${LISTS.getValue(game.console)}/index.json"
-        val files = (listOf(entry.script) + entry.data).associate { it.file to ScriptStore.fetcher(ScriptStore.urlOf(it.file, base)) }.toMutableMap()
-        entry.names?.let { names ->
-            runCatching { ScriptStore.fetcher(ScriptStore.urlOf(names.file, base)) }.getOrNull()?.let { files[names.file] = it }
-        }
-        folder.install(entry, files)
+        ScriptStore.install(entry, folder, "$ROOT/${LISTS.getValue(game.console)}/index.json")
     }
 
     /**
@@ -842,9 +851,7 @@ class GameScriptsActivity : ReaderScreen() {
             cover?.let { one.put("cover", it.path) }
             spine?.let { one.put("spine", it.path) }
         }
-        val partial = File(file.path + ".new")
-        partial.writeText(listed.toString())
-        if (!partial.renameTo(file)) partial.delete()
+        file.replaceText(listed.toString())
         sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(ScanService.EXTRA_LISTED, true))
     }
 
@@ -958,22 +965,10 @@ class GameScriptsActivity : ReaderScreen() {
         /** The scripts repository's folder of each console the app plays. */
         private val LISTS = linkedMapOf(
             "psp" to "psp", "dc" to "dreamcast", "3ds" to "3ds", "nds" to "nds", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "vita",
-            "system4" to "system4", "bgi" to "bgi",
+            "system4" to "system4", "bgi" to "bgi", "lucifen" to "lucifen", "kirikiri" to "kirikiri", "nscripter" to "nscripter",
         )
 
-        /** The console a game's ID is of, where neither a list nor the library says. */
-        fun consoleOfId(id: String): String {
-            val i = id.uppercase()
-            return when {
-                Regex("^(ULJ|NPJ|UCJ|ULA)").containsMatchIn(i) -> "psp"
-                i.startsWith("PCS") -> "psvita"
-                Regex("^0004[0-9A-F]{12}$").matches(i) -> "3ds"
-                Regex("^(SLPS-?2|SLPM-?[5-7]|SCPS-?[15-7]|SLPS-?7)").containsMatchIn(i) -> "ps2"
-                Regex("^(SLPS-?[0189]|SLPM-?8|SCPS-?[14]0)").containsMatchIn(i) -> "ps1"
-                Regex("^(T-?\\d|HDR-|MK-)").containsMatchIn(i) || Regex("^\\d{7}$").matches(i) -> "dc"
-                Regex("^[A-Z0-9]{4}$").matches(i) -> "nds"
-                else -> ""
-            }
-        }
+        /** The console a game's ID is of, where neither a list nor the library says; one of [LISTS]. */
+        fun consoleOfId(id: String): String = NativeLogic.consoleOfId(id).takeIf { it in LISTS }.orEmpty()
     }
 }

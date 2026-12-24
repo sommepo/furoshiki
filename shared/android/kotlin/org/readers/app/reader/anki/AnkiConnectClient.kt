@@ -34,6 +34,10 @@ class AnkiConnectClient(
 
     override fun deckNames(): List<String> = strings(invoke("deckNames"))
 
+    override fun createDeck(name: String) {
+        invoke("createDeck", JSONObject().put("deck", name))
+    }
+
     override fun modelNames(): List<String> = strings(invoke("modelNames"))
 
     override fun fieldNames(model: String): List<String> =
@@ -70,7 +74,7 @@ class AnkiConnectClient(
             .put("options", options)
         val result = invoke("addNote", JSONObject().put("note", note))
         return (result as? Number)?.toLong()
-            ?: throw AnkiException("Anki did not create the note")
+            ?: throw AnkiException("Couldn't add the card. Check your deck, note type, and fields in Anki setup")
     }
 
     override fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {
@@ -81,6 +85,10 @@ class AnkiConnectClient(
         if (tags.isNotEmpty()) {
             invoke("addTags", JSONObject().put("notes", JSONArray(listOf(noteId))).put("tags", tags.joinToString(" ")))
         }
+    }
+
+    override fun deleteNote(noteId: Long) {
+        invoke("deleteNotes", JSONObject().put("notes", JSONArray(listOf(noteId))))
     }
 
     override fun findNotes(deck: String?, field: String, value: String): List<Long> =
@@ -94,10 +102,11 @@ class AnkiConnectClient(
         if (values.isEmpty()) return emptyList()
         val actions = JSONArray()
         for (value in values) {
-            actions.put(
-                JSONObject().put("action", "findNotes").put("version", 6)
-                    .put("params", JSONObject().put("query", AnkiSearch.fieldIs(deck, field, value)))
-            )
+            val one = JSONObject().put("action", "findNotes").put("version", 6)
+                .put("params", JSONObject().put("query", AnkiSearch.fieldIs(deck, field, value)))
+            // AnkiConnect checks the key of every action inside a multi as well.
+            if (key.isNotEmpty()) one.put("key", key)
+            actions.put(one)
         }
         val results = invoke("multi", JSONObject().put("actions", actions)) as? JSONArray
         if (results == null || results.length() != values.size) {
@@ -108,7 +117,7 @@ class AnkiConnectClient(
             // error; an older AnkiConnect answers with the bare result.
             when (val item = results.get(index)) {
                 is JSONObject -> {
-                    if (!item.isNull("error")) throw AnkiException(item.optString("error"))
+                    throwIfRefused(item)
                     ids(item.opt("result"))
                 }
 
@@ -139,7 +148,22 @@ class AnkiConnectClient(
 
     override fun showNotes(noteIds: List<Long>) {
         if (noteIds.isEmpty()) return
-        invoke("guiBrowse", JSONObject().put("query", AnkiSearch.notes(noteIds)))
+        val params = JSONObject().put("query", AnkiSearch.notes(noteIds))
+        // The browser does not open while another request to the collection runs ("A collection
+        // operation is active."), and this app's own reads of the deck are such requests. They
+        // end within a second, so it is asked again for a while.
+        val start = System.nanoTime()
+        while (true) {
+            try {
+                invoke("guiBrowse", params)
+                return
+            } catch (e: AnkiException) {
+                val text = e.message.orEmpty()
+                val busy = "operation is active" in text || "active collection operation" in text
+                if (!busy || System.nanoTime() - start > BUSY_WAIT_MS * 1_000_000L) throw e
+            }
+            Thread.sleep(BUSY_RETRY_MS)
+        }
     }
 
     /** The protocol version the server reports; a cheap way to test the connection. */
@@ -172,16 +196,25 @@ class AnkiConnectClient(
         } catch (e: AnkiException) {
             throw e
         } catch (e: Exception) {
-            throw AnkiException("Cannot reach AnkiConnect at $url: ${e.message}", e)
+            throw AnkiUnreachableException("Couldn't reach AnkiConnect at $url. Check that Anki is open with the AnkiConnect add-on", e)
         }
 
         val reply = try {
             JSONObject(text)
         } catch (e: Exception) {
-            throw AnkiException("AnkiConnect sent something that is not JSON", e)
+            throw AnkiUnreachableException("Couldn't understand the answer. Check that the address is AnkiConnect's", e)
         }
-        if (!reply.isNull("error")) throw AnkiException(reply.optString("error"))
+        throwIfRefused(reply)
         return if (reply.isNull("result")) null else reply.get("result")
+    }
+
+    /** Throws what the "error" of a reply says went wrong, if anything did. */
+    private fun throwIfRefused(reply: JSONObject) {
+        if (reply.isNull("error")) return
+        val said = reply.optString("error")
+        // "valid api key must be provided"
+        if (said.contains("api key", ignoreCase = true)) throw AnkiKeyException()
+        throw AnkiException(said)
     }
 
     private fun postSecure(target: URI, body: ByteArray): String {
@@ -195,8 +228,8 @@ class AnkiConnectClient(
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
-            if (status != HttpURLConnection.HTTP_OK) throw AnkiException("AnkiConnect answered HTTP $status")
-            return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            if (status != HttpURLConnection.HTTP_OK) throw AnkiUnreachableException("AnkiConnect answered HTTP $status")
+            return connection.inputStream.use { readToEnd(it) }.toString(Charsets.UTF_8)
         } finally {
             connection.disconnect()
         }
@@ -226,10 +259,10 @@ class AnkiConnectClient(
             out.flush()
 
             val input = BufferedInputStream(socket.getInputStream())
-            val statusLine = readLine(input) ?: throw AnkiException("AnkiConnect closed the connection")
+            val statusLine = readLine(input) ?: throw AnkiUnreachableException("AnkiConnect closed the connection")
             val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
-                ?: throw AnkiException("AnkiConnect sent something that is not HTTP")
-            var length = -1
+                ?: throw AnkiUnreachableException("Couldn't understand the answer. Check that the address is AnkiConnect's")
+            var length = -1L
             var chunked = false
             while (true) {
                 val line = readLine(input) ?: break
@@ -239,15 +272,16 @@ class AnkiConnectClient(
                 val name = line.substring(0, colon).trim().lowercase()
                 val value = line.substring(colon + 1).trim()
                 when (name) {
-                    "content-length" -> length = value.toIntOrNull() ?: -1
+                    "content-length" -> length = value.toLongOrNull() ?: -1L
                     "transfer-encoding" -> chunked = value.lowercase().contains("chunked")
                 }
             }
-            if (status != HttpURLConnection.HTTP_OK) throw AnkiException("AnkiConnect answered HTTP $status")
+            if (status != HttpURLConnection.HTTP_OK) throw AnkiUnreachableException("AnkiConnect answered HTTP $status")
             val bytes = when {
                 chunked -> readChunked(input)
-                length >= 0 -> readExactly(input, length.coerceAtMost(MAX_REPLY_BYTES))
-                else -> input.readBytes()
+                length > MAX_REPLY_BYTES -> throw AnkiReplyTooLargeException()
+                length >= 0 -> readExactly(input, length.toInt())
+                else -> readToEnd(input)
             }
             return bytes.toString(Charsets.UTF_8)
         }
@@ -261,7 +295,7 @@ class AnkiConnectClient(
             if (c < 0) return if (line.size() == 0) null else line.toString("ISO-8859-1")
             if (c == '\n'.code) return line.toString("ISO-8859-1").removeSuffix("\r")
             line.write(c)
-            if (line.size() > MAX_HEADER_BYTES) throw AnkiException("AnkiConnect sent an overlong header")
+            if (line.size() > MAX_HEADER_BYTES) throw AnkiUnreachableException("Couldn't understand the answer. Check that the address is AnkiConnect's")
         }
     }
 
@@ -276,12 +310,23 @@ class AnkiConnectClient(
         return if (read == count) bytes else bytes.copyOf(read)
     }
 
+    private fun readToEnd(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) return out.toByteArray()
+            if (out.size().toLong() + n > MAX_REPLY_BYTES) throw AnkiReplyTooLargeException()
+            out.write(buffer, 0, n)
+        }
+    }
+
     private fun readChunked(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         while (true) {
             val size = readLine(input)?.substringBefore(';')?.trim()?.toIntOrNull(16) ?: break
             if (size <= 0) break
-            if (out.size() + size > MAX_REPLY_BYTES) throw AnkiException("AnkiConnect's reply is too large")
+            if (out.size().toLong() + size > MAX_REPLY_BYTES) throw AnkiReplyTooLargeException()
             out.write(readExactly(input, size))
             readLine(input) // the line break after the chunk
         }
@@ -292,6 +337,10 @@ class AnkiConnectClient(
         const val CONNECT_TIMEOUT_MS = 8_000
         const val READ_TIMEOUT_MS = 30_000
         private const val MAX_HEADER_BYTES = 16 * 1024
-        private const val MAX_REPLY_BYTES = 8 * 1024 * 1024
+
+        /** The longest answer read, as on the desktop. A page of notesInfo is the largest. */
+        const val MAX_REPLY_BYTES = 32 * 1024 * 1024
+        private const val BUSY_WAIT_MS = 6_000
+        private const val BUSY_RETRY_MS = 200L
     }
 }

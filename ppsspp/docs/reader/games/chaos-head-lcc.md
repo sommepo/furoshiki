@@ -8,24 +8,19 @@
 - **The message window and the lines the game shows in the middle of the screen**: each line
   once it has stood for four frames, with **furigana** and a cell for every character where
   the game drew it.
+- **The line on screen after a state is loaded**, or when the script starts with a line up: the
+  list on screen is found by the line's plain text (below).
 
 ## What is not read
 
-- **The speaker.** The name over the window is not in what the profile reads, and the line's
-  own text is nowhere in memory as plain text (below), so a line that somebody says comes
-  without a name.
+- **The speaker.** The profile does not report the name over the window. It is in the line's
+  plain text (below).
 - Choices and the delusion triggers (none was met), the TIPS, the backlog, the menus.
 - What the game's skip runs through.
-- **The line on screen right after a savestate is loaded**: which of the two lists is the
-  one on screen is told by which changed last, and after a load neither has. The next line
-  is read again.
 
 ## How the game keeps its text
 
-The engine is the one STEINS;GATE for the PSP has ([its notes](steins-gate.md)), with one
-difference that decides everything: **the line being shown is not in memory as Shift-JIS**
-(a search for a line's characters in every usual encoding, and for its pattern of repeated
-characters at any spacing, finds nothing but the lists below).
+The engine is the one STEINS;GATE for the PSP has ([its notes](steins-gate.md)).
 
 - **Two lists of what was drawn**, at `0x090b0c8e` and `0x090b648e`, used in turn from line
   to line: 88 bytes to a record, one for everything in the line: a character (its
@@ -38,10 +33,24 @@ characters at any spacing, finds nothing but the lists below).
   comes, and a fresh list is filled with FFFF: the profile ends a line at `%P`, `%O` or FFFF
   (the same lines in the harness either way). A character's place is settled when it comes up on screen, so the profile sends the
   places again whenever they change.
-- `0x08c9bbad` is 0 while the message is on screen and not 0 when the player has hidden the
-  window (cross) or the menu (square) is up: found by comparing memory in those states.
+- **Whether the message is shown** is two values. `0x09a25e58` (32 bits) is how far down the
+  window has slid: 0 to 2 while it is shown, since it sways, and about 0x11d to 0x120 when the
+  player has hidden it (cross) or while the game slides a new line in. It also has the hidden
+  value for a frame or two while a line is drawn, so the script waits four frames. `0x09a2fb21`
+  is 2 in the story and 1 under the main menu, the save list and Tips. Found on 2026-12-21 by
+  comparing 36 memory dumps in those states, then counted on every frame.
+- **Until 2026-12-21 the script used `0x08c9bbad` for this, which is a byte of a sound buffer.**
+  When the last sound left a negative sample there it read 255, the script took the message for
+  hidden, and nothing more was read until another sound changed it. A line is now reported
+  whether or not the window counts as shown; only its places depend on it.
 - The list that changed last holds the line on screen. A variable that says which was
-  looked for (eight lines, the program's data and the heap compared) and not found.
+  looked for (all of memory compared over twenty presses) and not found.
+- **The line on screen as plain text** is at `0x09eb2454`, in the program's own data: Shift-JIS as
+  the script has it, ended by a zero, with the speaker in front (`【拓巳】「…………」%K%P`), a word
+  with a reading as `{word}[reading]` and commands such as `%B1S`. A second copy at `0x09e6f1ac`
+  loses its first byte in some states. The first search missed both because its dumps ended
+  at 0x09800000. The script uses the text only when neither list has changed since it
+  started or a state was loaded: the list with the same two-byte characters is the one on screen.
 
 ## Buttons
 
@@ -54,7 +63,15 @@ Circle advances, cross hides the window, square is the menu (with Tips on L).
   screenshot of a line with two readings; nothing read with the window hidden.
 - **Not looked at**: choices and delusion triggers, lines of three rows, a line with
   half-width characters, the middle-of-the-screen lines' cells over a screenshot.
-- **Tests**: none. **Device**: on a PS Vita in Adrenaline Reader (2026-10-26), the first nine
+- **In Furoshiki on Linux** (2026-12-21, PPSSPP 2.0): from a save on the container's roof and from
+  a new game, the same lines as before the change. Hiding the window, the main menu, Tips, auto
+  mode and triangle, each followed by more lines, with the old byte at 255.
+- **After a loaded state** (Furoshiki on Linux, PPSSPP 2.0): states of six different lines, among
+  them one in the middle of a dark screen, and four lines in a row saved and loaded, with either
+  list on screen: each line read, with its places, and the next one after it.
+- **Tests**: `ULJM05821.window.rec`, a made-up line that is hidden, shown and put under a menu;
+  `ULJM05821.loaded-state.rec`, a made-up line with a speaker and a reading that is up when a state is
+  loaded. **Device**: on a PS Vita in Adrenaline Reader (2026-10-26), the first nine
   lines of a new game, whole and once each (`../../adrenaline/AGENTS.md`).
 
 ## Tapping an answer (2026-10-16)

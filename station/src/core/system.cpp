@@ -74,6 +74,7 @@ static std::unique_ptr<CDImage> OpenCDImage(const char* path, Common::Error* err
                                             bool check_for_patches);
 static bool ShouldCheckForImagePatches();
 
+static bool CheckMemoryCardsForBoot(); // Reader fork
 static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool update_display);
 static bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display);
 static void DoRunFrame();
@@ -812,6 +813,11 @@ bool Boot(const SystemBootParameters& params)
   Bus::SetBIOS(*bios_image);
   UpdateControllers();
   UpdateMemoryCardTypes();
+  if (!CheckMemoryCardsForBoot()) // Reader fork
+  {
+    Shutdown();
+    return false;
+  }
   UpdateMultitaps();
   Reset();
 
@@ -1262,6 +1268,8 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
 
     UpdateControllers();
     UpdateMemoryCardTypes();
+    if (!CheckMemoryCardsForBoot()) // Reader fork
+      return false;
     UpdateMultitaps();
   }
   else
@@ -1821,6 +1829,17 @@ void ResetControllers()
   }
 }
 
+// Reader fork: the card file that could not be read when the cards were last opened, or empty.
+static std::string s_unreadable_memory_card;
+
+static std::unique_ptr<MemoryCard> OpenMemoryCard(const std::string& path)
+{
+  std::unique_ptr<MemoryCard> card = MemoryCard::Open(path);
+  if (!card)
+    s_unreadable_memory_card = path;
+  return card;
+}
+
 static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType type)
 {
   // Disable memory cards when running PSFs.
@@ -1841,7 +1860,7 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType
     if (!synced_path.empty())
     {
       Reader::Emu::BeforeMemoryCard(0, synced_path);
-      return MemoryCard::Open(synced_path);
+      return OpenMemoryCard(synced_path);
     }
   }
 
@@ -1856,11 +1875,11 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType
           g_host_interface->TranslateString("System", "Per-game memory card cannot be used for slot %u as the running "
                                                       "game has no code. Using shared card instead."),
           slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return OpenMemoryCard(g_host_interface->GetSharedMemoryCardPath(slot));
       }
       else
       {
-        return MemoryCard::Open(g_host_interface->GetGameMemoryCardPath(card_code.c_str(), slot));
+        return OpenMemoryCard(g_host_interface->GetGameMemoryCardPath(card_code.c_str(), slot));
       }
     }
 
@@ -1873,11 +1892,11 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType
           g_host_interface->TranslateString("System", "Per-game memory card cannot be used for slot %u as the running "
                                                       "game has no title. Using shared card instead."),
           slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return OpenMemoryCard(g_host_interface->GetSharedMemoryCardPath(slot));
       }
       else
       {
-        return MemoryCard::Open(g_host_interface->GetGameMemoryCardPath(
+        return OpenMemoryCard(g_host_interface->GetGameMemoryCardPath(
           MemoryCard::SanitizeGameTitleForFileName(s_running_game_title).c_str(), slot));
       }
     }
@@ -1893,11 +1912,11 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType
           g_host_interface->TranslateString("System", "Per-game memory card cannot be used for slot %u as the running "
                                                       "game has no path. Using shared card instead."),
           slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return OpenMemoryCard(g_host_interface->GetSharedMemoryCardPath(slot));
       }
       else
       {
-        return MemoryCard::Open(
+        return OpenMemoryCard(
           g_host_interface->GetGameMemoryCardPath(MemoryCard::SanitizeGameTitleForFileName(file_title).c_str(), slot));
       }
     }
@@ -1905,9 +1924,9 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType
     case MemoryCardType::Shared:
     {
       if (g_settings.memory_card_paths[slot].empty())
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
+        return OpenMemoryCard(g_host_interface->GetSharedMemoryCardPath(slot));
       else
-        return MemoryCard::Open(g_settings.memory_card_paths[slot]);
+        return OpenMemoryCard(g_settings.memory_card_paths[slot]);
     }
 
     case MemoryCardType::NonPersistent:
@@ -1919,8 +1938,20 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(u32 slot, MemoryCardType
   }
 }
 
+// Reader fork: without its card a game would show no saves and could make a new card.
+static bool CheckMemoryCardsForBoot()
+{
+  if (s_unreadable_memory_card.empty())
+    return true;
+
+  Reader::Emu::OnMemoryCardUnreadable(s_unreadable_memory_card);
+  return false;
+}
+
 void UpdateMemoryCardTypes()
 {
+  s_unreadable_memory_card.clear();
+
   for (u32 i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
     g_pad.SetMemoryCard(i, nullptr);
@@ -1934,18 +1965,36 @@ void UpdateMemoryCardTypes()
 
 void UpdatePerGameMemoryCards()
 {
+  std::string unreadable; // Reader fork
+
   for (u32 i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
     const MemoryCardType type = g_settings.memory_card_types[i];
     if (!Settings::IsPerGameMemoryCardType(type))
       continue;
 
-    g_pad.SetMemoryCard(i, nullptr);
+    // Reader fork: the card in the slot is written now. When the new disc has the same card and
+    // its file could not be written or read, the one in memory is newer: it stays.
+    std::unique_ptr<MemoryCard> old_card = g_pad.RemoveMemoryCard(i);
 
+    s_unreadable_memory_card.clear();
     std::unique_ptr<MemoryCard> card = GetMemoryCardForSlot(i, type);
+    const std::string path = card ? card->GetFilename() : s_unreadable_memory_card;
+    if (old_card && !path.empty() && old_card->GetFilename() == path && (!card || old_card->HasUnsavedChanges()))
+    {
+      card = std::move(old_card);
+      s_unreadable_memory_card.clear();
+    }
+    if (!s_unreadable_memory_card.empty())
+      unreadable = s_unreadable_memory_card;
+
     if (card)
       g_pad.SetMemoryCard(i, std::move(card));
   }
+
+  // Reader fork: the slot is left without a card, and the player is told.
+  if (!unreadable.empty())
+    Reader::Emu::OnMemoryCardUnreadable(unreadable);
 }
 
 bool HasMemoryCard(u32 slot)

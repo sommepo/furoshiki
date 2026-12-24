@@ -49,6 +49,9 @@ struct CardContext {
     /// {single-glossary-...}), or "none" for uncategorized. Unlisted dictionaries fall back to
     /// title detection (CategoryOf).
     QHash<QString, QString> dictionary_categories;
+    /// The titles of the dictionaries in use, for {single-glossary-NAME} and
+    /// {single-frequency-NAME}; empty: those the word was found in.
+    QStringList dictionary_titles;
 };
 
 /**
@@ -121,6 +124,13 @@ namespace CardBuilder {
 [[nodiscard]] QMap<QString, QString> Build(const QMap<QString, QString>& templates,
                                            const CardContext& context);
 
+/**
+ * `word` with the entries chosen in the popup (their numbers in word.entries) first. The markers of
+ * one definition ({glossary-first}, the category ones) then give those alone, and {glossary} begins
+ * with them, a dictionary kept off cards included.
+ */
+[[nodiscard]] LookupResult Pick(LookupResult word, const QList<int>& chosen);
+
 /// How {screenshot} is written for the picture stored in Anki as `name`, and how {audio} and
 /// {word-audio} are written for a sound.
 [[nodiscard]] QString PictureTag(const QString& name);
@@ -174,6 +184,11 @@ namespace CardBuilder {
  * `decks` is empty.
  */
 [[nodiscard]] QString ChooseDeck(const QStringList& decks);
+/// A game's own deck as it is offered: named after the game, inside the deck cards usually go to.
+[[nodiscard]] QString GameDeck(const QString& usual, const QString& title);
+/// The deck a word is looked for in when a card goes to `deck`: the usual deck where that one is
+/// inside it, so that a word mined in another game is still known.
+[[nodiscard]] QString ScopeOf(const QString& deck, const QString& usual);
 /**
  * Picks a default note type for the selected deck: prefers the most frequently used note type
  * (`notes_in_deck`), or in an empty deck the first note type with a recognized expression field

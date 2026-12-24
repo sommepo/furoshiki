@@ -7,7 +7,7 @@
    "v716"
   ]
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "鈴木": "すずき"
  },
@@ -94,15 +94,21 @@
    "name": "宝月 茜",
    "family": "宝月",
    "given": "茜",
-   "reading": "ほうずき あかね",
-   "family_reading": "ほうずき",
+   "reading": "ほうづき あかね",
+   "family_reading": "ほうづき",
    "given_reading": "あかね",
    "romaji": "Houzuki Akane",
    "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c14180",
@@ -110,15 +116,21 @@
    "name": "宝月 巴",
    "family": "宝月",
    "given": "巴",
-   "reading": "ほうずき ともえ",
-   "family_reading": "ほうずき",
+   "reading": "ほうづき ともえ",
+   "family_reading": "ほうづき",
    "given_reading": "ともえ",
    "romaji": "Houzuki Tomoe",
    "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c14292",
@@ -196,15 +208,19 @@
      "reading": "ちいちゃん"
     },
     {
-     "text": "無久井 里子"
+     "text": "無久井 里子",
+     "reading": "むくい さとこ"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:無久井 里子"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "無久井 里子"
+    ]
+   }
   },
   {
    "id": "c14420",
@@ -419,15 +435,19 @@
    "romaji": "Hotta",
    "aliases": [
     {
-     "text": "引田"
+     "text": "引田",
+     "reading": "ひきた"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:引田"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "引田"
+    ]
+   }
   },
   {
    "id": "c14177",
@@ -746,10 +766,10 @@
    "name": "木下 大作",
    "family": "木下",
    "given": "大作",
-   "reading": "きのした だいすけ",
+   "reading": "きのした だいさく",
    "family_reading": "きのした",
-   "given_reading": "だいすけ",
-   "romaji": "Kinoshita Daisuke",
+   "given_reading": "だいさく",
+   "romaji": "Kinoshita Daisaku",
    "aliases": [
     {
      "text": "アクロ",
@@ -759,7 +779,14 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c14382",
@@ -804,10 +831,10 @@
    "name": "富田 松夫",
    "family": "富田",
    "given": "松夫",
-   "reading": "とみだ まつお",
-   "family_reading": "とみだ",
+   "reading": "とみた まつお",
+   "family_reading": "とみた",
    "given_reading": "まつお",
-   "romaji": "Tomida Matsuo",
+   "romaji": "Tomita Matsuo",
    "aliases": [
     {
      "text": "トミー",
@@ -817,7 +844,14 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c14385",
@@ -872,14 +906,18 @@
    "id": "c14411",
    "kind": "person",
    "name": "怪人☆仮面マスク",
+   "reading": "かいじんかめんマスク",
    "romaji": "Kaijin☆Kamen Mask",
    "aliases": [],
    "role": "side",
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c14413",
@@ -1015,16 +1053,17 @@
     {
      "text": "ナニワのゼニトラ",
      "reading": "ナニワのゼニトラ"
-    },
-    {
-     "text": "成歩堂 龍一",
-     "reading": "なるほどう りゅういち"
     }
    ],
    "role": "side",
    "sex": "m",
    "spoiler": 1,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "成歩堂 龍一"
+    ]
+   }
   },
   {
    "id": "c14423",
@@ -1305,15 +1344,22 @@
    "name": "立見 七百人",
    "family": "立見",
    "given": "七百人",
-   "reading": "たちみ なおた",
+   "reading": "たちみ なおと",
    "family_reading": "たちみ",
-   "given_reading": "なおた",
-   "romaji": "Tachimi Naota",
+   "given_reading": "なおと",
+   "romaji": "Tachimi Naoto",
    "aliases": [],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading",
+     "romaji"
+    ]
+   }
   },
   {
    "id": "c14386",
@@ -1487,8 +1533,8 @@
    "id": "place:adou-gawa",
    "kind": "place",
    "name": "吾童川",
-   "reading": "あどうがわ",
-   "romaji": "Adou-gawa",
+   "reading": "ごどうがわ",
+   "romaji": "Godou-gawa",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -1549,6 +1595,30 @@
    "name": "DL6号事件",
    "reading": "ディーエルろくごうじけん",
    "romaji": "DL6-gou Jiken",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:tonosaman",
+   "kind": "thing",
+   "name": "トノサマン",
+   "reading": "トノサマン",
+   "romaji": "Tonosaman",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:sl9-gou-jiken",
+   "kind": "thing",
+   "name": "SL9号事件",
+   "reading": "エスエルきゅうごうじけん",
+   "romaji": "SL9-gou Jiken",
    "aliases": [],
    "role": null,
    "sex": null,

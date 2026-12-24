@@ -3,7 +3,7 @@
   "vndb": "v3976",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:takamura-makoto",
@@ -94,6 +94,172 @@
    "needs_check": [
     "reading"
    ]
+  },
+  {
+   "id": "person:megumi",
+   "kind": "person",
+   "name": "恵",
+   "reading": "めぐみ",
+   "romaji": "Megumi",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:gene-raven",
+   "kind": "person",
+   "name": "ジーン・レイブン",
+   "reading": "ジーン・レイブン",
+   "romaji": "Gene Raven",
+   "aliases": [
+    {
+     "text": "ジーン",
+     "reading": "ジーン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mother-carmine",
+   "kind": "person",
+   "name": "マザー・カーマイン",
+   "reading": "マザー・カーマイン",
+   "romaji": "Mother Carmine",
+   "aliases": [
+    {
+     "text": "カーマイン",
+     "reading": "カーマイン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:nicky",
+   "kind": "person",
+   "name": "ニッキー",
+   "reading": "ニッキー",
+   "romaji": "Nicky",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:duke",
+   "kind": "person",
+   "name": "デューク",
+   "reading": "デューク",
+   "romaji": "Duke",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:orson",
+   "kind": "person",
+   "name": "オーソン",
+   "reading": "オーソン",
+   "romaji": "Orson",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:noes",
+   "kind": "person",
+   "name": "ノエス",
+   "reading": "ノエス",
+   "romaji": "Noes",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:patty",
+   "kind": "person",
+   "name": "パティー",
+   "reading": "パティー",
+   "romaji": "Patty",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sebastian",
+   "kind": "person",
+   "name": "セバスチャン",
+   "reading": "セバスチャン",
+   "romaji": "Sebastian",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:bates",
+   "kind": "person",
+   "name": "ベイツ",
+   "reading": "ベイツ",
+   "romaji": "Bates",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:rahart",
+   "kind": "person",
+   "name": "ラーハルト",
+   "reading": "ラーハルト",
+   "romaji": "Rahart",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:lambert",
+   "kind": "person",
+   "name": "ランベルト",
+   "reading": "ランベルト",
+   "romaji": "Lambert",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ingot-park",
+   "kind": "place",
+   "name": "インゴットパーク",
+   "reading": "インゴットパーク",
+   "romaji": "Ingot Park",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
   }
  ]
 }

@@ -3,7 +3,10 @@
   "vndb": "v93",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
+ "removed": {
+  "c181": "お婆さん"
+ },
  "entries": [
   {
    "id": "c96",
@@ -104,9 +107,9 @@
    "name": "榊 千鶴",
    "family": "榊",
    "given": "千鶴",
-   "reading": "さかき ちずる",
+   "reading": "さかき ちづる",
    "family_reading": "さかき",
-   "given_reading": "ちずる",
+   "given_reading": "ちづる",
    "romaji": "Sakaki Chizuru",
    "aliases": [
     {
@@ -117,7 +120,13 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c117",
@@ -125,9 +134,9 @@
    "name": "榊 千鶴",
    "family": "榊",
    "given": "千鶴",
-   "reading": "さかき ちずる",
+   "reading": "さかき ちづる",
    "family_reading": "さかき",
-   "given_reading": "ちずる",
+   "given_reading": "ちづる",
    "romaji": "Sakaki Chizuru",
    "aliases": [
     {
@@ -138,7 +147,13 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c123",
@@ -225,7 +240,8 @@
    "romaji": "Yoroi Mikoto",
    "aliases": [
     {
-     "text": "色代 常美"
+     "text": "色代 常美",
+     "reading": "いろよ とこみ"
     },
     {
      "text": "鎧衣 美琴",
@@ -235,9 +251,12 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:色代 常美"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "色代 常美"
+    ]
+   }
   },
   {
    "id": "c135",
@@ -298,15 +317,21 @@
    "name": "香月 夕呼",
    "family": "香月",
    "given": "夕呼",
-   "reading": "こうずき ゆうこ",
-   "family_reading": "こうずき",
+   "reading": "こうづき ゆうこ",
+   "family_reading": "こうづき",
    "given_reading": "ゆうこ",
    "romaji": "Kouzuki Yuuko",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c114",
@@ -314,15 +339,21 @@
    "name": "香月 夕呼",
    "family": "香月",
    "given": "夕呼",
-   "reading": "こうずき ゆうこ",
-   "family_reading": "こうずき",
+   "reading": "こうづき ゆうこ",
+   "family_reading": "こうづき",
    "given_reading": "ゆうこ",
    "romaji": "Kouzuki Yuuko",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c127",
@@ -458,15 +489,22 @@
    "name": "京塚 志津江",
    "family": "京塚",
    "given": "志津江",
-   "reading": "きょうずか しずえ",
-   "family_reading": "きょうずか",
-   "given_reading": "しずえ",
+   "reading": "きょうづか しづえ",
+   "family_reading": "きょうづか",
+   "given_reading": "しづえ",
    "romaji": "Kyouzuka Shizue",
    "aliases": [],
    "role": "side",
    "sex": "f",
    "spoiler": 2,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c172",
@@ -695,14 +733,18 @@
    "id": "c165428",
    "kind": "person",
    "name": "千鶴の母",
+   "reading": "ちづるのはは",
    "romaji": "Chizuru's Mother",
    "aliases": [],
    "role": "appears",
    "sex": "f",
    "spoiler": 1,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
   },
   {
    "id": "c165676",
@@ -791,18 +833,6 @@
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
-  },
-  {
-   "id": "c181",
-   "kind": "person",
-   "name": "お婆さん",
-   "reading": "おばあさん",
-   "romaji": "Obaa-san",
-   "aliases": [],
-   "role": "appears",
-   "sex": "f",
-   "spoiler": 2,
    "needs_check": []
   },
   {
@@ -982,6 +1012,18 @@
    "role": null,
    "sex": null,
    "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:valgern-on",
+   "kind": "thing",
+   "name": "バルジャーノン",
+   "reading": "バルジャーノン",
+   "romaji": "Valgern-On",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
    "needs_check": []
   }
  ]

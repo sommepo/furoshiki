@@ -13,8 +13,9 @@ import kotlin.math.abs
  * Handles controller input while a lookup popup is open. The popup is modal and consumes game
  * button events: left stick scrolls; west (□) mines a card with line audio and north (△) mines
  * without audio (matching the left/right order of the popup's add buttons); east (○) toggles
- * expanded entry details; L1/R1 switch tabs (words, grammar, kanji, names); south (✕) and Back
- * close the popup. Cursor toggle buttons are handled earlier by [ReaderInput].
+ * expanded entry details (held: an inflected word's parts), or looks up the word the right stick has gone to inside a meaning;
+ * Start chooses the definition for the card; L1/R1 go between those parts while they are open, else switch tabs (words, grammar, kanji, names);
+ * south (✕) collapses what was opened, goes back from a word looked up inside, then closes the popup, as Back does at once. Cursor toggle buttons are handled earlier by [ReaderInput].
  *
  * Tracks [padInUse] (whether the most recent input came from a controller rather than touch) to
  * toggle controller button hints inside the popup.
@@ -37,6 +38,19 @@ object PopupKeys {
     fun close(): Boolean {
         val layer = open() ?: return false
         layer.close()
+        return true
+    }
+
+    /**
+     * South: collapses what was opened last in the open popup's entry, else goes back from a word
+     * looked up inside, else closes the popup. False when none is open, and the button is the game's.
+     */
+    fun back(): Boolean {
+        val layer = open() ?: return false
+        if (!layer.collapse() && !layer.backInside()) {
+            layer.close()
+            org.readers.app.reader.cursor.ReadMode.exitPopup()
+        }
         return true
     }
 
@@ -77,7 +91,10 @@ object PopupKeys {
     /** A button pressed or let go while a popup is open: true when it was the popup's (all are). */
     fun onKey(code: Int, down: Boolean): Boolean {
         val layer = open() ?: return false
-        if (!down) return true
+        if (!down) {
+            if (faceButtonOf(code) == "east") layer.more(down = false)
+            return true
+        }
         if (code == KeyEvent.KEYCODE_BACK) {
             layer.close()
             org.readers.app.reader.cursor.ReadMode.exitPopup()
@@ -91,16 +108,14 @@ object PopupKeys {
         when (faceButtonOf(code)) {
             "north" -> layer.mineWord(audio = false)
             "west" -> layer.mineWord(audio = true)
-            "east" -> layer.toggleMore()
-            "south" -> {
-                layer.close()
-                org.readers.app.reader.cursor.ReadMode.exitPopup()
-            }
+            "east" -> layer.more(down = true)
+            "south" -> back()
         }
         when (code) {
             KeyEvent.KEYCODE_BUTTON_THUMBL -> layer.sayChosen()
-            KeyEvent.KEYCODE_BUTTON_L1 -> layer.tab(-1)
-            KeyEvent.KEYCODE_BUTTON_R1 -> layer.tab(1)
+            KeyEvent.KEYCODE_BUTTON_START -> layer.pick()
+            KeyEvent.KEYCODE_BUTTON_L1 -> if (!layer.part(-1)) layer.tab(-1)
+            KeyEvent.KEYCODE_BUTTON_R1 -> if (!layer.part(1)) layer.tab(1)
             KeyEvent.KEYCODE_DPAD_LEFT -> layer.kanjiStep(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> layer.kanjiStep(1)
             KeyEvent.KEYCODE_DPAD_DOWN -> layer.entry(1, (STEP * 4).toInt())
@@ -125,12 +140,17 @@ object PopupKeys {
         }
     }
 
-    /** The left stick and hat d-pad while a popup is open: true when the popup took them. */
-    fun onStick(y: Float, hatX: Float = 0f, hatY: Float = 0f): Boolean {
-        if (open() == null) {
+    /**
+     * The sticks and hat d-pad while a popup is open: true when the popup took them. The left stick
+     * ([y]) scrolls, the right one ([rightX], [rightY]) goes from word to word of the meanings.
+     */
+    fun onStick(y: Float, hatX: Float = 0f, hatY: Float = 0f, rightX: Float = 0f, rightY: Float = 0f): Boolean {
+        val layer = open()
+        if (layer == null) {
             hatDown.fill(false)
             return false
         }
+        layer.stick(rightX, rightY)
         val hat = arrayOf(
             KeyEvent.KEYCODE_DPAD_LEFT to (hatX < -0.5f),
             KeyEvent.KEYCODE_DPAD_RIGHT to (hatX > 0.5f),

@@ -14,6 +14,13 @@ cmake_home="$ANDROID_HOME/cmake/3.31.6/bin"
 limit=("$here/limit.sh" -m "${READER_BUILD_MEMORY_MAX:-14G}")
 mkdir -p "$build"
 export TMPDIR="$build"
+# The shader compiler's own parts (SPIRV-Tools, glslang and the rest) are not in the repository:
+# its script fetches the commits its DEPS file names, once. The emulator's build looks for two of
+# them under the names their projects have.
+shaderc="$root/ARMSX2/app/src/main/cpp/3rdparty/shaderc"
+[ -d "$shaderc/third_party/spirv-tools" ] || (cd "$shaderc" && python3 utils/git-sync-deps)
+ln -sfn spirv-tools "$shaderc/third_party/SPIRV-Tools"
+ln -sfn spirv-headers "$shaderc/third_party/SPIRV-Headers"
 if [ ! -f "$build/build.ninja" ]; then
   "${limit[@]}" "$cmake_home/cmake" -S "$root/ARMSX2/app/src/main/cpp" -B "$build" -G Ninja \
     -DCMAKE_MAKE_PROGRAM="$cmake_home/ninja" \

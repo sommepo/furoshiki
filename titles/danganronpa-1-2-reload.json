@@ -1,0 +1,28 @@
+{
+ "title": "ダンガンロンパ１・２ Reload",
+ "english": "Danganronpa 1-2 Reload",
+ "ids": [
+  "PCSG00202"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v7014",
+ "jiten": 107607,
+ "jiten_also": [
+  113259
+ ],
+ "vndb_also": [
+  "v7679"
+ ],
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 2.44,
+  "words": 698110,
+  "decks": [
+   107607,
+   113259
+  ],
+  "fetched": "2026-12-22"
+ }
+}

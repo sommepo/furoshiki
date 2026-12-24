@@ -10,14 +10,14 @@ Point, tap, or use a controller to look up words on screen and send cards with s
 
 <p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Dictionary popup over 風呂敷 in Subarashiki Hibi on desktop"></p>
 
-## Download (0.7.1)
+## Download (0.8.0)
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit)** | [Furoshiki-0.7.1-windows.zip](../../releases/download/v0.7.1/Furoshiki-0.7.1-windows.zip) | Unzip and run `Furoshiki.exe`, or use [Scoop](#scoop-windows). |
-| **Android 10+ (arm64)** | [Furoshiki-0.7.1-android.apk](../../releases/download/v0.7.1/Furoshiki-0.7.1-android.apk) | Open the APK to install it. Later updates install in the app. |
-| **Steam Deck (SteamOS 3)** | [Furoshiki-0.7.1-steamdeck.tar.gz](../../releases/download/v0.7.1/Furoshiki-0.7.1-steamdeck.tar.gz) | Extract in Desktop Mode, run `install.sh`. |
-| **Linux (64-bit)** | [Furoshiki-0.7.1-linux.tar.gz](../../releases/download/v0.7.1/Furoshiki-0.7.1-linux.tar.gz) | Extract and run `Furoshiki/reader-home`. |
+| **Windows 10/11 (64-bit)** | [Furoshiki-0.8.0-windows.zip](../../releases/download/v0.8.0/Furoshiki-0.8.0-windows.zip) | Unzip and run `Furoshiki.exe`, or use [Scoop](#scoop-windows). |
+| **Android 11+ (arm64)** | [Furoshiki-0.8.0-android.apk](../../releases/download/v0.8.0/Furoshiki-0.8.0-android.apk) | Open the APK to install it. Later updates install in the app. |
+| **Steam Deck (SteamOS 3)** | [Furoshiki-0.8.0-steamdeck.tar.gz](../../releases/download/v0.8.0/Furoshiki-0.8.0-steamdeck.tar.gz) | Extract in Desktop Mode, run `install.sh`. |
+| **Linux (64-bit)** | [Furoshiki-0.8.0-linux.tar.gz](../../releases/download/v0.8.0/Furoshiki-0.8.0-linux.tar.gz) | Extract and run `Furoshiki/reader-home`. |
 
 [All releases](../../releases). To update, open **Settings › About › Check for updates**. Android installs the update in the app, and Windows and Linux open the download page.
 
@@ -54,21 +54,21 @@ See [Setup and installation](docs/setup.md) for BIOS folders and what Windows ne
 
 ### Downloadable cores and PC engines
 
-Furoshiki ships without bundled emulators. Download, update, roll back, or remove each **core** under **Settings › Cores** without touching your saves. Console cores cover PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, and Nintendo DS (Android), alongside **System 4** and **BGI** cores that play supported Windows visual novels on desktop and Android. See [Cores and PC engine games](docs/cores.md).
+Furoshiki ships without bundled emulators. Download, update, roll back, or remove each **core** under **Settings › Cores** without touching your saves. Console cores cover PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, and Nintendo DS (Android), alongside **System 4**, **BGI**, and **Lucifen** cores that play supported Windows visual novels on desktop and Android. See [Cores and PC engine games](docs/cores.md).
 
 <p align="center"><img src="home/publish/media/cores.jpg" width="760" alt="Settings › Cores on the desktop in the Kon theme listing console and PC engine cores with their versions, sizes, library counts, and install or update controls"></p>
 
 ### Lookups, popups, and controllers
 
-Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards. Read with mouse, touch, or gamepad alone in **Lookup mode**, go back over earlier lines in the **Backlog**, and change how the popup looks in the **Popup editor**. See [Reading, popups, and controller controls](docs/reading.md).
+Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards. Read with mouse, touch, or gamepad alone in **Lookup mode**, search earlier lines in the **Backlog**, and change how the popup looks in the **Popup editor**. See [Reading, popups, and controller controls](docs/reading.md).
 
 <p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="Names tab popup for 美佐枝さん in CLANNAD (PS2) on the desktop, showing her portrait, full name 相楽美佐枝, romaji, role, and character description"></p>
 
 <p align="center"><img src="home/publish/media/backlog.jpg" width="760" alt="Furoshiki Backlog overlay over Danganronpa V3 showing timestamped lines with Counted and Uncounted badges, an inline dictionary popup for 今 with controller prompts, and footer controls for Look up, Replay, Uncount, Clear duplicates, and Close"></p>
 
-### Anki cards
+### Anki cards and Lookup records
 
-Make cards in one press with the sentence, definition, screenshot, line audio, and [offline word audio](docs/word-audio.md). You can undo the last card, and on desktop, cards wait and are sent later if Anki is closed. See [Reading, popups, and controller controls](docs/reading.md#lookups-names-and-anki-cards).
+Make cards in one press with the sentence, definition, screenshot, line audio, and [offline word audio](docs/word-audio.md). Set decks or tags per console or game, undo the last card, let cards wait when Anki is closed, and review words you've looked up repeatedly without a card in **Settings › Anki › Lookup records**. See [Anki cards and Lookup records](docs/anki.md).
 
 ### Games without a script
 
@@ -90,12 +90,12 @@ Track characters read, speed, streaks, daily to yearly goals, and a 52-week heat
 
 ## Supported games
 
-Furoshiki reads **107 Japanese games** across 7 consoles and 2 visual novel engines. Scripts install inside the app under **Settings › Game scripts** from [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).
+Furoshiki reads **109 Japanese games** across 7 consoles and 3 visual novel engines. Scripts install inside the app under **Settings › Game scripts** from [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).
 
 <p align="center"><img src="home/publish/media/game-scripts.png" width="760" alt="Settings › Game scripts on the desktop in the Kon theme listing supported games by console with script, names, library, cover, and spine status"></p>
 
 <details>
-<summary><b>Supported games (107 games across 7 consoles and 2 visual novel engines)</b></summary>
+<summary><b>Supported games (109 games across 7 consoles and 3 visual novel engines)</b></summary>
 
 | Console | Game | Japanese title | ID |
 | --- | --- | --- | --- |
@@ -206,6 +206,7 @@ Furoshiki reads **107 Japanese games** across 7 consoles and 2 visual novel engi
 | BGI | [Subarashiki Hibi ~Furenzoku Sonzai~](https://vndb.org/v3144) | 素晴らしき日々～不連続存在～ (10th Anniversary) | SUBARASHIKIHIBI10TH |
 | BGI | [Sakura no Uta -Sakura no Mori no Ue o Mau-](https://vndb.org/v562) | サクラノ詩－櫻の森の上を舞う－ | SAKURANOUTA |
 | BGI | [Ao no Kanata no Four Rhythm](https://vndb.org/v12849) (experimental) | 蒼の彼方のフォーリズム | AONOKANATANOFOURRHYTHM |
+| Lucifen | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない | ORE_TUBA |
 
 </details>
 
@@ -215,12 +216,14 @@ See [Consoles and supported games](docs/supported-games.md) for the cores on eac
 
 | Guide | Covers |
 | --- | --- |
-| [Setup and installation](docs/setup.md) | Downloads, BIOS folders, dictionaries, shared stats, logs |
-| [Cores and PC engine games](docs/cores.md) | **Settings › Cores** and System 4 / BGI PC games |
+| [Setup and installation](docs/setup.md) | Downloads, Scoop, BIOS folders, dictionaries, shared stats, logs |
+| [Cores and PC engine games](docs/cores.md) | **Settings › Cores** and System 4 / BGI / Lucifen PC games |
 | [Consoles and supported games](docs/supported-games.md) | Cores by platform, and what the scripts read |
-| [Reading, popups, and controller controls](docs/reading.md) | Lookups, character names, Anki cards, backlog, shortcuts, Lookup mode |
+| [Reading, popups, and controller controls](docs/reading.md) | Lookups, character names, backlog, shortcuts, Lookup mode |
+| [Anki cards and Lookup records](docs/anki.md) | AnkiConnect/AnkiDroid, fields, per-game decks, pending cards, undo, Lookup records |
+| [Game saves and save states](docs/saves.md) | Save folders, 3DS saves, keeping saves on Android, save states |
 | [Offline word audio](docs/word-audio.md) | Local Japanese word audio from Anki's Local Audio Server |
-| [Desktop features, OCR, themes, and settings](docs/desktop.md) | PC hooks, OCR, themes, CRT filter, settings |
+| [Desktop features, OCR, themes, and settings](docs/desktop.md) | PC hooks, OCR, search, Locate, themes, CRT filter, Popup editor |
 | [Android, dual-screen, OCR, and GameNative](docs/android.md) | Touch/controller play, AYN Thor modes, OCR, GameNative |
 | [Steam Deck setup guide](docs/steam-deck.md) | SteamOS install, grips, trackpads, background Anki, launch options |
 | [Adding a game](docs/adding-a-game.md) | Writing a game script with a coding agent |
@@ -230,7 +233,7 @@ See [Consoles and supported games](docs/supported-games.md) for the cores on eac
 
 Report bugs or ask questions in [Issues](../../issues). Please don't report Furoshiki issues to upstream emulator projects. Furoshiki isn't affiliated with them, or with Sony, Sega, or Nintendo.
 
-Furoshiki is free software under the [GNU General Public License, version 3](COPYING) (also in `home/`, `cores/`, and `shared/`). Each core is a separate download with its own licence and notices: console cores under GPL v3, System 4 (`xsystem4`) under GPL v2 or later, and BGI (`OpenBGI`) under GPL v2 only. See [NOTICES.md](NOTICES.md), [titles/LICENSE](titles/LICENSE) for VNDB character data (ODbL), and script headers for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
+Furoshiki is free software under the [GNU General Public License, version 3](COPYING) (also in `home/`, `cores/`, and `shared/`). Each core is a separate download with its own licence and notices: console cores under GPL v3, System 4 (`xsystem4`) under GPL v2 or later, and BGI (`OpenBGI`) under GPL v2 only. The Lucifen core is under GPL v3 (its engine is MIT or Apache-2.0). See [NOTICES.md](NOTICES.md), [titles/LICENSE](titles/LICENSE) for VNDB character data (ODbL), and script headers for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
 
 ## Acknowledgements
 
@@ -246,4 +249,4 @@ Thank you to the projects and contributors behind the tools that inspired and po
 - [Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) for game text extraction.
 - [meikiocr](https://github.com/rtr46/meikiocr), [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (VOCR6), Microsoft OneOCR, Chrome Screen AI, and Google Lens for OCR.
 - [VNDB](https://vndb.org/) for character data.
-- The developers of the emulators and engines Furoshiki builds on, including [xsystem4](https://github.com/nunuhara/xsystem4) and [OpenBGI](https://github.com/Cytlan/openbgi).
+- The developers of the emulators and engines Furoshiki builds on, including [xsystem4](https://github.com/nunuhara/xsystem4), [OpenBGI](https://github.com/Cytlan/openbgi), and [shinki-emu-lucifen](https://github.com/Project-Shinkirou/shinki-emu-lucifen).

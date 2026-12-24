@@ -61,11 +61,12 @@ struct PlaySetting {
 };
 
 /// A console the program has a core for, and what that core understands.
-/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI), not a
+/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter), not a
 /// console's: its games are PC games, shown under PC; the engine is a detail of the core and of
 /// each game.
 [[nodiscard]] inline bool IsPcEngine(const QString& key) {
-    return key == QLatin1String("system4") || key == QLatin1String("bgi");
+    return key == QLatin1String("system4") || key == QLatin1String("bgi") || key == QLatin1String("lucifen") ||
+           key == QLatin1String("kirikiri") || key == QLatin1String("nscripter");
 }
 
 /// The system a PC engine core's games are listed under: each engine has its own place in the
@@ -73,12 +74,17 @@ struct PlaySetting {
 [[nodiscard]] inline QString PcEngineSystem(const QString& key) {
     return key == QLatin1String("system4") ? QStringLiteral("System 4")
            : key == QLatin1String("bgi")   ? QStringLiteral("BGI")
+           : key == QLatin1String("lucifen") ? QStringLiteral("Lucifen")
+           : key == QLatin1String("kirikiri") ? QStringLiteral("KiriKiri")
+           : key == QLatin1String("nscripter") ? QStringLiteral("NScripter")
                                            : QString();
 }
 
 /// A system whose games are PC games, for box art and the case's shape: "PC" or an engine's.
 [[nodiscard]] inline bool IsPcSystem(const QString& system) {
-    return system == QLatin1String("PC") || system == QLatin1String("System 4") || system == QLatin1String("BGI");
+    return system == QLatin1String("PC") || system == QLatin1String("System 4") || system == QLatin1String("BGI") ||
+           system == QLatin1String("Lucifen") || system == QLatin1String("KiriKiri") ||
+           system == QLatin1String("NScripter");
 }
 
 struct PlayConsole {
@@ -100,6 +106,10 @@ struct GroupedSettings {
     QList<QPair<QString, QList<PlaySetting>>> groups;
 };
 [[nodiscard]] GroupedSettings Grouped(const QList<PlaySetting>& settings);
+
+/// The program's own settings of a console's or a game's cards (its deck and the tags added to
+/// Anki setup's), on every console's page and every game's; no core is handed them.
+[[nodiscard]] const QList<PlaySetting>& AnkiSettings();
 
 /// What the common settings are called on the pages, where a core gives no label.
 [[nodiscard]] QString CommonLabel(const QString& key);
@@ -155,6 +165,8 @@ public:
     [[nodiscard]] bool OldAppsRead() const;
     void SetOldAppsRead();
 
+    /// Every game with settings of its own, as (console, game).
+    [[nodiscard]] QList<QPair<QString, QString>> GamesKept() const;
     /// Every layer that has `key` of its own, as (console, game): all consoles' is ("", "").
     [[nodiscard]] QList<QPair<QString, QString>> LayersWith(const QString& key) const;
 

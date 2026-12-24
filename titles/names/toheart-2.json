@@ -1,0 +1,498 @@
+{
+ "source": {
+  "vndb": "v20",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c15061",
+   "kind": "person",
+   "name": "河野 貴明",
+   "family": "河野",
+   "given": "貴明",
+   "reading": "こうの たかあき",
+   "family_reading": "こうの",
+   "given_reading": "たかあき",
+   "romaji": "Kouno Takaaki",
+   "aliases": [
+    {
+     "text": "うー",
+     "reading": "うー"
+    },
+    {
+     "text": "たかちゃん",
+     "reading": "たかちゃん"
+    },
+    {
+     "text": "たかりゃん",
+     "reading": "たかりゃん"
+    },
+    {
+     "text": "タカくん",
+     "reading": "タカくん"
+    },
+    {
+     "text": "タカ坊",
+     "reading": "タカぼう"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15062",
+   "kind": "person",
+   "name": "小牧 愛佳",
+   "family": "小牧",
+   "given": "愛佳",
+   "reading": "こまき まなか",
+   "family_reading": "こまき",
+   "given_reading": "まなか",
+   "romaji": "Komaki Manaka",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15063",
+   "kind": "person",
+   "name": "姫百合 珊瑚",
+   "family": "姫百合",
+   "given": "珊瑚",
+   "reading": "ひめゆり さんご",
+   "family_reading": "ひめゆり",
+   "given_reading": "さんご",
+   "romaji": "Himeyuri Sango",
+   "aliases": [
+    {
+     "text": "さんちゃん",
+     "reading": "さんちゃん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15064",
+   "kind": "person",
+   "name": "姫百合 瑠璃",
+   "family": "姫百合",
+   "given": "瑠璃",
+   "reading": "ひめゆり るり",
+   "family_reading": "ひめゆり",
+   "given_reading": "るり",
+   "romaji": "Himeyuri Ruri",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15065",
+   "kind": "person",
+   "name": "るーこ・きれいなそら",
+   "reading": "るーこ・きれいなそら",
+   "romaji": "Ruuko Kireinasora",
+   "aliases": [
+    {
+     "text": "ルーシー・マリア・ミソラ",
+     "reading": "ルーシー・マリア・ミソラ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15066",
+   "kind": "person",
+   "name": "草壁 優季",
+   "family": "草壁",
+   "given": "優季",
+   "reading": "くさかべ ゆうき",
+   "family_reading": "くさかべ",
+   "given_reading": "ゆうき",
+   "romaji": "Kusakabe Yuuki",
+   "aliases": [
+    {
+     "text": "高城 優季"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:高城 優季"
+   ]
+  },
+  {
+   "id": "c15067",
+   "kind": "person",
+   "name": "羽根崎 美緒",
+   "family": "羽根崎",
+   "given": "美緒",
+   "reading": "はねさき みお",
+   "family_reading": "はねさき",
+   "given_reading": "みお",
+   "romaji": "Hanesaki Mio",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15068",
+   "kind": "person",
+   "name": "久寿川 ささら",
+   "family": "久寿川",
+   "given": "ささら",
+   "reading": "くすがわ ささら",
+   "family_reading": "くすがわ",
+   "given_reading": "ささら",
+   "romaji": "Kusugawa Sasara",
+   "aliases": [
+    {
+     "text": "さ～りゃん",
+     "reading": "さーりゃん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c5317",
+   "kind": "person",
+   "name": "十波 由真",
+   "family": "十波",
+   "given": "由真",
+   "reading": "となみ ゆま",
+   "family_reading": "となみ",
+   "given_reading": "ゆま",
+   "romaji": "Tonami Yuma",
+   "aliases": [
+    {
+     "text": "長瀬 由真",
+     "reading": "ながせ ゆま"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c5318",
+   "kind": "person",
+   "name": "向坂 環",
+   "family": "向坂",
+   "given": "環",
+   "reading": "こうさか たまき",
+   "family_reading": "こうさか",
+   "given_reading": "たまき",
+   "romaji": "Kousaka Tamaki",
+   "aliases": [
+    {
+     "text": "タマお姉ちゃん",
+     "reading": "タマおねえちゃん"
+    },
+    {
+     "text": "タマ姉",
+     "reading": "タマねえ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c5319",
+   "kind": "person",
+   "name": "笹森 花梨",
+   "family": "笹森",
+   "given": "花梨",
+   "reading": "ささもり かりん",
+   "family_reading": "ささもり",
+   "given_reading": "かりん",
+   "romaji": "Sasamori Karin",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c5320",
+   "kind": "person",
+   "name": "柚原 このみ",
+   "family": "柚原",
+   "given": "このみ",
+   "reading": "ゆずはら このみ",
+   "family_reading": "ゆずはら",
+   "given_reading": "このみ",
+   "romaji": "Yuzuhara Konomi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15070",
+   "kind": "person",
+   "name": "ゲンジ丸",
+   "reading": "げんじまる",
+   "romaji": "Genjimaru",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15071",
+   "kind": "person",
+   "name": "小牧 郁乃",
+   "family": "小牧",
+   "given": "郁乃",
+   "reading": "こまき いくの",
+   "family_reading": "こまき",
+   "given_reading": "いくの",
+   "romaji": "Komaki Ikuno",
+   "aliases": [
+    {
+     "text": "桜っ子",
+     "reading": "さくらっこ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c15120",
+   "kind": "person",
+   "name": "柚原 春夏",
+   "family": "柚原",
+   "given": "春夏",
+   "reading": "ゆずはら はるか",
+   "family_reading": "ゆずはら",
+   "given_reading": "はるか",
+   "romaji": "Yuzuhara Haruka",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15122",
+   "kind": "person",
+   "name": "向坂 雄二",
+   "family": "向坂",
+   "given": "雄二",
+   "reading": "こうさか ゆうじ",
+   "family_reading": "こうさか",
+   "given_reading": "ゆうじ",
+   "romaji": "Kousaka Yuuji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15124",
+   "kind": "person",
+   "name": "HMX-17a イルファ",
+   "family": "HMX-17a",
+   "given": "イルファ",
+   "romaji": "HMX-17a Ilfa",
+   "aliases": [
+    {
+     "text": "イルファ",
+     "reading": "イルファ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c15130",
+   "kind": "person",
+   "name": "朝霧 麻亜子",
+   "family": "朝霧",
+   "given": "麻亜子",
+   "reading": "あさぎり まあこ",
+   "family_reading": "あさぎり",
+   "given_reading": "まあこ",
+   "romaji": "Asagiri Maako",
+   "aliases": [
+    {
+     "text": "まーりゃん",
+     "reading": "まーりゃん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15131",
+   "kind": "person",
+   "name": "吉岡 チエ",
+   "family": "吉岡",
+   "given": "チエ",
+   "reading": "よしおか チエ",
+   "family_reading": "よしおか",
+   "given_reading": "チエ",
+   "romaji": "Yoshioka Chie",
+   "aliases": [
+    {
+     "text": "よっち",
+     "reading": "よっち"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15132",
+   "kind": "person",
+   "name": "山田 ミチル",
+   "family": "山田",
+   "given": "ミチル",
+   "reading": "やまだ ミチル",
+   "family_reading": "やまだ",
+   "given_reading": "ミチル",
+   "romaji": "Yamada Michiru",
+   "aliases": [
+    {
+     "text": "ちゃる",
+     "reading": "ちゃる"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15123",
+   "kind": "person",
+   "name": "長瀬 源蔵",
+   "family": "長瀬",
+   "given": "源蔵",
+   "reading": "ながせ げんぞう",
+   "family_reading": "ながせ",
+   "given_reading": "げんぞう",
+   "romaji": "Nagase Genzou",
+   "aliases": [
+    {
+     "text": "ダニエル",
+     "reading": "ダニエル"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15133",
+   "kind": "person",
+   "name": "サトコ 菜々子",
+   "family": "サトコ",
+   "given": "菜々子",
+   "reading": "サトコ ななこ",
+   "family_reading": "サトコ",
+   "given_reading": "ななこ",
+   "romaji": "Satoko Nanako",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15135",
+   "kind": "person",
+   "name": "神楽 玲於奈",
+   "family": "神楽",
+   "given": "玲於奈",
+   "reading": "かぐら れおな",
+   "family_reading": "かぐら",
+   "given_reading": "れおな",
+   "romaji": "Kagura Reona",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15136",
+   "kind": "person",
+   "name": "古風 薫子",
+   "family": "古風",
+   "given": "薫子",
+   "reading": "こふ かおるこ",
+   "family_reading": "こふ",
+   "given_reading": "かおるこ",
+   "romaji": "Kofu Kaoruko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15137",
+   "kind": "person",
+   "name": "江沢 カスミ",
+   "family": "江沢",
+   "given": "カスミ",
+   "reading": "えざわ カスミ",
+   "family_reading": "えざわ",
+   "given_reading": "カスミ",
+   "romaji": "Ezawa Kasumi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c15138",
+   "kind": "person",
+   "name": "図書委員長",
+   "romaji": "Library Chairman",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "としょいいんちょう"
+  }
+ ]
+}

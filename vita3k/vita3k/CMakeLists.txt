@@ -180,12 +180,6 @@ if(ANDROID)
 	)
 	target_include_directories(vita3k PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_link_libraries(vita3k PRIVATE SDL3::SDL3 pugixml::pugixml android)
-	# Reader fork: the reader's engine and its bridge to Kotlin (reader/CMakeLists.txt).
-	if(READER_ANDROID)
-		add_subdirectory(${CMAKE_SOURCE_DIR}/reader ${CMAKE_BINARY_DIR}/reader)
-		target_sources(vita3k PRIVATE $<TARGET_OBJECTS:reader_android>)
-		target_link_libraries(vita3k PRIVATE reader_core)
-	endif()
 
 	if(CMAKE_BUILD_TYPE STREQUAL "Release")
 		# we need to exclude all symbols except SDL

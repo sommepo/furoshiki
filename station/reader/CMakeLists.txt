@@ -144,24 +144,6 @@ if(TARGET frontend-common)
 	endif()
 endif()
 
-# The Android app's bridge to its Kotlin layer (reader/android: reader_jni.cpp is this fork's
-# own, reader_jni_common.cpp the same in every reader fork), in the app's library
-# (duckstation-native, android/app/src/cpp). Its objects go into the library itself, so that the
-# linker keeps every JNI function though nothing in the library calls them.
-if(ANDROID)
-	add_library(reader_android OBJECT android/reader_jni.cpp ${READER_SHARED}/reader/android/reader_jni_common.cpp)
-	reader_jni_package(com.github.stenzek.duckstation)
-	target_include_directories(reader_android PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
-	target_link_libraries(reader_android PRIVATE reader_core ${READER_SAVE_SYNC_LIB} core common)
-	if(NOT READER_SAVE_SYNC)
-		target_compile_definitions(reader_android PRIVATE READER_NO_SAVE_SYNC)
-	endif()
-	target_compile_options(reader_android PRIVATE -fexceptions)
-	set_target_properties(reader_android PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-		POSITION_INDEPENDENT_CODE ON)
-	target_sources(${READER_APP} PRIVATE $<TARGET_OBJECTS:reader_android>)
-endif()
-
 # The desktop reading layer: the reading logic, free of the emulator (dictionaries, lookup,
 # cards, statistics, the backlog database; tests in desktop/tests), and the reader's windows,
 # which are Qt's and lie over the emulator's own window. reader/qt/host.cpp ties them to the

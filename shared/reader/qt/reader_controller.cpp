@@ -1085,17 +1085,7 @@ const QList<PlacedText>& ReaderController::Placed() {
 }
 
 PlacedText::Hit ReaderController::HitAt(const QPointF& position) {
-    PlacedText::Hit box;
-    for (const PlacedText& text : std::as_const(placed)) {
-        const PlacedText::Hit hit = text.HitTest(position);
-        if (hit.kind == PlacedText::HitKind::Character) {
-            return hit;
-        }
-        if (hit.kind == PlacedText::HitKind::Box && box.kind == PlacedText::HitKind::Outside) {
-            box = hit;
-        }
-    }
-    return box;
+    return PlacedText::HitAmong(placed, position);
 }
 
 namespace {
@@ -1219,11 +1209,11 @@ LookupFlow::Anchor ReaderController::AnchorFor(const QRectF& rows, qreal near_x)
 }
 
 void ReaderController::LookUp(const PresentedLine& presented, int offset, const QRectF& rows,
-                              qreal near_x, bool quiet, int longest) {
+                              qreal near_x, bool quiet, int longest, int count_after) {
     anchor_rows = rows;
     anchor_near_x = near_x;
     lookups->SetPopupParent(render_window->window());
-    lookups->Lookup(presented, offset, AnchorFor(rows, near_x), quiet, longest);
+    lookups->Lookup(presented, offset, AnchorFor(rows, near_x), quiet, longest, count_after);
 }
 
 // ---- Reading with a controller's d-pad ----
@@ -1330,7 +1320,7 @@ void ReaderController::ReadWalk(qint64 id, int from) {
             const bool any = dictionaries->HasEnabledDictionaries();
             spans = ReaderApp::WordWalk::Words(
                 text,
-                [&](int offset) {
+                [&](int offset, int most) {
                     if (!any) {
                         return 0;
                     }
@@ -1339,8 +1329,9 @@ void ReaderController::ReadWalk(qint64 id, int from) {
                     const ReaderApp::ScanText::Replaced scanned = ReaderApp::ScanText::ForLookup(
                         text.mid(offset, ReaderApp::DictionaryLookup::MaxScanLength + 8), {});
                     const QList<ReaderApp::LookupResult> results =
-                        lookup->Lookup(scanned.text.left(ReaderApp::DictionaryLookup::MaxScanLength), 1, game);
+                        lookup->Lookup(scanned.text.left(most > 0 ? most : ReaderApp::DictionaryLookup::MaxScanLength), 1, game);
                     if (results.isEmpty()) {
+                        found.remove(offset);
                         return 0;
                     }
                     found.insert(offset, results.first());
@@ -1408,7 +1399,7 @@ void ReaderController::ReadRebuild() {
             newest_text = t;
         }
         // Which words are new (not in Anki or reviewed fewer times than the reviews threshold,
-        // and not passed over as common): asked of this
+        // and neither ignored nor passed over as common): asked of this
         // computer's copy of the deck, now and then (it fills in the background, and a card just
         // made or the setting changes it).
         if (line->unknown.size() != line->spans.size() || now - line->known_at > 2000) {
@@ -1416,9 +1407,11 @@ void ReaderController::ReadRebuild() {
             line->common.clear();
             const int skip_rank = ReaderSession::Instance().Settings().ReadSkipRank();
             const int step_skip_rank = ReaderSession::Instance().Settings().ReadStepSkipRank();
+            const QStringList ignored = ReaderSession::Instance().Settings().IgnoredWords();
             for (int i = 0; i < line->spans.size(); ++i) {
                 const ReaderApp::LookupResult& head = line->heads.at(i);
                 const bool not_in_anki = !head.expression.isEmpty() &&
+                                         !ignored.contains(ReaderApp::ReaderSettings::IgnoredWord(head.expression, head.reading)) &&
                                          lookups->NotInAnki(text.presented, head, line->spans.at(i).first,
                                                             line->spans.at(i).last) == 1;
                 const std::optional<qint64> rank = ReaderApp::DictionaryLookup::ShownRank(head.frequencies);
@@ -1472,6 +1465,7 @@ void ReaderController::ReadRebuild() {
             land = ReaderApp::WordWalk::Landing(read_words);
         }
         read_at = -1;
+        read_landed = true;
         ReadGo(land);
         return;
     }
@@ -1521,7 +1515,8 @@ void ReaderController::ReadLookup() {
             read_looked = word.span;
             // The pointer's own lookup at that character, no further than the cursor's word.
             LookUp(text.presented, word.span.first, RowOf(text, glyph), glyph.drawn.left(), false,
-                   word.span.last - word.span.first + 1);
+                   word.span.last - word.span.first + 1,
+                   read_landed ? LookupFlow::CountOnUse : LookupFlow::CountSteppedAfterMs);
             return;
         }
     }
@@ -1563,11 +1558,15 @@ void ReaderController::ReadKeyPressed(ReadKey key) {
     }
     if (key == ReadKey::Popup || key == ReadKey::Text) {
         read_in_popup = key == ReadKey::Popup && lookups->IsOpen();
+        if (read_in_popup) {
+            lookups->CountLookup();
+        }
         return;
     }
     if (read_at < 0 || read_at >= read_words.size() || ReadingState() == ReadState::Game) {
         return;
     }
+    read_landed = false;
     switch (key) {
     case ReadKey::Left:
     case ReadKey::Right:

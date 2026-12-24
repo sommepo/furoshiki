@@ -3,7 +3,7 @@
   "vndb": "v33134",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c98893",
@@ -100,9 +100,7 @@
    "role": "side",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:tatara",
@@ -114,6 +112,10 @@
     {
      "text": "タタラ君",
      "reading": "タタラくん"
+    },
+    {
+     "text": "タタラキミヒコ",
+     "reading": "タタラキミヒコ"
     }
    ],
    "role": "side",

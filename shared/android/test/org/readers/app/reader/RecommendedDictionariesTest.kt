@@ -44,6 +44,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w768dp-h432dp-400dpi")
 class RecommendedDictionariesTest {
+    private val realDownloader = RecommendedDictionaries.downloader
+
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private var server: FileServer? = null
 
@@ -54,13 +56,13 @@ class RecommendedDictionariesTest {
         // No test reaches the internet: only the stand-in server on this machine is asked.
         RecommendedDictionaries.downloader = { url, to, keepGoing, progress ->
             check(url.startsWith("http://127.0.0.1:")) { "a test must not download from $url" }
-            RecommendedDictionaries.download(url, to, keepGoing, progress)
+            Net.download(url, to, keepGoing, progress = progress)
         }
     }
 
     @After
     fun tearDown() {
-        RecommendedDictionaries.downloader = RecommendedDictionaries::download
+        RecommendedDictionaries.downloader = realDownloader
         server?.close()
         TestSupport.resetStores()
     }
@@ -122,7 +124,7 @@ class RecommendedDictionariesTest {
         val files = FileServer(mapOf("/real/dict.zip" to bytes), redirects = mapOf("/latest/dict.zip" to "/real/dict.zip")).also { server = it }
         val to = File(context.cacheDir, "download-test/dict.zip")
         var last = 0L to 0L
-        RecommendedDictionaries.download(files.url + "/latest/dict.zip", to) { got, whole -> last = got to whole }
+        Net.download(files.url + "/latest/dict.zip", to) { got, whole -> last = got to whole }
         assertTrue(to.readBytes().contentEquals(bytes))
         assertEquals(bytes.size.toLong() to bytes.size.toLong(), last)
         assertFalse(File(to.path + ".part").exists())
@@ -130,17 +132,17 @@ class RecommendedDictionariesTest {
         // A file the site does not have, and a site that is not there: said apart, nothing kept.
         val gone = File(context.cacheDir, "download-test/gone.zip")
         try {
-            RecommendedDictionaries.download(files.url + "/nothing.zip", gone)
+            Net.download(files.url + "/nothing.zip", gone)
             fail("a 404 is no download")
-        } catch (e: RecommendedDictionaries.DownloadException) {
-            assertEquals(RecommendedDictionaries.Problem.REFUSED, e.problem)
+        } catch (e: Net.DownloadException) {
+            assertEquals(Net.Problem.REFUSED, e.problem)
         }
         files.close()
         try {
-            RecommendedDictionaries.download(files.url + "/real/dict.zip", gone)
+            Net.download(files.url + "/real/dict.zip", gone)
             fail("nothing listens there any more")
-        } catch (e: RecommendedDictionaries.DownloadException) {
-            assertEquals(RecommendedDictionaries.Problem.NO_CONNECTION, e.problem)
+        } catch (e: Net.DownloadException) {
+            assertEquals(Net.Problem.NO_CONNECTION, e.problem)
         }
         assertFalse(gone.exists())
         assertFalse(File(gone.path + ".part").exists())
@@ -204,7 +206,7 @@ class RecommendedDictionariesTest {
         activity.downloadRecommended(wanted)
         TestSupport.await("the failure") { text(activity).contains("Download failed") }
         assertTrue(text(activity), text(activity).contains("Couldn't download Test Words"))
-        assertTrue(text(activity), text(activity).contains("No internet connection, or the download was interrupted. Check the connection and try again."))
+        assertTrue(text(activity), text(activity).contains("Couldn't finish the download. Check your connection and try again."))
         assertTrue(shown(activity, "Try again"))
         assertTrue(DictionaryStore.get(context).database.dictionaries().isEmpty())
 

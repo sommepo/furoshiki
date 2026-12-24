@@ -1,0 +1,13 @@
+[package]
+name = "reader-lucifen"
+description = "Furoshiki's side of the Lucifen core: a C interface for the glue, and a probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+shinki-emu-lucifen = { path = "../../Source/Families/shinki-emu-lucifen", default-features = false, features = ["reader"] }

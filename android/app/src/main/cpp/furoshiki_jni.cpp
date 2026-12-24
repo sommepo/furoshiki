@@ -29,7 +29,9 @@
 #include <thread>
 #include <vector>
 
+#include "android/native/jni_text.h"
 #include "core_json.h"
+#include "cores/core_info.h"
 #include "core_session.h"
 #include "game_id.h"
 #include "ocr/area_pad.h"
@@ -79,6 +81,9 @@ void CoreLog(uint32_t level, const std::string& text) {
 } // namespace Home
 
 namespace {
+
+using Jni::FromJava;
+using Jni::ToJava;
 
 JavaVM* g_jvm = nullptr;
 
@@ -214,18 +219,6 @@ std::optional<std::string> FromBytes(JNIEnv* env, jbyteArray array) {
     return out;
 }
 
-std::string FromJava(JNIEnv* env, jstring text) {
-    if (text == nullptr) {
-        return {};
-    }
-    const char* chars = env->GetStringUTFChars(text, nullptr);
-    std::string out = chars != nullptr ? chars : "";
-    if (chars != nullptr) {
-        env->ReleaseStringUTFChars(text, chars);
-    }
-    return out;
-}
-
 bool ClearException(JNIEnv* env, const char* what) {
     if (!env->ExceptionCheck()) {
         return false;
@@ -333,7 +326,7 @@ void ReportStatus(bool loaded, std::size_t hooks, const std::string& message) {
 std::optional<std::string> AskForFile(jmethodID method, const char* what, const std::string& name) {
     std::optional<std::string> result;
     g_courier.Call([&](JNIEnv* env) {
-        const jstring text = env->NewStringUTF(name.c_str());
+        const jstring text = ToJava(env, name.c_str());
         const auto data = static_cast<jbyteArray>(env->CallStaticObjectMethod(g_bridge, method, text));
         const bool threw = ClearException(env, what);
         env->DeleteLocalRef(text);
@@ -380,17 +373,9 @@ std::atomic<int> g_script_api{1};
 int ScriptApiBeside(const std::string& core_path) {
     std::ifstream in{core_path.substr(0, core_path.find_last_of('/') + 1) + "core.json", std::ios::binary};
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    constexpr std::string_view Key = "\"script_api\"";
-    std::size_t at = text.find(Key);
-    if (at == std::string::npos) {
-        return 1;
-    }
-    at = text.find_first_not_of(" \t\r\n:", at + Key.size());
-    int value = 0;
-    while (at < text.size() && text[at] >= '0' && text[at] <= '9' && value < 100000) {
-        value = value * 10 + (text[at++] - '0');
-    }
-    return std::max(1, value);
+    ::Cores::CoreManifest manifest;
+    std::string why;
+    return ::Cores::ParseCoreJson(text, manifest, why) ? manifest.script_api : ::Cores::DefaultScriptApi;
 }
 
 /// The game's script: its own, or its engine's (Reader::ChooseScript), for the interface
@@ -481,7 +466,7 @@ void SetEngineGames(std::string_view running_core = {}, std::string_view running
 /// The core's moments for save sync, as the desktop program's (MainWindow::StartSaveSync).
 void TieSaveSync(Home::CoreSession& session) {
     const std::string console = session.Info().key;
-    // A PC engine core's game (System 4, BGI) is synced as the PC game it is: the "pc" console's,
+    // A PC engine core's game (System 4, BGI, Lucifen) is synced as the PC game it is: the "pc" console's,
     // named by its title record.
     const bool engine = SaveSync::Pc::IsEngineCore(console);
     const std::string key = engine ? "pc" : console;
@@ -519,6 +504,10 @@ void TieSaveSync(Home::CoreSession& session) {
 }
 #endif
 
+/// GameNative and its onSay, found by open() before a session is tied.
+jclass g_game_native = nullptr;
+jmethodID g_on_say = nullptr;
+
 void TieSession() {
     Home::CoreSession& session = *g_session;
 #ifndef READER_NO_SAVE_SYNC
@@ -529,6 +518,15 @@ void TieSession() {
         std::scoped_lock lock{g_state_mutex};
         g_state_replies[{static_cast<int32_t>(what), slot}] = StateReply{++g_state_serial, result, message};
     });
+    // A core's message for the player, as a toast.
+    session.SetNotifyCallback([](const std::string& title, const std::string& text) {
+        g_courier.Post([line = title.empty() ? text : text.empty() ? title : title + " · " + text](JNIEnv* env) {
+            const jbyteArray bytes = ToBytes(env, line);
+            env->CallStaticVoidMethod(g_game_native, g_on_say, bytes);
+            ClearException(env, "onSay");
+            env->DeleteLocalRef(bytes);
+        });
+    });
     session.SetPlaySink([](const int16_t* samples, size_t frames, uint32_t rate) { g_sound.Play(samples, frames, rate); });
     session.SetGameCallbacks(
         [](const std::string& game_id, const std::string& title) {
@@ -536,7 +534,7 @@ void TieSession() {
                 return;
             }
             g_courier.Call([&](JNIEnv* env) {
-                const jstring id = env->NewStringUTF(game_id.c_str());
+                const jstring id = ToJava(env, game_id.c_str());
                 const jbyteArray name = ToBytes(env, title);
                 env->CallStaticVoidMethod(g_bridge, g_on_game_started, id, name);
                 ClearException(env, "onGameStarted");
@@ -583,13 +581,18 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 
 // ---- GameNative ----
 
-JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject, jstring core_path, jstring data, jstring saves, jstring states,
+JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject self, jstring core_path, jstring data, jstring saves, jstring states,
                                      jstring system) {
     Home::Core core;
     std::string error;
     if (!LoadCore(FromJava(env, core_path), core, error)) {
-        return env->NewStringUTF(error.c_str());
+        return ToJava(env, error.c_str());
     }
+    if (g_game_native == nullptr) {
+        g_game_native = static_cast<jclass>(env->NewGlobalRef(env->GetObjectClass(self)));
+        g_on_say = env->GetStaticMethodID(g_game_native, "onSay", "([B)V");
+    }
+    g_courier.Start();
     Reader::Emu::SetSession(nullptr);
     g_session = std::make_unique<Home::CoreSession>(core);
     g_core_path = core.path;
@@ -607,7 +610,7 @@ JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject, jstring core_path, js
     if (!g_session->Start(paths, error)) {
         Reader::Emu::SetSession(nullptr);
         g_session.reset();
-        return env->NewStringUTF(error.c_str());
+        return ToJava(env, error.c_str());
     }
     Reader::Emu::SetSession(g_session.get());
     // A core from before the kinds of screen draws the older settings that come nearest.
@@ -627,7 +630,7 @@ JNIEXPORT jstring JNICALL GAME(info)(JNIEnv* env, jobject) {
     // core.json's text (home/src/core_json.h), as the desktop program writes it.
     const Home::Core core{g_core_path, &g_session->Api(), &g_session->Info()};
     const std::string file = g_core_path.substr(g_core_path.find_last_of('/') + 1);
-    return env->NewStringUTF(Home::CoreJson(core, Home::CoreIdOfFile(file)).c_str());
+    return ToJava(env, Home::CoreJson(core, ::Cores::CoreIdOfFile(file)).c_str());
 }
 
 /// {id, title} of the game in `path`, or null when it is no game of this core's.
@@ -641,8 +644,8 @@ JNIEXPORT jobjectArray JNICALL GAME(identify)(JNIEnv* env, jobject, jstring path
         return nullptr;
     }
     const jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
-    env->SetObjectArrayElement(out, 0, env->NewStringUTF(id));
-    env->SetObjectArrayElement(out, 1, env->NewStringUTF(title));
+    env->SetObjectArrayElement(out, 0, ToJava(env, id));
+    env->SetObjectArrayElement(out, 1, ToJava(env, title));
     return out;
 }
 
@@ -654,11 +657,11 @@ JNIEXPORT jobjectArray JNICALL GAME(readId)(JNIEnv* env, jobject, jstring path) 
     const Identify::Result result = Identify::IdentifyFile(FromJava(env, path), game);
     const bool found = result == Identify::Result::Found;
     const jobjectArray out = env->NewObjectArray(found ? 4 : 1, env->FindClass("java/lang/String"), nullptr);
-    env->SetObjectArrayElement(out, 0, env->NewStringUTF(found ? "found" : result == Identify::Result::NotAGame ? "none" : "unknown"));
+    env->SetObjectArrayElement(out, 0, ToJava(env, found ? "found" : result == Identify::Result::NotAGame ? "none" : "unknown"));
     if (found) {
-        env->SetObjectArrayElement(out, 1, env->NewStringUTF(game.console.c_str()));
-        env->SetObjectArrayElement(out, 2, env->NewStringUTF(game.id.c_str()));
-        env->SetObjectArrayElement(out, 3, env->NewStringUTF(game.title.c_str()));
+        env->SetObjectArrayElement(out, 1, ToJava(env, game.console.c_str()));
+        env->SetObjectArrayElement(out, 2, ToJava(env, game.id.c_str()));
+        env->SetObjectArrayElement(out, 3, ToJava(env, game.title.c_str()));
     }
     return out;
 }
@@ -689,7 +692,7 @@ JNIEXPORT void JNICALL GAME(setSurface)(JNIEnv* env, jobject, jobject surface, j
 
 JNIEXPORT jstring JNICALL GAME(lastError)(JNIEnv* env, jobject) {
     std::scoped_lock lock{g_error_mutex};
-    return g_last_error.empty() ? nullptr : env->NewStringUTF(g_last_error.c_str());
+    return g_last_error.empty() ? nullptr : ToJava(env, g_last_error.c_str());
 }
 
 JNIEXPORT void JNICALL GAME(setSecondSurface)(JNIEnv* env, jobject, jobject surface, jint width, jint height) {
@@ -759,7 +762,7 @@ JNIEXPORT jstring JNICALL GAME(load)(JNIEnv* env, jobject, jstring path) {
     if (g_session && g_session->LoadGame(FromJava(env, path), error)) {
         return nullptr;
     }
-    return env->NewStringUTF(error.c_str());
+    return ToJava(env, error.c_str());
 }
 
 JNIEXPORT void JNICALL GAME(pause)(JNIEnv*, jobject, jboolean paused) {
@@ -805,7 +808,7 @@ JNIEXPORT jstring JNICALL GAME(stateReply)(JNIEnv* env, jobject, jint what, jint
         return nullptr;
     }
     const std::string text = std::to_string(found->second.serial) + "\n" + std::to_string(found->second.result) + "\n" + found->second.message;
-    return env->NewStringUTF(text.c_str());
+    return ToJava(env, text.c_str());
 }
 
 /// Where the running core says the game `game_id` keeps its own saves: a line each,
@@ -817,7 +820,7 @@ JNIEXPORT jstring JNICALL GAME(saveSpots)(JNIEnv* env, jobject, jstring game_id)
             out += std::to_string(location.kind) + "\t" + location.label + "\t" + location.path + "\n";
         }
     }
-    return env->NewStringUTF(out.c_str());
+    return ToJava(env, out.c_str());
 }
 
 /// The newest time a file of the saves in `spots` (saveSpots' lines) was written, by the rule
@@ -1142,8 +1145,8 @@ JNIEXPORT jobjectArray JNICALL READER(saveSyncService)(JNIEnv* env, jobject) {
     const SaveSync::Host::Settings settings = SaveSync::Host::Get();
     if (settings.enabled && !settings.addresses.empty() && !settings.code.empty()) {
         const jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
-        env->SetObjectArrayElement(out, 0, env->NewStringUTF(settings.addresses.c_str()));
-        env->SetObjectArrayElement(out, 1, env->NewStringUTF(settings.code.c_str()));
+        env->SetObjectArrayElement(out, 0, ToJava(env, settings.addresses.c_str()));
+        env->SetObjectArrayElement(out, 1, ToJava(env, settings.code.c_str()));
         return out;
     }
 #endif

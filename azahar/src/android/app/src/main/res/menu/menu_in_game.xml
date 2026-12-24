@@ -53,11 +53,6 @@
         android:title="@string/lock_drawer" />
 
     <item
-        android:id="@+id/menu_reader"
-        android:icon="@drawable/ic_reader_book"
-        android:title="@string/reader_menu_title" />
-
-    <item
         android:id="@+id/menu_cheats"
         android:icon="@drawable/ic_code"
         android:title="@string/cheats" />

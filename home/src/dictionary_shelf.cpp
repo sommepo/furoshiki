@@ -520,6 +520,13 @@ public:
         if (updates.isEmpty() || Refused()) {
             return;
         }
+        if (stale) {
+            Read(); // drops the updates of dictionaries that are gone
+        }
+        if (updates.isEmpty()) {
+            Changed();
+            return;
+        }
         const QList<Update> todo = updates;
         updates.clear();
         problems.clear();
@@ -686,13 +693,13 @@ private:
                                      });
         if (!fetched_it) {
             QFile::remove(file);
-            return QStringLiteral("%1: couldn't download the new revision. Check your internet connection and try again.").arg(one.title);
+            return QStringLiteral("%1: couldn't download the new version. Check your connection and try again.").arg(one.title);
         }
         const QJsonObject downloaded_index = ReaderApp::DictionaryImporter::IndexOf(file);
         const QString downloaded_rev = DictionarySetup::RevisionText(downloaded_index.value(QStringLiteral("revision")));
         if (!downloaded_rev.isEmpty() && !DictionarySetup::IsNewerRevision(one.revision, downloaded_rev)) {
             QFile::remove(file);
-            return QStringLiteral("%1: already the newest revision").arg(one.title);
+            return QStringLiteral("%1: already the latest version").arg(one.title);
         }
         try {
             return ReaderApp::ApplyDictionaryUpdate(
@@ -777,6 +784,12 @@ private:
                 }
                 list.append(entry);
             }
+            // An update found for a dictionary that was deleted or replaced since is not offered.
+            updates.removeIf([this](const Update& one) {
+                return std::ranges::none_of(list, [&](const DictionaryEntry& entry) {
+                    return entry.id == one.id && entry.revision == one.revision;
+                });
+            });
         } catch (const std::exception& error) {
             LOG_ERROR(Frontend, "[Reader] Reading the dictionaries failed: {}", error.what());
         }
@@ -811,7 +824,7 @@ private:
                 // curl's codes for no name found, no connection and a connection lost or too slow.
                 const bool offline = code == 6 || code == 7 || code == 28 || code == 35 || code == 56;
                 Say(!started  ? QStringLiteral("Couldn't download %1 on this computer. Import a Yomitan .zip file instead.").arg(name)
-                    : offline ? QStringLiteral("Couldn't download %1. Check your internet connection and try again.").arg(name)
+                    : offline ? QStringLiteral("Couldn't download %1. Check your connection and try again.").arg(name)
                     : code == 23 ? QStringLiteral("Couldn't download %1. The disk is full or can't be written to.").arg(name)
                               : QStringLiteral("Couldn't download %1. Try again later, or import a Yomitan .zip file.").arg(name));
             }

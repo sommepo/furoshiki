@@ -13,6 +13,7 @@
 #include <quazip.h>
 #include <quazipfile.h>
 #include "reader/desktop/names.h"
+#include "reader/desktop/popup_model.h"
 
 namespace ReaderApp::Names {
 
@@ -200,6 +201,25 @@ bool Ensure(DictionaryDatabase& database, const Pack& pack, QString* error) {
         }
     }
     return true;
+}
+
+bool IsName(const QList<LookupResult>& found, const QString& expression, const QString& reading,
+            const QHash<QString, QString>& kinds) {
+    bool any = false;
+    bool only_names = true;
+    for (const LookupResult& result : found) {
+        if (result.expression != expression || result.reading != reading) {
+            continue;
+        }
+        for (const TermEntry& entry : result.entries) {
+            if (entry.scoped) {
+                return true;
+            }
+            any = true;
+            only_names = only_names && PopupModel::KindOf(entry, kinds) == QStringLiteral("name");
+        }
+    }
+    return any && only_names;
 }
 
 } // namespace ReaderApp::Names

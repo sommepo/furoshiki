@@ -4,7 +4,7 @@
 #pragma once
 
 // A game file's console and ID, read from the file itself without any core: a disc's boot file
-// or header (plain and raw images, cue sheets, GD-ROM sheets, CHD, playlists), a PSP's
+// or header (plain and raw images, .cso, cue sheets, GD-ROM sheets, CHD, playlists), a PSP's
 // PARAM.SFO, a 3DS or DS cartridge's header, a Vita package's param.sfo. Each ID is the one the
 // console's core reports for the game (reader_core_api.identify), so the two can stand in for
 // each other. Plain C++ with libchdr: the desktop program and the Android app build the same
@@ -19,7 +19,7 @@ enum class Result {
     Found,    ///< A game: `console` and `id` are set, `title` where the file has one
     NotAGame, ///< A file this reader can read that is no game of any console (a BIOS, a zip
               ///< of something else, a disc without a boot file)
-    Unknown,  ///< A kind of file this reader does not read (.cso, .cdi, .nsp...): its core's
+    Unknown,  ///< A kind of file this reader does not read (.zso, .cdi, .nsp...): its core's
               ///< identify has to answer
 };
 
@@ -36,5 +36,9 @@ struct Game {
 /// The console a file's type belongs to alone, where only one console has such files (".nsp"
 /// is the Switch's, ".ain" System 4's), else empty. `extension` is lower case without the dot.
 [[nodiscard]] std::string ConsoleOfExtension(const std::string& extension);
+
+/// The PC engine whose game this program is, as its core's key ("bgi", "lucifen", "kirikiri", "nscripter"); empty for any
+/// other program, an engine's settings program or uninstaller among them. The core gives the ID.
+[[nodiscard]] std::string EngineOfProgram(const std::string& path);
 
 } // namespace Identify

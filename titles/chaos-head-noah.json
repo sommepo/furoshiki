@@ -1,0 +1,21 @@
+{
+ "title": "CHAOS;HEAD NOAH",
+ "ids": [
+  "PCSG00434"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v22505",
+ "jiten": 68,
+ "jiten_note": "The script leaves out the chat of the online game in the story on purpose, so its lines are in the deck and not in what is read.",
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 2.64,
+  "words": 330635,
+  "decks": [
+   68
+  ],
+  "fetched": "2026-12-22"
+ }
+}

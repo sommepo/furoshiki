@@ -13,8 +13,8 @@
       "sha256": "efe36f948ff0123fc241cd0f93ed1f2982c15c6cde929ac6f69316084775bb17",
       "names": {
         "file": "names-wish-room.zip",
-        "size": 2904,
-        "sha256": "4f678836b7e9cf3cc6a4e468cc7ab005dd723a806cf64816537fa3f73a819d94"
+        "size": 4165,
+        "sha256": "3adfc317fd7fa66e0ecf46dcd609ac81a7bbe0f64d62c2ea26197b957c9fc973"
       }
     },
     {
@@ -24,12 +24,12 @@
       "version": "BSKJ",
       "api": 1,
       "file": "BSKJ.lua",
-      "size": 12164,
-      "sha256": "825b071a581e0b59387962e25c534dd451922b629fb4e8745694d17a35ba01a2",
+      "size": 12924,
+      "sha256": "3a32f5e909b6dc53e4854a7da27526b39837e9f05151ddced3e964d080f95dd4",
       "names": {
         "file": "names-nine-hours-nine-persons-nine-doors.zip",
-        "size": 3430,
-        "sha256": "3c00b4ff8f741ee38f96d1e605f9ae562f3a933f7d674980df36da14aa30334c"
+        "size": 3651,
+        "sha256": "9ccd3fe4d88c94041e8054a95ac7d105e8efb7d675a32ff62cdcc8162f54f344"
       }
     }
   ]

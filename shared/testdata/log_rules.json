@@ -1,0 +1,41 @@
+{
+  "secrets": [
+    {"text": "[art]\nss_password=hunter2hunter2\nss_user=duarte\nfolder/api_key = \"ab,cd,ef\"\n# token=commented0ut\n", "found": ["hunter2hunter2", "ab,cd,ef"]},
+    {"text": "{\"token\": \"Zq81KpX0aa77\", \"address\": \"https://example.org:8642\", \"api_key\": \"short\"}", "found": ["Zq81KpX0aa77", "example.org"]},
+    {"text": "{\"addresses\": \"192.168.7.9:8642,box.example.net:8642\", \"address\": \"ws://localhost:6677\", \"password\": \"abc123\"}", "found": ["192.168.7.9", "box.example.net", "abc123"]},
+    {"text": "{\"achievements.user\":\"duarte\",\"achievements.token\":\"Zq81KpX0aa77\",\"ocr\":{\"token\":\"short\"},\"sync\":\"https://example.org:8642\"}", "found": ["Zq81KpX0aa77"]},
+    {"text": "<map>\n<string name=\"reader_ankiconnect_key\">abcdef0123456789</string>\n<string name=\"look\">solarized-dark</string>\n<string name=\"games_folder\">/storage/emulated/0/Games</string>\n<string name=\"ss_password\">a&amp;b&lt;c9</string>\n</map>", "found": ["abcdef0123456789", "a&b<c9"]},
+    {"text": "<string name=\"reader_stats_server\">192.168.7.9:8642, box.example.net:8642</string><string name=\"ocr_address\">http://127.0.0.1:8794/</string>", "found": ["192.168.7.9", "box.example.net"]},
+    {"text": "{\"server_url\": \"http://MyBox.example:8642/x?y\", \"host\": \"[fd00::7]:80\", \"address\": \"https://me:s3cret@box.example/\"}", "found": ["MyBox.example", "mybox.example", "fd00::7", "s3cret", "box.example"]},
+    {"text": "{\"bios_key\": \"C:\\\\Users\\\\Mei\", \"key\": \"/srv/games/key\", \"secret\": \"two words\", \"color\": \"kon-indigo\"}", "found": []},
+    {"text": "{\"token\": \"unfinished", "found": []},
+    {"text": "{\"server\":\"https:\\/\\/box.example.net:8642\\/x\",\"token\":\"ab\\/cd\\/ef\"}", "found": ["box.example.net", "ab/cd/ef"]},
+    {"text": "server=https:\nhost=http\n", "found": []}
+  ],
+  "redacted": [
+    {"text": "info logged in with Zq81KpX0aa77 and Zq81KpX0", "secrets": ["Zq81KpX0", "Zq81KpX0aa77"], "out": "info logged in with [hidden] and [hidden]"},
+    {"text": "GET https://sync.example/v1/pair?id=7&code=99887766 done", "secrets": [], "out": "GET https://sync.example/v1/pair?id=7&code=[hidden] done"},
+    {"text": "warning Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\nAuthorization: Basic abc=\nnext", "secrets": [], "out": "warning Authorization: [hidden]\nAuthorization: [hidden]\nnext"},
+    {"text": "info PCSX2: BIOS scph39001.bin, Japan v1.60", "secrets": [], "out": "info PCSX2: BIOS scph39001.bin, Japan v1.60"},
+    {"text": "GET https://api.example/x?devid=me&devpassword=Pq7xx1&ssid=duarte&sspassword=w0rdw0rd failed", "secrets": [], "out": "GET https://api.example/x?devid=me&devpassword=[hidden]&ssid=duarte&sspassword=[hidden] failed"},
+    {"text": "failed to connect to box.example.net/10.0.0.7 (port 8794)", "secrets": ["box.example.net"], "out": "failed to connect to [hidden]/10.0.0.7 (port 8794)"},
+    {"text": "{\"api_key\":\"0123456789\",\"n\":1} passwords are kept, token 12, 𠮟 secret='あいうえおか'", "secrets": [], "out": "{\"api_key\":\"[hidden]\",\"n\":1} passwords are kept, token 12, 𠮟 secret='[hidden]'"},
+    {"text": "PUT http://me:pw@box.example/x mail me@box.example", "secrets": [], "out": "PUT http://[hidden]@box.example/x mail me@box.example"},
+    {"text": "Cookie: session=ab12; theme=kon\nSet-Cookie: id=9\n{\"cookie\":\"a=b\"} a cookie was set", "secrets": [], "out": "Cookie: [hidden]\nSet-Cookie: [hidden]\n{\"cookie\":\"[hidden]\"} a cookie was set"},
+    {"text": "pairing code: 483920, pair_code=7Q2X code: 12 pairing code sent", "secrets": [], "out": "pairing code: [hidden], pair_code=[hidden] code: 12 pairing code sent"}
+  ],
+  "last_lines": [
+    {"text": "a\nb\nc\n", "count": 2, "out": "(the first 1 lines left out)\nb\nc"},
+    {"text": "a\nb\n", "count": 5, "out": "a\nb"},
+    {"text": "", "count": 5, "out": ""}
+  ],
+  "folded": [
+    {"keep": 2,
+     "text": "10:00:00.001 info start\n10:00:00.002 warning core: frame late\n10:00:00.003 warning core: frame late\n10:00:00.004 info a key\n10:00:00.005 warning core: frame late\n10:00:00.006 warning core: frame late\n10:00:00.007 info end\n",
+     "out": "10:00:00.001 info start\n(this line keeps coming; the earlier ones are left out and counted at the end: warning core: frame late)\n10:00:00.004 info a key\n10:00:00.005 warning core: frame late\n10:00:00.006 warning core: frame late\n10:00:00.007 info end\n(lines left out because they repeat)\n  2 more: warning core: frame late"},
+    {"keep": 1,
+     "text": "12-10 21:00:00.001  4242  4250 I Furoshiki: start\n12-10 21:00:00.002  4242  4251 W PPSSPP: frame late\n\n12-10 21:00:00.006  4242  4252 W PPSSPP: frame late",
+     "out": "12-10 21:00:00.001  4242  4250 I Furoshiki: start\n(this line keeps coming; the earlier ones are left out and counted at the end: W PPSSPP: frame late)\n\n12-10 21:00:00.006  4242  4252 W PPSSPP: frame late\n(lines left out because they repeat)\n  1 more: W PPSSPP: frame late"},
+    {"keep": 5, "text": "a\nb\n", "out": "a\nb"}
+  ]
+}

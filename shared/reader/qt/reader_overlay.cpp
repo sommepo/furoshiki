@@ -18,6 +18,7 @@
 #include <QRegularExpression>
 #include "reader/qt/reader_overlay.h"
 #include "reader/qt/reader_word_mark.h"
+#include "reader/qt/reduced_motion.h"
 
 namespace ReaderUi {
 
@@ -297,6 +298,9 @@ void ReaderOverlay::SetMarks(const QList<QRectF>& marks_) {
     marks = marks_;
     marks_size = size();
     mark_glide.SetTarget(marks, glide);
+    if (ReducedMotion()) {
+        mark_glide.Settle();
+    }
     if (mark_glide.Moving() && !glide_timer.isActive()) {
         glide_clock.start();
         glide_timer.start();

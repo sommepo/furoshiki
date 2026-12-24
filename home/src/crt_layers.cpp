@@ -9,6 +9,7 @@
 #include <QPair>
 #include <QStringList>
 #include "crt_layers.h"
+#include "library/console_rules.h"
 #include "reader/core/crt.h"
 
 namespace Home::CrtLayers {
@@ -81,8 +82,7 @@ Reader::Crt::Values ForCrt(const Values& values) {
 }
 
 bool Takes(const QString& console) {
-    // The 3DS and DS have no television to look like; the Vita's core does not draw the filter.
-    return console != QStringLiteral("3ds") && console != QStringLiteral("nds") && console != QStringLiteral("psvita");
+    return ::Library::TakesCrt(console.toStdString());
 }
 
 Values Resolved(const PlaySettings& play, const QString& console, const QString& game) {

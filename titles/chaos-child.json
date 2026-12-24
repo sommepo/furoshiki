@@ -1,0 +1,20 @@
+{
+ "title": "CHAOS;CHILD",
+ "ids": [
+  "PCSG00555"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v14018",
+ "anilist": null,
+ "guide": null,
+ "jiten": 92,
+ "jiten_figures": {
+  "difficulty": 3.08,
+  "words": 369659,
+  "decks": [
+   92
+  ],
+  "fetched": "2026-12-22"
+ }
+}

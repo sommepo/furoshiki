@@ -3,7 +3,6 @@
 // Refer to the license.txt file included.
 
 #include <algorithm>
-#include <array>
 #include <codecvt>
 #include <thread>
 #include <dlfcn.h>
@@ -69,7 +68,6 @@
 #include "jni/id_cache.h"
 #include "jni/input_manager.h"
 #include "jni/ndk_motion.h"
-#include "jni/reader_jni.h"
 #include "multiplayer.h"
 #include "video_core/debug_utils/debug_utils.h"
 #include "video_core/gpu.h"
@@ -180,8 +178,6 @@ static void TryShutdown() {
     }
 
     Core::System& system{Core::System::GetInstance()};
-
-    ReaderJni::OnGameStopped();
 
     system.Shutdown();
     system.EjectCartridge();
@@ -340,9 +336,6 @@ static Core::System::ResultStatus RunCitra(const std::string& filepath) {
     stop_run = false;
     pause_emulation = false;
 
-    // Reader fork: connect the text engine to the Kotlin side and load this game's profile.
-    ReaderJni::OnGameStarted();
-
     LoadDiskCacheProgress(VideoCore::LoadCallbackStage::Prepare, 0, 0, "");
 
     system.GPU().ApplyPerProgramSettings(program_id);
@@ -424,11 +417,6 @@ void InitializeGpuDriver(const std::string& hook_lib_dir, const std::string& cus
 
     vulkan_library = std::make_shared<Common::DynamicLibrary>(handle);
 #endif
-}
-
-// Reader fork: whether the game itself runs, for the reader (ReaderNative.inGame).
-bool ReaderJni::GameRunning() {
-    return !stop_run && !pause_emulation;
 }
 
 extern "C" {
@@ -968,54 +956,6 @@ void Java_org_citra_citra_1emu_NativeLibrary_onSecondaryTouchMoved([[maybe_unuse
     if (secondary_window) {
         secondary_window->OnTouchMoved((int)x, (int)y);
     }
-}
-
-// Reader fork: where the console's screens are on one of the display surfaces, so that text
-// positions the game reports can be turned into view coordinates. Returns null while there is
-// no such surface, or while it is being set up. Values: width, height, rotated, then for the
-// top screen, the bottom screen and the extra copy of a hybrid layout: enabled, left, top,
-// right, bottom (the extra copy also says whether it shows the bottom screen).
-jintArray Java_org_citra_citra_1emu_reader_ReaderGlue_screenRects(JNIEnv* env,
-                                                                  [[maybe_unused]] jobject obj,
-                                                                  jboolean secondary) {
-    std::unique_lock lock{surface_mutex, std::try_to_lock};
-    if (!lock.owns_lock()) {
-        return nullptr;
-    }
-    const auto& target = secondary ? secondary_window : window;
-    if (!target || (secondary ? s_secondary_surface : s_surface) == nullptr) {
-        return nullptr;
-    }
-    const Layout::FramebufferLayout& layout = target->GetFramebufferLayout();
-    const auto& top = layout.top_screen;
-    const auto& bottom = layout.bottom_screen;
-    const auto& extra = layout.additional_screen;
-    const std::array<jint, 19> values{
-        static_cast<jint>(layout.width),
-        static_cast<jint>(layout.height),
-        layout.is_rotated ? 1 : 0,
-        layout.top_screen_enabled ? 1 : 0,
-        static_cast<jint>(top.left),
-        static_cast<jint>(top.top),
-        static_cast<jint>(top.right),
-        static_cast<jint>(top.bottom),
-        layout.bottom_screen_enabled ? 1 : 0,
-        static_cast<jint>(bottom.left),
-        static_cast<jint>(bottom.top),
-        static_cast<jint>(bottom.right),
-        static_cast<jint>(bottom.bottom),
-        layout.additional_screen_enabled ? 1 : 0,
-        layout.additional_screen_is_bottom ? 1 : 0,
-        static_cast<jint>(extra.left),
-        static_cast<jint>(extra.top),
-        static_cast<jint>(extra.right),
-        static_cast<jint>(extra.bottom),
-    };
-    const jintArray out = env->NewIntArray(static_cast<jsize>(values.size()));
-    if (out) {
-        env->SetIntArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
-    }
-    return out;
 }
 
 jlong Java_org_citra_citra_1emu_NativeLibrary_getTitleId(JNIEnv* env, [[maybe_unused]] jobject obj,

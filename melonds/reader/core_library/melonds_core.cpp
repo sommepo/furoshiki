@@ -11,14 +11,21 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "libretro.h"
 #include "libretro_core.h"
+#include "NDSCart_SRAMManager.h"
+#include "save_notice.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
 #include "reader/core/screens.h"
+
+extern std::string save_path; // src/libretro/libretro.cpp: the running game's .sav
 
 namespace {
 
@@ -192,12 +199,36 @@ void Hook(const u32 registers[16]) {
     host->hook(host->user, &snapshot);
 }
 
+/// Says once that the game's save could not be written, and again after one that could.
+bool g_write_failure_told = false;
+
+void Tell(const char* title, const char* text) {
+    ReaderLibretro::Log(READER_CORE_LOG_WARNING, std::string(title) + ": " + save_path);
+    if (READER_LIBRETRO_HOST_HAS(notify)) {
+        Host()->notify(Host()->user, title, text);
+    }
+}
+
+void TellWriteFailure() {
+    const bool failed = NDSCart_SRAMManager::WriteFailed;
+    if (failed && !g_write_failure_told) {
+        Tell(ReaderCore::SaveNotice::FailedTitle, ReaderCore::SaveNotice::FailedText);
+    }
+    g_write_failure_told = failed;
+}
+
 void Frame() {
+    TellWriteFailure();
     // A profile's places are in the upper screen's 256x192.
     if (const reader_core_host* host = Host(); host != nullptr && host->frame != nullptr) {
         host->frame(host->user, 256, 192);
     }
 }
+
+/// The running game's ID and its .sav, set on the game's thread and asked for from the program's
+/// (SaveLocations).
+std::mutex g_save_mutex;
+std::string g_save_game, g_save_file;
 
 const Reader::Emu::Sink g_sink{&IsHooked, &Hook, &Frame};
 
@@ -212,14 +243,57 @@ void GameLoaded() {
     }
     const std::string id = Reader::Emu::GameId();
     const std::string title = Reader::Emu::GameTitle();
+    g_write_failure_told = false;
+    {
+        const std::lock_guard<std::mutex> lock{g_save_mutex};
+        g_save_game = id;
+        g_save_file = save_path;
+    }
     if (host->game_loaded != nullptr) {
         host->game_loaded(host->user, id.c_str(), title.c_str()); // the profile goes in now
     }
     HooksChanged();
 }
 
+/// melonDS's libretro build writes a game's save (.sav) two seconds after the game's last write to
+/// it, at the end of a frame. When the game ends or rests before then, the save is written here.
+/// Left pending, it is lost with the buffer it is in (NDSCart_SRAMManager::DeInit).
+void WriteSave() {
+    NDSCart_SRAMManager::FlushSecondaryBuffer();
+    TellWriteFailure();
+}
+
 void GameUnloading() {
     Reader::Emu::HooksChanged(false);
+    // The last chance to write it: a file another program holds for a moment is waited for.
+    NDSCart_SRAMManager::FlushSecondaryBuffer();
+    for (int tries = 0; tries < 10 && NDSCart_SRAMManager::WriteFailed; ++tries) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        NDSCart_SRAMManager::FlushSecondaryBuffer();
+    }
+    if (NDSCart_SRAMManager::WriteFailed) {
+        Tell(ReaderCore::SaveNotice::LostTitle, ReaderCore::SaveNotice::LostText);
+    }
+}
+
+/// The game's one save file, for "Continue from saved state" and "Open save folder". The core
+/// does not say READER_CORE_HAS_SAVE_SYNC: it tells no write (saves_written).
+int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context) {
+    if (game_id == nullptr || each == nullptr) {
+        return -1;
+    }
+    std::string file;
+    {
+        const std::lock_guard<std::mutex> lock{g_save_mutex};
+        if (g_save_file.empty() || g_save_game != game_id) {
+            return -1;
+        }
+        file = g_save_file;
+    }
+    const reader_core_save_location where{sizeof(reader_core_save_location), READER_CORE_SAVE_FILE, game_id,
+                                          file.c_str()};
+    each(context, &where);
+    return 1;
 }
 
 bool ScreenRects(float rects[2][4]) {
@@ -313,7 +387,10 @@ ReaderLibretro::Glue MakeGlue() {
     glue.option_setting_count = std::size(OptionSettings);
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
+    glue.game_paused = &WriteSave;
     glue.screen_rects = &ScreenRects;
+    glue.save_locations = &SaveLocations;
+    glue.says_why_not_loaded = true;
     return glue;
 }
 

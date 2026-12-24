@@ -9,7 +9,7 @@ which is which).
 REPO is the repository (home/publish/licenses, home/fonts, titles/LICENSE); FORKS is the checkout
 whose forks the cores were built from, with their submodules (the same folder in a build of a
 whole checkout). --cores names the cores the package has (station, flycast, ppsspp, azahar,
-pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4 and openbgi, which only their core zips
+pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4, openbgi and lucifen, which only their core zips
 carry); all of the platform's by default.
 
 Into DIR it writes:
@@ -68,6 +68,18 @@ FORKS = {
                  "licence": "GPL-2.0-or-later"},
     "xsystem4_rancex": {"licences": [("xsystem4/COPYING", "xsystem4-rancex-COPYING.txt")],
                         "parents": ["xsystem4/subprojects"], "licence": "GPL-2.0-or-later"},
+    # Its engine is under MIT or Apache-2.0, and some of its libraries under Apache-2.0 alone, which
+    # goes with version 3 of the GPL and not with version 2.
+    "lucifen": {"licences": [("lucifen/LICENSE-APACHE", "Lucifen-LICENSE-APACHE.txt"), ("lucifen/LICENSE-MIT", "Lucifen-LICENSE-MIT.txt"),
+                             ("lucifen/Assets/Fonts/OFL-NotoSansJP.txt", "Lucifen-font-NotoSansJP.txt"),
+                             ("lucifen/Assets/Fonts/OFL-NotoSansSC.txt", "Lucifen-font-NotoSansSC.txt")],
+                "notices": ["lucifen/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
+    "kirikiri": {"licences": [("kirikiri/LICENSE", "KiriKiri-LICENSE.txt"),
+                              ("openbgi/fonts/OFL-BIZUDGothic.txt", "KiriKiri-font-BIZUDGothic.txt")],
+                 "notices": ["kirikiri/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
+    "nscripter": {"licences": [("nscripter/COPYING", "NScripter-COPYING.txt"),
+                               ("openbgi/fonts/OFL-BIZUDGothic.txt", "NScripter-font-BIZUDGothic.txt")],
+                  "notices": ["nscripter/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
     "openbgi": {"licences": [("openbgi/LICENSE", "OpenBGI-LICENSE.txt")], "notices": ["openbgi/NOTICES"],
                 "licence": "GPL-2.0-only"},
 }

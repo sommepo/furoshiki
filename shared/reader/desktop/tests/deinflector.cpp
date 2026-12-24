@@ -2,16 +2,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
-#include <initializer_list>
-#include <tuple>
-#include <utility>
 #include <catch2/catch_test_macros.hpp>
+#include <QJsonArray>
+#include <QJsonObject>
 #include "reader/desktop/deinflector.h"
 #include "reader/desktop/tests/test_util.h"
+#include "reader/lookup/function_words.h"
+#include "reader/lookup/word_forms.h"
 
 using namespace ReaderApp;
 
 namespace {
+
+/// The cases both apps' tests run: shared/testdata/deinflector.json.
+const QJsonObject& Cases() {
+    static const QJsonObject cases = TestData("deinflector");
+    return cases;
+}
 
 /// True when `source` can be reduced to `term` as a word of `word_class`.
 bool Reaches(const Deinflector& deinflector, const QString& source, const QString& term,
@@ -20,14 +27,6 @@ bool Reaches(const Deinflector& deinflector, const QString& source, const QStrin
     return std::any_of(results.begin(), results.end(), [&](const Deinflection& d) {
         return d.term == term && (d.conditions & word_class) != 0;
     });
-}
-
-void RequireAll(const Deinflector& deinflector, const QString& term, int word_class,
-                std::initializer_list<const char16_t*> forms) {
-    for (const char16_t* form : forms) {
-        INFO(Q(form).toStdString() << " should reduce to " << term.toStdString());
-        REQUIRE(Reaches(deinflector, Q(form), term, word_class));
-    }
 }
 
 const Deinflection* First(const QList<Deinflection>& results, const QString& term, int conditions) {
@@ -49,113 +48,130 @@ TEST_CASE("Deinflector: the source itself comes first", "[reader][deinflector]")
     REQUIRE(results.at(0).reasons.isEmpty());
 }
 
-TEST_CASE("Deinflector: ichidan verbs", "[reader][deinflector]") {
+TEST_CASE("Deinflector: every form reaches its dictionary form", "[reader][deinflector]") {
     const Deinflector deinflector;
-    RequireAll(deinflector, Q(u"食べる"), WordClass::V1,
-               {u"食べた",       u"食べて",         u"食べない",     u"食べます",
-                u"食べません",   u"食べました",     u"食べませんでした", u"食べましょう",
-                u"食べたい",     u"食べよう",       u"食べろ",       u"食べれば",
-                u"食べたら",     u"食べたり",       u"食べられる",   u"食べさせる",
-                u"食べさせられる", u"食べている",     u"食べてる",     u"食べていた",
-                u"食べなかった", u"食べなくて",     u"食べたくない", u"食べたかった",
-                u"食べちゃう",   u"食べちゃった",   u"食べとく",     u"食べず",
-                u"食べぬ",       u"食べなさい",     u"食べそう",     u"食べすぎる",
-                u"食べすぎた",   u"食べてしまう",   u"食べてしまった", u"食べ",
-                u"食べなきゃ",   u"食べるな",       u"食べれる",     u"食べられない",
-                u"食べさせられた", u"食べてた",       u"食べなければ"});
-}
-
-TEST_CASE("Deinflector: godan verbs of every ending", "[reader][deinflector]") {
-    const Deinflector deinflector;
-    const int v5 = WordClass::V5;
-    RequireAll(deinflector, Q(u"買う"), v5,
-               {u"買った", u"買って", u"買わない", u"買います", u"買える", u"買われる", u"買わせる",
-                u"買おう", u"買えば", u"買い", u"買っちゃう", u"買っている", u"買わなかった"});
-    RequireAll(deinflector, Q(u"書く"), v5,
-               {u"書いた", u"書いて", u"書かない", u"書きます", u"書ける", u"書かれる", u"書こう",
-                u"書けば", u"書き", u"書いちゃった", u"書いとく"});
-    RequireAll(deinflector, Q(u"泳ぐ"), v5,
-               {u"泳いだ", u"泳いで", u"泳がない", u"泳ぎます", u"泳げる", u"泳ごう", u"泳いじゃう",
-                u"泳いどく", u"泳いだら"});
-    RequireAll(deinflector, Q(u"話す"), v5,
-               {u"話した", u"話して", u"話さない", u"話します", u"話せる", u"話そう", u"話せば",
-                u"話し", u"話しちゃう"});
-    RequireAll(deinflector, Q(u"待つ"), v5,
-               {u"待った", u"待って", u"待たない", u"待ちます", u"待てる", u"待とう", u"待てば"});
-    RequireAll(deinflector, Q(u"死ぬ"), v5,
-               {u"死んだ", u"死んで", u"死なない", u"死にます", u"死ねる", u"死のう", u"死んじゃう"});
-    RequireAll(deinflector, Q(u"遊ぶ"), v5,
-               {u"遊んだ", u"遊んで", u"遊ばない", u"遊びます", u"遊べる", u"遊ぼう", u"遊んだり"});
-    RequireAll(deinflector, Q(u"読む"), v5,
-               {u"読んだ", u"読んで", u"読まない", u"読みます", u"読める", u"読もう", u"読まれる",
-                u"読ませる", u"読まされる", u"読んでいる", u"読んでた", u"読まず"});
-    RequireAll(deinflector, Q(u"取る"), v5,
-               {u"取った", u"取って", u"取らない", u"取ります", u"取れる", u"取ろう", u"取れば",
-                u"取り", u"取られた"});
-    // 行く is the godan verb in く that takes って.
-    RequireAll(deinflector, Q(u"行く"), v5, {u"行った", u"行って", u"行っちゃった"});
-}
-
-TEST_CASE("Deinflector: the casual volitional", "[reader][deinflector]") {
-    // Regression: 練習でもしよっかな was previously misparsed as 知る.
-    const Deinflector deinflector;
-    REQUIRE(Reaches(deinflector, Q(u"しよっか"), Q(u"する"), WordClass::VS));
-    REQUIRE(Reaches(deinflector, Q(u"しよ"), Q(u"する"), WordClass::VS));
-    REQUIRE(Reaches(deinflector, Q(u"勉強しよっか"), Q(u"勉強する"), WordClass::VS));
-    REQUIRE(Reaches(deinflector, Q(u"行こっか"), Q(u"行く"), WordClass::V5));
-    REQUIRE(Reaches(deinflector, Q(u"飲もっか"), Q(u"飲む"), WordClass::V5));
-    REQUIRE(Reaches(deinflector, Q(u"食べよっか"), Q(u"食べる"), WordClass::V1));
-    REQUIRE(Reaches(deinflector, Q(u"こよっか"), Q(u"くる"), WordClass::VK));
-    REQUIRE(Reaches(deinflector, Q(u"来よっか"), Q(u"来る"), WordClass::VK));
-    // A godan verb's bare stem is no rule: ここ is not 扱く.
-    REQUIRE_FALSE(Reaches(deinflector, Q(u"ここ"), Q(u"こく"), WordClass::V5));
-}
-
-TEST_CASE("Deinflector: irregular verbs", "[reader][deinflector]") {
-    const Deinflector deinflector;
-    for (const char16_t* form : {u"した", u"して", u"しない", u"します", u"しよう", u"すれば",
-                                 u"される", u"させる", u"している", u"しなかった", u"せず",
-                                 u"しちゃった", u"したい"}) {
-        INFO(Q(form).toStdString());
-        REQUIRE(Reaches(deinflector, Q(u"勉強") + Q(form), Q(u"勉強する"), WordClass::VS));
+    int ran = 0;
+    for (const QJsonValue& group : Cases().value(QStringLiteral("reaches")).toArray()) {
+        const QString what = group.toObject().value(QStringLiteral("what")).toString();
+        for (const QJsonValue& value : group.toObject().value(QStringLiteral("cases")).toArray()) {
+            const QJsonArray c = value.toArray();
+            const int word_class = WordClass::Parse(c.at(2).toString());
+            INFO(what.toStdString());
+            INFO(c.at(0).toString().toStdString() << " should reduce to " << c.at(1).toString().toStdString());
+            REQUIRE(word_class != 0);
+            REQUIRE(Reaches(deinflector, c.at(0).toString(), c.at(1).toString(), word_class));
+            ++ran;
+        }
     }
-    RequireAll(deinflector, Q(u"くる"), WordClass::VK,
-               {u"きた", u"きて", u"こない", u"きます", u"こよう", u"くれば", u"こられる",
-                u"こさせる", u"きている", u"こなかった"});
-    RequireAll(deinflector, Q(u"来る"), WordClass::VK,
-               {u"来た", u"来て", u"来ない", u"来ます", u"来よう", u"来れば", u"来られる"});
-}
-
-TEST_CASE("Deinflector: adjectives", "[reader][deinflector]") {
-    const Deinflector deinflector;
-    RequireAll(deinflector, Q(u"高い"), WordClass::ADJ_I,
-               {u"高かった", u"高くない", u"高くて", u"高く", u"高ければ", u"高さ", u"高そう",
-                u"高すぎる", u"高くなかった", u"高かったら", u"高かろう"});
-    REQUIRE(Reaches(deinflector, Q(u"悲しげ"), Q(u"悲しい"), WordClass::ADJ_I));
-    REQUIRE(Reaches(deinflector, Q(u"知らねえ"), Q(u"知る"), WordClass::V5));
-}
-
-TEST_CASE("Deinflector: reasons are listed outermost first", "[reader][deinflector]") {
-    const Deinflector deinflector;
-    const QList<Deinflection> long_form = deinflector.Deinflect(Q(u"読まれなかった"));
-    const Deinflection* result = First(long_form, Q(u"読む"), WordClass::V5);
-    REQUIRE(result != nullptr);
-    REQUIRE(result->reasons ==
-            QStringList{QStringLiteral("past"), QStringLiteral("negative"), QStringLiteral("passive")});
-    // When two chains reach the same word, the shorter one is reported.
-    const QList<Deinflection> causative = deinflector.Deinflect(Q(u"食べさせられた"));
-    const Deinflection* shortest = First(causative, Q(u"食べる"), WordClass::V1);
-    REQUIRE(shortest != nullptr);
-    REQUIRE(shortest->reasons ==
-            QStringList{QStringLiteral("past"), QStringLiteral("causative passive")});
+    // A file that was not found, or lost its cases, must not pass as no failures.
+    REQUIRE(ran >= 255);
 }
 
 TEST_CASE("Deinflector: word classes keep unrelated forms apart", "[reader][deinflector]") {
     const Deinflector deinflector;
-    // 食べた is not a godan form of anything: no v5 candidate may be called 食べる.
-    REQUIRE_FALSE(Reaches(deinflector, Q(u"食べた"), Q(u"食べる"), WordClass::V5));
+    const QJsonArray cases = Cases().value(QStringLiteral("never_as")).toArray();
+    REQUIRE(cases.size() >= 2);
+    for (const QJsonValue& value : cases) {
+        const QJsonArray c = value.toArray();
+        INFO(c.at(0).toString().toStdString() << " must not reduce to " << c.at(1).toString().toStdString()
+                                              << " as " << c.at(2).toString().toStdString());
+        REQUIRE(WordClass::Parse(c.at(2).toString()) != 0);
+        REQUIRE_FALSE(Reaches(deinflector, c.at(0).toString(), c.at(1).toString(),
+                              WordClass::Parse(c.at(2).toString())));
+    }
     // The te-form marker is internal and never a class a dictionary entry could have.
     REQUIRE(First(deinflector.Deinflect(Q(u"読んでいる")), Q(u"読む"), WordClass::TE) == nullptr);
+}
+
+TEST_CASE("Deinflector: plain words stay plain", "[reader][deinflector]") {
+    const Deinflector deinflector;
+    const QJsonArray cases = Cases().value(QStringLiteral("never")).toArray();
+    REQUIRE(cases.size() >= 8);
+    for (const QJsonValue& value : cases) {
+        const QString form = value.toArray().at(0).toString();
+        const QString term = value.toArray().at(1).toString();
+        INFO(form.toStdString() << " must not reduce to " << term.toStdString());
+        const QList<Deinflection> results = deinflector.Deinflect(form);
+        REQUIRE(std::none_of(results.begin(), results.end(),
+                             [&](const Deinflection& d) { return d.term == term; }));
+    }
+}
+
+TEST_CASE("Deinflector: the text after a form counts", "[reader][deinflector]") {
+    const Deinflector deinflector;
+    const QJsonArray cases = Cases().value(QStringLiteral("before")).toArray();
+    REQUIRE(cases.size() >= 8);
+    for (const QJsonValue& value : cases) {
+        const QJsonArray c = value.toArray();
+        INFO(c.at(0).toString().toStdString() << " before " << c.at(1).toString().toStdString());
+        const QList<Deinflection> results = deinflector.Deinflect(c.at(0).toString(), c.at(1).toString());
+        const bool found = First(results, c.at(2).toString(), WordClass::Parse(c.at(3).toString())) != nullptr;
+        REQUIRE(found == c.at(4).toBool());
+    }
+}
+
+TEST_CASE("Deinflector: reasons are listed outermost first", "[reader][deinflector]") {
+    const Deinflector deinflector;
+    const QJsonArray cases = Cases().value(QStringLiteral("reasons")).toArray();
+    REQUIRE(cases.size() >= 2);
+    for (const QJsonValue& value : cases) {
+        const QJsonArray c = value.toArray();
+        INFO(c.at(0).toString().toStdString());
+        const QList<Deinflection> results = deinflector.Deinflect(c.at(0).toString());
+        const Deinflection* result = First(results, c.at(1).toString(), WordClass::Parse(c.at(2).toString()));
+        REQUIRE(result != nullptr);
+        QStringList steps;
+        for (const QJsonValue& step : c.at(3).toArray()) {
+            steps << step.toString();
+        }
+        REQUIRE(result->reasons == steps);
+    }
+}
+
+TEST_CASE("Deinflector: cuts a form into its pieces", "[reader][deinflector]") {
+    const Deinflector deinflector;
+    const QJsonArray cases = Cases().value(QStringLiteral("parts")).toArray();
+    REQUIRE(cases.size() >= 8);
+    for (const QJsonValue& value : cases) {
+        const QJsonArray c = value.toArray();
+        const QString form = c.at(0).toString(), term = c.at(1).toString();
+        INFO(form.toStdString());
+        const QList<Deinflection> results = deinflector.Deinflect(form);
+        const Deinflection* result = First(results, term, WordClass::Parse(c.at(2).toString()));
+        REQUIRE(result != nullptr);
+        QJsonArray pieces;
+        for (const InflectionPart& part : deinflector.PartsOf(form, term, QString(), result->reasons)) {
+            QJsonArray piece{part.text};
+            for (const QString& name : part.names) {
+                piece.append(name);
+            }
+            pieces.append(piece);
+        }
+        REQUIRE(pieces == c.at(3).toArray());
+        // Steps that do not lead to the word give nothing; its reading does as well as its spelling.
+        REQUIRE(deinflector.PartsOf(form, QStringLiteral("犬"), QString(), result->reasons).isEmpty());
+        REQUIRE_FALSE(deinflector.PartsOf(form, QStringLiteral("犬"), term, result->reasons).isEmpty());
+    }
+}
+
+TEST_CASE("Deinflector: a word's parts in another way of writing it", "[reader][deinflector]") {
+    const Deinflector deinflector;
+    const auto pieces = [&](const char16_t* text, const char16_t* found, const char16_t* expression, const char16_t* reading, int rules) {
+        const QList<Deinflection> results = deinflector.Deinflect(Q(found));
+        const Deinflection* result = First(results, Q(reading), rules);
+        REQUIRE(result != nullptr);
+        QStringList out;
+        for (const InflectionPart& part : deinflector.PartsOf(Q(text), Q(expression), Q(reading), result->reasons)) {
+            out.append(part.text);
+        }
+        return out.join(u'|');
+    };
+    // In katakana, with the text's own characters in the pieces.
+    REQUIRE(pieces(u"ヤンデル", u"やんでる", u"止む", u"やむ", WordClass::V5) == Q(u"ヤン|デル"));
+    REQUIRE(pieces(u"タベタ", u"たべた", u"食べる", u"たべる", WordClass::V1) == Q(u"タベ|タ"));
+    REQUIRE(pieces(u"さぼった", u"さぼった", u"サボる", u"さぼる", WordClass::V5) == Q(u"さぼっ|た"));
+    // Drawn out: the pieces are of the plain spelling, which is shorter.
+    REQUIRE(pieces(u"すっっごかった", u"すごかった", u"凄い", u"すごい", WordClass::ADJ_I) == Q(u"すごかっ|た"));
 }
 
 TEST_CASE("Deinflector: stays bounded on long input", "[reader][deinflector]") {
@@ -172,108 +188,44 @@ TEST_CASE("Deinflector: dictionary rules are parsed", "[reader][deinflector]") {
     REQUIRE(WordClass::Parse(QStringLiteral("n")) == 0);
 }
 
-// Spoken and literary forms found in game dialogue: casual, rough, Kansai, and archaic.
-TEST_CASE("Deinflector: spoken and old forms", "[deinflector]") {
-    const Deinflector deinflector;
-    const std::initializer_list<std::tuple<const char16_t*, const char16_t*, int>> cases = {
-        {u"行きゃ", u"行く", WordClass::V5},
-        {u"食べりゃ", u"食べる", WordClass::V1},
-        {u"すりゃ", u"する", WordClass::VS},
-        {u"話しゃ", u"話す", WordClass::V5},
-        {u"行くまい", u"行く", WordClass::V5},
-        {u"食べまい", u"食べる", WordClass::V1},
-        {u"食べるまい", u"食べる", WordClass::V1},
-        {u"あるまい", u"ある", WordClass::V5},
-        {u"行かねば", u"行く", WordClass::V5},
-        {u"せねば", u"する", WordClass::VS},
-        {u"行かざる", u"行く", WordClass::V5},
-        {u"食べざる", u"食べる", WordClass::V1},
-        {u"行かむ", u"行く", WordClass::V5},
-        {u"泣かんばかり", u"泣く", WordClass::V5},
-        {u"行かんとする", u"行く", WordClass::V5},
-        {u"行かんとした", u"行く", WordClass::V5},
-        {u"食べやがる", u"食べる", WordClass::V1},
-        {u"行きやがった", u"行く", WordClass::V5},
-        {u"しやがって", u"する", WordClass::VS},
-        {u"見てやがる", u"見る", WordClass::V1},
-        {u"行きやしない", u"行く", WordClass::V5},
-        {u"ありゃしない", u"ある", WordClass::V5},
-        {u"食べやしません", u"食べる", WordClass::V1},
-        {u"ありはしなかった", u"ある", WordClass::V5},
-        {u"すげえ", u"すごい", WordClass::ADJ_I},
-        {u"うめぇ", u"うまい", WordClass::ADJ_I},
-        {u"たけー", u"たかい", WordClass::ADJ_I},
-        {u"はええ", u"はやい", WordClass::ADJ_I},
-        {u"つええ", u"つよい", WordClass::ADJ_I},
-        {u"わりい", u"わるい", WordClass::ADJ_I},
-        {u"さみぃ", u"さむい", WordClass::ADJ_I},
-        {u"高え", u"高い", WordClass::ADJ_I},
-        {u"凄ぇ", u"凄い", WordClass::ADJ_I},
-        {u"悪ぃ", u"悪い", WordClass::ADJ_I},
-        {u"うるせえ", u"うるさい", WordClass::ADJ_I},
-        {u"分かんない", u"分かる", WordClass::V5},
-        {u"つまんねえ", u"つまる", WordClass::V5},
-        {u"知んなかった", u"知る", WordClass::V5},
-        {u"食べらんない", u"食べる", WordClass::V1},
-        {u"してん", u"する", WordClass::VS},
-        {u"読んでん", u"読む", WordClass::V5},
-        {u"すんな", u"する", WordClass::VS},
-        {u"ふざけんな", u"ふざける", WordClass::V1},
-        {u"触んな", u"触る", WordClass::V5},
-        {u"食べへん", u"食べる", WordClass::V1},
-        {u"行かへん", u"行く", WordClass::V5},
-        {u"行けへん", u"行く", WordClass::V5},
-        {u"見いひん", u"見る", WordClass::V1},
-        {u"できひん", u"できる", WordClass::V1},
-        {u"せえへん", u"する", WordClass::VS},
-        {u"しいひん", u"する", WordClass::VS},
-        {u"けえへん", u"くる", WordClass::VK},
-        {u"こーへん", u"くる", WordClass::VK},
-        {u"行かへんかった", u"行く", WordClass::V5},
-        {u"買うて", u"買う", WordClass::V5},
-        {u"言うた", u"言う", WordClass::V5},
-        {u"問うた", u"問う", WordClass::V5},
-        {u"こうて", u"かう", WordClass::V5},
-        {u"もろうた", u"もらう", WordClass::V5},
-        {u"ゆうた", u"いう", WordClass::V5},
-        {u"しもうた", u"しまう", WordClass::V5},
-        {u"会うたら", u"会う", WordClass::V5},
-        {u"買うている", u"買う", WordClass::V5},
-        {u"高うて", u"高い", WordClass::ADJ_I},
-        {u"たこうて", u"たかい", WordClass::ADJ_I},
-        {u"高う", u"高い", WordClass::ADJ_I},
-        {u"よろしゅう", u"よろしい", WordClass::ADJ_I},
-        {u"高うない", u"高い", WordClass::ADJ_I},
-        {u"ようない", u"よい", WordClass::ADJ_I},
-        {u"嬉しゅうて", u"嬉しい", WordClass::ADJ_I},
-        {u"いらっしゃいます", u"いらっしゃる", WordClass::V5},
-        {u"くださいました", u"くださる", WordClass::V5},
-        {u"おっしゃい", u"おっしゃる", WordClass::V5},
-        {u"ございません", u"ござる", WordClass::V5},
-    };
-    for (const auto& [form, term, word_class] : cases) {
-        INFO(Q(form).toStdString() << " should reduce to " << Q(term).toStdString());
-        REQUIRE(Reaches(deinflector, Q(form), Q(term), word_class));
+TEST_CASE("Word forms: what a word is looked for by in plain text", "[reader][deinflector]") {
+    // The cases both apps' tests run: shared/testdata/word_forms.json.
+    const QJsonArray cases = TestData("word_forms")[QStringLiteral("cases")].toArray();
+    REQUIRE(!cases.isEmpty());
+    for (const QJsonValue& each : cases) {
+        const QString word = each[QStringLiteral("word")].toString();
+        QStringList forms;
+        for (const std::u16string& form :
+             ReaderLookup::WordForms(word.toStdU16String(), each[QStringLiteral("reading")].toString().toStdU16String())) {
+            forms.append(QString::fromStdU16String(form));
+        }
+        CAPTURE(word.toStdString());
+        REQUIRE(forms == each[QStringLiteral("forms")].toVariant().toStringList());
     }
 }
 
-// Endings that plain words share must not be read as inflections.
-TEST_CASE("Deinflector: plain words stay plain", "[deinflector]") {
-    const Deinflector deinflector;
-    const std::initializer_list<std::pair<const char16_t*, const char16_t*>> cases = {
-        {u"こえ", u"こい"},
-        {u"いえ", u"いい"},
-        {u"いい", u"うい"},
-        {u"しい", u"すい"},
-        {u"のう", u"ない"},
-        {u"よう", u"よい"},
-        {u"ここ", u"こく"},
-        {u"はや", u"はう"},
-    };
-    for (const auto& [form, term] : cases) {
-        INFO(Q(form).toStdString() << " must not reduce to " << Q(term).toStdString());
-        const QList<Deinflection> results = deinflector.Deinflect(Q(form));
-        REQUIRE(std::none_of(results.begin(), results.end(),
-                             [&](const Deinflection& d) { return d.term == Q(term); }));
+TEST_CASE("Function words: what a list of words to learn leaves out", "[reader][deinflector]") {
+    // The cases both apps' tests run: shared/testdata/function_words.json.
+    const QJsonObject cases = TestData("function_words");
+    for (const bool function : {true, false}) {
+        const QJsonArray words = cases[function ? QStringLiteral("function") : QStringLiteral("words")].toArray();
+        REQUIRE(!words.isEmpty());
+        for (const QJsonValue& each : words) {
+            CAPTURE(each[0].toString().toStdString());
+            REQUIRE(ReaderLookup::IsFunctionWord(each[0].toString().toStdU16String(),
+                                                 each[1].toString().toStdU16String()) == function);
+        }
+    }
+    const QJsonArray listed = cases[QStringLiteral("listed")].toArray();
+    REQUIRE(!listed.isEmpty());
+    for (const QJsonValue& each : listed) {
+        CAPTURE(each[QStringLiteral("word")].toString().toStdString());
+        const qint64 rank = each[QStringLiteral("rank")].toInteger();
+        REQUIRE(ReaderLookup::IsWorthListing(each[QStringLiteral("word")].toString().toStdU16String(),
+                                             each[QStringLiteral("reading")].toString().toStdU16String(),
+                                             each[QStringLiteral("name")].toBool(),
+                                             rank > 0 ? std::optional<std::int64_t>(rank) : std::nullopt,
+                                             each[QStringLiteral("common")].toInteger()) ==
+                each[QStringLiteral("listed")].toBool());
     }
 }

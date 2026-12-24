@@ -34,6 +34,15 @@ namespace NDSCart_SRAMManager
     bool NeedsFlush();
     void FlushSecondaryBuffer(u8* dst = NULL, s32 dstLength = 0);
     void UpdateBuffer(u8* src, s32 srcLength);
+
+    // Reader fork: fills dst from a save's file. True when it was read whole, and when there is
+    // no file; false when there is one and it cannot be read.
+    bool ReadFile(const char* path, u8* dst, u32 length);
+    // Reader fork: the game's save file is there and could not be read: the game must not be
+    // started, as it would write a new save over it.
+    extern bool LoadFailed;
+    // Reader fork: the last write failed. The save is kept and tried again (Flush).
+    extern bool WriteFailed;
 #ifdef __LIBRETRO__
     void Flush();
 #endif

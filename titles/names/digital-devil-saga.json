@@ -8,7 +8,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:serph",
@@ -215,16 +215,18 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:angel",
    "kind": "person",
-   "name": "エンジェル",
-   "reading": "エンジェル",
-   "romaji": "Angel",
+   "name": "ジェナ・エンジェル",
+   "family": "エンジェル",
+   "given": "ジェナ",
+   "reading": "ジェナ・エンジェル",
+   "family_reading": "エンジェル",
+   "given_reading": "ジェナ",
+   "romaji": "Jenna Angel",
    "aliases": [],
    "role": "side",
    "sex": "f",
@@ -249,6 +251,66 @@
    "name": "ニルヴァーナ",
    "reading": "ニルヴァーナ",
    "romaji": "Nirvana",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:muladhara",
+   "kind": "place",
+   "name": "ムラダーラ",
+   "reading": "ムラダーラ",
+   "romaji": "Muladhara",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:svadhisthana",
+   "kind": "place",
+   "name": "スワディスターナ",
+   "reading": "スワディスターナ",
+   "romaji": "Svadhisthana",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:manipura",
+   "kind": "place",
+   "name": "マニプラ",
+   "reading": "マニプラ",
+   "romaji": "Manipura",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:anahata",
+   "kind": "place",
+   "name": "アナハタ",
+   "reading": "アナハタ",
+   "romaji": "Anahata",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ajna",
+   "kind": "place",
+   "name": "アジュニャー",
+   "reading": "アジュニャー",
+   "romaji": "Ajna",
    "aliases": [],
    "role": null,
    "sex": null,
@@ -367,7 +429,6 @@
    "id": "thing:kuraudo",
    "kind": "thing",
    "name": "喰奴",
-   "romaji": "Kuraudo",
    "aliases": [],
    "role": null,
    "sex": null,

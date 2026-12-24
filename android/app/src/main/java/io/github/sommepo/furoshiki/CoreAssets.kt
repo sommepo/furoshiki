@@ -33,7 +33,9 @@ object CoreAssets {
             // Which file the copy was made from (its place, size and time): another BIOS of the
             // same name and size, from another folder or put in its place, is copied again. A
             // copy made before these notes were kept is compared byte for byte once.
-            val note = File(system, ".from-${file.name}")
+            // Its name does not end as the file's does: Vita3K installs every .PUP it finds here.
+            val note = File(system, ".from-${file.name}.txt")
+            File(system, ".from-${file.name}").takeIf { it.isFile }?.renameTo(note)
             val from = "${file.path}\n${file.length()}\n${file.lastModified()}"
             val noted = runCatching { note.readText() }.getOrNull()
             val same = copy.isFile && copy.length() == file.length() && (noted == from || (noted == null && sameBytes(copy, file)))

@@ -24,9 +24,12 @@ Refuses (exit 1, each finding on a line) a package that has
 - Eden's core (reader_core_eden*) or the driver hooks it loads Turnip with (adrenotools'):
   the maintainer's alone, never published;
 - a core that is not one of the published ones (PUBLIC_CORES below), or one that is published
-  only as a core's own zip (DOWNLOADED_ONLY: the PC engines' xsystem4 and openbgi, which no
+  only as a core's own zip (DOWNLOADED_ONLY: the PC engines' xsystem4, openbgi and lucifen, which no
   package carries; from 0.7 every public core is downloaded);
 - the text server (its WebSocket handshake), the dev line's;
+- in the program, what the public tree leaves out between its dev-only marks: a program built from
+  the private repository and not from public-tree.py export (DEV_ONLY; in the private repository
+  every text between the marks of the program's C++ is looked for as well);
 - a game script (.lua) or a character table (.charset), as files or built into the program
   (a Qt resource's name in reader-home.exe): a published build installs them from the
   published lists;
@@ -65,16 +68,50 @@ SAVE_SYNC = re.compile(rb"save[ _-]?sync", re.I)
 PAIRING = re.compile(rb"readersync:", re.I)
 BUILD_PATH = re.compile(rb"(?:/srv/[a-z][a-z0-9_-]*/|/home/[a-z][a-z0-9_-]*/)")
 NEEDED = ("COPYING.txt", "NOTICES.txt", "SOURCE.txt", "licenses/LGPL-3.0.txt", "licenses/Apache-2.0.txt",
-          "licenses/Names-data-ODbL-DbCL.txt", "licenses/OFL-DotGothic16.txt", "licenses/OFL-ZenKakuGothicNew.txt")
+          "licenses/Names-data-ODbL-DbCL.txt", "licenses/OFL-DotGothic16.txt", "licenses/OFL-ZenKakuGothicNew.txt",
+          "licenses/OFL-ZenOldMincho.txt", "licenses/OFL-MPLUSRounded1c.txt")
 # The text server answers a WebSocket handshake with this (RFC 6455). Its key's GUID is no mark:
 # the program's own client of a texthooker (src/ws_client.cpp, public) hashes the same one.
 WEBSOCKET = b"101 Switching Protocols"
 # The published cores, by the id in their file's name. A new public core is added here.
-PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi"}
+PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi", "lucifen"}
 # Published only as their own zips for Settings › Cores, never inside a package.
-DOWNLOADED_ONLY = {"xsystem4", "openbgi"}
+DOWNLOADED_ONLY = {"xsystem4", "openbgi", "lucifen"}
 # What only Eden's core loads on Android (its driver, through adrenotools).
 EDEN_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
+# Texts that only a program built with the lines between dev-only marks has (public-tree.py cuts
+# them). A part that becomes public is taken out here.
+DEV_ONLY = {b"ff7-hand": "the popup's FF7 style", b"krkrrel": "how KiriKiri games are recognised",
+            b"nsaarc": "how NScripter games are recognised"}
+# The folders whose C++ the program is built from.
+PROGRAM_SOURCES = ("home/src", "shared", "cores")
+# The marks, put together here so that public-tree.py does not take these lines for them.
+MARKED = re.compile(r"(?ms)^[^\n]*\[dev{0}[^\n]*$(.*?)^[^\n]*dev{0}\][^\n]*$".replace("{0}", " only"))
+
+
+def texts_of(code: str) -> set[bytes]:
+    """The texts of C++ code as a program holds them: string literals, and the lines of raw ones."""
+    texts = set()
+    for line in code.splitlines():
+        literals = re.findall(r'"((?:[^"\\]|\\.)*)"', line)
+        # A stylesheet or a page in a raw string is in the program line by line.
+        texts.update(text for text in (*literals, line.strip()) if len(text) >= 12 and "\\" not in text)
+    return {text.encode() for text in texts}
+
+
+def dev_only_texts(root: pathlib.Path) -> set[bytes]:
+    """The texts between dev-only marks in the program's C++ that are nowhere outside them."""
+    private, public = set(), []
+    for folder in PROGRAM_SOURCES:
+        for path in sorted((root / folder).rglob("*")):
+            if path.suffix not in (".cpp", ".h", ".inc") or "tests" in path.parts or "libchdr" in path.parts:
+                continue
+            code = path.read_text(encoding="utf-8", errors="replace")
+            for part in MARKED.findall(code):
+                private |= texts_of(part)
+            public.append(MARKED.sub("", code))
+    everything = "\n".join(public).encode()
+    return {text for text in private if text not in everything}
 
 
 MACHINE_PATH = "a path of the maintainer's machine"
@@ -105,12 +142,20 @@ def runs(data: bytes):
 EDEN = False
 
 
-def check_binary(name: str, data: bytes, personal) -> tuple[list, int]:
+def check_binary(name: str, data: bytes, personal, dev_only=frozenset()) -> tuple[list, int]:
     problems, paths = [], 0
     core = re.search(r"(?:^|/)(?:lib)?reader_core_[^/]+\.(?:dll|so)$", name) is not None
     # The program: Windows' executable, and on Android the app's native library and its code.
     program = name.endswith(("Furoshiki.exe", "reader-home.exe", "reader-home.bin", "libfuroshiki.so")) or re.search(r"(^|/)classes\d*\.dex$", name) is not None
     sync_words = 0
+    if program and not EDEN and not name.endswith(".dex"):
+        has = lambda text: text in data or text.decode().encode("utf-16-le") in data
+        problems += [f"{name}: {what} built in: not a build of the public tree"
+                     for text, what in DEV_ONLY.items() if has(text)]
+        found = sorted(text for text in dev_only if has(text))
+        if found:
+            problems.append(f"{name}: {len(found)} texts from between dev-only marks: not a build of the public tree: "
+                            + found[0][:100].decode())
     for text in runs(data):
         if ADDRESS.search(text) and not EXAMPLES.search(text):
             problems.append(f"{name}: a save sync address: {text[:100].decode(errors='replace')}")
@@ -166,6 +211,7 @@ def check_text(name: str, data: bytes, personal) -> list:
 def check(members, no_cores=False) -> int:
     """MEMBERS: (name, read()) of the package's files, names relative to its folder."""
     personal = markers()
+    dev_only = dev_only_texts(POLICY.parent) if POLICY.is_file() and not EDEN else frozenset()
     problems, paths, names = [], 0, []
     for name, read in members:
         names.append(name)
@@ -185,7 +231,7 @@ def check(members, no_cores=False) -> int:
             problems.append(f"{name}: a game script or character table")
         # Linux's: a library with its version after .so, the program (reader-home.bin), WebEngine's process.
         if base.lower().endswith((".exe", ".dll", ".so", ".dex", ".bin")) or re.search(r"\.so(\.\d+)+$", base) or base == "QtWebEngineProcess":
-            found, count = check_binary(name, read(), personal)
+            found, count = check_binary(name, read(), personal, dev_only)
             problems += found
             paths += count
         else:

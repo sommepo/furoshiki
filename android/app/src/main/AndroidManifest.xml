@@ -30,6 +30,10 @@
     <!-- A game another app plays read by OCR of the screen (companion/ScreenCapture). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Saves copied to another folder while the app is left (SaveCopyService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The notifications that say so. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Its lookups over that game, a see-through layer the companion puts over the other app. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -55,6 +59,7 @@
     <application
         android:name=".FuroshikiApp"
         android:allowBackup="false"
+        android:hasFragileUserData="true"
         android:icon="@mipmap/ic_furoshiki_37"
         android:label="@string/app_name"
         android:appCategory="game"
@@ -68,6 +73,7 @@
             android:name=".HomeActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustNothing"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:resizeableActivity="true">
             <!-- A picture shared from the browser, taken by the box art window (BoxArt.kt). -->
@@ -562,13 +568,15 @@
              one core a process, as emulators were never made to share one. Their task's name
              (.play) only tells where Furoshiki is the home screen: the page then starts them in
              a task of their own, so that the Home key shows the shelf (HomeScreen.apart). -->
+        <!-- Every change of the device's settings is taken as it comes: a change left out here would
+             have Android make the activity again, and that ends the game in it. -->
         <activity
             android:name=".GameActivity"
             android:process=":game"
             android:taskAffinity="${applicationId}.play"
             android:exported="false"
             android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|fontWeightAdjustment|locale|layoutDirection|touchscreen|colorMode|mcc|mnc"
             android:resizeableActivity="true"
             android:theme="@style/Theme.Furoshiki.Game" />
 
@@ -588,13 +596,26 @@
             android:taskAffinity="${applicationId}.companion"
             android:exported="false"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|fontWeightAdjustment|locale|layoutDirection|touchscreen|colorMode|mcc|mnc"
             android:theme="@style/Theme.Furoshiki.Game" />
+        <!-- Gives the main display the keys again, over a game whose app keeps it in a task of its own. -->
+        <activity
+            android:name=".companion.FocusActivity"
+            android:process=":game"
+            android:taskAffinity=""
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <service
             android:name=".companion.ScreenCapture"
             android:process=":game"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".SaveCopyService"
+            android:process=":game"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service android:name=".ScanService" android:process=":scan" android:exported="false" />
 
         <!-- The popup as its settings make it, over the shelf while they are changed on the second

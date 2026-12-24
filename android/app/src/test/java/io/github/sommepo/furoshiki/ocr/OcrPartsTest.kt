@@ -7,7 +7,6 @@ import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,86 +24,35 @@ class OcrPartsTest {
         return picture
     }
 
-    private fun lower(picture: OcrPicture) = OcrSignature.of(picture, 0f, 0.66f, 1f, 1f)
+    private fun lower(picture: OcrPicture) = OcrSignature.of(picture, floatArrayOf(0f, 0.66f, 1f, 1f))
 
     // ---- When an area is read ----
 
+    /** The detector is tested in C++ (shared/ocr/tests/ocr_rules.cpp): here, that a look and its answers arrive. */
     @Test
-    fun aSignatureSeesAChangeInItsAreaOnly() {
-        val one = lower(marked(2))
-        assertEquals(0f, one.changedShare(lower(marked(2))))
-        assertTrue(one.changedShare(lower(marked(3))) > 0.02f)
-        // A change above the area is not the area's.
-        val above = marked(2).also { for (x in 0 until 320) it.pixels[10 * 320 + x] = 0xFFFFFFFF.toInt() }
-        assertEquals(0f, one.changedShare(lower(above)))
-        // Two areas as one: either changing is a change.
-        val both = OcrSignature.joined(listOf(one, OcrSignature.of(marked(2), 0f, 0f, 1f, 0.3f)))
-        assertEquals(OcrSignature.ROWS * 2, both.rows)
-        assertEquals(1f, both.changedShare(one))
-    }
-
-    @Test
-    fun readOnlyOnceAChangeHasSettled() {
-        val watch = OcrWatch(settleMs = 300)
-        // The first look is read once it has stood still.
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(1)), 0))
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(1)), 250))
-        assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(1)), 300))
-        // Unchanged: nothing more, however long.
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(1)), 5000))
-        // A line being written out: told once that it changed, read once it stops; changeStartedAt keeps 5250.
-        assertEquals(OcrWatch.Verdict.CHANGED, watch.see(lower(marked(2)), 5250))
-        assertEquals(5250L, watch.changeStartedAt)
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(3)), 5500))
-        assertEquals(5250L, watch.changeStartedAt)
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 5750))
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 6000))
-        assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(4)), 6050))
-        assertEquals(-1L, watch.changeStartedAt)
-        // Back to what was read (a cursor that blinks): nothing, and changeStartedAt clears.
-        assertEquals(OcrWatch.Verdict.CHANGED, watch.see(lower(marked(5)), 6300))
-        assertEquals(6300L, watch.changeStartedAt)
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 6550))
-        assertEquals(-1L, watch.changeStartedAt)
-        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(4)), 9000))
-    }
-
-    @Test
-    fun aSettlingAreaIsReadAheadOnceAndBusyWhileItChanges() {
-        val watch = OcrWatch(settleMs = 350, earlyMs = 150)
-        watch.see(lower(marked(1)), 0)
-        assertEquals(OcrWatch.Verdict.EARLY, watch.see(lower(marked(1)), 200))
-        assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(1)), 400))
-        assertFalse(watch.busy)
-        // A new line, looked at every 100 ms: told it changed, read ahead once at 150 ms still, then read.
-        val verdicts = listOf(2, 3, 3, 3, 3, 3, 3).mapIndexed { i, marks -> watch.see(lower(marked(marks)), 1000L + i * 100) }
-        assertFalse(watch.busy)
+    fun readOnceAChangeHasSettledAndAheadOfThat() {
+        val watch = OcrWatch()
+        val seen = listOf(1 to 0L, 1 to 200L, 1 to 400L, 3 to 1000L, 3 to 1100L)
+            .map { (marks, now) -> watch.see(lower(marked(marks)), now) to watch.changeStartedAt }
         assertEquals(
-            listOf(OcrWatch.Verdict.CHANGED, OcrWatch.Verdict.WAIT, OcrWatch.Verdict.WAIT, OcrWatch.Verdict.EARLY,
-                OcrWatch.Verdict.WAIT, OcrWatch.Verdict.READ, OcrWatch.Verdict.WAIT),
-            verdicts
+            listOf(OcrWatch.Verdict.WAIT to 0L, OcrWatch.Verdict.EARLY to 0L, OcrWatch.Verdict.READ to -1L,
+                OcrWatch.Verdict.CHANGED to 1000L, OcrWatch.Verdict.WAIT to 1000L),
+            seen
         )
-        // What was read ahead is used only for a look like the one it was made for.
+        assertTrue(watch.busy)
         assertTrue(watch.same(lower(marked(3)), lower(marked(3))))
         assertFalse(watch.same(lower(marked(3)), lower(marked(4))))
-        // Without earlyMs, never.
-        val plain = OcrWatch(settleMs = 350)
-        assertFalse((0..5).any { plain.see(lower(marked(1)), it * 100L) == OcrWatch.Verdict.EARLY })
-    }
-
-    @Test
-    fun anAreaThatNeverRestsIsReadAnyway() {
-        val watch = OcrWatch(settleMs = 300, longestWaitMs = 1000)
-        watch.see(lower(marked(1)), 0)
-        assertEquals(OcrWatch.Verdict.READ, watch.see(lower(marked(1)), 400))
-        var verdicts = (1..7).map { watch.see(lower(marked(2 + it % 2)), 400L + it * 200) }
-        // Moving from 600 on: read at the first look a second later (1600), not before.
-        assertEquals(5, verdicts.indexOf(OcrWatch.Verdict.READ))
-        assertEquals(OcrWatch.Verdict.CHANGED, verdicts.last())
-        // Forgotten: read again at the next settled look, though unchanged.
+        // All of it under the app's own marks: as it was read.
+        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(5)), 1200, BooleanArray(OcrSignature.COLUMNS * OcrSignature.ROWS) { true }))
+        assertFalse(watch.busy)
+        // Two areas as one: a change in the second is a change.
+        val halves = floatArrayOf(0f, 0f, 1f, 0.3f, 0f, 0.66f, 1f, 1f)
+        assertFalse(watch.same(OcrSignature.of(marked(2), halves), OcrSignature.of(marked(3), halves)))
         watch.forget()
-        verdicts = listOf(watch.see(lower(marked(3)), 2000), watch.see(lower(marked(3)), 2400))
-        assertEquals(listOf(OcrWatch.Verdict.WAIT, OcrWatch.Verdict.READ), verdicts)
+        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(1)), 2000))
+        watch.close()
+        watch.forget()
+        assertEquals(OcrWatch.Verdict.WAIT, watch.see(lower(marked(2)), 3000))
     }
 
     @Test
@@ -168,6 +116,9 @@ class OcrPartsTest {
             areas.set("SLPS-01234", kept.copy(on = false))
             assertFalse(areas.of("SLPS-01234").on)
             assertEquals(4, areas.of("SLPS-01234").areas.size)
+            // The lower screen of a console with two: kept with the area, read after the upper one's.
+            areas.set("NDS", OcrGame(true, listOf(OcrArea(0f, 0f, 1f, 0.5f, screen = 1), OcrArea(0f, 0.5f, 1f, 0.5f))))
+            assertEquals(listOf(0, 1), areas.of("NDS").always.map { it.screen })
             // A file broken by hand is no file.
             file.writeText("{not json")
             assertEquals(OcrGame(), OcrAreas(file).of("OTHER"))
@@ -249,80 +200,33 @@ class OcrPartsTest {
         upright
     )
 
+    /** The rules are tested in C++ (shared/ocr/tests/ocr_rules.cpp): here, that lines, places and answers arrive whole. */
     @Test
     fun theDevicesLinesCleaned() {
         val read = OcrText.clean(
             listOf(
-                line("今日はいい天気だ。▼", 20, 100, 20),
-                line("きょう", 20, 86, 8), // furigana over 今日
+                line("𠮟られた　日だ。▼", 20, 100, 20),
+                line("きょう", 120, 86, 8), // furigana over 日
                 line("アリス", 20, 60, 20), // the name above
                 line("12:00", 250, 5, 10), // no Japanese
             ),
-            400, 200
+            400, 200, "glens"
         )
-        assertEquals(listOf("アリス", "今日はいい天気だ。"), read.lines.map { it.text })
-        assertEquals("アリス今日はいい天気だ。", read.text)
+        assertEquals(listOf("アリス", "𠮟られた日だ。"), read.lines.map { it.text })
+        assertEquals("glens", read.engine)
         val boxes = read.boxes!!
-        assertEquals(read.text.length, boxes.size)
-        assertEquals(0.05f, boxes[0][0], 1e-5f)
-        assertEquals(0.3f, boxes[0][1], 1e-5f)
-        assertEquals(0.05f, boxes[0][2], 1e-5f)
-        assertEquals(0.1f, boxes[0][3], 1e-5f)
-        // Upright columns from the right, their furigana to the right of them dropped.
-        val upright = OcrText.clean(
-            listOf(line("ふたつめ", 100, 10, 20, true), line("一行目です", 140, 10, 20, true), line("いちぎょうめ", 162, 10, 8, true)),
-            200, 200
-        )
-        assertEquals(listOf("一行目です", "ふたつめ"), upright.lines.map { it.text })
-        assertEquals(OcrRead(emptyList()).text, OcrText.clean(emptyList(), 10, 10).text)
-        // A game's mark just past the end of a row, read as a line of its own between the rows, is
-        // left out; the last row's own tail too (Paranormasight's hand: っ, のこ).
-        val marked = OcrText.clean(
-            listOf(
-                line("お待ちしておりました。", 20, 100, 20),
-                line("っ", 245, 112, 18),
-                line("よくぞお越しくださいました。のこ", 20, 130, 20),
-            ),
-            600, 200
-        )
-        assertEquals("お待ちしておりました。よくぞお越しくださいました。", marked.text)
-    }
-
-    @Test
-    fun theSameTextHasTheSameName() {
-        assertEquals(OcrText.sourceId("今日は"), OcrText.sourceId("今日は"))
-        assertNotEquals(OcrText.sourceId("今日は"), OcrText.sourceId("今日も"))
-        assertTrue(OcrText.sourceId("x").startsWith("ocr:"))
+        assertEquals(10, boxes.size)
+        for ((want, got) in listOf(floatArrayOf(0.05f, 0.3f, 0.05f, 0.1f) to boxes[0], floatArrayOf(0.3f, 0.5f, 0.05f, 0.1f) to boxes[7])) {
+            org.junit.Assert.assertArrayEquals(want, got, 1e-5f)
+        }
+        val mixed = OcrText.clean(listOf(line("ふたつめ", 100, 100, 20, true), line("一行目です", 10, 10, 20)), 200, 200)
+        assertEquals(listOf("一行目です" to false, "ふたつめ" to true), mixed.lines.map { it.text to it.upright })
+        assertTrue(OcrText.clean(emptyList(), 10, 10).lines.isEmpty())
+        assertEquals("ocr:cbf29ce484222325", OcrText.sourceId(""))
         assertTrue(OcrText.hasJapanese("abc。あ"))
         assertFalse(OcrText.hasJapanese("12:00 HP"))
-    }
-
-    @Test
-    fun strayAfterASentenceIsDropped() {
-        fun kept(text: String): String {
-            var glyphs = text.map { it.toString() }
-            while (OcrText.strayAfterEnd(glyphs)) glyphs = glyphs.dropLast(1)
-            return glyphs.joinToString("")
-        }
-        org.junit.Assert.assertEquals("お聞きくださいませ。", kept("お聞きくださいませ。4"))
-        org.junit.Assert.assertEquals("ございます。", kept("ございます。。、"))
-        org.junit.Assert.assertEquals("「はい」", kept("「はい」1"))
-        org.junit.Assert.assertEquals("ＦＩＬＥ38", kept("ＦＩＬＥ38"))
-        org.junit.Assert.assertEquals("第3話", kept("第3話"))
-        org.junit.Assert.assertEquals("ませ。", kept("ませ。・"))
-        org.junit.Assert.assertEquals("ませ。", kept("ませ。ー"))
-        org.junit.Assert.assertEquals("「はい。」", kept("「はい。」"))
-        org.junit.Assert.assertEquals("本当？！", kept("本当？！"))
-        org.junit.Assert.assertTrue(OcrText.sameText("……お待ちしておりました。っよくぞお越しくださいました。", "……お待ちしておりました。つよくぞお越しくださいました。"))
-        org.junit.Assert.assertTrue(OcrText.sameText("……お待ちしておりました。よくぞお越しくださいました。", "……お待ちしておりました。つよくぞお越しくださいました。"))
-        org.junit.Assert.assertFalse(OcrText.sameText("はい。", "いいえ。"))
-        org.junit.Assert.assertFalse(OcrText.sameText("まず こちらのゲームですが", "まず こちらのゲームですがオートセーブに対応しております。"))
-        fun last(text: String) = text.map { it.toString() }.let { it.dropLast(OcrText.afterLastEnd(it)) }.joinToString("")
-        org.junit.Assert.assertEquals("ました。", last("ました。のこ"))
-        org.junit.Assert.assertEquals("ました。", last("ました。・人"))
-        org.junit.Assert.assertEquals("「はい。」", last("「はい。」"))
-        org.junit.Assert.assertEquals("それは", last("それは"))
-        org.junit.Assert.assertEquals("はい。それで、彼は", last("はい。それで、彼は"))
+        assertTrue(OcrText.sameText("今日はいい天気ですね本当に", "今日はいい天気ですわ本当に"))
+        assertFalse(OcrText.sameText("はい。", "いいえ。"))
     }
 
     @Test

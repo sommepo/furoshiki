@@ -4,6 +4,9 @@
   "fetched": "2026-11-27"
  },
  "checked": true,
+ "removed": {
+  "c9503": "牧師"
+ },
  "entries": [
   {
    "id": "c173562",
@@ -649,18 +652,6 @@
    "sex": "m",
    "spoiler": 0,
    "needs_check": []
-  },
-  {
-   "id": "c9503",
-   "kind": "person",
-   "name": "牧師",
-   "romaji": "Pastor",
-   "aliases": [],
-   "role": "appears",
-   "sex": "m",
-   "spoiler": 0,
-   "needs_check": [],
-   "reading": "ぼくし"
   }
  ]
 }

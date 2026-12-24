@@ -24,6 +24,10 @@ struct PresentedLine {
     qint64 backlog_id{-1};
     /// For several lines joined into one (Join): the oldest's backlog id, else -1.
     qint64 first_backlog_id{-1};
+    /// The game's ID for a line out of the backlog; empty for one of the game being read.
+    QString game;
+    /// For several lines joined into one (Join): their backlog ids, oldest first.
+    QList<qint64> joined;
 
     /**
      * Several lines as one, for a card of an exchange: `lines` oldest first. The text is each
@@ -32,6 +36,9 @@ struct PresentedLine {
      * newest's (its picture, and where its audio ends). Nothing for an empty list.
      */
     [[nodiscard]] static std::optional<PresentedLine> Join(const QList<PresentedLine>& lines);
+    /// Whether the lines `ids` follow each other in `read`, the lines of this run in the order they
+    /// came, with no other line between: only then is one stretch of audio theirs.
+    [[nodiscard]] static bool FollowEachOther(const QList<qint64>& ids, const QList<PresentedLine>& read);
 };
 
 /**
@@ -141,6 +148,9 @@ public:
     QRectF rows;
 
     [[nodiscard]] Hit HitTest(const QPointF& point) const;
+    /// What is under a pointer among all the texts on the screen. A character drawn there comes
+    /// before another text's margin: one text can go on in the row where another ends.
+    [[nodiscard]] static Hit HitAmong(const QList<PlacedText>& texts, const QPointF& point);
     /// One rectangle per row for the characters at [first, last] of the line's text.
     [[nodiscard]] QList<QRectF> Marks(int first, int last) const;
 
@@ -206,12 +216,14 @@ struct Word {
 enum class Way { Left, Right, Up, Down };
 
 /**
- * The words of `text` from `from` on, in order. `match(offset)` is how many UTF-16 units the
- * longest word that begins at `offset` covers, 0 for none. The walk goes on from each word's
+ * The words of `text` from `from` on, in order. `match(offset, most)` is how many UTF-16 units the
+ * longest word that begins at `offset` covers, 0 for none, looking at no more than `most` units (0:
+ * as many as a lookup takes). A particle after a noun is a word of its own where the longest match
+ * would take the start of the next word with it (ParticleAlone). The walk goes on from each word's
  * end. A character no word begins at is a word of its own (the popup says there is no entry),
  * unless there is nothing in it to read: a space, a line break, punctuation, a symbol.
  */
-[[nodiscard]] QList<Span> Words(const QString& text, const std::function<int(int offset)>& match,
+[[nodiscard]] QList<Span> Words(const QString& text, const std::function<int(int offset, int most)>& match,
                                 int from = 0);
 /**
  * True for a word the shoulder buttons stop at: one that is not in Anki (`not_in_anki`) and is

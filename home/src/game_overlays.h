@@ -8,7 +8,9 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
+#include <QLineEdit>
 #include <QList>
+#include <QMap>
 #include <QPixmap>
 #include <QRectF>
 #include <QString>
@@ -38,9 +40,12 @@ namespace Home {
 
 class GameBacklogOverlay : public QWidget {
 public:
+    ~GameBacklogOverlay() override;
     static GameBacklogOverlay* Open(QWidget* over, const ChoicePicker::Colours& colours,
-                                    std::function<void(const ReaderApp::PresentedLine&)> on_card,
                                     std::function<void(const ReaderApp::PresentedLine&)> on_explain);
+    /// The backlog of a game that need not be playing, over the library: `game` by its ID, with
+    /// the search open for `text`.
+    static GameBacklogOverlay* OpenAt(QWidget* over, const ChoicePicker::Colours& colours, const QString& game, const QString& text);
     /// The same list as a part of another window (the companion's Backlog tab): no card, header,
     /// foot or backdrop, the newest line followed as lines come, never closed by a click or a key.
     /// Its words (a card made from its popup) go to `notify`.
@@ -57,9 +62,13 @@ public:
     void SetGamePicture(const QImage& frame, const QRectF& where);
     /// Whether a dictionary popup is open over the backlog.
     [[nodiscard]] bool PopupOpen() const;
+    /// East pressed or let go over the open popup: a tap opens "more", a hold an inflected word's parts.
+    void PadMore(bool down);
     /// A lookup of `text` in the newest line that has it, as a click on its first character
     /// (page scripts); false when no line has it.
     bool LookUpText(const QString& text);
+    /// The search field opened with `text` in it: every kept line of the game that has it.
+    void Search(const QString& text);
     /// Its lookups: the popup over its lines.
     [[nodiscard]] ReaderUi::LookupFlow* Lookups() const {
         return lookups.get();
@@ -73,16 +82,30 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     GameBacklogOverlay(QWidget* over, const ChoicePicker::Colours& colours,
-                       std::function<void(const ReaderApp::PresentedLine&)> on_card,
                        std::function<void(const ReaderApp::PresentedLine&)> on_explain);
-    /// Reads the lines again: the newest at the foot (keep_id -1), else that line in view.
+    /// Reads the lines again: the newest at the foot (keep_id -1), else that line in view with
+    /// those around it. With a search, the lines that have its words.
     /// `glide`: the list moves there rather than jumping.
     void LoadLines(qint64 keep_id = -1, bool glide = false);
+    /// The next lines before the first shown, or after the last, once the view is near them.
+    void LoadMore();
+    void Prepend(const QList<ReaderApp::BacklogEntry>& older);
+    void Append(const QList<ReaderApp::BacklogEntry>& newer);
     /// Each row's place and height for the overlay's width.
     void LayoutRows();
+    void PlaceSearch();
+    /// The search ended: the whole backlog again, at the line chosen among what was found.
+    void CloseSearch();
+    /// Selects or deselects a line for a card of several; Extend selects every line from the one
+    /// selected last to `index`.
+    void ToggleMark(int index);
+    void Extend(int index);
+    /// One card of the selected lines, else of the chosen line.
+    void AddCard();
     /// The frames run again (the open fade, a scroll, a notice); they stop once nothing moves.
     void Animate();
     /// Takes back the question that Clear duplicates asked; true when one was asked.
@@ -116,6 +139,7 @@ private:
     [[nodiscard]] double ToolsHeight() const;
     void EnsureVisible(int index);
     void Leave();
+    [[nodiscard]] static ReaderApp::PresentedLine PresentedOf(const ReaderApp::BacklogEntry& entry);
     [[nodiscard]] ReaderApp::PresentedLine PresentedFor(int index) const;
     [[nodiscard]] ReaderApp::PresentedLine SelectedPresented() const;
 
@@ -125,6 +149,16 @@ private:
     /// jp_font as the backlog font setting has it; true when it changed.
     bool UseFontChoice();
     QList<ReaderApp::BacklogEntry> entries; // oldest first, newest at bottom
+    bool older_left{};              ///< Lines before the first shown are kept too
+    bool newer_left{};              ///< Lines after the last shown are kept too
+    QLineEdit* search{};            ///< Shown while searching
+    QTimer search_soon;             ///< The search made once typing pauses
+    bool searching{};
+    QString found_for;              ///< What the lines shown were searched for
+    QMap<qint64, ReaderApp::BacklogEntry> marked; ///< Lines selected for one card, oldest first
+    qint64 marked_last{-1};         ///< The line selected last, where Extend starts
+    QString of_game; ///< OpenAt's game; empty: the one playing
+    [[nodiscard]] QString GameKey() const;
     QString game_title;
     int chosen{};
     int hover{-1};
@@ -148,6 +182,7 @@ private:
     };
     QList<BtnHit> btn_hits;
     QList<CountHit> count_hits;
+    QList<CountHit> mark_hits; ///< The boxes that select a line
     std::unique_ptr<ReaderUi::LookupFlow> lookups;
     qint64 mark_id{-1};
     int mark_first{-1};
@@ -157,7 +192,6 @@ private:
     int word_at{-1};
     /// The line whose audio is playing, or -1.
     qint64 playing_id{-1};
-    std::function<void(const ReaderApp::PresentedLine&)> on_card;
     std::function<void(const ReaderApp::PresentedLine&)> on_explain;
     QPixmap behind;
     QElapsedTimer clock;

@@ -21,7 +21,6 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.color.MaterialColors
@@ -32,7 +31,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.citra.citra_emu.BuildConfig
 import org.citra.citra_emu.CitraApplication
-import org.citra.citra_emu.HomeNavigationDirections
 import org.citra.citra_emu.NativeLibrary
 import org.citra.citra_emu.R
 import org.citra.citra_emu.adapters.GameAdapter
@@ -42,10 +40,7 @@ import org.citra.citra_emu.features.settings.model.IntSetting
 import org.citra.citra_emu.features.settings.model.Settings
 import org.citra.citra_emu.features.updatechecker.UpdateChecker
 import org.citra.citra_emu.model.Game
-import org.citra.citra_emu.reader.ReaderCatalog
-import org.citra.citra_emu.reader.ui.ThreeDsHome
 import org.citra.citra_emu.utils.BuildUtil
-import org.citra.citra_emu.utils.GameIconUtils
 import org.citra.citra_emu.viewmodel.CompressProgressDialogViewModel
 import org.citra.citra_emu.viewmodel.GamesViewModel
 import org.citra.citra_emu.viewmodel.HomeViewModel
@@ -63,9 +58,6 @@ class GamesFragment : Fragment() {
     ) { uri: Uri? ->
         gameAdapter.handleShortcutImageResult(uri)
     }
-
-    // Reader fork (reader/ui/ThreeDsHome.kt)
-    private var threeDs: ThreeDsHome? = null
 
     private var shouldCompress: Boolean = true
     private var pendingCompressInvocation: String? = null
@@ -173,25 +165,6 @@ class GamesFragment : Fragment() {
             adapter = this@GamesFragment.gameAdapter
         }
 
-        // Reader fork: the 3DS-style look of this list, when the reader's settings ask for it.
-        threeDs = ThreeDsHome(
-            binding.gridGames.parent as android.widget.RelativeLayout,
-            binding.gridGames,
-            ThreeDsHome.Host(
-                loadIcon = { game, picture -> GameIconUtils.loadGameIcon(requireActivity(), game, picture) },
-                launch = { game ->
-                    PreferenceManager.getDefaultSharedPreferences(CitraApplication.appContext).edit()
-                        .putLong(game.keyLastPlayedTime, System.currentTimeMillis()).apply()
-                    findNavController().navigate(HomeNavigationDirections.actionGlobalEmulationActivity(game))
-                },
-                details = { game -> gameAdapter.openDetails(binding.gridGames, game) },
-                readable = { game ->
-                    ReaderCatalog.covers(requireContext().applicationContext, String.format("%016X", game.titleId))
-                }
-            )
-        )
-        threeDs?.set(ThreeDsHome.shown(requireContext()))
-
         binding.swipeRefresh.apply {
             // Add swipe down to refresh gesture
             setOnRefreshListener {
@@ -279,14 +252,6 @@ class GamesFragment : Fragment() {
     override fun onResume() {
         super.onResume()
 
-        // Reader fork: the setting may have been changed while this screen was away, and the
-        // menu's lower screen goes back on the other display.
-        if (_binding != null) {
-            threeDs?.set(ThreeDsHome.shown(requireContext()))
-            threeDs?.resume()
-            setAdapter(gamesViewModel.games.value)
-        }
-
         // Perform update check
         @Suppress("SimplifyBooleanWithConstants", "RedundantSuppression")
         if (!BuildConfig.DEBUG &&
@@ -323,36 +288,18 @@ class GamesFragment : Fragment() {
         }
     }
 
-    // Reader fork: the other display is given back when this screen is left.
-    override fun onPause() {
-        threeDs?.pause()
-        super.onPause()
-    }
-
     override fun onDestroyView() {
         super.onDestroyView()
-        threeDs?.pause() // Reader fork
-        threeDs = null
         _binding = null
     }
 
-    private fun setAdapter(allGames: List<Game>) {
+    private fun setAdapter(games: List<Game>) {
         val preferences = PreferenceManager.getDefaultSharedPreferences(CitraApplication.appContext)
-        // Reader fork: only the games with a text profile, unless the reader's settings say all.
-        val games = if (ThreeDsHome.readableOnly(requireContext())) {
-            allGames.filter {
-                ReaderCatalog.covers(requireContext().applicationContext, String.format("%016X", it.titleId))
-            }
-        } else {
-            allGames
-        }
         if (preferences.getBoolean(Settings.PREF_SHOW_HOME_APPS, false)) {
             (binding.gridGames.adapter as GameAdapter).submitList(games)
-            threeDs?.submit(games) // Reader fork
         } else {
             val filteredList = games.filter { !it.isSystemTitle }
             (binding.gridGames.adapter as GameAdapter).submitList(filteredList)
-            threeDs?.submit(filteredList) // Reader fork
         }
     }
 
@@ -372,8 +319,6 @@ class GamesFragment : Fragment() {
         val spacingNavigationRail =
             resources.getDimensionPixelSize(R.dimen.spacing_navigation_rail)
 
-        // Reader fork: the 3DS-style menu keeps clear of the same bars.
-        threeDs?.onInsets(barInsets.top, barInsets.bottom + spacingNavigation)
         binding.gridGames.updatePadding(
             top = barInsets.top + extraListSpacing,
             bottom = barInsets.bottom + spacingNavigation + extraListSpacing

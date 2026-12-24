@@ -56,3 +56,12 @@ if(MINGW)
 	target_sources(common PRIVATE ${CMAKE_SOURCE_DIR}/reader/windows/d3d11_helpers.cpp)
 	set_target_properties(reader_core_station PROPERTIES SUFFIX ".dll")
 endif()
+
+# The memory card's tests, for this machine alone and only when asked for:
+# tools/reader/build-core.sh station-card-test, then build-core/bin/station-card-test.
+if(UNIX AND NOT ANDROID)
+	add_executable(station-card-test EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/reader/tests/memory_card_test.cpp)
+	set_target_properties(station-card-test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+	target_include_directories(station-card-test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+	target_link_libraries(station-card-test PRIVATE core common Threads::Threads)
+endif()

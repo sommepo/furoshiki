@@ -16,6 +16,9 @@ import java.util.Locale
 import io.github.sommepo.furoshiki.reader.ReaderNative
 import io.github.sommepo.furoshiki.reader.ReaderSettings
 import io.github.sommepo.furoshiki.reader.dict.SharedDictionaries
+import io.github.sommepo.furoshiki.reader.mining.Miner
+import io.github.sommepo.furoshiki.reader.ui.CrtSettings
+import io.github.sommepo.furoshiki.reader.ui.PopupStyle
 import kotlin.concurrent.thread
 
 /** Process-level initialization run before the first screen is created. */
@@ -24,7 +27,10 @@ class FuroshikiApp : Application() {
         super.onCreate()
         preferJapaneseForms()
         Places.refreshCores(this)
+        CrtSettings.source = { CrtLayers.values(it, CrtLayers.console, CrtLayers.game) }
         CrtMenus.install(this)
+        PopupLayers.load(this)
+        PopupStyle.designs = PopupLayers.files(this)
         // Use the app-level Anki tag prefix instead of the active core key (e.g. "ppsspp-reader").
         ReaderSettings.ankiTagsDefault = "furoshiki {source}"
         if (getProcessName().endsWith(":game")) {
@@ -35,9 +41,15 @@ class FuroshikiApp : Application() {
             // process (such as the companion) call ReaderNative before touching GameNative, which
             // otherwise throws UnsatisfiedLinkError in builds without save sync.
             GameNative.ensureLoaded()
+            val main = Handler(Looper.getMainLooper())
+            GameNative.say = { text -> main.post { Toast.makeText(this, text, Toast.LENGTH_LONG).show() } }
             SharedDictionaries.plainFolder = { Places.dictionaryFolder(it) }
             AppSetup.seed(this)
             thread(name = "AppSetup") { AppSetup.anki(this) }
+            Miner.placeOf = { game -> Places.ankiPlaceOf(this, game) }
+            Miner.gameDecks = { Places.playSettings(this).values(PlaySetting.ANKI_DECK) }
+            // Cards that wait for an Anki that answers.
+            Miner.keepTrying(this)
         }
     }
 

@@ -48,10 +48,16 @@ object SteamSettings {
     /** Whether a Steam Controller (or its wireless receiver) is plugged in. */
     fun attached(context: Context): Boolean = runCatching {
         context.getSystemService(UsbManager::class.java)?.deviceList?.values
-            ?.any { it.vendorId == SteamPad.VENDOR && it.productId in SteamPad.PRODUCTS } == true
+            ?.any { SteamPad.isSteamController(it.vendorId, it.productId) } == true
     }.getOrDefault(false)
 
-    /** `{attached, rows: [{key, label, switch, low, high, step, value}]}` for the Settings page. */
+    /** Whether every Steam Controller plugged in may be read (true with none). */
+    private fun allowed(context: Context): Boolean = runCatching {
+        val usb = context.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+        usb.deviceList.values.all { !SteamUsb.isSteamController(it) || usb.hasPermission(it) }
+    }.getOrDefault(true)
+
+    /** `{attached, allowed, rows: [{key, label, switch, low, high, step, value}]}` for the Settings page. */
     fun json(context: Context): JSONObject {
         val rows = JSONArray()
         for (row in ROWS) {
@@ -60,7 +66,7 @@ object SteamSettings {
                     .put("low", row.low).put("high", row.high).put("step", row.step).put("value", value(context, row))
             )
         }
-        return JSONObject().put("attached", attached(context)).put("rows", rows)
+        return JSONObject().put("attached", attached(context)).put("allowed", allowed(context)).put("rows", rows)
     }
 
     /** The values as last read, and when: the pad asks with every report, the settings are read once a second. */

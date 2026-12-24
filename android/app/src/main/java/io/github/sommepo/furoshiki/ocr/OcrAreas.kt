@@ -3,6 +3,7 @@
 
 package io.github.sommepo.furoshiki.ocr
 
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -10,8 +11,9 @@ import org.json.JSONObject
 /**
  * A text area of a game: a box in its picture ([x], [y], [width], [height], 0 to 1 of the
  * picture), read whenever it has changed, or only when asked for ([ask]: a menu, a status page).
+ * [screen] is 1 for the lower screen of a console with two (DS, 3DS): the box is in that picture.
  */
-data class OcrArea(val x: Float, val y: Float, val width: Float, val height: Float, val ask: Boolean = false) {
+data class OcrArea(val x: Float, val y: Float, val width: Float, val height: Float, val ask: Boolean = false, val screen: Int = 0) {
     val right: Float get() = x + width
     val bottom: Float get() = y + height
 
@@ -35,10 +37,10 @@ data class OcrGame(val on: Boolean = false, val areas: List<OcrArea> = emptyList
     /** The areas read by themselves, from the top: the lower third where none was drawn. */
     val always: List<OcrArea>
         get() = areas.filter { !it.ask }.ifEmpty { if (areas.isEmpty()) listOf(OcrArea.LOWER_THIRD) else emptyList() }
-            .sortedWith(compareBy({ it.y }, { it.x }))
+            .sortedWith(compareBy({ it.screen }, { it.y }, { it.x }))
 
     /** The areas read only when asked for. */
-    val asked: List<OcrArea> get() = areas.filter { it.ask }.sortedWith(compareBy({ it.y }, { it.x }))
+    val asked: List<OcrArea> get() = areas.filter { it.ask }.sortedWith(compareBy({ it.screen }, { it.y }, { it.x }))
 }
 
 /**
@@ -56,6 +58,7 @@ class OcrAreas(private val file: File) {
         for (area in game.areas.map { it.fitted() }.take(MOST)) {
             val item = JSONObject().put("rect", JSONArray(listOf(round(area.x), round(area.y), round(area.width), round(area.height))))
             if (area.ask) item.put("read", "ask")
+            if (area.screen != 0) item.put("screen", area.screen)
             areas.put(item)
         }
         all.put(key(gameId), JSONObject().put("on", game.on).put("areas", areas))
@@ -69,12 +72,7 @@ class OcrAreas(private val file: File) {
     }
 
     private fun write(all: JSONObject) {
-        val next = File(file.path + ".new")
-        next.writeText(all.toString())
-        if (!next.renameTo(file)) {
-            file.writeText(all.toString())
-            next.delete()
-        }
+        file.replaceText(all.toString())
     }
 
     /** The games that have a record, for a list of them. */
@@ -101,7 +99,7 @@ class OcrAreas(private val file: File) {
                 if (rect.length() < 4) continue
                 val values = FloatArray(4) { rect.optDouble(it, Double.NaN).toFloat() }
                 if (values.any { !it.isFinite() } || values[2] <= 0f || values[3] <= 0f) continue
-                areas.add(OcrArea(values[0], values[1], values[2], values[3], item.optString("read") == "ask").fitted())
+                areas.add(OcrArea(values[0], values[1], values[2], values[3], item.optString("read") == "ask", if (item.optInt("screen") == 1) 1 else 0).fitted())
             }
             return OcrGame(record.optBoolean("on"), areas.take(MOST))
         }

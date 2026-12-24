@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include "scripts_panel.h"
+#include "paint_util.h"
 
 namespace Home {
 namespace {
@@ -29,23 +30,6 @@ constexpr double FootTall = 54 + DetailTall;
 constexpr double Bar = 10;
 constexpr double CheckWide = 26;
 constexpr double TitleLeft = 34;
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
-}
 
 using Script = ScriptGame::Script;
 using Names = ScriptGame::Names;
@@ -67,7 +51,9 @@ QString ScriptSaid(Script script) {
 QString ShortConsole(const QString& key, const QString& name) {
     static const QHash<QString, QString> short_names{
         {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")},
-        {QStringLiteral("system4"), QStringLiteral("SYSTEM 4")}, {QStringLiteral("bgi"), QStringLiteral("BGI")}};
+        {QStringLiteral("system4"), QStringLiteral("SYSTEM 4")}, {QStringLiteral("bgi"), QStringLiteral("BGI")},
+        {QStringLiteral("lucifen"), QStringLiteral("LUCIFEN")}, {QStringLiteral("kirikiri"), QStringLiteral("KIRIKIRI")},
+        {QStringLiteral("nscripter"), QStringLiteral("NSCRIPTER")}};
     return short_names.value(key, name.isEmpty() ? (key.isEmpty() ? QStringLiteral("OTHER") : key.toUpper()) : name.toUpper());
 }
 

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -25,6 +26,7 @@
 #include <fmt/format.h>
 #include "common/common_paths.h"
 #include "common/file_util.h"
+#include "common/scm_rev.h"
 #include "core/core.h"
 #include "core/frontend/emu_window.h"
 #include "core/hle/kernel/kernel.h"
@@ -485,6 +487,29 @@ std::string SaveDataOf(u64 program_id) {
 
 std::atomic<u64> g_save_program{0}; ///< The game whose saves save sync was told of
 
+/// Why Azahar refused a state: its header holds the title and the revision that wrote it
+/// (core/savestate.cpp, CSTHeader).
+std::string StateProblem(const std::vector<uint8_t>& state) {
+    constexpr std::size_t TitleAt = 4, RevisionAt = 12, RevisionSize = 20;
+    if (state.size() < 256 || std::memcmp(state.data(), "CST\x1B", TitleAt) != 0) {
+        return "it isn't a 3DS save state";
+    }
+    u64 title = 0;
+    std::memcpy(&title, state.data() + TitleAt, sizeof(title));
+    u64 running = 0;
+    Core::System* system = g_system.load();
+    if (system != nullptr &&
+        system->GetAppLoader().ReadProgramId(running) == Loader::ResultStatus::Success &&
+        title != running) {
+        return "it belongs to another game";
+    }
+    std::string revision;
+    for (std::size_t i = 0; i < RevisionSize; ++i) {
+        revision += fmt::format("{:02x}", state[RevisionAt + i]);
+    }
+    return revision == Common::g_scm_rev ? "" : "it was saved with a different version of the 3DS core";
+}
+
 int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context) {
     const u64 program_id = game_id != nullptr ? Reader::Emu::TitleId(game_id) : 0;
     if (program_id == 0 || each == nullptr) {
@@ -546,6 +571,7 @@ ReaderLibretro::Glue MakeGlue() {
     // (video_core/reader_crt_present.h).
     glue.crt_in_core = true;
     glue.save_locations = &SaveLocations;
+    glue.state_problem = &StateProblem;
     TieSaveHooks();
     return glue;
 }

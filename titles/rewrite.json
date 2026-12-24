@@ -1,0 +1,21 @@
+{
+ "title": "Rewrite",
+ "english": "Rewrite",
+ "ids": [
+  "PCSG00414"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v751",
+ "anilist": null,
+ "guide": null,
+ "jiten": 241,
+ "jiten_figures": {
+  "difficulty": 2.96,
+  "words": 673348,
+  "decks": [
+   241
+  ],
+  "fetched": "2026-12-22"
+ }
+}

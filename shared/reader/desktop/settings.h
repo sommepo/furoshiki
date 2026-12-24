@@ -112,20 +112,39 @@ public:
     /// value) or "where" (with when and in which game first).
     [[nodiscard]] QString PopupLookups() const;
     /// Popup theme: "console" (console colours), "furoshiki", "yomitan-dark", "paper",
-    /// "paper-dark", etc., or "classic" (native Qt renderer). Defaults to Kon. The explicit "auto" choice follows
+    /// "paper-dark", etc. Defaults to Kon. The explicit "auto" choice follows
     /// the app's shelf theme via SetPopupThemeDefault (or "console" in apps without a shelf).
     [[nodiscard]] QString PopupTheme() const;
     // These four are here in the header, as PopupThemes is: Furoshiki's pages use them without
     // the reader's library.
     /// An absent theme starts on Kon. "auto" follows the shelf.
-    [[nodiscard]] static QString ResolvePopupTheme(const QString& value) {
-        if (value.isEmpty()) {
+    [[nodiscard]] static QString ResolvePopupTheme(const QString& saved) {
+        if (saved.isEmpty()) {
             return QStringLiteral("kon");
         }
-        if (value == QStringLiteral("classic") || value == QStringLiteral("console") || PopupThemes().contains(value)) {
+        const QString value = CurrentPopupTheme(saved);
+        if (value == QStringLiteral("console") || PopupThemes().contains(value)) {
             return value;
         }
         return PopupThemeDefault();
+    }
+    /// A look the app no longer has as the closest of today's; any other value as it is. Saved
+    /// settings, designs and imported style files may name one. Android has the same
+    /// (ReaderSettings.currentPopupTheme).
+    [[nodiscard]] static QString CurrentPopupTheme(const QString& value) {
+        static const QHash<QString, QString> closest{
+            {QStringLiteral("kon-neo"), QStringLiteral("kon")},       {QStringLiteral("inaba"), QStringLiteral("kumihan")},
+            {QStringLiteral("obsidian"), QStringLiteral("kumihan")},  {QStringLiteral("bunko"), QStringLiteral("shoin")},
+            {QStringLiteral("notebook"), QStringLiteral("paper")},    {QStringLiteral("ki"), QStringLiteral("paper")},
+            // The popup the program drew itself before the popup page. It is only the fallback
+            // where no web engine starts, never a choice.
+            {QStringLiteral("classic"), QStringLiteral("kon")},
+        };
+        // A look that not every build has: Kon, the first look, where it is not there.
+        if (value == QStringLiteral("ff7") && !PopupThemes().contains(value)) {
+            return QStringLiteral("kon");
+        }
+        return closest.value(value, value);
     }
     /// The look a shelf theme gives the popup: kon → kon, solarized → solarized-dark, paper →
     /// paper, mono → kumihan; "console" otherwise. Android has the same (popupThemeOfShelf).
@@ -170,6 +189,11 @@ public:
     [[nodiscard]] QString PopupAudio() const;
     /// Where a word's recording is asked for, a line each (WordAudio::SourcesOf); empty: JapanesePod101.
     [[nodiscard]] QString WordAudioSources() const;
+    /// Words the user ignores: off the list of words looked up often, and not unknown in lookup
+    /// mode. Each as IgnoredWord has it, the one ignored last at the end.
+    [[nodiscard]] QStringList IgnoredWords() const;
+    void SetIgnored(const QString& expression, const QString& reading, bool ignored);
+    [[nodiscard]] static QString IgnoredWord(const QString& expression, const QString& reading);
     /// A collection of word recordings on this computer, asked before every other source: the
     /// Local Audio Server add-on's entries.db or android.db (WordAudio::LocalCount). Empty: none.
     [[nodiscard]] QString WordAudioLocal() const;
@@ -210,9 +234,7 @@ public:
             QStringLiteral("paper-dark"),    QStringLiteral("solarized-dark"), QStringLiteral("solarized-light"),
             QStringLiteral("glass"),         QStringLiteral("dense"),          QStringLiteral("kuro"),
             QStringLiteral("shoin"),         QStringLiteral("ookii"),          QStringLiteral("kumihan"),
-            QStringLiteral("kon"),           QStringLiteral("kon-neo"),        QStringLiteral("inaba"),
-            QStringLiteral("obsidian"),      QStringLiteral("bunko"),          QStringLiteral("notebook"),
-            QStringLiteral("ki"),
+            QStringLiteral("kon"),
         };
         return themes;
     }
@@ -461,6 +483,7 @@ public:
     static const QString KeyPopupRecall;
     static const QString KeyPopupAudio;
     static const QString KeyWordAudioSources;
+    static const QString KeyIgnoredWords;
     static const QString KeyWordAudioLocal;
     static const QString KeyScanReplacements;
     static const QString KeyDictionaryNames;

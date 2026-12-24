@@ -7,12 +7,23 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <algorithm>
+#include <utility>
+#include <vector>
 #include "reader/desktop/anki_index.h"
 
 namespace ReaderApp {
 
 namespace {
 constexpr int FileVersion = 1;
+
+QHash<QString, QList<qint64>> ByValue(const QHash<qint64, QString>& values) {
+    QHash<QString, QList<qint64>> notes;
+    notes.reserve(values.size());
+    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+        notes[it.value()].append(it.key());
+    }
+    return notes;
+}
 } // namespace
 
 QString AnkiIndex::Normal(const QString& value) {
@@ -94,16 +105,15 @@ void AnkiIndex::Fill(AnkiConnectClient& client, const Source& source, qint64 now
     if (stopped) {
         return;
     }
+    QHash<QString, QList<qint64>> notes = ByValue(values);
     QMutexLocker lock(&mutex);
     held = source;
     ready = true;
     filled_at = now;
     refreshed_at = now;
-    by_value.clear();
-    value_of.clear();
-    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
-        Put(it.key(), it.value());
-    }
+    by_value.swap(notes);
+    value_of = values;
+    lock.unlock(); // what was held before goes without the lookups waiting
 }
 
 void AnkiIndex::Refresh(AnkiConnectClient& client, const Source& source, qint64 now,
@@ -189,22 +199,33 @@ void AnkiIndex::Drop(qint64 id) {
 }
 
 bool AnkiIndex::Save(const QString& path) const {
-    QJsonObject notes;
+    // A lookup waits for this lock on the main thread: only a copy is taken under it (the data is
+    // shared until one of the two changes).
+    QHash<qint64, QString> values;
     QJsonObject root;
     {
         QMutexLocker lock(&mutex);
         if (!ready) {
             return false;
         }
-        for (auto it = value_of.constBegin(); it != value_of.constEnd(); ++it) {
-            notes.insert(QString::number(it.key()), it.value());
-        }
+        values = value_of;
         root = QJsonObject{{QStringLiteral("version"), FileVersion},
                            {QStringLiteral("url"), held.url},
                            {QStringLiteral("scope"), held.scope},
                            {QStringLiteral("field"), held.field},
                            {QStringLiteral("filled_at"), filled_at},
                            {QStringLiteral("refreshed_at"), refreshed_at}};
+    }
+    // In the order of their names: put in anywhere else, each makes the object move the rest.
+    std::vector<std::pair<QString, QString>> sorted;
+    sorted.reserve(static_cast<std::size_t>(values.size()));
+    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+        sorted.emplace_back(QString::number(it.key()), it.value());
+    }
+    std::sort(sorted.begin(), sorted.end());
+    QJsonObject notes;
+    for (const auto& [id, value] : sorted) {
+        notes.insert(id, value);
     }
     root.insert(QStringLiteral("notes"), notes);
     QSaveFile file(path);
@@ -225,6 +246,12 @@ bool AnkiIndex::Load(const QString& path) {
         return false;
     }
     const QJsonObject notes = root.value(QStringLiteral("notes")).toObject();
+    QHash<qint64, QString> values;
+    values.reserve(notes.size());
+    for (auto it = notes.constBegin(); it != notes.constEnd(); ++it) {
+        values.insert(it.key().toLongLong(), it.value().toString());
+    }
+    QHash<QString, QList<qint64>> read = ByValue(values);
     QMutexLocker lock(&mutex);
     held = Source{root.value(QStringLiteral("url")).toString(),
                   root.value(QStringLiteral("scope")).toString(),
@@ -232,11 +259,9 @@ bool AnkiIndex::Load(const QString& path) {
     ready = true;
     filled_at = root.value(QStringLiteral("filled_at")).toInteger();
     refreshed_at = root.value(QStringLiteral("refreshed_at")).toInteger();
-    by_value.clear();
-    value_of.clear();
-    for (auto it = notes.constBegin(); it != notes.constEnd(); ++it) {
-        Put(it.key().toLongLong(), it.value().toString());
-    }
+    by_value.swap(read);
+    value_of.swap(values);
+    lock.unlock();
     return true;
 }
 

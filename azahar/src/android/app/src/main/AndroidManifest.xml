@@ -33,14 +33,6 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
 
-    <!-- Reader fork: adding cards to AnkiDroid through its content provider. -->
-    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
-
-    <queries>
-        <package android:name="com.ichi2.anki" />
-        <provider android:authorities="com.ichi2.anki.flashcards" />
-    </queries>
-
     <application
         android:name="org.citra.citra_emu.CitraApplication"
         android:label="@string/app_name"
@@ -94,68 +86,6 @@
             android:exported="false"
             android:theme="@style/Theme.Citra.Main"
             android:label="@string/cheats"/>
-
-        <!-- Reader fork -->
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.ReaderSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_settings"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.ReaderGamesActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.CrtSettingsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_games"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.ReaderStatsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_statistics"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.DictionaryManagerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_dictionaries"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.AnkiSetupActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_anki_setup"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.ReaderStartActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_start_title"/>
-        <activity
-            android:name="org.citra.citra_emu.reader.ui.ReaderBacklogActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Citra.Main"
-            android:label="@string/reader_backlog"/>
-
-        <provider
-            android:name="org.citra.citra_emu.reader.ReaderFileProvider"
-            android:authorities="${applicationId}.reader.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/reader_file_paths" />
-        </provider>
     </application>
 
 </manifest>

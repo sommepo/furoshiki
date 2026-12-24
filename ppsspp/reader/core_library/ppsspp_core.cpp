@@ -34,6 +34,7 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
+#include "Core/Util/PathUtil.h"
 
 #include "libretro.h"
 #include "libretro_core.h"
@@ -403,12 +404,17 @@ void UseAssetsBesideCore() {
     ReaderLibretro::Log(READER_CORE_LOG_INFO, "PPSSPP's assets: " + beside.ToString());
 }
 
+/// The stick's PSP folder: PPSSPP takes a save folder that is itself named PSP for it.
+std::filesystem::path PspFolder() {
+    return GetPSPFolderOf(Path(ReaderLibretro::SavesFolder())).ToString();
+}
+
 /// The memory stick's folders in the save folder the program gives (its root is ms0:): PPSSPP
 /// writes a game's save into PSP/SAVEDATA and does not make PSP itself. And the assets.
 void BeforeLoad() {
-    const std::filesystem::path root(ReaderLibretro::SavesFolder());
+    const std::filesystem::path root = PspFolder();
     std::error_code error;
-    for (const char* folder : {"PSP/SAVEDATA", "PSP/GAME", "PSP/SYSTEM"}) {
+    for (const char* folder : {"SAVEDATA", "GAME", "SYSTEM"}) {
         std::filesystem::create_directories(root / folder, error);
     }
     UseAssetsBesideCore();
@@ -419,7 +425,7 @@ void BeforeLoad() {
 
 /// The memory stick's SAVEDATA, where a game's saves are the folders that begin with its ID.
 std::string SaveDataFolder() {
-    return (std::filesystem::path(ReaderLibretro::SavesFolder()) / "PSP" / "SAVEDATA").string();
+    return (PspFolder() / "SAVEDATA").string();
 }
 
 int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context) {

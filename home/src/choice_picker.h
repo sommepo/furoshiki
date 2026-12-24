@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QWidget>
 
+class QLineEdit;
 class QPainter;
 
 namespace Home {
@@ -57,6 +58,11 @@ public:
         sample = std::move(sample_);
         update();
     }
+    /// A line to type in above the rows, which are then what `find` says for the words typed (none
+    /// for an empty line). The card keeps its size as the rows come and go.
+    void SetSearch(const QString& hint, std::function<QStringList(const QString&)> find);
+    /// Puts `text` on the line to type in (a page script's word).
+    void Type(const QString& text);
     /// A key handed in by the window (a controller's, through its own key handling): true when
     /// the picker took it.
     bool Key(int key);
@@ -80,12 +86,14 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     ChoicePicker(QWidget* over, const QString& title, const QStringList& choices, int now, const Colours& colours,
                  std::function<void(int)> picked, std::function<void(int)> focused, const QRect& keep_clear,
                  const QString& note);
     void Blur();
+    void PlaceSearch();
     [[nodiscard]] double NoteHeight(double card_width) const;
     [[nodiscard]] QRectF Card() const;
     [[nodiscard]] int Visible() const;
@@ -106,6 +114,8 @@ private:
     std::function<void(int)> picked;
     std::function<void(int)> focused;
     QRect keep_clear;
+    QLineEdit* search{}; ///< SetSearch's
+    std::function<QStringList(const QString&)> find;
     Sample sample;
     QPixmap behind;
     QElapsedTimer clock;

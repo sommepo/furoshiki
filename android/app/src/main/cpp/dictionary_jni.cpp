@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "android/native/jni_text.h"
 #include "dict/library.h"
 
 namespace {
@@ -24,99 +25,8 @@ namespace {
 constexpr char Field = '\x1f';
 constexpr char Record = '\x1e';
 
-std::string FromJava(JNIEnv* env, jstring text) {
-    std::string out;
-    if (text == nullptr) {
-        return out;
-    }
-    const jsize length = env->GetStringLength(text);
-    const jchar* chars = env->GetStringChars(text, nullptr);
-    if (chars == nullptr) {
-        return out;
-    }
-    struct Release {
-        JNIEnv* env;
-        jstring text;
-        const jchar* chars;
-        ~Release() {
-            env->ReleaseStringChars(text, chars);
-        }
-    } release{env, text, chars};
-    out.reserve(static_cast<std::size_t>(length) * 3);
-    for (jsize i = 0; i < length; ++i) {
-        std::uint32_t c = chars[i];
-        if (c >= 0xD800 && c <= 0xDBFF) {
-            if (i + 1 < length && chars[i + 1] >= 0xDC00 && chars[i + 1] <= 0xDFFF) {
-                c = 0x10000 + ((c - 0xD800) << 10) + (chars[i + 1] - 0xDC00);
-                ++i;
-            } else {
-                c = 0xFFFD;
-            }
-        } else if (c >= 0xDC00 && c <= 0xDFFF) {
-            c = 0xFFFD;
-        }
-        if (c < 0x80) {
-            out += static_cast<char>(c);
-        } else if (c < 0x800) {
-            out += static_cast<char>(0xC0 | (c >> 6));
-            out += static_cast<char>(0x80 | (c & 0x3F));
-        } else if (c < 0x10000) {
-            out += static_cast<char>(0xE0 | (c >> 12));
-            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (c & 0x3F));
-        } else {
-            out += static_cast<char>(0xF0 | (c >> 18));
-            out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (c & 0x3F));
-        }
-    }
-    return out;
-}
-
-jstring ToJava(JNIEnv* env, const std::string& text) {
-    std::u16string out;
-    out.reserve(text.size());
-    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
-    const std::size_t size = text.size();
-    for (std::size_t i = 0; i < size;) {
-        std::uint32_t c = bytes[i];
-        int more = 0;
-        if (c < 0x80) {
-            more = 0;
-        } else if ((c & 0xE0) == 0xC0) {
-            c &= 0x1F;
-            more = 1;
-        } else if ((c & 0xF0) == 0xE0) {
-            c &= 0x0F;
-            more = 2;
-        } else if ((c & 0xF8) == 0xF0) {
-            c &= 0x07;
-            more = 3;
-        } else {
-            c = 0xFFFD; // not UTF-8
-        }
-        ++i;
-        for (int k = 0; k < more; ++k, ++i) {
-            if (i >= size || (bytes[i] & 0xC0) != 0x80) {
-                c = 0xFFFD;
-                break;
-            }
-            c = (c << 6) | (bytes[i] & 0x3F);
-        }
-        if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
-            c = 0xFFFD;
-        }
-        if (c >= 0x10000) {
-            c -= 0x10000;
-            out += static_cast<char16_t>(0xD800 + (c >> 10));
-            out += static_cast<char16_t>(0xDC00 + (c & 0x3FF));
-        } else {
-            out += static_cast<char16_t>(c);
-        }
-    }
-    return env->NewString(reinterpret_cast<const jchar*>(out.data()), static_cast<jsize>(out.size()));
-}
+using Jni::FromJava;
+using Jni::ToJava;
 
 jbyteArray ToByteArray(JNIEnv* env, const std::string& data) {
     if (data.size() > static_cast<std::size_t>(std::numeric_limits<jsize>::max())) {
@@ -131,18 +41,6 @@ jbyteArray ToByteArray(JNIEnv* env, const std::string& data) {
         env->SetByteArrayRegion(bytes, 0, len, reinterpret_cast<const jbyte*>(data.data()));
     }
     return bytes;
-}
-
-std::vector<std::string> Strings(JNIEnv* env, jobjectArray array) {
-    std::vector<std::string> out;
-    const jsize count = array == nullptr ? 0 : env->GetArrayLength(array);
-    out.reserve(static_cast<std::size_t>(count));
-    for (jsize i = 0; i < count; ++i) {
-        auto item = static_cast<jstring>(env->GetObjectArrayElement(array, i));
-        out.push_back(FromJava(env, item));
-        env->DeleteLocalRef(item);
-    }
-    return out;
 }
 
 std::vector<std::int64_t> Ids(JNIEnv* env, jlongArray array) {
@@ -388,7 +286,7 @@ JNIEXPORT jint JNICALL DICT(uncovered)(JNIEnv* env, jclass, jlong handle) {
 JNIEXPORT jstring JNICALL DICT(findTerms)(JNIEnv* env, jclass, jlong handle, jobjectArray keys, jstring game) {
     return Guarded(env, [&]() -> jstring {
         std::string out;
-        for (const Dict::Term& term : Of(handle)->FindTerms(Strings(env, keys), FromJava(env, game))) {
+        for (const Dict::Term& term : Of(handle)->FindTerms(FromJava(env, keys), FromJava(env, game))) {
             Add(out, term.dictionary_id);
             Add(out, term.dictionary);
             Add(out, term.priority);
@@ -438,7 +336,7 @@ JNIEXPORT jbyteArray JNICALL DICT(definitions)(JNIEnv* env, jclass, jlong handle
 JNIEXPORT jstring JNICALL DICT(findMeta)(JNIEnv* env, jclass, jlong handle, jobjectArray expressions) {
     return Guarded(env, [&]() -> jstring {
         std::string out;
-        for (const Dict::Meta& meta : Of(handle)->FindMeta(Strings(env, expressions))) {
+        for (const Dict::Meta& meta : Of(handle)->FindMeta(FromJava(env, expressions))) {
             Add(out, meta.dictionary);
             Add(out, meta.frequency_mode);
             Add(out, meta.expression);

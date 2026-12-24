@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QWidget>
 #include "pad_names.h"
+#include "page_theme.h"
 
 namespace Home {
 
@@ -29,10 +30,7 @@ namespace Home {
  */
 class PadSetup : public QWidget {
 public:
-    struct Look {
-        QColor ground, raised, ink, muted, accent, rule;
-        std::function<QFont(int face, double px, double spacing)> font;
-    };
+    using Look = PageTheme;
 
     /// The third step's shortcuts, as the program keeps them (pad_shortcuts.h).
     struct Shortcuts {

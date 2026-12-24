@@ -14,9 +14,6 @@ import org.citra.citra_emu.R
 import org.citra.citra_emu.display.ScreenAdjustmentUtil
 import org.citra.citra_emu.features.settings.model.Settings
 import org.citra.citra_emu.features.settings.model.view.InputBindingSetting
-import org.citra.citra_emu.reader.ReaderSession
-import org.citra.citra_emu.reader.ReaderGlue
-import org.citra.citra_emu.reader.cursor.HoverCursor
 import org.citra.citra_emu.utils.ComboHelper
 import org.citra.citra_emu.utils.EmulationLifecycleUtil
 import org.citra.citra_emu.utils.TurboHelper
@@ -60,13 +57,11 @@ class HotkeyUtility(
                 // if this key press is ALSO associated with a hotkey that will process, skip
                 // the normal key event.
                 if (!thisKeyIsHotkey || !hotkeyIsEnabled) {
-                    // Reader fork: the button that holds the reader's cursor is not the game's.
-                    handled = ReaderGlue.onButton(button, true, HoverCursor.SOURCE_KEY) ||
-                        NativeLibrary.onGamePadEvent(
-                            keyEvent.device.descriptor,
-                            button,
-                            NativeLibrary.ButtonState.PRESSED
-                        ) || handled
+                    handled = NativeLibrary.onGamePadEvent(
+                        keyEvent.device.descriptor,
+                        button,
+                        NativeLibrary.ButtonState.PRESSED
+                    ) || handled
                 }
             }
         }
@@ -93,8 +88,6 @@ class HotkeyUtility(
             // this is a hotkey button
             if (hotkeyButtons.contains(button)) {
                 currentlyPressedButtons.remove(button)
-                // Reader fork: this hotkey is held, not pressed.
-                if (button == Hotkey.READER_CURSOR.button) HoverCursor.onHotkey(false)
                 if (!currentlyPressedButtons.any { hotkeyButtons.contains(it) }) {
                     // all hotkeys are no longer pressed
                     hotkeyIsPressed = false
@@ -108,13 +101,11 @@ class HotkeyUtility(
                         button
                     )
                 ) {
-                    // Reader fork: see handleKeyPress.
-                    handled = ReaderGlue.onButton(button, false, HoverCursor.SOURCE_KEY) ||
-                        NativeLibrary.onGamePadEvent(
-                            keyEvent.device.descriptor,
-                            button,
-                            NativeLibrary.ButtonState.RELEASED
-                        ) || handled
+                    handled = NativeLibrary.onGamePadEvent(
+                        keyEvent.device.descriptor,
+                        button,
+                        NativeLibrary.ButtonState.RELEASED
+                    ) || handled
                     currentlyPressedButtons.remove(button)
                 }
             }
@@ -160,14 +151,6 @@ class HotkeyUtility(
             Hotkey.COMBO_BUTTON.button -> {
                 ComboHelper.comboActivate(NativeLibrary.ButtonState.PRESSED)
             }
-
-            Hotkey.READER_PANEL.button -> ReaderSession.dispatch(ReaderSession.Command.TOGGLE_PANEL)
-
-            Hotkey.READER_CARD.button -> ReaderSession.dispatch(ReaderSession.Command.SENTENCE_CARD)
-
-            Hotkey.READER_BACKLOG.button -> ReaderSession.dispatch(ReaderSession.Command.BACKLOG)
-
-            Hotkey.READER_CURSOR.button -> HoverCursor.onHotkey(true)
 
             else -> {}
         }

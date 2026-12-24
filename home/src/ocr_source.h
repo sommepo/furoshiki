@@ -5,7 +5,7 @@
 
 // Capture the selected window at about four frames per second.
 // Forward stable OCR lines to the reader and retract partial lines when the
-// helper replaces them with the complete text.
+// reading replaces them with the complete text.
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -26,13 +26,13 @@ public:
 
     [[nodiscard]] About Describe() const override;
 
-    /// Begins reading `title` (by "ocr": its window and area) with the helper `helper`. False,
-    /// with `error`, when no helper's address is set or the title names no window.
-    bool Start(const Lines::Title& title, const Lines::Helper& helper, QString& error);
+    /// Begins reading `title` (by "ocr": its window and area) with what `use` says (Lines::InUse). False,
+    /// with `error`, when OCR is not set up or the title names no window.
+    bool Start(const Lines::Title& title, const Lines::OcrSettings& use, QString& error);
     void Stop();
     /// Goes on reading the same title with another window, other text areas or another engine,
-    /// as `title` and `helper` now have them.
-    void Change(const Lines::Title& title, const Lines::Helper& helper);
+    /// as `title` and `use` now have them.
+    void Change(const Lines::Title& title, const Lines::OcrSettings& use);
     /// The program whose window it is, learned while it is read: the window is found by it after
     /// its title changed.
     void SetProgram(const QString& process, const QString& path);
@@ -49,7 +49,7 @@ public:
     [[nodiscard]] const QString& Title() const {
         return title.title;
     }
-    /// For the log and the tests: whether the window is there and what the helper says.
+    /// For the log and the tests: whether the window is there and what the OCR client says.
     [[nodiscard]] QString Status() const;
     /// Human-readable status sentence for the UI.
     [[nodiscard]] QString Said() const;
@@ -57,7 +57,7 @@ public:
     [[nodiscard]] const QList<QRectF>& Boxes() const {
         return boxes;
     }
-    /// Whether that line is on the screen now, as far as the helper knows.
+    /// Whether that line is on the screen now, as far as OCR knows.
     [[nodiscard]] bool OnScreen() const {
         return on_screen;
     }
@@ -119,8 +119,8 @@ private:
     qint64 sequence{};
     qint64 began_seen{-1};
     qint64 audio_began{-1};
-    QHash<qint64, QString> handed;       ///< The helper's line IDs handed over, and their text
-    QHash<qint64, qint64> handed_audio;  ///< Audio start position per helper line ID, for replacements
+    QHash<qint64, QString> handed;       ///< The client's line IDs handed over, and their text
+    QHash<qint64, qint64> handed_audio;  ///< Audio start position per line ID, for replacements
     qint64 last_id{-1};
     QList<QRectF> boxes;
     bool on_screen{};

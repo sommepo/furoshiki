@@ -47,8 +47,8 @@ namespace Bridge = ReaderApp::SteamBridge;
 
 namespace {
 
-constexpr unsigned ValveVendor = 0x28DE;
-[[maybe_unused]] constexpr unsigned ValveProducts[] = {0x1302, 0x1304, 0x1305};
+using Bridge::ValveProducts;
+using Bridge::ValveVendor;
 
 /// Where the controller's doings go: a gamepad inside the program, and the system's mouse.
 /// Called from the thread that reads the controller.

@@ -1,0 +1,182 @@
+{
+ "source": {
+  "vndb": "v1710",
+  "fetched": "2026-12-23"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c57790",
+   "kind": "person",
+   "name": "美坂 夏希",
+   "family": "美坂",
+   "given": "夏希",
+   "reading": "みさか なつき",
+   "family_reading": "みさか",
+   "given_reading": "なつき",
+   "romaji": "Misaka Natsuki",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c57791",
+   "kind": "person",
+   "name": "風見 久音",
+   "family": "風見",
+   "given": "久音",
+   "reading": "かざみ ひさね",
+   "family_reading": "かざみ",
+   "given_reading": "ひさね",
+   "romaji": "Kazami Hisane",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c57792",
+   "kind": "person",
+   "name": "橘 琥珀",
+   "family": "橘",
+   "given": "琥珀",
+   "reading": "たちばな こはく",
+   "family_reading": "たちばな",
+   "given_reading": "こはく",
+   "romaji": "Tachibana Kohaku",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c57793",
+   "kind": "person",
+   "name": "大澤 茜",
+   "family": "大澤",
+   "given": "茜",
+   "reading": "おおさわ あかね",
+   "family_reading": "おおさわ",
+   "given_reading": "あかね",
+   "romaji": "Oosawa Akane",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c57796",
+   "kind": "person",
+   "name": "浅緋",
+   "reading": "あさひ",
+   "romaji": "Asahi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c57794",
+   "kind": "person",
+   "name": "風見 久奈",
+   "family": "風見",
+   "given": "久奈",
+   "reading": "かざみ ひさな",
+   "family_reading": "かざみ",
+   "given_reading": "ひさな",
+   "romaji": "Kazami Hisana",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c57795",
+   "kind": "person",
+   "name": "風見 雛子",
+   "family": "風見",
+   "given": "雛子",
+   "reading": "かざみ ひなこ",
+   "family_reading": "かざみ",
+   "given_reading": "ひなこ",
+   "romaji": "Kazami Hinako",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c75880",
+   "kind": "person",
+   "name": "風見 清之介",
+   "family": "風見",
+   "given": "清之介",
+   "reading": "かざみ せいのすけ",
+   "family_reading": "かざみ",
+   "given_reading": "せいのすけ",
+   "romaji": "Kazami Seinosuke",
+   "aliases": [
+    {
+     "text": "清乃介",
+     "reading": "せいのすけ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "name"
+   ]
+  },
+  {
+   "id": "person:motoki",
+   "kind": "person",
+   "name": "元樹",
+   "romaji": "",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "place:miyagou-mura",
+   "kind": "place",
+   "name": "宮合村",
+   "reading": "みやごうむら",
+   "romaji": "Miyagou-mura",
+   "aliases": [
+    {
+     "text": "宮合",
+     "reading": "みやごう"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kusakabe-jinja",
+   "kind": "place",
+   "name": "草壁神社",
+   "reading": "くさかべじんじゃ",
+   "romaji": "Kusakabe Jinja",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

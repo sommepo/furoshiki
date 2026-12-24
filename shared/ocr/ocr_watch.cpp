@@ -8,10 +8,6 @@
 
 namespace Ocr {
 
-namespace {
-constexpr int Tolerance = 18;
-}
-
 Signature Signature::Of(const Picture& picture, float left, float top, float right, float bottom) {
     Signature out;
     out.columns = Columns;
@@ -77,12 +73,15 @@ Signature Signature::Joined(const std::vector<Signature>& parts) {
     return out;
 }
 
-float Signature::ChangedShare(const Signature& other) const {
+float Signature::ChangedShare(const Signature& other, const Restless* but) const {
     if (other.columns != columns || other.rows != rows || other.cells.size() != cells.size() || other.spread.size() != spread.size()) {
         return 1.0f;
     }
     int changed = 0;
     for (size_t i = 0; i < cells.size(); ++i) {
+        if (but && but->Skips(i)) {
+            continue;
+        }
         if (std::abs(static_cast<int>(cells[i]) - static_cast<int>(other.cells[i])) > Tolerance ||
             std::abs(static_cast<int>(spread[i]) - static_cast<int>(other.spread[i])) > Tolerance) {
             ++changed;
@@ -91,8 +90,103 @@ float Signature::ChangedShare(const Signature& other) const {
     return static_cast<float>(changed) / static_cast<float>(std::max<size_t>(cells.size(), 1));
 }
 
-Watch::Verdict Watch::See(const Signature& signature, int64_t now) {
-    const bool moved = !has_last || signature.ChangedShare(last) > still_change;
+void Restless::See(const std::vector<uint8_t>& cells, const std::vector<uint8_t>& spread, int columns_, int64_t now) {
+    if (all.size() != cells.size() || columns != columns_) {
+        columns = columns_;
+        all.assign(cells.size(), {});
+        for (size_t i = 0; i < cells.size(); ++i) {
+            all[i].level.value = cells[i];
+            all[i].contrast.value = i < spread.size() ? spread[i] : uint8_t{0};
+        }
+        seen_at = now;
+        Mark();
+        return;
+    }
+    const int64_t passed = std::clamp<int64_t>(now - seen_at, 0, StepMs);
+    seen_at = now;
+    const auto often = [now](const Track& track) { return track.turned == 3 && now - track.turns[0] <= WindowMs; };
+    for (size_t i = 0; i < cells.size(); ++i) {
+        Cell& cell = all[i];
+        bool changed = Follow(cell.level, cells[i], now);
+        if (i < spread.size()) {
+            changed = Follow(cell.contrast, spread[i], now) || changed;
+        }
+        cell.quiet = changed ? 0 : cell.quiet + passed;
+        if (changed && (often(cell.level) || often(cell.contrast))) {
+            cell.restless = true;
+        } else if (cell.restless && cell.quiet >= QuietMs) {
+            cell.restless = false;
+            cell.level.turned = cell.contrast.turned = 0;
+        }
+    }
+    Mark();
+}
+
+bool Restless::Follow(Track& track, uint8_t value, int64_t now) const {
+    const int by = static_cast<int>(value) - static_cast<int>(track.value);
+    if (std::abs(by) <= tolerance) {
+        return false;
+    }
+    const int8_t way = by > 0 ? int8_t{1} : int8_t{-1};
+    if (track.way != 0 && track.way != way) {
+        track.turns = {track.turns[1], track.turns[2], now};
+        track.turned = std::min(track.turned + 1, 3);
+    }
+    track.way = way;
+    track.value = value;
+    return true;
+}
+
+void Restless::Rested() {
+    for (Cell& cell : all) {
+        if (!cell.restless) {
+            cell.level.turned = cell.contrast.turned = 0;
+        }
+    }
+}
+
+void Restless::Moved(int64_t now) {
+    for (Cell& cell : all) {
+        if (cell.restless && now - std::max(cell.level.turns[2], cell.contrast.turns[2]) >= QuietMs) {
+            cell.restless = false;
+            cell.level.turned = cell.contrast.turned = 0;
+        }
+    }
+    Mark();
+}
+
+void Restless::Mark() {
+    skipped.assign(all.size(), false);
+    const auto count = std::count_if(all.begin(), all.end(), [](const Cell& cell) { return cell.restless; });
+    if (count == 0 || count > most || columns <= 0) {
+        return;
+    }
+    const int rows = static_cast<int>(all.size()) / columns;
+    for (int row = 0; row < rows; ++row) {
+        for (int column = 0; column < columns; ++column) {
+            if (!all[static_cast<size_t>(row * columns + column)].restless) {
+                continue;
+            }
+            for (int y = std::max(0, row - 1); y <= std::min(rows - 1, row + 1); ++y) {
+                for (int x = std::max(0, column - 1); x <= std::min(columns - 1, column + 1); ++x) {
+                    skipped[static_cast<size_t>(y * columns + x)] = true;
+                }
+            }
+        }
+    }
+}
+
+Watch::Verdict Watch::See(Signature signature, int64_t now, const std::vector<bool>& hidden) {
+    if (const Signature& was = has_read ? read : last; (has_read || has_last) && was.cells.size() == signature.cells.size()) {
+        for (size_t i = 0; i < std::min(hidden.size(), signature.cells.size()); ++i) {
+            if (hidden[i]) {
+                signature.cells[i] = was.cells[i];
+                signature.spread[i] = was.spread[i];
+            }
+        }
+    }
+    restless.See(signature.cells, signature.spread, signature.columns, now);
+    const bool moved = !has_last || signature.ChangedShare(last, &restless) > still_change;
     last = signature;
     has_last = true;
     if (moved) {
@@ -100,8 +194,11 @@ Watch::Verdict Watch::See(const Signature& signature, int64_t now) {
         if (moving_since < 0) {
             moving_since = now;
         }
+        restless.Moved(now);
+    } else if (now - still_since >= settle_ms) {
+        restless.Rested();
     }
-    const bool differs = !has_read || signature.ChangedShare(read) > min_change;
+    const bool differs = !has_read || signature.ChangedShare(read, &restless) > min_change;
     if (!differs) {
         // Back to what was read (a cursor that blinks): nothing new.
         moving_since = -1;
@@ -120,6 +217,10 @@ Watch::Verdict Watch::See(const Signature& signature, int64_t now) {
     if (!told_changed && has_read) {
         told_changed = true;
         return Verdict::Changed;
+    }
+    if (early_ms > 0 && now - still_since >= early_ms && early_for != still_since) {
+        early_for = still_since;
+        return Verdict::Early;
     }
     return Verdict::Wait;
 }

@@ -69,6 +69,7 @@
   <section id="stats"></section>
   <footer id="foot">
     <nav id="tabs"></nav>
+    <button id="find-game" type="button" aria-label="Search games" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6.8" cy="6.8" r="4.6"/><path d="m10.3 10.3 4 4"/></svg></button>
     <button id="add-game" type="button" hidden>+ Add game</button>
   </footer>
   <!-- The second display with something else in front (front.js, Lower.tell): the device itself. -->
@@ -119,9 +120,21 @@
   <div id="scan"></div>
 </div>
 <!-- The CRT filter's page (crt.js). -->
-<section id="crt" hidden>
-  <div id="crt-view"><canvas id="crt-picture" aria-hidden="true"></canvas></div>
-  <div id="crt-side"><h2>CRT filter</h2><ol id="crt-rows"></ol><button id="crt-back" type="button">‹ Back</button></div>
+<section id="crt" class="side-page" hidden>
+  <div id="crt-view" class="side-view"><canvas id="crt-picture" aria-hidden="true"></canvas></div>
+  <div class="side-panel"><h2>CRT filter</h2><ol id="crt-rows" class="side-rows"></ol><button id="crt-back" class="side-back" type="button">‹ Back</button></div>
+</section>
+<!-- The popup's editor (popup-editor.js). -->
+<section id="popup-editor" class="side-page" hidden>
+  <div id="popup-view" class="side-view"><img id="popup-shot" alt="" hidden><div id="popup-words"></div><div id="popup-note"></div></div>
+  <div class="side-panel"><h2>Popup editor</h2><ol id="popup-rows" class="side-rows"></ol><button id="popup-back" class="side-back" type="button">‹ Back</button></div>
+</section>
+<!-- Recorded reading, listed to be deleted (history.js). -->
+<section id="history" hidden>
+  <header><button id="history-back" type="button"></button><div><h2 id="history-title"></h2><span id="history-sum"></span></div><nav id="history-by"><button type="button" data-by="graph"></button><button type="button" data-by="games"></button><button type="button" data-by="days"></button></nav><button id="history-all" type="button" hidden></button></header>
+  <ol id="history-rows"></ol>
+  <div id="history-graph" hidden></div>
+  <footer id="history-foot"></footer>
 </section>
 <!-- Over everything, the game page of the Neo layouts and Box Art too: outside #sheet, which Neo scales. -->
 <div id="say"></div>
@@ -133,6 +146,9 @@
 <script src="front.js"></script>
 <script src="boxart.js"></script>
 <script src="map.js"></script>
+<script src="side.js"></script>
 <script src="crt.js"></script>
+<script src="popup-editor.js"></script>
+<script src="history.js"></script>
 </body>
 </html>

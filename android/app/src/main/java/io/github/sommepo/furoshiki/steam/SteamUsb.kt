@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import io.github.sommepo.furoshiki.reader.replaceText
 
 /**
  * The Steam Controller (2026) over USB, wired or through its puck, read as the desktop's bridge
@@ -54,7 +55,10 @@ class SteamUsb(private val context: Context, private val sink: SteamPad.Sink, pr
         override fun onReceive(context: Context, intent: Intent) {
             val device = deviceOf(intent) ?: return
             when (intent.action) {
-                UsbManager.ACTION_USB_DEVICE_DETACHED -> close(device.deviceName)
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    close(device.deviceName)
+                    keepAsked(asked() - device.deviceName)
+                }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> consider(device, ask = true)
                 ACTION_PERMISSION -> if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) consider(device, ask = false)
             }
@@ -75,7 +79,10 @@ class SteamUsb(private val context: Context, private val sink: SteamPad.Sink, pr
             @Suppress("UnspecifiedRegisterReceiverFlag")
             context.registerReceiver(receiver, filter)
         }
-        for (device in usb.deviceList.values) consider(device, ask = true)
+        // Asked once while it stays connected: a "no" is not asked again by every screen.
+        val asked = asked().intersect(usb.deviceList.keys)
+        keepAsked(asked)
+        for (device in usb.deviceList.values) consider(device, ask = device.deviceName !in asked)
         // Made-up reports for testing without the controller: `adb shell am broadcast -a
         // io.github.sommepo.furoshiki.STEAM_TEST_REPORT --es hex 42…` (only the shell and the system
         // may send it: DUMP). They go the same way as the controller's.
@@ -105,6 +112,21 @@ class SteamUsb(private val context: Context, private val sink: SteamPad.Sink, pr
         }
     }
 
+    /** The question again, asked for in the settings. */
+    fun askAgain() {
+        for (device in usb.deviceList.values) consider(device, ask = true)
+    }
+
+    // The devices asked about, for the page's process and the game's alike.
+
+    private fun askedFile() = java.io.File(context.filesDir, "steam-asked")
+
+    private fun asked(): Set<String> = runCatching { askedFile().readLines().filter { it.isNotEmpty() }.toSet() }.getOrDefault(emptySet())
+
+    private fun keepAsked(names: Set<String>) {
+        if (names != asked()) askedFile().replaceText(names.joinToString("\n"))
+    }
+
     fun stop() {
         if (!started) return
         started = false
@@ -117,12 +139,16 @@ class SteamUsb(private val context: Context, private val sink: SteamPad.Sink, pr
         if (!started || !isSteamController(device) || device.deviceName in open) return
         if (!usb.hasPermission(device)) {
             if (ask) {
+                keepAsked(asked() + device.deviceName)
                 val intent = Intent(ACTION_PERMISSION).setPackage(context.packageName)
                 val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 usb.requestPermission(device, PendingIntent.getBroadcast(context, 0, intent, flags))
             }
             return
         }
+        // Allowed: only a "no" is remembered, or the question would not come back after a restart of
+        // the device, which forgets the permission and may give the controller the same name.
+        keepAsked(asked() - device.deviceName)
         val connection = usb.openDevice(device) ?: return
         val opened = Opened(device, connection)
         for (index in 0 until device.interfaceCount) {
@@ -229,7 +255,7 @@ class SteamUsb(private val context: Context, private val sink: SteamPad.Sink, pr
     }
 
     private fun lizardOff(connection: UsbDeviceConnection, face: UsbInterface) {
-        val message = SteamPad.LIZARD_OFF.copyOf(SteamPad.FEATURE_LENGTH)
+        val message = SteamPad.lizardOff()
         // SET_REPORT of a feature report: its ID (1) in the value's low byte, the whole report as data.
         connection.controlTransfer(0x21, 0x09, (3 shl 8) or 1, face.id, message, message.size, 300)
     }
@@ -250,7 +276,7 @@ class SteamUsb(private val context: Context, private val sink: SteamPad.Sink, pr
         const val ACTION_TEST_REPORT = "io.github.sommepo.furoshiki.STEAM_TEST_REPORT"
 
         fun isSteamController(device: UsbDevice): Boolean =
-            device.vendorId == SteamPad.VENDOR && device.productId in SteamPad.PRODUCTS
+            SteamPad.isSteamController(device.vendorId, device.productId)
 
         private fun endpoint(face: UsbInterface, direction: Int): UsbEndpoint? = (0 until face.endpointCount)
             .map { face.getEndpoint(it) }

@@ -174,7 +174,7 @@ corner (`SessionSummary`).
   through the real JIT on small ARM and Thumb programs; and the bundled SMT IV profile
   against made-up messages, with the calls the game makes in the order it makes them.
   `Engine::StartDetached` runs the engine without an emulated system for this.
-- `tools/reader/test-android.sh` — JVM tests, no device. Pure logic (rules, tracker,
+- `../android/tools/test.sh` (Furoshiki's) — JVM tests, no device. Pure logic (rules, tracker,
   deinflection, card building), SQLite and dictionary import under Robolectric, the
   WebSocket server and AnkiConnect client against real sockets, and the overlay and
   screens laid out and drawn by Robolectric's native graphics and driven by real touch

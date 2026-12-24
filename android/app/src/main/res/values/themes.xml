@@ -102,30 +102,30 @@
         <item name="isLightTheme">false</item>
     </style>
     <style name="ThemeOverlay.Reader.Paper" parent="">
-        <item name="colorPrimary">#237a52</item>
+        <item name="colorPrimary">#1a653f</item>
         <item name="colorOnPrimary">#e8e3d6</item>
         <item name="colorPrimaryContainer">#dcd6c6</item>
         <item name="colorOnPrimaryContainer">#18362a</item>
-        <item name="colorSecondary">#587366</item>
+        <item name="colorSecondary">#3b5447</item>
         <item name="colorOnSecondary">#e8e3d6</item>
         <item name="colorSecondaryContainer">#dcd6c6</item>
         <item name="colorOnSecondaryContainer">#18362a</item>
-        <item name="colorTertiary">#237a52</item>
+        <item name="colorTertiary">#1a653f</item>
         <item name="android:colorBackground">#e8e3d6</item>
         <item name="colorSurface">#e8e3d6</item>
         <item name="colorOnSurface">#18362a</item>
-        <item name="colorOnSurfaceVariant">#587366</item>
+        <item name="colorOnSurfaceVariant">#3b5447</item>
         <item name="colorSurfaceVariant">#dcd6c6</item>
         <item name="colorSurfaceContainer">#dcd6c6</item>
         <item name="colorSurfaceContainerHigh">#dcd6c6</item>
         <item name="colorSurfaceContainerHighest">#cfc8b6</item>
-        <item name="colorOutline">#95a69c</item>
-        <item name="colorOutlineVariant">#95a69c</item>
+        <item name="colorOutline">#73877c</item>
+        <item name="colorOutlineVariant">#73877c</item>
         <item name="android:textColorPrimary">#18362a</item>
-        <item name="android:textColorSecondary">#587366</item>
-        <item name="android:textColorHint">#587366</item>
+        <item name="android:textColorSecondary">#3b5447</item>
+        <item name="android:textColorHint">#3b5447</item>
         <item name="android:editTextColor">#18362a</item>
-        <item name="colorControlNormal">#587366</item>
+        <item name="colorControlNormal">#3b5447</item>
         <item name="isLightTheme">true</item>
     </style>
     <style name="ThemeOverlay.Reader.Nocturne" parent="">

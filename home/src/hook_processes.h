@@ -61,6 +61,8 @@ void GiveWindows(QList<Program>& programs, const QList<WindowOf>& windows, const
 [[nodiscard]] quint32 SteamAppOf(qint64 pid, const QString& proc = QStringLiteral("/proc"));
 /// The running program of that file name (as a title remembers it), the newest if several.
 [[nodiscard]] std::optional<Program> ProgramNamed(const QString& name);
+/// The same, of programs already listed.
+[[nodiscard]] std::optional<Program> ProgramNamed(const QString& name, const QList<Program>& programs);
 /// Whether the process is still there.
 [[nodiscard]] bool Runs(qint64 pid);
 /// The program a window of this computer is of (Windows::Entry's handle, else its title as a

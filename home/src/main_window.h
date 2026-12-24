@@ -6,12 +6,14 @@
 #include <QLockFile>
 #include <QPointer>
 #include "saves_index.h"
+#include "state_picture.h"
 #include "controller_map.h"
 #include "pc_keys.h"
 #include "pc_face_click.h"
 #include "anki_box.h"
 #include "crt_menus.h"
 #include "crt_page.h"
+#include "popup_editor.h"
 #include "dictionary_shelf.h"
 #include "companion_window.h"
 #include "game_overlays.h"
@@ -22,6 +24,7 @@
 // over it. Built with HOME_CORES; without it Furoshiki's page is the window by itself.
 
 #include <atomic>
+#include <QHash>
 #include <functional>
 #include <map>
 #include <memory>
@@ -36,6 +39,7 @@
 #include "updater.h"
 #endif
 #include "core_library.h"
+#include "ocr_engines.h"
 #include "core_manifest.h"
 #include "core_shelf.h"
 #include "core_session.h"
@@ -68,6 +72,7 @@ class PreviewShots;
 }
 
 class HomeWindow;
+class OftenWords;
 class SavesPanel;
 
 /// The widget a core draws the game into: a native window of its own, painted by nobody but
@@ -95,10 +100,15 @@ public:
     void SetRightButtonGameMenu(bool game_menu) {
         right_button_game_menu = game_menu;
     }
+    /// A new window of the system's in place of this one, with the same size and place. Only while
+    /// no core draws in it.
+    void RenewWindow();
 
 signals:
     void Resized();
     void MenuWanted();
+    /// Escape: the popup closes, or the Game menu opens.
+    void BackWanted();
     void ReadAskedWanted();
     void ReaderMenuWanted();
     void FullScreenWanted();
@@ -166,6 +176,9 @@ private:
     };
     /// The core for this app (or, with none, for this file's type), loaded once.
     Loaded* CoreFor(const QString& app, const QString& path, QString& error);
+    /// The console and the ID, as its settings and the library have them, of a game known by the
+    /// reader's ID alone (console_rules.h, PlaceOfGame).
+    [[nodiscard]] std::pair<QString, QString> PlaceOfGame(const QString& id) const;
     /// The core stored with a game's library entry, by its file; empty when none is.
     [[nodiscard]] QString StoredCoreOf(const QString& path) const;
     /// Empty when the game's script can run on the core chosen for it; else why it is passed over.
@@ -203,10 +216,20 @@ private:
     /// Where a console's games keep their own saves inside its saves folder, as save sync looks
     /// at them (the PSP's PSP/SAVEDATA, the 3DS's SD card titles, the Vita's memory card).
     [[nodiscard]] static QString SavedataOf(const QString& key, const QString& saves);
+    /// Brings PSP saves that an earlier copy put where the core does not look to where it does.
+    void RepairPspSaves();
+    QString psp_repaired; ///< the save folder it has looked at in this run
     /// Settings › Saves (saves_panel.h): its consoles, playing from a state and save sync.
     void SetUpSaves();
     /// Settings › Saves: chooses the folder `key`'s games keep their saves in, or Furoshiki's own.
     void ChooseSaveFolder(SavesPanel* saves, const QString& key);
+    /// The folder `key`'s saves are in with `folder` chosen for them, or with none (empty).
+    [[nodiscard]] QString SaveFolderWith(const QString& key, const QString& app, const QString& folder);
+    /// Asks whether the saves are copied to `folder` (empty: Furoshiki's own) before it is used.
+    void AskCopySaves(SavesPanel* saves, const QString& key, const QString& name, const QString& app, const QString& folder);
+    /// Whether that console's core has its save folder in hand, so that it can't be changed now;
+    /// the page then says what to do first.
+    [[nodiscard]] bool SaveFolderInUse(const QString& key, const QString& name);
     /// Makes `folder` (empty: Furoshiki's own) `key`'s save folder, copying the saves there first if asked.
     void UseSaveFolder(SavesPanel* saves, const QString& key, const QString& name, const QString& app, const QString& folder,
                        bool copy);
@@ -235,6 +258,14 @@ private:
     [[nodiscard]] Home::CrtPage::Source CrtPreview(const Home::CrtPage::Target& target) const;
     /// The popup's settings (popup_style.h) on every console's list, its CSS files as choices.
     void AddPopupSettings();
+    /// The popup's editor (popup_editor.h), over the pages, or over a game's.
+    void SetUpPopupEditor();
+    void OpenPopupEditor();
+    void PopupSettingsChanged(); ///< The popup's settings were kept: what shows them shows them again
+    /// Settings › Popup › Style files, and the two settings of some lines' length.
+    void ImportPopupStyle();
+    void ExportPopupStyle();
+    void EditPopupText(const QString& key, const QString& title, const QString& hint);
     /// Where the Popup page reads and writes the popup's settings (PopupStyle::PageLayer, for the
     /// game playing), and the key of one of its rows (empty: not the popup's).
     [[nodiscard]] PopupStyle::Layer PopupPageLayer() const;
@@ -250,12 +281,13 @@ private:
     /// Queries the paired save sync service for companion service addresses (services.h).
     /// When `say` is true, displays the result on the home page.
     void AskHomeServer(bool say);
-#ifndef HOME_PUBLIC
-    /// Asks the Files page for another build of the program (updater.h): the dev line's.
+    /// Asks for a newer program: a published one asks GitHub (release_notice.h), the dev line's
+    /// the Files page (updater.h). `say`: the user asked, and is told either way.
     void CheckUpdate(bool say);
+#ifndef HOME_PUBLIC
     Home::Updater::Offer update_offer;
-    QString update_said{QStringLiteral("CHECK NOW")};
 #endif
+    QString update_said{QStringLiteral("CHECK NOW")};
     QPointer<SettingsWindow> settings_window;
 #ifndef READER_NO_SAVE_SYNC
     QStringList sync_folders; ///< Save sync's notes folder of each console started
@@ -272,14 +304,26 @@ private:
     /// apps' files name, the folders the settings name, and where games were played; each file
     /// of the core's types that it says is a game with a text profile. Then WriteOwnFile.
     void FindGames();
+    /// Remembers the game folders found by themselves (library/found_folders).
+    void KeepFoundFolders(const QStringList& found);
     /// The games found (FindGames), on the page and in the program's files.
-    void ShowFoundGames(const std::map<QString, QList<OwnGame>>& found);
+    void ShowFoundGames(const std::map<QString, QList<OwnGame>>& found, std::map<QString, PictureFolders>& pictures);
+    bool games_shown{}; ///< ShowFoundGames ran once
     /// The game scripts window for one console (the CONSOLES page's row): that console's list,
     /// with no game of another console running; the games are looked for again after it.
     void OpenGameScripts(const QString& key);
     /// Furoshiki's file for a console the program plays (apps/reader-home-<key>.json, the
     /// format every reader app writes): its games, and with `stats` what was read of them.
-    void WriteOwnFile(const QString& key, bool stats, bool scanned = false);
+    void WriteOwnFile(const QString& key, bool stats, bool scanned = false, PictureFolders* read = nullptr);
+    /// A game whose file is not where the library has it: the player may show where it went, or
+    /// have the game folders looked through again. False when it is not such a game.
+    bool OfferLocate(const QString& app, const QString& path);
+    /// `file` taken as the missing game's, once it is known to be that game; then it is played.
+    void LocateAt(const QString& file);
+    void MoveGame(const QString& file);
+    /// What was kept of a game under its file's old place (its resume note, the disc it was left
+    /// on) goes to the new one.
+    void CarryPlace(const QString& key, const QString& id, const QString& from, const QString& to);
     /// A game played here is kept in program/games.json, so that it stays listed.
     void RememberGame(const QString& key, const QString& id, const QString& path);
     void ShowGame(bool shown);
@@ -295,6 +339,8 @@ private:
     /// Updates the popup's controller button labels for the active controller (including trigger
     /// labels on tabs while reading).
     void SetPopupKeys();
+    /// The controller's letters for the popup's marks; `reading`: as in Lookup mode, where the triggers change tabs.
+    [[nodiscard]] QJsonObject PopupKeys(bool reading) const;
     /// The triggers by the controller's own words (LT RT, L2 R2, ZL ZR).
     [[nodiscard]] QStringList TriggerWords() const;
     /// The controller button that says the popup's word: the stick click that neither starts
@@ -338,6 +384,7 @@ private:
     void CloseGamePicker();
     QPointer<Home::ChoicePicker> game_picker;
     QPointer<Home::GameBacklogOverlay> backlog_overlay;
+    Home::OftenWords* often_words{}; ///< Made at its first use; the page owns it
     QPointer<Home::GameBacklogOverlay> companion_backlog; ///< The companion's Backlog tab, while it has one
 #ifndef READER_NO_EXPLAIN
     QPointer<Home::GameExplainOverlay> explain_overlay;
@@ -372,6 +419,7 @@ private:
     /// Whether the running core runs as fast as it can (Fast forward), and the switch.
     [[nodiscard]] bool CanFastForward() const;
     void SetFastForward(bool on);
+    void NormalSpeed(); ///< Ends fast forward, with nothing said
     void SaveStateTo(int slot);
     void LoadStateFrom(int slot);
     void LoadChosenState();
@@ -399,6 +447,8 @@ private:
     void TakeOthersStats();
     /// The statistics changed under the page (reading time tidied): its files made again and sent.
     void StatsChanged();
+    /// The statistics record written into every console's file among the apps'.
+    void WriteOwnStats();
     /// The development channel's commands for what the menu does (reader_host.cpp asks).
     bool ProgramCommand(const QString& name, const QStringList& parts, const std::function<void(const QString&)>& reply);
 
@@ -407,7 +457,7 @@ private:
     /// A page script's commands for the lines and the strip (HomeWindow::SetScriptCommands).
     bool LinesCommand(const QString& word, const QString& rest);
     /// The lines' file of the page (apps/reader-home-lines.json) with what was read of them.
-    void WriteLinesFile();
+    void WriteLinesFile(bool stats = false); ///< `stats`: with what was read, also before the reader was used
     class LineSource* lines{};
     /// A title read by a hook Furoshiki starts itself (hook_source.h), and the programs seen
     /// running that such titles are hooked in.
@@ -448,15 +498,24 @@ private:
         QString app;
         QString key;
     };
+    struct MissingFile {
+        QString key, app, id, title, path;
+    } missing_file; ///< The game OfferLocate asked about
+    bool find_after_game{}; ///< A game was found in another folder: its neighbours are looked for once it ends
     PendingPlay pending_play; ///< A game waiting for its missing core to be installed from Settings › Cores
     /// Where a game's text is, asked once as a console's game no script reads first runs: at once, when
     /// the first line is read, or not at all (the lower third then). `added`: from Add game.
     void AskWhereText(bool added);
     void ShowWhereText(const QString& id);
+    /// The built-in OCR engine that would read, when it is one to download that is not here yet.
+    [[nodiscard]] static std::optional<OcrEngines::Engine> EngineToGet();
+    /// Downloads it while the game goes on; OCR then starts and asks where the text is.
+    void GetOcrEngine();
+    QPointer<OcrEngines::Download> ocr_download;
     void AreaAtFirstLine(const QString& text);
     QString area_on_text; ///< The game whose text area is asked for at its first line read
     QString ocr_pending;  ///< A game's file the wizard asked to be read by OCR: added once it says which game it is
-    QString ocr_said;     ///< What was last said of the helper over the game (each state once)
+    QString ocr_said;     ///< What was last said of OCR over the game (each state once)
     /// The wizard's: the game of `path` (a console's key, or none) goes on the shelf read by OCR and plays.
     bool AddCoreOcrGame(const QString& console, const QString& path);
     /// Whether a script reads the game of that ID.
@@ -507,7 +566,7 @@ private:
     /// The engine or service OCR reads with, as the companion's row says it.
     [[nodiscard]] QString OcrEngineShown() const;
     /// The OCR engines to choose from in the companion; `use` has the one chosen read at once.
-    QList<CompanionWindow::Actions::Option> CompanionEngines(const std::function<void(const Lines::Helper& now)>& use);
+    QList<CompanionWindow::Actions::Option> CompanionEngines(const std::function<void(const Lines::OcrSettings& now)>& use);
     /// The open windows to choose from for the game read by OCR.
     QList<CompanionWindow::Actions::Option> CompanionWindows();
     /// Changes how the game read by OCR is kept and goes on reading it with that.
@@ -549,6 +608,8 @@ private:
     HomeWindow* home{};
     QPointer<Home::CrtPage> crt_page; ///< Settings › Display › CRT filter, over the pages
     QPointer<Home::CrtMenus> crt_menus;
+    uint32_t popup_pad_script{}; ///< Buttons a page script holds in the editor's try-out (popup-pad)
+    QPointer<Home::PopupEditor> popup_editor; ///< Settings › Popup › Popup editor, over the pages
     Home::Art::PreviewShots* crt_shots{}; ///< Screenshots for the filter's page while no game is under it
     QImage crt_game_picture; ///< The game under the page, as it stood when that was opened
     QPointer<Home::AnkiBox> anki_box; ///< Settings › Anki › Anki setup, drawn over the pages
@@ -558,7 +619,9 @@ private:
     QTimer* popup_preview_timer{};
     QRect popup_preview_place;
     QString popup_preview_shown;
-    QString popup_preview_override_theme;
+    /// What the open list of styles is on, shown before it is taken.
+    std::optional<PopupStyle::Choice> popup_preview_trying;
+    void PlacePopupPreview(const QRect& place); ///< Empty: none shown
     void ShowPopupPreview();
     /// The preview drawn a moment later, once the steps of a held key have stopped coming.
     void ShowPopupPreviewSoon();
@@ -572,14 +635,16 @@ private:
     std::unique_ptr<Home::ScriptShelf> script_shelf;         ///< Settings › Game scripts' work
     std::unique_ptr<Home::CoreShelf> core_shelf;             ///< Settings › Cores' work
     /// Held while this program runs, so that a second one leaves the cores folder's pending
-    /// changes to it (core_store.h, ApplyPending).
+    /// changes to it (core_folder.h, ApplyPending).
     std::unique_ptr<QLockFile> instance_lock;
     /// Cores that were being started when the program stopped last: not loaded again unless a
     /// game of theirs is started.
     QSet<QString> crashed_cores;
     bool starting_game{}; ///< A game is being started by the user (CoreFor from StartGame)
     Loaded* current{};
+    bool game_open{}; ///< From a game's start until its screen goes; `current` outlives the game
     QTimer pads_timer;
+    QElapsedTimer polled; ///< Since the controllers were last asked (PollPads)
     QTimer stats_timer; ///< SendStats every few minutes while a game is read
     std::mutex pads_mutex;
     static constexpr int MaxPorts = 8;
@@ -592,6 +657,8 @@ private:
     QSet<int> pads_pressed;      ///< Pads a press was seen from (said in the log once)
     QSet<int> pads_unmapped;     ///< Joysticks without a mapping, said in the log once each
     QSet<QString> bundled_mappings; ///< The GUIDs the bundled database maps (for the log)
+    bool pads_ready{};              ///< SDL's controllers can be asked (StartControllers has ended)
+    QThread* pads_thread{};         ///< Where SDL was started, on Windows
     /// The controller in use, as the controller screen names it: SDL's name, or empty.
     [[nodiscard]] QString PadInUseName() const;
     /// SDL's controllers opened as they come and closed as they go, each said in the log once.
@@ -643,10 +710,16 @@ private:
     QList<Addon> addons;            ///< The game add-ons found when the program started
     Companions* companions{};       ///< Their companions that run
     std::map<QString, QList<OwnGame>> own_games; ///< By console: found and played
+    /// The scan for games under way (FindGames): a later one, or the window's end, gives it up.
+    std::shared_ptr<std::atomic<int>> scan_number{std::make_shared<std::atomic<int>>(0)};
+    QHash<QString, QString> core_names; ///< The core that plays a game, by app and path, once asked
+    /// The page reads the apps' files again. Any thread.
+    static void RefreshLater(const QPointer<MainWindow>& window);
     std::map<QString, QList<OwnGame>> unscripted; ///< By console: found, but no script reads them
     int pad_style{};                ///< Active controller button style for page footers (pad_names.family)
     QString announce_console;       ///< The console whose games the page is told of once they are next found
     QString playing;                ///< The file of the game being played
+    QString playing_chosen;         ///< The file of its library entry: another disc's where a later one is in
     QStringList playing_discs;      ///< Its discs (Discs): the one started first, then the others in order
     class GuideOverlay* guide_overlay{}; ///< (dev line) The guide's next step over the game (guide_window.h)
     /// The controller map over the window while it is open (controller_screen.h), and the
@@ -676,7 +749,6 @@ private:
     std::function<void(bool)> resume_saved; ///< Waiting for the resume state's state_done
     [[nodiscard]] bool ResumeOn() const;
     [[nodiscard]] QString ResumeNote() const;
-    [[nodiscard]] qint64 NewestSave() const;
     /// Where the running game keeps its own saves, as its core says.
     [[nodiscard]] std::vector<Saves::SaveSpot> SaveSpots() const;
     /// Saves the resume state and waits for the core's answer, `wait_ms` at most. False with
@@ -703,12 +775,14 @@ private:
     /// the state it belongs to is written (PictureDone).
     void GrabStatePicture(int slot, int size);
     void PictureDone(int slot, bool saved);
-    QHash<int, QStringList> staged_pictures; ///< By slot, oldest request first
+    QHash<int, QList<std::shared_ptr<Home::StatePictureFile>>> staged_pictures; ///< By slot, oldest request first
     quint64 picture_request{0};
+    QString window_core; ///< The core that last drew in the game's window, by its key
     /// Renames a game's states written under its file name alone to the names with its ID, when
     /// no other game of the console has a file of that name.
     void AdoptOldStates(const QString& key, const QString& id, const QString& path);
-    void NoteResume();
+    /// The file of the disc that is in: `playing`, or another disc of the game.
+    [[nodiscard]] QString PlayingDisc() const;
     void LoadResume();
     /// Whether the player is asked: on quitting, whether the place is kept; on starting, whether
     /// the game goes on from it.
@@ -730,6 +804,8 @@ private:
     std::map<QString, QString> system_folders; ///< By console: the system folder its core was given
     /// Returns required system files (BIOS, keys) for a console and whether they are present.
     [[nodiscard]] HomeWindow::ConsoleSetup SetupOf(const QString& key) const;
+    /// Anki's decks, or `make` made there, asked on a thread of its own; `then` runs here.
+    void AskAnkiDecks(const QString& make, std::function<void(const QStringList& decks, const QString& problem)> then);
     /// The page's list of each console's games (for a game's own settings).
     void ShowConsoleGames(const QString& key);
     /// The sound of a core that has no output of its own (main_window.cpp, SoundOut).

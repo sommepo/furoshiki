@@ -18,11 +18,11 @@ class PopupBlurTest {
     @Test
     fun theBlurIsOnWhereThePopupIsSeeThrough() {
         // The look's opacity under 100, whatever the look.
-        assertTrue(PopupBlur.on("kon-neo", 80))
+        assertTrue(PopupBlur.on("kumihan", 80))
         assertTrue(PopupBlur.on("paper", 20))
         // A solid look at its own opacity (Android's 100, the desktop's 0) has none.
-        assertFalse(PopupBlur.on("kon-neo", 100))
-        assertFalse(PopupBlur.on("kon-neo", 0))
+        assertFalse(PopupBlur.on("kumihan", 100))
+        assertFalse(PopupBlur.on("kumihan", 0))
         // The looks that are see-through themselves.
         for (theme in listOf("glass", "kuro", "furoshiki")) {
             assertTrue(theme, PopupBlur.on(theme, 100))

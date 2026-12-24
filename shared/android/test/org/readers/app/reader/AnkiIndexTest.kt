@@ -86,6 +86,16 @@ class AnkiIndexTest {
     }
 
     @Test
+    fun asksForFewerNotesWhenAnAnswerIsTooLarge() {
+        for (i in 1L..450L) set(i, DECK, "word$i")
+        stub.largestPage = 60
+        val index = AnkiIndex()
+        index.fill(AnkiConnectClient(stub.url, ""), source, 1000)
+        assertEquals(450, index.size)
+        assertEquals("200 and 100 are too many, then nine of 50", 11, stub.received("notesInfo").size)
+    }
+
+    @Test
     fun readsWhatChangedAndKeepsWhatAnkiSays() {
         set(1, DECK, "猫")
         set(2, DECK, "犬")
@@ -111,7 +121,9 @@ class AnkiIndexTest {
         assertEquals(AnkiIndex.Answer.ABSENT, index.find(source, "猫").answer)
 
         index.add(source, "魚", 77)
-        assertEquals(listOf(77L), index.find(source, "魚").notes)
+        index.add(source, "魚", 78)
+        index.remove(78)
+        assertEquals("the older note of the word stays", listOf(77L), index.find(source, "魚").notes)
         index.learn(source, "虫", listOf(88L, 89L))
         assertEquals(listOf(88L, 89L), index.find(source, "虫").notes)
     }

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Flycast Reader fork contributors (from the Flycast Reader fork)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QRegularExpression>
 #include <catch2/catch_test_macros.hpp>
 #include "reader/desktop/anki.h"
 #include "reader/desktop/card_builder.h"
@@ -211,6 +212,38 @@ TEST_CASE("CardBuilder: a first setup's deck and note type", "[reader][cards]") 
     REQUIRE(CardBuilder::ChooseDeck({QStringLiteral("Default")}) == QStringLiteral("Default"));
     REQUIRE(CardBuilder::ChooseDeck({}).isEmpty());
 
+    // The definitions chosen in the popup come first, and are the only ones where one is asked for.
+    CardContext card;
+    ReaderApp::LookupResult word;
+    word.expression = Q(u"猫");
+    for (const auto& [dictionary, gloss] : {std::pair{"A", "one"}, std::pair{"A", "two"}, std::pair{"B", "three"}, std::pair{"C", "four"}}) {
+        ReaderApp::TermEntry entry;
+        entry.dictionary = QString::fromUtf8(dictionary);
+        entry.glossary_json = QStringLiteral("[\"%1\"]").arg(QString::fromUtf8(gloss));
+        word.entries.append(entry);
+    }
+    card.dictionary_categories = {{QStringLiteral("A"), QStringLiteral("bilingual")}, {QStringLiteral("B"), QStringLiteral("exclude")},
+                                  {QStringLiteral("C"), QStringLiteral("monolingual")}};
+    const auto one = [&](const char* marker) {
+        QString text = CardBuilder::Build({{QStringLiteral("F"), QString::fromUtf8(marker)}}, card).value(QStringLiteral("F"));
+        return text.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
+    };
+    card.word = word;
+    REQUIRE(one("{glossary-first}") == QStringLiteral("(A) one(A) two"));
+    card.word = CardBuilder::Pick(word, {2});
+    REQUIRE(one("{glossary-first}") == QStringLiteral("(B) three"));
+    REQUIRE(one("{popup-selection-text}") == QStringLiteral("(B) three"));
+    REQUIRE(one("{glossary}") == QStringLiteral("(B) three(A) one(A) two(C) four"));
+    REQUIRE(one("{monolingual-definition-fallback}") == QStringLiteral("(B) three"));
+    REQUIRE(one("{monolingual-definition}") == QStringLiteral("(C) four"));
+    card.word = CardBuilder::Pick(word, {1});
+    REQUIRE(one("{bilingual-definition}") == QStringLiteral("(A) two"));
+
+    // A game's own deck, inside the usual one, and where a word is then looked for.
+    REQUIRE(CardBuilder::GameDeck(QStringLiteral("Mining"), QStringLiteral(" Fate::stay  night")) == QStringLiteral("Mining::Fate:stay night"));
+    REQUIRE(CardBuilder::ScopeOf(QStringLiteral("Mining::CLANNAD"), QStringLiteral("Mining")) == QStringLiteral("Mining"));
+    REQUIRE(CardBuilder::ScopeOf(QStringLiteral("Other"), QStringLiteral("Mining")) == QStringLiteral("Other"));
+
     const QStringList types{QStringLiteral("Basic"), QStringLiteral("Cloze"), QStringLiteral("Lapis"), QStringLiteral("Sentence cards")};
     const auto fields = [](const QString& type) {
         return type == QStringLiteral("Lapis")            ? QStringList{QStringLiteral("Expression"), QStringLiteral("ExpressionReading"), QStringLiteral("MainDefinition"), QStringLiteral("Sentence")}
@@ -290,6 +323,24 @@ TEST_CASE("CardBuilder: one dictionary's definitions", "[reader][cards]") {
     REQUIRE(One(QStringLiteral("{single-glossary-dict-c}"), card).isEmpty());
     REQUIRE(One(QStringLiteral("x{single-glossary-dict-c}y"), card) == QStringLiteral("xy"));
     REQUIRE(CardBuilder::MarkersIn({Q(u"{single-glossary-明鏡国語辞典-第三版}{audio}")}).contains(QStringLiteral("audio")));
+}
+
+TEST_CASE("CardBuilder: a marker stays with a dictionary whose title has its date", "[reader][cards]") {
+    CardContext card = WordCard();
+    card.word->entries[0].dictionary = QStringLiteral("Jitendex.org [2026-11-23]");
+    card.word->frequencies[0].dictionary = QStringLiteral("Freq [2026-11-23]");
+    for (const char* suffix : {"", "-brief", "-no-dictionary"}) {
+        const QString said = One(QStringLiteral("{single-glossary-jitendexorg-2026-10-23%1}").arg(QLatin1String(suffix)), card);
+        CHECK(said.contains(QStringLiteral("to eat")));
+        CHECK_FALSE(said.contains(Q(u"食物")));
+    }
+    CHECK(One(QStringLiteral("{single-frequency-freq-2026-10-23}"), card) == QStringLiteral("800"));
+    CHECK(One(QStringLiteral("{single-glossary-dict-b-2026-10-23}"), card).contains(Q(u"食物")));
+    CHECK(One(QStringLiteral("{single-glossary-dict-2026-10-23}"), card).isEmpty());
+    // Both are installed, and the one meant has nothing for this word.
+    card.dictionary_titles = {QStringLiteral("Jitendex.org [2026-10-23]"), QStringLiteral("Jitendex.org [2026-11-23]")};
+    CHECK(One(QStringLiteral("{single-glossary-jitendexorg-2026-10-23}"), card).isEmpty());
+    CHECK(One(QStringLiteral("{single-glossary-jitendexorg-2026-09-23}"), card).contains(QStringLiteral("to eat")));
 }
 
 TEST_CASE("CardBuilder: definitions by a dictionary's category", "[reader][cards]") {

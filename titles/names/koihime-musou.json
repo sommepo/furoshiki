@@ -1,0 +1,863 @@
+{
+ "source": {
+  "vndb": "v369",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c204",
+   "kind": "person",
+   "name": "北郷一刀",
+   "reading": "ほんごうかずと",
+   "romaji": "Hongou Kazuto",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19318",
+   "kind": "person",
+   "name": "賈 駆",
+   "family": "賈",
+   "given": "駆",
+   "reading": "か く",
+   "family_reading": "か",
+   "given_reading": "く",
+   "romaji": "Ka Ku",
+   "aliases": [
+    {
+     "text": "詠",
+     "reading": "えい"
+    },
+    {
+     "text": "賈 文和",
+     "reading": "か ぶんわ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19321",
+   "kind": "person",
+   "name": "呂 布",
+   "family": "呂",
+   "given": "布",
+   "reading": "りょ ふ",
+   "family_reading": "りょ",
+   "given_reading": "ふ",
+   "romaji": "Ryo Fu",
+   "aliases": [
+    {
+     "text": "呂 奉先",
+     "reading": "りょ ほうせん"
+    },
+    {
+     "text": "恋",
+     "reading": "れん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19322",
+   "kind": "person",
+   "name": "周 瑜",
+   "family": "周",
+   "given": "瑜",
+   "reading": "しゅう ゆ",
+   "family_reading": "しゅう",
+   "given_reading": "ゆ",
+   "romaji": "Shuu Yu",
+   "aliases": [
+    {
+     "text": "冥琳",
+     "reading": "めいりん"
+    },
+    {
+     "text": "周 公謹",
+     "reading": "しゅう こうきん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19324",
+   "kind": "person",
+   "name": "董 卓",
+   "family": "董",
+   "given": "卓",
+   "reading": "とう たく",
+   "family_reading": "とう",
+   "given_reading": "たく",
+   "romaji": "Tou Taku",
+   "aliases": [
+    {
+     "text": "月",
+     "reading": "ゆえ"
+    },
+    {
+     "text": "董 仲穎",
+     "reading": "とう ちゅうえい"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c203",
+   "kind": "person",
+   "name": "張 飛",
+   "family": "張",
+   "given": "飛",
+   "reading": "ちょう ひ",
+   "family_reading": "ちょう",
+   "given_reading": "ひ",
+   "romaji": "Chou Hi",
+   "aliases": [
+    {
+     "text": "張 翼徳",
+     "reading": "ちょう よくとく"
+    },
+    {
+     "text": "鈴々",
+     "reading": "りんりん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c214",
+   "kind": "person",
+   "name": "馬 超",
+   "family": "馬",
+   "given": "超",
+   "reading": "ば ちょう",
+   "family_reading": "ば",
+   "given_reading": "ちょう",
+   "romaji": "Ba Chou",
+   "aliases": [
+    {
+     "text": "翠",
+     "reading": "すい"
+    },
+    {
+     "text": "馬 孟起",
+     "reading": "ば もうき"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c217",
+   "kind": "person",
+   "name": "関 羽",
+   "family": "関",
+   "given": "羽",
+   "reading": "かん う",
+   "family_reading": "かん",
+   "given_reading": "う",
+   "romaji": "Kan U",
+   "aliases": [
+    {
+     "text": "愛紗",
+     "reading": "あいしゃ"
+    },
+    {
+     "text": "関 雲長",
+     "reading": "かん うんちょう"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c219",
+   "kind": "person",
+   "name": "曹 操",
+   "family": "曹",
+   "given": "操",
+   "reading": "そう そう",
+   "family_reading": "そう",
+   "given_reading": "そう",
+   "romaji": "Sou Sou",
+   "aliases": [
+    {
+     "text": "曹 孟徳",
+     "reading": "そう もうとく"
+    },
+    {
+     "text": "華琳",
+     "reading": "かりん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c237",
+   "kind": "person",
+   "name": "袁 紹",
+   "family": "袁",
+   "given": "紹",
+   "reading": "えん しょう",
+   "family_reading": "えん",
+   "given_reading": "しょう",
+   "romaji": "En Shou",
+   "aliases": [
+    {
+     "text": "袁 本初",
+     "reading": "えん ほんしょ"
+    },
+    {
+     "text": "麗羽",
+     "reading": "れいは"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c240",
+   "kind": "person",
+   "name": "文 醜",
+   "family": "文",
+   "given": "醜",
+   "reading": "ぶん しゅう",
+   "family_reading": "ぶん",
+   "given_reading": "しゅう",
+   "romaji": "Bun Shuu",
+   "aliases": [
+    {
+     "text": "猪々子",
+     "reading": "いいしぇ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c242",
+   "kind": "person",
+   "name": "顔 良",
+   "family": "顔",
+   "given": "良",
+   "reading": "がん りょう",
+   "family_reading": "がん",
+   "given_reading": "りょう",
+   "romaji": "Gan Ryou",
+   "aliases": [
+    {
+     "text": "斗詩",
+     "reading": "とし"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c275",
+   "kind": "person",
+   "name": "黄 忠",
+   "family": "黄",
+   "given": "忠",
+   "reading": "こう ちゅう",
+   "family_reading": "こう",
+   "given_reading": "ちゅう",
+   "romaji": "Kou Chuu",
+   "aliases": [
+    {
+     "text": "紫苑",
+     "reading": "しおん"
+    },
+    {
+     "text": "黄 漢升",
+     "reading": "こう かんしょう"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c328",
+   "kind": "person",
+   "name": "諸葛 亮",
+   "family": "諸葛",
+   "given": "亮",
+   "reading": "しょかつ りょう",
+   "family_reading": "しょかつ",
+   "given_reading": "りょう",
+   "romaji": "Shokatsu Ryou",
+   "aliases": [
+    {
+     "text": "朱里",
+     "reading": "しゅり"
+    },
+    {
+     "text": "諸葛 孔明",
+     "reading": "しょかつ こうめい"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c329",
+   "kind": "person",
+   "name": "趙 雲",
+   "family": "趙",
+   "given": "雲",
+   "reading": "ちょう うん",
+   "family_reading": "ちょう",
+   "given_reading": "うん",
+   "romaji": "Chou Un",
+   "aliases": [
+    {
+     "text": "星",
+     "reading": "せい"
+    },
+    {
+     "text": "趙 子龍",
+     "reading": "ちょう しりゅう"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c376",
+   "kind": "person",
+   "name": "孫 権",
+   "family": "孫",
+   "given": "権",
+   "reading": "そん けん",
+   "family_reading": "そん",
+   "given_reading": "けん",
+   "romaji": "Son Ken",
+   "aliases": [
+    {
+     "text": "孫 仲謀",
+     "reading": "そん ちゅうぼう"
+    },
+    {
+     "text": "蓮華",
+     "reading": "れんふぁ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c17776",
+   "kind": "person",
+   "name": "孫 尚香",
+   "family": "孫",
+   "given": "尚香",
+   "reading": "そん しょうこう",
+   "family_reading": "そん",
+   "given_reading": "しょうこう",
+   "romaji": "Son Shoukou",
+   "aliases": [
+    {
+     "text": "小蓮",
+     "reading": "しゃおれん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c18924",
+   "kind": "person",
+   "name": "公孫 賛",
+   "family": "公孫",
+   "given": "賛",
+   "reading": "こうそん さん",
+   "family_reading": "こうそん",
+   "given_reading": "さん",
+   "romaji": "Kouson San",
+   "aliases": [
+    {
+     "text": "公孫 伯珪",
+     "reading": "こうそん はくけい"
+    },
+    {
+     "text": "白蓮",
+     "reading": "ぱいれん"
+    },
+    {
+     "text": "公孫 讃",
+     "reading": "こうそん さん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19278",
+   "kind": "person",
+   "name": "左 慈",
+   "family": "左",
+   "given": "慈",
+   "reading": "さ じ",
+   "family_reading": "さ",
+   "given_reading": "じ",
+   "romaji": "Sa Ji",
+   "aliases": [
+    {
+     "text": "左 元放",
+     "reading": "さ げんほう"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19279",
+   "kind": "person",
+   "name": "于 吉",
+   "family": "于",
+   "given": "吉",
+   "reading": "う きつ",
+   "family_reading": "う",
+   "given_reading": "きつ",
+   "romaji": "U Kitsu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19285",
+   "kind": "person",
+   "name": "大喬",
+   "reading": "だいきょう",
+   "romaji": "Dai-Kyou",
+   "aliases": [],
+   "role": "side",
+   "sex": "b",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19286",
+   "kind": "person",
+   "name": "小喬",
+   "reading": "しょうきょう",
+   "romaji": "Shou-Kyou",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19292",
+   "kind": "person",
+   "name": "張 遼",
+   "family": "張",
+   "given": "遼",
+   "reading": "ちょう りょう",
+   "family_reading": "ちょう",
+   "given_reading": "りょう",
+   "romaji": "Chou Ryou",
+   "aliases": [
+    {
+     "text": "張 文遠",
+     "reading": "ちょう ぶんえん"
+    },
+    {
+     "text": "霞",
+     "reading": "しあ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19305",
+   "kind": "person",
+   "name": "夏侯 淵",
+   "family": "夏侯",
+   "given": "淵",
+   "reading": "かこう えん",
+   "family_reading": "かこう",
+   "given_reading": "えん",
+   "romaji": "Kakou En",
+   "aliases": [
+    {
+     "text": "夏侯 妙才",
+     "reading": "かこう みょうさい"
+    },
+    {
+     "text": "秋蘭",
+     "reading": "しゅうらん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19306",
+   "kind": "person",
+   "name": "荀 彧",
+   "family": "荀",
+   "given": "彧",
+   "reading": "じゅん いく",
+   "family_reading": "じゅん",
+   "given_reading": "いく",
+   "romaji": "Jun Iku",
+   "aliases": [
+    {
+     "text": "桂花",
+     "reading": "けいふぁ"
+    },
+    {
+     "text": "荀 文若",
+     "reading": "じゅん ぶんじゃく"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19319",
+   "kind": "person",
+   "name": "許 緒",
+   "family": "許",
+   "given": "緒",
+   "reading": "きょ ちょ",
+   "family_reading": "きょ",
+   "given_reading": "ちょ",
+   "romaji": "Kyo Cho",
+   "aliases": [
+    {
+     "text": "季衣",
+     "reading": "きい"
+    },
+    {
+     "text": "許 仲康",
+     "reading": "きょ ちゅうこう"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19320",
+   "kind": "person",
+   "name": "陸 遜",
+   "family": "陸",
+   "given": "遜",
+   "reading": "りく そん",
+   "family_reading": "りく",
+   "given_reading": "そん",
+   "romaji": "Riku Son",
+   "aliases": [
+    {
+     "text": "穏",
+     "reading": "のん"
+    },
+    {
+     "text": "陸 伯言",
+     "reading": "りく はくげん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19323",
+   "kind": "person",
+   "name": "夏侯 惇",
+   "family": "夏侯",
+   "given": "惇",
+   "reading": "かこう とん",
+   "family_reading": "かこう",
+   "given_reading": "とん",
+   "romaji": "Kakou Ton",
+   "aliases": [
+    {
+     "text": "夏侯 元譲",
+     "reading": "かこう げんじょう"
+    },
+    {
+     "text": "春蘭",
+     "reading": "しゅんらん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c277",
+   "kind": "person",
+   "name": "璃々",
+   "reading": "りり",
+   "romaji": "Riri",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c310",
+   "kind": "person",
+   "name": "貂蝉",
+   "reading": "ちょうせん",
+   "romaji": "Chousen",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c326",
+   "kind": "person",
+   "name": "甘 寧",
+   "family": "甘",
+   "given": "寧",
+   "reading": "かん ねい",
+   "family_reading": "かん",
+   "given_reading": "ねい",
+   "romaji": "Kan Nei",
+   "aliases": [
+    {
+     "text": "思春",
+     "reading": "ししゅん"
+    },
+    {
+     "text": "甘 興覇",
+     "reading": "かん こうは"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c18915",
+   "kind": "person",
+   "name": "華 雄",
+   "family": "華",
+   "given": "雄",
+   "reading": "か ゆう",
+   "family_reading": "か",
+   "given_reading": "ゆう",
+   "romaji": "Ka Yuu",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19115",
+   "kind": "person",
+   "name": "及川 佑",
+   "family": "及川",
+   "given": "佑",
+   "reading": "おいかわ たすく",
+   "family_reading": "おいかわ",
+   "given_reading": "たすく",
+   "romaji": "Oikawa Tasuku",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c19276",
+   "kind": "person",
+   "name": "孫 策",
+   "family": "孫",
+   "given": "策",
+   "reading": "そん さく",
+   "family_reading": "そん",
+   "given_reading": "さく",
+   "romaji": "Son Saku",
+   "aliases": [
+    {
+     "text": "孫 伯符",
+     "reading": "そん はくふ"
+    },
+    {
+     "text": "雪蓮",
+     "reading": "しぇれん"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:takuken",
+   "kind": "place",
+   "name": "啄県",
+   "reading": "たくけん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:yuushuu",
+   "kind": "place",
+   "name": "幽州",
+   "reading": "ゆうしゅう",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kishuu",
+   "kind": "place",
+   "name": "冀州",
+   "reading": "きしゅう",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:rakuyou",
+   "kind": "place",
+   "name": "洛陽",
+   "reading": "らくよう",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:chouan",
+   "kind": "place",
+   "name": "長安",
+   "reading": "ちょうあん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kyoshou",
+   "kind": "place",
+   "name": "許昌",
+   "reading": "きょしょう",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kengyou",
+   "kind": "place",
+   "name": "建業",
+   "reading": "けんぎょう",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shisuikan",
+   "kind": "place",
+   "name": "汜水関",
+   "reading": "しすいかん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:koroukan",
+   "kind": "place",
+   "name": "虎牢関",
+   "reading": "ころうかん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:taizan",
+   "kind": "place",
+   "name": "泰山",
+   "reading": "たいざん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:seiryou",
+   "kind": "place",
+   "name": "西涼",
+   "reading": "せいりょう",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:st-francesca",
+   "kind": "place",
+   "name": "聖フランチェスカ学園",
+   "reading": "せいふらんちぇすかがくえん",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

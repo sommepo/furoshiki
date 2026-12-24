@@ -3,6 +3,7 @@
 
 package io.github.sommepo.furoshiki
 
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -21,7 +22,7 @@ import kotlin.concurrent.withLock
  * and written under one lock, so no reader meets half a file or a list with the signature of
  * another.
  */
-class CoreIndexCache(private val dir: File, private val publicKeyHex: String = Ed25519.PUBLIC_KEY_HEX) {
+class CoreIndexCache(private val dir: File, private val publicKeyHex: String = NativeLogic.coreListKey()) {
     private val publicFile = File(dir, "public.json")
     private val sigFile = File(dir, "public.json.sig")
     private val extraFile = File(dir, "extra.json")

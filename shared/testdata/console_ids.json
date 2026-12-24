@@ -1,0 +1,31 @@
+{
+ "about": "Game IDs and the console each is of (shared/library/console_rules.h), run by reader_logic_tests, Android's ConsoleRulesTest.kt and tools/test_titles.py.",
+ "ids": [
+  ["ULJM05887", "psp"], ["NPJH50001", "psp"], ["UCJS10001", "psp"],
+  ["PCSG00488", "psvita"],
+  ["0004000000088A00", "3ds"],
+  ["0100000000000002", "switch"],
+  ["SLPS-25088", "ps2"], ["SLPS25088", "ps2"], ["SLPS-73001", "ps2"], ["SLPM-55241", "ps2"], ["SLPM-65550", "ps2"], ["slpm-74201", "ps2"],
+  ["SCPS-15001", "ps2"], ["SCPS-17001", "ps2"], ["SCPS-19103", "ps2"], ["SCPS-55001", "ps2"], ["SCPS-56001", "ps2"],
+  ["SCPS-10053", "ps1"], ["SCPS10131", "ps1"], ["SCPS-18004", "ps1"], ["SCPS-45500", "ps1"], ["SCPS-91001", "ps1"],
+  ["SLPS-01794", "ps1"], ["SLPS-91001", "ps1"], ["SLPM-86001", "ps1"],
+  ["T-8101M", "dc"], ["T8101M", "dc"], ["HDR-0001", "dc"], ["MK-51000", "dc"], ["6107179", "dc"],
+  ["AWIJ", "nds"], ["BSKJ", "nds"],
+  ["RANCE01", ""], ["", ""], ["SCPS-2", ""],
+  ["ORE_TUBA", ""], ["SAKURANOUTA", ""]
+ ],
+ "about_places": "A game's ID, the games listed (console and ID, the list believed most first), and the console and ID it comes to (PlaceOfGame).",
+ "places": [
+  ["ULJM05887", [], "psp", "ULJM05887"],
+  ["ORE_TUBA", [["lucifen", "ore_tuba"]], "lucifen", "ore_tuba"],
+  ["RANCE6", [["ps2", "SLPM-65550"], ["system4", "Rance6"]], "system4", "Rance6"],
+  ["NANA", [["nscripter", "nana"]], "nscripter", "nana"],
+  ["NANA", [["nscripter", "nana24w"]], "nds", "NANA"],
+  ["SAKURANOUTA", [["bgi", "SAKURANOUTA"], ["kirikiri", "SAKURANOUTA"]], "bgi", "SAKURANOUTA"],
+  ["SAKURANOUTA", [["", "SAKURANOUTA"]], "", "SAKURANOUTA"]
+ ],
+ "names": [
+  ["psp", "PlayStation Portable"], ["psvita", "PlayStation Vita"], ["ps2", "PlayStation 2"], ["nds", "Nintendo DS"],
+  ["system4", "AliceSoft System 4"], ["bgi", "BGI / Ethornell"], ["lucifen", "Lucifen"], ["wii", ""], ["", ""]
+ ]
+}

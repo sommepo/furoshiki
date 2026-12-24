@@ -7,9 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import io.github.sommepo.furoshiki.reader.Net
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.Normalizer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -282,54 +281,23 @@ object ArtFinder {
         return front to side
     }
 
-    private fun connection(address: String): HttpURLConnection =
-        (URL(address).openConnection() as HttpURLConnection).apply {
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            setRequestProperty("User-Agent", "Furoshiki")
-        }
-
     private const val MAX_BYTES = 20 * 1024 * 1024
+    private val AGENT = mapOf("User-Agent" to "Furoshiki")
 
-    private fun readLimited(stream: java.io.InputStream): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val n = stream.read(buf)
-            if (n < 0) break
-            total += n
-            if (total > MAX_BYTES) throw java.io.IOException("Response too large")
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
-    }
-
+    /** The status and the answer's bytes, an error's too. */
     internal fun get(address: String): Pair<Int, ByteArray> {
-        val parsed = URL(address)
-        if (parsed.protocol != "https" && parsed.protocol != "http") throw java.io.IOException("Unsupported URL scheme")
-        val c = connection(address)
+        val connection = Net.open(address, AGENT, connectMs = TIMEOUT_MS, readMs = TIMEOUT_MS)
         try {
-            val code = c.responseCode
-            val stream = if (code in 200..299) c.inputStream else c.errorStream
-            return code to (stream?.use { readLimited(it) } ?: ByteArray(0))
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            return code to (stream?.use { Net.read(it, MAX_BYTES) } ?: ByteArray(0))
         } finally {
-            c.disconnect()
+            connection.disconnect()
         }
     }
 
-    private fun post(address: String, json: String): String {
-        val c = connection(address)
-        try {
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(json.toByteArray()) }
-            return c.inputStream.use { readLimited(it).decodeToString() }
-        } finally {
-            c.disconnect()
-        }
-    }
+    private fun post(address: String, json: String): String =
+        Net.text(address, AGENT + ("Content-Type" to "application/json"), json.toByteArray(), TIMEOUT_MS, TIMEOUT_MS, MAX_BYTES)
 
     /** A picture fetched, checked to be one, at most 1400 high (a cover) or 1000 (a spine), as JPEG. */
     private fun save(address: String, to: File, spine: Boolean): Boolean {

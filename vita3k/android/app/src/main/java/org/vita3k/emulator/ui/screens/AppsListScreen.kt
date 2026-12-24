@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -175,13 +174,6 @@ fun AppsListScreen(
                                 Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.apps_list_cd_delete_selected))
                             }
                         } else {
-                            // Reader fork: the reader's settings, statistics and dictionaries.
-                            val readerContext = androidx.compose.ui.platform.LocalContext.current
-                            IconButton(onClick = {
-                                org.vita3k.emulator.reader.ReaderGlue.openPage(readerContext as android.app.Activity, "settings")
-                            }) {
-                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Reader")
-                            }
                             IconButton(onClick = { showSearchBar = true }) {
                                 Icon(Icons.Default.Search, contentDescription = stringResource(R.string.apps_list_cd_search))
                             }

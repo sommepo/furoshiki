@@ -47,6 +47,7 @@ import org.readers.app.reader.screen.Area
 import org.readers.app.reader.screen.PlacedText
 import org.readers.app.reader.stats.ReadingCounters
 import org.readers.app.reader.stats.SessionSummary
+import org.readers.app.reader.store.LookedUpWord
 
 /**
  * The reader's in-game layer for one display: the invisible layer that makes the game's own
@@ -413,7 +414,8 @@ class ReaderOverlay(
      * its row (over the text's other rows if need be).
      * [quiet] when it was not asked for by hand (see [LookupLayer.lookup]).
      */
-    private fun lookUpInGame(text: PlacedText, character: PlacedText.Glyph, quiet: Boolean = false, maxLength: Int = Int.MAX_VALUE) {
+    private fun lookUpInGame(text: PlacedText, character: PlacedText.Glyph, quiet: Boolean = false, maxLength: Int = Int.MAX_VALUE,
+                             countAfter: Long = LookupLayer.COUNT_AFTER_MS) {
         lookupInGame = true
         lookups.lookup(
             screenText.targetFor(text.presented),
@@ -424,7 +426,8 @@ class ReaderOverlay(
                 character.drawn.left
             ),
             quiet,
-            maxLength
+            maxLength,
+            countAfter
         )
     }
 
@@ -570,6 +573,8 @@ class ReaderOverlay(
         if (!secondary) invalidate()
     }
 
+    override fun onFiguresSaved() = showSession()
+
     override fun onSessionActivity(counters: ReadingCounters?) {
         session = counters
         showSession()
@@ -660,6 +665,7 @@ class ReaderOverlay(
             // Whichever overlay has the popup open answers (a button put on these).
             ReaderSession.Command.WORD_CARD -> lookups.mineWord()
             ReaderSession.Command.CLOSE_POPUP -> lookups.close()
+            ReaderSession.Command.CARD_UNDONE -> lookups.cardUndone()
         }
     }
 
@@ -682,8 +688,9 @@ class ReaderOverlay(
     private fun panelNeeded(): Boolean {
         val line = shown ?: return false
         // A line read from the picture (an app's OCR) stays on a second display, where it is read
-        // and looked up: the picture's own text is the game's, not as clear as a typed line.
-        if (secondary && line.line.isFromPicture) return true
+        // and looked up: the picture's own text is the game's, not as clear as a typed line. Text of
+        // the lower screen is on that display itself, where the panel would cover it.
+        if (secondary && line.line.isFromPicture && !line.line.isFromLowerScreen) return true
         if (!settings.panelAutoHide || !settings.screenText) return true
         if (line.line.window.isEmpty()) return true // this game does not say where text is
         if (shownPlaced) return false
@@ -726,8 +733,12 @@ class ReaderOverlay(
         textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp.toFloat())
         choicesView.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp * 0.85f)
         applySizes()
+        // The same line again, with its choices and where it was scrolled to.
+        val choices = shownChoices
+        val scrolled = textScroll.scrollY
         shown?.let { showLine(it) }
-        shownChoices?.let { showChoices(it) }
+        choices?.let { showChoices(it) }
+        if (scrolled > 0) textScroll.post { textScroll.scrollTo(0, scrolled) }
         updateVisibility()
         showSession()
         showPadHint(remind = true)
@@ -1348,11 +1359,15 @@ class ReaderOverlay(
     private val readWorker = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "ReadWordWalk").apply { isDaemon = true }
     }
-    private var readBuildToken = 0
+    @Volatile
+    private var readBuildToken = 0 // raised on the main thread; the worker gives up an older one
     private var readTexts: List<PlacedText> = emptyList()
     private var readWords: List<WordWalk.Word> = emptyList()
     private var readIndex = -1
     private var readResizedSpan: WordWalk.Span? = null
+
+    /** The cursor waits where it was put for a new line: nobody has moved it since. */
+    private var readLanded = false
 
     private val readLookup = Runnable {
         if (!ReadMode.active || ReadMode.choicesUp()) return@Runnable
@@ -1361,7 +1376,8 @@ class ReaderOverlay(
         val text = readTexts.getOrNull(word.text) ?: return@Runnable
         val span = readResizedSpan ?: word.span
         val glyph = text.characters.firstOrNull { it.offset >= span.first } ?: return@Runnable
-        lookUpInGame(text, glyph, quiet = true, maxLength = span.last - span.first + 1)
+        lookUpInGame(text, glyph, quiet = true, maxLength = span.last - span.first + 1,
+            countAfter = if (readLanded) LookupLayer.COUNT_ON_USE else LookupLayer.COUNT_STEPPED_AFTER_MS)
     }
 
     override fun hasReadableText(): Boolean = screenText.texts.isNotEmpty()
@@ -1393,6 +1409,7 @@ class ReaderOverlay(
         lookups.padNamesChanged()
         val started = ReadMode.active && !readModeWasOn
         readModeWasOn = ReadMode.active
+        if (ReadMode.inPopup) lookups.countLookup()
         if (ReadMode.active) {
             // Only a new start lands on the line's first word; into the popup and back keeps the word in hand.
             if (started) {
@@ -1412,6 +1429,7 @@ class ReaderOverlay(
 
     override fun onReadKey(key: ReadMode.Key): Boolean {
         if (secondary || !ReadMode.active) return false
+        readLanded = false
         when (key) {
             ReadMode.Key.LEFT, ReadMode.Key.RIGHT, ReadMode.Key.UP, ReadMode.Key.DOWN -> {
                 if (readWords.isEmpty()) return false
@@ -1428,15 +1446,18 @@ class ReaderOverlay(
                 return true
             }
             ReadMode.Key.UNKNOWN_PREV, ReadMode.Key.UNKNOWN_NEXT -> {
-                if (readWords.isEmpty()) return false
                 val by = if (key == ReadMode.Key.UNKNOWN_NEXT) 1 else -1
+                if (lookups.part(by)) return true // an inflected word's parts, while they are open
+                if (readWords.isEmpty()) return false
                 val next = if (readIndex < 0) WordWalk.landing(readWords) else WordWalk.stepUnknown(readWords, readIndex, by)
                 selectReadWord(next)
                 return true
             }
             ReadMode.Key.SHORTER, ReadMode.Key.LONGER -> {
                 val word = readWords.getOrNull(readIndex) ?: return false
-                val text = readTexts.getOrNull(word.text)?.presented?.line?.text ?: return false
+                val line = readTexts.getOrNull(word.text)?.presented?.line ?: return false
+                // In a choice a word grows no further than the end of its answer.
+                val text = line.text.substring(0, org.readers.app.reader.dict.ScanText.lookupEnd(line, word.span.first))
                 val currentSpan = readResizedSpan ?: word.span
                 val resized = WordWalk.resized(text, currentSpan, if (key == ReadMode.Key.LONGER) 1 else -1, 16)
                 if (resized != currentSpan) {
@@ -1450,7 +1471,7 @@ class ReaderOverlay(
             ReadMode.Key.TAB_NEXT -> { lookups.tab(1); return true }
             ReadMode.Key.MINE_AUDIO -> { lookups.mineWord(audio = true); return true }
             ReadMode.Key.MINE_NO_AUDIO -> { lookups.mineWord(audio = false); return true }
-            ReadMode.Key.TOGGLE_MORE -> { lookups.toggleMore(); return true }
+            ReadMode.Key.TOGGLE_MORE -> { lookups.more(down = true); return true }
         }
     }
 
@@ -1494,15 +1515,19 @@ class ReaderOverlay(
         readWorker.execute {
             val hasDict = store.database.hasEnabledDictionaries()
             val built = ArrayList<WordWalk.Word>()
+            val knownNow = miner.knownNow()
+            val ignored = ReaderSettings(context).ignoredWords
             for ((ti, placed) in texts.withIndex()) {
                 val lineText = placed.presented.line.text
                 val resultsByOffset = HashMap<Int, org.readers.app.reader.dict.LookupResult>()
-                val spans = WordWalk.words(lineText, { offset ->
-                    if (!hasDict) 0 else {
-                        // Across a line break (ScanText.forLookup): the length is in the line's characters.
-                        val scanned = org.readers.app.reader.dict.ScanText.forLookup(lineText.substring(offset), emptyList())
-                        val found = store.lookup.lookup(scanned.text, maxResults = 1, game = game, readFirst = 1)
+                val spans = WordWalk.words(lineText, { offset, most ->
+                    if (!hasDict || token != readBuildToken) 0 else {
+                        // Across a line break, but not into another answer (ScanText.forLookup):
+                        // the length is in the line's characters.
+                        val scanned = org.readers.app.reader.dict.ScanText.forLookup(placed.presented.line, offset, emptyList())
+                        val found = store.lookup.lookup(if (most > 0) scanned.text.take(most) else scanned.text, maxResults = 1, game = game, readFirst = 1)
                         val first = found.firstOrNull()
+                        resultsByOffset.remove(offset)
                         if (first != null) {
                             resultsByOffset[offset] = first
                             scanned.sourceLength(first.matchedText.length)
@@ -1510,11 +1535,12 @@ class ReaderOverlay(
                     }
                 })
                 for (span in spans) {
+                    if (token != readBuildToken) return@execute
                     val mark = placed.marks(span.first..span.last).firstOrNull()
                     val first = resultsByOffset[span.first]
                     // Not in Anki, or with the reviews threshold on, not reviewed that often.
-                    val known = if (first != null) miner.knownNow(placed.presented, first, span.first..span.last) else null
-                    val notInAnki = known != null &&
+                    val known = if (first != null) knownNow(placed.presented, first, span.first..span.last) else null
+                    val notInAnki = known != null && LookedUpWord(first!!.expression, first.reading, 0).key !in ignored &&
                         (known.answer == AnkiIndex.Answer.ABSENT || known.answer == AnkiIndex.Answer.PRESENT && known.reviewed == false)
                     val rank = first?.let { org.readers.app.reader.dict.DictionaryLookup.shownRank(it.frequencies) }
                     val unknown = WordWalk.isNew(notInAnki, rank, ReadMode.skipRank)
@@ -1530,6 +1556,7 @@ class ReaderOverlay(
                 val kept = if (prevId != null && prevOffset >= 0) {
                     built.indexOfFirst { texts.getOrNull(it.text)?.presented?.backlogId == prevId && it.span.first == prevOffset }
                 } else -1
+                if (kept < 0) readLanded = true
                 readIndex = if (kept >= 0) kept else WordWalk.landing(built)
                 if (readIndex in built.indices && !ReadMode.choicesUp()) {
                     scheduleReadLookup()

@@ -450,7 +450,7 @@
     if (!box.open) return;
     if (!path) {
       drawFoot();
-      said(spine ? 'Couldn\'t save the spine. Check the connection and try again.' : 'Couldn\'t save the cover. Check the connection and try again.');
+      said(spine ? 'Couldn\'t save the spine. Check your connection and try again.' : 'Couldn\'t save the cover. Check your connection and try again.');
       return;
     }
     box.kept++;

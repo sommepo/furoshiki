@@ -39,13 +39,12 @@ add_library(home_core STATIC src/library.cpp src/library.h
 	src/popup_style.cpp src/popup_style.h
 	src/popup_controls.cpp src/popup_controls.h
 	# Visual popup customiser configuration without raw CSS.
-	src/popup_design.cpp src/popup_design.h
+	src/popup_design.cpp src/popup_design.h src/popup_custom.cpp src/popup_custom.h
 	src/old_settings.cpp src/old_settings.h
 	src/app_folders.cpp src/app_folders.h
 	src/sounds.cpp src/sounds.h
 	src/look.cpp src/look.h
 	src/app_icon.cpp src/app_icon.h
-	src/steam_bridge.cpp src/steam_bridge.h
 	# Controller button labels by hardware family (for example, Select vs. View, A vs. ×).
 	src/pad_names.cpp src/pad_names.h
 	# Bluetooth address and device name lookup on Windows to distinguish controllers sharing a USB ID.
@@ -65,14 +64,12 @@ add_library(home_core STATIC src/library.cpp src/library.h
 	src/ocr_client.cpp src/ocr_client.h src/ocr_local.cpp src/ocr_local.h src/ocr_engines.cpp src/ocr_engines.h
 	# Core frame OCR gating: frame-change detection and per-screen text region selection.
 	src/ocr_gate.cpp src/ocr_gate.h
-	# Multi-disc game grouping by locating sibling disc images alongside the primary entry.
-	src/discs.cpp src/discs.h
 	# Managed text hooks: output parsing into threads/lines, bundled 0xDC00 Agent
 	# scripts, process discovery, engine downloads, game launching, and hook process management.
 	src/hook_engine.cpp src/hook_engine.h
 	src/hook_scripts.cpp src/hook_scripts.h
 	src/hook_processes.cpp src/hook_processes.h
-	src/hook_fetch.cpp src/hook_fetch.h
+	src/hook_fetch.cpp src/hook_fetch.h src/unpack.cpp src/unpack.h
 	src/pc_launch.cpp src/pc_launch.h
 	src/hook_runner.cpp src/hook_runner.h
 	# Emulator core hooks (docs/core-hooks.md): converts LunaHook and Agent definitions into
@@ -80,8 +77,10 @@ add_library(home_core STATIC src/library.cpp src/library.h
 	src/core_hooks.cpp src/core_hooks.h
 	# Remote box art fetching from Steam and VNDB when no local art exists.
 	src/art_fetch.cpp src/art_fetch.h src/preview_shots.cpp src/preview_shots.h
-	# Local OCR helper process lifecycle management (started on demand and stopped on exit).
-	src/ocr_helper.cpp src/ocr_helper.h
+	# Where OCR runs: an engine built in, or an OCR service on another machine.
+	src/ocr_service.cpp src/ocr_service.h
+	# A newer published release, looked for once a day.
+	src/release_notice.cpp src/release_notice.h
 	# Paired self-hosted services configured from a single pairing link.
 	src/services.cpp src/services.h)
 # Desktop self-updater backed by the private Files server; included only in dev builds,
@@ -89,8 +88,11 @@ add_library(home_core STATIC src/library.cpp src/library.h
 if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/updater.cpp src/updater.h)
 endif()
-target_include_directories(home_core PUBLIC src)
+target_include_directories(home_core PUBLIC src ../shared)
 target_link_libraries(home_core PUBLIC Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
+# The rules shared with the Android app, without Qt (shared/logic.cmake).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../shared/logic.cmake")
+target_link_libraries(home_core PUBLIC reader_logic)
 # OCR on this computer (shared/ocr): meikiocr over ONNX Runtime loaded at run time, the cleaner and
 # the change detector; the engines a user can download are listed in shared/ocr/engines.json.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../shared/ocr/ocr.cmake")
@@ -128,7 +130,7 @@ endif()
 add_executable(reader-home src/window_sizing.cpp src/window_sizing.h src/main.cpp src/home_window.cpp src/home_window.h
 	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/scripts_panel.cpp src/scripts_panel.h
 	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h src/ocr_panel.cpp src/ocr_panel.h
-	src/look_paint.cpp src/look_paint.h
+	src/look_paint.cpp src/look_paint.h src/paint_util.h src/page_theme.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
 # Settings › Saves reads the consoles' folders through the shared index (saves_panel.cpp).
@@ -236,7 +238,7 @@ if(HOME_TESTS)
 	target_link_libraries(reader-window-tests PRIVATE home_core Qt6::Widgets)
 	target_link_libraries(reader-home-tests PRIVATE home_core)
 	# CRT shader layer pipeline and shared preset table.
-	target_sources(reader-home-tests PRIVATE src/crt_layers.cpp ../shared/reader/core/crt.cpp)
+	target_sources(reader-home-tests PRIVATE src/crt_layers.cpp ../shared/reader/core/crt.cpp ../shared/reader/qt/reader_link.cpp)
 	target_include_directories(reader-home-tests PRIVATE ../shared)
 	# Locate source themes and fonts directly during tests.
 	target_compile_definitions(reader-home-tests PRIVATE HOME_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -286,7 +288,7 @@ if(HOME_CORES)
 		# Cores installed, updated, rolled back and removed (docs/cores.md, "Safe installs").
 		src/core_store.cpp src/core_store.h)
 	target_include_directories(home_cores PUBLIC src)
-	target_link_libraries(home_cores PUBLIC home_engine home_core Qt6::Core)
+	target_link_libraries(home_cores PUBLIC home_engine home_core reader_saves Qt6::Core)
 
 	# Synthetic test core module exporting only reader_core_get, matching production core visibility.
 	add_library(reader_core_test MODULE ../cores/test/test_core.cpp)
@@ -335,11 +337,11 @@ if(HOME_CORES)
 	add_executable(reader-cores-tests ${READER_SHARED}/cores/tests/core_manager_test.cpp)
 	target_link_libraries(reader-cores-tests PRIVATE reader_cores)
 	set_target_properties(reader-cores-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-	# Unpack zipped hook script bundles (src/hook_fetch.cpp) using QuaZip, since Windows tar
-	# fails on non-ASCII filenames.
+	# Downloads are unpacked with QuaZip (src/unpack.cpp), since Windows tar fails on non-ASCII
+	# filenames.
 	target_link_libraries(home_core PRIVATE QuaZip::QuaZip)
 	target_compile_definitions(home_core PRIVATE HOME_QUAZIP=1)
-	# A core's zip is unpacked with QuaZip too (src/core_store.cpp).
+	# A core's zip is looked into before it is unpacked (src/core_store.cpp).
 	target_link_libraries(home_cores PRIVATE QuaZip::QuaZip)
 	if(TARGET zlibstatic)
 		# QuaZip headers include zlib headers, including the generated zconf.h from zlibstatic.
@@ -447,7 +449,19 @@ if(HOME_CORES)
 		set(HOME_BUNDLED_PROFILES station/reader/profiles flycast/reader/profiles ppsspp/assets/reader/profiles
 			azahar/src/android/app/src/main/assets/reader/profiles pcsx2/reader/profiles
 			eden/src/android/app/src/main/assets/reader/profiles vita3k/reader/profiles
-			xsystem4-upstream/reader/profiles xsystem4/reader/profiles openbgi/reader/profiles)
+			xsystem4-upstream/reader/profiles xsystem4/reader/profiles openbgi/reader/profiles lucifen/reader/profiles
+			kirikiri/reader/profiles nscripter/reader/profiles)
+	endif()
+	# The tables are ignored by Git, so a worktree has the scripts without them: there, the main
+	# checkout's are taken for the scripts that have none beside them.
+	set(HOME_MAIN_CHECKOUT)
+	set(HOME_GIT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../.git")
+	if(EXISTS "${HOME_GIT_FILE}" AND NOT IS_DIRECTORY "${HOME_GIT_FILE}")
+		file(READ "${HOME_GIT_FILE}" HOME_GIT_DIR)
+		string(REGEX REPLACE "^gitdir: (.*)/\\.git/worktrees/.*$" "\\1" HOME_GIT_DIR "${HOME_GIT_DIR}")
+		if(IS_DIRECTORY "${HOME_GIT_DIR}")
+			set(HOME_MAIN_CHECKOUT "${HOME_GIT_DIR}")
+		endif()
 	endif()
 	foreach(fork_profiles IN LISTS HOME_BUNDLED_PROFILES)
 		string(REGEX REPLACE "/.*" "" fork "${fork_profiles}")
@@ -458,6 +472,20 @@ if(HOME_CORES)
 		if(HOME_PROFILE_FILES)
 			qt_add_resources(home_reader "profiles_${fork}" PREFIX "/reader/profiles" BASE "${HOME_PROFILE_DIR}"
 				FILES ${HOME_PROFILE_FILES})
+		endif()
+		if(HOME_MAIN_CHECKOUT)
+			set(HOME_MAIN_TABLES)
+			file(GLOB HOME_TABLE_FILES CONFIGURE_DEPENDS "${HOME_MAIN_CHECKOUT}/${fork_profiles}/*.charset")
+			foreach(table IN LISTS HOME_TABLE_FILES)
+				get_filename_component(game "${table}" NAME_WE)
+				if(EXISTS "${HOME_PROFILE_DIR}/${game}.lua" AND NOT EXISTS "${HOME_PROFILE_DIR}/${game}.charset")
+					list(APPEND HOME_MAIN_TABLES "${table}")
+				endif()
+			endforeach()
+			if(HOME_MAIN_TABLES)
+				qt_add_resources(home_reader "tables_${fork}" PREFIX "/reader/profiles"
+					BASE "${HOME_MAIN_CHECKOUT}/${fork_profiles}" FILES ${HOME_MAIN_TABLES})
+			endif()
 		endif()
 	endforeach()
 
@@ -490,11 +518,12 @@ if(HOME_CORES)
 
 	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/anki_box.cpp src/anki_box.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/core_shelf.cpp src/crt_layers.cpp src/crt_layers.h
 		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp
+		src/side_page.cpp src/side_page.h src/popup_editor.cpp src/popup_editor.h
 		src/crt_page.cpp src/crt_page.h src/crt_painter.cpp src/crt_painter.h src/crt_menus.cpp src/crt_menus.h
 		src/hdr_display.cpp src/hdr_display.h
 		src/reader_rows.cpp src/reader_rows.h
 		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h src/companion_window.cpp src/companion_window.h
-		src/ocr_source.cpp src/ocr_source.h src/core_ocr.cpp src/core_ocr.h src/ocr_overlay.cpp src/ocr_overlay.h src/global_key.cpp src/global_key.h src/choice_picker.cpp src/choice_picker.h src/game_overlays.cpp src/game_overlays.h src/controller_map.cpp src/controller_map.h src/controller_screen.cpp src/controller_screen.h
+		src/ocr_source.cpp src/ocr_source.h src/core_ocr.cpp src/core_ocr.h src/ocr_overlay.cpp src/ocr_overlay.h src/global_key.cpp src/global_key.h src/choice_picker.cpp src/choice_picker.h src/game_overlays.cpp src/game_overlays.h src/often_words.cpp src/often_words.h src/controller_map.cpp src/controller_map.h src/controller_screen.cpp src/controller_screen.h
 		src/pad_setup.cpp src/pad_setup.h
 		src/pad_shortcuts.cpp src/pad_shortcuts.h
 		src/hook_source.cpp src/hook_source.h
@@ -507,7 +536,6 @@ if(HOME_CORES)
 	# from published builds.
 	if(NOT HOME_PUBLIC)
 		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
-		set_source_files_properties(src/feedback_dialog.cpp PROPERTIES COMPILE_DEFINITIONS HOME_BUILD="${PROJECT_VERSION}")
 	endif()
 
 	add_executable(reader-home-cores-tests tests/cores_test.cpp
@@ -535,4 +563,34 @@ if(HOME_CORES)
 	# A core's core.json, for its zip (tools/core-zip.py).
 	add_executable(core-json tests/core_json_tool.cpp)
 	target_link_libraries(core-json PRIVATE home_cores)
+
+	# The shared reader layer's own tests (tools/test.sh builds and runs them): the desktop
+	# logic's and the engine's (reader_desktop_tests, reader_core_tests) and save sync's
+	# (reader_save_sync_tests). They are built with the program's own engine and console.h, so
+	# a console's rules are tried as the program has them, one console after another
+	# (tests/reader/consoles_test.cpp). A test whose sources or scripts a tree does not have
+	# (the published tree has no save sync, no Switch and fewer PS2 scripts) is left out there.
+	if(HOME_TESTS)
+		get_filename_component(HOME_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+		set(READER_TESTS_ENGINE home_engine)
+		set(READER_TESTS_OWN tests/reader/consoles_test.cpp tests/reader/test_console.cpp)
+		# Touch play, with each PS2 visual novel's script against made-up memory. Kanon's and
+		# FINAL FANTASY X's scripts are the dev line's.
+		set(HOME_PS2_SCRIPTS "${HOME_REPOSITORY}/pcsx2/reader/profiles")
+		if(EXISTS "${HOME_PS2_SCRIPTS}/SLPS-20121.lua" AND EXISTS "${HOME_PS2_SCRIPTS}/SLPS-25088.lua")
+			list(APPEND READER_TESTS_OWN ../pcsx2/reader/desktop/tests/touch_play_test.cpp)
+		endif()
+		include("${READER_SHARED}/reader/desktop_tests.cmake")
+		target_compile_definitions(reader_desktop_tests PRIVATE
+			READER_TEST_REPOSITORY="${HOME_REPOSITORY}"
+			READER_BUNDLED_PROFILE_DIR="${HOME_PS2_SCRIPTS}")
+		if(EXISTS "${HOME_REPOSITORY}/eden/src/reader/core/console.h")
+			target_compile_definitions(reader_desktop_tests PRIVATE READER_TEST_SWITCH)
+		endif()
+		if(EXISTS "${READER_SHARED}/reader/save_sync_tests.cmake")
+			set(READER_TESTS_EXT ${HOME_FLYCAST_READER}/..)
+			set(READER_TESTS_STATION ${HOME_REPOSITORY}/station)
+			include("${READER_SHARED}/reader/save_sync_tests.cmake")
+		endif()
+	endif()
 endif()

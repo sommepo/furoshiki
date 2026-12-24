@@ -16,30 +16,45 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 #include <QString>
 #include "saves_index.h"
+#include "library/discs.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home::ResumeNote {
 
+/// The setting that keeps which disc of a game was in: the next start is with that one.
+inline QString KeptDiscKey(const QString& path) {
+    return QStringLiteral("discs/") + QString::fromStdString(::Library::DiscGroupKey(QDir::cleanPath(path).toStdString()));
+}
+
 struct Note {
     bool found{};
-    QString path;       ///< the game's file
+    QString path;       ///< the game's file; of a game on several discs, the disc that was in
     qint64 saved_ms{};  ///< when the game was quit
     qint64 saves_ms{};  ///< the newest time of its saves then
     bool has_spots{};   ///< the note says where the saves are (notes written before did not)
     std::vector<Saves::SaveSpot> spots;
 };
 
+/// What the note says for Saves::DecideResume, against the game's saves as they are now: where
+/// they are (`now`) and their newest time.
+inline Saves::ResumeFacts Facts(const Note& note, const std::vector<Saves::SaveSpot>& now) {
+    Saves::ResumeFacts facts;
+    facts.note = note.found;
+    facts.note_path = note.path.toStdString();
+    facts.note_saves_ms = note.saves_ms;
+    facts.note_saved_ms = note.saved_ms;
+    facts.saves_ms = Saves::NewestSave(now);
+    // With no saves named, the note's time is 0 whatever the game had saved.
+    facts.note_measured = note.saves_ms != 0 || !note.spots.empty() || now.empty();
+    return facts;
+}
+
 inline Note Read(const QString& file) {
     Note note;
-    QFile in(file);
-    if (!in.open(QIODevice::ReadOnly)) {
-        return note;
-    }
-    const QJsonObject kept = QJsonDocument::fromJson(in.readAll()).object();
+    const QJsonObject kept = JsonFile::Read(file);
     note.path = kept.value(QStringLiteral("path")).toString();
     note.saved_ms = static_cast<qint64>(kept.value(QStringLiteral("saved_ms")).toDouble());
     note.saves_ms = static_cast<qint64>(kept.value(QStringLiteral("saves_ms")).toDouble());
@@ -60,23 +75,16 @@ inline Note Read(const QString& file) {
 
 /// Written whole or not at all: a note cut off would read as no note.
 inline bool Write(const QString& file, const QString& path, qint64 saves_ms, const std::vector<Saves::SaveSpot>& spots) {
-    QDir().mkpath(QFileInfo(file).path());
     QJsonArray saves;
     for (const Saves::SaveSpot& spot : spots) {
         saves.append(QJsonObject{{QStringLiteral("kind"), spot.kind},
                                  {QStringLiteral("label"), QString::fromStdString(spot.label)},
                                  {QStringLiteral("path"), QString::fromStdU16String(spot.path.u16string())}});
     }
-    QSaveFile out(file);
-    if (!out.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    out.write(QJsonDocument(QJsonObject{{QStringLiteral("path"), path},
-                                        {QStringLiteral("saved_ms"), static_cast<double>(QDateTime::currentMSecsSinceEpoch())},
-                                        {QStringLiteral("saves_ms"), static_cast<double>(saves_ms)},
-                                        {QStringLiteral("saves"), saves}})
-                  .toJson());
-    return out.commit();
+    return JsonFile::Write(file, QJsonObject{{QStringLiteral("path"), path},
+                                             {QStringLiteral("saved_ms"), static_cast<double>(QDateTime::currentMSecsSinceEpoch())},
+                                             {QStringLiteral("saves_ms"), static_cast<double>(saves_ms)},
+                                             {QStringLiteral("saves"), saves}});
 }
 
 } // namespace Home::ResumeNote

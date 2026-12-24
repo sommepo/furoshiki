@@ -6,10 +6,9 @@ package io.github.sommepo.furoshiki
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import io.github.sommepo.furoshiki.reader.Net
 import java.io.File
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URL
 import org.json.JSONObject
 
 /**
@@ -22,7 +21,6 @@ import org.json.JSONObject
  * disc assets, Vita bubbles, or Switch icons).
  */
 object Covers {
-    private const val TIMEOUT_MS = 10_000
     private val SYSTEMS = mapOf(
         "psp" to "Sony - PlayStation Portable", "dc" to "Sega - Dreamcast", "3ds" to "Nintendo - Nintendo 3DS",
         "nds" to "Nintendo - Nintendo DS",
@@ -238,17 +236,7 @@ object Covers {
     private fun download(address: String, to: File, eshopCheck: Boolean = false): File? {
         val partial = File(to.path + ".new")
         return try {
-            val connection = URL(address).openConnection() as HttpURLConnection
-            connection.connectTimeout = TIMEOUT_MS
-            connection.readTimeout = TIMEOUT_MS
-            connection.setRequestProperty("User-Agent", "Furoshiki")
-            try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
-                to.parentFile?.mkdirs()
-                connection.inputStream.use { input -> partial.outputStream().use { input.copyTo(it) } }
-            } finally {
-                connection.disconnect()
-            }
+            Net.download(address, partial, headers = mapOf("User-Agent" to "Furoshiki"))
             if (isPicture(partial) && !(eshopCheck && eshopCard(partial)) && partial.renameTo(to)) {
                 to
             } else {
@@ -256,7 +244,10 @@ object Covers {
                 null
             }
         } catch (e: Exception) {
-            Log.i("Furoshiki", "No cover from ${address.substringBefore('?')}: ${e.message}")
+            // A cover the server does not have is nothing to report.
+            if ((e as? Net.DownloadException)?.problem != Net.Problem.REFUSED) {
+                Log.i("Furoshiki", "No cover from ${address.substringBefore('?')}: ${e.message}")
+            }
             partial.delete()
             null
         }

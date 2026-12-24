@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import androidx.core.content.FileProvider
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,11 +27,13 @@ import java.util.Locale
  *
  * [build] assembles app version, device details, game and BIOS folder summaries (file extensions
  * and sizes only, omitting game names), the game logs, and recent app logcat lines, redacting
- * stored credentials and server hosts ([redact]). [share] writes the report and opens the share sheet.
+ * stored credentials and server hosts. [share] writes the report and opens the share sheet.
  */
 object LogReport {
     private const val MAX_FILE = 1024 // kB, logcat's -r
     private const val MAX_LINES = 4000
+    /** How many of a line that keeps coming stay. */
+    private const val KEPT_REPEATS = 5
     private var gameLog: java.lang.Process? = null
 
     private fun logs(context: Context) = File(context.filesDir, "logs")
@@ -94,12 +97,12 @@ object LogReport {
             if (!file.isFile) continue
             out.appendLine()
             out.appendLine("== $title: $name ==")
-            out.appendLine(lastLines(folded(runCatching { file.readText() }.getOrDefault("")), MAX_LINES))
+            out.appendLine(NativeLogic.logShortened(runCatching { file.readText() }.getOrDefault(""), KEPT_REPEATS, MAX_LINES))
         }
         out.appendLine()
         out.appendLine("== This app's recent lines in Android's log ==")
-        out.appendLine(lastLines(folded(appLogcat()), MAX_LINES))
-        return redact(out.toString(), secrets)
+        out.appendLine(NativeLogic.logShortened(appLogcat(), KEPT_REPEATS, MAX_LINES))
+        return NativeLogic.logRedact(out.toString(), secrets)
     }
 
     private fun about(context: Context): String {
@@ -188,113 +191,12 @@ object LogReport {
         text
     }.getOrDefault("(Android's log could not be read)")
 
-    /** The time at a line's start, with logcat's date and process and thread numbers. */
-    private val LINE_TIME = Regex("""^(\d\d-\d\d )?\d\d:\d\d:\d\d\.\d+\s+(\d+\s+\d+\s+)?""")
-
-    /**
-     * The text with a line that keeps coming (the same words after the time) kept [keep] times,
-     * its last ones, so that the newest session's lines stay: where it first came a note says the
-     * earlier ones are left out, and the end lists how many of each. One core line repeated
-     * thousands of times would otherwise fill the report.
-     */
-    internal fun folded(text: String, keep: Int = 5): String {
-        val lines = text.lines()
-        val words = lines.map { LINE_TIME.replaceFirst(it, "").trim() }
-        val seen = HashMap<String, Int>()
-        for (one in words) if (one.isNotEmpty()) seen[one] = (seen[one] ?: 0) + 1
-        val passed = HashMap<String, Int>()
-        val repeated = ArrayList<String>()
-        val out = ArrayList<String>()
-        for ((at, line) in lines.withIndex()) {
-            val one = words[at]
-            val total = seen[one] ?: 0
-            if (total <= keep) {
-                out.add(line)
-                continue
-            }
-            val count = (passed[one] ?: 0) + 1
-            passed[one] = count
-            if (count == 1) {
-                repeated.add(one)
-                out.add("(this line keeps coming; the earlier ones are left out and counted at the end: ${one.take(160)})")
-            }
-            if (count > total - keep) out.add(line)
-        }
-        while (out.isNotEmpty() && out.last().isBlank()) out.removeAt(out.size - 1)
-        if (repeated.isNotEmpty()) {
-            out.add("(lines left out because they repeat)")
-            repeated.sortedByDescending { seen[it] ?: 0 }.take(20).forEach { out.add("  ${(seen[it] ?: 0) - keep} more: ${it.take(160)}") }
-        }
-        return out.joinToString("\n")
-    }
-
-    internal fun lastLines(text: String, count: Int): String {
-        val lines = text.lines()
-        return if (lines.size <= count) text.trimEnd()
-        else "(the first ${lines.size - count} lines left out)\n" + lines.takeLast(count).joinToString("\n").trimEnd()
-    }
-
-    private val SECRET_KEY = Regex("(?i)token|password|passwd|secret|apikey|api_key|_key$|^key$|code$|auth")
-    private val XML_PAIR = Regex("""<string name="([^"]+)">([^<]*)</string>""")
-    private val JSON_PAIR = Regex(""""([^"\\]+)"\s*:\s*"((?:[^"\\]|\\.)*)"""")
-
-    private val ADDRESS_KEY = Regex("(?i)address|server|url$|host")
-    private val BETWEEN = Regex("[,;\\s]+")
-    private val PLAIN_HOST = Regex("^[A-Za-z0-9.:-]+$")
-
-    /** Decodes XML character entities so values from SharedPreferences XML match raw log output. */
-    private fun unescaped(value: String) = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-        .replace("&apos;", "'").replace("&amp;", "&")
-
-    /** Extracts non-loopback hostnames from a stored address or delimiter-separated list of addresses. */
-    private fun hostsIn(value: String): Set<String> = value.split(BETWEEN).filter { it.isNotEmpty() }.mapNotNull { one ->
-        val rest = one.substringAfter("://").substringBefore('/').substringBefore('?')
-        val host = if (rest.startsWith("[")) rest.substringAfter("[").substringBefore("]") else rest.substringBeforeLast(':', rest).let {
-            if (rest.count { c -> c == ':' } == 1) it else rest
-        }
-        host.takeIf { it.length >= 4 && PLAIN_HOST.matches(it) && it != "localhost" && !it.startsWith("127.") && it != "::1" }
-    }.toSet()
-
-    /**
-     * Extracts stored credential values (passwords, tokens, keys) and configured service hostnames
-     * (such as save sync or OCR servers) from XML or JSON preferences for redaction.
-     */
-    internal fun secretsIn(text: String): Set<String> {
-        val found = mutableSetOf<String>()
-        for (pattern in listOf(XML_PAIR, JSON_PAIR)) {
-            for (match in pattern.findAll(text)) {
-                val (key, kept) = match.destructured
-                val value = if (pattern === XML_PAIR) unescaped(kept) else kept
-                if (SECRET_KEY.containsMatchIn(key)) {
-                    if (looksSecret(value)) found.add(value)
-                } else if (ADDRESS_KEY.containsMatchIn(key)) {
-                    found.addAll(hostsIn(value))
-                }
-            }
-        }
-        return found
-    }
-
-    private fun looksSecret(value: String) =
-        value.length >= 6 && value.none { it.isWhitespace() } && !value.startsWith("/") && !value.startsWith("{") &&
-            !value.startsWith("[") && !value.contains("://")
-
-    private fun secrets(context: Context): Set<String> {
+    /** What the app's own settings files keep that must not be in the report. */
+    private fun secrets(context: Context): Array<String> {
         val folders = listOf(File(context.applicationInfo.dataDir, "shared_prefs"), context.filesDir)
         return folders.flatMap { folder ->
             folder.listFiles { file -> file.isFile && file.length() < 512 * 1024 && file.extension in setOf("xml", "json") }.orEmpty().toList()
-        }.flatMap { file -> runCatching { secretsIn(file.readText()) }.getOrDefault(emptySet()) }.toSet()
-    }
-
-    private val SAID_SECRET = Regex("""(?i)\b(\w*(?:token|password|passwd|secret|apikey|api_key)|authorization|bearer)(["'\s:=]+)(?:(?:bearer|basic)\s+)?([^\s"'&,;]{6,})""")
-    private val QUERY_SECRET = Regex("""(?i)([?&](?:\w*(?:token|password|passwd|secret|key)|code|pass|t)=)[^&\s"']+""")
-
-    /** The text without the [secrets] and without what reads as a password, a token or a key given in it. */
-    internal fun redact(text: String, secrets: Set<String>): String {
-        var out = text
-        for (secret in secrets.sortedByDescending { it.length }) out = out.replace(secret, "[hidden]")
-        out = SAID_SECRET.replace(out) { it.groupValues[1] + it.groupValues[2] + "[hidden]" }
-        out = QUERY_SECRET.replace(out) { it.groupValues[1] + "[hidden]" }
-        return out
+        }.flatMap { file -> runCatching { NativeLogic.logSecrets(file.readText()).toList() }.getOrDefault(emptyList()) }
+            .distinct().toTypedArray()
     }
 }

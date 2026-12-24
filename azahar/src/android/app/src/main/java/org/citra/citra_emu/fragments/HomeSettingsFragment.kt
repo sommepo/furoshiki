@@ -38,8 +38,6 @@ import org.citra.citra_emu.features.settings.ui.SettingsActivity
 import org.citra.citra_emu.features.settings.utils.SettingsFile
 import org.citra.citra_emu.model.Game
 import org.citra.citra_emu.model.HomeSetting
-import org.citra.citra_emu.reader.ui.ReaderSettingsActivity
-import org.citra.citra_emu.reader.ui.ReaderStatsActivity
 import org.citra.citra_emu.ui.main.MainActivity
 import org.citra.citra_emu.utils.GameHelper
 import org.citra.citra_emu.utils.GpuDriverHelper
@@ -84,20 +82,6 @@ class HomeSettingsFragment : Fragment() {
                 R.string.settings_description,
                 R.drawable.ic_settings,
                 { SettingsActivity.launch(requireContext(), SettingsFile.FILE_NAME_CONFIG, "") }
-            ),
-            // Reader fork: reading settings, dictionaries, Anki and statistics outside a game.
-            HomeSetting(
-                R.string.reader_title,
-                R.string.reader_home_description,
-                R.drawable.ic_reader_book,
-                { startActivity(Intent(requireContext(), ReaderSettingsActivity::class.java)) }
-            ),
-            // Reader fork: reading statistics have an entry of their own.
-            HomeSetting(
-                R.string.reader_stats_home_title,
-                R.string.reader_stats_home_description,
-                R.drawable.ic_reader_stats,
-                { startActivity(Intent(requireContext(), ReaderStatsActivity::class.java)) }
             ),
             HomeSetting(
                 R.string.artic_base_connect,

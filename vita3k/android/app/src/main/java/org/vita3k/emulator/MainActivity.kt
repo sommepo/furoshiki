@@ -121,7 +121,6 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        org.vita3k.emulator.reader.ReaderGlue.offerStart(this) // Reader fork
     }
 
     fun requestStorageFolderChange(onResult: (String?) -> Unit) {

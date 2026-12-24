@@ -44,6 +44,9 @@ data class TextLine(
     /** Read from the game's picture by OCR (an app's own source, meta "source": "ocr"), not by a script. */
     val isFromPicture: Boolean get() = meta[META_SOURCE] == SOURCE_OCR
 
+    /** Read by OCR on the lower screen of a console with two ([META_SCREEN]). */
+    val isFromLowerScreen: Boolean get() = isFromPicture && meta[META_SCREEN] == SCREEN_LOWER
+
     /** Text with readings in Anki's furigana syntax: " 漢字[かんじ]". */
     fun toAnkiFurigana(): String = buildString {
         forEachSegment { base, reading ->
@@ -105,6 +108,8 @@ data class TextLine(
         const val CHANNEL_MENU = "menu"
         const val META_SOURCE = "source"
         const val SOURCE_OCR = "ocr"
+        const val META_SCREEN = "screen"
+        const val SCREEN_LOWER = "lower"
 
         /** Parses the engine's event JSON. Returns null when the text is missing or empty. */
         fun fromJson(json: String, timestamp: Long): TextLine? {

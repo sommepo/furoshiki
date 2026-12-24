@@ -53,6 +53,16 @@ std::function<QString()>& ExplainService();
 /// An Anki on another computer of the user's (its AnkiConnect address), asked when the one the
 /// setup names does not answer; none or empty: only the setup's.
 std::function<QString()>& AnkiElsewhere();
+/// Where a game's cards go, where that is not as Anki setup has it. `game` is a line's own game
+/// (PresentedLine::game), or empty for the one playing.
+struct AnkiPlace {
+    QString deck; ///< The game's or its console's own deck, or empty
+    QString tags; ///< Tags its cards get beside the setup's, or empty
+    QString console; ///< The game's console by name, where `game` was given
+};
+std::function<AnkiPlace(const QString& game)>& AnkiPlaceOfGame();
+/// Every deck set for a console or a game; none in an app without such settings.
+std::function<QStringList()>& AnkiDecksOfGames();
 /// What shows a program's own settings in place of the reader's settings window (Furoshiki's
 /// pages); none in an app that has none.
 std::function<void()>& SettingsPages();

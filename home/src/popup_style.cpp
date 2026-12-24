@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include "popup_style.h"
+#include "popup_custom.h"
 #include "popup_design.h"
 #include "reader/desktop/settings.h"
 
@@ -39,6 +40,7 @@ constexpr Pair Keys[] = {
     {"reader_word_audio_sources", "popup.audio_sources"},
     {"reader_scan_replacements", "popup.replacements"},
     {"reader_popup_width", "popup.width"},
+    {"reader_popup_scale", "popup.scale"},
 };
 
 QString ProgramKey(const QString& reader_key) {
@@ -107,18 +109,182 @@ QString Folder(const QString& program_folder) {
 }
 
 Layer PageLayer(const PlaySettings& play, const QString& folder, const QString& console, const QString& game) {
-    const QList<PlaySetting> settings = Settings(folder);
-    const auto has_any = [&](const QString& on_console, const QString& on_game) {
-        return std::any_of(settings.cbegin(), settings.cend(),
-                           [&](const PlaySetting& setting) { return play.IsSet(setting.key, on_console, on_game); });
-    };
-    if (!console.isEmpty() && !game.isEmpty() && has_any(console, game)) {
+    if (!console.isEmpty() && !game.isEmpty() && HasOwn(play, folder, {console, game})) {
         return {console, game};
     }
-    if (!console.isEmpty() && has_any(console, {})) {
+    if (!console.isEmpty() && HasOwn(play, folder, {console, {}})) {
         return {console, {}};
     }
     return {};
+}
+
+bool HasOwn(const PlaySettings& play, const QString& folder, const Layer& layer) {
+    const QList<PlaySetting> settings = Settings(folder);
+    return std::any_of(settings.cbegin(), settings.cend(),
+                       [&](const PlaySetting& setting) { return play.IsSet(setting.key, layer.console, layer.game); });
+}
+
+namespace {
+
+/// How a design's file says whose changes it has (PopupDesign::Design::place).
+QString PlaceOf(const Layer& layer) {
+    return layer.console.isEmpty() ? QStringLiteral("all")
+           : layer.game.isEmpty() ? layer.console
+                                  : layer.console + QLatin1Char('/') + layer.game;
+}
+
+/// The layer's own place, then those it takes from.
+QStringList PlacesFrom(const Layer& layer) {
+    QStringList out{PlaceOf(layer)};
+    if (!layer.game.isEmpty()) {
+        out.append(layer.console);
+    }
+    if (!layer.console.isEmpty()) {
+        out.append(QStringLiteral("all"));
+    }
+    return out;
+}
+
+const PopupDesign::Design* DesignAt(const QList<PopupDesign::Design>& designs, const QString& base, const QStringList& places) {
+    for (const QString& place : places) {
+        for (const PopupDesign::Design& one : designs) {
+            if (one.base == base && one.place == place) {
+                return &one;
+            }
+        }
+    }
+    return nullptr;
+}
+
+/// The popup's style and the design over it that apply on a layer.
+struct Applied {
+    QString theme; ///< popup.theme's value
+    QString style; ///< The style it stands for
+    std::optional<PopupDesign::Design> design;
+};
+Applied AppliedOn(const PlaySettings& play, const QList<PopupDesign::Design>& designs, const QString& folder, const Layer& layer) {
+    Applied out;
+    out.theme = play.Value(SettingOf(folder, QStringLiteral("popup.theme")), layer.console, layer.game).value;
+    out.style = ReaderApp::ReaderSettings::ResolvePopupTheme(out.theme);
+    const QString name = play.Value(SettingOf(folder, QStringLiteral("popup.design")), layer.console, layer.game).value;
+    for (const PopupDesign::Design& one : designs) {
+        if (one.name == name && one.base == out.style) {
+            out.design = one;
+        }
+    }
+    return out;
+}
+
+/// The layer's own design to be changed, over the style that applies there.
+PopupDesign::Design OwnDesign(const PlaySettings& play, const QString& folder, const Layer& layer) {
+    const QList<PopupDesign::Design> designs = PopupDesign::InFolder(folder);
+    const Applied applied = AppliedOn(play, designs, folder, layer);
+    const QString place = PlaceOf(layer);
+    const bool named = applied.design && applied.design->place.isEmpty();
+    if (applied.design && (applied.design->place == place ||
+                           (named && play.Raw(QStringLiteral("popup.design"), layer.console, layer.game) == applied.design->name))) {
+        return *applied.design; // its own, or a design with a name of its own that was chosen for this layer
+    }
+    PopupDesign::Design own = applied.design.value_or(PopupDesign::Design{});
+    const PopupDesign::Design* before = DesignAt(designs, applied.style, {place});
+    own.name = before ? before->name : PopupDesign::FreeName(folder, applied.style);
+    own.base = applied.style;
+    own.place = place;
+    return own;
+}
+
+bool Keep(PlaySettings& play, const QString& folder, const Layer& layer, const PopupDesign::Design& design) {
+    const QString theme = play.Value(SettingOf(folder, QStringLiteral("popup.theme")), layer.console, layer.game).value;
+    if (!PopupDesign::Save(folder, design)) {
+        return false;
+    }
+    // Both in this layer: a change of style in the next one does not take the changes with it.
+    play.Set(QStringLiteral("popup.theme"), theme, layer.console, layer.game);
+    play.Set(QStringLiteral("popup.design"), design.name, layer.console, layer.game);
+    return true;
+}
+
+} // namespace
+
+void ClearOwn(PlaySettings& play, const QString& folder, const Layer& layer) {
+    for (const PlaySetting& setting : Settings(folder)) {
+        play.Clear(setting.key, layer.console, layer.game);
+    }
+    for (const PopupDesign::Design& one : PopupDesign::InFolder(folder)) {
+        if (one.place == PlaceOf(layer)) {
+            PopupDesign::Remove(folder, one.name);
+        }
+    }
+}
+
+Choices ChoicesOn(const PlaySettings& play, const QString& folder, const Layer& layer) {
+    const QList<PopupDesign::Design> designs = PopupDesign::InFolder(folder);
+    const Applied applied = AppliedOn(play, designs, folder, layer);
+    const QStringList places = PlacesFrom(layer);
+    const PlaySetting theme = SettingOf(folder, QStringLiteral("popup.theme"));
+    Choices out;
+    for (const QString& value : theme.choices) {
+        const QString style = ReaderApp::ReaderSettings::ResolvePopupTheme(value);
+        const PopupDesign::Design* own = DesignAt(designs, style, places);
+        const bool in_use = value == applied.theme;
+        const bool changed = own && !own->Empty();
+        if (in_use) {
+            out.now = static_cast<int>(out.all.size());
+        }
+        out.all.append({value, own ? own->name : QString(), theme.Said(value) + (changed ? QStringLiteral(" · custom") : QString())});
+        if (style != value) {
+            continue; // "Match theme": the designs stand by their style's own name
+        }
+        for (const PopupDesign::Design& one : designs) {
+            if (one.base != style || !one.place.isEmpty()) {
+                continue;
+            }
+            QString name = PopupDesign::Shown(one.name, style);
+            for (int n = 2; std::any_of(out.all.cbegin(), out.all.cend(), [&](const Choice& c) { return c.name == name; }); ++n) {
+                name = PopupDesign::Shown(one.name, style) + QStringLiteral(" %1").arg(n);
+            }
+            if (in_use && applied.design && applied.design->name == one.name) {
+                out.now = static_cast<int>(out.all.size());
+            }
+            out.all.append({value, one.name, name});
+        }
+    }
+    return out;
+}
+
+void Choose(PlaySettings& play, const Choice& choice, const Layer& layer) {
+    play.Set(QStringLiteral("popup.theme"), choice.theme, layer.console, layer.game);
+    play.Set(QStringLiteral("popup.design"), choice.design.isEmpty() ? QStringLiteral("none") : choice.design, layer.console, layer.game);
+}
+
+InUse InUseOn(const PlaySettings& play, const QString& folder, const Layer& layer) {
+    const Applied applied = AppliedOn(play, PopupDesign::InFolder(folder), folder, layer);
+    return {applied.style, applied.design ? applied.design->values : QJsonObject()};
+}
+
+bool SetCustom(PlaySettings& play, const QString& folder, const Layer& layer, const QString& key, const QString& value) {
+    PopupDesign::Design design = OwnDesign(play, folder, layer);
+    if (value.isEmpty()) {
+        design.values.remove(key);
+    } else {
+        design.values.insert(key, value);
+    }
+    if (key == PopupCustom::Ground && !PopupCustom::TextFits(design.values, PopupCustom::OwnOf(PopupCustom::StyleSheet()(design.base)))) {
+        design.values.remove(PopupCustom::Text);
+    }
+    return Keep(play, folder, layer, design);
+}
+
+bool ResetCustom(PlaySettings& play, const QString& folder, const Layer& layer) {
+    PopupDesign::Design design = OwnDesign(play, folder, layer);
+    PopupCustom::Clear(design.values);
+    if (design.Empty() && (design.place.isEmpty() || design.place == QStringLiteral("all"))) {
+        PopupDesign::Remove(folder, design.name);
+        play.Set(QStringLiteral("popup.design"), QStringLiteral("none"), layer.console, layer.game);
+        return true;
+    }
+    // An empty one stays for a console or a game: all consoles' changes do not show there.
+    return Keep(play, folder, layer, design);
 }
 
 QString Resolved(const PlaySettings& play, const QString& key, const Layer& layer) {
@@ -131,16 +297,28 @@ QString Resolved(const PlaySettings& play, const QString& key, const Layer& laye
     return play.Raw(key);
 }
 
+int CarryOver(PlaySettings& play) {
+    const QString key = QStringLiteral("popup.theme");
+    int moved = 0;
+    for (const auto& [console, game] : play.LayersWith(key)) {
+        const QString kept = play.Raw(key, console, game);
+        if (const QString now = ReaderApp::ReaderSettings::CurrentPopupTheme(kept); now != kept) {
+            play.Set(key, now, console, game);
+            ++moved;
+        }
+    }
+    return moved;
+}
+
 QList<PlaySetting> Settings(const QString& folder) {
     PlaySetting theme;
     theme.key = QStringLiteral("popup.theme");
-    theme.label = QStringLiteral("Popup theme");
+    theme.label = QStringLiteral("Style");
     theme.kind = PlaySetting::Choice;
     // "auto" matches the current shelf theme (ReaderSettings::PopupThemeOfShelf).
     theme.default_value = QStringLiteral("kon");
     theme.choices = {QStringLiteral("auto"), QStringLiteral("console")};
     theme.choices += ReaderApp::ReaderSettings::PopupThemes();
-    theme.choices.append(QStringLiteral("classic"));
     PlaySetting mark;
     mark.key = QStringLiteral("popup.mark_unknown");
     mark.label = QStringLiteral("Highlight words not in Anki");
@@ -243,6 +421,8 @@ QList<PlaySetting> Settings(const QString& folder) {
             number("popup.opacity", "Opacity", 0, 100, 5, "80"),
             number("popup.radius", "Corners", -1, 28, 1, "12"),
             number("popup.width", "Maximum width", 0, 1000, 20, "0"),
+            // A console's or a game's own; all consoles' is the reader's (ReaderSettings::PopupScale).
+            number("popup.scale", "Popup text size", 60, 200, 5, "100"),
             glossary,
             number("popup.compact", "Meanings before \"more\"", 0, 9, 1, "0"),
             fold,
@@ -317,7 +497,7 @@ QString Import(const QJsonObject& style, PlaySettings& play, const QString& fold
         style.value(QStringLiteral("format")).toInt() != 1) {
         return QStringLiteral("Not a popup style file");
     }
-    const QString theme = style.value(QStringLiteral("theme")).toString();
+    const QString theme = ReaderApp::ReaderSettings::CurrentPopupTheme(style.value(QStringLiteral("theme")).toString());
     if (!theme.isEmpty() && SettingOf(folder, QStringLiteral("popup.theme")).choices.contains(theme)) {
         play.Set(QStringLiteral("popup.theme"), theme, console, game);
     }
@@ -361,13 +541,12 @@ QString Import(const QJsonObject& style, PlaySettings& play, const QString& fold
     // its place).
     if (const QJsonObject json = style.value(QStringLiteral("design")).toObject(); !json.isEmpty()) {
         PopupDesign::Design design = PopupDesign::FromJson(json);
-        QString file_name = name;
-        file_name.replace(QRegularExpression(QStringLiteral("[^\\w\\-]+")), QStringLiteral("-"));
-        design.name = file_name.isEmpty() || file_name == QStringLiteral("none") ? PopupDesign::FreeName(folder, design.base) : file_name;
+        design.place.clear(); // one of its own beside the styles, whoever's it was where it came from
         if (design.base.isEmpty()) {
             design.base = style.value(QStringLiteral("theme")).toString();
         }
-        if (!PopupDesign::Save(folder, design)) {
+        design.name = PopupDesign::ImportName(folder, design, name);
+        if (!QFileInfo::exists(folder + QLatin1Char('/') + design.name + QStringLiteral(".json")) && !PopupDesign::Save(folder, design)) {
             return QStringLiteral("Couldn't save design to %1").arg(folder);
         }
         play.Set(QStringLiteral("popup.design"), design.name, console, game);

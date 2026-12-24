@@ -14,8 +14,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.sommepo.furoshiki.reader.ReaderSettings
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import kotlin.concurrent.thread
 
@@ -118,7 +116,7 @@ class GuideCard(private val activity: Activity, private val gameId: String) {
             val answer = runCatching {
                 val at = service ?: (Services.of(activity, "furochibi").ifEmpty { null } ?: findService()).also { service = it }
                     ?: return@runCatching null to activity.getString(noGuide())
-                val json = JSONObject(get("$at/api/guide?game_id=" + URLEncoder.encode(gameId, "UTF-8")))
+                val json = JSONObject(Http.get("$at/api/guide?game_id=" + URLEncoder.encode(gameId, "UTF-8")))
                 json to ""
             }.getOrElse {
                 android.util.Log.w("GuideCard", "the guide service did not answer", it)
@@ -172,7 +170,7 @@ class GuideCard(private val activity: Activity, private val gameId: String) {
         step.setTextColor(MUTED)
         thread(name = "GuideTick") {
             runCatching {
-                post("$at/api/guide/" + URLEncoder.encode(slug, "UTF-8") + "/tick", JSONObject().put("id", id).put("done", true).toString())
+                Http.post("$at/api/guide/" + URLEncoder.encode(slug, "UTF-8") + "/tick", JSONObject().put("id", id).put("done", true).toString())
             }
             main.post { ask() }
         }
@@ -181,34 +179,6 @@ class GuideCard(private val activity: Activity, private val gameId: String) {
     /** Furochibi's address, as the paired save sync service names it. */
     private fun findService(): String? {
         return null
-    }
-
-    private fun get(address: String, bearer: String = ""): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 6000
-        connection.readTimeout = 20000
-        if (bearer.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $bearer")
-        try {
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun post(address: String, body: String) {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 6000
-        connection.readTimeout = 20000
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", "application/json")
-        try {
-            connection.outputStream.use { it.write(body.toByteArray()) }
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-        } finally {
-            connection.disconnect()
-        }
     }
 
     private fun text(size: Float, colour: Int, bold: Boolean) = TextView(activity).apply {

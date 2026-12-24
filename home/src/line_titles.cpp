@@ -9,11 +9,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QUrl>
 #include "line_feed.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home::Lines {
 
@@ -34,11 +33,6 @@ QStringList Strings(const QJsonValue& value) {
         }
     }
     return out;
-}
-
-QJsonObject Read(const QString& file) {
-    QFile in(file);
-    return in.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(in.readAll()).object() : QJsonObject();
 }
 
 QJsonArray RectJson(const QRectF& r) {
@@ -68,49 +62,40 @@ QJsonArray BoxesJson(const QList<Box>& boxes) {
     return areas;
 }
 
-bool Write(const QString& file, const QJsonObject& root) {
-    QDir().mkpath(QFileInfo(file).path());
-    QSaveFile out(file);
-    return out.open(QIODevice::WriteOnly) && out.write(QJsonDocument(root).toJson()) > 0 && out.commit();
-}
 } // namespace
 
 Sources Load(const QString& folder) {
     Sources sources;
-    const QJsonObject root = Read(folder + QStringLiteral("/program/sources.json"));
+    const QJsonObject root = JsonFile::Read(folder + QStringLiteral("/program/sources.json"));
     const QString address = root.value(QStringLiteral("address")).toString().trimmed();
     if (!address.isEmpty()) {
         sources.address = address;
     }
-    const QJsonObject helper = root.value(QStringLiteral("ocr")).toObject();
-    sources.ocr.address = CleanHelperAddress(helper.value(QStringLiteral("address")).toString());
-    sources.ocr.token = helper.value(QStringLiteral("token")).toString();
-    sources.ocr.program = helper.value(QStringLiteral("program")).toString();
-    if (const QString engine = helper.value(QStringLiteral("engine")).toString(); OcrEngines.contains(engine)) {
+    const QJsonObject ocr = root.value(QStringLiteral("ocr")).toObject();
+    if (const QString engine = ocr.value(QStringLiteral("engine")).toString(); OcrEngines.contains(engine)) {
         sources.ocr.engine = engine;
     }
-    if (const QString source = helper.value(QStringLiteral("source")).toString().trimmed(); !source.isEmpty()) {
-        sources.ocr.source = source;
-    }
-    if (const QString where = helper.value(QStringLiteral("where")).toString(); where == OcrOnService || where == OcrBuiltIn) {
+    if (const QString where = ocr.value(QStringLiteral("where")).toString(); where == OcrOnService || where == OcrBuiltIn) {
         sources.ocr.where = where;
     }
-    sources.ocr.auto_games = helper.value(QStringLiteral("auto")).toBool(true);
-    if (const QString builtin = helper.value(QStringLiteral("builtin")).toString();
+    sources.ocr.auto_games = ocr.value(QStringLiteral("auto")).toBool(true);
+    if (const QString builtin = ocr.value(QStringLiteral("builtin")).toString();
         builtin == BuiltInVocr || builtin == BuiltInMeikiOcr || builtin == BuiltInScreenAi || builtin == BuiltInOneOcr || builtin == BuiltInLens) {
         sources.ocr.builtin_engine = builtin;
     }
-    // The OCR helper is no longer used: a device that read with it reads with the same engine
-    // built into the program (meikiocr, Screen AI, OneOCR or Google Lens).
-    const QString old_where = helper.value(QStringLiteral("where")).toString();
-    if (old_where == OcrOnComputer || (old_where.isEmpty() && (!sources.ocr.address.isEmpty() || !sources.ocr.program.isEmpty()))) {
+    // Files of 0.6.5 and earlier may name a separate OCR program ("where": "computer", or its
+    // "address" or "program" with no choice made): the same engine, built in, reads instead.
+    const QString old_where = ocr.value(QStringLiteral("where")).toString();
+    const auto names = [&ocr](const QString& key) { return !ocr.value(key).toString().isEmpty(); };
+    if (old_where == QStringLiteral("computer") ||
+        (old_where.isEmpty() && (names(QStringLiteral("address")) || names(QStringLiteral("program"))))) {
         sources.ocr.where = OcrBuiltIn;
         if (sources.ocr.builtin_engine.isEmpty() && sources.ocr.engine != QStringLiteral("meikiocr")) {
             sources.ocr.builtin_engine = sources.ocr.engine;
         }
     }
-    const QJsonObject service = helper.value(QStringLiteral("service")).toObject();
-    sources.ocr.service_address = CleanHelperAddress(service.value(QStringLiteral("address")).toString());
+    const QJsonObject service = ocr.value(QStringLiteral("service")).toObject();
+    sources.ocr.service_address = CleanServiceAddress(service.value(QStringLiteral("address")).toString());
     sources.ocr.service_token = service.value(QStringLiteral("token")).toString();
     if (const QString source = service.value(QStringLiteral("source")).toString().trimmed(); !source.isEmpty()) {
         sources.ocr.service_source = source;
@@ -212,30 +197,25 @@ bool Save(const QString& folder, const Sources& sources) {
         }
         titles.append(entry);
     }
-    QJsonObject helper{{QStringLiteral("address"), sources.ocr.address},
-                       {QStringLiteral("source"), sources.ocr.source},
-                       {QStringLiteral("token"), sources.ocr.token}};
-    if (!sources.ocr.program.isEmpty()) {
-        helper.insert(QStringLiteral("program"), sources.ocr.program);
-    }
+    QJsonObject ocr;
     if (!sources.ocr.engine.isEmpty()) {
-        helper.insert(QStringLiteral("engine"), sources.ocr.engine);
+        ocr.insert(QStringLiteral("engine"), sources.ocr.engine);
     }
     if (!sources.ocr.where.isEmpty()) {
-        helper.insert(QStringLiteral("where"), sources.ocr.where);
+        ocr.insert(QStringLiteral("where"), sources.ocr.where);
     }
     if (!sources.ocr.auto_games) {
-        helper.insert(QStringLiteral("auto"), false);
+        ocr.insert(QStringLiteral("auto"), false);
     }
     if (!sources.ocr.builtin_engine.isEmpty()) {
-        helper.insert(QStringLiteral("builtin"), sources.ocr.builtin_engine);
+        ocr.insert(QStringLiteral("builtin"), sources.ocr.builtin_engine);
     }
     if (!sources.ocr.service_address.isEmpty() || !sources.ocr.service_token.isEmpty() || sources.ocr.service_source != QStringLiteral("furoshiki")) {
-        helper.insert(QStringLiteral("service"), QJsonObject{{QStringLiteral("address"), sources.ocr.service_address},
+        ocr.insert(QStringLiteral("service"), QJsonObject{{QStringLiteral("address"), sources.ocr.service_address},
                                                              {QStringLiteral("source"), sources.ocr.service_source},
                                                              {QStringLiteral("token"), sources.ocr.service_token}});
     }
-    QJsonObject root{{QStringLiteral("address"), sources.address}, {QStringLiteral("ocr"), helper}, {QStringLiteral("titles"), titles}};
+    QJsonObject root{{QStringLiteral("address"), sources.address}, {QStringLiteral("ocr"), ocr}, {QStringLiteral("titles"), titles}};
     if (!sources.games.isEmpty()) {
         QJsonArray games;
         for (const CoreGame& game : sources.games) {
@@ -251,32 +231,26 @@ bool Save(const QString& folder, const Sources& sources) {
         }
         root.insert(QStringLiteral("games"), games);
     }
-    return Write(folder + QStringLiteral("/program/sources.json"), root);
+    return JsonFile::Write(folder + QStringLiteral("/program/sources.json"), root);
 }
 
-QString OcrWhere(const Helper& helper, const QString& known_service) {
-    if (helper.where == OcrOnService || helper.where == OcrBuiltIn) {
-        return helper.where;
+QString OcrWhere(const OcrSettings& settings, const QString& known_service) {
+    if (settings.where == OcrOnService || settings.where == OcrBuiltIn) {
+        return settings.where;
     }
-    return !CleanHelperAddress(known_service).isEmpty() ? OcrOnService : OcrBuiltIn;
+    return !CleanServiceAddress(known_service).isEmpty() ? OcrOnService : OcrBuiltIn;
 }
 
-Helper InUse(const Helper& helper, const QString& known_service) {
-    Helper use = helper;
-    const QString where = OcrWhere(helper, known_service);
-    if (where == OcrBuiltIn) {
+OcrSettings InUse(const OcrSettings& settings, const QString& known_service) {
+    OcrSettings use = settings;
+    if (OcrWhere(settings, known_service) == OcrBuiltIn) {
         use.address = BuiltInAddress;
-        use.program.clear();
         use.token.clear();
         return use;
     }
-    if (where != OcrOnService) {
-        return use;
-    }
-    use.address = helper.service_address.isEmpty() ? CleanHelperAddress(known_service) : helper.service_address;
-    use.source = helper.service_source.trimmed().isEmpty() ? QStringLiteral("furoshiki") : helper.service_source.trimmed();
-    use.token = helper.service_token;
-    use.program.clear(); // someone else's to run
+    use.address = settings.service_address.isEmpty() ? CleanServiceAddress(known_service) : settings.service_address;
+    use.source = settings.service_source.trimmed().isEmpty() ? QStringLiteral("furoshiki") : settings.service_source.trimmed();
+    use.token = settings.service_token;
     return use;
 }
 
@@ -344,7 +318,7 @@ QRectF CleanArea(const QRectF& area) {
     return in.width() >= 0.01 && in.height() >= 0.01 ? in : QRectF();
 }
 
-QString CleanHelperAddress(const QString& said) {
+QString CleanServiceAddress(const QString& said) {
     QString address = said.trimmed();
     while (address.endsWith(QLatin1Char('/'))) {
         address.chop(1);
@@ -515,7 +489,7 @@ QString ConsoleOf(const Title& title) {
 
 bool WriteApp(const QString& folder, const Sources& sources, const QString& program, const QJsonObject* stats) {
     const QString file = folder + QStringLiteral("/apps/%1.json").arg(AppKey);
-    const QJsonObject before = Read(file);
+    const QJsonObject before = JsonFile::Read(file);
     QJsonArray games;
     for (const Title& title : sources.titles) {
         // Its cover, where it has one: a window's picture as it was when the title was added.
@@ -542,7 +516,7 @@ bool WriteApp(const QString& folder, const Sources& sources, const QString& prog
                      {QStringLiteral("written"), QDateTime::currentMSecsSinceEpoch()},
                      {QStringLiteral("games"), games},
                      {QStringLiteral("stats"), stats != nullptr ? *stats : before.value(QStringLiteral("stats")).toObject()}};
-    return Write(file, root);
+    return JsonFile::Write(file, root);
 }
 
 } // namespace Home::Lines

@@ -4,11 +4,9 @@
 #pragma once
 
 // Valve's Steam Controller (2026) without Steam: decodes HID state reports into gamepad and
-// trackpad mouse events. Platform-independent C++ counterpart to the Batocera bridge
-// (sc_bridge.py) that translates incoming reports into Sink callbacks. Report layout matches
-// SDL's SDL_hidapi_steam_triton.c.
-//
-// The same file is in every reader fork.
+// trackpad mouse events, given to a Sink. Every app uses it: the desktop as it is, Android through
+// NativeLogic (steam/SteamPad.kt). The Batocera bridge (sc_bridge.py) does the same in Python. The
+// report's layout is SDL's SDL_hidapi_steam_triton.c. Cases: shared/testdata/steam_pad.json.
 
 #include <array>
 #include <cstddef>
@@ -37,6 +35,15 @@ public:
     virtual void MouseClick(MouseButton button, bool down) = 0;
     /// The wheel turns: 120 is one notch, up positive.
     virtual void MouseWheel(int amount) = 0;
+    /// One of the reader's own buttons (GripBits: 1 to 4 the grips, 5 the "..." button).
+    virtual void ReaderButton(int button, bool down) {
+        (void)button;
+        (void)down;
+    }
+    /// A finger came down on the right pad or left it.
+    virtual void PadTouch(bool touching) {
+        (void)touching;
+    }
 };
 
 /// How the pads feel. The defaults are the Batocera bridge's.
@@ -74,6 +81,14 @@ inline std::array<std::uint8_t, HapticLength> HapticMessage(const Pulse& pulse) 
             static_cast<std::uint8_t>(on >> 8), 0, 0, 1, 0};
 }
 
+/// The controller's USB IDs: wired, its puck, the Steam Machine's receiver.
+constexpr unsigned ValveVendor = 0x28DE;
+constexpr unsigned ValveProducts[] = {0x1302, 0x1304, 0x1305};
+constexpr bool IsSteamController(unsigned vendor, unsigned product) {
+    return vendor == ValveVendor &&
+           (product == ValveProducts[0] || product == ValveProducts[1] || product == ValveProducts[2]);
+}
+
 /// The report's ID, and how long a state report is at least.
 constexpr std::uint8_t StateReport = 0x42;
 constexpr std::size_t StateLength = 30;
@@ -86,8 +101,14 @@ constexpr std::size_t FeatureLength = 64;
 /// reads the same reports.
 constexpr std::uint32_t Grip1 = 0x00020000, Grip2 = 0x00040000, Grip3 = 0x00000080,
                         Grip4 = 0x00000100, Dots = 0x00000010;
+struct GripBit {
+    std::uint32_t bit;
+    int button;
+};
+constexpr GripBit GripBits[] = {{Grip1, 1}, {Grip2, 2}, {Grip3, 3}, {Grip4, 4}, {Dots, 5}};
 
-/// Tracks a single controller's previous state so only changes are emitted.
+/// Tracks a single controller's previous state so only changes are emitted. It holds plain
+/// numbers only: Android keeps it as bytes between two reports.
 class Pad {
 public:
     explicit Pad(Tuning tuning = {}) : tuning{tuning} {}
@@ -117,7 +138,7 @@ public:
 private:
     bool Point(double px, double py, Sink& sink);
     void Tick(int side, int micros) {
-        if (tuning.haptics && pulse_count < pulses.size()) {
+        if (tuning.haptics && micros > 0 && pulse_count < pulses.size()) {
             pulses[pulse_count++] = {side, micros};
         }
     }

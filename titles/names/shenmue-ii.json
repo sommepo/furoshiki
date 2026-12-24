@@ -8,7 +8,7 @@
    "guides/src/guides/shenmue-ii"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:hazuki-ryou",
@@ -68,9 +68,7 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:hong-xiuying",
@@ -183,9 +181,7 @@
    "role": "side",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:tao-lishao",
@@ -456,6 +452,66 @@
    "needs_check": []
   },
   {
+   "id": "person:yuan-yunshen",
+   "kind": "person",
+   "name": "袁 雲深",
+   "family": "袁",
+   "given": "雲深",
+   "reading": "エン ウンシン",
+   "family_reading": "エン",
+   "given_reading": "ウンシン",
+   "romaji": "Yuan Yunshen",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hong-ziming",
+   "kind": "person",
+   "name": "紅 紫明",
+   "family": "紅",
+   "given": "紫明",
+   "reading": "コウ シメイ",
+   "family_reading": "コウ",
+   "given_reading": "シメイ",
+   "romaji": "Hong Ziming",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:zhao-sunming",
+   "kind": "person",
+   "name": "趙 孫明",
+   "family": "趙",
+   "given": "孫明",
+   "reading": "チョウ ソンメイ",
+   "family_reading": "チョウ",
+   "given_reading": "ソンメイ",
+   "romaji": "Zhao Sunming",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:cool-j",
+   "kind": "person",
+   "name": "クールJ",
+   "reading": "クールジェイ",
+   "romaji": "Cool J",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "place:hong-kong",
    "kind": "place",
    "name": "香港",
@@ -608,6 +664,18 @@
    "needs_check": []
   },
   {
+   "id": "place:beverly-hills-wharf",
+   "kind": "place",
+   "name": "ビバリーヒルズワーフ",
+   "reading": "ビバリーヒルズワーフ",
+   "romaji": "Beverly Hills Wharf",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "thing:chiyoumen",
    "kind": "thing",
    "name": "蚩尤門",
@@ -687,14 +755,13 @@
    "id": "thing:chawan-formation",
    "kind": "thing",
    "name": "茶碗陣",
+   "reading": "ちゃわんじん",
    "romaji": "Chawan Formation",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:bajiquan",

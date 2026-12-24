@@ -5,11 +5,14 @@
 #include <cmath>
 #include <QFontMetricsF>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QWheelEvent>
 #include "choice_picker.h"
+#include "paint_util.h"
+#include "reader/qt/reduced_motion.h"
 
 namespace Home {
 
@@ -22,6 +25,8 @@ constexpr double RowAt1 = 44;
 constexpr double HeadAt1 = 56;  ///< The title's band above the rows
 constexpr double FootAt1 = 40;  ///< The keys' line below them
 constexpr double SideAt1 = 24;  ///< Inside the card, left and right
+constexpr double FieldAt1 = 52; ///< The line to type in, where there is one (SetSearch)
+constexpr int SearchRows = 7;   ///< The rows such a card has room for
 constexpr qint64 OpenTime = 190, CloseTime = 120;
 
 double RowHeight() {
@@ -35,11 +40,6 @@ double Foot() {
 }
 double Side() {
     return SideAt1 * Scale;
-}
-
-double EaseOut(double t) {
-    t = std::clamp(t, 0.0, 1.0);
-    return 1 - std::pow(1 - t, 3);
 }
 
 QColor WithAlpha(QColor colour, double alpha) {
@@ -91,7 +91,7 @@ ChoicePicker::ChoicePicker(QWidget* over, const QString& title_, const QStringLi
             deleteLater();
             return;
         }
-        top += (target - top) * 0.35;
+        top += (target - top) * (ReaderUi::ReducedMotion() ? 1.0 : 0.35);
         if (std::abs(target - top) < 0.002) {
             top = target;
         }
@@ -166,7 +166,68 @@ QPixmap ChoicePicker::GameBackdrop(const QImage& frame, const QRectF& where, con
     return out;
 }
 
+void ChoicePicker::SetSearch(const QString& hint, std::function<QStringList(const QString&)> find_) {
+    find = std::move(find_);
+    search = new QLineEdit(this);
+    search->setPlaceholderText(hint);
+    search->setFrame(false);
+    search->setFont(colours.row);
+    search->setStyleSheet(QStringLiteral("QLineEdit { background: transparent; color: %1; border: none; padding: 0; "
+                                         "selection-background-color: %2; selection-color: %3; }")
+                              .arg(colours.txt.name(), colours.accent.name(), colours.card.name()));
+    QPalette palette = search->palette();
+    palette.setColor(QPalette::PlaceholderText, colours.dim);
+    search->setPalette(palette);
+    search->installEventFilter(this);
+    connect(search, &QLineEdit::textChanged, this, [this](const QString& text) {
+        choices = find(text);
+        chosen = 0;
+        hover = -1;
+        top = target = 0;
+        update();
+    });
+    PlaceSearch();
+    search->show();
+    search->setFocus();
+}
+
+void ChoicePicker::Type(const QString& text) {
+    if (search != nullptr) {
+        search->setText(text);
+    }
+}
+
+void ChoicePicker::PlaceSearch() {
+    if (search != nullptr) {
+        const QRectF card = Card();
+        search->setGeometry(QRectF(card.left() + Side(), card.top() + Head() + 6 * Scale, card.width() - 2 * Side(), (FieldAt1 - 12) * Scale).toAlignedRect());
+    }
+}
+
+bool ChoicePicker::eventFilter(QObject* watched, QEvent* event) {
+    // While typing, the keys of the list are the list's and every other one the line's.
+    if (watched == search && event->type() == QEvent::KeyPress) {
+        switch (const int key = static_cast<QKeyEvent*>(event)->key()) {
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+        case Qt::Key_Tab:
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Escape:
+            return Key(key);
+        default:
+            break;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 double ChoicePicker::NoteHeight(double card_width) const {
+    if (search != nullptr) {
+        return FieldAt1 * Scale;
+    }
     if (note.isEmpty()) {
         return 0;
     }
@@ -187,7 +248,7 @@ int ChoicePicker::Visible() const {
     const double extra = NoteHeight(w);
     const double ceiling = keep_clear.isEmpty() ? height() * 0.74 : std::max(Head() + extra + RowHeight() + Foot(), keep_clear.top() - 28.0 * Scale);
     const double room = ceiling - Head() - extra - Foot();
-    return std::clamp(static_cast<int>(room / RowHeight()), 1, std::max(1, static_cast<int>(choices.size())));
+    return std::clamp(static_cast<int>(room / RowHeight()), 1, search != nullptr ? SearchRows : std::max(1, static_cast<int>(choices.size())));
 }
 
 QRectF ChoicePicker::Card() const {
@@ -198,7 +259,9 @@ QRectF ChoicePicker::Card() const {
         widest = std::max(widest, row.horizontalAdvance(choice) + 2 * Side() + 44 * Scale +
                                       (sample.paint ? (sample.width + 24) * Scale : 0.0));
     }
-    if (!note.isEmpty()) {
+    if (search != nullptr) {
+        widest = 560 * Scale;
+    } else if (!note.isEmpty()) {
         widest = std::max(widest, 480 * Scale);
     }
     const double w = std::clamp(widest, 400 * Scale, std::max(400 * Scale, width() * 0.7));
@@ -260,6 +323,10 @@ void ChoicePicker::Take(int index) {
 void ChoicePicker::Leave() {
     if (leaving) {
         return;
+    }
+    if (search != nullptr) {
+        search->hide();
+        setFocus(); // given back to the window as the card goes
     }
     leaving = true;
     left_at = clock.elapsed();
@@ -326,6 +393,7 @@ void ChoicePicker::keyPressEvent(QKeyEvent* event) {
 }
 
 void ChoicePicker::resizeEvent(QResizeEvent*) {
+    PlaceSearch();
     Show(chosen);
 }
 
@@ -368,7 +436,7 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::TextAntialiasing);
     const qint64 t = clock.elapsed();
-    const double shown = leaving ? 1 - EaseOut(static_cast<double>(t - left_at) / CloseTime) : EaseOut(static_cast<double>(t) / OpenTime);
+    const double shown = ReaderUi::ShownNow(leaving, leaving ? 1 - EaseOut(static_cast<double>(t - left_at) / CloseTime) : EaseOut(static_cast<double>(t) / OpenTime));
 
     // The window behind, blurred and dimmed as the card comes.
     p.setOpacity(shown);
@@ -410,9 +478,17 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
         }
         p.setFont(note_font);
         p.setPen(colours.txt);
+        // (Empty where the line to type in stands here.)
         p.drawText(QRectF(card.left() + Side(), card.top() + Head() + 10 * Scale, card.width() - 2 * Side(), note_h - 20 * Scale),
                    Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignVCenter, note);
         p.fillRect(QRectF(card.left() + Side(), card.top() + Head() + note_h - 1, card.width() - 2 * Side(), 1), WithAlpha(colours.rule, 0.5));
+    }
+
+    if (search != nullptr && choices.isEmpty() && !search->text().trimmed().isEmpty()) {
+        p.setFont(colours.row);
+        p.setPen(colours.dim);
+        p.drawText(QRectF(card.left() + Side(), card.top() + Head() + note_h, card.width() - 2 * Side(), RowHeight()), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("No results"));
     }
 
     // The rows, clipped to the list.

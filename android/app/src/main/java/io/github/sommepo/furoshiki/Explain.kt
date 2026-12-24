@@ -13,6 +13,7 @@ import android.text.style.StyleSpan
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -118,9 +119,7 @@ object Explain {
                     val said = JSONObject(Http.post("$at/api/explain", sent.toString(), timeoutMs = 130_000))
                     synchronized(this) {
                         val all = runCatching { JSONObject(file(app).readText()) }.getOrDefault(JSONObject())
-                        val next = File(file(app).path + ".new")
-                        next.writeText(keep(all, line, said).toString())
-                        next.renameTo(file(app))
+                        file(app).replaceText(keep(all, line, said).toString())
                     }
                     said
                 }

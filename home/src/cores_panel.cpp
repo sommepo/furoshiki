@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QWheelEvent>
 #include "cores_panel.h"
+#include "paint_util.h"
 
 namespace Home {
 namespace {
@@ -28,23 +29,6 @@ constexpr double RowTall = 25;
 constexpr double FootTall = 40;
 constexpr double CheckLeft = 28;
 constexpr double Bar = 10;
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
-}
 
 QString Size(qint64 bytes) {
     if (bytes <= 0) {
@@ -531,7 +515,7 @@ void CoresPanel::AskRollBack(const CoreRow& row) {
     }
     Play(1);
     const QString id = row.id;
-    const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the previous revision");
+    const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the previous version");
     ask(QStringLiteral("Roll back %1 core to %2?").arg(row.system, to), {QStringLiteral("Roll back"), QStringLiteral("Cancel")}, 0,
         [this, id](int chosen) {
             if (chosen == 0) {
@@ -1067,9 +1051,17 @@ void CoresPanel::PaintList(QPainter& p) {
             const CoreRow* r = RowOf(id);
             all_updates = all_updates && r != nullptr && r->Update();
         }
+        QString single_name;
+        if (marked.isEmpty() && installable.size() == 1) {
+            if (const CoreRow* r = RowOf(installable.first())) {
+                single_name = r->name.toUpper();
+            }
+        }
         const QString install_label =
-            all_updates ? (installable.size() > 1 ? QStringLiteral("UPDATE %1").arg(installable.size()) : QStringLiteral("UPDATE"))
-                        : (installable.size() > 1 ? QStringLiteral("INSTALL %1").arg(installable.size()) : QStringLiteral("INSTALL"));
+            all_updates ? (installable.size() > 1 ? QStringLiteral("UPDATE %1").arg(installable.size())
+                                                  : single_name.isEmpty() ? QStringLiteral("UPDATE") : QStringLiteral("UPDATE %1").arg(single_name))
+                        : (installable.size() > 1 ? QStringLiteral("INSTALL %1").arg(installable.size())
+                                                  : single_name.isEmpty() ? QStringLiteral("INSTALL") : QStringLiteral("INSTALL %1").arg(single_name));
         bx = button(bx, foot_y, install_label, !installable.isEmpty(), !installable.isEmpty(), [this] { InstallMany(Target()); }) - 14;
     }
     double lx = 0;
@@ -1263,18 +1255,37 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
     // Plain facts: where it runs, what becomes of its saves.
     y += 8;
     double mx = 0;
+    double row_tall = 0;
+    const QFontMetricsF row_fm(style.row);
     const auto fact = [&](const QString& label, const QString& value) {
         if (value.isEmpty()) {
             return;
         }
+        const double text_wide = row_fm.horizontalAdvance(value);
+        if (mx > 0 && mx + text_wide > right) {
+            y += std::max(row_tall, 44.0);
+            mx = 0;
+            row_tall = 0;
+        }
+        const double room = std::max(120.0, right - mx);
         Put(p, style.head, mx, y + 10, label, style.muted);
-        const double wide = Put(p, style.row, mx, y + 30, value, style.ink);
-        mx += std::max(wide, 120.0) + 40;
+        if (text_wide <= room) {
+            Put(p, style.row, mx, y + 30, value, style.ink);
+            row_tall = std::max(row_tall, 44.0);
+            mx += std::max(text_wide, 120.0) + 40;
+        } else {
+            p.setFont(style.row);
+            p.setPen(style.ink);
+            QRectF used;
+            p.drawText(QRectF(mx, y + 16, room, 200), Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, value, &used);
+            row_tall = std::max(row_tall, 16.0 + used.height() + 14.0);
+            mx = right + 1;
+        }
     };
     fact(QStringLiteral("RUNS ON"), row.runs_on);
     fact(QStringLiteral("SAVES"), row.saves_note);
-    if (mx > 0) {
-        y += 44;
+    if (row_tall > 0) {
+        y += row_tall;
     }
 
     // What the update brings.

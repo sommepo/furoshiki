@@ -10,7 +10,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.readers.app.reader.dict.DictionaryDatabase
 import org.readers.app.reader.dict.DictionaryImporter
+import org.readers.app.reader.dict.DictionaryKinds
 import org.readers.app.reader.dict.DictionaryLookup
+import org.readers.app.reader.dict.NamesDictionaries
 import org.readers.app.reader.dict.Frequency
 import org.readers.app.reader.dict.GlossaryRenderer
 import org.junit.After
@@ -24,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.json.JSONArray
 import org.robolectric.RobolectricTestRunner
 
 /** Dictionary import and lookup against small archives written for the test (no real data). */
@@ -448,6 +451,66 @@ class DictionaryTest {
     }
 
     @Test
+    fun aReadingThatAFrequencyListLeavesOutDoesNotComeForward() {
+        val groups = TestData.read("reading_order").getJSONArray("groups")
+        var ran = 0
+        for (g in 0 until groups.length()) {
+            val group = groups.getJSONObject(g)
+            db.delete(db.dictionaries().map { it.id })
+            val terms = JSONArray()
+            for (i in 0 until group.getJSONArray("terms").length()) {
+                val term = group.getJSONArray("terms").getJSONArray(i)
+                terms.put(JSONArray(listOf(term.get(0), term.get(1), "n", "", 10, JSONArray(listOf("meaning")), i + 1, "")))
+            }
+            importer.import(
+                archive("words$g.zip", mapOf("index.json" to """{"title":"Words","revision":"1","format":3}""", "term_bank_1.json" to terms.toString()))
+            )
+            for (l in 0 until group.getJSONArray("lists").length()) {
+                val list = group.getJSONArray("lists").getJSONObject(l)
+                val rows = JSONArray()
+                for (r in 0 until list.getJSONArray("rows").length()) {
+                    val row = list.getJSONArray("rows").getJSONArray(r)
+                    rows.put(JSONArray(listOf(row.get(0), "freq", row.get(1))))
+                }
+                importer.import(
+                    archive(
+                        "list$g-$l.zip",
+                        mapOf(
+                            "index.json" to """{"title":"${list.getString("title")}","revision":"1","format":3,"frequencyMode":"rank-based"}""",
+                            "term_meta_bank_1.json" to rows.toString()
+                        )
+                    )
+                )
+            }
+            val cases = group.getJSONArray("cases")
+            for (c in 0 until cases.length()) {
+                val text = cases.getJSONArray(c).getString(0)
+                val headwords = cases.getJSONArray(c).getJSONArray(1)
+                val want = (0 until headwords.length()).map { headwords.getJSONArray(it).let { h -> h.getString(0) + " " + h.getString(1) } }
+                val got = lookup.lookup(text).map { it.expression + " " + it.reading }
+                assertEquals("${group.getString("what")}: $text", want, got.take(want.size))
+                ran++
+            }
+        }
+        assertTrue(ran >= 7)
+    }
+
+    @Test
+    fun aReadingOfNothingButMarksFindsNoWord() {
+        importer.import(
+            archive(
+                "marks.zip",
+                mapOf(
+                    "index.json" to """{"title":"Marks","format":3,"revision":"1"}""",
+                    "term_bank_1.json" to """[["伸ばし棒","ー","n","",5,["an article"],1,""],
+                        ["ー","","n","",1,["long vowel mark"],3,""]]"""
+                )
+            )
+        )
+        assertEquals(listOf("ー"), lookup.lookup("ーメン").map { it.expression })
+    }
+
+    @Test
     fun orderEnablingAndDeletionAreRespected() {
         importer.import(mainArchive())
         importer.import(monoArchive())
@@ -495,6 +558,14 @@ class DictionaryTest {
         // Its game (in any case): the names, before the dictionary above them in the order.
         val named = lookup.lookup("マリアさん", game = "test-001")
         assertEquals(listOf("マリアさん", "マリア"), named.map { it.expression })
+
+        // A name in its game, a word in any other; and a name wherever only names dictionaries have it.
+        fun isName(word: String, game: String, kinds: Map<String, String> = emptyMap()) =
+            NamesDictionaries.isName(lookup.lookup(word, game = game, readFirst = 0), word, "", kinds)
+        assertTrue(isName("マリア", "TEST-001"))
+        assertFalse(isName("マリア", "OTHER-1"))
+        assertTrue(isName("マリア", "", mapOf("Test Dict" to DictionaryKinds.NAME)))
+        assertFalse(isName("どこにもない", "TEST-001"))
         assertTrue(named[0].entries[0].scoped)
         assertEquals(listOf("名前 · Test", "Test Dict"), named[1].entries.map { it.dictionary })
 

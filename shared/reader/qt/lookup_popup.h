@@ -184,6 +184,7 @@ public:
     [[nodiscard]] static bool PadInUse();
     /// How the controller names those buttons, for the marks: {"add": "Y", "addAudio": "B",
     /// "left": "L", "right": "R"} (the page's own △ and ○ where one is not given).
+    /// "partLeft" and "partRight" are the buttons between an inflected word's parts.
     static void SetPadKeys(const QJsonObject& keys);
     /// What the program does when the page says something happened that may be heard or felt
     /// ({"type":"feedback"}: "land", a card's book landing; "step", the d-pad on another entry).
@@ -194,8 +195,24 @@ public:
     /// The kanji before (-1) or the next (1) on the Kanji tab.
     void PadKanji(int step);
     void PadToggleMore();
+    /// The same button pressed and let go: the page tells a tap from a hold (popup.js, morePress).
+    void PadMore(bool down);
+    /// Whether an inflected word's parts are open with one before (-1) or after (1) the one in hand.
+    [[nodiscard]] bool HasPart(int step) const {
+        return web && (step < 0 ? web_part_before : web_part_after);
+    }
+    void PadPart(int step);
+    /// Whether the chosen entry has something open that was opened by hand; PadCollapse collapses it.
+    [[nodiscard]] bool HasOpened() const {
+        return web && web_opened;
+    }
+    void PadCollapse();
     /// The chosen entry's word said aloud, as its speaker would (the page asks for the recording).
     void PadSay();
+    /// The definition the controller is at, put on the card or taken off it (the Start button).
+    void PadPick();
+    /// Where the right stick is (-1 to 1, down positive): from word to word of the meanings.
+    void PadStick(float x, float y);
     /// How many tabs the popup shows (words, grammar, kanji, names): 0 or 1 is no row of tabs.
     /// Whether the page shows the kanji rail (the Kanji tab of a word of two or more characters):
     /// left and right then go along its characters.
@@ -223,7 +240,8 @@ public:
 
 signals:
     /// A card of the `index`th word: `audio` 1 with the line's audio, 0 without, -1 as the settings say.
-    void AddRequested(int index, int audio);
+    /// `entries`: which of the word's definitions the card is to have, or none chosen.
+    void AddRequested(int index, int audio, const QList<int>& entries = {});
     void NotesRequested(int index);
     void DictionariesRequested();
     /// The page laid the popup out anew (its height may have changed), or its engine failed
@@ -278,6 +296,8 @@ private:
     };
 
     void Clear();
+    /// Shows what is shown once more, its boxes and marks too: on a page made anew, or drawn here.
+    void ShowAgain();
     [[nodiscard]] QFont BaseFont() const;
     [[nodiscard]] int Scaled(double value) const;
     [[nodiscard]] QString Headline(const ReaderApp::LookupResult& result) const;
@@ -329,6 +349,9 @@ private:
     int pad_chosen{};
     /// What the page was last told of the controller (Reader.setPad).
     bool pad_shown{};
+    /// The right stick as the page was last told of it (PadStick).
+    float stick_x{};
+    float stick_y{};
     /// Which set of the controller's marks the page has (SetPadKeys counts them).
     int pad_keys_shown{};
     int pressed_kind{};
@@ -347,6 +370,8 @@ private:
     QString theme_name{QStringLiteral("classic")};
     QString user_css;
     bool web_failed{};
+    QElapsedTimer web_ended;      ///< Since the page's process ended last
+    std::function<void()> shown;  ///< Makes what is shown (ShowResults, ShowMessage)
     bool web_layout{};
     int web_height{};
     /// From the page's "size": the height that shows the entry in hand whole, and the least that
@@ -359,6 +384,8 @@ private:
     bool fit_entry{};
     int web_scrolled{};
     int web_tabs{};
+    bool web_part_before{}, web_part_after{}; ///< As the page last said ("parts")
+    bool web_opened{};                        ///< The same ("opened")
     bool web_rail{};
     QString web_text;
     QHash<int, QRect> web_add;

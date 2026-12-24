@@ -1,0 +1,76 @@
+{
+"about": "The rules of the game script store (shared/scripts). pattern is how the console writes a game's ID. index: text is a published list, and either refused or the entries it gives. state: api, the list's script (list), the user's and the app's own (user, bundled; absent: none) and the one installed from the list (recorded), as script texts.",
+"pattern": "[A-Z]{4}-[0-9]{5}",
+"files": [
+  ["SLPM-65555.lua", "SLPM-65555"],
+  ["SLPM-65555.charset", "SLPM-65555"],
+  ["SLPM-65555.table.bin", "SLPM-65555"],
+  ["engine-made-up.lua", "engine-made-up"],
+  ["engine-made-up.dat", "engine-made-up"],
+  ["engine-Made.lua", null],
+  ["engine-.lua", null],
+  [".installed.json", null],
+  ["SLPM-65555..lua", null],
+  ["../SLPM-65555.lua", null],
+  ["SLPM-65555", null],
+  ["SLPM-65555.", null],
+  ["notes.txt", null],
+  ["README.lua", null],
+  ["slpm-65555.lua", null],
+  ["SLPM-65555.lua/x", null],
+  ["SLPM-65555.日本", null],
+  ["", null]
+],
+"names_files": [
+  ["names-steins-gate.zip", true],
+  ["names-7.zip", true],
+  ["names-Steins.zip", false],
+  ["names--x.zip", false],
+  ["names-.zip", false],
+  ["ULJM05718.zip", false],
+  ["../names-a.zip", false],
+  ["names-a.zip.part", false]
+],
+"api": [
+  ["-- reader: title x\n-- reader: api 3\nlocal x\n", 3],
+  ["local x\n-- reader: api 3\n", 1],
+  ["-- reader: no hooks\n", 1],
+  ["\n\n--reader:api 2\r\n", 2],
+  ["-- a note\n--   reader:   api   12  \n", 12],
+  ["-- reader: api\n", 1],
+  ["-- reader: api three\n", 1],
+  ["-- reader: apis 3\n", 1],
+  ["", 1]
+],
+"index": [
+  {"what": "a list as it is published", "text": "{\"format\": 1, \"system\": \"PS2\", \"scripts\": [{\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"title\": \" 作り話 \", \"reads\": \"The message window\", \"version\": \"SLPM-65555 1.00\", \"api\": 2, \"data\": [{\"file\": \"SLPM-65555.charset\", \"sha256\": \"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\", \"size\": 7}], \"names\": {\"file\": \"names-made-up.zip\", \"sha256\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"size\": 99}}]}", "entries": [{"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "作り話", "reads": "The message window", "version": "SLPM-65555 1.00", "api": 2, "data": [["SLPM-65555.charset", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 7]], "names": "names-made-up.zip"}], "engines": []},
+  {"what": "no title: the ID stands for it", "text": "{\"format\": 1, \"system\": \"PS2\", \"scripts\": [{\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\"}]}", "entries": [{"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "SLPM-65555", "reads": "", "version": "", "api": 1, "data": [], "names": ""}], "engines": []},
+  {"what": "entries that are not whole, or are another game's, are passed over", "text": "{\"format\": 1, \"system\": \"PS2\", \"scripts\": [{\"file\": \"../SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\"}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-66666\"}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"abc\", \"size\": 10, \"id\": \"SLPM-65555\"}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"id\": \"SLPM-65555\"}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": -1, \"id\": \"SLPM-65555\"}, {\"file\": \"SLPM-65555.charset\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\"}, \"x\", 5, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"data\": [{\"file\": \"SLPM-66666.charset\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10}]}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"data\": [{\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10}]}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"data\": [{\"file\": \"x/y\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10}]}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"title\": \"last\"}]}", "entries": [{"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "last", "reads": "", "version": "", "api": 1, "data": [], "names": ""}], "engines": []},
+  {"what": "names that are not as they should be are left out", "text": "{\"format\": 1, \"system\": \"PS2\", \"scripts\": [{\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"names\": {\"file\": \"../names.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10}}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"names\": {\"file\": \"names-a.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 16777217}}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"names\": \"names-a.zip\"}, {\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\", \"names\": {\"file\": \"names-a.zip\", \"sha256\": \"00\", \"size\": 10}}]}", "entries": [{"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "SLPM-65555", "reads": "", "version": "", "api": 1, "data": [], "names": ""}, {"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "SLPM-65555", "reads": "", "version": "", "api": 1, "data": [], "names": ""}, {"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "SLPM-65555", "reads": "", "version": "", "api": 1, "data": [], "names": ""}, {"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "SLPM-65555", "reads": "", "version": "", "api": 1, "data": [], "names": ""}], "engines": []},
+  {"what": "engine scripts are no games", "text": "{\"format\": 1, \"system\": \"PS2\", \"scripts\": [{\"file\": \"SLPM-65555.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"id\": \"SLPM-65555\"}], \"engines\": [{\"file\": \"engine-made-up.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"engine\": \"made-up\", \"reads\": \"Dialogue\", \"api\": 2}, {\"file\": \"engine-other.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"engine\": \"made-up\"}, {\"file\": \"engine-Made_Up.lua\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"engine\": \"Made_Up\"}, {\"file\": \"engine-x.dat\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 10, \"engine\": \"x\"}]}", "entries": [{"id": "SLPM-65555", "script": "SLPM-65555.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "SLPM-65555", "reads": "", "version": "", "api": 1, "data": [], "names": ""}], "engines": [{"id": "engine-made-up", "script": "engine-made-up.lua", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 10, "title": "made-up", "reads": "Dialogue", "version": "", "api": 2, "data": [], "names": ""}]},
+  {"what": "an empty list", "text": "{\"format\":1}", "entries": [], "engines": []},
+  {"what": "a later format", "text": "{\"format\":2,\"scripts\":[]}", "refused": true},
+  {"what": "no format", "text": "{\"scripts\":[]}", "refused": true},
+  {"what": "not JSON", "text": "not json", "refused": true},
+  {"what": "not an object", "text": "[1]", "refused": true},
+  {"what": "cut off", "text": "{\"format\":1,\"scripts\":[", "refused": true}
+],
+"state": [
+  {"list": "b", "says": "not installed"},
+  {"list": "b", "user": "b", "says": "installed"},
+  {"list": "b", "bundled": "b", "says": "installed"},
+  {"list": "b", "bundled": "a", "says": "update"},
+  {"list": "b", "user": "a", "recorded": "a", "says": "update"},
+  {"list": "b", "user": "a", "says": "own"},
+  {"list": "b", "user": "mine", "recorded": "a", "says": "own"},
+  {"list": "b", "user": "mine", "bundled": "b", "says": "own"},
+  {"list": "b", "user": "a", "recorded": "a", "bundled": "b", "says": "update"},
+  {"list": "b", "user": "b", "api": 4, "says": "too new"},
+  {"list": "b", "api": 3, "says": "not installed"}
+],
+"describe": [
+  {"what": "every line", "text": "-- reader: no hooks\n-- reader: title 作り話 二\n-- a note\n\n-- reader: reads The message window\n--reader: version 1.00\r\n-- reader: audio Never\n-- reader: touch Press\n-- reader: buttons Up down  circle\n-- reader: console System4\nlocal x\n-- reader: title late\n", "title": "作り話 二", "reads": "The message window", "version": "1.00", "audio": "never", "touch": "press", "buttons": ["up", "down", "circle"], "console": "system4"},
+  {"what": "nothing said", "text": "-- A profile of my own.\nlocal x = 1\n", "title": "ID", "reads": "", "version": "", "audio": "", "touch": "", "buttons": [], "console": ""},
+  {"what": "the first of two, and no empty one", "text": "-- reader: title\n-- reader: title one\n-- reader: title two\n-- reader: touch sideways\n", "title": "one", "reads": "", "version": "", "audio": "", "touch": "", "buttons": [], "console": ""}
+]
+}

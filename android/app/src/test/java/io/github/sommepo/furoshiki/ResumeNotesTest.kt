@@ -3,6 +3,7 @@
 
 package io.github.sommepo.furoshiki
 
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.nio.file.Files
 import java.io.File
 import org.json.JSONArray
@@ -27,6 +28,53 @@ class ResumeNotesTest {
         assertEquals(manual, ResumeNotes.decide(false, "", 0, "/games/a.iso", true, 100))
         assertEquals(manual, ResumeNotes.decide(true, "/games/disc2.iso", 100, "/games/a.iso", true, 100))
         assertEquals(manual, ResumeNotes.decide(true, "/games/a.iso", 100, "/games/a.iso", true, 250))
+        for ((saves, expected) in listOf(99L to offer, 101L to offer, 98L to manual, 102L to manual)) {
+            assertEquals(expected, ResumeNotes.decide(true, "/games/a.iso", 100, "/games/a.iso", true, saves))
+        }
+    }
+
+    /** A DS note from before the DS core said where a game's save is: no spots, and the time of the whole saves folder. */
+    @Test
+    fun aDsNoteWithoutItsSaveIsStillOffered() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val path = "/games/v1.2/Trial (v1.1).nds"
+        val game = JSONObject().put("console", "nds").put("id", "ATRJ").put("path", path)
+        val spots = ResumeNotes.dsSave("/saves", path)
+        assertEquals("1\t\t/saves/Trial (v1.1).sav\n", spots)
+        val old = JSONObject(ResumeNotes.text(path, 5000, 4000, ""))
+        assertFalse(ResumeNotes.measured(old, spots))
+        assertTrue(ResumeNotes.measured(old, ""))
+        assertTrue(ResumeNotes.measured(JSONObject(ResumeNotes.text(path, 5000, 4000, spots)), spots))
+        fun decide(saves: Long) = ResumeNotes.decide(true, path, 4000, path, true, saves, 5000, false)
+        assertEquals(ResumeNotes.Resume.OFFER, decide(1000))
+        assertEquals(ResumeNotes.Resume.OFFER, decide(0))
+        assertEquals(ResumeNotes.Resume.MANUAL, decide(9000))
+
+        // The library's mark goes by the same.
+        val held = listOf(ResumeNotes.newest, ResumeNotes.listStates, ResumeNotes.bootsFirstDisc, ResumeNotes.discGroup)
+        val note = ResumeNotes.file(context, "nds", "ATRJ", path)
+        try {
+            var asked = ""
+            var saved = 1000L
+            ResumeNotes.newest = { asked = it; saved }
+            ResumeNotes.listStates = { """[{"game":"Trial (v1.1).nds","id":"ATRJ","slot":99}]""".toByteArray() }
+            ResumeNotes.bootsFirstDisc = { false }
+            ResumeNotes.discGroup = { it }
+            note.replaceText(old.toString())
+            assertEquals(mapOf("ATRJ" to 5000L), ResumeNotes.offered(context, listOf(game)))
+            assertTrue(asked.endsWith("/Trial (v1.1).sav\n"))
+            saved = 9000L
+            assertEquals(emptyMap<String, Long>(), ResumeNotes.offered(context, listOf(game)))
+        } finally {
+            note.delete()
+            @Suppress("UNCHECKED_CAST")
+            run {
+                ResumeNotes.newest = held[0] as (String) -> Long
+                ResumeNotes.listStates = held[1] as (String) -> ByteArray
+                ResumeNotes.bootsFirstDisc = held[2] as (String) -> Boolean
+                ResumeNotes.discGroup = held[3] as (String) -> String
+            }
+        }
     }
 
     @Test
@@ -46,10 +94,19 @@ class ResumeNotesTest {
     fun aNoteIsWrittenWholeOverTheOldOne() {
         val folder = Files.createTempDirectory("resume-notes").toFile()
         val note = File(folder, "resume/AAAA00001.json")
-        ResumeNotes.write(note, "first")
-        ResumeNotes.write(note, "second")
+        note.replaceText("first")
+        note.replaceText("second")
         assertEquals("second", note.readText())
         assertEquals(listOf("AAAA00001.json"), note.parentFile!!.list()!!.toList())
+        folder.deleteRecursively()
+    }
+
+    @Test
+    fun aFileThatCannotBeWrittenSaysSo() {
+        val folder = Files.createTempDirectory("replace-text").toFile()
+        val inTheWay = File(folder, "file").apply { writeText("x") }
+        assertFalse(File(inTheWay, "below.json").replaceText("{}"))
+        assertEquals("x", inTheWay.readText())
         folder.deleteRecursively()
     }
 
@@ -67,5 +124,44 @@ class ResumeNotesTest {
         assertTrue(ResumeNotes.stateKept(states, "CCCC00003", "/games/old.iso"))
         assertTrue(ResumeNotes.stateKept(states, "SLPM-66302", "/games/disc.chd"))
         assertFalse(ResumeNotes.stateKept(states, "DDDD00004", "/games/none.iso"))
+    }
+
+    @Test
+    fun aGameQuitOnItsSecondDiscIsMarkedAndStartsThere() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val one = "/games/Trial (Disc 1).chd"
+        val two = "/games/Trial (Disc 2).chd"
+        val game = JSONObject().put("console", "ps1").put("id", "SLPS-01000").put("path", one).put("paths", JSONArray().put(one).put(two))
+        val held = listOf(ResumeNotes.newest, ResumeNotes.listStates, ResumeNotes.bootsFirstDisc, ResumeNotes.discGroup)
+        val note = ResumeNotes.file(context, "ps1", "SLPS-01000", one)
+        try {
+            ResumeNotes.newest = { 100 }
+            ResumeNotes.listStates = { """[{"game":"Trial (Disc 2).chd","id":"SLPS-01001","slot":99}]""".toByteArray() }
+            ResumeNotes.bootsFirstDisc = { false }
+            ResumeNotes.discGroup = { it.substringBefore(" (Disc") }
+            note.replaceText(ResumeNotes.text(two, 5000, 100, "1\t\t/saves/card.mcd\n", "SLPS-01001"))
+            fun marked() = ResumeNotes.offered(context, listOf(game))
+            // The first disc would start: the note is the second's.
+            assertEquals(emptyMap<String, Long>(), marked())
+            ResumeNotes.keepDisc(context, two)
+            assertEquals(two, ResumeNotes.startDisc(listOf(one, two), ResumeNotes.keptDisc(context, one), "SLPS-01000"))
+            assertEquals(mapOf("SLPS-01000" to 5000L), marked())
+            // A game that always boots its install disc never offers a later disc's state.
+            ResumeNotes.bootsFirstDisc = { true }
+            assertEquals(emptyMap<String, Long>(), marked())
+            ResumeNotes.bootsFirstDisc = { false }
+            // The first disc put back and the game quit without saving: its next start has no note.
+            ResumeNotes.keepDisc(context, one)
+            assertEquals(emptyMap<String, Long>(), marked())
+        } finally {
+            note.delete()
+            @Suppress("UNCHECKED_CAST")
+            run {
+                ResumeNotes.newest = held[0] as (String) -> Long
+                ResumeNotes.listStates = held[1] as (String) -> ByteArray
+                ResumeNotes.bootsFirstDisc = held[2] as (String) -> Boolean
+                ResumeNotes.discGroup = held[3] as (String) -> String
+            }
+        }
     }
 }

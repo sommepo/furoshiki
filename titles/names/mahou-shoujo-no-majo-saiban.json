@@ -3,7 +3,7 @@
   "vndb": "v50283",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "女": "おんな",
   "怪力": "かいりき",
@@ -121,16 +121,16 @@
    "family_reading": "さえき",
    "given_reading": "ミリア",
    "romaji": "Saeki Miria",
-   "aliases": [
-    {
-     "text": "おじさん",
-     "reading": "おじさん"
-    }
-   ],
+   "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "おじさん"
+    ]
+   }
   },
   {
    "id": "c137426",
@@ -201,15 +201,19 @@
      "reading": "ゴリラおんな"
     },
     {
-     "text": "怪力女"
+     "text": "怪力女",
+     "reading": "かいりきおんな"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:怪力女"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "怪力女"
+    ]
+   }
   },
   {
    "id": "c137430",
@@ -319,9 +323,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:majo-saiban",
@@ -329,6 +331,18 @@
    "name": "魔女裁判",
    "reading": "まじょさいばん",
    "romaji": "Majo Saiban",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:narehate",
+   "kind": "thing",
+   "name": "なれはて",
+   "reading": "なれはて",
+   "romaji": "Narehate",
    "aliases": [],
    "role": null,
    "sex": null,

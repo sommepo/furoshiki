@@ -301,33 +301,7 @@ std::optional<ScriptChoice> ChooseScript(const std::string& game_id, const std::
 }
 
 bool Engine::ProfileWantsHooks(std::string_view source) {
-    // Only the comments the file begins with are looked at.
-    while (!source.empty()) {
-        const std::size_t end = source.find('\n');
-        std::string_view line = source.substr(0, end);
-        source = end == std::string_view::npos ? std::string_view{} : source.substr(end + 1);
-        const auto strip = [](std::string_view text) {
-            while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() &&
-                   (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-                text.remove_suffix(1);
-            }
-            return text;
-        };
-        line = strip(line);
-        if (line.empty()) {
-            continue;
-        }
-        if (!line.starts_with("--")) {
-            break;
-        }
-        if (strip(line.substr(2)) == "reader: no hooks") {
-            return false;
-        }
-    }
-    return true;
+    return Header::Value(source, "no") != "hooks"; // "-- reader: no hooks"
 }
 
 bool Engine::WantsHooks(const std::string& game_id_) const {

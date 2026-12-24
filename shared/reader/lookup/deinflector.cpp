@@ -4,11 +4,13 @@
 // reader/desktop/deinflector.cpp without Qt: its rule table converted as it is, its search the
 // same steps on standard containers.
 
+#include <algorithm>
 #include <functional>
 #include <initializer_list>
 #include <tuple>
 #include <utility>
 #include "reader/lookup/deinflector.h"
+#include "reader/lookup/spellings.h"
 
 namespace ReaderLookup {
 
@@ -53,6 +55,7 @@ const std::u16string AKana = u"あかがさざただなはばぱまら";
 const std::u16string OKana = u"おこごそぞとどのほぼぽもろ";
 const std::u16string IKana = u"きぎちぢにひびぴみり";
 const std::u16string UKana = u"くぐつづぬふぶぷむる";
+const std::u16string IStem = u"いきぎしじちにびみり"; // what an ichidan verb like 起きる has before る
 const std::u16string OLong = u"おこごそぞとどのほぼぽもよろ"; // こうて, from
 const std::u16string ALong = u"あかがさざただなはばぱまやら"; // かって
 const std::vector<std::u16string> Honorific = {u"いらっしゃ", u"おっしゃ", u"仰", u"くださ", u"下さ", u"なさ", u"ござ", u"御座"};
@@ -77,6 +80,88 @@ std::u16string One(char16_t c) {
 bool IsKanjiUnit(char16_t u) {
     return (u >= 0x4E00 && u <= 0x9FFF) || (u >= 0x3400 && u <= 0x4DBF) ||
            (u >= 0xF900 && u <= 0xFAFF) || u == 0x3005 || u == 0x3007;
+}
+
+/**
+ * How much of a rule's ending belongs to what stands before it: 飲んだ is 飲ん + だ, though the rule
+ * is んだ for む, and 行かない is 行か + ない. What the two endings have in common is never the
+ * inflection's; past that, the inflection starts at its own kana, where it has any.
+ */
+std::size_t OwnKana(const std::u16string& reason, const std::u16string& in, const std::u16string& out) {
+    static const std::unordered_map<std::u16string, std::vector<std::u16string>> own = {
+        {u"past", {u"た", u"だ"}},
+        {u"-te", {u"て", u"で"}},
+        {u"-tara", {u"たら", u"だら"}},
+        {u"-tari", {u"たり", u"だり"}},
+        {u"-cha", {u"ちゃ", u"じゃ"}},
+        {u"-chau", {u"ちゃう", u"じゃう"}},
+        {u"-chimau", {u"ちまう", u"じまう"}},
+        {u"-toku", {u"とく", u"どく"}},
+        {u"negative", {u"ない"}},
+        {u"polite", {u"ます"}},
+        {u"polite past", {u"ました"}},
+        {u"polite negative", {u"ません"}},
+        {u"polite past negative", {u"ませんでした"}},
+        {u"polite volitional", {u"ましょう"}},
+        {u"-tai", {u"たい"}},
+        {u"volitional", {u"よう", u"う"}},
+        {u"-karou", {u"かろう"}},
+        {u"casual volitional", {u"よっか", u"っか"}},
+        {u"-nasai", {u"なさい"}},
+        {u"passive", {u"れる"}},
+        {u"potential or passive", {u"られる"}},
+        {u"causative", {u"せる", u"す"}},
+        {u"causative passive", {u"せられる", u"される"}},
+        {u"-ba", {u"ば"}},
+        {u"-sou", {u"そう"}},
+        {u"-ge", {u"げ"}},
+        {u"-sugiru", {u"すぎる", u"過ぎる"}},
+        {u"-yagaru", {u"やがる"}},
+        {u"-zu", {u"ず"}},
+        {u"-nu", {u"ぬ"}},
+        {u"-n", {u"ん"}},
+        {u"-neba", {u"ねば"}},
+        {u"-zaru", {u"ざる"}},
+        {u"-mu", {u"む"}},
+        {u"-n bakari", {u"んばかり"}},
+        {u"-n to suru", {u"んとする"}},
+        {u"Kansai negative", {u"へん", u"ひん"}},
+        {u"Kansai negative past", {u"へんかった", u"ひんかった"}},
+        {u"emphatic negative", {u"やしない", u"はしない", u"やしません", u"はしません"}},
+    };
+    std::size_t common = 0;
+    while (common < in.size() && common < out.size() && in[common] == out[common]) {
+        ++common;
+    }
+    // させる and させられる after 食べ, する and 来る are one piece; 飲ませる has its ま, and
+    // 話させる its first さ, from the verb.
+    if ((reason == u"causative" || reason == u"causative passive") && out.ends_with(u'る')) {
+        for (const std::u16string& whole : {S(u"させる"), S(u"させられる")}) {
+            if (in == whole || in == u'こ' + whole || in == u'来' + whole) {
+                return in.size() - whole.size();
+            }
+        }
+    }
+    if (reason == u"passive" && in == u"ぜられる") {
+        return 1; // 論ぜ, られる
+    }
+    if (const auto found = own.find(reason); found != own.end()) {
+        for (const std::u16string& kana : found->second) {
+            if (in.ends_with(kana)) {
+                return std::max(common, in.size() - kana.size());
+            }
+        }
+    }
+    return common < in.size() ? common : 0;
+}
+
+/// Whether the text after a で is the rest of です or でしょう, and not of 食べないですむ.
+bool BeginsAfterDe(const std::u16string& following) {
+    if (following.starts_with(u"しょ")) {
+        return true;
+    }
+    return following.starts_with(u'す') &&
+           (following.size() < 2 || std::u16string_view(u"まみむめもん").find(following[1]) == std::u16string_view::npos);
 }
 
 } // namespace
@@ -128,9 +213,9 @@ Deinflector::Deinflector() {
         };
     };
     // ---- Negative: ない behaves as an i-adjective ----
-    rule(S(u"negative"), S(u"ない"), S(u"る"), ADJ_I, V1);
-    godan(S(u"negative"), A, S(u"ない"), ADJ_I);
-    irregular(S(u"negative"), ADJ_I, S(u"しない"), S(u"こない"));
+    rule(S(u"negative"), S(u"ない"), S(u"る"), ADJ_I | VERB_NAI, V1);
+    godan(S(u"negative"), A, S(u"ない"), ADJ_I | VERB_NAI);
+    irregular(S(u"negative"), ADJ_I | VERB_NAI, S(u"しない"), S(u"こない"));
     rule(S(u"negative"), S(u"くない"), S(u"い"), ADJ_I, ADJ_I);
     rule(S(u"negative"), S(u"ない"), S(u"ある"), ADJ_I, V5); // ある has the negative ない
 
@@ -145,19 +230,19 @@ Deinflector::Deinflector() {
     godan_euphonic(S(u"-te"), [](const std::u16string& te) { return te; }, TE);
     irregular(S(u"-te"), TE, S(u"して"), S(u"きて"));
     rule(S(u"-te"), S(u"くて"), S(u"い"), TE, ADJ_I);
-    rule(S(u"-te"), S(u"ないで"), S(u"ない"), TE, ADJ_I);
+    rule(S(u"-te"), S(u"ないで"), S(u"ない"), TE, VERB_NAI);
 
-    // ---- Progressive / perfect: built on the te-form, behaves as ichidan ----
-    for (const auto& [from, to] : std::initializer_list<std::pair<std::u16string, std::u16string>>{
-             {S(u"ている"), S(u"て")},
-             {S(u"ておる"), S(u"て")},
-             {S(u"てる"), S(u"て")},
-             {S(u"とる"), S(u"て")},
-             {S(u"でいる"), S(u"で")},
-             {S(u"でおる"), S(u"で")},
-             {S(u"でる"), S(u"で")},
-             {S(u"どる"), S(u"で")}}) {
-        rule(S(u"progressive or perfect"), from, to, V1, TE);
+    // ---- Progressive / perfect: built on the te-form; いる is ichidan, おる godan (見とった) ----
+    for (const auto& [from, to, class_in] : std::initializer_list<std::tuple<std::u16string, std::u16string, int>>{
+             {S(u"ている"), S(u"て"), V1},
+             {S(u"ておる"), S(u"て"), V5},
+             {S(u"てる"), S(u"て"), V1},
+             {S(u"とる"), S(u"て"), V5},
+             {S(u"でいる"), S(u"で"), V1},
+             {S(u"でおる"), S(u"で"), V5},
+             {S(u"でる"), S(u"で"), V1},
+             {S(u"どる"), S(u"で"), V5}}) {
+        rule(S(u"progressive or perfect"), from, to, class_in, TE);
     }
 
     // ---- Auxiliaries on the te-form ----
@@ -166,8 +251,9 @@ Deinflector::Deinflector() {
     rule(S(u"-oku"), S(u"ておく"), S(u"て"), V5, TE);
     rule(S(u"-oku"), S(u"でおく"), S(u"で"), V5, TE);
 
-    rule(S(u"-yagaru"), S(u"てやがる"), S(u"て"), V5, TE);
-    rule(S(u"-yagaru"), S(u"でやがる"), S(u"で"), V5, TE);
+    // ていやがる without its い, so that the ている is told too.
+    rule(S(u"-yagaru"), S(u"てやがる"), S(u"ている"), V5, V1);
+    rule(S(u"-yagaru"), S(u"でやがる"), S(u"でいる"), V5, V1);
 
     // ---- The te-form and past of verbs in う as the west and old texts have them: 買うて,
     // 問うた, こうて (買って), ゆうた (言った). The adjective likewise: 高うて, たこうて.
@@ -230,7 +316,7 @@ Deinflector::Deinflector() {
         rule(S(u"volitional"), O[i] + S(u"う"), One(U[i]), 0, V5);
     }
     irregular(S(u"volitional"), 0, S(u"しよう"), S(u"こよう"));
-    rule(S(u"volitional"), S(u"かろう"), S(u"い"), 0, ADJ_I);
+    rule(S(u"-karou"), S(u"かろう"), S(u"い"), 0, ADJ_I); // 高かろう: "probably is", no wish
 
     // ---- Casual volitional: its う said as っ before か (しよっか, 行こっか, 食べよっか), and する
     // and くる with the う left off (しよ). A godan verb's bare stem (行こ) is left out: it would
@@ -245,6 +331,9 @@ Deinflector::Deinflector() {
     // ---- Negative volitional: 行くまい, 食べまい, 食べるまい ----
     rule(S(u"negative volitional"), S(u"まい"), std::u16string(), 0, ANY_VERB);
     rule(S(u"negative volitional"), S(u"まい"), S(u"る"), 0, V1);
+    rule(S(u"negative volitional"), S(u"すまい"), S(u"する"), 0, VS);
+    rule(S(u"negative volitional"), S(u"こまい"), S(u"くる"), 0, VK);
+    rule(S(u"negative volitional"), S(u"来まい"), S(u"来る"), 0, VK);
 
     // ---- Imperative ----
     rule(S(u"imperative"), S(u"ろ"), S(u"る"), 0, V1);
@@ -254,6 +343,7 @@ Deinflector::Deinflector() {
     }
     rule(S(u"imperative"), S(u"しろ"), S(u"する"), 0, VS);
     rule(S(u"imperative"), S(u"せよ"), S(u"する"), 0, VS);
+    rule(S(u"imperative"), S(u"ぜよ"), S(u"ずる"), 0, VZ);
     rule(S(u"imperative"), S(u"こい"), S(u"くる"), 0, VK);
     rule(S(u"imperative"), S(u"来い"), S(u"来る"), 0, VK);
     rule(S(u"imperative negative"), S(u"な"), std::u16string(), 0, ANY_VERB);
@@ -272,6 +362,7 @@ Deinflector::Deinflector() {
     }
     godan(S(u"passive"), A, S(u"れる"), V1);
     rule(S(u"passive"), S(u"される"), S(u"する"), V1, VS);
+    rule(S(u"passive"), S(u"ぜられる"), S(u"ずる"), V1, VZ);
     rule(S(u"potential or passive"), S(u"こられる"), S(u"くる"), V1, VK);
     rule(S(u"potential or passive"), S(u"来られる"), S(u"来る"), V1, VK);
     rule(S(u"potential"), S(u"これる"), S(u"くる"), V1, VK);
@@ -282,9 +373,17 @@ Deinflector::Deinflector() {
     rule(S(u"causative"), S(u"こさせる"), S(u"くる"), V1, VK);
     rule(S(u"causative"), S(u"来させる"), S(u"来る"), V1, VK);
     godan(S(u"causative"), A, S(u"す"), V5); // short causative 読ます
-    godan(S(u"causative passive"), A, S(u"される"), V1);
+    // 読まされる; a verb in す has only the long form (話させられる).
+    for (std::size_t i = 0; i < U.size(); ++i) {
+        if (U[i] != u'す') {
+            rule(S(u"causative passive"), A[i] + S(u"される"), One(U[i]), V1, V5);
+        }
+    }
+    godan(S(u"causative passive"), A, S(u"せられる"), V1);
     rule(S(u"causative passive"), S(u"させられる"), S(u"る"), V1, V1);
     rule(S(u"causative passive"), S(u"させられる"), S(u"する"), V1, VS);
+    rule(S(u"causative passive"), S(u"こさせられる"), S(u"くる"), V1, VK);
+    rule(S(u"causative passive"), S(u"来させられる"), S(u"来る"), V1, VK);
 
     // ---- Conditionals ----
     rule(S(u"-ba"), S(u"れば"), S(u"る"), 0, V1);
@@ -292,6 +391,7 @@ Deinflector::Deinflector() {
         rule(S(u"-ba"), E[i] + S(u"ば"), One(U[i]), 0, V5);
     }
     rule(S(u"-ba"), S(u"すれば"), S(u"する"), 0, VS);
+    rule(S(u"-ba"), S(u"ずれば"), S(u"ずる"), 0, VZ);
     rule(S(u"-ba"), S(u"くれば"), S(u"くる"), 0, VK);
     rule(S(u"-ba"), S(u"来れば"), S(u"来る"), 0, VK);
     rule(S(u"-ba"), S(u"ければ"), S(u"い"), 0, ADJ_I);
@@ -326,6 +426,7 @@ Deinflector::Deinflector() {
         rule(name, suffix, S(u"る"), class_in, V1);
         godan(name, A, suffix, class_in);
         rule(name, u'せ' + suffix, S(u"する"), class_in, VS);
+        rule(name, u'ぜ' + suffix, S(u"ずる"), class_in, VZ);
         rule(name, u'こ' + suffix, S(u"くる"), class_in, VK);
         rule(name, u'来' + suffix, S(u"来る"), class_in, VK);
     };
@@ -354,8 +455,13 @@ Deinflector::Deinflector() {
         for (std::size_t i = 0; i < U.size(); ++i) {
             rule(name, E[i] + S(u"へ") + tail, One(U[i]), 0, V5);
         }
-        rule(name, S(u"ひ") + tail, S(u"る"), 0, V1);
-        rule(name, S(u"いひ") + tail, S(u"る"), 0, V1);
+        // 見いひん, 起きひん: ひ comes from the い before it, so 食べる has only へん.
+        for (const std::u16string& hin : {S(u"ひ"), S(u"いひ")}) {
+            for (const char16_t kana : IStem) {
+                rule(name, kana + hin + tail, kana + S(u"る"), 0, V1);
+            }
+            kanji_rule(name, hin + tail, S(u"る"), 0, V1);
+        }
         for (const std::u16string& lengthened : {S(u"え"), S(u"ー")}) {
             rule(name, S(u"せ") + lengthened + S(u"へ") + tail, S(u"する"), 0, VS);
             rule(name, S(u"け") + lengthened + S(u"へ") + tail, S(u"くる"), 0, VK);
@@ -372,8 +478,10 @@ Deinflector::Deinflector() {
     }
 
     // ---- ら said as ん before ない: 分かんない, つまんねえ, 食べらんない. てる as てん: してんの ----
-    rule(S(u"slang"), S(u"んない"), S(u"らない"), ADJ_I, ADJ_I);
-    rule(S(u"slang"), S(u"らんない"), S(u"られない"), ADJ_I, ADJ_I);
+    for (const int nai : {ADJ_I, VERB_NAI}) {
+        rule(S(u"slang"), S(u"んない"), S(u"らない"), nai, nai);
+        rule(S(u"slang"), S(u"らんない"), S(u"られない"), nai, nai);
+    }
     rule(S(u"progressive or perfect"), S(u"てん"), S(u"て"), 0, TE);
     rule(S(u"progressive or perfect"), S(u"でん"), S(u"で"), 0, TE);
 
@@ -399,7 +507,7 @@ Deinflector::Deinflector() {
 
     // ---- The emphatic negative: 行きやしない, 行きゃしない, ありはしない ----
     for (const auto& [tail, class_in] : std::initializer_list<std::pair<std::u16string, int>>{
-             {S(u"しない"), ADJ_I}, {S(u"しません"), 0}}) {
+             {S(u"しない"), ADJ_I | VERB_NAI}, {S(u"しません"), 0}}) {
         for (const std::u16string& particle : {S(u"や"), S(u"は")}) {
             const std::u16string suffix = particle + tail;
             rule(S(u"emphatic negative"), suffix, S(u"る"), class_in, V1);
@@ -409,6 +517,10 @@ Deinflector::Deinflector() {
         for (std::size_t i = 1; i < U.size(); ++i) {
             rule(S(u"emphatic negative"), I[i] + S(u"ゃ") + tail, One(U[i]), class_in, V5);
         }
+        rule(S(u"emphatic negative"), S(u"りゃ") + tail, S(u"る"), class_in, V1); // 見りゃしない
+        rule(S(u"emphatic negative"), S(u"しゃ") + tail, S(u"する"), class_in, VS);
+        rule(S(u"emphatic negative"), S(u"きゃ") + tail, S(u"くる"), class_in, VK);
+        rule(S(u"emphatic negative"), S(u"来ゃ") + tail, S(u"来る"), class_in, VK);
     }
 
     // ---- Appearance and excess ----
@@ -421,6 +533,15 @@ Deinflector::Deinflector() {
         godan(S(u"-sugiru"), I, sugiru, V1);
         irregular(S(u"-sugiru"), V1, u'し' + sugiru, u'き' + sugiru);
         rule(S(u"-sugiru"), sugiru, S(u"い"), V1, ADJ_I);
+        rule(S(u"-sugiru"), S(u"なさ") + sugiru, S(u"ない"), V1, ADJ_I);
+        rule(S(u"-sugiru"), S(u"無さ") + sugiru, S(u"無い"), V1, ADJ_I);
+    }
+    // ない and よい take さ before these: なさそう, よさそう, 知らなさそう.
+    for (const auto& [name, suffix] : std::initializer_list<std::pair<std::u16string, std::u16string>>{
+             {S(u"-sou"), S(u"そう")}, {S(u"-ge"), S(u"げ")}}) {
+        for (const std::u16string& stem : {S(u"な"), S(u"無"), S(u"よ"), S(u"良")}) {
+            rule(name, stem + S(u"さ") + suffix, stem + S(u"い"), 0, ADJ_I);
+        }
     }
 
     // ---- Contempt: 食べやがる, 行きやがった ----
@@ -443,6 +564,12 @@ Deinflector::Deinflector() {
     // The west's adverb and negative: 高う, よろしゅう, 高うない, たこうない.
     kanji_rule(S(u"adverb"), S(u"う"), S(u"い"), 0, ADJ_I);
     rule(S(u"adverb"), S(u"しゅう"), S(u"しい"), 0, ADJ_I);
+    for (std::size_t i = 0; i < OLong.size(); ++i) {
+        // だそう and もそう are verbs, and このう(さぎ) is not こない.
+        if (OLong[i] != u'そ' && OLong[i] != u'の') {
+            rule(S(u"adverb"), OLong[i] + S(u"う"), ALong[i] + S(u"い"), 0, ADJ_I); // はよう, たこう
+        }
+    }
     rule(S(u"negative"), S(u"うない"), S(u"い"), ADJ_I, ADJ_I);
     rule(S(u"negative"), S(u"しゅうない"), S(u"しい"), ADJ_I, ADJ_I);
     for (std::size_t i = 0; i < OLong.size(); ++i) {
@@ -463,7 +590,8 @@ Deinflector::Deinflector() {
     }
 }
 
-std::vector<Deinflection> Deinflector::Deinflect(const std::u16string& source) const {
+std::vector<Deinflection> Deinflector::Deinflect(const std::u16string& source, const std::u16string& following) const {
+    const bool cuts_desu = source.ends_with(u"ないで") && BeginsAfterDe(following);
     std::vector<Deinflection> results;
     std::unordered_set<std::u16string> seen;
     results.push_back(Deinflection{source, 0, {}});
@@ -477,39 +605,102 @@ std::vector<Deinflection> Deinflector::Deinflect(const std::u16string& source) c
         }
         const auto candidates = by_last_char.find(current.term.back());
         if (candidates != by_last_char.end()) {
-            Apply(candidates->second, current, results, seen);
+            Apply(candidates->second, current, cuts_desu, results, seen);
         }
-        Apply(unconditional, current, results, seen);
+        Apply(unconditional, current, cuts_desu, results, seen);
     }
     return results;
 }
 
-void Deinflector::Apply(const std::vector<int>& candidates, const Deinflection& current,
+bool Deinflector::Fits(const Rule& rule, const std::u16string& form, int conditions, std::size_t depth) {
+    if (conditions != 0 ? (conditions & rule.class_in) == 0 : depth != 0) {
+        return false;
+    }
+    if (!form.ends_with(rule.suffix_in)) {
+        return false;
+    }
+    const std::size_t stem = form.size() - rule.suffix_in.size();
+    if (stem + rule.suffix_out.size() == 0) {
+        return false;
+    }
+    if (rule.after_kanji && (stem == 0 || !IsKanjiUnit(form[stem - 1]))) {
+        return false;
+    }
+    // A masu-stem guess must not grow out of nothing or repeat forever.
+    return !rule.suffix_in.empty() || depth == 0;
+}
+
+bool Deinflector::Walk(const std::u16string& form, int conditions, const std::u16string& term,
+                       const std::vector<std::u16string>& reasons, std::vector<const Rule*>& path) const {
+    if (path.size() == reasons.size()) {
+        return form == term;
+    }
+    for (const Rule& rule : rules) {
+        if (rule.reason != reasons[path.size()] || !Fits(rule, form, conditions, path.size())) {
+            continue;
+        }
+        path.push_back(&rule);
+        if (Walk(form.substr(0, form.size() - rule.suffix_in.size()) + rule.suffix_out, rule.class_out, term, reasons, path)) {
+            return true;
+        }
+        path.pop_back();
+    }
+    return false;
+}
+
+std::vector<InflectionPart> Deinflector::Parts(const std::u16string& source, const std::u16string& term,
+                                               const std::vector<std::u16string>& reasons) const {
+    std::vector<const Rule*> path;
+    if (reasons.empty() || reasons.size() > static_cast<std::size_t>(MaxDepth) || !Walk(source, 0, term, reasons, path)) {
+        return {};
+    }
+    // Where each inflection's own kana begin: from the end, so that each piece ends at the next.
+    std::vector<InflectionPart> parts;
+    std::u16string form = source;
+    std::size_t end = source.size();
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        const Rule& rule = *path[i];
+        const std::size_t stem = form.size() - rule.suffix_in.size();
+        std::size_t start = rule.reason == u"masu stem" ? 0 : stem + OwnKana(rule.reason, rule.suffix_in, rule.suffix_out);
+        form = form.substr(0, stem) + rule.suffix_out;
+        // て before いる, しまう, おく: one piece with them, 待っ + てい + た.
+        if (rule.class_out == WordClass::TE && i + 1 < path.size() && path[i + 1]->reason == u"-te") {
+            const Rule& te = *path[++i];
+            const std::size_t te_stem = form.size() - te.suffix_in.size();
+            start = te_stem + OwnKana(te.reason, te.suffix_in, te.suffix_out);
+            form = form.substr(0, te_stem) + te.suffix_out;
+        }
+        if (start < end) {
+            parts.push_back(InflectionPart{source.substr(start, end - start), {rule.reason}});
+            end = start;
+        } else if (!parts.empty()) {
+            // It has no kana left of its own: said together with the one after it.
+            parts.back().names.insert(parts.back().names.begin(), rule.reason);
+        } else {
+            return {};
+        }
+    }
+    if (end > 0) {
+        parts.push_back(InflectionPart{source.substr(0, end), {}});
+    }
+    std::reverse(parts.begin(), parts.end());
+    return parts;
+}
+
+void Deinflector::Apply(const std::vector<int>& candidates, const Deinflection& current, bool cuts_desu,
                         std::vector<Deinflection>& results,
                         std::unordered_set<std::u16string>& seen) const {
     for (const int rule_index : candidates) {
         const Rule& rule = rules[rule_index];
-        if (current.conditions != 0 && (current.conditions & rule.class_in) == 0) {
+        if (!Fits(rule, current.term, current.conditions, current.reasons.size()) ||
+            (cuts_desu && current.reasons.empty())) {
             continue;
         }
-        if (current.conditions == 0 && !current.reasons.empty()) {
+        // Nothing is built on the te-form of a ている: にとっておいた is no form of 似る.
+        if (current.reasons.size() > 1 && current.reasons.back() == u"-te" && rule.reason == u"progressive or perfect") {
             continue;
         }
-        if (!current.term.ends_with(rule.suffix_in)) {
-            continue;
-        }
-        const int stem_length = static_cast<int>(current.term.size() - rule.suffix_in.size());
-        if (stem_length + static_cast<int>(rule.suffix_out.size()) <= 0) {
-            continue;
-        }
-        if (rule.after_kanji &&
-            (stem_length == 0 || !IsKanjiUnit(current.term[static_cast<std::size_t>(stem_length - 1)]))) {
-            continue;
-        }
-        // A masu-stem guess must not grow out of nothing or repeat forever.
-        if (rule.suffix_in.empty() && !current.reasons.empty()) {
-            continue;
-        }
+        const std::size_t stem_length = current.term.size() - rule.suffix_in.size();
         const std::u16string term = current.term.substr(0, stem_length) + rule.suffix_out;
         const std::u16string key = Key(term, rule.class_out);
         if (seen.contains(key)) {
@@ -585,6 +776,48 @@ std::string Utf8(const std::u16string& utf16) {
         }
     }
     return out;
+}
+
+std::vector<InflectionPart> Deinflector::PartsOf(const std::u16string& source, const std::u16string& expression,
+                                                 const std::u16string& reading,
+                                                 const std::vector<std::u16string>& reasons) const {
+    if (reasons.empty()) {
+        return {};
+    }
+    // The word as the text has it, then in the spellings that a lookup finds it by: ヤンデル is
+    // やんでる, すっっごかった is すごかった (Variants in dictionary.cpp).
+    std::vector<std::u16string> spellings{source, ReaderSpellings::ToHiragana(source)};
+    for (const std::u16string& other : ReaderSpellings::Others(source)) {
+        spellings.push_back(other);
+        spellings.push_back(ReaderSpellings::ToHiragana(other));
+    }
+    std::vector<std::u16string> terms{expression};
+    for (const std::u16string& term : {reading, ReaderSpellings::ToHiragana(expression), ReaderSpellings::ToHiragana(reading)}) {
+        if (!term.empty() && std::find(terms.begin(), terms.end(), term) == terms.end()) {
+            terms.push_back(term);
+        }
+    }
+    for (std::size_t i = 0; i < spellings.size(); ++i) {
+        if (std::find(spellings.begin(), spellings.begin() + i, spellings[i]) != spellings.begin() + i) {
+            continue;
+        }
+        for (const std::u16string& term : terms) {
+            std::vector<InflectionPart> parts = Parts(spellings[i], term, reasons);
+            if (parts.empty()) {
+                continue;
+            }
+            // The pieces show the text's own characters wherever the spelling is as long as it.
+            if (spellings[i].size() == source.size()) {
+                std::size_t at = 0;
+                for (InflectionPart& part : parts) {
+                    part.text = source.substr(at, part.text.size());
+                    at += part.text.size();
+                }
+            }
+            return parts;
+        }
+    }
+    return {};
 }
 
 } // namespace ReaderLookup

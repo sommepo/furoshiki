@@ -10,6 +10,8 @@
 #include <QPainterPath>
 #include <QWheelEvent>
 #include "controller_screen.h"
+#include "paint_util.h"
+#include "reader/qt/reduced_motion.h"
 
 namespace Home {
 
@@ -19,11 +21,6 @@ constexpr double SheetW = 1280, SheetH = 720;
 constexpr double Left = 40, Right = 1240;
 constexpr double ListLeft = 690, ListTop = 132, RowH = 29, ListBottom = 626;
 constexpr qint64 OpenTime = 180, CloseTime = 120, LearnWait = 6000, GlowTime = 450, WizardWait = 10000;
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(std::clamp(alpha, 0.0, 1.0) * colour.alphaF());
-    return colour;
-}
 
 double Ease(double t) {
     t = std::clamp(t, 0.0, 1.0);
@@ -892,7 +889,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::TextAntialiasing);
     const qint64 now = clock.elapsed();
-    const double shown = leaving ? 1 - Ease(static_cast<double>(now - left_at) / CloseTime) : Ease(static_cast<double>(now) / OpenTime);
+    const double shown = ReaderUi::ShownNow(leaving, leaving ? 1 - Ease(static_cast<double>(now - left_at) / CloseTime) : Ease(static_cast<double>(now) / OpenTime));
     p.setOpacity(shown);
     p.fillRect(rect(), look.ground);
     const double s = Scale();

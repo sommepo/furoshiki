@@ -3,80 +3,72 @@
 
 package io.github.sommepo.furoshiki
 
-import java.io.File
-import java.nio.file.Files
+import io.github.sommepo.furoshiki.reader.NativeLogic
+import io.github.sommepo.furoshiki.reader.TestData
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** A game on several discs is one title, its discs found beside the one chosen. */
+/** A game on several discs is one title: the cases of shared/testdata/discs.json. */
 @RunWith(RobolectricTestRunner::class)
 class DiscsTest {
-    @Test
-    fun theDiscsNumberAndTheNameWithoutIt() {
-        assertEquals(2, Discs.number("Final Fantasy VII (Japan) (Disc 2).cue"))
-        assertEquals(1, Discs.number("Game (Disc 1 of 2).chd"))
-        assertNull(Discs.number("Kamaitachi (Japan).cue"))
-        assertEquals("Aconcagua", Discs.withoutDisc("Aconcagua (Disc 1)"))
-        assertEquals(
-            Discs.groupKey("/g/Final Fantasy VII (Japan) (Disc 1).cue"),
-            Discs.groupKey("/g/Final Fantasy VII (Japan) (Disc 3).cue"),
-        )
+    private val cases = TestData.read("discs")
+
+    private fun each(name: String, run: (JSONObject) -> Unit) {
+        val list = cases.getJSONArray(name)
+        assertTrue("$name has cases", list.length() > 0)
+        for (i in 0 until list.length()) run(list.getJSONObject(i))
     }
 
     @Test
-    fun aGamesDiscsAreFoundBesideItInOrder() {
-        val folder = Files.createTempDirectory("discs").toFile()
-        try {
-            for (n in listOf(3, 1, 2)) File(folder, "FF7 (Japan) (Disc $n).cue").writeText("")
-            File(folder, "FF7 (Japan) (Disc 1).bin").writeText("")
-            File(folder, "Other (Japan) (Disc 1).cue").writeText("")
-            val discs = Discs.of(File(folder, "FF7 (Japan) (Disc 2).cue").path).map { File(it).name }
-            assertEquals(listOf("FF7 (Japan) (Disc 1).cue", "FF7 (Japan) (Disc 2).cue", "FF7 (Japan) (Disc 3).cue"), discs)
-            assertEquals(listOf("/x/One (Japan).iso"), Discs.of("/x/One (Japan).iso"))
-        } finally {
-            folder.deleteRecursively()
+    fun theDiscsNumberAndTheNameWithoutIt() {
+        each("names") {
+            val name = it.getString("name")
+            assertEquals(name, it.getInt("number"), NativeLogic.discNumber(name))
+            assertEquals(name, it.getString("without"), NativeLogic.withoutDisc(name))
+        }
+        each("keys") { assertEquals(it.getString("key"), NativeLogic.discGroupKey(it.getString("path"))) }
+    }
+
+    @Test
+    fun aGamesDiscsAreOneEntry() = each("join") { case ->
+        val files = case.getJSONArray("files")
+        val records = HashMap<String, String>()
+        val found = JSONArray()
+        for (i in 0 until files.length()) {
+            val file = files.getJSONObject(i)
+            file.getString("record").takeIf { it.isNotEmpty() }?.let { records["ID$i"] = it }
+            found.put(JSONObject().put("id", "ID$i").put("title", "T").put("path", file.getString("path")))
+        }
+        val listed = ScanService.oneEntryAGame(found, records)
+        val games = case.getJSONArray("games")
+        assertEquals(case.getString("what"), games.length(), listed.length())
+        for (g in 0 until games.length()) {
+            val want = games.getJSONArray(g).let { game -> List(game.length()) { files.getJSONObject(game.getInt(it)).getString("path") } }
+            val first = listed.getJSONObject(g).getString("path")
+            assertEquals(case.getString("what"), want[0], first)
+            assertEquals(case.getString("what"), want, ScanService.discsOf(listed, first))
         }
     }
 
+    /** The entry is the first disc's, without the disc in its title, and takes the art any disc has. */
     @Test
-    fun theScansListHasOneEntryAGame() {
+    fun theEntryOfAJoinedGame() {
         fun entry(name: String, title: String) = JSONObject().put("path", "/g/$name").put("title", title).put("id", "X")
-        val found = JSONArray()
-            .put(entry("Aconcagua (Japan) (Disc 2).cue", "Aconcagua (Disc 2)"))
-            .put(entry("Aconcagua (Japan) (Disc 1).cue", "Aconcagua (Disc 1)"))
-            .put(entry("Kamaitachi (Japan).cue", "Kamaitachi"))
-        val one = ScanService.oneEntryAGame(found)
-        assertEquals(2, one.length())
+        val one = ScanService.oneEntryAGame(
+            JSONArray()
+                .put(entry("Aconcagua (Japan) (Disc 2).cue", "Aconcagua (Disc 2)").put("cover", "/c/2.jpg"))
+                .put(entry("Aconcagua (Japan) (Disc 1).cue", "Aconcagua (Disc 1)"))
+        )
+        assertEquals(1, one.length())
         val aconcagua = one.getJSONObject(0)
         assertEquals("Aconcagua", aconcagua.getString("title"))
         assertEquals("/g/Aconcagua (Japan) (Disc 1).cue", aconcagua.getString("path"))
+        assertEquals("/c/2.jpg", aconcagua.getString("cover"))
         assertEquals(2, aconcagua.getInt("discs"))
-    }
-
-    @Test
-    fun discsNamedAlikeAreOneGameOnlyWhenTheirIdsAreOneTitles() {
-        fun entry(name: String, id: String, title: String) =
-            JSONObject().put("path", "/g/$name").put("title", title).put("id", id)
-        val found = JSONArray()
-            .put(entry("Grisaia (Japan) (Disc 2).iso", "ULJM06233", "Grisaia (Disc 2)"))
-            .put(entry("Grisaia (Japan) (Disc 1).iso", "ULJM06232", "Grisaia (Disc 1)"))
-            .put(entry("Da Capo (Japan) (Disc 1).iso", "ULJM05718", "D.C.P.S. (Disc 1)"))
-            .put(entry("Da Capo (Japan) (Disc 2).iso", "ULJM05719", "D.C.II P.S. (Disc 2)"))
-        val records = mapOf("ULJM06232" to "grisaia", "ULJM06233" to "grisaia", "ULJM05718" to "da-capo", "ULJM05719" to "da-capo-ii")
-        val listed = ScanService.oneEntryAGame(found, records)
-        assertEquals(3, listed.length())
-        val grisaia = listed.getJSONObject(0)
-        assertEquals("/g/Grisaia (Japan) (Disc 1).iso", grisaia.getString("path"))
-        assertEquals(
-            listOf("/g/Grisaia (Japan) (Disc 1).iso", "/g/Grisaia (Japan) (Disc 2).iso"),
-            ScanService.discsOf(listed, "/g/Grisaia (Japan) (Disc 1).iso"),
-        )
-        // Each Da Capo disc is a game: started as it is, with no other disc.
-        assertEquals(listOf("/g/Da Capo (Japan) (Disc 2).iso"), ScanService.discsOf(listed, "/g/Da Capo (Japan) (Disc 2).iso"))
     }
 }

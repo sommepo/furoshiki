@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ReaderCatalog
 import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
 import java.io.File
@@ -58,15 +59,20 @@ class CoresActivity : ReaderScreen() {
         val builtInDisabled: Boolean,
         val installed: CoreStore.Installed?,
         val installedSize: Long,
+        val builtInSize: Long,
         val listed: CoreStore.IndexCore?,
         val pick: CoreStore.Pick?,
         val previous: Int?,
         val crashed: Boolean,
         val games: List<JSONObject>,
     ) {
+        /** On the disk where it is installed, else of the download, else of the file in the app. */
+        val size get() = if (installed != null) installedSize else pick?.asset?.size ?: builtInSize
         val latest get() = pick?.release?.revision ?: 0
         val update get() = installed != null && !installed.local && pick?.release != null && latest > installed.revision
         val canInstall get() = installed == null && pick?.release != null
+        /** The list has no package of it for this device, and there is none here: nothing to install. */
+        fun unavailable(known: Boolean) = known && installed == null && !builtIn && !builtInDisabled && pick?.asset == null && !needsProgram
         val needsProgram get() = pick?.release == null && !pick?.needsProgram.isNullOrEmpty()
         val inLibrary get() = games.count { !it.optBoolean("notInLibrary") }
         val supported get() = games.count { it.optBoolean("script") }
@@ -402,6 +408,7 @@ class CoresActivity : ReaderScreen() {
                     File(built, CoreStore.coreFile(id)).isFile,
                 installed = about,
                 installedSize = if (about != null) folderSize(File(cores, id)) else 0L,
+                builtInSize = File(built, CoreStore.coreFile(id)).length(),
                 listed = listed,
                 pick = listed?.let { CoreStore.pick(it, platform, program) },
                 previous = CoreStore.previous(cores, id),
@@ -435,6 +442,7 @@ class CoresActivity : ReaderScreen() {
         row.installed != null -> "Installed" to false
         row.builtIn -> "Built-in" to false
         row.needsProgram -> "Update Furoshiki" to true
+        row.unavailable(index.isNotEmpty()) -> "Not available" to false
         else -> "Not installed" to false
     }
 
@@ -494,7 +502,7 @@ class CoresActivity : ReaderScreen() {
         status.text = listOf(
             said.takeIf { it.isNotEmpty() },
             "$installedCount installed",
-            rows.count { it.installed == null && !it.builtIn }.takeIf { it > 0 }?.let { "$it more to download" },
+            rows.count { it.installed == null && !it.builtIn && !it.unavailable(index.isNotEmpty()) }.takeIf { it > 0 }?.let { "$it more to download" },
             indexNote.takeIf { it.isNotEmpty() },
         ).filterNotNull().joinToString(" · ")
     }
@@ -610,7 +618,7 @@ class CoresActivity : ReaderScreen() {
         val (said, strong) = stateOf(r)
         top.addView(caps(said, 11f, if (strong) accent else muted))
         detailsCol.addView(top)
-        val size = if (r.installed != null) r.installedSize else r.pick?.asset?.size ?: 0L
+        val size = r.size
         val version = r.installed?.let { i -> "r${i.revision}".takeIf { i.revision > 0 } }
         val facts = listOfNotNull(
             r.name.takeIf { it.isNotEmpty() },
@@ -632,7 +640,7 @@ class CoresActivity : ReaderScreen() {
     private fun page(r: Row) {
         column.addView(body(r.system, 26f).apply { setPadding(0, dp(8f), 0, dp(2f)) })
         val version = r.installed?.let { i -> listOfNotNull(plainVersion(i.upstreamVersion, r.name.ifEmpty { r.id }).takeIf { it.isNotEmpty() }, "r${i.revision}".takeIf { i.revision > 0 }).joinToString(" ") }
-        val size = if (r.installed != null) r.installedSize else r.pick?.asset?.size ?: 0L
+        val size = r.size
         val licence = r.installed?.licence?.takeIf { it.isNotEmpty() } ?: r.listed?.licence.orEmpty()
         val engine = Places.ENGINES[r.key]?.takeIf { it.isNotEmpty() }
         column.addView(note(listOfNotNull(r.name.takeIf { it.isNotEmpty() }, version?.takeIf { it.isNotEmpty() },
@@ -687,6 +695,7 @@ class CoresActivity : ReaderScreen() {
         val notices = ArrayList<Pair<String, Boolean>>()
         if (r.crashed) notices += "The ${r.system} core stopped while starting last time." +
             (if (r.previous != null) " Roll it back, or install it again." else " Install it again.") to true
+        if (r.unavailable(index.isNotEmpty())) notices += "Not available for this device." to false
         if (r.needsProgram && r.installed == null) notices += "Needs Furoshiki ${r.pick?.needsProgram} or newer." to true
         if (r.installed?.local == true) notices += "Installed from a file." to false
         if (r.builtIn && r.installed == null) notices += "Bundled with Furoshiki." to false
@@ -843,12 +852,8 @@ class CoresActivity : ReaderScreen() {
                 part.delete()
                 throw CoreStore.CoreError("the download was damaged (its checksum didn't match). Try again")
             }
-            val maxCap = 2L shl 30
-            val cap = if (asset.unpackedSize > 0) {
-                maxOf(minOf(maxCap, if (asset.unpackedSize > maxCap / 2) maxCap else asset.unpackedSize * 2), 64L shl 20)
-            } else 512L shl 20
             CoreStore.locked(cores) {
-                CoreStore.safeUnpack(part, fresh, cap)
+                CoreStore.safeUnpack(part, fresh, NativeLogic.coreUnpackedLimit(asset.unpackedSize))
                 CoreStore.checkFolder(fresh, row.id, program)
                 CoreStore.place(cores, row.id)
             }
@@ -860,7 +865,7 @@ class CoresActivity : ReaderScreen() {
         } catch (e: Exception) {
             part.delete()
             fresh.deleteRecursively()
-            Log.w("Furoshiki", "cores: ${row.id}: ${e.message}")
+            Log.w("Furoshiki", "cores: ${row.id}: ${e.message}", e.cause)
             finished("Couldn't install the ${row.system} core: ${e.message ?: e.javaClass.simpleName}")
         }
     }
@@ -890,8 +895,7 @@ class CoresActivity : ReaderScreen() {
             val copy = File(cores, ".tmp/from-file.zip")
             try {
                 cores.mkdirs()
-                val need = if (size > 0) (if (size > Long.MAX_VALUE / 5) Long.MAX_VALUE else size * 5 / 2) else 0L
-                if (need > 0 && cores.usableSpace < need) throw CoreStore.CoreError("not enough free space")
+                if (!CoreStore.roomFor(cores, size, 0)) throw CoreStore.CoreError("not enough free space")
                 copy.parentFile?.mkdirs()
                 contentResolver.openInputStream(uri)?.use { input -> copy.outputStream().use { input.copyTo(it) } }
                     ?: throw CoreStore.CoreError("the file can't be read")
@@ -941,7 +945,7 @@ class CoresActivity : ReaderScreen() {
                         val fresh = File(cores, "${about.id}.new")
                         try {
                             CoreStore.locked(cores) {
-                                CoreStore.safeUnpack(copy, fresh, 512L shl 20)
+                                CoreStore.safeUnpack(copy, fresh, NativeLogic.coreUnpackedLimit(0))
                                 CoreStore.checkFolder(fresh, about.id, program)
                                 CoreStore.markLocal(fresh)
                                 CoreStore.place(cores, about.id)

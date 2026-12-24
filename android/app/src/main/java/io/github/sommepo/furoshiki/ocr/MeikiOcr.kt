@@ -34,8 +34,8 @@ class OcrPicture(val width: Int, val height: Int, val pixels: IntArray) {
 
 /**
  * OCR on the device: meikiocr (rtr46, https://github.com/rtr46/meikiocr, Apache-2.0; its models
- * LGPL-3.0), "high-speed, high-accuracy, local OCR for Japanese video games", the engine the
- * OCR helper reads with on a computer. This is its pipeline (meikiocr/ocr.py, 0.3.5) in Kotlin
+ * LGPL-3.0), "high-speed, high-accuracy, local OCR for Japanese video games", the engine
+ * Furoshiki reads with on a computer too. This is its pipeline (meikiocr/ocr.py, 0.3.5) in Kotlin
  * over ONNX Runtime: the text lines are found (a D-FINE detector at 960x544), then each is read
  * by a model that answers its characters with their places, lying lines by one and upright
  * lines by another. Nothing here is Android's: the tests run it on a computer.

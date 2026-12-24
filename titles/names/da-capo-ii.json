@@ -3,7 +3,7 @@
   "vndb": "v266",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c4059",
@@ -519,6 +519,22 @@
    "needs_check": []
   },
   {
+   "id": "person:asakura-yuki",
+   "kind": "person",
+   "name": "朝倉 由姫",
+   "family": "朝倉",
+   "given": "由姫",
+   "reading": "あさくら ゆき",
+   "family_reading": "あさくら",
+   "given_reading": "ゆき",
+   "romaji": "Asakura Yuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "place:hatsunejima",
    "kind": "place",
    "name": "初音島",
@@ -605,9 +621,19 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
+  },
+  {
+   "id": "thing:myuu",
+   "kind": "thing",
+   "name": "μ",
+   "reading": "ミュー",
+   "romaji": "Myuu",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
   }
  ]
 }

@@ -39,7 +39,7 @@ ReaderApp::TextLine LineOf(const QString& text, qint64 sequence, qint64 audio) {
 } // namespace
 
 OcrSource::OcrSource(QObject* parent) : ReaderUi::ReadingSource(parent) {
-    tick.setInterval(250); // four pictures a second, as every feeder of the helper sends
+    tick.setInterval(250); // four pictures a second, as an OCR service's other feeders send
     connect(&tick, &QTimer::timeout, this, &OcrSource::Tick);
     connect(&client, &OcrClient::StatusChanged, this, &OcrSource::StatusChanged);
     connect(&client, &OcrClient::Chosen, this, [this](bool ok, const QString&) {
@@ -94,14 +94,14 @@ ReaderUi::ReadingSource::About OcrSource::Describe() const {
     return {QStringLiteral("ocr"), QStringLiteral("OCR"), false};
 }
 
-bool OcrSource::Start(const Lines::Title& title_, const Lines::Helper& helper, QString& error) {
+bool OcrSource::Start(const Lines::Title& title_, const Lines::OcrSettings& use, QString& error) {
     Stop();
-    if (helper.address != Lines::BuiltInAddress && Lines::CleanHelperAddress(helper.address).isEmpty()) {
+    if (use.address != Lines::BuiltInAddress && Lines::CleanServiceAddress(use.address).isEmpty()) {
         error = QStringLiteral("OCR isn't set up yet. Choose an engine in Settings › OCR.");
         return false;
     }
     QString why;
-    if (helper.address == Lines::BuiltInAddress && !LocalOcr::Ready(&why)) {
+    if (use.address == Lines::BuiltInAddress && !LocalOcr::Ready(&why)) {
         error = why;
         return false;
     }
@@ -128,7 +128,7 @@ bool OcrSource::Start(const Lines::Title& title_, const Lines::Helper& helper, Q
     boxes.clear();
     on_screen = false;
     place = QRect();
-    client.Set(helper);
+    client.Set(use);
     emit Began(title.id, title.title);
     // This device's pictures are the ones read there, the title the game played, its area the
     // one in use; then its lines are followed (Chosen).
@@ -147,7 +147,7 @@ void OcrSource::Watch() {
     }
 }
 
-void OcrSource::Change(const Lines::Title& title_, const Lines::Helper& helper) {
+void OcrSource::Change(const Lines::Title& title_, const Lines::OcrSettings& use) {
     if (!running) {
         return;
     }
@@ -169,7 +169,7 @@ void OcrSource::Change(const Lines::Title& title_, const Lines::Helper& helper) 
     boxes.clear();
     on_screen = false;
     emit ScreenChanged();
-    client.Set(helper);
+    client.Set(use);
     client.Choose(title.title, title.area, title.more);
     emit StatusChanged();
 }
@@ -266,7 +266,7 @@ void OcrSource::Tick() {
     const QImage picture = Windows::Grab(window);
     if (!picture.isNull()) {
         // Track when the watched area first starts changing so audio timestamps do not lag
-        // behind the OCR helper's stabiliser and inference latency.
+        // behind OCR's stabiliser and inference latency.
         gate.Want(OcrGate::Signature(picture, watched), QDateTime::currentMSecsSinceEpoch());
         if (gate.BeganAt() >= 0 && gate.BeganAt() != began_seen) {
             began_seen = gate.BeganAt();

@@ -16,9 +16,6 @@
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 #include <audio/state.h>
-#ifdef READER_ANDROID
-#include "reader/core/emulator.h" // Reader fork
-#endif
 
 #include <audio/impl/cubeb_audio.h>
 #include <audio/impl/sdl_audio.h>
@@ -99,10 +96,6 @@ void AudioState::audio_output(AudioOutPort &out_port, const void *buffer) {
         return;
 
     adapter->audio_output(out_port, buffer);
-#ifdef READER_ANDROID
-    // Reader fork: a card's sound is what the game played.
-    Reader::Emu::OnAudio(&out_port, static_cast<const std::int16_t *>(buffer), out_port.len, out_port.mode == 0 ? 1 : 2, out_port.freq);
-#endif
 
     if (out_port.stopping)
         return;

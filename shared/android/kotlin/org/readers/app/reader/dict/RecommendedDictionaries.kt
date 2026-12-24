@@ -4,9 +4,7 @@
 package org.readers.app.reader.dict
 
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import org.readers.app.reader.Net
 
 /**
  * Default recommended dictionaries offered when no dictionaries are installed: a word dictionary
@@ -64,151 +62,8 @@ object RecommendedDictionaries {
         return if (exact > 10) (exact + 5) / 10 * 10 else exact
     }
 
-    /** What downloads a file ([download]'s arguments): the network on a device, something else in tests. */
+    /** What downloads a file ([Net.download]'s arguments): the network on a device, something else in tests. */
     @Volatile
-    var downloader: (url: String, to: File, keepGoing: () -> Boolean, progress: (Long, Long) -> Unit) -> Unit = ::download
-
-    /** Opens an HTTP(S) connection for a URL: the network on a device, a stub in tests. */
-    @Volatile
-    internal var connectionOpener: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
-
-    private val REDIRECT_CODES = setOf(
-        HttpURLConnection.HTTP_MOVED_PERM,
-        HttpURLConnection.HTTP_MOVED_TEMP,
-        HttpURLConnection.HTTP_SEE_OTHER,
-        307,
-        308,
-    )
-
-    /**
-     * Opens [url], following 301/302/303/307/308 redirects by hand so http-to-https redirects work
-     * (Java/Android HttpURLConnection refuses cross-protocol redirects). Refuses non-http(s) targets
-     * and https-to-http downgrades, and caps the chain at [maxRedirects] hops.
-     */
-    internal fun openFollowingRedirects(
-        url: String,
-        connectTimeoutMs: Int,
-        readTimeoutMs: Int,
-        maxRedirects: Int = 8,
-    ): HttpURLConnection {
-        var current = URL(url)
-        val initialProto = current.protocol.lowercase()
-        if (initialProto != "http" && initialProto != "https") {
-            throw IOException("Unsupported address: $initialProto")
-        }
-        repeat(maxRedirects + 1) { hop ->
-            val connection = connectionOpener(current).apply {
-                connectTimeout = connectTimeoutMs
-                readTimeout = readTimeoutMs
-                instanceFollowRedirects = false
-            }
-            val code = try {
-                connection.responseCode
-            } catch (e: IOException) {
-                connection.disconnect()
-                throw e
-            }
-            if (code !in REDIRECT_CODES) return connection
-            val location = connection.getHeaderField("Location")?.trim().orEmpty()
-            connection.disconnect()
-            if (location.isEmpty()) throw IOException("Redirect without Location (HTTP $code)")
-            if (hop >= maxRedirects) throw IOException("Too many redirects")
-            val next = URL(current, location)
-            val proto = next.protocol.lowercase()
-            if (proto != "http" && proto != "https") {
-                throw IOException("Refused redirect to $proto")
-            }
-            if (current.protocol.equals("https", ignoreCase = true) && proto != "https") {
-                throw IOException("Refused redirect from https to $proto")
-            }
-            current = next
-        }
-        throw IOException("Too many redirects")
-    }
-
-    /** Why a download did not come: what the screen says, each with what to do. */
-    enum class Problem { NO_CONNECTION, NO_SPACE, REFUSED, OTHER }
-
-    class DownloadException(val problem: Problem, message: String) : IOException(message)
-
-    /** Thrown when a download is cancelled before completion. */
-    class Cancelled : IOException("cancelled")
-
-    /**
-     * Downloads [url] into [to] (through "<to>.part", so a file that is there is whole), following
-     * redirects including http-to-https. [progress] is told the bytes so far and the whole
-     * (0 where the server does not say). Throws [DownloadException], or [Cancelled] once
-     * [keepGoing] says no.
-     */
-    fun download(url: String, to: File, keepGoing: () -> Boolean = { true }, progress: (Long, Long) -> Unit = { _, _ -> }) {
-        val part = File(to.path + ".part")
-        to.parentFile?.mkdirs()
-        var connection: HttpURLConnection? = null
-        try {
-            connection = try {
-                openFollowingRedirects(url, 15_000, 30_000)
-            } catch (e: IOException) {
-                throw DownloadException(Problem.NO_CONNECTION, e.message ?: e.javaClass.simpleName)
-            }
-            val code = try {
-                connection.responseCode
-            } catch (e: IOException) {
-                throw DownloadException(Problem.NO_CONNECTION, e.message ?: e.javaClass.simpleName)
-            }
-            if (code != HttpURLConnection.HTTP_OK) throw DownloadException(Problem.REFUSED, "HTTP $code")
-            val whole = connection.contentLengthLong.coerceAtLeast(0)
-            var got = 0L
-            val input = try {
-                connection.inputStream
-            } catch (e: IOException) {
-                throw DownloadException(Problem.NO_CONNECTION, e.message ?: e.javaClass.simpleName)
-            }
-            input.use { stream ->
-                part.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    var told = 0L
-                    while (true) {
-                        if (!keepGoing()) throw Cancelled()
-                        val read = try {
-                            stream.read(buffer)
-                        } catch (e: IOException) {
-                            throw DownloadException(Problem.NO_CONNECTION, e.message ?: e.javaClass.simpleName)
-                        }
-                        if (read < 0) break
-                        try {
-                            out.write(buffer, 0, read)
-                        } catch (e: IOException) {
-                            throw DownloadException(if (noSpace(e, to)) Problem.NO_SPACE else Problem.OTHER, e.message ?: e.javaClass.simpleName)
-                        }
-                        got += read
-                        if (got - told >= 256 * 1024) {
-                            told = got
-                            progress(got, whole)
-                        }
-                    }
-                }
-            }
-            if (whole > 0 && got != whole) throw DownloadException(Problem.NO_CONNECTION, "the download stopped at $got of $whole bytes")
-            progress(got, whole)
-            if (!part.renameTo(to)) {
-                to.delete()
-                if (!part.renameTo(to)) throw DownloadException(Problem.OTHER, "the file could not be kept")
-            }
-        } catch (e: DownloadException) {
-            part.delete()
-            throw e
-        } catch (e: Cancelled) {
-            part.delete()
-            throw e
-        } catch (e: IOException) {
-            part.delete()
-            throw DownloadException(if (noSpace(e, to)) Problem.NO_SPACE else Problem.OTHER, e.message ?: e.javaClass.simpleName)
-        } finally {
-            connection?.disconnect()
-        }
-    }
-
-    private fun noSpace(e: IOException, to: File): Boolean =
-        e.message?.contains("ENOSPC") == true || e.message?.contains("No space left", ignoreCase = true) == true ||
-            (to.parentFile?.usableSpace ?: Long.MAX_VALUE) < 1 * MB
+    var downloader: (url: String, to: File, keepGoing: () -> Boolean, progress: (Long, Long) -> Unit) -> Unit =
+        { url, to, keepGoing, progress -> Net.download(url, to, keepGoing, progress = progress) }
 }

@@ -29,7 +29,6 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
@@ -41,6 +40,7 @@
 #include "pairing.h"
 #include "services.h"
 #endif
+#include "reader/desktop/json_file.h"
 #include "reader/qt/install.h"
 #include "reader/qt/reader_session.h"
 #ifndef READER_NO_SAVE_SYNC
@@ -71,9 +71,8 @@ QString IdleSyncFile() {
 
 SaveSync::Host::Settings IdleSyncSettings() {
     SaveSync::Host::Settings settings;
-    QFile file(IdleSyncFile());
-    if (file.open(QIODevice::ReadOnly)) {
-        const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+    const QJsonObject json = JsonFile::Read(IdleSyncFile());
+    if (!json.isEmpty()) {
         settings.enabled = json.value(QStringLiteral("enabled")).toBool();
         settings.addresses = json.value(QStringLiteral("addresses")).toString().toStdString();
         settings.code = json.value(QStringLiteral("code")).toString().toStdString();
@@ -84,22 +83,12 @@ SaveSync::Host::Settings IdleSyncSettings() {
 
 void SetIdleSyncSettings(const SaveSync::Host::Settings& settings) {
     // The file's other keys (the games' names) are kept.
-    QJsonObject json;
-    QFile in(IdleSyncFile());
-    if (in.open(QIODevice::ReadOnly)) {
-        json = QJsonDocument::fromJson(in.readAll()).object();
-        in.close();
-    }
+    QJsonObject json = JsonFile::Read(IdleSyncFile());
     json.insert(QStringLiteral("enabled"), settings.enabled);
     json.insert(QStringLiteral("addresses"), QString::fromStdString(settings.addresses));
     json.insert(QStringLiteral("code"), QString::fromStdString(settings.code));
     json.insert(QStringLiteral("device"), QString::fromStdString(settings.device));
-    QDir().mkpath(QFileInfo(IdleSyncFile()).path());
-    QSaveFile out(IdleSyncFile());
-    if (out.open(QIODevice::WriteOnly)) {
-        out.write(QJsonDocument(json).toJson(QJsonDocument::Indented));
-        out.commit();
-    }
+    JsonFile::Write(IdleSyncFile(), json);
 }
 
 SaveSync::Host::Settings CurrentSync() {

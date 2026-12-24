@@ -13,6 +13,7 @@
 #include <QWidget>
 #include "controller_map.h"
 #include "pad_names.h"
+#include "page_theme.h"
 
 namespace Home {
 
@@ -25,11 +26,7 @@ namespace Home {
  */
 class ControllerScreen : public QWidget {
 public:
-    struct Look {
-        QColor ground, raised, ink, muted, accent, rule;
-        /// The shelf's faces at a size in the window's pixels: 0 display, 1 text, 2 mono.
-        std::function<QFont(int face, double px, double spacing)> font;
-    };
+    using Look = PageTheme;
     struct Console {
         QString key, name; ///< "ps2", "PS2"; the first is all consoles ("", "ALL CONSOLES")
     };

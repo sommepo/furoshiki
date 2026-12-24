@@ -4,60 +4,65 @@
 
 ## Games without a script (Windows)
 
-Console games without a script still run normally and can be read with OCR. PC games can be read with a text hook or OCR.
+Console games without a script still run normally and can be read with built-in OCR (optical character recognition). PC games that don't use a built-in engine core can be read with a **text hook** (a tool that reads text straight from a running game's memory) or OCR.
 
-<p align="center"><img src="../home/publish/media/add-game.png" width="760" alt="Add game wizard on Windows"></p>
+<p align="center"><img src="../home/publish/media/add-game.png" width="760" alt="Add game screen on Windows"></p>
 
 Use **Add game** at the end of the shelf to choose a source:
 
 | Option | Use for | Capture method |
 | --- | --- | --- |
-| **Furoshiki script** | Console games | A game script |
+| **Furoshiki script** | Console games and supported System 4, BGI, and Lucifen PC games | A Furoshiki game script |
 | **Hook or OCR** | A PC game window, or a console game without a script | Agent script, LunaHook, Textractor, or built-in OCR |
 | **Texthooker** | Any other text source | WebSocket texthooker or clipboard |
 
-For PC games, Furoshiki launches the hook backend automatically using [Agent](https://github.com/0xDC00/agent) scripts, LunaHook, or [Textractor](https://github.com/Artikash/Textractor) (downloaded on demand when selected; none are bundled in this repo).
+For PC games, Furoshiki launches the hook tool automatically using [Agent](https://github.com/0xDC00/agent) scripts, LunaHook, or [Textractor](https://github.com/Artikash/Textractor) (downloaded on demand when selected; none are bundled in this repo).
 
 Hooked or streamed lines appear in a lookup bar at the edge of the screen; OCR also supports in-place lookups over the game window. Anki cards, backlog, and reading stats work the same way.
 
 ## OCR
 
-OCR is built into Furoshiki on Windows and Linux, with nothing else to install. Choose the engine in *Settings › OCR › Engines*:
-- [meikiocr](https://github.com/rtr46/meikiocr) (the default): made for game text, horizontal and vertical. Downloaded the first time (about 59 MB).
-- [VOCR6](https://github.com/bee-san/vita-vn-ocr): a reader made for visual novel dialogue, for horizontal lines. Downloaded on demand; its model is for non-commercial use only.
-- Screen AI: the reader Chrome uses for text in pictures, downloaded from Google (about 76 MB).
-- OneOCR (Windows 11): the Snipping Tool's reader, copied from the Snipping Tool on your computer. Nothing is downloaded.
-- Google Lens: sends each text area to Google to be read. Nothing to download, but it needs a connection.
+OCR is built into Furoshiki on Windows and Linux, with nothing else to install. Choose an engine in **Settings › OCR › Engines**:
 
-The engines are kept in Furoshiki's data folder, so updating Furoshiki (by hand or with Scoop) keeps them. The separate OCR helper of earlier versions is no longer used: if you set it up, Furoshiki reads with the same engine built in, and the helper's folder can be deleted.
+- [meikiocr](https://github.com/rtr46/meikiocr) (the default): made for horizontal and vertical game text. Downloaded the first time (about 59 MB).
+- [VOCR6](https://github.com/bee-san/vita-vn-ocr): made for horizontal visual novel dialogue. Downloaded on demand; its model is for non-commercial use only.
+- **Screen AI:** Chrome's local text recognition engine, downloaded from Google (about 76 MB).
+- **OneOCR (Windows 11):** Copied locally from Windows 11's Snipping Tool. Nothing is downloaded.
+- **Google Lens:** Sends each text area to Google to be read. Nothing to download, but it needs a connection.
 
-To enable OCR on a console game, open the Game menu (`Esc`) › *Use OCR for this game* › *Set text area…*. You can configure multiple regions, including on-demand regions triggered with `Ctrl+Shift+R` for menus or status screens.
+Engines are kept in Furoshiki's data folder, so updating Furoshiki (by hand or with Scoop) keeps them. The separate OCR helper from earlier versions is gone; if you installed it before, Furoshiki reads with the built-in engine and you can delete the old helper folder.
 
-## Library and themes
+If you start a console game without a script and no OCR engine is installed yet, Furoshiki offers to download `meikiocr` right inside the game and then asks where the text box is. You can also turn on or edit OCR areas anytime from the **Game menu** (`Esc`) › *Use OCR for this game* › *Set text area…*, including extra on-request areas triggered with `Ctrl+Shift+R` for menus or status screens.
 
-Games appear as box spines on a shelf. Selecting a spine opens its cover, reading totals, recent activity, and a launch button. Press `Enter` to open the full detail page, and `Enter` again to launch. Switch between the *Spine shelf*, *Case stage*, and *Cover flow* library layouts under Settings › Display.
+## Library, search, and themes
 
-On the desktop, press `F` on a game to fetch box art (Steam art for Steam titles, [VNDB](https://vndb.org) cover and spine scans for others). Art is stored in `%LOCALAPPDATA%\Furoshiki\program\art` on Windows (`~/.local/share/Furoshiki/program/art` on Linux) as `<ID>.cover.jpg` and `<ID>.spine.jpg` using the ID shown on the game's page, so you can drop in custom images anytime. Games without a spine scan get a generated console-styled spine. On Android, covers are fetched automatically.
+Games appear as box spines on a shelf. Selecting a spine opens its cover, reading totals, recent activity, and a launch button. Press `Enter` to open the full detail page, and `Enter` again to launch. Switch between *Spine shelf*, *Case stage*, and *Cover flow* under **Settings › Library › Library layout**.
 
-Press `F4` to cycle through the five built-in themes: **Mono**, **Paper**, **Kon**, **Solarized**, and **Nocturne**.
+- **Search the library:** Search by English or Japanese title to jump straight to a game.
+- **Locate a moved game:** If you moved a game file, starting it offers **Locate game file…** so you can point Furoshiki to the new location without losing your resume point or reading history. Games stored on a disconnected external drive or SD card stay listed until the drive is connected again.
+- **Box art:** Press `F` on a game to fetch covers and spines (Steam art for Steam titles, [VNDB](https://vndb.org) and public collections for console games). Art is kept in `%LOCALAPPDATA%\Furoshiki\program\art` on Windows (`~/.local/share/Furoshiki/program/art` on Linux) as `<ID>.cover.jpg` and `<ID>.spine.jpg`, so you can drop in your own images anytime.
+- **Themes:** Press `F4` to cycle through the five built-in themes: **Mono**, **Paper**, **Kon**, **Solarized**, and **Nocturne**.
 
 <p align="center"><img src="../home/publish/media/shelf-nocturne.jpg" width="760" alt="Furoshiki library shelf on the desktop in the Nocturne theme with Higurashi Matsuri: Kakera Asobi (PS2) open alongside PlayStation, PS2, PSP, and 3DS spines"></p>
 
 <p align="center"><img src="../home/publish/media/themes.png" width="760" alt="Furoshiki shelf in Kon, Paper, Mono, and Solarized themes"></p>
 
-## Display and video
+## Display, accessibility, and video
 
-- A CRT filter is available on every console except PS Vita, DS, and 3DS (**Settings › Display › CRT filter**). Choose a kind of screen, such as a television or a Trinitron, see it at once on a screenshot, and adjust its strength and frame, for all consoles or one. On Windows HDR displays, lit phosphor highlights can exceed SDR white on Dreamcast, PSP, and PS2.
-- Resolution scaling and per-core graphics options can be set globally, per console, or per game.
+- **Menu text size and Reduce motion:** Open **Settings › Display** to enlarge menu text (**Menu text size**) or turn on **Reduce motion** so menus and popups open immediately without sliding animations.
+- **CRT filter:** Available on every console except PS Vita, DS, and 3DS (**Settings › Display › CRT filter**). Pick a screen preset, preview it live on a screenshot, and adjust strength and framing globally or per console. On Windows HDR displays, lit phosphor highlights can exceed SDR white on Dreamcast, PSP, and PS2.
+- **Resolution and core options:** Set resolution scaling and per-core graphics options globally, per console, or per game.
 
 <p align="center"><img src="../home/publish/media/lookup-remember11.gif" width="760" alt="Remember11 on PS2 on Windows with the optional CRT filter enabled while hovering words for dictionary popups"></p>
 
-## Settings
+## Popup editor and Settings
 
-Press `F2` (or choose *Settings* in the top bar) to open Settings on the desktop. Press `/` to search by name and `Backspace` to reset a row. Every page works with keyboard, mouse, or controller.
+Press `F2` (or choose **Settings** in the top bar) to open Settings on the desktop. Press `/` to search by name and `Backspace` to reset a row. Every page works with keyboard, mouse, or controller.
 
-Sections: *Library*, *Dictionaries*, *Game scripts*, *Cores*, *Saves*, *OCR*, *Popup*, *Anki*, *Controls*, *Keys*, *Display*, *Statistics*, *Integrations*, and *About*. A console's folders, BIOS files, and graphics options are under *Cores*: choose the console there.
+Sections: *Library*, *Dictionaries*, *Game scripts*, *Cores*, *Saves*, *OCR*, *Popup*, *Anki*, *Controls*, *Keys*, *Display*, *Statistics*, *Integrations*, and *About*. A console's folders, BIOS files, Anki overrides, and graphics options are under **Settings › Cores** › the console.
 
-The *Popup* section includes multiple themes, an *Opacity* slider, *Fit height to entry*, and a popup editor with custom CSS support and a live preview.
+Under **Settings › Popup**, choose a **Style**, adjust **Corners**, **Opacity**, **Text size**, and **Fit height to entry**, or open the **Popup editor** below the preview. The Popup editor lets you customize the font (including Mincho and Rounded), text size, background, text, and highlight colours, and opacity with a live preview, for all consoles, one console, or one game. You can share a style between desktop and Android with **Style files › Export style** and **Import style**.
 
-<p align="center"><img src="../home/publish/media/settings.png" width="760" alt="Furoshiki Popup settings screen on Windows showing Fit height to entry and theme options"></p>
+Under **Settings › About › Check for updates**, Furoshiki checks GitHub for a newer release and opens its download page when one is available (if you installed via Scoop, run `scoop update furoshiki`).
+
+<p align="center"><img src="../home/publish/media/settings.png" width="760" alt="Furoshiki Popup settings screen on Windows"></p>

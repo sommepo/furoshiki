@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ui.ListParts
 import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
 import java.io.File
@@ -51,6 +52,7 @@ class SavesActivity : ReaderScreen() {
     private lateinit var tabs: LinearLayout
     private lateinit var recycler: RecyclerView
     private lateinit var status: TextView
+    private lateinit var notice: LinearLayout
     private lateinit var search: ListParts.Search
 
     private data class Slot(val file: String, val slot: Int, val saved: Long, val bytes: Long)
@@ -85,7 +87,14 @@ class SavesActivity : ReaderScreen() {
     private var synced: List<Game> = emptyList()
     private val opened = HashSet<String>()
     private val folded = HashSet<String>()
+
+    /** The headings folded by hand among a search's results, which start open. */
+    private val foldedResults = HashSet<String>()
+    private var resultsOf = ""
     private var generation = -1L
+
+    /** The consoles with saves in the app's own folder, which Android deletes with the app. */
+    private var inApp: List<String> = emptyList()
 
     private sealed class Item {
         data class Head(val key: String, val games: List<Game>) : Item()
@@ -122,6 +131,13 @@ class SavesActivity : ReaderScreen() {
         }
         content.addView(status, LinearLayout.LayoutParams(MATCH, WRAP))
 
+        notice = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(10f), dp(16f), dp(4f))
+            visibility = View.GONE
+        }
+        content.addView(notice, LinearLayout.LayoutParams(MATCH, WRAP))
+
         recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@SavesActivity)
             adapter = rows
@@ -136,6 +152,8 @@ class SavesActivity : ReaderScreen() {
             }
         })
         renderChrome()
+        SaveFolders.cutOffSaid(filesDir)?.let { tell(it) }
+        followCopy()
         reload()
     }
 
@@ -158,6 +176,7 @@ class SavesActivity : ReaderScreen() {
     }
 
     override fun onDestroy() {
+        recycler.removeCallbacks(copyWatch)
         worker.shutdown()
         super.onDestroy()
     }
@@ -319,12 +338,15 @@ class SavesActivity : ReaderScreen() {
             }
             var readSynced: List<Game> = emptyList()
             var readGeneration = -1L
+            val repaired = Places.takePspRepair()
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
+                repaired?.let { tell(it) }
                 states = readStates.sortedByDescending { it.saved }
                 saves = readSaves.sortedByDescending { it.saved }
                 synced = readSynced
                 generation = readGeneration
+                inApp = readSaves.map { it.console }.distinct().filter { Places.chosenSaves(this, it) == null }
                 renderTabs()
                 show()
             }
@@ -340,6 +362,10 @@ class SavesActivity : ReaderScreen() {
     private fun show() {
         items.clear()
         val narrowed = query.isNotEmpty()
+        if (resultsOf != query) {
+            resultsOf = query
+            foldedResults.clear()
+        }
         val listed = (if (tab == STATES) states else if (tab == GAME_SAVES) saves else synced).filter { passes(it) }
         val groups: List<Pair<String, List<Game>>> = if (tab == SYNC) {
             listOf(Sync.TWO, Sync.NOT_SYNCED, Sync.SYNCED, Sync.ELSEWHERE).map { s -> s.name to listed.filter { it.sync == s } }
@@ -349,9 +375,10 @@ class SavesActivity : ReaderScreen() {
         for ((key, games) in groups) {
             if (games.isEmpty()) continue
             items += Item.Head(key, games)
-            if (narrowed || isOpen(key)) games.forEach { items += Item.Row(it) }
+            if (isOpen(key)) games.forEach { items += Item.Row(it) }
         }
         rows.notifyDataSetChanged()
+        showNotice()
         showLower()
         say(when {
             items.isNotEmpty() -> ""
@@ -362,16 +389,43 @@ class SavesActivity : ReaderScreen() {
         })
     }
 
+    /** For the tests, which have no core's saves to read. */
+    internal fun showInApp(consoles: List<String>) {
+        inApp = consoles
+        showNotice()
+    }
+
+    /** Over the game saves: which of them go when the app is uninstalled, and the way to keep them. */
+    private fun showNotice() {
+        notice.removeAllViews()
+        notice.visibility = if (tab == GAME_SAVES && inApp.isNotEmpty() && query.isEmpty()) View.VISIBLE else View.GONE
+        if (notice.visibility == View.GONE) return
+        val movable = inApp.filter { Places.savesChoosable(it) }
+        val which = if (movable.isEmpty()) "the ${inApp.joinToString(" and ") { Places.shortName(it) }} saves" else "saves in its default folder"
+        notice.addView(note("Uninstalling Furoshiki also deletes $which."))
+        if (movable.isNotEmpty()) notice.addView(ListParts.caps(this, "Keep saves in another folder…", 12f).apply {
+            setTextColor(ListParts.accent(this))
+            setPadding(0, dp(12f), 0, dp(12f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                // With the consoles whose core was removed: their saves are here still.
+                offerOneFolder((movable + choosable().filter { Places.chosenSaves(this@SavesActivity, it) == null }).distinct())
+            }
+        }, LinearLayout.LayoutParams(WRAP, WRAP))
+    }
+
     private fun syncEmpty(): String {
         return "No games synced yet"
     }
 
     /**
      * Which headings are open: on Sync the conflicts and the unsynced ones, folded by hand only;
-     * elsewhere a console with few games, else as opened by hand.
+     * elsewhere a console with few games, else as opened by hand. A search's results start open.
      */
     private fun isOpen(key: String): Boolean {
         val id = "$tab|$key"
+        if (query.isNotEmpty()) return id !in foldedResults
         if (id in folded) return false
         if (id in opened) return true
         return if (tab == SYNC) key == Sync.TWO.name || key == Sync.NOT_SYNCED.name
@@ -425,9 +479,7 @@ class SavesActivity : ReaderScreen() {
     }
 
     private fun bindHead(head: ListParts.Heading, item: Item.Head) {
-        val narrowed = query.isNotEmpty()
-        val open = narrowed || isOpen(item.key)
-        head.open(open)
+        head.open(isOpen(item.key))
         head.name.text = if (tab == SYNC) Sync.valueOf(item.key).said else Places.fullName(item.key)
         head.contentDescription = "Expand or collapse ${head.name.text}"
         head.count.text = countSaid(item.games)
@@ -435,9 +487,10 @@ class SavesActivity : ReaderScreen() {
         // A heading under the cursor brings the lower screen back to every console's line.
         head.setOnFocusChangeListener { _, focused -> if (focused && lower != null && chosen != null) choose(null) }
         head.setOnClickListener {
-            if (narrowed) return@setOnClickListener
             val id = "$tab|${item.key}"
-            if (isOpen(item.key)) { folded.add(id); opened.remove(id) } else { opened.add(id); folded.remove(id) }
+            if (query.isNotEmpty()) {
+                if (!foldedResults.remove(id)) foldedResults.add(id)
+            } else if (isOpen(item.key)) { folded.add(id); opened.remove(id) } else { opened.add(id); folded.remove(id) }
             show()
         }
     }
@@ -544,6 +597,7 @@ class SavesActivity : ReaderScreen() {
                 else "Couldn't start ${game.title}: it is not in the library")
             return
         }
+        if (SaveFolders.copying) return
         if (HomeScreen.playing(this) != null) {
             say("Quit the game that is running first")
             return
@@ -594,15 +648,14 @@ class SavesActivity : ReaderScreen() {
 
     /** The consoles whose cores this app has, each with the folder its games' saves are in. */
     private fun chooseConsoleFolder() {
-        val keys = Places.CORES.filter { (key, file) ->
-            Places.savesChoosable(key) && File(Places.corePath(this, file)).isFile
-        }.keys.toList()
+        val keys = choosable()
         val said = keys.map { key ->
             val chosen = Places.chosenSaves(this, key)
             "${Places.fullName(key)}\n" + if (chosen != null) Bios.shown(chosen) else "Default folder"
         }
-        showDialog(MaterialAlertDialogBuilder(this).setTitle("Save folders").setItems(said.toTypedArray()) { _, at ->
-            chooseFolderOf(keys[at])
+        val all = listOf("All consoles\nOne folder")
+        showDialog(MaterialAlertDialogBuilder(this).setTitle("Save folders").setItems((all + said).toTypedArray()) { _, at ->
+            if (at == 0) offerOneFolder(keys) else chooseFolderOf(keys[at - 1])
         }.setNegativeButton(android.R.string.cancel, null))
     }
 
@@ -644,7 +697,7 @@ class SavesActivity : ReaderScreen() {
             .setNegativeButton(android.R.string.cancel, null))
     }
 
-    /** The console whose save folder the folder picker is choosing. */
+    /** The console whose save folder the folder picker is choosing; "all:" before several ([offerOneFolder]). */
     private var foldersFor: String? = null
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
@@ -662,6 +715,10 @@ class SavesActivity : ReaderScreen() {
             return@registerForActivityResult
         }
         if (gameRuns()) return@registerForActivityResult
+        if (key.startsWith(ALL)) {
+            useOneFolder(key.removePrefix(ALL).split('|'), folder)
+            return@registerForActivityResult
+        }
         // The folder in use or one inside it: a copy would be made into the folder being copied.
         val now = File(Places.console(this, key, "saves")).canonicalPath
         val chosen = folder.canonicalPath
@@ -687,65 +744,152 @@ class SavesActivity : ReaderScreen() {
         }
     }
 
+    private class Moved(val kept: Boolean, val copied: Int, val failed: Int, val redated: Int)
+
+    /**
+     * Makes [path] [key]'s save folder (null: Furoshiki's own), with a copy of the saves in it if
+     * [copy]. The choice is kept only once the copy has ended well; what this copy made goes again
+     * otherwise, and the new folder is as it was found. Off the main thread.
+     */
+    private fun moveSaves(key: String, path: String?, copy: Boolean): Moved {
+        val from = File(Places.console(this, key, "saves"))
+        val to = File(path ?: Places.ownSaves(this, key))
+        val psp = key == "psp"
+        // PSP saves an earlier copy put where the core does not look come along too.
+        val behind = if (psp && copy) Places.repairPsp(from.path, again = true) else 0
+        if (behind > 0) return Moved(false, 0, behind, 0)
+        val journal = SaveFolders.journal(filesDir, key, to)
+        val made = when {
+            !copy -> SaveFolders.Copied(emptyList(), 0, 0)
+            runCatching { journal.start() }.isFailure -> return Moved(false, 0, 0, 0)
+            psp -> SaveFolders.copy(from, to, journal) { NativeLogic.pspCopyPath(from.path, to.path, it) }
+            else -> SaveFolders.copy(from, to, journal)
+        }
+        // No game starts while a copy runs (GameActivity); one that did would be playing the old saves.
+        if (made.failed > 0 || HomeScreen.playing(this) != null || runCatching { Places.setChosenSaves(this, key, path) }.isFailure) {
+            made.undo()
+            journal.close()
+            return Moved(false, 0, made.failed, 0)
+        }
+        journal.close()
+        return Moved(true, made.made.size, 0, made.redated)
+    }
+
+    /** The consoles whose save folder can be chosen and whose core is here. */
+    private fun choosable(): List<String> = Places.CORES.filter { (key, file) ->
+        Places.savesChoosable(key) && File(Places.corePath(this, file)).isFile
+    }.keys.toList()
+
+    /** Offers one folder for the saves of [keys], each console in a folder of its own there. */
+    private fun offerOneFolder(keys: List<String>) {
+        if (gameRuns()) return
+        val offered = SaveFolders.offered()
+        showDialog(MaterialAlertDialogBuilder(this).setTitle("Keep saves in ${Bios.shown(offered.path)}?")
+            .setMessage("Saves there stay when Furoshiki is uninstalled. Your saves are copied, and the old folder keeps its files. " +
+                "A save already in the new folder is kept, not replaced.\n\nSave states are still deleted with the app.")
+            .setPositiveButton("Copy saves") { _, _ -> useOneFolder(keys, offered) }
+            .setNeutralButton("Choose another folder") { _, _ -> pickFolder(ALL + keys.joinToString("|")) }
+            .setNegativeButton(android.R.string.cancel, null))
+    }
+
+    /** Makes [base] the place of the saves of [keys], as [offerOneFolder] says it. */
+    private fun useOneFolder(keys: List<String>, base: File) {
+        if (gameRuns()) return
+        if (!Places.writable(base)) {
+            tell("Furoshiki can't write to ${Bios.shown(base.path)}. Choose another folder.")
+            return
+        }
+        copying {
+            var copied = 0
+            val left = ArrayList<String>()
+            for (key in keys) {
+                val to = File(base, if (Places.extraCore(key) != null) key else Places.shortName(key))
+                val now = File(Places.console(this, key, "saves")).canonicalPath
+                if (to.canonicalPath == now) continue
+                // Nor into the folder being copied, where one console's folder is the new base.
+                val moved = if (to.canonicalPath.startsWith(now.trimEnd('/') + "/") || !Places.writable(to)) null
+                    else moveSaves(key, to.path, copy = true)
+                if (moved?.kept == true) copied += moved.copied else left += Places.shortName(key)
+            }
+            runOnUiThread {
+                tell(if (left.isEmpty()) "Saves are kept in ${Bios.shown(base.path)} from the next game you start. " +
+                         (if (copied == 1) "1 file copied." else "$copied files copied.")
+                     else "Couldn't copy the saves of ${left.joinToString(", ")}. Their save folders are unchanged.")
+            }
+            reload()
+        }
+    }
+
     /** Makes [path] [key]'s save folder (null: Furoshiki's own), copying the saves there first if asked. */
     private fun useFolder(key: String, path: String?, copy: Boolean) {
-        submit {
-            val from = File(Places.console(this, key, "saves"))
+        if (gameRuns()) return
+        copying {
             val to = File(path ?: Places.ownSaves(this, key))
-            var copied = 0
-            var failed = 0
-            var redated = 0
-            val made = ArrayList<File>()
-            if (copy) {
-                // Listed before the first copy: a file written by the copy is never copied again.
-                // Where the new folder is inside the old one, what is under it is not taken, so
-                // that the folder is not copied into itself.
-                val under = to.canonicalPath.trimEnd('/') + "/"
-                val inside = under.startsWith(from.canonicalPath.trimEnd('/') + "/")
-                for (file in from.walkTopDown().filter { it.isFile }.toList()) {
-                    if (inside && file.canonicalPath.startsWith(under)) continue
-                    val target = File(to, file.relativeTo(from).path)
-                    if (target.exists()) continue
-                    // Written under a name made up for this copy and renamed when whole: a copy
-                    // that was cut off (the storage full, a card taken out) is never taken for
-                    // the save, and no file already in the folder is written over. The copy keeps
-                    // the file's time, so that a resume state made after that save still counts
-                    // as the newer.
-                    var part: File? = null
-                    val whole = runCatching {
-                        target.parentFile?.mkdirs()
-                        part = File.createTempFile(".furoshiki-copy-", ".part", target.parentFile)
-                        file.copyTo(part!!, overwrite = true)
-                        val dated = part!!.setLastModified(file.lastModified())
-                        if (target.exists() || !part!!.renameTo(target)) throw java.io.IOException("Could not rename ${part!!.name}")
-                        if (!dated || kotlin.math.abs(target.lastModified() - file.lastModified()) > 2000) redated++
-                    }.isSuccess
-                    if (whole) {
-                        copied++
-                        made += target
-                    } else {
-                        part?.delete()
-                        failed++
-                    }
-                }
-            }
+            val moved = moveSaves(key, path, copy)
             val name = Places.shortName(key)
-            // The choice is kept only once the copy has ended well; what this copy made goes
-            // again otherwise, and the new folder is as it was found.
-            val kept = failed == 0 && runCatching { Places.setChosenSaves(this, key, path) }.isSuccess
-            if (!kept) {
-                made.forEach { it.delete() }
+            if (!moved.kept) {
                 runOnUiThread {
-                    tell(if (failed > 0) "Couldn't copy $failed files to ${folderSaid(key, to.path)}. The save folder is unchanged."
+                    tell(if (moved.failed > 0) "Couldn't copy ${moved.failed} files to ${folderSaid(key, to.path)}. The save folder is unchanged."
                          else "Couldn't keep the choice. The $name save folder is unchanged.")
                 }
-                return@submit
+                return@copying
             }
+            val copied = moved.copied
+            val redated = moved.redated
             val where = if (path == null) "default folder" else Bios.shown(path)
             val also = (if (copy) (if (copied == 1) " 1 file copied." else " $copied files copied.") else "") +
                 (if (redated == 1) " 1 of them has today's date." else if (redated > 1) " $redated of them have today's date." else "")
             runOnUiThread { tell("$name saves: $where.$also Used from the next game you start.") }
             reload()
+        }
+    }
+
+    /**
+     * Runs [task], which copies saves, off the main thread with a box over the screen: neither Back
+     * nor a tap leaves it, and no game starts meanwhile ([SaveFolders.copying]).
+     */
+    private fun copying(task: () -> Unit) {
+        if (worker.isShutdown || isDestroyed) return
+        if (SaveFolders.begin()) {
+            val taken = runCatching {
+                worker.execute {
+                    try {
+                        task()
+                    } finally {
+                        SaveFolders.end()
+                    }
+                }
+            }
+            if (taken.isFailure) SaveFolders.end() else SaveCopyService.start(applicationContext)
+        }
+        followCopy()
+    }
+
+    private var copyBox: androidx.appcompat.app.AlertDialog? = null
+
+    /** The box while a copy runs: also on a screen that Android made again meanwhile. */
+    private fun followCopy() {
+        recycler.removeCallbacks(copyWatch)
+        copyWatch.run()
+    }
+
+    private val copyWatch = object : Runnable {
+        override fun run() {
+            if (!SaveFolders.copying) {
+                if (copyBox == null) return
+                copyBox?.dismiss()
+                copyBox = null
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                reload()
+                return
+            }
+            if (copyBox == null) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                copyBox = showDialog(MaterialAlertDialogBuilder(this@SavesActivity).setTitle("Copying saves…")
+                    .setMessage(SaveFolders.progress).setCancelable(false))
+            }
+            copyBox?.setMessage(SaveFolders.progress)
+            recycler.postDelayed(this, 200)
         }
     }
 
@@ -781,7 +925,7 @@ class SavesActivity : ReaderScreen() {
         // Back on the lower screen goes back from the game to the overview, then closes this screen.
         page.setOnKeyListener { _, code, event ->
             if (code == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
-                if (chosen != null) choose(null) else finish()
+                if (chosen != null) choose(null) else if (!SaveFolders.copying) finish()
                 true
             } else false
         }
@@ -908,6 +1052,9 @@ class SavesActivity : ReaderScreen() {
         const val GAME_SAVES = 1
         const val SYNC = 2
         private const val RESUME_SLOT = 99
+
+        /** Before the consoles in [foldersFor] when one folder is chosen for several. */
+        private const val ALL = "all:"
         private const val STATE_FOLDERS_FOR = "folders_for"
         private const val WATCH_MS = 1000L
         private const val MENU_SEARCH = 1

@@ -366,6 +366,9 @@ void DictionaryDatabase::SetEnabled(qint64 id, bool enabled) {
 #ifdef READER_DICT_ENGINE
     if (UseEngine()) {
         engine->SetEnabled(id, enabled);
+        QMutexLocker lock(&mutex);
+        styles_known = false;
+        ++change_count;
         return;
     }
 #endif
@@ -374,6 +377,9 @@ void DictionaryDatabase::SetEnabled(qint64 id, bool enabled) {
     if (UseEngine()) {
         lock.unlock();
         engine->SetEnabled(id, enabled);
+        lock.relock();
+        styles_known = false;
+        ++change_count;
         return;
     }
 #endif
@@ -433,6 +439,9 @@ void DictionaryDatabase::SetOrder(const QList<qint64>& ids) {
 #ifdef READER_DICT_ENGINE
     if (UseEngine()) {
         engine->SetOrder(std::vector<std::int64_t>(ids.begin(), ids.end()));
+        QMutexLocker lock(&mutex);
+        styles_known = false;
+        ++change_count;
         return;
     }
 #endif
@@ -441,6 +450,9 @@ void DictionaryDatabase::SetOrder(const QList<qint64>& ids) {
     if (UseEngine()) {
         lock.unlock();
         engine->SetOrder(std::vector<std::int64_t>(ids.begin(), ids.end()));
+        lock.relock();
+        styles_known = false;
+        ++change_count;
         return;
     }
 #endif
@@ -450,6 +462,8 @@ void DictionaryDatabase::SetOrder(const QList<qint64>& ids) {
         statement.Bind(1, index).Bind(2, ids.at(index)).Run();
     }
     transaction.Commit();
+    styles_known = false;
+    ++change_count;
 }
 
 int DictionaryDatabase::TakeFrom(const QString& other_path) {
@@ -1063,6 +1077,46 @@ QList<PitchAccent> Pitches(const QList<TermMeta>& meta, const QString& reading) 
     return out;
 }
 
+/// How many rank-based frequency dictionaries rank a spelling, whichever of its readings.
+int RankingLists(const QList<TermMeta>& meta) {
+    QSet<QString> lists;
+    for (const Frequency& frequency : Frequencies(meta, QString())) {
+        if (frequency.rank_based && frequency.value && *frequency.value > 0) {
+            lists.insert(frequency.dictionary);
+        }
+    }
+    return static_cast<int>(lists.size());
+}
+
+/// The rank that orders the words of one length: the harmonic mean over the `lists` that rank the
+/// spelling, each with its smallest figure for this reading. A list that ranks other readings of the
+/// spelling and not this one counts as an endlessly large figure, so a reading that it leaves out
+/// comes after the readings it has. Without that, 妄想 came up as ぼうそう before もうそう. The same
+/// rule is in DictionaryLookup.kt and ../lookup/dictionary.cpp (shared/testdata/reading_order.json).
+std::optional<double> OrderRank(const QList<Frequency>& frequencies, int lists) {
+    QList<std::pair<QString, double>> smallest; // in the lists' order, so equal words get equal sums
+    for (const Frequency& frequency : frequencies) {
+        if (!frequency.rank_based || !frequency.value || *frequency.value <= 0) {
+            continue;
+        }
+        const auto it = std::find_if(smallest.begin(), smallest.end(),
+                                     [&frequency](const auto& one) { return one.first == frequency.dictionary; });
+        if (it == smallest.end()) {
+            smallest.append({frequency.dictionary, *frequency.value});
+        } else {
+            it->second = std::min(it->second, *frequency.value);
+        }
+    }
+    if (smallest.isEmpty()) {
+        return std::nullopt;
+    }
+    double sum = 0.0;
+    for (const auto& [list, rank] : std::as_const(smallest)) {
+        sum += 1.0 / rank;
+    }
+    return lists / sum;
+}
+
 /// A headword is one expression + reading. Kept, per headword: the best way it matched.
 struct Headword {
     QString expression;
@@ -1071,8 +1125,8 @@ struct Headword {
     QStringList reasons;
     bool validated{};
     QList<TermEntry> entries;
-    /// How common it is: its harmonic rank in the frequency dictionaries, smaller first.
-    std::optional<qint64> rank;
+    /// How common it is in the frequency dictionaries, smaller first (OrderRank).
+    std::optional<double> rank;
 
     [[nodiscard]] int BestPriority() const {
         int best = std::numeric_limits<int>::max();
@@ -1112,8 +1166,9 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
             continue;
         }
         const QString source = scan.left(length);
+        const QString following = scan.mid(length, 2);
         for (const QString& variant : Variants(source)) {
-            for (const Deinflection& deinflection : deinflector.Deinflect(variant)) {
+            for (const Deinflection& deinflection : deinflector.Deinflect(variant, following)) {
                 auto found = by_term.find(deinflection.term);
                 if (found == by_term.end()) {
                     found = by_term.insert(deinflection.term, {});
@@ -1210,8 +1265,13 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
         metas[meta.expression].append(meta);
     }
     if (sort_by_frequency) {
+        QHash<QString, int> lists;
+        for (auto it = metas.constBegin(); it != metas.constEnd(); ++it) {
+            lists.insert(it.key(), RankingLists(it.value()));
+        }
         for (Headword& headword : confirmed) {
-            headword.rank = HarmonicRank(Frequencies(metas.value(headword.expression), headword.reading));
+            headword.rank = OrderRank(Frequencies(metas.value(headword.expression), headword.reading),
+                                      lists.value(headword.expression));
         }
     }
     std::stable_sort(confirmed.begin(), confirmed.end(), [](const Headword& a, const Headword& b) {

@@ -1,0 +1,21 @@
+{
+ "title": "STEINS;GATE 線形拘束のフェノグラム",
+ "english": "STEINS;GATE: Linear Bounded Phenogram",
+ "ids": [
+  "PCSG00250"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v11660",
+ "anilist": null,
+ "guide": null,
+ "jiten": 122366,
+ "jiten_figures": {
+  "difficulty": 2.64,
+  "words": 211530,
+  "decks": [
+   122366
+  ],
+  "fetched": "2026-12-22"
+ }
+}

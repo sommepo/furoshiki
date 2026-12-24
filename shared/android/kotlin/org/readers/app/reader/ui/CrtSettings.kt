@@ -43,13 +43,14 @@ object CrtNative {
     external fun shader(): String
 
     /**
-     * The shader's eight vectors for a source of [sourceWidth] by [sourceHeight] drawn at [width] by
-     * [height] screen pixels; [lines] is the console's own, [menu] for the app's own pages.
+     * The shader's eight vectors with [values] (as the kept text) for a source of [sourceWidth] by
+     * [sourceHeight] drawn at [width] by [height] screen pixels; [lines] is the console's own, [menu]
+     * for the app's own pages.
      */
-    external fun pack(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, lines: Int, menu: Boolean): FloatArray
+    external fun pack(values: String, sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, lines: Int, menu: Boolean): FloatArray
 
-    /** How far the screen bends along each side: two numbers, 0 while the filter is off. */
-    external fun curve(menu: Boolean): FloatArray
+    /** How far the screen of [values] bends along each side: two numbers, 0 with the filter off. */
+    external fun curve(values: String, menu: Boolean): FloatArray
 
     /** A number that changes whenever a value does. */
     external fun revision(): Int
@@ -69,10 +70,6 @@ object CrtSettings {
     /** How far the screen bends the picture along each side; 0 while the filter is off. */
     @Volatile
     private var bend = floatArrayOf(0f, 0f)
-
-    /** The game playing is never shown through the filter, whatever is kept (a two-screen handheld's). */
-    @Volatile
-    var never = false
 
     /** Set once the kept values were switched off ([switchOffOnce]). */
     const val KEY_SWITCHED_OFF = "reader_crt_switched_off_once"
@@ -109,20 +106,26 @@ object CrtSettings {
         return if (changed) pairs.joinToString(";") else text
     }
 
+    /**
+     * Where the values for what is played come from, in an app that keeps them for each console and
+     * game; null: the one line kept in [KEY_SCREEN].
+     */
+    @Volatile
+    var source: ((Context) -> String)? = null
+
     /** Hands the kept values to the renderer. When a game starts, and after a change. */
     fun load(context: Context) {
         switchOffOnce(context)
         try {
-            CrtNative.apply(kept(context))
-            if (never) CrtNative.apply("screen=0")
-            bend = CrtNative.curve(false)
+            CrtNative.apply(source?.invoke(context) ?: kept(context))
+            bend = CrtNative.curve(CrtNative.values(), false)
         } catch (_: UnsatisfiedLinkError) {
             // Without the native library (tests off the device) there is no picture to change.
         }
     }
 
     /** The kept values; the older settings are carried over the first time. */
-    private fun kept(context: Context): String {
+    fun kept(context: Context): String {
         val prefs = org.readers.app.reader.ReaderSettings.fresh(context)
         prefs.getString(KEY_SCREEN, null)?.let { return it }
         val old = prefs.getString(KEY, null) ?: return ""
@@ -132,7 +135,7 @@ object CrtSettings {
     /** Keeps the renderer's values as they are now. */
     fun save(context: Context) {
         org.readers.app.reader.ReaderSettings.fresh(context).edit().putString(KEY_SCREEN, CrtNative.values()).commit()
-        bend = CrtNative.curve(false)
+        bend = CrtNative.curve(CrtNative.values(), false)
     }
 
     /**

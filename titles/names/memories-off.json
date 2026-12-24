@@ -3,7 +3,7 @@
   "vndb": "v1152",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c7877",
@@ -27,15 +27,21 @@
    "name": "桧月 彩花",
    "family": "桧月",
    "given": "彩花",
-   "reading": "ひずき あやか",
-   "family_reading": "ひずき",
+   "reading": "ひづき あやか",
+   "family_reading": "ひづき",
    "given_reading": "あやか",
    "romaji": "Hizuki Ayaka",
    "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c7879",
@@ -165,15 +171,19 @@
    "romaji": "Shirozaki",
    "aliases": [
     {
-     "text": "比婆猿人"
+     "text": "比婆猿人",
+     "reading": "ひばえんじん"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:比婆猿人"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "比婆猿人"
+    ]
+   }
   },
   {
    "id": "place:sumisora-gakuen",
@@ -202,9 +212,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   }
  ]
 }

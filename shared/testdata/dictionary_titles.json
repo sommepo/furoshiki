@@ -1,0 +1,19 @@
+{
+ "about": "Which dictionary a card marker means (shared/reader/lookup/dictionary_titles.h): the name in the marker, the installed dictionaries' names in the same form, and the one meant or \"\". Run by reader_logic_tests and Android's CardBuilderTest.kt.",
+ "named": [
+  ["dict-a", ["dict-b", "dict-a"], "dict-a"],
+  ["jitendexorg-2026-10-23", ["jmdict", "jitendexorg-2026-11-23"], "jitendexorg-2026-11-23"],
+  ["jitendexorg-2026-10-23", ["jitendexorg-2026-11-23", "jitendexorg-2026-10-23"], "jitendexorg-2026-10-23"],
+  ["jitendexorg-2026-09-23", ["jitendexorg-2026-10-23", "jitendexorg-2026-11-23", "jitendexorg"], "jitendexorg-2026-11-23"],
+  ["jitendexorg", ["jitendexorg-2026-11-23"], "jitendexorg-2026-11-23"],
+  ["jitendexorg-2026-10-23", ["jitendexorg"], "jitendexorg"],
+  ["bccwj-20250101", ["bccwj-20260101"], "bccwj-20260101"],
+  ["国語辞典-2025-01-01", ["漢字辞典-2025-01-01", "国語辞典-2026-01-01"], "国語辞典-2026-01-01"],
+  ["jmdict-english-2026-10-23", ["jmdict-2026-11-23", "jmdict-english-extra-2026-11-23"], ""],
+  ["dict-2025-13-01", ["dict-2026-01-01"], ""],
+  ["jpdb-v22", ["jpdb-v23"], ""],
+  ["dict-12026-01-01", ["dict-12027-01-01"], ""],
+  ["2025-01-01", ["2026-01-01"], ""],
+  ["dict-c", [], ""]
+ ]
+}

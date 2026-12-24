@@ -65,7 +65,8 @@ public:
     void SetActive(bool active);
     /// Reads the folders again.
     void Reload();
-    /// The files of the library's games that have a resume state on the disk, whether or not the
+    /// The files of the library's games that have a resume state on the disk, and the IDs and names
+    /// that the states themselves carry (a game's later disc is not in the library), whether or not the
     /// shelf was told of it (a game quit without saving keeps the state of the time before).
     [[nodiscard]] QSet<QString> ResumeStates() const;
     /// Starts the game of that file from its resume state. False when it has none.

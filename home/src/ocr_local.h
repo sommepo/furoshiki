@@ -20,10 +20,7 @@
 #include <QString>
 #include "line_titles.h"
 #include "ocr_client.h"
-
-namespace Ocr {
-class Watch;
-}
+#include "ocr/ocr_watch.h"
 
 namespace Home {
 
@@ -34,7 +31,7 @@ public:
     explicit LocalOcr(QObject* parent = nullptr);
     ~LocalOcr() override;
 
-    /// Whether `engine` (a Lines::Helper::builtin_engine; "?": the one in use) can read: downloaded,
+    /// Whether `engine` (a Lines::OcrSettings::builtin_engine; "?": the one in use) can read: downloaded,
     /// or copied from the Snipping Tool; Google Lens always. `why` says what to do where not.
     [[nodiscard]] static bool Ready(QString* why = nullptr, const QString& engine = QStringLiteral("?"));
     /// The engine is opened again at its next read (after a download or a removal).
@@ -73,6 +70,16 @@ signals:
     void StatusChanged();
 
 private:
+    /// A read made while the areas settle, for what they looked like then.
+    struct Ahead {
+        Ocr::Signature seen;
+        bool done{};
+        bool due{}; ///< the areas settled before it was done: shown as soon as it is
+        QString text;
+        QList<QRectF> boxes;
+    };
+    [[nodiscard]] Ocr::Signature Look() const;
+    void ReadAhead(Ocr::Signature seen);
     void Read(const QImage& picture, const QList<QRectF>& areas, bool asked, std::function<void(bool, const QString&)> then);
     void Present(const QString& text, const QList<QRectF>& boxes, bool asked, std::function<void(bool, const QString&)> then);
     void Say(const QString& state, const QString& error);
@@ -82,11 +89,13 @@ private:
     QRectF area;
     QList<Lines::Box> more;
     QImage last;
-    std::unique_ptr<Ocr::Watch> watch;
+    Ocr::Watch watch;
+    std::shared_ptr<Ahead> ahead;
     bool following{};
     bool reading{};
     bool again{};  ///< a read was due while one was running: read the newest picture after it
     bool shown{};  ///< the line read last stands on the screen
+    bool left{};   ///< it did until the areas began to change, and nothing was read since
     int generation{};
     qint64 next_id{};
     qint64 last_id{-1};

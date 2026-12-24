@@ -4,6 +4,7 @@
 package io.github.sommepo.furoshiki
 
 import android.content.Context
+import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONObject
 import java.io.File
 import kotlin.concurrent.thread
@@ -86,9 +87,7 @@ object Tracker {
                 val at = address(app)
                 if (at.isEmpty()) return@runCatching false
                 val kept = read(Http.get("$at/api/media"), at, System.currentTimeMillis()) ?: return@runCatching false
-                val next = File(file(app).path + ".new")
-                next.writeText(kept.toString())
-                next.renameTo(file(app))
+                file(app).replaceText(kept.toString())
             }.getOrDefault(false)
             asking = false
             if (fresh) changed()

@@ -37,6 +37,20 @@ uint64_t lr_text_size(void);
 }
 
 namespace {
+
+// The engine's source is one of two: the main xsystem4 project, or (XSYSTEM4_RANCEX) the fork of
+// it that plays Rance X. Both cores are built from this file.
+#ifdef XSYSTEM4_RANCEX
+constexpr bool ForkOfRanceX = true;
+constexpr const char* CoreName = "xsystem4 (Rance X)";
+constexpr const char* CoreVersion = "xsystem4 Rance X (Furoshiki)";
+constexpr const char* DataFolder = "/xsystem4_rancex";
+#else
+constexpr bool ForkOfRanceX = false;
+constexpr const char* CoreName = "xsystem4";
+constexpr const char* CoreVersion = "xsystem4 (Furoshiki)";
+constexpr const char* DataFolder = "/xsystem4";
+#endif
 void WatchSaves();
 }
 
@@ -85,8 +99,8 @@ reader_core_info MakeInfo() {
     info.struct_size = sizeof(info);
     info.api_version = READER_CORE_API_VERSION;
     info.key = "system4";
-    info.name = "xsystem4";
-    info.version = "xsystem4 (Furoshiki)";
+    info.name = CoreName;
+    info.version = CoreVersion;
     info.system = "AliceSoft System 4";
     info.short_name = "System 4";
     info.app_key = "xsystem4";
@@ -264,8 +278,9 @@ bool GameOf(const std::string& path, std::string& id, std::string& title) {
             }
         }
     }
-    // Games the xsystem4 project lists as unsupported: this core does not take them.
-    if (id == "RANCE10" || id == "RANCE03") {
+    // Games the xsystem4 project lists as unsupported: the Rance X fork's core takes them, and
+    // only them.
+    if ((id == "RANCE10" || id == "RANCE03") != ForkOfRanceX) {
         return false;
     }
     if (title.empty()) {
@@ -359,9 +374,9 @@ void BeforeLoad() {
     // The engine's shaders and fonts: beside the core, in a folder of their own; where nothing
     // can be put beside the core (an Android app's libraries), in the system folder.
     std::error_code error;
-    std::string folder = ReaderLibretro::CoreFolder() + "/xsystem4";
+    std::string folder = ReaderLibretro::CoreFolder() + DataFolder;
     if (!std::filesystem::is_directory(PathFromUtf8(folder + "/shaders"), error) && !ReaderLibretro::SystemFolder().empty()) {
-        folder = ReaderLibretro::SystemFolder() + "/xsystem4";
+        folder = ReaderLibretro::SystemFolder() + DataFolder;
     }
     xsystem4_lr_set_data_dir(folder.c_str());
 }

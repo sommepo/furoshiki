@@ -80,22 +80,31 @@ public class MemoryCardEditorActivity extends AppCompatActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        // Reader fork: if, not switch: resource IDs are no constants with the Android plugin 9.
-        final int id = item.getItemId();
-        if (id == android.R.id.home) {
-            onBackPressed();
-            return true;
-        } else if (id == R.id.action_import_card) {
-            importCard();
-            return true;
-        } else if (id == R.id.action_delete_card) {
-            deleteCard();
-            return true;
-        } else if (id == R.id.action_format_card) {
-            formatCard();
-            return true;
+       switch (item.getItemId()) {
+            case android.R.id.home: {
+                onBackPressed();
+                return true;
+            }
+
+            case R.id.action_import_card: {
+                importCard();
+                return true;
+            }
+
+            case R.id.action_delete_card: {
+                deleteCard();
+                return true;
+            }
+
+            case R.id.action_format_card: {
+                formatCard();
+                return true;
+            }
+
+           default: {
+               return super.onOptionsItemSelected(item);
+           }
         }
-        return super.onOptionsItemSelected(item);
     }
 
     private void openCard() {

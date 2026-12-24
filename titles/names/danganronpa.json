@@ -3,7 +3,7 @@
   "vndb": "v7014",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "超高校級": "ちょうこうこうきゅう",
   "石田": "いしだ",
@@ -114,6 +114,9 @@
    "name": "桑田 怜恩",
    "family": "桑田",
    "given": "怜恩",
+   "reading": "くわた れおん",
+   "family_reading": "くわた",
+   "given_reading": "れおん",
    "romaji": "Kuwata Leon",
    "aliases": [
     {
@@ -124,9 +127,14 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
   },
   {
    "id": "c10194",
@@ -159,11 +167,21 @@
    "family_reading": "はがくれ",
    "given_reading": "やすひろ",
    "romaji": "Hagakure Yasuhiro",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "超高校級の「占い師」",
+     "reading": "ちょうこうこうきゅうのうらないし"
+    }
+   ],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "超高校級の「占い師」"
+    ]
+   }
   },
   {
    "id": "c10196",
@@ -198,10 +216,6 @@
    "romaji": "Kirigiri Kyouko",
    "aliases": [
     {
-     "text": "超高校級の「???」",
-     "reading": "ちょうこうこうきゅうの"
-    },
-    {
      "text": "超高校級の「探偵」",
      "reading": "ちょうこうこうきゅうのたんてい"
     }
@@ -209,7 +223,12 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "超高校級の「???」"
+    ]
+   }
   },
   {
    "id": "c10198",
@@ -269,8 +288,8 @@
    "romaji": "Oogami Sakura",
    "aliases": [
     {
-     "text": "オーグル",
-     "reading": "オーグル"
+     "text": "オーガ",
+     "reading": "オーガ"
     },
     {
      "text": "超高校級の「格闘家」",
@@ -280,7 +299,15 @@
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "オーガ"
+    ],
+    "not_aliases": [
+     "オーグル"
+    ]
+   }
   },
   {
    "id": "c10201",

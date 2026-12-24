@@ -3,6 +3,7 @@
 
 #include "edition.h"
 
+#include <algorithm>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -207,6 +208,19 @@ void AddPlayTime(const QString& path, qint64 ms) {
 
 qint64 PlayTime(const QString& path) {
     return path.isEmpty() ? 0 : QSettings().value(PlayedKey(path, QStringLiteral("play_time/")), 0).toLongLong();
+}
+
+void MovePlayed(const QString& from, const QString& to) {
+    if (from.isEmpty() || to.isEmpty() || PlayedKey(from) == PlayedKey(to)) {
+        return;
+    }
+    QSettings settings;
+    if (const qint64 last = std::max(LastPlayed(from), LastPlayed(to)); last > 0) {
+        settings.setValue(PlayedKey(to), last);
+    }
+    AddPlayTime(to, PlayTime(from));
+    settings.remove(PlayedKey(from));
+    settings.remove(PlayedKey(from, QStringLiteral("play_time/")));
 }
 
 } // namespace Home

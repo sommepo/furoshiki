@@ -320,6 +320,14 @@ object ReadMode {
 
                 if (!active) return false
 
+                // South is an open popup's: the press that closes it is kept from the game until it
+                // is let go. With none open it is the game's.
+                if (!inPopup && PopupKeys.faceButtonOf(code) == "south" && PopupKeys.back()) {
+                    PopupKeys.inputFrom(pad = true)
+                    taken.add(code)
+                    return true
+                }
+
                 // While choices are up, hand all game buttons back to the game.
                 if (choicesUp()) return false
 
@@ -366,6 +374,7 @@ object ReadMode {
                     return true
                 }
                 val mapped = mapKey(code)
+                if (wasTaken && mapped == Key.TOGGLE_MORE) PopupKeys.onKey(code, false)
                 if (mapped != null && mapped == repeatKey) {
                     stopRepeat()
                 }

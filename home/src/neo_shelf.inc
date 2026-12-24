@@ -535,7 +535,7 @@ bool HomeWindow::NeoMoving() const {
     if (!IsNeoLayout()) {
         return false;
     }
-    if (SystemWantsStillness() || playing_game || !running.isEmpty() || !isVisible() || isMinimized() ||
+    if (ReaderUi::ReducedMotion() || playing_game || !running.isEmpty() || !isVisible() || isMinimized() ||
         shelf_pages || shelf_stats || shelf_log || wizard_on) {
         return false;
     }
@@ -566,7 +566,7 @@ bool HomeWindow::NeoStep(double dt) {
         neo_layout_seen = -1;
         return false;
     }
-    const bool still = SystemWantsStillness();
+    const bool still = ReaderUi::ReducedMotion();
     const int count = static_cast<int>(ShelfTitles().size());
     const int total = count + AddSpine();
 
@@ -1191,7 +1191,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
     }
 
     // Console floor rail on the right (exact match to Spine Shelf).
-    const QFont floor_font = ShelfFont(l.display, 10.5, 0.11);
+    const QFont floor_font = FloorFont(l.display);
     const double floor_left = ShelfRight - FloorColumn + 18;
     for (int i = 0; i <= sections.size(); ++i) {
         const double y = ShelfTop + 10 + i * FloorStep(sections.size());
@@ -1400,7 +1400,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     by += 18.0;
     const QRectF go(left, by, 200, 44);
     p.fillRect(go, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
-    Put(p, key_face, go.center().x(), go.center().y() + 4.0, PlayWord(read), Qt::white, 2);
+    Put(p, key_face, go.center().x(), go.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
     shelf_hits.append({go, 3, 0});
     const double keys_bottom = PaintGameKeys(p, left, go.bottom() + 10.0, left + width, idx, game, true, false);
 
@@ -1630,7 +1630,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         const QRectF ckey(ShelfRight - 210, 178, 210, 40);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), Qt::white, 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
         if (reading.line_count > 0) {
             const QRectF bkey(ShelfRight - 210, 228, 210, 38);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -1750,6 +1750,9 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
 
     p.restore(); // tab_body_dx
     p.fillRect(QRectF(ShelfLeft, 646, w_all, 1), l.rule);
+    if (PaintNotice(p)) {
+        return;
+    }
     PutKeys(p, tiny, ShelfRight, 674,
             WithMusic({{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ GAME"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
              {QStringLiteral("→ CONSOLE"), Qt::Key_Right}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
@@ -2009,7 +2012,7 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
         const QRectF ckey(ShelfLeft + area_w - (has_log ? 316 : 186), 532, 180, 42);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), Qt::white, 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
         if (has_log) {
             const QRectF bkey(ckey.right() + 10, 532, 126, 42);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -2023,7 +2026,7 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
     }
 
     // Console rail on the right.
-    const QFont floor_font = ShelfFont(l.display, 10.5, 0.11);
+    const QFont floor_font = FloorFont(l.display);
     const double floor_left = ShelfRight - FloorColumn + 18;
     p.fillRect(QRectF(floor_left - 12, ShelfTop + 10 + floor_at * FloorStep(sections.size()) + 10, 3, 17), l.accent);
     for (int i = 0; i <= sections.size(); ++i) {
@@ -2042,6 +2045,9 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
 
     p.restore();
     p.fillRect(QRectF(ShelfLeft, 646, ShelfRight - ShelfLeft, 1), l.rule);
+    if (PaintNotice(p)) {
+        return;
+    }
     PutKeys(p, tiny, ShelfRight, 674,
             WithMusic({{QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ ORBIT"), Qt::Key_Right}, {QStringLiteral("↑"), Qt::Key_Up},
              {QStringLiteral("↓ CONSOLE"), Qt::Key_Down}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
@@ -2403,6 +2409,11 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     }
 
     p.fillRect(QRectF(ShelfLeft, 646, ShelfRight - ShelfLeft, 1), l.rule);
+    neo_about_more = about_cut;
+    if (PaintNotice(p)) {
+        p.restore();
+        return;
+    }
     Put(p, small, ShelfLeft, 674, SystemShown(game, title.system).toUpper(), l.ink);
     QList<QPair<QString, int>> stage_keys{{QStringLiteral("ENTER ") + PlayWord(read), Qt::Key_Return},
                                           {QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ NEXT GAME"), Qt::Key_Right},
@@ -2420,7 +2431,6 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
             stage_keys.append({QStringLiteral("↑↓ SCROLL"), Qt::Key_Down});
         }
     }
-    neo_about_more = about_cut;
     if (about_cut || about_full) {
         stage_keys.append({about_full ? QStringLiteral("M LESS") : QStringLiteral("M MORE"), Qt::Key_M});
     }

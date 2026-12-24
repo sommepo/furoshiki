@@ -8,7 +8,7 @@
    "flycast/docs/reader/games/segagaga.md"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:sega-tarou",
@@ -48,7 +48,12 @@
    "name": "アリサ",
    "reading": "アリサ",
    "romaji": "Alis",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "アリサ・ランディール",
+     "reading": "アリサ・ランディール"
+    }
+   ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,

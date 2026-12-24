@@ -138,7 +138,12 @@ Runner::Runner(QObject* parent) : QObject(parent) {
     });
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart && !stopping) {
-            fault = QStringLiteral("couldn't start %1").arg(QFileInfo(process.program()).fileName());
+            const QString program = QFileInfo(process.program()).fileName();
+#ifdef _WIN32
+            fault = QStringLiteral("Windows didn't let %1 start. Check your antivirus").arg(program);
+#else
+            fault = QStringLiteral("couldn't start %1").arg(program);
+#endif
             emit Changed();
             emit Ended(fault);
         }
@@ -194,9 +199,9 @@ bool Runner::Start(const Plan& plan_, QString& error) {
             return false;
         }
         if (inject.isEmpty()) {
-            error = wine ? QStringLiteral("This game runs under Wine or Proton, and hook scripts need Windows' frida-inject for it. Put frida-inject.exe in %1/frida-%2")
+            error = wine ? QStringLiteral("Couldn't attach to this Windows game under Wine or Proton: Windows' frida-inject.exe is missing from %1/frida-%2. Put it there, or use OCR instead")
                                .arg(HooksFolder(plan.shared), FridaVersion)
-                         : QStringLiteral("Hook scripts need frida-inject, which is missing from Furoshiki's hooks folder. Unzip Furoshiki again");
+                         : QStringLiteral("Couldn't attach to this game: a required hook tool (frida-inject) is missing. Extract Furoshiki again, or use OCR instead");
             return false;
         }
         QFile host(QStringLiteral(":/hooks/agent_host.js"));
@@ -341,8 +346,15 @@ void Runner::Stop() {
     process.closeWriteChannel();
     // frida-inject takes its script out of the game when it is asked to end; a console program
     // on Windows cannot be asked, and Frida lets go of the game by itself when its host is gone.
-    process.terminate();
-    if (!process.waitForFinished(1500)) {
+#ifdef _WIN32
+    const bool asked = plan.engine != Engine::Agent;
+#else
+    const bool asked = true;
+#endif
+    if (asked) {
+        process.terminate();
+    }
+    if (!asked || !process.waitForFinished(1500)) {
         process.kill();
         process.waitForFinished(1500);
     }

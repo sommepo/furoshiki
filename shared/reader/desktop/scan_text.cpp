@@ -112,4 +112,21 @@ Replaced ForLookup(const QString& text, const QList<Rule>& rules) {
     return Apply(text, all);
 }
 
+int LookupEnd(const TextLine& line, int offset) {
+    const int size = static_cast<int>(line.text.size());
+    if (line.IsChoice()) {
+        for (int i = std::max(offset, 0); i < size; ++i) {
+            if (line.text.at(i) == u'\n' || line.text.at(i) == u'\r') {
+                return i;
+            }
+        }
+    }
+    return size;
+}
+
+Replaced ForLookup(const TextLine& line, int offset, const QList<Rule>& rules, int longest) {
+    const int length = LookupEnd(line, offset) - offset;
+    return ForLookup(line.text.mid(offset, longest > 0 ? std::min(length, longest) : length), rules);
+}
+
 } // namespace ReaderApp::ScanText

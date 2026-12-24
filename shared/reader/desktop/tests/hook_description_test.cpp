@@ -3,6 +3,7 @@
 
 #include <cstring>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <catch2/catch_test_macros.hpp>
 #include "reader/core/engine.h"
@@ -46,6 +47,19 @@ struct Game {
         return out;
     }
 };
+
+/// Registers with every value zero, `pc` among them. An emulator's build has the processor's
+/// values in the structure itself; Furoshiki's has a pointer to the snapshot a core hands over,
+/// and reads nothing through a null one.
+template <typename Registers = Reader::GuestRegisters>
+Registers ZeroRegisters() {
+    if constexpr (requires(Registers registers) { registers.values; }) {
+        static const std::remove_cvref_t<decltype(*Registers{}.values)> zero{};
+        return Registers{&zero};
+    } else {
+        return Registers{};
+    }
+}
 
 } // namespace
 
@@ -98,7 +112,7 @@ reader.hooks{
 }
 )lua"));
     CHECK(engine.HookCount() == 1); // three hooks at the one address; the broken one left out
-    Reader::GuestRegisters regs{};
+    Reader::GuestRegisters regs = ZeroRegisters();
     // 「{漢字}[かんじ]%K＊Ａ」 in Shift-JIS, and its pointer.
     game.Put(0x100, "\x81\x75{\x8A\xBF\x8E\x9A}[\x82\xA9\x82\xF1\x82\xB6]%K\x81\x99\x81\x96\x82\x60\x81\x76");
     game.Pointer(0x40, 0x100);

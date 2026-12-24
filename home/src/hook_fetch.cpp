@@ -4,6 +4,8 @@
 #include "hook_fetch.h"
 
 #include "pc_launch.h"
+#include "unpack.h"
+#include "reader/desktop/json_file.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -13,10 +15,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
-#ifdef HOME_QUAZIP
-#include <quazip.h>
-#include <quazipfile.h>
-#endif
 
 namespace Home::Hooks {
 
@@ -76,54 +74,8 @@ QStringList TextractorMembers() {
     return members;
 }
 
-/// Unpacks a zip archive into `into`, stripping the top-level directory (e.g. GitHub's
-/// "scripts-main/") and preserving UTF-8 entry names. Handled directly with QuaZip rather than
-/// Windows tar, which converts filenames to the console code page and fails on non-ASCII script
-/// names (such as full-width symbols or accented characters).
-bool Unzip(const QString& file, const QString& into, QString& why) {
-#ifndef HOME_QUAZIP
-    (void)file;
-    (void)into;
-    why = QStringLiteral("this build of Furoshiki can't unpack downloads");
-    return false;
-#else
-    QuaZip zip(file);
-    if (!zip.open(QuaZip::mdUnzip)) {
-        why = QStringLiteral("the download isn't a zip file. Try again");
-        return false;
-    }
-    const QString root = QDir(into).absolutePath() + QLatin1Char('/');
-    int count = 0;
-    for (bool more = zip.goToFirstFile(); more; more = zip.goToNextFile()) {
-        const QString name = zip.getCurrentFileName().section(QLatin1Char('/'), 1);
-        if (name.isEmpty()) {
-            continue;
-        }
-        const QString path = QDir::cleanPath(root + name);
-        if (!path.startsWith(root)) {
-            continue; // nothing outside the folder
-        }
-        if (name.endsWith(QLatin1Char('/'))) {
-            QDir().mkpath(path);
-            continue;
-        }
-        QDir().mkpath(QFileInfo(path).absolutePath());
-        QuaZipFile in(&zip);
-        QFile out(path);
-        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) {
-            why = QStringLiteral("couldn't write %1. Check that Furoshiki's data folder can be written").arg(name);
-            return false;
-        }
-        out.write(in.readAll());
-        ++count;
-    }
-    if (count == 0) {
-        why = QStringLiteral("the download was empty. Try again");
-        return false;
-    }
-    return true;
-#endif
-}
+/// The most the scripts' zip may unpack to: it is about 4 MB.
+constexpr qint64 MaxScriptsSize = 256LL << 20;
 
 QStringList LunaMembers() {
     return {QStringLiteral("LunaTranslator_x64/files/LunaHook/LunaHost64.dll"), QStringLiteral("LunaTranslator_x64/files/LunaHook/LunaHook32.dll"),
@@ -187,8 +139,7 @@ QStringList LunaCommand(const QString& shared) {
 }
 
 qint64 ScriptsFetched(const QString& shared) {
-    QFile in(HooksFolder(shared) + QStringLiteral("/scripts.json"));
-    return in.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(in.readAll()).object().value(QStringLiteral("fetched")).toInteger() : 0;
+    return JsonFile::Read(HooksFolder(shared) + QStringLiteral("/scripts.json")).value(QStringLiteral("fetched")).toInteger();
 }
 
 Kit KitOf(const QString& key) {
@@ -240,7 +191,7 @@ Fetch::Fetch(QObject* parent) : QObject(parent) {
         const Step done = steps.takeFirst();
         if (status != QProcess::NormalExit || code != 0) {
             const QString tail = QString::fromLocal8Bit(process.readAll()).trimmed().section(QLatin1Char('\n'), -1);
-            End(false, QStringLiteral("%1 failed%2. Check the internet connection and try again").arg(done.what, tail.isEmpty() ? QString() : QStringLiteral(": ") + tail));
+            End(false, QStringLiteral("%1 failed%2. Check your connection and try again").arg(done.what, tail.isEmpty() ? QString() : QStringLiteral(": ") + tail));
             return;
         }
         Next();
@@ -290,7 +241,7 @@ bool Fetch::Start(const QString& key_, const QString& shared_) {
                   {QStringLiteral("-fsSL"), QStringLiteral("--retry"), QStringLiteral("2"), QStringLiteral("--connect-timeout"), QStringLiteral("20"), QStringLiteral("-o"), got, kit.from}});
     if (key == QStringLiteral("scripts")) {
         QDir().mkpath(work + QStringLiteral("/scripts"));
-        steps.append({QStringLiteral("Extracting scripts"), QString(), {got, work + QStringLiteral("/scripts")}}); // here, by Unzip
+        steps.append({QStringLiteral("Extracting scripts"), QString(), {got, work + QStringLiteral("/scripts")}}); // here, by Unpack
     } else if (key == QStringLiteral("proton")) {
         // Checked against the release's own sum before it is unpacked (1.6 GB).
         const QString tarball = work + QStringLiteral("/%1-x86_64.tar.gz").arg(PcLaunch::ProtonRelease);
@@ -331,7 +282,7 @@ void Fetch::Next() {
         // A step done in this program: the zip unpacked.
         const Step step = steps.takeFirst();
         QString why;
-        if (!Unzip(step.arguments.value(0), step.arguments.value(1), why)) {
+        if (!Unpack(step.arguments.value(0), step.arguments.value(1), MaxScriptsSize, why)) {
             End(false, QStringLiteral("%1 failed: %2").arg(step.what, why));
             return;
         }
@@ -341,23 +292,32 @@ void Fetch::Next() {
     process.start(steps.first().program, steps.first().arguments);
 }
 
-bool Fetch::Finish(QString& why) {
-    const QString hooks = HooksFolder(shared);
-    const auto swap = [&](const QString& from, const QString& to) {
-        QDir(to + QStringLiteral(".old")).removeRecursively();
-        if (QFileInfo::exists(to) && !QDir().rename(to, to + QStringLiteral(".old"))) {
+bool ReplaceFolder(const QString& from, const QString& to) {
+    const QString old = to + QStringLiteral(".old");
+    if (QFileInfo::exists(to)) {
+        QDir(old).removeRecursively();
+        if (!QDir().rename(to, old)) {
             return false;
         }
-        const bool moved = QDir().rename(from, to);
-        QDir(to + QStringLiteral(".old")).removeRecursively();
-        return moved;
-    };
+    } // without `to`, an old folder is the only copy left by a replacement cut off half way
+    if (!QDir().rename(from, to)) {
+        if (QFileInfo::exists(old)) {
+            QDir().rename(old, to);
+        }
+        return false;
+    }
+    QDir(old).removeRecursively();
+    return true;
+}
+
+bool Fetch::Finish(QString& why) {
+    const QString hooks = HooksFolder(shared);
     if (key == QStringLiteral("scripts")) {
         if (!QFileInfo(work + QStringLiteral("/scripts/libLoader.js")).isFile()) {
             why = QStringLiteral("The download isn't a set of hook scripts. Try again");
             return false;
         }
-        if (!swap(work + QStringLiteral("/scripts"), ScriptsFolder(shared))) {
+        if (!ReplaceFolder(work + QStringLiteral("/scripts"), ScriptsFolder(shared))) {
             why = QStringLiteral("Couldn't save the hook scripts to %1. Check that the folder can be written").arg(ScriptsFolder(shared));
             return false;
         }
@@ -374,7 +334,7 @@ bool Fetch::Finish(QString& why) {
             why = QStringLiteral("The download isn't LunaHook's list. Try again");
             return false;
         }
-        if (!swap(work + QStringLiteral("/files"), hooks + QStringLiteral("/luna-tables"))) {
+        if (!ReplaceFolder(work + QStringLiteral("/files"), hooks + QStringLiteral("/luna-tables"))) {
             why = QStringLiteral("Couldn't save LunaHook's list to %1. Check that the folder can be written").arg(hooks);
             return false;
         }
@@ -389,7 +349,7 @@ bool Fetch::Finish(QString& why) {
             return false;
         }
         QDir().mkpath(PcLaunch::ProtonFolder(shared));
-        if (!swap(work + QStringLiteral("/files/") + made.first(), PcLaunch::ProtonFolder(shared) + QLatin1Char('/') + made.first())) {
+        if (!ReplaceFolder(work + QStringLiteral("/files/") + made.first(), PcLaunch::ProtonFolder(shared) + QLatin1Char('/') + made.first())) {
             why = QStringLiteral("Couldn't save Proton to %1. Check folder permissions and try again.").arg(PcLaunch::ProtonFolder(shared));
             return false;
         }
@@ -410,7 +370,7 @@ bool Fetch::Finish(QString& why) {
         return true;
     }
     const QString folder = hooks + (key == QStringLiteral("textractor") ? QStringLiteral("/textractor-") + TextractorVersion : QStringLiteral("/luna-") + LunaVersion);
-    if (!swap(work + QStringLiteral("/files"), folder)) {
+    if (!ReplaceFolder(work + QStringLiteral("/files"), folder)) {
         why = QStringLiteral("Couldn't save %1 to %2. Check that the folder can be written").arg(KitOf(key).name, folder);
         return false;
     }

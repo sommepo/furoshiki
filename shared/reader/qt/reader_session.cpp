@@ -919,6 +919,26 @@ void ReaderSession::TidyReadingTime(std::function<void(const ReaderApp::TidyRepo
     });
 }
 
+void ReaderSession::ChangeReading(std::function<void(ReaderApp::ReaderDatabase&)> change, std::function<void()> then) {
+    OpenData();
+    OnWorker([this, change = std::move(change), then = std::move(then)] {
+        FlushTracker();
+        try {
+            change(*database);
+        } catch (const ReaderApp::SqliteError& error) {
+            LOG_ERROR(Frontend, "[Reader] Could not change the statistics: {}", error.what());
+        }
+        if (tracker) {
+            tracker->Reset();
+            PublishActivity();
+        }
+        QMetaObject::invokeMethod(this, [this, then] {
+            then();
+            emit ActivityChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
 // ---- Worker thread ----
 
 void ReaderSession::FlushTracker() {

@@ -28,7 +28,7 @@ else()
 endif()
 
 # READER_JNI_PACKAGE for reader/android/reader_jni_common.cpp, called in the folder whose
-# CMakeLists.txt makes the target that builds it: the app's Java package (com.flycast.emulator)
+# CMakeLists.txt makes the target that builds it: the app's Java package (io.github.sommepo.furoshiki)
 # as JNI writes it in a function's name.
 function(reader_jni_package package)
 	string(REPLACE "_" "_1" mangled "${package}")
@@ -36,3 +36,19 @@ function(reader_jni_package package)
 	set_property(SOURCE "${READER_SHARED}/reader/android/reader_jni_common.cpp" APPEND PROPERTY
 		COMPILE_DEFINITIONS READER_JNI_PACKAGE=${mangled})
 endfunction()
+
+# A build that makes the desktop logic (reader_desktop, listed in each app's own CMake files)
+# also needs the rules under it that both apps share (logic.cmake). They are linked here, when
+# the folder that includes this file is done and the target exists.
+cmake_policy(PUSH)
+cmake_policy(VERSION 3.19)
+function(reader_link_logic)
+	if(TARGET reader_desktop)
+		include("${READER_SHARED}/logic.cmake")
+		target_link_libraries(reader_desktop PUBLIC reader_logic)
+	endif()
+endfunction()
+if(NOT CMAKE_VERSION VERSION_LESS 3.19)
+	cmake_language(DEFER CALL reader_link_logic)
+endif()
+cmake_policy(POP)

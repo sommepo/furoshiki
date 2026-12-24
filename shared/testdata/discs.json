@@ -1,0 +1,90 @@
+{
+ "about": "Cases for the disc rules (shared/library/discs.h), run by the desktop's reader_logic_tests and by Android's DiscsTest.kt.",
+ "names": [
+  {"name": "Final Fantasy VII (Japan) (Disc 2).cue", "number": 2, "without": "Final Fantasy VII (Japan).cue"},
+  {"name": "Game (Disc 1 of 2).chd", "number": 1, "without": "Game.chd"},
+  {"name": "Kamaitachi (Japan).cue", "number": 0, "without": "Kamaitachi (Japan).cue"},
+  {"name": "Aconcagua (Disc 1)", "number": 1, "without": "Aconcagua"},
+  {"name": "Aconcagua (Disk 2)", "number": 2, "without": "Aconcagua"},
+  {"name": "Aconcagua (CD3)", "number": 3, "without": "Aconcagua"},
+  {"name": "Aconcagua (DISC  12) (Track 1).bin", "number": 12, "without": "Aconcagua (Track 1).bin"},
+  {"name": "(Disc 1) Aconcagua", "number": 1, "without": "Aconcagua"},
+  {"name": "Aconcagua (Disc A)", "number": 0, "without": "Aconcagua (Disc A)"},
+  {"name": "Aconcagua (Disc 1", "number": 0, "without": "Aconcagua (Disc 1"},
+  {"name": "Aconcagua (Disc 1 of)", "number": 0, "without": "Aconcagua (Disc 1 of)"},
+  {"name": "Disc 2", "number": 0, "without": "Disc 2"},
+  {"name": "テイルズ (Japan) (Disc 2)", "number": 2, "without": "テイルズ (Japan)"}
+ ],
+ "keys": [
+  {"path": "/g/Final Fantasy VII (Japan) (Disc 1).cue", "key": "/g/final fantasy vii (japan).cue"},
+  {"path": "/G/PS1/ＦＦⅦ É (Disc 3).cue", "key": "/g/ps1/ｆｆⅶ é.cue"},
+  {"path": "/g/Set (Disc 1)/Game (Disc 1).cue", "key": "/g/set (disc 1)/game.cue"}
+ ],
+ "join": [
+  {
+   "what": "Discs of one game are one entry, the first disc's",
+   "files": [
+    {"path": "/g/Aconcagua (Japan) (Disc 2).cue", "record": "aconcagua"},
+    {"path": "/g/Aconcagua (Japan) (Disc 1).cue", "record": "aconcagua"},
+    {"path": "/g/Kamaitachi (Japan).cue", "record": "kamaitachi"}
+   ],
+   "games": [[1, 0], [2]]
+  },
+  {
+   "what": "Discs named alike are one game only when their records are one title's",
+   "files": [
+    {"path": "/g/Grisaia (Japan) (Disc 2).iso", "record": "grisaia"},
+    {"path": "/g/Grisaia (Japan) (Disc 1).iso", "record": "grisaia"},
+    {"path": "/g/Da Capo (Japan) (Disc 1).iso", "record": "da-capo"},
+    {"path": "/g/Da Capo (Japan) (Disc 2).iso", "record": "da-capo-ii"}
+   ],
+   "games": [[1, 0], [2], [3]]
+  },
+  {
+   "what": "The same name in two folders is two games",
+   "files": [
+    {"path": "/a/Game (Disc 1).cue", "record": "game"},
+    {"path": "/b/Game (Disc 2).cue", "record": "game"}
+   ],
+   "games": [[0], [1]]
+  },
+  {
+   "what": "Discs with no title record are joined by name",
+   "files": [
+    {"path": "/g/Unlisted (Japan) (Disc 1).cue", "record": ""},
+    {"path": "/g/Unlisted (Japan) (Disc 2).cue", "record": ""}
+   ],
+   "games": [[0, 1]]
+  },
+  {
+   "what": "A disc with a record and one without are not joined",
+   "files": [
+    {"path": "/g/Half (Japan) (Disc 1).cue", "record": "half"},
+    {"path": "/g/Half (Japan) (Disc 2).cue", "record": ""}
+   ],
+   "games": [[0], [1]]
+  }
+ ],
+ "launch": [
+  {
+   "what": "A game installed from one disc boots that disc, whatever was remembered",
+   "discs": [{"path": "1", "id": "ULJM06232", "record": ""}, {"path": "2", "id": "ULJM06233", "record": ""}],
+   "chosen": "2", "remembered": "2", "order": ["1", "2"]
+  },
+  {
+   "what": "A disc that is not of the install set is left out",
+   "discs": [{"path": "1", "id": "ULJM06232", "record": ""}, {"path": "2", "id": "B", "record": ""}],
+   "chosen": "1", "remembered": "", "order": ["1"]
+  },
+  {
+   "what": "Another title's disc is never started, even when remembered",
+   "discs": [{"path": "1", "id": "A", "record": "one"}, {"path": "2", "id": "B", "record": "two"}],
+   "chosen": "1", "remembered": "2", "order": ["1"]
+  },
+  {
+   "what": "The disc remembered comes first",
+   "discs": [{"path": "1", "id": "A", "record": "one"}, {"path": "2", "id": "B", "record": "one"}, {"path": "3", "id": "", "record": ""}],
+   "chosen": "1", "remembered": "2", "order": ["2", "1", "3"]
+  }
+ ]
+}

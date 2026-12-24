@@ -11,6 +11,9 @@
 #include <QMutexLocker>
 #include <QVariant>
 #include "reader/desktop/reader_database.h"
+#include "reader/lookup/word_forms.h"
+#include "stats/reading_history.h"
+#include "stats/reading_time.h"
 
 namespace ReaderApp {
 
@@ -244,6 +247,33 @@ ReaderDatabase::ReaderDatabase(const QString& path) {
         db.Exec("ALTER TABLE daily ADD COLUMN raw_active_ms INTEGER");
         db.SetUserVersion(4);
     }
+    if (db.UserVersion() == 4) {
+        // Version 5 keeps a day's time from before every session was tidied at once, for
+        // UntidyReadingTime: the time as counted is also kept for a session tidied as its game stopped.
+        db.Exec("ALTER TABLE daily ADD COLUMN before_recalc_ms INTEGER");
+        db.SetUserVersion(5);
+    }
+    // Reading that was deleted, with its session (DeleteReading). A table of its own that nothing
+    // older reads, so the version stays and an older program still opens the file.
+    db.Exec(
+            "CREATE TABLE IF NOT EXISTS deleted_reading ("
+            "deletion INTEGER NOT NULL,"
+            "deleted_ts INTEGER NOT NULL,"
+            "session_id INTEGER NOT NULL,"
+            "day TEXT NOT NULL,"
+            "game TEXT NOT NULL,"
+            "started INTEGER NOT NULL,"
+            "last_activity INTEGER NOT NULL,"
+            "ended INTEGER,"
+            "active_ms INTEGER NOT NULL,"
+            "chars INTEGER NOT NULL,"
+            "unique_chars INTEGER NOT NULL,"
+            "reread_chars INTEGER NOT NULL,"
+            "lines INTEGER NOT NULL,"
+            "choice_chars INTEGER NOT NULL,"
+            "raw_active_ms INTEGER,"
+            "before_recalc_ms INTEGER,"
+            "PRIMARY KEY (deletion, session_id, day)) WITHOUT ROWID");
 }
 
 void ReaderDatabase::CountLookup(const QString& expression, const QString& reading,
@@ -298,6 +328,12 @@ LookupHistory ReaderDatabase::Lookups(const QString& expression, const QString& 
     return history;
 }
 
+QString ReaderDatabase::GameTitle(const QString& game) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement statement(db, "SELECT title FROM games WHERE game = ?");
+    return statement.Bind(1, game).Step() ? statement.Text(0) : QString();
+}
+
 void ReaderDatabase::SetGameTitle(const QString& game, const QString& title) {
     QMutexLocker lock(&mutex);
     SqliteDb::Statement statement(db, "INSERT INTO games(game, title) VALUES(?, ?) "
@@ -344,6 +380,11 @@ QList<BacklogEntry> ReaderDatabase::RecentLines(const QString& game, int limit,
     return QueryLines("game = ? AND id < ?", {game, QString::number(*before_id)}, limit);
 }
 
+QList<BacklogEntry> ReaderDatabase::LinesAfter(const QString& game, qint64 after_id, int limit) {
+    QMutexLocker lock(&mutex);
+    return QueryLines("game = ? AND id > ?", {game, QString::number(after_id)}, limit, true);
+}
+
 QList<BacklogEntry> ReaderDatabase::SearchLines(const QString& game, const QString& query,
                                                 int limit) {
     QString escaped = query;
@@ -363,11 +404,11 @@ qint64 ReaderDatabase::LineCount(const QString& game) {
 }
 
 QList<BacklogEntry> ReaderDatabase::QueryLines(const char* where, const QList<QString>& arguments,
-                                               int limit) {
+                                               int limit, bool oldest_first) {
     const std::string sql =
         std::string("SELECT id, game, ts, channel, speaker, text, ruby, source_id, meta, chars, "
                     "reread, session_id FROM lines WHERE ") +
-        where + " ORDER BY id DESC LIMIT " + std::to_string(limit);
+        where + (oldest_first ? " ORDER BY id ASC LIMIT " : " ORDER BY id DESC LIMIT ") + std::to_string(limit);
     SqliteDb::Statement statement(db, sql.c_str());
     BindAll(statement, arguments);
     QList<BacklogEntry> out;
@@ -430,6 +471,12 @@ void ReaderDatabase::AddActivity(qint64 session_id, const QString& game, const Q
                                  const ReadingCounters& delta, qint64 last_activity) {
     QMutexLocker lock(&mutex);
     SqliteDb::Transaction transaction(db);
+    // A session that was deleted while another process had its game open goes on as a new one.
+    SqliteDb::Statement(db, "INSERT OR IGNORE INTO sessions(id, game, started, last_activity) VALUES(?1, ?2, ?3, ?3)")
+        .Bind(1, session_id)
+        .Bind(2, game)
+        .Bind(3, last_activity)
+        .Run();
     {
         SqliteDb::Statement statement(
             db, "INSERT INTO daily(session_id, day, game, active_ms, chars, unique_chars, "
@@ -438,6 +485,7 @@ void ReaderDatabase::AddActivity(qint64 session_id, const QString& game, const Q
                 "active_ms = active_ms + excluded.active_ms, "
                 "raw_active_ms = CASE WHEN raw_active_ms IS NULL THEN NULL "
                 "ELSE raw_active_ms + excluded.active_ms END, "
+                "before_recalc_ms = before_recalc_ms + excluded.active_ms, "
                 "chars = chars + excluded.chars, "
                 "unique_chars = unique_chars + excluded.unique_chars, "
                 "reread_chars = reread_chars + excluded.reread_chars, "
@@ -596,7 +644,6 @@ TidyReport ReaderDatabase::TidyReadingTime(qint64 idle_timeout_ms, std::optional
                                            std::optional<qint64> skip_session,
                                            const std::function<QString(qint64)>& day_of_) {
     const auto day_of = day_of_ ? day_of_ : std::function<QString(qint64)>(ReadingRules::ReadingDay);
-    const qint64 idle = std::clamp<qint64>(idle_timeout_ms, 1000, ReadingRules::MaxIdleTimeoutMs);
     QMutexLocker lock(&mutex);
     TidyReport report;
     // The games to look at, and their sessions.
@@ -621,52 +668,40 @@ TidyReport ReaderDatabase::TidyReadingTime(qint64 idle_timeout_ms, std::optional
     }
     SqliteDb::Transaction transaction(db);
     for (const QString& game : games) {
-        // Every counted line of the game, by session, and the moments words were looked up.
-        QHash<qint64, QList<ReadingTime::Event>> lines_of;
-        QList<ReadingTime::Event> all;
+        // Every counted line of the game, and the moments words were looked up.
+        std::vector<ReadingTime::Line> lines;
         {
             SqliteDb::Statement statement(
                 db, "SELECT session_id, ts, chars FROM lines WHERE game = ? AND session_id IS NOT NULL "
                     "ORDER BY ts, id");
             statement.Bind(1, game);
             while (statement.Step()) {
-                const ReadingTime::Event event{statement.Int(1), static_cast<int>(statement.Int(2)), true};
-                lines_of[statement.Int(0)].append(event);
-                all.append(event);
+                lines.push_back({statement.Int(1), static_cast<int>(statement.Int(2)), statement.Int(0)});
             }
         }
-        std::vector<qint64> lookups;
+        std::vector<std::int64_t> lookups;
         {
             SqliteDb::Statement statement(db, "SELECT first_ts, last_ts FROM lookups WHERE game = ?");
             statement.Bind(1, game);
             while (statement.Step()) {
                 lookups.push_back(statement.Int(0));
-                if (statement.Int(1) != statement.Int(0)) {
-                    lookups.push_back(statement.Int(1));
-                }
+                lookups.push_back(statement.Int(1));
             }
         }
-        std::sort(lookups.begin(), lookups.end());
-        const ReadingTime::Pace game_pace = ReadingTime::PaceOf(all, idle);
+        const std::vector<std::int64_t> credits = ReadingTime::CreditLines(
+            lines, std::move(lookups), idle_timeout_ms, only_session ? std::optional<std::int64_t>(*only_session) : std::nullopt);
+        QHash<qint64, QHash<QString, qint64>> credited_of;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            if (credits[i] >= 0) {
+                credited_of[lines[i].session][day_of(lines[i].ts)] += credits[i];
+            }
+        }
         for (const qint64 session : sessions_of.value(game)) {
-            QList<ReadingTime::Event> events = lines_of.value(session);
-            if (events.isEmpty()) {
+            if (!credited_of.contains(session)) {
                 continue;
             }
             ++report.sessions;
-            const qint64 first = events.first().ts;
-            const qint64 last = events.last().ts + idle;
-            for (auto it = std::lower_bound(lookups.begin(), lookups.end(), first + 1);
-                 it != lookups.end() && *it <= last; ++it) {
-                events.append(ReadingTime::Event{*it, 0, false});
-            }
-            std::stable_sort(events.begin(), events.end(),
-                             [](const auto& a, const auto& b) { return a.ts < b.ts; });
-            const ReadingTime::Pace pace = ReadingTime::PaceOf(events, idle, game_pace);
-            QHash<QString, qint64> credited;
-            for (const auto& [ts, ms] : ReadingTime::Credit(events, pace, idle)) {
-                credited[day_of(ts)] += ms;
-            }
+            const QHash<QString, qint64> credited = credited_of.value(session);
             struct Row {
                 QString day;
                 qint64 active;
@@ -690,7 +725,12 @@ TidyReport ReaderDatabase::TidyReadingTime(qint64 idle_timeout_ms, std::optional
                 before += row.active;
                 after += now;
                 report.characters += row.chars;
-                SqliteDb::Statement(db, "UPDATE daily SET active_ms = ?, raw_active_ms = ? WHERE session_id = ? AND day = ?")
+                // Tidied with every other session: what it was goes beside it, for UntidyReadingTime.
+                SqliteDb::Statement(db, only_session ? "UPDATE daily SET active_ms = ?, raw_active_ms = ? "
+                                                       "WHERE session_id = ? AND day = ?"
+                                                     : "UPDATE daily SET active_ms = ?, raw_active_ms = ?, "
+                                                       "before_recalc_ms = COALESCE(before_recalc_ms, active_ms) "
+                                                       "WHERE session_id = ? AND day = ?")
                     .Bind(1, now)
                     .Bind(2, row.raw)
                     .Bind(3, session)
@@ -712,12 +752,12 @@ int ReaderDatabase::UntidyReadingTime() {
     QMutexLocker lock(&mutex);
     int sessions = 0;
     {
-        SqliteDb::Statement statement(db, "SELECT COUNT(DISTINCT session_id) FROM daily WHERE raw_active_ms IS NOT NULL");
+        SqliteDb::Statement statement(db, "SELECT COUNT(DISTINCT session_id) FROM daily WHERE before_recalc_ms IS NOT NULL");
         if (statement.Step()) {
             sessions = static_cast<int>(statement.Int(0));
         }
     }
-    db.Exec("UPDATE daily SET active_ms = raw_active_ms, raw_active_ms = NULL WHERE raw_active_ms IS NOT NULL");
+    db.Exec("UPDATE daily SET active_ms = before_recalc_ms, before_recalc_ms = NULL WHERE before_recalc_ms IS NOT NULL");
     return sessions;
 }
 
@@ -1018,6 +1058,86 @@ QList<SessionRecord> ReaderDatabase::SessionsLocked(const QString& game) {
     return out;
 }
 
+QList<ReaderDatabase::ReadingRecord> ReaderDatabase::ReadingRecords() {
+    QMutexLocker lock(&mutex);
+    QList<ReadingRecord> out;
+    SqliteDb::Statement statement(
+        db, "SELECT d.session_id, d.day, d.game, s.started, s.last_activity, d.chars, d.active_ms "
+            "FROM daily d JOIN sessions s ON s.id = d.session_id ORDER BY d.day DESC, s.started DESC, s.id DESC");
+    while (statement.Step()) {
+        out.append({statement.Int(0), statement.Text(1), statement.Text(2), statement.Int(3), statement.Int(4),
+                    statement.Int(5), statement.Int(6)});
+    }
+    return out;
+}
+
+qint64 ReaderDatabase::DeleteReading(const QList<std::pair<qint64, QString>>& records, qint64 now) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Transaction transaction(db);
+    qint64 deletion = 1;
+    {
+        SqliteDb::Statement last(db, "SELECT COALESCE(MAX(deletion), 0) + 1 FROM deleted_reading");
+        if (last.Step()) {
+            deletion = last.Int(0);
+        }
+    }
+    for (const auto& [session, day] : records) {
+        SqliteDb::Statement(
+            db, "INSERT INTO deleted_reading SELECT ?, ?, d.session_id, d.day, d.game, s.started, s.last_activity, "
+                "s.ended, d.active_ms, d.chars, d.unique_chars, d.reread_chars, d.lines, d.choice_chars, "
+                "d.raw_active_ms, d.before_recalc_ms FROM daily d JOIN sessions s ON s.id = d.session_id "
+                "WHERE d.session_id = ? AND d.day = ?")
+            .Bind(1, deletion)
+            .Bind(2, now)
+            .Bind(3, session)
+            .Bind(4, day)
+            .Run();
+        SqliteDb::Statement(db, "DELETE FROM daily WHERE session_id = ? AND day = ?").Bind(1, session).Bind(2, day).Run();
+        SqliteDb::Statement(db, "DELETE FROM sessions WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM daily WHERE session_id = ?1)")
+            .Bind(1, session)
+            .Run();
+    }
+    transaction.Commit();
+    return deletion;
+}
+
+void ReaderDatabase::RestoreReading(std::optional<qint64> deletion) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Transaction transaction(db);
+    // 0 is no deletion's number: every one.
+    const qint64 which = deletion.value_or(0);
+    SqliteDb::Statement(db, "INSERT OR IGNORE INTO sessions(id, game, started, last_activity, ended) "
+                            "SELECT session_id, game, started, last_activity, ended FROM deleted_reading "
+                            "WHERE ?1 = 0 OR deletion = ?1")
+        .Bind(1, which)
+        .Run();
+    // A session that went on after its day was deleted has that day again: the two are added up.
+    SqliteDb::Statement(
+        db, "INSERT INTO daily(session_id, day, game, active_ms, chars, unique_chars, reread_chars, lines, "
+            "choice_chars, raw_active_ms, before_recalc_ms) "
+            "SELECT session_id, day, game, active_ms, chars, unique_chars, reread_chars, lines, choice_chars, "
+            "raw_active_ms, before_recalc_ms FROM deleted_reading WHERE ?1 = 0 OR deletion = ?1 "
+            "ON CONFLICT(session_id, day) DO UPDATE SET active_ms = active_ms + excluded.active_ms, "
+            "raw_active_ms = raw_active_ms + COALESCE(excluded.raw_active_ms, excluded.active_ms), "
+            "before_recalc_ms = before_recalc_ms + COALESCE(excluded.before_recalc_ms, excluded.active_ms), "
+            "chars = chars + excluded.chars, unique_chars = unique_chars + excluded.unique_chars, "
+            "reread_chars = reread_chars + excluded.reread_chars, lines = lines + excluded.lines, "
+            "choice_chars = choice_chars + excluded.choice_chars")
+        .Bind(1, which)
+        .Run();
+    SqliteDb::Statement(db, "DELETE FROM deleted_reading WHERE ?1 = 0 OR deletion = ?1").Bind(1, which).Run();
+    transaction.Commit();
+}
+
+qint64 ReaderDatabase::DeletedCharacters(qint64 now) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, "DELETE FROM deleted_reading WHERE deleted_ts < ?")
+        .Bind(1, static_cast<qint64>(now - ReadingHistory::KeepDeletedMs))
+        .Run();
+    SqliteDb::Statement statement(db, "SELECT COALESCE(SUM(chars), 0) FROM deleted_reading");
+    return statement.Step() ? statement.Int(0) : 0;
+}
+
 void ReaderDatabase::DeleteSession(qint64 id) {
     QMutexLocker lock(&mutex);
     SqliteDb::Transaction transaction(db);
@@ -1107,6 +1227,54 @@ QJsonArray ReaderDatabase::LookupsRecord(int limit) {
                                {QStringLiteral("last"), statement.Int(6)}});
     }
     return out;
+}
+
+QList<LookedUpWord> ReaderDatabase::OftenLookedUp(int times, int limit) {
+    QMutexLocker lock(&mutex);
+    QList<LookedUpWord> out;
+    SqliteDb::Statement statement(
+        db, "SELECT expression, reading, SUM(count) AS times FROM lookups GROUP BY expression, reading "
+            "HAVING times >= ? ORDER BY times DESC, MAX(last_ts) DESC LIMIT ?");
+    statement.Bind(1, static_cast<qint64>(times)).Bind(2, static_cast<qint64>(limit));
+    while (statement.Step()) {
+        out.append({statement.Text(0), statement.Text(1), static_cast<int>(statement.Int(2))});
+    }
+    return out;
+}
+
+QList<std::pair<QString, int>> ReaderDatabase::LookupsByGame(const QString& expression, const QString& reading) {
+    QMutexLocker lock(&mutex);
+    QList<std::pair<QString, int>> out;
+    SqliteDb::Statement statement(
+        db, "SELECT game, count FROM lookups WHERE expression = ? AND reading = ? ORDER BY count DESC, game");
+    statement.Bind(1, expression).Bind(2, reading);
+    while (statement.Step()) {
+        out.append({statement.Text(0), static_cast<int>(statement.Int(1))});
+    }
+    return out;
+}
+
+std::optional<WordPlace> ReaderDatabase::PlaceOfWord(const QString& expression, const QString& reading) {
+    QStringList games;
+    {
+        QMutexLocker lock(&mutex);
+        SqliteDb::Statement statement(
+            db, "SELECT game FROM lookups WHERE expression = ? AND reading = ? ORDER BY last_ts DESC");
+        statement.Bind(1, expression).Bind(2, reading);
+        while (statement.Step()) {
+            games.append(statement.Text(0));
+        }
+    }
+    const auto forms = ReaderLookup::WordForms(expression.toStdU16String(), reading.toStdU16String());
+    for (const QString& game : std::as_const(games)) {
+        for (const std::u16string& form : forms) {
+            const QString query = QString::fromStdU16String(form);
+            if (!SearchLines(game, query, 1).isEmpty()) {
+                return WordPlace{game, query};
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 QJsonObject ReaderDatabase::ExportActivityJson() {

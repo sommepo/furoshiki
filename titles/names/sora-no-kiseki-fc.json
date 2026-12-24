@@ -8,7 +8,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:estelle-bright",
@@ -213,10 +213,6 @@
     {
      "text": "ラッセル博士",
      "reading": "ラッセルはかせ"
-    },
-    {
-     "text": "博士",
-     "reading": "はかせ"
     }
    ],
    "role": "side",
@@ -238,10 +234,6 @@
     {
      "text": "アリシア二世",
      "reading": "アリシアにせい"
-    },
-    {
-     "text": "女王陛下",
-     "reading": "じょおうへいか"
     }
    ],
    "role": "side",
@@ -263,10 +255,6 @@
     {
      "text": "デュナン公爵",
      "reading": "デュナンこうしゃく"
-    },
-    {
-     "text": "公爵",
-     "reading": "こうしゃく"
     }
    ],
    "role": "side",
@@ -304,10 +292,6 @@
     {
      "text": "リシャール大佐",
      "reading": "リシャールたいさ"
-    },
-    {
-     "text": "大佐",
-     "reading": "たいさ"
     }
    ],
    "role": "side",
@@ -409,10 +393,6 @@
     {
      "text": "モルガン将軍",
      "reading": "モルガンしょうぐん"
-    },
-    {
-     "text": "将軍",
-     "reading": "しょうぐん"
     }
    ],
    "role": "side",
@@ -727,10 +707,6 @@
     {
      "text": "アルバ教授",
      "reading": "アルバきょうじゅ"
-    },
-    {
-     "text": "教授",
-     "reading": "きょうじゅ"
     }
    ],
    "role": "side",
@@ -829,10 +805,6 @@
     {
      "text": "王都グランセル",
      "reading": "おうとグランセル"
-    },
-    {
-     "text": "王都",
-     "reading": "おうと"
     }
    ],
    "role": null,
@@ -918,12 +890,7 @@
    "name": "エレボニア帝国",
    "reading": "エレボニアていこく",
    "romaji": "Erebonia Teikoku",
-   "aliases": [
-    {
-     "text": "帝国",
-     "reading": "ていこく"
-    }
-   ],
+   "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
@@ -935,12 +902,7 @@
    "name": "カルバード共和国",
    "reading": "カルバードきょうわこく",
    "romaji": "Calvard Kyouwakoku",
-   "aliases": [
-    {
-     "text": "共和国",
-     "reading": "きょうわこく"
-    }
-   ],
+   "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
@@ -1029,9 +991,14 @@
    "id": "thing:shichiyouseki",
    "kind": "thing",
    "name": "七耀石",
-   "reading": "しちようせき",
+   "reading": "セプチウム",
    "romaji": "Shichiyouseki",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "セプチウム",
+     "reading": "セプチウム"
+    }
+   ],
    "role": null,
    "sex": null,
    "spoiler": 0,
@@ -1084,16 +1051,7 @@
    "name": "カプア一家",
    "reading": "カプアいっか",
    "romaji": "Capua Ikka",
-   "aliases": [
-    {
-     "text": "空賊団",
-     "reading": "くうぞくだん"
-    },
-    {
-     "text": "空賊",
-     "reading": "くうぞく"
-    }
-   ],
+   "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
@@ -1117,12 +1075,7 @@
    "name": "リンデ号",
    "reading": "リンデごう",
    "romaji": "Linde Gou",
-   "aliases": [
-    {
-     "text": "定期船",
-     "reading": "ていきせん"
-    }
-   ],
+   "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
@@ -1176,6 +1129,35 @@
      "reading": "ウロボロス"
     }
    ],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:arseille",
+   "kind": "thing",
+   "name": "アルセイユ",
+   "reading": "アルセイユ",
+   "romaji": "Arseille",
+   "aliases": [
+    {
+     "text": "アルセイユ号",
+     "reading": "アルセイユごう"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:kagayaku-kan",
+   "kind": "thing",
+   "name": "輝く環",
+   "reading": "オーリ・オール",
+   "romaji": "Aureole",
+   "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 1,

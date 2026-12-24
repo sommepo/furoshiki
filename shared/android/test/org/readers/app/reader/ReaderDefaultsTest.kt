@@ -8,9 +8,11 @@ import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readers.app.reader.ui.MarkGlide
 import org.robolectric.RobolectricTestRunner
 
 /**
@@ -35,6 +37,13 @@ class ReaderDefaultsTest {
         assertEquals(12, settings.popupRadius)
         assertEquals(30_000L, settings.idleTimeoutMs)
         assertEquals(-1, settings.cursorButton)
+    }
+
+    @Test
+    fun reduceMotionStopsWhatGlides() {
+        assertTrue(MarkGlide.animationsOn(context))
+        preferences.edit().putBoolean(ReaderSettings.KEY_REDUCED_MOTION, true).commit()
+        assertFalse(MarkGlide.animationsOn(context))
     }
 
     @Test
@@ -77,5 +86,16 @@ class ReaderDefaultsTest {
         val found = org.readers.app.reader.ui.ReaderSettingsActivity.find(context, "idle")
         assertEquals(listOf(ReaderSettings.KEY_IDLE_SECONDS), found.map { it.key })
         assertEquals(emptySet<String>(), preferences.all.keys)
+    }
+
+    /** A phone's volume keys are a keyboard, which shares a bit with a controller's source. */
+    @Test
+    fun aKeyboardIsNoController() {
+        val keyboard = android.view.InputDevice.SOURCE_KEYBOARD
+        assertFalse(ReaderSettings.hasPadSource(keyboard))
+        assertFalse(ReaderSettings.hasPadSource(keyboard or android.view.InputDevice.SOURCE_DPAD))
+        assertFalse(ReaderSettings.hasPadSource(keyboard or android.view.InputDevice.SOURCE_TOUCHSCREEN))
+        assertTrue(ReaderSettings.hasPadSource(keyboard or android.view.InputDevice.SOURCE_GAMEPAD))
+        assertTrue(ReaderSettings.hasPadSource(android.view.InputDevice.SOURCE_JOYSTICK))
     }
 }

@@ -6,7 +6,7 @@
    "https://ja.wikipedia.org/wiki/ファイナルファンタジーVIIの登場人物"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:cloud-strife",
@@ -87,9 +87,7 @@
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:yuffie-kisaragi",
@@ -193,12 +191,7 @@
    "name": "プレジデント神羅",
    "reading": "プレジデントしんら",
    "romaji": "President Shinra",
-   "aliases": [
-    {
-     "text": "社長",
-     "reading": "しゃちょう"
-    }
-   ],
+   "aliases": [],
    "role": "side",
    "sex": "m",
    "spoiler": 0,
@@ -488,7 +481,12 @@
    "name": "チョコボ仙人",
    "reading": "チョコボせんにん",
    "romaji": "Chocobo Sennin",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "チョコボせんにん",
+     "reading": "チョコボせんにん"
+    }
+   ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
@@ -500,7 +498,12 @@
    "name": "ルクレツィア",
    "reading": "ルクレツィア",
    "romaji": "Lucrecia",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ルクレッツィア",
+     "reading": "ルクレッツィア"
+    }
+   ],
    "role": "appears",
    "sex": "f",
    "spoiler": 1,
@@ -551,20 +554,18 @@
    "id": "place:sector-7",
    "kind": "place",
    "name": "七番街",
+   "reading": "ななばんがい",
    "romaji": "Sector 7",
    "aliases": [
     {
-     "text": "スラム",
-     "reading": "スラム"
+     "text": "７番街",
+     "reading": "ななばんがい"
     }
    ],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading",
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:wall-market",
@@ -714,14 +715,13 @@
    "id": "place:forgotten-capital",
    "kind": "place",
    "name": "忘らるる都",
+   "reading": "わすらるるみやこ",
    "romaji": "Forgotten Capital",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:kodaishu-no-shinden",
@@ -972,6 +972,153 @@
    "name": "チョコボ",
    "reading": "チョコボ",
    "romaji": "Chocobo",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sector-8",
+   "kind": "place",
+   "name": "八番街",
+   "reading": "はちばんがい",
+   "romaji": "Sector 8",
+   "aliases": [
+    {
+     "text": "８番街",
+     "reading": "はちばんがい"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sector-6",
+   "kind": "place",
+   "name": "六番街",
+   "reading": "ろくばんがい",
+   "romaji": "Sector 6",
+   "aliases": [
+    {
+     "text": "６番街",
+     "reading": "ろくばんがい"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sector-5-slum",
+   "kind": "place",
+   "name": "伍番街スラム",
+   "reading": "ごばんがいスラム",
+   "romaji": "Sector 5 Slum",
+   "aliases": [
+    {
+     "text": "５番街",
+     "reading": "ごばんがい"
+    }
+   ],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:mako-reactor-1",
+   "kind": "place",
+   "name": "壱番魔晄炉",
+   "reading": "いちばんまこうろ",
+   "romaji": "Mako Reactor 1",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:mako-reactor-5",
+   "kind": "place",
+   "name": "伍番魔晄炉",
+   "reading": "ごばんまこうろ",
+   "romaji": "Mako Reactor 5",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:train-graveyard",
+   "kind": "place",
+   "name": "列車墓場",
+   "reading": "れっしゃはかば",
+   "romaji": "Train Graveyard",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shinra-mansion",
+   "kind": "place",
+   "name": "神羅屋敷",
+   "reading": "しんらやしき",
+   "romaji": "Shinra Mansion",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:ancient-forest",
+   "kind": "place",
+   "name": "古の森",
+   "reading": "いにしえのもり",
+   "romaji": "Ancient Forest",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sleeping-forest",
+   "kind": "place",
+   "name": "眠りの森",
+   "reading": "ねむりのもり",
+   "romaji": "Sleeping Forest",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:whirlwind-maze",
+   "kind": "place",
+   "name": "竜巻の迷宮",
+   "reading": "たつまきのめいきゅう",
+   "romaji": "Whirlwind Maze",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:gaeas-cliff",
+   "kind": "place",
+   "name": "ガイアの絶壁",
+   "reading": "ガイアのぜっぺき",
+   "romaji": "Gaea's Cliff",
    "aliases": [],
    "role": null,
    "sex": null,

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <system_error>
 
@@ -15,11 +16,13 @@ namespace Saves {
 namespace {
 
 int64_t MillisOf(const fs::file_time_type& time) {
-    // file_clock's epoch is not 1970 everywhere: go through the difference to now.
-    const auto now_file = fs::file_time_type::clock::now();
-    const auto now_system = std::chrono::system_clock::now();
-    const auto system = now_system + std::chrono::duration_cast<std::chrono::system_clock::duration>(time - now_file);
-    return std::chrono::duration_cast<std::chrono::milliseconds>(system.time_since_epoch()).count();
+    // file_clock's epoch is not 1970 everywhere. The two epochs are whole seconds apart, so the
+    // distance is rounded to seconds: the clocks are read one after the other, and the moment
+    // between would otherwise give one file's time as two different milliseconds.
+    const auto now_file = fs::file_time_type::clock::now().time_since_epoch();
+    const auto now_system = std::chrono::system_clock::now().time_since_epoch();
+    const auto apart = std::chrono::round<std::chrono::seconds>(now_system - now_file);
+    return std::chrono::floor<std::chrono::milliseconds>(time.time_since_epoch() + apart).count();
 }
 
 bool EndsWith(std::string_view text, std::string_view end) {
@@ -286,6 +289,10 @@ std::vector<GameSave> ListSaves(std::string_view console, const fs::path& saves)
         for (const fs::path& folder : Children(saves, true)) {
             Add(by_game, NameOf(folder), "Save folder", folder);
         }
+    } else if (console == "lucifen") {
+        for (const fs::path& folder : Children(saves / "Lucifen", true)) {
+            Add(by_game, NameOf(folder), "Save folder", folder);
+        }
     } else if (console == "bgi") {
         fs::path games = saves;
         std::error_code error;
@@ -387,6 +394,42 @@ std::string SavesJson(const std::vector<GameSave>& saves) {
     return out + "]";
 }
 
+int NewerFiles(const fs::path& from, const fs::path& to,
+               const std::function<std::optional<std::string>(const std::string&)>& place) {
+    int newer = 0;
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(from, fs::directory_options::skip_permission_denied, error), end;
+         !error && it != end; it.increment(error)) {
+        std::error_code failed;
+        if (!it->is_regular_file(failed)) {
+            continue;
+        }
+        fs::path relative = it->path().lexically_relative(from);
+        if (place) {
+            const std::u8string name = relative.generic_u8string();
+            const std::optional<std::string> placed = place(std::string(name.begin(), name.end()));
+            if (!placed) {
+                continue;
+            }
+            relative = fs::path(std::u8string(placed->begin(), placed->end()));
+        }
+        const fs::path other = to / relative;
+        if (!fs::is_regular_file(other, failed)) {
+            continue;
+        }
+        const auto here = fs::last_write_time(it->path(), failed);
+        if (failed) {
+            continue;
+        }
+        const auto there = fs::last_write_time(other, failed);
+        // Two seconds: how coarse a file's time is on a FAT card.
+        if (!failed && here > there + std::chrono::seconds(2)) {
+            ++newer;
+        }
+    }
+    return newer;
+}
+
 int64_t NewestSave(const std::vector<SaveSpot>& spots) {
     int64_t newest = 0;
     const auto add = [&newest](const fs::path& path) {
@@ -411,11 +454,31 @@ int64_t NewestSave(const std::vector<SaveSpot>& spots) {
     return newest;
 }
 
+SaveSpot DsSave(const fs::path& saves, std::string_view game_path) {
+#ifdef _WIN32
+    const std::size_t slash = game_path.find_last_of("/\\");
+#else
+    const std::size_t slash = game_path.find_last_of('/');
+#endif
+    // The core keeps the name in 256 bytes and then takes the ending off (src/libretro/libretro.cpp).
+    std::string name(slash == std::string_view::npos ? game_path : game_path.substr(slash + 1));
+    name.resize(std::min<std::size_t>(name.size(), 255));
+    if (const std::size_t dot = name.rfind('.'); dot != std::string::npos) {
+        name.resize(dot);
+    }
+    name += ".sav";
+    return {SaveSpot::File, "", saves / fs::path(std::u8string(name.begin(), name.end()))};
+}
+
 Resume DecideResume(const ResumeFacts& facts) {
     if (!facts.state) {
         return Resume::None;
     }
-    if (!facts.note || facts.note_path != facts.game_path || facts.note_saves_ms != facts.saves_ms) {
+    // Notes of versions before 0.8 can hold the time one millisecond off (MillisOf). Two seconds:
+    // how coarse a file's time is on a FAT card.
+    const bool same_saves = facts.note_measured ? std::abs(facts.note_saves_ms - facts.saves_ms) <= 1
+                                                : facts.saves_ms <= facts.note_saved_ms + 2000;
+    if (!facts.note || facts.note_path != facts.game_path || !same_saves) {
         return Resume::Manual;
     }
     return Resume::Offer;

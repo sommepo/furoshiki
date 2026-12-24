@@ -45,7 +45,7 @@
         <item quantity="one">%d game script in the published list</item>
         <item quantity="other">%d game scripts in the published list</item>
     </plurals>
-    <string name="reader_scripts_no_list">Couldn\'t load the list of game scripts: %1$s. Check the connection, then tap Refresh.</string>
+    <string name="reader_scripts_no_list">Couldn\'t load the list of game scripts: %1$s. Check your connection, then tap Refresh.</string>
     <string name="reader_scripts_state_not_installed">Not installed</string>
     <string name="reader_scripts_state_installed">Installed</string>
     <string name="reader_scripts_state_update">Update available</string>
@@ -78,6 +78,8 @@
 
     <!-- Lookup -->
     <string name="reader_lookup_add">Add to Anki</string>
+    <string name="reader_lookup_pick">Use on card</string>
+    <string name="reader_lookup_picked">On card</string>
     <string name="reader_lookup_add_audio">Add to Anki with audio</string>
     <string name="reader_lookup_in_deck">View in Anki</string>
     <string name="reader_lookup_no_dictionaries">No dictionaries yet</string>
@@ -86,9 +88,16 @@
 
     <!-- Mining -->
     <string name="reader_card_added">Card added</string>
+    <string name="reader_card_added_to">Card added to %1$s</string>
     <string name="reader_card_failed">Couldn\'t add card: %1$s</string>
     <string name="reader_card_exists">Already in Anki</string>
     <string name="reader_card_updated">Card updated</string>
+    <string name="reader_card_queued">Anki not reachable. Card saved for later</string>
+    <string name="reader_card_not_kept">Couldn\'t connect to Anki or save the card. Check that Anki is open.</string>
+    <string name="reader_card_undo">Undo last card</string>
+    <string name="reader_card_undone">Card removed</string>
+    <string name="reader_card_undo_none">No card to undo</string>
+    <string name="reader_card_undo_failed">Couldn\'t remove card: %1$s</string>
     <string name="reader_card_show_failed">Couldn\'t open the card in Anki: %1$s</string>
     <string name="reader_card_audio_game">Card audio for this game</string>
     <!-- What the running game's script offers to do in the game (reader.action): open its chapters, start at one. -->
@@ -116,12 +125,31 @@
     <string name="reader_card_ankidroid_permission">%1$s is not connected yet. Open Anki setup and tap Connection.</string>
     <string name="reader_card_ankiconnect_url_missing">AnkiConnect address is missing. Open Anki setup, enter the address, and tap Connection.</string>
     <string name="reader_card_anki_not_configured">Anki is not set up yet. Open Anki setup and choose a deck, a note type and its fields.</string>
+    <string name="reader_card_key_refused">AnkiConnect refused the API key. Check it in Anki setup</string>
     <string name="reader_card_failed_title">Couldn\'t add card</string>
     <string name="reader_card_open_anki_setup">Open Anki setup</string>
     <string name="reader_card_not_now">Not now</string>
 
     <!-- Backlog -->
     <string name="reader_backlog_empty">No lines yet</string>
+    <string name="reader_often_row_title">Lookup records</string>
+    <string name="reader_often_title">Most looked up missing from Anki</string>
+    <string name="reader_often_row">%1$s  ·  %2$d lookups</string>
+    <string name="reader_often_none">No words looked up %1$d times yet</string>
+    <string name="reader_often_checking">Checking Anki…</string>
+    <string name="reader_often_no_anki">Couldn\'t check Anki. Open Anki and try again</string>
+    <string name="reader_often_no_setup">Set up Anki first</string>
+    <string name="reader_often_no_word_field">Lookup records need the word in the note type\'s first field</string>
+    <string name="reader_often_all_there">Every word you look up often is in Anki</string>
+    <string name="reader_often_left_out">No words to add. Names and very common words are left out</string>
+    <string name="reader_often_backlog">Show in backlog</string>
+    <string name="reader_often_ignore">Ignore word</string>
+    <string name="reader_often_ignore_title">Ignore %1$s?</string>
+    <string name="reader_often_ignore_note">It leaves this list, and lookup mode will no longer treat it as unknown.</string>
+    <string name="reader_often_ignored_row">Ignored words  ·  %1$d</string>
+    <string name="reader_often_ignored_title">Ignored words</string>
+    <string name="reader_often_stop_ignoring">Stop ignoring</string>
+    <string name="reader_often_nowhere">%1$s isn\'t in any backlog</string>
     <string name="reader_backlog_search">Search backlog</string>
     <string name="reader_backlog_counted">Counted</string>
     <string name="reader_backlog_uncounted">Uncounted</string>
@@ -152,6 +180,11 @@
     <string name="reader_stats_none">No reading yet</string>
     <string name="reader_stats_export_json">Export JSON</string>
     <string name="reader_stats_export_csv">Export CSV</string>
+    <string name="reader_stats_recalculate">Recalculate reading time</string>
+    <string name="reader_stats_recalculate_none">No sessions to recalculate</string>
+    <string name="reader_stats_recalculated">%1$d sessions checked, %2$d shortened: %3$s → %4$s</string>
+    <string name="reader_stats_restore">Restore original times</string>
+    <string name="reader_stats_restored">Restored %1$d sessions</string>
     <string name="reader_stats_clear_game">Clear statistics for this game</string>
     <string name="reader_stats_clear_all">Clear all statistics</string>
     <string name="reader_stats_clear_confirm">Reading time, sessions and character counts will be deleted. The backlog is kept.</string>
@@ -194,7 +227,7 @@
     <string name="reader_dict_download_cancelled">Download cancelled</string>
     <string name="reader_dict_download_failed_head">Download failed</string>
     <string name="reader_dict_download_failed">Couldn\'t download %1$s</string>
-    <string name="reader_dict_download_no_connection">No internet connection, or the download was interrupted. Check the connection and try again.</string>
+    <string name="reader_dict_download_no_connection">Couldn\'t finish the download. Check your connection and try again.</string>
     <string name="reader_dict_download_no_space">Not enough free space. About %1$d MB is needed. Free some space and try again.</string>
     <string name="reader_dict_download_refused">The download site did not send the file (%1$s). Try again later, or import a dictionary from a file.</string>
     <string name="reader_dict_download_other">Couldn\'t download the dictionary. Try again, or import a Yomitan .zip file from your device.</string>
@@ -307,6 +340,29 @@
 
     <!-- Anki setup -->
     <string name="reader_anki_target">Add cards to</string>
+    <string name="reader_anki_waiting">Pending cards</string>
+    <plurals name="reader_anki_waiting_count">
+        <item quantity="one">%1$d waiting</item>
+        <item quantity="other">%1$d waiting</item>
+    </plurals>
+    <plurals name="reader_anki_need_answer">
+        <item quantity="one">%1$d card needs an answer</item>
+        <item quantity="other">%1$d cards need an answer</item>
+    </plurals>
+    <string name="reader_anki_card">Card</string>
+    <string name="reader_anki_waits">Sent when Anki can be reached</string>
+    <string name="reader_anki_refused">Anki error: %1$s</string>
+    <string name="reader_anki_files_gone">Screenshot and audio are no longer available</string>
+    <string name="reader_anki_picture_gone">Screenshot is no longer available</string>
+    <string name="reader_anki_clip_gone">Audio clip is no longer available</string>
+    <string name="reader_anki_send_again">Try again</string>
+    <string name="reader_anki_send_without_files">Send without screenshot and audio</string>
+    <string name="reader_anki_send_without_picture">Send without screenshot</string>
+    <string name="reader_anki_send_without_clip">Send without audio</string>
+    <string name="reader_anki_discard">Discard…</string>
+    <string name="reader_anki_discard_ask">Discard this card?</string>
+    <string name="reader_anki_discard_yes">Discard</string>
+    <string name="reader_anki_keep">Keep</string>
     <string name="reader_anki_target_ankiconnect">Anki desktop (AnkiConnect)</string>
     <string name="reader_anki_target_none">Off</string>
     <string name="reader_anki_url">AnkiConnect address</string>
@@ -351,7 +407,7 @@
     <string name="reader_section_reading_clock">Reading clock</string>
     <string name="reader_section_reading_clock_summary">Pause, idle timeout</string>
     <string name="reader_section_popup">Popup</string>
-    <string name="reader_section_popup_summary">Tap to look up, theme, size</string>
+    <string name="reader_section_popup_summary">Tap to look up, style, size</string>
     <string name="reader_section_cards">Anki</string>
     <!-- Where each line goes besides the popup: clipboard, and on the dev line a text server. -->
     <string name="reader_section_sources">Text output</string>
@@ -371,12 +427,12 @@
     <string name="reader_section_cards_summary">Anki, screenshot, audio</string>
     <string name="reader_pref_screen_text">Tap to look up</string>
     <string name="reader_pref_screen_text_summary"></string>
-    <string name="reader_pref_popup_scale">Popup text size</string>
-    <string name="reader_pref_popup_autohide">Auto-close popup after</string>
-    <string name="reader_pref_popup_hide_on_exit">Close popup when pointer leaves</string>
+    <string name="reader_pref_popup_scale">Text size</string>
+    <string name="reader_pref_popup_autohide">Auto-close after</string>
+    <string name="reader_pref_popup_hide_on_exit">Close when pointer leaves</string>
     <string name="reader_pref_popup_hide_on_exit_summary"></string>
     <string name="reader_pref_popup_fit">Fit height to entry</string>
-    <string name="reader_pref_popup_height">Maximum popup height</string>
+    <string name="reader_pref_popup_height">Maximum height</string>
     <string name="reader_pref_screen_text_outline">Outline tappable text</string>
     <string name="reader_pref_touch_buttons">On-screen buttons</string>
     <string name="reader_pref_touch_buttons_summary"></string>
@@ -387,7 +443,7 @@
     <string name="reader_touch_hide">Hide buttons</string>
     <string name="reader_pref_second_screen">Use second display</string>
     <string name="reader_pad_active">Trackpad</string>
-    <string name="reader_pref_cursor_toggle">Toggle instead of hold</string>
+    <string name="reader_pref_cursor_toggle">Pointer button toggles</string>
     <string name="reader_pref_read_mark">Lookup mode mark</string>
     <string name="reader_pref_read_hints">Lookup mode hints</string>
     <string name="reader_pref_read_skip_rank">Lookup frequency limit</string>
@@ -396,8 +452,8 @@
     <string name="reader_pref_read_min_reviews">Lookup review limit</string>
     <string name="reader_pref_cursor_speed">Pointer speed</string>
     <string name="reader_pref_hover_delay">Pointer hover delay</string>
-    <string name="reader_pref_cursor_frame">Snap to characters</string>
-    <string name="reader_pref_cursor_home">Jump to start of new lines</string>
+    <string name="reader_pref_cursor_frame">Highlight character under pointer</string>
+    <string name="reader_pref_cursor_home">Move pointer to new lines</string>
     <string name="reader_pref_panel_enabled">Text panel</string>
     <string name="reader_panel_hide">Turn off text panel</string>
     <string name="reader_panel_settings">Text panel settings</string>
@@ -417,8 +473,8 @@
     <string name="reader_pref_idle_minutes">Idle timeout</string>
     <string name="reader_pref_session_hud">Statistics in game</string>
     <string name="reader_pref_session_hud_summary"></string>
-    <string name="reader_pref_stats_style">Reading stats style</string>
-    <string name="reader_pref_stats_scope">Reading stats period</string>
+    <string name="reader_pref_stats_style">Style</string>
+    <string name="reader_pref_stats_scope">Period</string>
     <string-array name="reader_stats_scope_entries">
         <item>Session</item>
         <item>Today</item>
@@ -428,11 +484,11 @@
         <item>day</item>
     </string-array>
     <string name="reader_pref_stats_goal">Show daily goal</string>
-    <string name="reader_pref_stats_scale">Reading stats size</string>
+    <string name="reader_pref_stats_scale">Size</string>
     <string-array name="reader_stats_style_entries">
         <item>Same as popup</item>
         <item>Console colours</item>
-        <item>Furoshiki glass</item>
+        <item>Yuka</item>
         <item>Serif noir</item>
         <item>Paper</item>
         <item>Paper dark</item>
@@ -442,14 +498,9 @@
         <item>Dense</item>
         <item>Kuro</item>
         <item>Shoin</item>
+        <item>Ookii (large text)</item>
         <item>Kumihan</item>
         <item>Kon</item>
-        <item>Kon Neo</item>
-        <item>Inaba</item>
-        <item>Obsidian</item>
-        <item>Bunko</item>
-        <item>Notebook</item>
-        <item>Ki</item>
     </string-array>
     <string-array name="reader_stats_style_values" translatable="false">
         <item>popup</item>
@@ -464,25 +515,20 @@
         <item>dense</item>
         <item>kuro</item>
         <item>shoin</item>
+        <item>ookii</item>
         <item>kumihan</item>
         <item>kon</item>
-        <item>kon-neo</item>
-        <item>inaba</item>
-        <item>obsidian</item>
-        <item>bunko</item>
-        <item>notebook</item>
-        <item>ki</item>
     </string-array>
     <string name="reader_pref_clipboard_auto">Copy lines to clipboard</string>
     <string name="reader_pref_capture_audio">Record game audio</string>
     <string name="reader_pref_card_audio">Card audio</string>
-    <string name="reader_pref_audio_max">Maximum audio length</string>
-    <string name="reader_pref_audio_lead">Audio lead-in</string>
-    <string name="reader_pref_audio_voice_trim">Trim to voice</string>
+    <string name="reader_pref_audio_max">Maximum clip length</string>
+    <string name="reader_pref_audio_lead">Clip lead-in</string>
+    <string name="reader_pref_audio_voice_trim">Trim audio to the voice</string>
     <string name="reader_pref_card_context_lines">Context lines</string>
     <string name="reader_pref_screenshot_cache">Screenshots kept</string>
     <string name="reader_pref_screenshot_cache_summary"></string>
-    <string name="reader_pref_screenshot_width">Screenshot width</string>
+    <string name="reader_pref_screenshot_width">Maximum screenshot width</string>
     <string name="reader_pref_picture_format">Screenshot format</string>
     <string-array name="reader_picture_format_entries">
         <item>JPEG</item>
@@ -551,11 +597,11 @@
     <string name="reader_start_done">Done</string>
     <string name="reader_start_later">You can change these in Settings</string>
     <string name="reader_pref_word_mark">Highlight looked-up word</string>
-    <string name="reader_pref_popup_theme">Popup theme</string>
+    <string name="reader_pref_popup_theme">Style</string>
     <string-array name="reader_popup_theme_entries">
         <item>Match home theme</item>
         <item>Console colours</item>
-        <item>Furoshiki glass</item>
+        <item>Yuka</item>
         <item>Serif noir</item>
         <item>Paper</item>
         <item>Paper dark</item>
@@ -565,15 +611,9 @@
         <item>Dense</item>
         <item>Kuro</item>
         <item>Shoin</item>
+        <item>Ookii (large text)</item>
         <item>Kumihan</item>
         <item>Kon</item>
-        <item>Kon Neo</item>
-        <item>Inaba</item>
-        <item>Obsidian</item>
-        <item>Bunko</item>
-        <item>Notebook</item>
-        <item>Ki</item>
-        <item>Classic</item>
     </string-array>
     <string-array name="reader_popup_theme_values" translatable="false">
         <item>auto</item>
@@ -588,29 +628,11 @@
         <item>dense</item>
         <item>kuro</item>
         <item>shoin</item>
+        <item>ookii</item>
         <item>kumihan</item>
         <item>kon</item>
-        <item>kon-neo</item>
-        <item>inaba</item>
-        <item>obsidian</item>
-        <item>bunko</item>
-        <item>notebook</item>
-        <item>ki</item>
-        <item>classic</item>
     </string-array>
     <string name="reader_pref_popup_opacity">Opacity</string>
-    <string-array name="reader_popup_opacity_entries">
-        <item>100%</item>
-        <item>80%</item>
-        <item>60%</item>
-        <item>40%</item>
-    </string-array>
-    <string-array name="reader_popup_opacity_values" translatable="false">
-        <item>100</item>
-        <item>80</item>
-        <item>60</item>
-        <item>40</item>
-    </string-array>
     <string name="reader_pref_popup_radius">Corners</string>
     <string-array name="reader_popup_radius_entries">
         <item>Sharp</item>
@@ -622,7 +644,7 @@
         <item>12</item>
         <item>24</item>
     </string-array>
-    <string name="reader_pref_popup_width">Maximum popup width</string>
+    <string name="reader_pref_popup_width">Maximum width</string>
     <string name="reader_pref_popup_glossary">Definition layout</string>
     <string-array name="reader_popup_glossary_entries">
         <item>Dictionary layout</item>
@@ -649,7 +671,7 @@
         <item>all</item>
         <item>off</item>
     </string-array>
-    <string name="reader_pref_popup_compact">Definitions shown</string>
+    <string name="reader_pref_popup_compact">Definitions before \"more\"</string>
     <string name="reader_value_default">Default</string>
     <string name="reader_value_all">All</string>
     <string name="reader_value_never">Never</string>
@@ -761,14 +783,14 @@
     <string name="reader_dict_fold_folded">Always collapsed</string>
     <string name="reader_pref_popup_css">Custom CSS</string>
     <string name="reader_pref_popup_css_summary"></string>
-    <string name="reader_pref_popup_import">Import popup theme…</string>
+    <string name="reader_pref_popup_import">Import style…</string>
     <string name="reader_pref_popup_import_summary"></string>
-    <string name="reader_pref_popup_export">Export popup theme…</string>
-    <string name="reader_popup_style_imported">Popup theme imported</string>
-    <string name="reader_popup_style_exported">Popup theme exported</string>
-    <string name="reader_popup_style_failed">Couldn\'t import popup theme: %1$s</string>
+    <string name="reader_pref_popup_export">Export style…</string>
+    <string name="reader_popup_style_imported">Style imported</string>
+    <string name="reader_popup_style_exported">Style exported</string>
+    <string name="reader_popup_style_failed">Couldn\'t import style: %1$s</string>
     <string name="reader_pref_popup_mark_unknown">Highlight words not in Anki</string>
-    <string name="reader_pref_popup_lookups">Lookup history</string>
+    <string name="reader_pref_popup_lookups">Lookup count</string>
     <string-array name="reader_popup_lookups_entries">
         <item>Count</item>
         <item>Count and first seen</item>
@@ -783,7 +805,7 @@
     <string name="reader_lookup_history_times">Looked up %1$d times</string>
     <string name="reader_lookup_history_first">%1$s · first %2$s</string>
     <string name="reader_lookup_history_first_in">%1$s · first %2$s in %3$s</string>
-    <string name="reader_pref_card_corner">Add button position</string>
+    <string name="reader_pref_card_corner">Add to Anki button position</string>
     <string-array name="reader_card_corner_entries">
         <item>Bottom left</item>
         <item>Bottom right</item>

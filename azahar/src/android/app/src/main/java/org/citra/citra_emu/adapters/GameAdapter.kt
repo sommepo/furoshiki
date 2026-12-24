@@ -55,7 +55,6 @@ import org.citra.citra_emu.databinding.DialogShortcutBinding
 import org.citra.citra_emu.features.cheats.ui.CheatsFragmentDirections
 import org.citra.citra_emu.fragments.IndeterminateProgressDialogFragment
 import org.citra.citra_emu.model.Game
-import org.citra.citra_emu.reader.ui.ReaderBadge
 import org.citra.citra_emu.utils.BuildUtil
 import org.citra.citra_emu.utils.FileUtil
 import org.citra.citra_emu.utils.GameIconUtils
@@ -86,16 +85,6 @@ class GameAdapter(
             dialogShortcutBinding!!.imageScaleSwitch.isEnabled = imagePath != null
             refreshShortcutDialogIcon()
         }
-    }
-
-    /**
-     * Reader fork: the game's own page of properties, for a screen that shows the games in
-     * another way than this list's cards (the 3DS-style menu): as a long touch on its card.
-     */
-    fun openDetails(parent: ViewGroup, game: Game) {
-        val holder = onCreateViewHolder(parent, 0)
-        holder.bind(game)
-        onLongClick(holder.binding.cardGame)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GameViewHolder {
@@ -210,8 +199,6 @@ class GameAdapter(
 
             binding.imageGameScreen.scaleType = ImageView.ScaleType.CENTER_CROP
             GameIconUtils.loadGameIcon(activity, game, binding.imageGameScreen)
-            // Reader fork: games whose text can be read carry a badge.
-            ReaderBadge.mark(binding.imageGameScreen, String.format("%016X", game.titleId))
 
             binding.textCompany.visibility = if (game.company.isEmpty()) {
                 View.GONE

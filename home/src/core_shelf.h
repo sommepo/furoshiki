@@ -6,7 +6,7 @@
 // The work behind Settings › Cores: the cores installed here
 // and those the index offers, one row a core, with installs, updates, roll backs and removals.
 // The page (cores_panel.h) draws it; the program's side (core_shelf.cpp) downloads, unpacks and
-// swaps through core_store.h, and tells the program when its cores changed.
+// swaps through core_folder.h, and tells the program when its cores changed.
 
 #include <functional>
 #include <memory>

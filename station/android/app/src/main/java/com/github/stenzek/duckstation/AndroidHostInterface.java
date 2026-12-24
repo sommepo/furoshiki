@@ -189,8 +189,7 @@ public class AndroidHostInterface {
         if (mUserDirectory.isEmpty())
             mUserDirectory = "/sdcard";
 
-        // Reader fork: a folder of its own, beside DuckStation's if that is installed too.
-        mUserDirectory += "/station-reader";
+        mUserDirectory += "/duckstation";
         Log.i("AndroidHostInterface", "User directory: " + mUserDirectory);
         mInstance = create(context, new FileHelper(context), mUserDirectory);
         return mInstance != null;

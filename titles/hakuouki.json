@@ -1,0 +1,21 @@
+{
+ "title": "薄桜鬼 新選組奇譚",
+ "english": "Hakuouki: Shinsengumi Kitan",
+ "ids": [
+  "SLPM-55064"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v1715",
+ "jiten": 140513,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 2.6,
+  "words": 640343,
+  "decks": [
+   140513
+  ],
+  "fetched": "2026-12-21"
+ }
+}

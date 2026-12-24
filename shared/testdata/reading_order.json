@@ -1,0 +1,77 @@
+{
+ "about": [
+  "Which reading of a word comes first in the popup. Read by shared/reader/desktop/tests/dictionary.cpp",
+  "and DictionaryTest.kt. Each group is a dictionary of words (terms: expression, reading, in the",
+  "dictionary's own order and all with one score), frequency dictionaries, and what a lookup of",
+  "a text must give, as expression and reading, the first ones in order.",
+  "A frequency list may rank a spelling, or each of its readings. A reading that such a list leaves",
+  "out is rarer than those it has: being left out must never bring it forward."
+ ],
+ "groups": [
+  {"what": "lists by spelling beside lists by reading: the usual reading first, the rare ones after it",
+   "terms": [["妄想", "ぼうそう"], ["妄想", "もうそう"], ["真面目", "しんめんぼく"], ["真面目", "しんめんもく"], ["真面目", "まじめ"], ["今日", "こんち"], ["今日", "こんじつ"], ["今日", "こんにち"], ["今日", "きょう"], ["上手", "じょうて"], ["上手", "かみて"], ["上手", "じょうず"]],
+   "lists": [
+    {"title": "Spelling one", "rows": [
+     ["今日", {"value": 67, "displayValue": "67 (7199)"}],
+     ["上手", {"value": 1021, "displayValue": "1021 (1950)"}],
+     ["真面目", {"value": 1148, "displayValue": "1148 (1768)"}],
+     ["妄想", {"value": 4236, "displayValue": "4236 (473)"}]]},
+    {"title": "Spelling two", "rows": [
+     ["今日", 235],
+     ["真面目", 1982],
+     ["上手", 2737],
+     ["妄想", 3140]]},
+    {"title": "Spelling three", "rows": [
+     ["今日", "102"],
+     ["上手", "2422"],
+     ["真面目", "3271"],
+     ["妄想", "4898"]]},
+    {"title": "Reading one", "rows": [
+     ["今日", {"reading": "きょう", "frequency": 209}],
+     ["今日", {"reading": "きょう", "frequency": 247}],
+     ["今日", {"reading": "こんにち", "frequency": 2458}],
+     ["上手", {"reading": "じょうず", "frequency": 1990}],
+     ["上手", {"reading": "じょうず", "frequency": 2696}],
+     ["上手", {"reading": "かみて", "frequency": 13524}],
+     ["上手", {"reading": "じょうて", "frequency": 134146}],
+     ["真面目", {"reading": "まじめ", "frequency": 2219}],
+     ["妄想", {"reading": "もうそう", "frequency": 6128}],
+     ["妄想", {"reading": "もうそう", "frequency": 6510}]]},
+    {"title": "Reading two", "rows": [
+     ["今日", {"reading": "きょう", "frequency": {"value": 177, "displayValue": "177, 6061㋕"}}],
+     ["真面目", {"reading": "まじめ", "frequency": {"value": 1570, "displayValue": "1570, 9256㋕"}}],
+     ["真面目", {"reading": "しんめんもく", "frequency": {"value": 244850, "displayValue": "162062㋕, 244850"}}],
+     ["上手", {"reading": "じょうず", "frequency": {"value": 2441, "displayValue": "2441, 35300㋕"}}],
+     ["妄想", {"reading": "もうそう", "frequency": {"value": 3490, "displayValue": "3490, 46573㋕"}}]]}],
+   "cases": [
+    ["妄想", [["妄想", "もうそう"], ["妄想", "ぼうそう"]]],
+    ["真面目", [["真面目", "まじめ"], ["真面目", "しんめんもく"], ["真面目", "しんめんぼく"]]],
+    ["今日", [["今日", "きょう"], ["今日", "こんにち"]]],
+    ["上手", [["上手", "じょうず"], ["上手", "かみて"], ["上手", "じょうて"]]]]},
+  {"what": "a list that ranks one reading twice counts once: the second figure does not push the word back",
+   "terms": [["橋", "はし"], ["箸", "はし"]],
+   "lists": [
+    {"title": "Twice", "rows": [
+     ["橋", {"reading": "はし", "frequency": 900}],
+     ["橋", {"reading": "はし", "frequency": 90000}],
+     ["箸", {"reading": "はし", "frequency": 1200}]]}],
+   "cases": [
+    ["はし", [["橋", "はし"], ["箸", "はし"]]]]},
+  {"what": "a word with one rare reading: the reading that no list by reading has comes last",
+   "terms": [["今日", "こんち"], ["今日", "きょう"]],
+   "lists": [
+    {"title": "Spelling", "rows": [
+     ["今日", 100]]},
+    {"title": "Reading", "rows": [
+     ["今日", {"reading": "きょう", "frequency": 180}]]}],
+   "cases": [
+    ["今日", [["今日", "きょう"], ["今日", "こんち"]]]]},
+  {"what": "with lists by spelling only, readings are not told apart: the dictionary's own order stays",
+   "terms": [["工夫", "くふう"], ["工夫", "こうふ"]],
+   "lists": [
+    {"title": "Spelling", "rows": [
+     ["工夫", 1500]]}],
+   "cases": [
+    ["工夫", [["工夫", "くふう"], ["工夫", "こうふ"]]]]}
+ ]
+}

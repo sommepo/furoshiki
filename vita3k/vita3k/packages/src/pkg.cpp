@@ -20,7 +20,9 @@
  * @brief PlayStation Vita software package (`.pkg`) handling
  */
 
+#include <CryptoOperationsFactory.h>
 #include <F00DKeyEncryptorFactory.h>
+#include <FilesDbParser.h>
 #include <PsvPfsParserConfig.h>
 #include <Utils.h>
 #include <openssl/evp.h>
@@ -40,6 +42,11 @@
 #include <util/bytes.h>
 #include <util/log.h>
 
+#include <algorithm>
+#include <cctype>
+#include <set>
+#include <sstream>
+
 // Credits to mmozeiko https://github.com/mmozeiko/pkg2zip
 
 static void ctr_init(uint8_t *counter, uint8_t *iv, uint64_t n) {
@@ -54,6 +61,50 @@ static int execute(std::string &zrif, fs::path &title_src, fs::path &title_dst, 
     std::string title_src_str = title_src.string();
     std::string title_dst_str = title_dst.string();
     return execute(zrif, title_src_str, title_dst_str, type, f00d_arg, progress);
+}
+
+/// Reader fork: makes the folders that the title's files.db lists and `title_path` lacks. Some games
+/// have empty folders, which many ways of copying a dump leave out, and the parser refuses a title
+/// with one missing.
+static void create_missing_directories(const fs::path &license_path, const fs::path &title_path) {
+    SceNpDrmLicense license{};
+    std::ifstream license_file(license_path, std::ios::binary);
+    if (!license_file.read(reinterpret_cast<char *>(&license), sizeof(license)))
+        return;
+    const psvpfs::path root{ title_path.string() };
+    const auto cryptops = CryptoOperationsFactory::create(CryptoOperationsTypes::openssl);
+    std::shared_ptr<IF00DKeyEncryptor> f00d = F00DKeyEncryptorFactory::create(F00DEncryptorTypes::native, cryptops);
+    std::ostringstream output;
+    FilesDbParser parser(cryptops, f00d, output, license.key, root);
+    if (parser.parse() == 0)
+        return;
+
+    // The parser compares paths without regard to case.
+    const auto upper = [](const psvpfs::path &path) {
+        std::string text = path.generic_string();
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return text;
+    };
+    std::set<std::string> present;
+    std::error_code error;
+    for (psvpfs::recursive_directory_iterator it{ root, error }, end; !error && it != end; it.increment(error)) {
+        std::error_code inner;
+        if (it->is_directory(inner))
+            present.insert(upper(it->path()));
+    }
+    if (error)
+        return;
+    for (const auto &dir : parser.get_dirs()) {
+        const psvpfs::path &path = dir.path().get_value();
+        if (present.contains(upper(path)))
+            continue;
+        std::error_code failure;
+        psvpfs::create_directories(path, failure);
+        if (failure)
+            LOG_ERROR("The missing folder {} could not be made: {}", path.string(), failure.message());
+        else
+            LOG_WARN("The game's folder {} was missing and was made empty", path.string());
+    }
 }
 
 bool decrypt_install_nonpdrm(EmuEnvState &emuenv, const fs::path &drmlicpath, const fs::path &title_path, const std::function<void(float)> &progress_callback) {
@@ -71,6 +122,7 @@ bool decrypt_install_nonpdrm(EmuEnvState &emuenv, const fs::path &drmlicpath, co
         };
     }
 
+    create_missing_directories(drmlicpath, title_id_src);
     if ((execute(zRIF, title_id_src, title_id_dst, f00d_enc_type, f00d_arg, pfs_progress) < 0) && (title_path.string().find("theme") == std::string::npos))
         return false;
 

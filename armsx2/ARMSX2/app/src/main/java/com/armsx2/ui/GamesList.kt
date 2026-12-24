@@ -121,10 +121,7 @@ object GamesList {
                 if (cachedKey == romsKey) {
                     games.clear()
                     games.addAll(cachedGames)
-                    // Reader fork: the cached list is shown at once and the folder is looked
-                    // through again behind it, so a disc copied in since shows without
-                    // "Look for Games Again".
-                    if (!scanning.value) scanRoms(context, romsDirs, romsKey)
+                    lastScannedRoms.value = romsKey
                     return@LaunchedEffect
                 }
             }
@@ -132,19 +129,6 @@ object GamesList {
             if (lastScannedRoms.value != romsKey && !scanning.value) {
                 scanRoms(context, romsDirs, romsKey)
             }
-        }
-
-        // Reader fork: the PS2's own menu in the library's place, unless switched off under
-        // its System Configuration.
-        if (com.armsx2.reader.ui.Ps2Glue.wanted()) {
-            com.armsx2.reader.ui.Ps2Glue.Screen(
-                games = games,
-                onLaunch = { launchGame(it) },
-                onScan = {
-                    if (!scanning.value && romsDirs.isNotEmpty()) scanRoms(context, romsDirs, romsKey)
-                },
-            )
-            return
         }
 
         Box(
@@ -404,11 +388,6 @@ object GamesList {
             ActionChip("Setup") {
                 SetupImpl.resetForReentry()
                 Main.reopenSetup()
-            }
-            // Reader fork: the way back to the PS2's own menu once its Game List entry
-            // switched it off.
-            ActionChip("PS2 Menu") {
-                com.armsx2.reader.ui.Ps2Home.setWanted(context, true)
             }
         }
     }

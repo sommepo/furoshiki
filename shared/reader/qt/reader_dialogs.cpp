@@ -463,6 +463,7 @@ void Backlog(QWidget* parent) {
         ReaderApp::PresentedLine presented;
         presented.line = entry.line;
         presented.backlog_id = entry.id;
+        presented.game = entry.game;
         return presented;
     };
 
@@ -526,6 +527,7 @@ void Backlog(QWidget* parent) {
                 presented.line = entry.line;
                 presented.line.audio_position = -1;
                 presented.backlog_id = entry.id;
+                presented.game = entry.game;
                 lines.append(presented);
             }
         }
@@ -1201,12 +1203,13 @@ void AnkiSetup(QWidget* parent) {
         QStringList decks;
         QStringList models;
         QString problem;
+        bool key_refused = false;
         QString first_deck, first_model;
         int version = 0;
         const bool choose = deck->currentText().trimmed().isEmpty() && model->currentText().trimmed().isEmpty();
         connection->setText(Tr("Connecting…"));
         QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        RunBlocking([&decks, &models, &problem, &version, &first_deck, &first_model, choose, client] {
+        RunBlocking([&decks, &models, &problem, &key_refused, &version, &first_deck, &first_model, choose, client] {
             try {
                 auto anki = client();
                 version = anki.Version();
@@ -1225,6 +1228,9 @@ void AnkiSetup(QWidget* parent) {
                         },
                         [&](const QString& each) { return anki.FieldNames(each); });
                 }
+            } catch (const ReaderApp::AnkiKeyRefused& error) {
+                problem = error.Message();
+                key_refused = true;
             } catch (const ReaderApp::AnkiError& error) {
                 problem = error.Message();
             }
@@ -1232,8 +1238,9 @@ void AnkiSetup(QWidget* parent) {
         QGuiApplication::restoreOverrideCursor();
         if (!problem.isEmpty()) {
             // What a first connection needs, said where it failed (not over the settings).
-            connection->setText(problem + u' ' +
-                                Tr("Anki must be open, with the AnkiConnect add-on (code 2055492159)."));
+            connection->setText(key_refused
+                                    ? problem + Tr(". Check it, then press Connect.")
+                                    : problem + u' ' + Tr("Anki must be open, with the AnkiConnect add-on (code 2055492159)."));
             return;
         }
         connection->setText(Tr("Connected (AnkiConnect %1): %2 decks, %3 note types")
@@ -1451,10 +1458,10 @@ void ReaderSettingsDialog(QWidget* parent) {
     sections->addItem(Tr("Popup"));
     QSpinBox* scale_box = spin(look, Tr("Popup text size"), Settings::KeyPopupScale, settings.PopupScale(), 60, 200,
          QStringLiteral(" %"));
-    QComboBox* theme_box = choice(look, Tr("Popup theme"), Settings::KeyPopupTheme,
+    QComboBox* theme_box = choice(look, Tr("Style"), Settings::KeyPopupTheme,
            {{Tr("Match home theme"), QStringLiteral("auto")},
             {Tr("Console colours"), QStringLiteral("console")},
-            {Tr("Furoshiki glass"), QStringLiteral("furoshiki")},
+            {Tr("Yuka"), QStringLiteral("furoshiki")},
             {Tr("Serif noir"), QStringLiteral("yomitan-dark")},
             {Tr("Paper"), QStringLiteral("paper")},
             {Tr("Paper dark"), QStringLiteral("paper-dark")},
@@ -1467,16 +1474,10 @@ void ReaderSettingsDialog(QWidget* parent) {
             {Tr("Ookii (large text)"), QStringLiteral("ookii")},
             {Tr("Kumihan"), QStringLiteral("kumihan")},
             {Tr("Kon (indigo)"), QStringLiteral("kon")},
-            {Tr("Kon Neo"), QStringLiteral("kon-neo")},
-            {Tr("Inaba"), QStringLiteral("inaba")},
-            {Tr("Obsidian"), QStringLiteral("obsidian")},
-            {Tr("Bunko"), QStringLiteral("bunko")},
-            {Tr("Notebook"), QStringLiteral("notebook")},
-            {Tr("Ki"), QStringLiteral("ki")},
-            {Tr("Classic"), QStringLiteral("classic")}},
+        },
            // Preserve an explicit choice to follow the shelf.
            [&settings] {
-               const QString chosen = settings.Value(Settings::KeyPopupTheme).toString();
+               const QString chosen = Settings::CurrentPopupTheme(settings.Value(Settings::KeyPopupTheme).toString());
                if (chosen.isEmpty()) return settings.PopupTheme();
                return ReaderApp::ReaderSettings::ResolvePopupTheme(chosen) != chosen
                           ? QStringLiteral("auto") : chosen;
@@ -1553,7 +1554,7 @@ void ReaderSettingsDialog(QWidget* parent) {
             demo->Call(QStringLiteral("Reader.setStyle(\"console\", %1)").arg(js(LookupPopup::ConsoleStyle())));
             demo->Call(QStringLiteral("Reader.setStyle(\"theme\", %1)").arg(js(LookupPopup::ThemeStyle(theme))));
             // The design drawn over the look in use (Furoshiki's customiser), while that look is chosen.
-            demo->Call(QStringLiteral("Reader.setStyle(\"user\", %1)").arg(js(theme == settings.PopupTheme() ? settings.PopupCss() : QString())));
+            demo->SetUserStyle(theme == settings.PopupTheme() ? settings.PopupCss() : QString());
             QJsonArray entries = ReaderApp::PopupModel::Sample();
             const QString lookups = lookups_box->currentData().toString();
             QJsonObject first = entries[0].toObject();
@@ -1667,7 +1668,7 @@ void ReaderSettingsDialog(QWidget* parent) {
     check(stats, Tr("Session stats overlay"), Settings::KeySessionHud,
           settings.SessionHud());
     {
-        // The popup's own look, then each popup look as the Popup theme list names it.
+        // The popup's own style, then each of the styles as the list above names them.
         QList<std::pair<QString, QString>> looks{{Tr("Same as popup"), QStringLiteral("popup")}};
         for (int i = 0; i < theme_box->count(); ++i) {
             const QString value = theme_box->itemData(i).toString();
@@ -1763,6 +1764,16 @@ std::function<QString()>& ExplainService() {
 std::function<QString()>& AnkiElsewhere() {
     static std::function<QString()> where;
     return where;
+}
+
+std::function<AnkiPlace(const QString& game)>& AnkiPlaceOfGame() {
+    static std::function<AnkiPlace(const QString& game)> where;
+    return where;
+}
+
+std::function<QStringList()>& AnkiDecksOfGames() {
+    static std::function<QStringList()> decks;
+    return decks;
 }
 
 std::function<void()>& SettingsPages() {
@@ -1936,7 +1947,7 @@ bool FetchStarterDictionary(QWidget* parent, QString* problem) {
         if (curl.error() == QProcess::FailedToStart || curl.exitStatus() != QProcess::NormalExit || curl.exitCode() != 0) {
             const QString said = QString::fromUtf8(curl.readAllStandardError()).trimmed();
             if (problem != nullptr) {
-                *problem = said.isEmpty() ? Tr("Couldn't download Jitendex. Check your internet connection and try again")
+                *problem = said.isEmpty() ? Tr("Couldn't download Jitendex. Check your connection and try again")
                                           : said;
             }
             QFile::remove(file);

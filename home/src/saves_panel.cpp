@@ -18,6 +18,7 @@
 #include <QThreadPool>
 #include <QWheelEvent>
 #include "saves_index.h"
+#include "paint_util.h"
 #include "saves_panel.h"
 
 namespace Home {
@@ -34,23 +35,6 @@ constexpr double Bar = 10;
 constexpr double CheckWide = 26;
 constexpr double TitleLeft = 34;
 constexpr double PictureTall = 54; ///< A state's picture under the list
-
-QColor Faded(QColor colour, double alpha) {
-    colour.setAlphaF(colour.alphaF() * alpha);
-    return colour;
-}
-
-double Put(QPainter& p, const QFont& font, double x, double y, const QString& text, const QColor& colour, int align = 0) {
-    p.setFont(font);
-    p.setPen(colour);
-    const double wide = QFontMetricsF(font).horizontalAdvance(text);
-    p.drawText(QPointF(align == 1 ? x - wide : align == 2 ? x - wide / 2 : x, y), text);
-    return wide;
-}
-
-QString Fit(const QString& text, const QFont& font, double room) {
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, room);
-}
 
 QString FromPath(const std::filesystem::path& path) {
     const auto text = path.u8string();
@@ -269,6 +253,12 @@ QSet<QString> SavesPanel::ResumeStates() const {
             if (!ref.path.isEmpty()) {
                 out.insert(ref.path);
             }
+            // A later disc's ID is no game of the library's.
+            for (const std::string& name : {state.id, state.game}) {
+                if (!name.empty()) {
+                    out.insert(QString::fromStdString(name));
+                }
+            }
         }
     }
     return out;
@@ -430,10 +420,12 @@ void SavesPanel::ReadSync() {
     for (const Conflict& c : conflicts()) {
         open.insert(c.title, c);
     }
+    // With save sync not set up no game is "not synced".
+    const Row::SyncState unsynced = sync_on && sync_on() ? Row::NotSynced : Row::None;
     QHash<QString, int> save_of; // console|DISC → saves row
     for (int i = 0; i < saves.size(); ++i) {
         save_of.insert(saves[i].console + QLatin1Char('|') + saves[i].game.toUpper(), i);
-        saves[i].sync = Row::NotSynced;
+        saves[i].sync = unsynced;
         saves[i].sync_title.clear();
         saves[i].backups.clear();
     }
@@ -463,7 +455,7 @@ void SavesPanel::ReadSync() {
         } else if (!note.here) {
             row.sync = Row::Elsewhere;
         } else {
-            row.sync = note.base > 0 ? Row::Synced : Row::NotSynced;
+            row.sync = note.base > 0 ? Row::Synced : unsynced;
         }
         if (const auto found = save_of.constFind(row.console + QLatin1Char('|') + note.disc.toUpper()); found != save_of.constEnd()) {
             saves[*found].sync = row.sync;
@@ -1355,6 +1347,8 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             line = QStringLiteral("Synced before, but no local save on this device.");
         } else if (row->sync == Row::NotSynced) {
             line = QStringLiteral("Local save not synced yet. Syncs on next launch or with Sync now.");
+        } else if (row->sync == Row::None) {
+            line = QStringLiteral("Save sync is off.");
         } else {
             line = row->backups.isEmpty() ? QStringLiteral("Up to date.")
                                           : QStringLiteral("Up to date. %1 %2 on this device.")

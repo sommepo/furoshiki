@@ -543,7 +543,7 @@ class ReaderScreensTest {
         // there are too few for it.
         assertNull(controller.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY))
         assertTrue(text(activity), text(activity).contains("Volume buttons advance text"))
-        assertFalse(text(activity), text(activity).contains("Toggle instead of hold"))
+        assertFalse(text(activity), text(activity).contains("Pointer button toggles"))
 
         activity.onBackPressedDispatcher.onBackPressed()
         settingsPage(activity)
@@ -645,7 +645,7 @@ class ReaderScreensTest {
                 ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR,
                 ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_AUTOHIDE,
                 // Cards
-                "reader_open_anki", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
+                "reader_open_anki", "reader_often_words", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
                 ReaderSettings.KEY_CARD_CONTEXT_LINES, ReaderSettings.KEY_CAPTURE_AUDIO, ReaderSettings.KEY_AUDIO_MAX,
                 ReaderSettings.KEY_AUDIO_LEAD, ReaderSettings.KEY_SCREENSHOT_CACHE, ReaderSettings.KEY_SCREENSHOT_WIDTH,
                 ReaderSettings.KEY_PICTURE_FORMAT, ReaderSettings.KEY_PICTURE_CROP,

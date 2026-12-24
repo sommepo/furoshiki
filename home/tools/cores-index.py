@@ -13,7 +13,7 @@
 add: the release in ZIP (tools/core-zip.py) put into INDEX (made when there is none): the core's
 entry from its core.json, the release by its revision, the platform's download with its size,
 unpacked size and sha256. Of the older releases, each kept that is the newest of its interface
-version for a platform, so an older Furoshiki still finds one it runs.
+version for a platform, or the newest that an older Furoshiki runs (min_program).
 check: INDEX read as the program reads it; exit status 1 on what it would skip or refuse.
 """
 import argparse
@@ -28,9 +28,9 @@ PLATFORMS = ("windows-x64", "linux-x64", "android-arm64", "android-x64")
 
 
 # The consoles whose cores play a PC game engine's games (play_settings.h's IsPcEngine).
-PC_ENGINES = {"system4", "bgi"}
-# Cores of the dev line alone: Eden's (the Switch) and the Rance X fork's System 4 core.
-NEVER_PUBLIC = {"eden", "xsystem4_rancex"}
+PC_ENGINES = {"system4", "bgi", "lucifen", "kirikiri", "nscripter"}
+# Cores of the dev line alone: Eden's (the Switch), the Rance X fork's System 4 core, KiriKiri's and NScripter's.
+NEVER_PUBLIC = {"eden", "xsystem4_rancex", "kirikiri", "nscripter"}
 
 
 # Where each console's game scripts are listed: the scripts repository, as the program reads it
@@ -38,7 +38,8 @@ NEVER_PUBLIC = {"eden", "xsystem4_rancex"}
 # its emulator's old repository in its core.json, so the index never takes that address.
 SCRIPT_LISTS = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/%s/index.json"
 SCRIPT_FOLDERS = {"psp": "psp", "dc": "dreamcast", "ps2": "ps2", "ps1": "ps1", "3ds": "3ds", "nds": "nds",
-                  "psvita": "vita", "system4": "system4", "bgi": "bgi"}
+                  "psvita": "vita", "system4": "system4", "bgi": "bgi", "lucifen": "lucifen",
+                  "kirikiri": "kirikiri", "nscripter": "nscripter"}
 
 
 def script_list(console: str, given: str) -> str:
@@ -51,16 +52,22 @@ def load(path: pathlib.Path) -> dict:
     return {"format": 1, "generated": "", "cores": []}
 
 
+def version(text: str) -> tuple:
+    return tuple(int(part) if part.isdigit() else 0 for part in text.split("-")[0].split("."))
+
+
 def prune(releases: list) -> list:
-    """Releases newest first, each kept that is the newest of an (interface, platform)."""
+    """Releases newest first, each kept that is the newest of an (interface, platform) for some
+    Furoshiki: one that asks for an older Furoshiki than every newer one of them does is kept."""
     releases = sorted(releases, key=lambda r: r["revision"], reverse=True)
-    seen, kept = set(), []
+    oldest, kept = {}, []
     for release in releases:
+        needs = version(release.get("min_program", ""))
         wanted = False
         for platform in release.get("platforms", {}):
             key = (release.get("api_version"), platform)
-            if key not in seen:
-                seen.add(key)
+            if key not in oldest or needs < oldest[key]:
+                oldest[key] = needs
                 wanted = True
         if wanted:
             kept.append(release)

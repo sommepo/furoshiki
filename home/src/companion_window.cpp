@@ -996,27 +996,16 @@ QList<QRectF> CompanionWindow::RowsOf(int first, int last) const {
 }
 
 bool CompanionWindow::LookUpAt(int offset, bool quiet) {
-    if (offset < 0 || offset >= shown_line.line.text.size()) {
-        return false;
-    }
-    if (!isVisible()) {
-        // A pointer move that was queued while the game stopped arrives after the window is
-        // hidden: a lookup from it would show the popup with nothing left to close it.
+    // Not when hidden: a pointer move that was queued while the game stopped arrives after the
+    // window is gone, and its popup would have nothing left to close it.
+    if (!isVisible() || offset < 0 || offset >= shown_line.line.text.size()) {
         return false;
     }
     const QList<QRectF> rows = RowsOf(offset, offset + ReaderApp::CharCountAt(shown_line.line.text, offset) - 1);
     if (rows.isEmpty()) {
         return false;
     }
-    // The popup goes above or below the bar, beside the word, anywhere on the screen.
-    const QScreen* on = screen();
-    const QRect area = on != nullptr ? on->availableGeometry() : QRect(mapToGlobal(QPoint(0, 0)), size());
-    ReaderUi::LookupFlow::Anchor anchor;
-    anchor.owner = this;
-    anchor.bounds = QRect(mapFromGlobal(area.topLeft()), area.size());
-    anchor.keep_clear = QRect(0, 0, width(), Bar());
-    anchor.near_x = static_cast<int>(rows.first().left());
-    lookups->Lookup(shown_line, offset, anchor, quiet);
+    lookups->Lookup(shown_line, offset, ReaderUi::LookupFlow::Anchor::OfWindow(this, QRect(0, 0, width(), Bar()), rows.first().left()), quiet);
     return true;
 }
 

@@ -1,0 +1,381 @@
+{
+ "source": {
+  "vndb": "v28",
+  "fetched": "2026-12-18"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c4671",
+   "kind": "person",
+   "name": "土見 稟",
+   "family": "土見",
+   "given": "稟",
+   "reading": "つちみ りん",
+   "family_reading": "つちみ",
+   "given_reading": "りん",
+   "romaji": "Tsuchimi Rin",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c17856",
+   "kind": "person",
+   "name": "キキョウ",
+   "reading": "キキョウ",
+   "romaji": "Kikyou",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c4672",
+   "kind": "person",
+   "name": "リシアンサス",
+   "reading": "リシアンサス",
+   "romaji": "Lisianthus",
+   "aliases": [
+    {
+     "text": "シア",
+     "reading": "シア"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4673",
+   "kind": "person",
+   "name": "ネリネ",
+   "reading": "ネリネ",
+   "romaji": "Nerine",
+   "aliases": [
+    {
+     "text": "リン",
+     "reading": "リン"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4674",
+   "kind": "person",
+   "name": "芙蓉 楓",
+   "family": "芙蓉",
+   "given": "楓",
+   "reading": "ふよう かえで",
+   "family_reading": "ふよう",
+   "given_reading": "かえで",
+   "romaji": "Fuyou Kaede",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4675",
+   "kind": "person",
+   "name": "時雨 亜沙",
+   "family": "時雨",
+   "given": "亜沙",
+   "reading": "しぐれ あさ",
+   "family_reading": "しぐれ",
+   "given_reading": "あさ",
+   "romaji": "Shigure Asa",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4676",
+   "kind": "person",
+   "name": "プリムラ",
+   "reading": "プリムラ",
+   "romaji": "Primula",
+   "aliases": [
+    {
+     "text": "リム",
+     "reading": "リム"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4677",
+   "kind": "person",
+   "name": "カレハ",
+   "reading": "カレハ",
+   "romaji": "Kareha",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4678",
+   "kind": "person",
+   "name": "麻弓＝タイム",
+   "romaji": "Mayumi Thyme",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "まゆみたいむ"
+  },
+  {
+   "id": "c4679",
+   "kind": "person",
+   "name": "紅薔薇 撫子",
+   "family": "紅薔薇",
+   "given": "撫子",
+   "reading": "べにばら なでしこ",
+   "family_reading": "べにばら",
+   "given_reading": "なでしこ",
+   "romaji": "Benibara Nadeshiko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4692",
+   "kind": "person",
+   "name": "八重 桜",
+   "family": "八重",
+   "given": "桜",
+   "reading": "やえ さくら",
+   "family_reading": "やえ",
+   "given_reading": "さくら",
+   "romaji": "Yae Sakura",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4782",
+   "kind": "person",
+   "name": "ツボミ",
+   "reading": "ツボミ",
+   "romaji": "Tsubomi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4783",
+   "kind": "person",
+   "name": "デイジー",
+   "reading": "デイジー",
+   "romaji": "Daisy",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4680",
+   "kind": "person",
+   "name": "ユーストマ",
+   "reading": "ユーストマ",
+   "romaji": "Eustoma",
+   "aliases": [
+    {
+     "text": "神王",
+     "reading": "しんのう"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4681",
+   "kind": "person",
+   "name": "フォーベシイ",
+   "reading": "フォーベシイ",
+   "romaji": "Forbesii",
+   "aliases": [
+    {
+     "text": "魔王",
+     "reading": "まおう"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4685",
+   "kind": "person",
+   "name": "緑葉 樹",
+   "family": "緑葉",
+   "given": "樹",
+   "reading": "みどりば いつき",
+   "family_reading": "みどりば",
+   "given_reading": "いつき",
+   "romaji": "Midoriba Itsuki",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4687",
+   "kind": "person",
+   "name": "時雨 亜麻",
+   "family": "時雨",
+   "given": "亜麻",
+   "reading": "しぐれ あま",
+   "family_reading": "しぐれ",
+   "given_reading": "あま",
+   "romaji": "Shigure Ama",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4693",
+   "kind": "person",
+   "name": "瑠璃＝マツリ",
+   "reading": "るりまつり",
+   "romaji": "Ruri Matsuri",
+   "aliases": [
+    {
+     "text": "ルリ＝マツリ",
+     "reading": "ルリマツリ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c110449",
+   "kind": "person",
+   "name": "リコリス",
+   "reading": "リコリス",
+   "romaji": "Lycoris",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c44163",
+   "kind": "person",
+   "name": "エリカ＝スズラン",
+   "romaji": "Erica Suzuran",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "エリカスズラン"
+  },
+  {
+   "id": "c4688",
+   "kind": "person",
+   "name": "セージ",
+   "reading": "セージ",
+   "romaji": "Sage",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4690",
+   "kind": "person",
+   "name": "サイネリア",
+   "reading": "サイネリア",
+   "romaji": "Cineraria",
+   "aliases": [
+    {
+     "text": "リア",
+     "reading": "リア"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c4691",
+   "kind": "person",
+   "name": "バーク",
+   "reading": "バーク",
+   "romaji": "Bark",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c5673",
+   "kind": "person",
+   "name": "真聡",
+   "reading": "まさと",
+   "romaji": "Masato",
+   "aliases": [
+    {
+     "text": "まさと",
+     "reading": "まさと"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c7659",
+   "kind": "person",
+   "name": "芙蓉 幹夫",
+   "family": "芙蓉",
+   "given": "幹夫",
+   "reading": "ふよう みきお",
+   "family_reading": "ふよう",
+   "given_reading": "みきお",
+   "romaji": "Fuyou Mikio",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

@@ -3,6 +3,7 @@
 
 package io.github.sommepo.furoshiki
 
+import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,7 +56,7 @@ class Addons(private val record: File, private val scripts: File, private val pl
                 done.put(key)
             }
         }
-        record.writeText(kept.put("format", 1).toString())
+        record.replaceText(kept.put("format", 1).toString())
         return mine.map { it.name }
     }
 

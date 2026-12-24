@@ -13,8 +13,8 @@
       "sha256": "75ed188ed9365dd2c02a275aee93d9f74798eeae76ab9f2babb729c1a57e4c33",
       "names": {
         "file": "names-layton-vs-ace-attorney.zip",
-        "size": 4076,
-        "sha256": "1ebabcd9ad30c083070a0b5867eb749a973087af4ad028975dcca8dfdaf39ecd"
+        "size": 5259,
+        "sha256": "7c42f31609b918e6cd84686ecd425f135804bc184f581fdc6f05e3dcf802872d"
       }
     },
     {
@@ -28,8 +28,8 @@
       "sha256": "0eaef982bf21a3c71ae51d05923f8a3147409a4862bc9a63848424ad2ebf3a64",
       "names": {
         "file": "names-shin-megami-tensei-iv.zip",
-        "size": 6232,
-        "sha256": "232976e0914bd437e80c5a9dde4ccc93c9d6a5aa17a7bf9cac0d39ce944cdc8c"
+        "size": 6518,
+        "sha256": "3ca88bce858d00239e820d8635e3e2737d052d67330d4404a4c07402f6d037b0"
       }
     },
     {
@@ -43,8 +43,8 @@
       "sha256": "c273872e8c2c0555ff35ad7136e054e8c8df49f0f6bd2b1083d4d230c25af40d",
       "names": {
         "file": "names-phoenix-wright-ace-attorney-trilogy.zip",
-        "size": 22353,
-        "sha256": "550e46bb7e52ac89105e9d1793733f80fac22e3d81be61630aea22ba2f98e437"
+        "size": 22633,
+        "sha256": "bd2217e97e67a8ae8ad2620199fa84d60406e671e0fb4bac3464062ef4e3ba24"
       }
     }
   ]

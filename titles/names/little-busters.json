@@ -1,0 +1,608 @@
+{
+ "source": {
+  "vndb": "v5",
+  "fetched": "2026-12-21"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c192",
+   "kind": "person",
+   "name": "直枝 理樹",
+   "family": "直枝",
+   "given": "理樹",
+   "reading": "なおえ りき",
+   "family_reading": "なおえ",
+   "given_reading": "りき",
+   "romaji": "Naoe Riki",
+   "aliases": [
+    {
+     "text": "理樹っち",
+     "reading": "りきっち"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c148024",
+   "kind": "person",
+   "name": "笹瀬川 佐々美",
+   "family": "笹瀬川",
+   "given": "佐々美",
+   "reading": "ささせがわ ささみ",
+   "family_reading": "ささせがわ",
+   "given_reading": "ささみ",
+   "romaji": "Sasasegawa Sasami",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c1863",
+   "kind": "person",
+   "name": "棗 鈴",
+   "family": "棗",
+   "given": "鈴",
+   "reading": "なつめ りん",
+   "family_reading": "なつめ",
+   "given_reading": "りん",
+   "romaji": "Natsume Rin",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1864",
+   "kind": "person",
+   "name": "三枝 葉留佳",
+   "family": "三枝",
+   "given": "葉留佳",
+   "reading": "さいぐさ はるか",
+   "family_reading": "さいぐさ",
+   "given_reading": "はるか",
+   "romaji": "Saigusa Haruka",
+   "aliases": [
+    {
+     "text": "はるちん",
+     "reading": "はるちん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1865",
+   "kind": "person",
+   "name": "神北 小毬",
+   "family": "神北",
+   "given": "小毬",
+   "reading": "かみきた こまり",
+   "family_reading": "かみきた",
+   "given_reading": "こまり",
+   "romaji": "Kamikita Komari",
+   "aliases": [
+    {
+     "text": "コマリマックス",
+     "reading": "コマリマックス"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1867",
+   "kind": "person",
+   "name": "能美 クドリャフカ",
+   "family": "能美",
+   "given": "クドリャフカ",
+   "reading": "のうみ クドリャフカ",
+   "family_reading": "のうみ",
+   "given_reading": "クドリャフカ",
+   "romaji": "Noumi Kudryavka",
+   "aliases": [
+    {
+     "text": "クド",
+     "reading": "クド"
+    },
+    {
+     "text": "クド公",
+     "reading": "クドこう"
+    },
+    {
+     "text": "クーちゃん",
+     "reading": "クーちゃん"
+    },
+    {
+     "text": "クーニャ",
+     "reading": "クーニャ"
+    },
+    {
+     "text": "直枝 クドリャフカ",
+     "reading": "なおえ クドリャフカ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1868",
+   "kind": "person",
+   "name": "二木 佳奈多",
+   "family": "二木",
+   "given": "佳奈多",
+   "reading": "ふたき かなた",
+   "family_reading": "ふたき",
+   "given_reading": "かなた",
+   "romaji": "Futaki Kanata",
+   "aliases": [
+    {
+     "text": "かなちゃん",
+     "reading": "かなちゃん"
+    },
+    {
+     "text": "三枝 佳奈多",
+     "reading": "さいぐさ かなた"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1871",
+   "kind": "person",
+   "name": "笹瀬川 佐々美",
+   "family": "笹瀬川",
+   "given": "佐々美",
+   "reading": "ささせがわ ささみ",
+   "family_reading": "ささせがわ",
+   "given_reading": "ささみ",
+   "romaji": "Sasasegawa Sasami",
+   "aliases": [
+    {
+     "text": "さーちゃん",
+     "reading": "さーちゃん"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1873",
+   "kind": "person",
+   "name": "西園 美魚",
+   "family": "西園",
+   "given": "美魚",
+   "reading": "にしぞの みお",
+   "family_reading": "にしぞの",
+   "given_reading": "みお",
+   "romaji": "Nishizono Mio",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1874",
+   "kind": "person",
+   "name": "来ヶ谷 唯湖",
+   "family": "来ヶ谷",
+   "given": "唯湖",
+   "reading": "くるがや ゆいこ",
+   "family_reading": "くるがや",
+   "given_reading": "ゆいこ",
+   "romaji": "Kurugaya Yuiko",
+   "aliases": [
+    {
+     "text": "ゆいちゃん",
+     "reading": "ゆいちゃん"
+    },
+    {
+     "text": "姉御",
+     "reading": "あねご"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c1875",
+   "kind": "person",
+   "name": "朱鷺戸 沙耶",
+   "family": "朱鷺戸",
+   "given": "沙耶",
+   "reading": "ときど さや",
+   "family_reading": "ときど",
+   "given_reading": "さや",
+   "romaji": "Tokido Saya",
+   "aliases": [
+    {
+     "text": "あや",
+     "reading": "あや"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c193",
+   "kind": "person",
+   "name": "井ノ原 真人",
+   "family": "井ノ原",
+   "given": "真人",
+   "reading": "いのはら まさと",
+   "family_reading": "いのはら",
+   "given_reading": "まさと",
+   "romaji": "Inohara Masato",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c194",
+   "kind": "person",
+   "name": "宮沢 謙吾",
+   "family": "宮沢",
+   "given": "謙吾",
+   "reading": "みやざわ けんご",
+   "family_reading": "みやざわ",
+   "given_reading": "けんご",
+   "romaji": "Miyazawa Kengo",
+   "aliases": [
+    {
+     "text": "謙吾っち",
+     "reading": "けんごっち"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c201",
+   "kind": "person",
+   "name": "棗 恭介",
+   "family": "棗",
+   "given": "恭介",
+   "reading": "なつめ きょうすけ",
+   "family_reading": "なつめ",
+   "given_reading": "きょうすけ",
+   "romaji": "Natsume Kyousuke",
+   "aliases": [
+    {
+     "text": "マスク・ザ・斉藤",
+     "reading": "マスク・ザ・さいとう"
+    },
+    {
+     "text": "時風 瞬",
+     "reading": "ときかぜ しゅん"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c148102",
+   "kind": "person",
+   "name": "レノン",
+   "reading": "レノン",
+   "romaji": "Lennon",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c148104",
+   "kind": "person",
+   "name": "ストレルカ",
+   "reading": "ストレルカ",
+   "romaji": "Strelka",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c16639",
+   "kind": "person",
+   "name": "美鳥",
+   "reading": "みどり",
+   "romaji": "Midori",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c4874",
+   "kind": "person",
+   "name": "天野 洙浬",
+   "family": "天野",
+   "given": "洙浬",
+   "reading": "あまの あかり",
+   "family_reading": "あまの",
+   "given_reading": "あかり",
+   "romaji": "Amano Akari",
+   "aliases": [
+    {
+     "text": "あーちゃん先輩",
+     "reading": "あーちゃんせんぱい"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c6696",
+   "kind": "person",
+   "name": "神北 小次郎",
+   "family": "神北",
+   "given": "小次郎",
+   "reading": "かみきた こじろう",
+   "family_reading": "かみきた",
+   "given_reading": "こじろう",
+   "romaji": "Kamikita Kojirou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c82152",
+   "kind": "person",
+   "name": "古式 みゆき",
+   "family": "古式",
+   "given": "みゆき",
+   "reading": "こしき みゆき",
+   "family_reading": "こしき",
+   "given_reading": "みゆき",
+   "romaji": "Koshiki Miyuki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c147732",
+   "kind": "person",
+   "name": "Haruka's Mother",
+   "family": "Haruka's",
+   "given": "Mother",
+   "romaji": "Haruka's Mother",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c147768",
+   "kind": "person",
+   "name": "神北 拓也",
+   "family": "神北",
+   "given": "拓也",
+   "reading": "かみきた たくや",
+   "family_reading": "かみきた",
+   "given_reading": "たくや",
+   "romaji": "Kamikita Takuya",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c148103",
+   "kind": "person",
+   "name": "Miles",
+   "romaji": "Miles",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c148536",
+   "kind": "person",
+   "name": "Riki's Legal Guardian",
+   "romaji": "Riki's Legal Guardian",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c149372",
+   "kind": "person",
+   "name": "三枝 晶",
+   "family": "三枝",
+   "given": "晶",
+   "reading": "さいぐさ しょう",
+   "family_reading": "さいぐさ",
+   "given_reading": "しょう",
+   "romaji": "Saigusa Shou",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c150147",
+   "kind": "person",
+   "name": "Mr. Futaki",
+   "family": "Mr.",
+   "given": "Futaki",
+   "romaji": "Mr. Futaki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "c150177",
+   "kind": "person",
+   "name": "マッド鈴木",
+   "reading": "マッドすずき",
+   "romaji": "Mad Suzuki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c150300",
+   "kind": "person",
+   "name": "イワン・ストルガツキー",
+   "reading": "イワン・ストルガツキー",
+   "romaji": "Ivan Strugatsky",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c150669",
+   "kind": "person",
+   "name": "相川",
+   "reading": "あいかわ",
+   "romaji": "Aikawa",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c150671",
+   "kind": "person",
+   "name": "チェルヌシカ・ストルガツカヤ",
+   "reading": "チェルヌシカ・ストルガツカヤ",
+   "romaji": "Chernushka Strugaskaya",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c171593",
+   "kind": "person",
+   "name": "クロ",
+   "reading": "クロ",
+   "romaji": "Kuro",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c26520",
+   "kind": "person",
+   "name": "ドルジ",
+   "reading": "ドルジ",
+   "romaji": "Dorj",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c84290",
+   "kind": "person",
+   "name": "川越 令",
+   "family": "川越",
+   "given": "令",
+   "reading": "かわごえ れい",
+   "family_reading": "かわごえ",
+   "given_reading": "れい",
+   "romaji": "Kawagoe Rei",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c84291",
+   "kind": "person",
+   "name": "渡辺 咲子",
+   "family": "渡辺",
+   "given": "咲子",
+   "reading": "わたなべ さきこ",
+   "family_reading": "わたなべ",
+   "given_reading": "さきこ",
+   "romaji": "Watanabe Sakiko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c84292",
+   "kind": "person",
+   "name": "中村 由香里",
+   "family": "中村",
+   "given": "由香里",
+   "reading": "なかむら ゆかり",
+   "family_reading": "なかむら",
+   "given_reading": "ゆかり",
+   "romaji": "Nakamura Yukari",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

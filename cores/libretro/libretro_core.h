@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 #include "reader_core.h"
 
 namespace ReaderLibretro {
@@ -74,6 +75,10 @@ struct Glue {
     void (*game_loaded)() = nullptr;
     /// Called on the game's thread before the game is unloaded.
     void (*game_unloading)() = nullptr;
+    /// Called on the game's thread when the program pauses the game, before it rests. An emulator
+    /// that writes a game's save a moment after the game does writes it here: the program may be
+    /// ended while the game is paused.
+    void (*game_paused)() = nullptr;
     /// For a console with two screens: where each is in the core's picture, as parts of its
     /// width and height from the top left ({x, y, width, height}, a width of 0 for one not
     /// shown); false while the core does not know. Called on the game's thread after a frame.
@@ -84,6 +89,9 @@ struct Glue {
     /// The emulator draws the reader's CRT picture itself (on each of its screens): the
     /// picture is then put into the window as it is.
     bool crt_in_core = false;
+    /// The front logs as an error why a game did not load. The program shows the last error, so the
+    /// general one that follows is only a warning then.
+    bool says_why_not_loaded = false;
     /// Each retro_run is one of the console's frames, whatever sound it gave (PPSSPP's: its
     /// sound comes from a thread of its own, unevenly over the runs): paced by the frame alone.
     bool one_frame_a_run = false;
@@ -97,6 +105,8 @@ struct Glue {
     /// Host()->saves_opening / saves_written) and available patches.
     int32_t (*save_locations)(const char* game_id, reader_core_location_fn each, void* context) = nullptr;
     int32_t (*patches)(const char* game_id, reader_core_patch_fn each, void* context) = nullptr;
+    /// Why the emulator refused a savestate, in words for the user; empty when it is not known.
+    std::string (*state_problem)(const std::vector<uint8_t>& state) = nullptr;
 };
 
 /// The table reader_core_get hands over, made once from the glue (which must stay alive).

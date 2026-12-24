@@ -81,5 +81,7 @@ void NotePlayed(const QString& path);
 /// How long it was played here, in ms.
 void AddPlayTime(const QString& path, qint64 ms);
 [[nodiscard]] qint64 PlayTime(const QString& path);
+/// A game's file has moved: when it was last started and how long it was played go with it.
+void MovePlayed(const QString& from, const QString& to);
 
 } // namespace Home

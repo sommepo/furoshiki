@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -323,9 +324,12 @@ QByteArray Recording(const QString& expression, const QString& reading, const QS
         }
         if (!kept.isEmpty()) {
             QDir().mkpath(cache_folder);
-            QFile file(kept);
+            // In its place only when whole: a recording cut short would be played, and put on
+            // cards, from then on.
+            QSaveFile file(kept);
             if (file.open(QIODevice::WriteOnly)) {
                 file.write(bytes);
+                (void)file.commit();
             }
             // The oldest go once there are many.
             const QFileInfoList all = QDir(cache_folder).entryInfoList(QDir::Files, QDir::Time | QDir::Reversed);

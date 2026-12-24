@@ -1,9 +1,12 @@
 {
  "source": {
   "vndb": "v3696",
-  "fetched": "2026-11-08"
+  "fetched": "2026-11-08",
+  "vndb_also": [
+   "v3697"
+  ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "c59418",
@@ -39,15 +42,21 @@
    "name": "杵築 たえ",
    "family": "杵築",
    "given": "たえ",
-   "reading": "きずき たえ",
-   "family_reading": "きずき",
+   "reading": "きづき たえ",
+   "family_reading": "きづき",
    "given_reading": "たえ",
    "romaji": "Kizuki Tae",
    "aliases": [],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": []
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
   },
   {
    "id": "c56843",
@@ -151,9 +160,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:repuris",
@@ -161,6 +168,192 @@
    "name": "レプリス",
    "reading": "レプリス",
    "romaji": "Replis",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c59187",
+   "kind": "person",
+   "name": "岸森 浩人",
+   "family": "岸森",
+   "given": "浩人",
+   "reading": "きしもり ひろと",
+   "family_reading": "きしもり",
+   "given_reading": "ひろと",
+   "romaji": "Kishimori Hiroto",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c15103",
+   "kind": "person",
+   "name": "篠片 由真",
+   "family": "篠片",
+   "given": "由真",
+   "reading": "ささひら ゆま",
+   "family_reading": "ささひら",
+   "given_reading": "ゆま",
+   "romaji": "Sasahira Yuma",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c56846",
+   "kind": "person",
+   "name": "草津 みのり",
+   "family": "草津",
+   "given": "みのり",
+   "reading": "くさつ みのり",
+   "family_reading": "くさつ",
+   "given_reading": "みのり",
+   "romaji": "Kusatsu Minori",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c56847",
+   "kind": "person",
+   "name": "水上 鏡",
+   "family": "水上",
+   "given": "鏡",
+   "reading": "みなかみ きょう",
+   "family_reading": "みなかみ",
+   "given_reading": "きょう",
+   "romaji": "Minakami Kyou",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c56848",
+   "kind": "person",
+   "name": "玉村 穂乃香",
+   "family": "玉村",
+   "given": "穂乃香",
+   "reading": "たまむら ほのか",
+   "family_reading": "たまむら",
+   "given_reading": "ほのか",
+   "romaji": "Tamamura Honoka",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c59414",
+   "kind": "person",
+   "name": "ライカ",
+   "reading": "ライカ",
+   "romaji": "Laika",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c59185",
+   "kind": "person",
+   "name": "草津 かつき",
+   "family": "草津",
+   "given": "かつき",
+   "reading": "くさつ かつき",
+   "family_reading": "くさつ",
+   "given_reading": "かつき",
+   "romaji": "Kusatsu Katsuki",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c59186",
+   "kind": "person",
+   "name": "玉村先生",
+   "reading": "たまむらせんせい",
+   "romaji": "Doctor Tamamura",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c59411",
+   "kind": "person",
+   "name": "渡良瀬",
+   "reading": "わたらせ",
+   "romaji": "Watarase",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "c59419",
+   "kind": "person",
+   "name": "サブ",
+   "reading": "サブ",
+   "romaji": "Sabu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "added": true
+   }
+  },
+  {
+   "id": "place:seiten-chou",
+   "kind": "place",
+   "name": "清天町",
+   "reading": "せいてんちょう",
+   "romaji": "Seiten-chou",
    "aliases": [],
    "role": null,
    "sex": null,

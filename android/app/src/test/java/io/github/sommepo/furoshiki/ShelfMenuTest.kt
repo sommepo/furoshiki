@@ -37,9 +37,9 @@ class ShelfMenuTest {
     private fun picture(dialog: Dialog, name: String) {
         val dir = System.getenv("READER_PREVIEW_DIR") ?: return
         val root = dialog.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
-        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
-        root.layout(0, 0, 1920, 1080)
-        val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        root.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+        val bitmap = Bitmap.createBitmap(root.measuredWidth, root.measuredHeight, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
         File(dir).mkdirs()
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -85,6 +85,24 @@ class ShelfMenuTest {
         assertEquals(listOf("cancel"), done)
     }
 
+    /** The button that opened the menu, or one held as it opened, is let go over it. */
+    @Test
+    fun aButtonHeldSinceBeforeTheMenuDoesNothing() {
+        val done = ArrayList<String>()
+        val dialog = ShelfMenu(activity).title("Game menu").row("Resume") { done += "resume" }.row("Quit game") { done += "quit" }.show()
+        for (code in listOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B)) {
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            // Held on: Android repeats the press to the window in front.
+            dialog.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 3))
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            ShadowLooper.idleMainLooper()
+        }
+        assertTrue(dialog.isShowing)
+        assertTrue(done.isEmpty())
+        press(dialog, KeyEvent.KEYCODE_BUTTON_A)
+        assertEquals(listOf("resume"), done)
+    }
+
     @Test
     fun aSwitchRowStaysAndSaysItsValue() {
         var on = false
@@ -110,5 +128,20 @@ class ShelfMenuTest {
         // A file that cannot be read is Kon.
         assertEquals(ShelfLook.KON.ground, ShelfLook.read("x", "not json").ground)
         assertFalse(ShelfLook.KON.light)
+    }
+
+    @Test
+    @Config(qualifiers = "w851dp-h393dp-land-440dpi")
+    fun aLongMenuOnALowScreenHasTwoColumns() {
+        val done = ArrayList<String>()
+        val menu = ShelfMenu(activity).title("Game menu")
+        for (i in 0 until 17) menu.row("Row $i", if (i % 5 == 0) "On" else "") { done += "$i" }
+        val dialog = menu.onClosed { it?.invoke() }.show()
+        picture(dialog, "menu-long")
+        press(dialog, KeyEvent.KEYCODE_DPAD_LEFT) // already in the first column
+        press(dialog, KeyEvent.KEYCODE_DPAD_DOWN)
+        press(dialog, KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(dialog, KeyEvent.KEYCODE_BUTTON_A)
+        assertEquals(listOf("10"), done) // nine rows in the first column, the second of the other
     }
 }

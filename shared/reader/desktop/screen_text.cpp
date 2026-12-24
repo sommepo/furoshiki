@@ -74,12 +74,14 @@ std::optional<PresentedLine> PresentedLine::Join(const QList<PresentedLine>& lin
     }
     PresentedLine out = lines.last();
     out.first_backlog_id = lines.first().backlog_id;
+    out.joined.clear();
     out.line.audio_position = lines.first().line.audio_position;
     out.line.text.clear();
     out.line.ruby.clear();
     bool one_speaker = true;
     int code_points = 0;
     for (const PresentedLine& each : lines) {
+        out.joined.append(each.backlog_id);
         if (!out.line.text.isEmpty()) {
             out.line.text += u'\n';
             ++code_points;
@@ -96,6 +98,21 @@ std::optional<PresentedLine> PresentedLine::Join(const QList<PresentedLine>& lin
         out.line.speaker.clear();
     }
     return out;
+}
+
+bool PresentedLine::FollowEachOther(const QList<qint64>& ids, const QList<PresentedLine>& read) {
+    qsizetype matched = 0;
+    for (const PresentedLine& each : read) {
+        if (matched == ids.size()) {
+            break;
+        }
+        if (each.backlog_id == ids.at(matched)) {
+            ++matched;
+        } else if (matched > 0 && each.backlog_id != ids.at(matched - 1)) {
+            return false;
+        }
+    }
+    return matched == ids.size();
 }
 
 std::optional<ScreenLayout> ScreenLayout::FromJson(const QByteArray& json) {
@@ -238,6 +255,27 @@ PlacedText::Hit PlacedText::HitTest(const QPointF& point) const {
         return Hit{HitKind::Box, this, nullptr};
     }
     return Hit{};
+}
+
+PlacedText::Hit PlacedText::HitAmong(const QList<PlacedText>& texts, const QPointF& point) {
+    for (const PlacedText& text : texts) {
+        for (const Glyph& character : text.characters) {
+            if (Contains(character.drawn, point)) {
+                return Hit{HitKind::Character, &text, &character};
+            }
+        }
+    }
+    Hit box;
+    for (const PlacedText& text : texts) {
+        const Hit hit = text.HitTest(point);
+        if (hit.kind == HitKind::Character) {
+            return hit;
+        }
+        if (hit.kind == HitKind::Box && box.kind == HitKind::Outside) {
+            box = hit;
+        }
+    }
+    return box;
 }
 
 QList<QRectF> PlacedText::Marks(int first, int last) const {
@@ -385,9 +423,34 @@ bool Readable(const QString& text, int offset) {
 bool Drawn(const Word& word) {
     return !word.place.isNull();
 }
+
+bool Hiragana(QChar character) {
+    return character >= QChar(0x3041) && character <= QChar(0x309F);
+}
+
+/// Whether the two kana matched at `offset` are a particle and the start of the next word: 命がかかっている
+/// is が and かかっている, though がか is a word too. Only after a noun's last character (a letter
+/// that is no hiragana), only where the word after the particle ends at least two characters
+/// further than the pair, and never for the pairs that are commonly read together there.
+bool ParticleAlone(const QString& text, int offset, int length, const std::function<int(int, int)>& match) {
+    static const QString particles = QStringLiteral("がはをにでともへの");
+    static const QStringList together{
+        QStringLiteral("には"), QStringLiteral("にも"), QStringLiteral("にて"), QStringLiteral("では"),
+        QStringLiteral("でも"), QStringLiteral("です"), QStringLiteral("とは"), QStringLiteral("とも"),
+        QStringLiteral("とか"), QStringLiteral("との"), QStringLiteral("のは"), QStringLiteral("のが"),
+        QStringLiteral("のを"), QStringLiteral("のに"), QStringLiteral("ので"), QStringLiteral("のも"),
+        QStringLiteral("への"), QStringLiteral("もの"), QStringLiteral("がち"), QStringLiteral("のみ")};
+    if (length != 2 || offset < 1 || offset + 2 >= text.size() || !particles.contains(text.at(offset)) ||
+        !Hiragana(text.at(offset + 1)) || Hiragana(text.at(offset - 1)) ||
+        !(text.at(offset - 1).isLetter() || text.at(offset - 1).isLowSurrogate()) ||
+        together.contains(text.mid(offset, 2))) {
+        return false;
+    }
+    return match(offset + 1, 0) >= 3;
+}
 } // namespace
 
-QList<Span> Words(const QString& text, const std::function<int(int offset)>& match, int from) {
+QList<Span> Words(const QString& text, const std::function<int(int offset, int most)>& match, int from) {
     QList<Span> words;
     int offset = std::max(0, from);
     while (offset < text.size()) {
@@ -395,7 +458,10 @@ QList<Span> Words(const QString& text, const std::function<int(int offset)>& mat
             offset += UnitsAt(text, offset);
             continue;
         }
-        int length = match ? match(offset) : 0;
+        int length = match ? match(offset, 0) : 0;
+        if (match && ParticleAlone(text, offset, length, match)) {
+            length = std::min(match(offset, 1), 1);
+        }
         length = std::clamp(length, 0, static_cast<int>(text.size()) - offset);
         if (length <= 0) {
             length = UnitsAt(text, offset);

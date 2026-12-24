@@ -50,10 +50,6 @@ import org.citra.citra_emu.utils.PermissionsHandler
 import org.citra.citra_emu.utils.ViewUtils
 import org.citra.citra_emu.viewmodel.GamesViewModel
 import org.citra.citra_emu.viewmodel.HomeViewModel
-import org.citra.citra_emu.reader.ReaderSetup
-import org.citra.citra_emu.reader.ui.AnkiSetupActivity
-import org.citra.citra_emu.reader.ui.DictionaryManagerActivity
-import org.citra.citra_emu.reader.ui.ReaderSettingsActivity
 
 class SetupFragment : Fragment() {
     private var _binding: FragmentSetupBinding? = null
@@ -386,28 +382,6 @@ class SetupFragment : Fragment() {
                 }
             )
 
-            // Reader fork: what the reader asks at first, as in every reader app: save sync (for
-            // those who play on more than one device), a dictionary (what reading needs) and Anki
-            // (what cards need). Each can be passed and done later from the reader's settings.
-            add(
-                readerPage(
-                    R.drawable.ic_reader_book, R.string.reader_setup_dictionaries_title,
-                    R.string.reader_setup_dictionaries_description, R.drawable.ic_add,
-                    R.string.reader_setup_dictionaries_button, R.string.reader_setup_dictionaries_button_description,
-                    open = { Intent(requireContext(), DictionaryManagerActivity::class.java) },
-                    done = { ReaderSetup.hasDictionary(requireContext()) }
-                )
-            )
-            add(
-                readerPage(
-                    R.drawable.ic_reader_card, R.string.reader_setup_anki_title,
-                    R.string.reader_setup_anki_description, R.drawable.ic_settings,
-                    R.string.reader_setup_anki_button, R.string.reader_setup_anki_button_description,
-                    open = { Intent(requireContext(), AnkiSetupActivity::class.java) },
-                    done = { ReaderSetup.hasAnki(requireContext()) }
-                )
-            )
-
             add(
                 SetupPage(
                     R.drawable.ic_check,
@@ -544,53 +518,6 @@ class SetupFragment : Fragment() {
     }
 
     private lateinit var pageButtonCallback: SetupCallback
-
-    /**
-     * Reader fork: one of the reader's pages: a button that opens one of its screens ([open]),
-     * done when [done] says so. Nothing on it has to be done; Next passes it.
-     */
-    private fun readerPage(
-        icon: Int,
-        title: Int,
-        description: Int,
-        buttonIcon: Int,
-        buttonTitle: Int,
-        buttonDescription: Int,
-        open: () -> Intent,
-        done: () -> Boolean
-    ) = SetupPage(
-        icon,
-        title,
-        description,
-        0,
-        true,
-        R.string.text_continue,
-        pageButtons = listOf(
-            PageButton(
-                buttonIcon,
-                buttonTitle,
-                buttonDescription,
-                buttonAction = {
-                    pageButtonCallback = it
-                    startActivity(open())
-                },
-                buttonState = {
-                    if (done()) ButtonState.BUTTON_ACTION_COMPLETE else ButtonState.BUTTON_ACTION_INCOMPLETE
-                }
-            )
-        )
-    ) {
-        if (done()) PageState.PAGE_STEPS_COMPLETE else PageState.PAGE_STEPS_INCOMPLETE
-    }
-
-    // Reader fork: back from one of the reader's screens, which report nothing the way a file
-    // picker does: the page's button is looked at again.
-    override fun onResume() {
-        super.onResume()
-        if (_binding != null && ::pageButtonCallback.isInitialized) {
-            checkForButtonState.invoke()
-        }
-    }
 
     private fun updateNavigationButtons(position: Int) {
         if (position == 0) {

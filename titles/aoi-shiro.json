@@ -1,0 +1,21 @@
+{
+ "title": "アオイシロ",
+ "english": "Aoi Shiro",
+ "ids": [
+  "SLPM-66959"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v710",
+ "jiten": 157676,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 3.55,
+  "words": 305335,
+  "decks": [
+   157676
+  ],
+  "fetched": "2026-12-21"
+ }
+}

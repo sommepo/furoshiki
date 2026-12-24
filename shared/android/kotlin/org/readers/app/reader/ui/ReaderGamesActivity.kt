@@ -129,7 +129,7 @@ class ReaderGamesActivity : ReaderScreen() {
                 )
             }
             for (entry in index.orEmpty()) {
-                val bundled = bundledScript(entry.id)
+                val bundled = ScriptStore.bundled(entry, ReaderNative::bundledScript)
                 val user = folder.script(entry.id)
                 byId[entry.id] = Row(
                     entry.id, entry.title, entry.reads, entry.version, entry,
@@ -144,12 +144,6 @@ class ReaderGamesActivity : ReaderScreen() {
                 for (row in sorted) show(row)
             }
         }
-    }
-
-    private fun bundledScript(id: String): ByteArray? = try {
-        assets.open("${ReaderNative.PROFILE_ASSET_DIR}/$id.lua").use { it.readBytes() }
-    } catch (_: Exception) {
-        null
     }
 
     private fun stateText(row: Row): String = when (row.state) {
@@ -222,16 +216,7 @@ class ReaderGamesActivity : ReaderScreen() {
     private fun install(entry: ScriptStore.Entry) {
         status.text = getString(R.string.reader_scripts_installing, entry.title)
         worker.execute {
-            val result = runCatching {
-                val files = (listOf(entry.script) + entry.data).associate {
-                    it.file to ScriptStore.fetcher(ScriptStore.urlOf(it.file))
-                }.toMutableMap()
-                // The game's names dictionary, if it can be had: the script goes in without it.
-                entry.names?.let { names ->
-                    runCatching { ScriptStore.fetcher(ScriptStore.urlOf(names.file)) }.getOrNull()?.let { files[names.file] = it }
-                }
-                folder.install(entry, files)
-            }
+            val result = runCatching { ScriptStore.install(entry, folder) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 result.onSuccess {

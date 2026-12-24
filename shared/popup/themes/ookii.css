@@ -8,6 +8,7 @@
   --ground: rgba(22, 24, 30, 0.97); --text: #f4f3ee; --dim: #9c9fa8; --accent: #f2c14e; --rule: rgba(244, 243, 238, 0.14);
   --edge: var(--rule); --radius: 10px;
   --box: transparent; --box-pressed: rgba(244, 243, 238, 0.16); --sign: var(--text); --book: var(--accent);
+  --device-text: 17px; --device-headword: 30px; --device-small: 12px; --device-name: 22px; --device-about: 15px;
 }
 .popup { border: 1px solid var(--rule); padding: calc(16px * var(--scale)) calc(20px * var(--scale)); font-size: calc(17px * var(--scale)); line-height: 1.55; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5); font-feature-settings: "tnum" 1, "palt" 1; }
 .entry { padding: 2px 0 10px; }

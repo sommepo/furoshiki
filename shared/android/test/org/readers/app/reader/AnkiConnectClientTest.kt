@@ -230,6 +230,11 @@ class AnkiConnectClientTest {
         anki.showNotes(listOf(1700000000001L, 1700000000002L))
         assertEquals("guiBrowse", requests.last().getString("action"))
         assertEquals("nid:1700000000001,1700000000002", requests.last().getJSONObject("params").getString("query"))
+        // Refused while another request to the collection runs, so it is asked again.
+        stub.busyBrowses = 2
+        val earlier = stub.received("guiBrowse").size
+        anki.showNotes(listOf(1700000000001L))
+        assertEquals(earlier + 3, stub.received("guiBrowse").size)
         val before = requests.size
         anki.showNotes(emptyList())
         assertEquals("nothing to show, nothing asked", before, requests.size)
@@ -259,7 +264,7 @@ class AnkiConnectClientTest {
     fun sendsTheApiKeyOnlyInTheRequestBody() {
         stub.requiredKey = "secret"
         val refused = assertThrows(AnkiException::class.java) { client().deckNames() }
-        assertTrue(refused.message!!.contains("api key"))
+        assertTrue(refused.message!!.contains("API key"))
         assertEquals(listOf("Default", "日本語::Mining"), client("secret").deckNames())
         assertEquals("secret", requests.last().getString("key"))
     }
@@ -271,7 +276,7 @@ class AnkiConnectClientTest {
         val unreachable = assertThrows(AnkiException::class.java) {
             AnkiConnectClient("http://127.0.0.1:$port").deckNames()
         }
-        assertTrue(unreachable.message!!.contains("Cannot reach AnkiConnect"))
+        assertTrue(unreachable.message!!.contains("Couldn't reach AnkiConnect"))
         stub = AnkiConnectStub()
         stub.status = 500
         val failed = assertThrows(AnkiException::class.java) { client().deckNames() }

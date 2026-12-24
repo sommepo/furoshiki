@@ -1,0 +1,644 @@
+{
+ "source": {
+  "vndb": "v700",
+  "fetched": "2026-12-22"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c3681",
+   "kind": "person",
+   "name": "ライナー・バルセルト",
+   "reading": "ライナー・バルセルト",
+   "romaji": "Lyner Barsett",
+   "aliases": [
+    {
+     "text": "ライナー",
+     "reading": "ライナー"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13035",
+   "kind": "person",
+   "name": "どんすけ",
+   "reading": "どんすけ",
+   "romaji": "Don Leon",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13037",
+   "kind": "person",
+   "name": "波摩",
+   "reading": "はま",
+   "romaji": "Hama",
+   "aliases": [
+    {
+     "text": "はま",
+     "reading": "はま"
+    },
+    {
+     "text": "ハマ",
+     "reading": "ハマ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13038",
+   "kind": "person",
+   "name": "ジャック・ハミルトン",
+   "reading": "ジャック・ハミルトン",
+   "romaji": "Jack Hamilton",
+   "aliases": [
+    {
+     "text": "ジャック",
+     "reading": "ジャック"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13039",
+   "kind": "person",
+   "name": "クルシェ・エレンディア",
+   "reading": "クルシェ・エレンディア",
+   "romaji": "Krusche Elendia",
+   "aliases": [
+    {
+     "text": "クルシェ",
+     "reading": "クルシェ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13045",
+   "kind": "person",
+   "name": "ラードルフ・シュナイゼン",
+   "reading": "ラードルフ・シュナイゼン",
+   "romaji": "Radolf Schneizen",
+   "aliases": [
+    {
+     "text": "ラードルフ",
+     "reading": "ラードルフ"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c3682",
+   "kind": "person",
+   "name": "オリカ・ネストミール",
+   "reading": "オリカ・ネストミール",
+   "romaji": "Aurica Nestmile",
+   "aliases": [
+    {
+     "text": "オリカ",
+     "reading": "オリカ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c3683",
+   "kind": "person",
+   "name": "彌紗・アルトセルク・リューン",
+   "reading": "みしゃ・アルトセルク・リューン",
+   "romaji": "Misha Arsellec Lune",
+   "aliases": [
+    {
+     "text": "ミシャ",
+     "reading": "ミシャ"
+    },
+    {
+     "text": "彌紗",
+     "reading": "みしゃ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c3684",
+   "kind": "person",
+   "name": "シュレリア",
+   "reading": "シュレリア",
+   "romaji": "Shurelia",
+   "aliases": [
+    {
+     "text": "エオリア",
+     "reading": "エオリア"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13031",
+   "kind": "person",
+   "name": "亜耶乃・ライザー・エルデューク",
+   "reading": "あやの・ライザー・エルデューク",
+   "romaji": "Ayano Raizer Elduke",
+   "aliases": [
+    {
+     "text": "アヤノ",
+     "reading": "アヤノ"
+    },
+    {
+     "text": "亜耶乃",
+     "reading": "あやの"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13032",
+   "kind": "person",
+   "name": "絢胤 箕嵩",
+   "family": "絢胤",
+   "given": "箕嵩",
+   "reading": "あやたね みちたか",
+   "family_reading": "あやたね",
+   "given_reading": "みちたか",
+   "romaji": "Ayatane Michitaka",
+   "aliases": [
+    {
+     "text": "アヤタネ・ミチタカ",
+     "reading": "アヤタネ・ミチタカ"
+    },
+    {
+     "text": "アヤタネ",
+     "reading": "アヤタネ"
+    },
+    {
+     "text": "絢胤",
+     "reading": "あやたね"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13033",
+   "kind": "person",
+   "name": "ボルド・レード",
+   "reading": "ボルド・レード",
+   "romaji": "Bourd Rade",
+   "aliases": [
+    {
+     "text": "ボルド",
+     "reading": "ボルド"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13034",
+   "kind": "person",
+   "name": "クレア・ブランチ",
+   "reading": "クレア・ブランチ",
+   "romaji": "Claire Branch",
+   "aliases": [
+    {
+     "text": "クレア",
+     "reading": "クレア"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13036",
+   "kind": "person",
+   "name": "フラウト・ロス・ロリア",
+   "reading": "フラウト・ロス・ロリア",
+   "romaji": "Flute Ross Loria",
+   "aliases": [
+    {
+     "text": "フラウト",
+     "reading": "フラウト"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13040",
+   "kind": "person",
+   "name": "レアード・バルセルト",
+   "reading": "レアード・バルセルト",
+   "romaji": "Leard Barsett",
+   "aliases": [
+    {
+     "text": "レアード",
+     "reading": "レアード"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13041",
+   "kind": "person",
+   "name": "リルラ・ロス・レーテル",
+   "reading": "リルラ・ロス・レーテル",
+   "romaji": "Lyra Ross Reitel",
+   "aliases": [
+    {
+     "text": "リルラ",
+     "reading": "リルラ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13042",
+   "kind": "person",
+   "name": "メイメイ",
+   "reading": "メイメイ",
+   "romaji": "Mei Mei",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13043",
+   "kind": "person",
+   "name": "ミュール",
+   "reading": "ミュール",
+   "romaji": "Mir",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c13044",
+   "kind": "person",
+   "name": "スピカ・ニール",
+   "reading": "スピカ・ニール",
+   "romaji": "Spica Neal",
+   "aliases": [
+    {
+     "text": "スピカ",
+     "reading": "スピカ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13050",
+   "kind": "person",
+   "name": "タスティエーラ・デ・ルゥ",
+   "reading": "タスティエーラ・デ・ルゥ",
+   "romaji": "Tastiella de Lu",
+   "aliases": [
+    {
+     "text": "タスティエーラ",
+     "reading": "タスティエーラ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13051",
+   "kind": "person",
+   "name": "ファルス司祭",
+   "romaji": "Bishop Falss",
+   "aliases": [
+    {
+     "text": "ファルス",
+     "reading": "ファルス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "ファルスしさい"
+  },
+  {
+   "id": "c13053",
+   "kind": "person",
+   "name": "ガルツベルン・ルク・ラルド",
+   "reading": "ガルツベルン・ルク・ラルド",
+   "romaji": "Garzburn",
+   "aliases": [
+    {
+     "text": "ガルツベルン",
+     "reading": "ガルツベルン"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:platina",
+   "kind": "place",
+   "name": "プラティナ",
+   "reading": "プラティナ",
+   "romaji": "Platina",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:nemo",
+   "kind": "place",
+   "name": "ネモ",
+   "reading": "ネモ",
+   "romaji": "Nemo",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:hotaru-yokocho",
+   "kind": "place",
+   "name": "ほたる横丁",
+   "reading": "ほたるよこちょう",
+   "romaji": "Hotaru Yokocho (Firefly Alley)",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:horus-no-tsubasa",
+   "kind": "place",
+   "name": "ホルスの翼",
+   "reading": "ホルスのつばさ",
+   "romaji": "Wings of Horus",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:silva-horn",
+   "kind": "place",
+   "name": "シルヴァホルン",
+   "reading": "シルヴァホルン",
+   "romaji": "Silvahorn",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:crescent-chronicle",
+   "kind": "place",
+   "name": "クレセントクロニクル",
+   "reading": "クレセントクロニクル",
+   "romaji": "Crescent Chronicle",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:blast-line",
+   "kind": "place",
+   "name": "ブラストライン",
+   "reading": "ブラストライン",
+   "romaji": "Blast Line",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shito-no-saidan",
+   "kind": "place",
+   "name": "使徒の祭壇",
+   "reading": "しとのさいだん",
+   "romaji": "Apostles' Altar",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:cosmosphere",
+   "kind": "place",
+   "name": "コスモスフィア",
+   "reading": "コスモスフィア",
+   "romaji": "Cosmosphere",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:ar-tonelico",
+   "kind": "thing",
+   "name": "アルトネリコ",
+   "reading": "アルトネリコ",
+   "romaji": "Ar tonelico",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:reyvateil",
+   "kind": "thing",
+   "name": "レーヴァテイル",
+   "reading": "レーヴァテイル",
+   "romaji": "Reyvateil",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:hymnos",
+   "kind": "thing",
+   "name": "ヒュムノス",
+   "reading": "ヒュムノス",
+   "romaji": "Hymnos",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:hymne-crystal",
+   "kind": "thing",
+   "name": "ヒュムネクリスタル",
+   "reading": "ヒュムネクリスタル",
+   "romaji": "Hymn Crystal",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:tenpa",
+   "kind": "thing",
+   "name": "天覇",
+   "reading": "てんぱ",
+   "romaji": "Tenba",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:el-elemia-kyoukai",
+   "kind": "thing",
+   "name": "エル・エレミア教会",
+   "reading": "エル・エレミアきょうかい",
+   "romaji": "Church of El Elemia",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:grathnode",
+   "kind": "thing",
+   "name": "グラスノ結晶",
+   "reading": "グラスノけっしょう",
+   "romaji": "Grathnode crystal",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:grathmeld",
+   "kind": "thing",
+   "name": "グラスメルク",
+   "reading": "グラスメルク",
+   "romaji": "Grathmeld",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:uta-mahou",
+   "kind": "thing",
+   "name": "詩魔法",
+   "reading": "うたまほう",
+   "romaji": "Song Magic",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:teru-zoku",
+   "kind": "thing",
+   "name": "テル族",
+   "reading": "テルぞく",
+   "romaji": "Teru tribe",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:shouseki",
+   "kind": "thing",
+   "name": "唄石",
+   "reading": "しょうせき",
+   "romaji": "song stone",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:horus-no-tami",
+   "kind": "thing",
+   "name": "ホルスの民",
+   "reading": "ホルスのたみ",
+   "romaji": "people of Horus",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

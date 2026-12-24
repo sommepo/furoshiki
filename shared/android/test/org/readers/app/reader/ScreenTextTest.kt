@@ -206,6 +206,31 @@ class ScreenTextTest {
     }
 
     @Test
+    fun aTextThatGoesOnInAnothersRowKeepsItsFirstCharacter() {
+        val geometry = ScreenGeometry(1600, 2000, listOf(Area(0f, 0f, 1600f, 960f)), emptyList())
+        fun two(text: String, sequence: Long, left: Int) = PlacedText.place(
+            presented(line(text, sequence)),
+            ScreenLayout.fromJson(
+                """{"window":"w","seq":$sequence,"space":[400,240],"glyphs":[[$left,191,16,21],[${left + 16},191,16,21]]}"""
+            )!!,
+            geometry
+        ).single()
+        val first = two("あい", 1, 40)
+        val second = two("うえ", 2, 72)
+        // う is drawn where い, the end of the first text's row, has room for a finger.
+        val x = 74f * 4
+        val y = 201f * 4
+        assertTrue(first.hit(x, y) is PlacedText.Hit.OnCharacter)
+        val hit = PlacedText.hitAmong(listOf(first, second), x, y) as PlacedText.Hit.OnCharacter
+        assertSame(second, hit.text)
+        assertEquals(0, hit.character.offset)
+        // The room is still there where nothing else is drawn.
+        val beside = PlacedText.hitAmong(listOf(first, second), 34f * 4, y) as PlacedText.Hit.OnCharacter
+        assertSame(first, beside.text)
+        assertSame(PlacedText.Hit.Outside, PlacedText.hitAmong(listOf(first, second), 300f * 4, 100f * 4))
+    }
+
+    @Test
     fun theTextBoxTakesWhatIsNotACharacterAndNothingElseDoes() {
         val placed = placedAtFour().single()
         // Inside the box, away from the characters: the box, not the game.

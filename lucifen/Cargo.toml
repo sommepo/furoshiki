@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+exclude = ["corekit"]
+members = [
+    "reader/engine",
+    "Source/Cores/shinki.emu.lucifen",
+    "Source/Families/shinki-emu-lucifen",
+    "Source/Families/shinki-emu-lucifen-formats",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.99"
+version = "0.1.0"
+
+[workspace.dependencies]
+encoding_rs = "0.8.42"
+kira = { version = "=0.12.5", default-features = false }
+object = { version = "0.40.0", default-features = false, features = ["read"] }
+roukaku-core = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "8dc46b48f6eff85486159d110170aab8c3298ded" }
+roukaku-byte-source = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "8dc46b48f6eff85486159d110170aab8c3298ded" }
+roukaku-media-core = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "8dc46b48f6eff85486159d110170aab8c3298ded" }
+roukaku-platform = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "8dc46b48f6eff85486159d110170aab8c3298ded" }
+roukaku-text = { git = "https://github.com/Project-Shinkirou/RoukakuEngine", rev = "8dc46b48f6eff85486159d110170aab8c3298ded" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+shinki-emu-abi = { path = "corekit/Source/FamilyApi/shinki-emu-abi" }
+shinki-emu-build = { path = "corekit/Source/Tools/shinki-emu-build" }
+shinki-emu-lucifen-formats = { path = "Source/Families/shinki-emu-lucifen-formats" }
+shinki-emu-sdk = { path = "corekit/Source/SDK/shinki-emu-sdk", default-features = false }
+tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["formatting"] }

@@ -46,9 +46,6 @@ data class ProfileInfo(
  * custom overrides in app storage.
  */
 object ReaderCatalog {
-    /** A game's script: named after its ID, as the console writes it ([Console.GAME_ID]). */
-    private val PROFILE_NAME get() = Regex(Console.GAME_ID.pattern.let { "($it)\\.lua" })
-
     /** Enough of a profile to hold the comments it begins with. */
     private const val HEAD_BYTES = 4096
 
@@ -67,43 +64,15 @@ object ReaderCatalog {
     @Volatile
     private var buttonsSaid: Map<String, List<String>>? = null
 
-    /**
-     * Reads the lines "-- reader: <key> <value>" among the comments a profile begins with:
-     * title, reads, version, audio, touch, buttons and console. Other lines, and other keys, are
-     * passed over.
-     */
+    /** What a script says of itself (shared/scripts/script_store.h, Describe). */
     fun describe(titleId: String, source: String, own: Boolean): ProfileInfo {
-        val said = HashMap<String, String>()
-        for (raw in source.lineSequence()) {
-            val line = raw.trim()
-            if (line.isEmpty()) continue
-            if (!line.startsWith("--")) break
-            val text = line.removePrefix("--").trim()
-            if (!text.startsWith("reader:")) continue
-            val words = text.removePrefix("reader:").trim()
-            val key = words.substringBefore(' ')
-            val value = words.substringAfter(' ', "").trim()
-            if (value.isNotEmpty()) said.putIfAbsent(key, value)
-        }
-        return ProfileInfo(
-            titleId,
-            said["title"] ?: titleId,
-            said["reads"].orEmpty(),
-            said["version"].orEmpty(),
-            own,
-            said["audio"].orEmpty().lowercase(),
-            said["touch"].orEmpty().lowercase().takeIf { it == TOUCH_GAME || it == TOUCH_PRESS }.orEmpty(),
-            said["buttons"].orEmpty().lowercase().split(' ').filter { it.isNotBlank() },
-            said["console"].orEmpty().lowercase()
-        )
+        val said = NativeLogic.scriptDescription(source)
+        return ProfileInfo(titleId, said[0].ifEmpty { titleId }, said[1], said[2], own, said[3], said[4],
+            said[5].split(' ').filter { it.isNotEmpty() }, said[6])
     }
 
-    /** Documentation filenames that are never game IDs, even for engines with word-like IDs. */
-    private val RESERVED_NAMES = setOf("README", "LICENSE", "LICENCE", "COPYING", "NOTICE", "CHANGELOG")
-
-    /** The title ID a profile file of this name is for, or null when it is not a profile. */
-    fun titleIdOf(fileName: String): String? =
-        PROFILE_NAME.matchEntire(fileName)?.groupValues?.get(1)?.takeUnless { it.uppercase() in RESERVED_NAMES }
+    /** The title ID a script file of this name is for, or null when it is no game's script. */
+    fun titleIdOf(fileName: String): String? = NativeLogic.scriptTitleId(fileName, Console.GAME_ID.pattern)
 
     /** Returns all games with an available profile, sorted by title; custom profiles override bundled ones. */
     fun games(context: Context): List<ProfileInfo> {

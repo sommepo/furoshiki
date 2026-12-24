@@ -3,7 +3,7 @@
   "vndb": "v2002",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "readings": {
   "鳳凰院": "ほうおういん",
   "凶真": "きょうま"
@@ -58,19 +58,29 @@
      "reading": "じょしゅ"
     },
     {
-     "text": "栗悟飯とカメハメ波"
+     "text": "栗悟飯とカメハメ波",
+     "reading": "くりごはんとカメハメは"
     },
     {
-     "text": "＠ちゃんねらークリス"
+     "text": "＠ちゃんねらークリス",
+     "reading": "アットちゃんねらークリス"
+    },
+    {
+     "text": "クリスティーナ",
+     "reading": "クリスティーナ"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:栗悟飯とカメハメ波",
-    "alias:＠ちゃんねらークリス"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "栗悟飯とカメハメ波",
+     "＠ちゃんねらークリス",
+     "クリスティーナ"
+    ]
+   }
   },
   {
    "id": "c6491",
@@ -113,15 +123,19 @@
      "reading": "バイトせんし"
     },
     {
-     "text": "橋田 鈴"
+     "text": "橋田 鈴",
+     "reading": "はしだ すず"
     }
    ],
    "role": "primary",
    "sex": "f",
    "spoiler": 0,
-   "needs_check": [
-    "alias:橋田 鈴"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "橋田 鈴"
+    ]
+   }
   },
   {
    "id": "c6493",
@@ -214,15 +228,19 @@
      "reading": "ルカニャン"
     },
     {
-     "text": "ルカ子"
+     "text": "ルカ子",
+     "reading": "るかこ"
     }
    ],
    "role": "primary",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "alias:ルカ子"
-   ]
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "ルカ子"
+    ]
+   }
   },
   {
    "id": "c15469",
@@ -280,20 +298,33 @@
   {
    "id": "c24993",
    "kind": "person",
-   "name": "中鉢博士",
+   "name": "ドクター中鉢",
+   "reading": "ドクターなかばち",
    "romaji": "Doctor Nakabachi",
    "aliases": [
     {
-     "text": "牧瀬 章一"
+     "text": "牧瀬 章一",
+     "reading": "まきせ しょういち"
+    },
+    {
+     "text": "中鉢",
+     "reading": "なかばち"
     }
    ],
    "role": "appears",
    "sex": "m",
    "spoiler": 0,
-   "needs_check": [
-    "reading",
-    "alias:牧瀬 章一"
-   ]
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name",
+     "reading"
+    ],
+    "aliases": [
+     "牧瀬 章一",
+     "中鉢"
+    ]
+   }
   },
   {
    "id": "c24994",
@@ -538,15 +569,13 @@
    "id": "thing:ibn-5100",
    "kind": "thing",
    "name": "IBN 5100",
-   "reading": "アイビーエヌごーいちまるまる",
+   "reading": "アイビーエヌごせんひゃく",
    "romaji": "IBN 5100",
    "aliases": [],
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "thing:world-line",
@@ -599,6 +628,30 @@
    "name": "うーぱ",
    "reading": "うーぱ",
    "romaji": "Upa",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:rounder",
+   "kind": "thing",
+   "name": "ラウンダー",
+   "reading": "ラウンダー",
+   "romaji": "Rounder",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "thing:attractor-field",
+   "kind": "thing",
+   "name": "アトラクタフィールド",
+   "reading": "アトラクタフィールド",
+   "romaji": "Attractor Field",
    "aliases": [],
    "role": null,
    "sex": null,

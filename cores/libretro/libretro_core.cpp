@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -1127,6 +1128,34 @@ bool MakeFramebuffer() {
     gl.Clear(GL_COLOR_BUFFER_BIT);
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
     return ok;
+}
+
+/// A core that raises its resolution while it plays says so (SET_SYSTEM_AV_INFO) and draws a
+/// larger picture from its next frame on. The framebuffer keeps its name, which the core may have
+/// asked for only once: its texture and depth buffer are given the new size.
+void GrowFramebuffer() {
+    const int width = static_cast<int>(g_av.geometry.max_width), height = static_cast<int>(g_av.geometry.max_height);
+    if (g_fbo == 0 || (width <= g_fbo_width && height <= g_fbo_height)) {
+        return;
+    }
+    g_fbo_width = std::max(width, g_fbo_width);
+    g_fbo_height = std::max(height, g_fbo_height);
+    GLint texture = 0, unpack = 0, depth = 0;
+    gl.GetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    gl.GetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+    gl.GetIntegerv(GL_RENDERBUFFER_BINDING, &depth);
+    gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    gl.BindTexture(GL_TEXTURE_2D, g_fbo_texture);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, g_fbo_width, g_fbo_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    if (g_fbo_depth != 0) {
+        gl.BindRenderbuffer(GL_RENDERBUFFER, g_fbo_depth);
+        gl.RenderbufferStorage(GL_RENDERBUFFER, g_hw.stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24, g_fbo_width,
+                               g_fbo_height);
+    }
+    gl.BindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(depth));
+    gl.BindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+    gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+    Log(READER_CORE_LOG_INFO, "the picture grew to " + std::to_string(g_fbo_width) + "x" + std::to_string(g_fbo_height));
 }
 
 // The CRT picture: the shared shader (reader/core/crt.h), as Station Reader's display draws it,
@@ -2406,6 +2435,12 @@ void InitRetro() {
 /// Whether the window the program gave is one a picture can be made in here: asked before the
 /// game is loaded, since a core may not take being unloaded before its first frame (PPSSPP
 /// loads on a thread of its own that only its frames wait for).
+/// A path the program gave, which is UTF-8 on Windows too. No std::u8string: PPSSPP's and Flycast's
+/// Android builds compile this file as C++17.
+std::filesystem::path PathOf(const std::string& utf8) {
+    return std::filesystem::u8path(utf8);
+}
+
 bool WindowUsable() {
     std::scoped_lock lock{g_window_mutex};
 #if defined(READER_LIBRETRO_ANDROID)
@@ -2435,8 +2470,13 @@ void GameThread(std::string path) {
     game.path = path.c_str();
     std::vector<char> contents;
     if (!system.need_fullpath) {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(PathOf(path), std::ios::binary);
         contents.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        if (contents.empty()) {
+            Log(READER_CORE_LOG_ERROR, "libretro: the game's file could not be read: " + path);
+            Stopped();
+            return;
+        }
         game.data = contents.data();
         game.size = contents.size();
     }
@@ -2446,7 +2486,8 @@ void GameThread(std::string path) {
     g_vulkan_negotiation = nullptr;
 #endif
     if (!retro_load_game(&game)) {
-        Log(READER_CORE_LOG_ERROR, "libretro: the game did not load: " + path);
+        Log(g_glue->says_why_not_loaded ? READER_CORE_LOG_WARNING : READER_CORE_LOG_ERROR,
+            "libretro: the game did not load: " + path);
         Stopped();
         return;
     }
@@ -2513,12 +2554,17 @@ void GameThread(std::string path) {
     uint64_t frames = 0;
     FinerTimers finer_timers;
     PaceAccount account;
+    bool rested = false;
     while (!g_quit.load()) {
         RunQueued();
         g_run_audio_frames = 0;
+        GrowFramebuffer();
         const auto began = Clock::now();
         if (!g_paused.load()) {
             retro_run();
+            rested = false;
+        } else if (!std::exchange(rested, true) && g_glue->game_paused != nullptr) {
+            g_glue->game_paused();
         }
         const auto ran = Clock::now();
         if (++frames % 120 == 0) {
@@ -2818,6 +2864,11 @@ int32_t LoadStateSlot(int32_t slot) {
         if (g_running && ReaderCore::StateFile::Read(StatePath(slot), LargestState(), state, why)) {
             loaded = retro_unserialize(state.data(), state.size());
             why = loaded ? "" : "the emulator did not take it";
+            if (!loaded && g_glue->state_problem != nullptr) {
+                if (std::string problem = g_glue->state_problem(state); !problem.empty()) {
+                    why = std::move(problem);
+                }
+            }
         }
         if (loaded && HOST_HAS(state_loaded)) {
             g_host->state_loaded(g_host->user);
@@ -3098,9 +3149,10 @@ std::string CoreFolder() {
     HMODULE module = nullptr;
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            reinterpret_cast<LPCSTR>(&CoreFolder), &module)) {
-        char name[MAX_PATH] = {};
-        const DWORD size = GetModuleFileNameA(module, name, MAX_PATH);
-        file.assign(name, size);
+        wchar_t name[MAX_PATH] = {};
+        const DWORD size = GetModuleFileNameW(module, name, MAX_PATH);
+        const auto utf8 = std::filesystem::path(std::wstring(name, size)).u8string();
+        file.assign(utf8.begin(), utf8.end());
     }
 #elif defined(__linux__)
     Dl_info info{};

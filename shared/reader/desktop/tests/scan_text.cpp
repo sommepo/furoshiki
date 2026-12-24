@@ -51,3 +51,32 @@ TEST_CASE("ScanText: a lookup reads across the line's breaks", "[reader][scan]")
     REQUIRE(ruled.text == QStringLiteral("ありがとう"));
     REQUIRE(ruled.SourceLength(5) == 7);
 }
+
+TEST_CASE("ScanText: a lookup in a choice stops at the end of its answer", "[reader][scan]") {
+    TextLine line;
+    line.text = QStringLiteral("はい\nいいえ\r\nもう一度");
+    for (const QString& channel : {ChannelChoice(), ChannelMenu()}) {
+        line.channel = channel;
+        REQUIRE(ScanText::ForLookup(line, 0, {}).text == QStringLiteral("はい"));
+        REQUIRE(ScanText::ForLookup(line, 1, {}).text == QStringLiteral("い"));
+        REQUIRE(ScanText::ForLookup(line, 3, {}).text == QStringLiteral("いいえ"));
+        REQUIRE(ScanText::ForLookup(line, 8, {}).text == QStringLiteral("もう一度"));
+        // On the break itself there is nothing to look up.
+        REQUIRE(ScanText::ForLookup(line, 2, {}).text.isEmpty());
+        // A limit of the caller's shortens it further and never takes it past the answer.
+        REQUIRE(ScanText::ForLookup(line, 3, {}, 2).text == QStringLiteral("いい"));
+        REQUIRE(ScanText::ForLookup(line, 0, {}, 16).text == QStringLiteral("はい"));
+    }
+}
+
+TEST_CASE("ScanText: a lookup in dialogue goes on over a wrap", "[reader][scan]") {
+    TextLine line;
+    line.channel = ChannelDialogue();
+    line.text = QStringLiteral("なり……住\n宅が");
+    const int at = static_cast<int>(line.text.indexOf(u'住'));
+    const ScanText::Replaced wrapped = ScanText::ForLookup(line, at, {});
+    REQUIRE(wrapped.text == QStringLiteral("住宅が"));
+    REQUIRE(wrapped.SourceLength(2) == 3);
+    // The limit counts the line's characters, the break with them.
+    REQUIRE(ScanText::ForLookup(line, at, {}, 3).text == QStringLiteral("住宅"));
+}

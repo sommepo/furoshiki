@@ -7,7 +7,7 @@
    "https://altema.jp/silenthill2/story"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:james-sunderland",
@@ -289,9 +289,7 @@
    "role": null,
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "place:wood-side-apartments",

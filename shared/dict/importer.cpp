@@ -697,7 +697,7 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
             throw Failure{error.what()};
         }
         if (!Json::Parse(index_text, index) || index.type != Json::Value::Type::Object) {
-            throw Failure{"Couldn't read the dictionary's index.json. Download the dictionary again"};
+            throw Failure{"Couldn't read this dictionary file. Download the dictionary again"};
         }
         std::string title = index.String("title");
         const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };

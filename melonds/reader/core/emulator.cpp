@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <unordered_map>
@@ -274,7 +275,7 @@ std::string GameTitle() {
 }
 
 bool IdentifyFile(const std::string& path, std::string& id, std::string& title) {
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
     char header[0x200];
     if (!file.read(header, sizeof(header))) {
         return false;

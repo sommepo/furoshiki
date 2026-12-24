@@ -17,7 +17,7 @@ class ReaderBacklogActivity : ReaderScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val game = intent.getStringExtra(EXTRA_GAME) ?: ReaderSession.gameKey
-        backlog = BacklogView(this, game, textScale = 1.45f, offerAnkiSetup = { message -> offerAnkiSetup(message) }) {
+        backlog = BacklogView(this, game, textScale = 1.45f, search = intent.getStringExtra(EXTRA_SEARCH).orEmpty(), offerAnkiSetup = { message -> offerAnkiSetup(message) }) {
             startActivity(android.content.Intent(this, DictionaryManagerActivity::class.java))
         }
         content.addView(backlog, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -171,6 +171,9 @@ class ReaderBacklogActivity : ReaderScreen() {
 
     companion object {
         const val EXTRA_GAME = "game"
+
+        /** What its search field starts with. */
+        const val EXTRA_SEARCH = "search"
 
         /** The backlog screen that is open, for the key that opens it, moves it and closes it. */
         var current: ReaderBacklogActivity? = null

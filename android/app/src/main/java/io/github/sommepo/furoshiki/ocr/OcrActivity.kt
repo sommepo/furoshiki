@@ -63,6 +63,12 @@ class OcrActivity : ReaderScreen() {
     private var games: List<Listed> = emptyList()
     private val folded = HashSet<String>()
 
+    /** The consoles folded by hand among a search's results, which start open. */
+    private val foldedResults = HashSet<String>()
+    private var resultsOf = ""
+
+    private fun foldedNow() = if (query.isNotEmpty()) foldedResults else folded
+
     private sealed class Item {
         data class Head(val key: String, val games: List<Listed>) : Item()
         data class Row(val game: Listed) : Item()
@@ -277,13 +283,17 @@ class OcrActivity : ReaderScreen() {
         items.clear()
         if (tab == GAMES) {
             val narrowed = query.isNotEmpty()
+            if (resultsOf != query) {
+                resultsOf = query
+                foldedResults.clear()
+            }
             val listed = games.filter { passes(it) }
             val order = Places.CORES.keys.toList() + AppTitles.CONSOLE + ""
             for (key in order + listed.map { it.console }.distinct().filter { it !in order }) {
                 val inside = listed.filter { it.console == key }
                 if (inside.isEmpty()) continue
                 items += Item.Head(key, inside)
-                if (narrowed || key !in folded) inside.forEach { items += Item.Row(it) }
+                if (key !in foldedNow()) inside.forEach { items += Item.Row(it) }
             }
             say(when {
                 items.isNotEmpty() -> ""
@@ -425,7 +435,7 @@ class OcrActivity : ReaderScreen() {
             .setNegativeButton(android.R.string.cancel, null))
     }
 
-    /** The OCR helper's address and token, typed; left empty, the one the paired home server names. */
+    /** The OCR service's address and token, typed; left empty, the one the paired home server names. */
     private fun typeAddress() {
         val settings = OcrSettings.read(this)
         val named = serviceNamed()
@@ -623,15 +633,12 @@ class OcrActivity : ReaderScreen() {
     }
 
     private fun bindHead(head: ListParts.Heading, item: Item.Head) {
-        val narrowed = query.isNotEmpty()
-        val open = narrowed || item.key !in folded
-        head.open(open)
+        head.open(item.key !in foldedNow())
         head.name.text = consoleName(item.key)
         head.contentDescription = consoleName(item.key)
         head.count.text = getString(R.string.ocr_section_on, item.games.count { it.game.on }, item.games.size)
         head.setOnClickListener {
-            if (narrowed) return@setOnClickListener
-            if (item.key in folded) folded.remove(item.key) else folded.add(item.key)
+            if (!foldedNow().remove(item.key)) foldedNow().add(item.key)
             show()
         }
     }

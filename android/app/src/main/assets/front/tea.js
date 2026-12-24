@@ -30,7 +30,7 @@ window.Tea = (() => {
   let canvas = null, pen = null, tiles = [], colours = null, coloured = 0, light = false, strength = 0;
   let dim = null, rail = 0, seconds = 0, last = 0, timer = 0, asked = 0;
 
-  const still = () => !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = () => document.documentElement.classList.contains('still');
 
   /** A tile's width as a share of its side, and whether it shows its back. */
   function face(own) {

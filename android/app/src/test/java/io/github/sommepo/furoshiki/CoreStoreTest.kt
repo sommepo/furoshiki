@@ -9,6 +9,7 @@ import java.security.Signature
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,47 +35,74 @@ class CoreStoreTest {
         ]}
     """.trimIndent()
 
-    @Test
-    fun readsTheIndexNewestFirst() {
-        val cores = CoreStore.parseIndex(index())
-        assertEquals(1, cores.size)
-        assertEquals(listOf(5, 4, 3), cores[0].releases.map { it.revision })
-    }
+    private val cases = JSONObject(File("../../shared/testdata/cores.json").readText())
 
+    private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+    private fun JSONArray.arrays() = List(length()) { getJSONArray(it) }
+
+    /** The rules are tested in C++ (shared/cores/tests/core_store.cpp): here, that they arrive in Kotlin whole. */
     @Test
-    fun refusesANewerFormat() {
-        try {
-            CoreStore.parseIndex(index(format = 2))
-            fail()
-        } catch (e: CoreStore.CoreError) {
-            assertEquals("Update Furoshiki to see newer cores.", e.message)
+    fun readsTheListAndPicksAsTheSharedCasesSay() {
+        val list = CoreStore.parseIndex(cases.getJSONObject("index").getString("text"))
+        val wanted = cases.getJSONObject("index").getJSONArray("cores").objects()
+        assertEquals(wanted.size, list.size)
+        for ((want, core) in wanted.zip(list)) {
+            assertEquals(
+                listOf("id", "console", "kind", "name", "system", "short_name", "licence", "source_url", "runs_on", "saves_note").map(want::getString),
+                listOf(core.id, core.console, core.kind, core.name, core.system, core.shortName, core.licence, core.sourceUrl, core.runsOn, core.savesNote)
+            )
+            val releases = want.getJSONArray("releases").objects().map { r ->
+                val downloads = r.getJSONObject("platforms")
+                CoreStore.Release(
+                    r.getInt("revision"), r.getInt("api_version"), r.getString("min_program"), r.getString("upstream_version"),
+                    r.getString("source_commit"), r.getString("notes"),
+                    downloads.keys().asSequence().associateWith { name ->
+                        downloads.getJSONArray(name).let { CoreStore.Asset(it.getString(0), it.getLong(1), it.getLong(2), it.getString(3)) }
+                    }
+                )
+            }
+            assertEquals(releases, core.releases)
+        }
+        for (case in cases.getJSONArray("refused").arrays()) {
+            assertEquals(case.getString(1), coreError { CoreStore.parseIndex(case.getString(0)) })
+        }
+        for (case in cases.getJSONArray("pick").objects()) {
+            val pick = CoreStore.pick(list.first { it.id == case.getString("core") }, case.getString("platform"), case.getString("program"))
+            assertEquals("$case", case.getInt("revision"), pick.release?.revision ?: 0)
+            assertEquals("$case", case.getString("needs"), pick.needsProgram)
+            assertEquals("$case", pick.release?.platforms?.get(case.getString("platform")), pick.asset)
         }
     }
 
     @Test
-    fun picksTheNewestThisProgramRuns() {
-        val core = CoreStore.parseIndex(index())[0]
-        val old = CoreStore.pick(core, "android-arm64", "0.7.3")
-        assertEquals(4, old.release?.revision)
-        assertEquals("0.9.0", old.needsProgram)
-        assertEquals(5, CoreStore.pick(core, "android-arm64", "dev").release?.revision)
-        assertNull(CoreStore.pick(core, "android-x64", "dev").release)
-        for (version in listOf("0.7.0-beta1", "0.7.0-rc.2")) {
-            assertEquals(4, CoreStore.pick(core, "android-arm64", version).release?.revision)
-            assertFalse(CoreStore.supportsCore(version, "0.7.1"))
-            assertTrue(Releases.newer("0.7.0", version))
+    fun checksACoreAndASignatureAsTheSharedCasesSay() {
+        for (case in cases.getJSONArray("check").objects()) {
+            val folder = Files.createTempDirectory("core").toFile()
+            try {
+                if (case.has("json")) File(folder, "core.json").writeText(case.getString("json"))
+                if (case.getBoolean("library")) File(folder, CoreStore.coreFile("ps1")).writeText("library")
+                val check = { CoreStore.checkFolder(folder, case.getString("id").ifEmpty { null }, case.getString("program")) }
+                if (case.has("error")) {
+                    assertEquals(case.getString("error").replace("{library}", CoreStore.coreFile("ps1")), coreError { check() })
+                    continue
+                }
+                val want = case.getJSONObject("core")
+                val core = check()
+                assertEquals(
+                    listOf("id", "key", "name", "system", "short", "game_id", "min_program", "licence", "source_url", "source_commit").map(want::getString),
+                    listOf(core.id, core.key, core.name, core.system, core.shortName, core.gameId, core.minProgram, core.licence, core.sourceUrl, core.sourceCommit)
+                )
+                assertEquals(want.getInt("revision"), core.revision)
+                assertEquals(want.getBoolean("local"), core.local)
+            } finally {
+                folder.deleteRecursively()
+            }
         }
-        assertFalse(CoreStore.supportsCore("0.7.0-alpha1", "0.7.0"))
-        assertTrue(CoreStore.programAtLeast("0.10.0", "0.9.2"))
-        assertFalse(CoreStore.programAtLeast("0.7.0-beta1", "0.7.1"))
-        assertFalse(CoreStore.programAtLeast("0.7.0-beta1", "0.7.0"))
-        assertTrue(CoreStore.programAtLeast("0.7.0", "0.7.0-beta1"))
-        assertFalse(CoreStore.programAtLeast("0.7.0-rc1", "0.7.0-rc2"))
-        assertTrue(CoreStore.programAtLeast("0.7.0-rc2", "0.7.0-rc1"))
-        assertFalse(CoreStore.programAtLeast("0.7.0-beta2", "0.7.0-beta10"))
-        assertFalse(CoreStore.programAtLeast("v0.7.0", "0.8.0"))
-        assertFalse(CoreStore.programAtLeast("0.7.0", "v0.8.0"))
-        assertFalse(CoreStore.programAtLeast("0.7.0", "not-a-version"))
+        for (case in cases.getJSONArray("signatures").objects()) {
+            val message = case.getString("message").chunked(2).filter { it.isNotEmpty() }.map { it.toInt(16).toByte() }.toByteArray()
+            assertEquals(case.getString("what"), case.getBoolean("good"), CoreStore.verifyIndex(message, case.getString("signature"), case.getString("key")))
+        }
     }
 
     @Test
@@ -182,7 +210,7 @@ class CoreStoreTest {
         try {
             val dir = File(cores, "example.new").apply { mkdirs() }
             val json = JSONObject(coreJson).put("key", "handheld").put("id", "example")
-                .put("game_id", "[0-9A-F]{16}").put("android_pad", org.json.JSONArray((0..15).reversed().toList()))
+                .put("game_id", "[0-9A-F]{16}").put("android_pad", JSONArray((0..15).reversed().toList()))
             val manifest = File(dir, "core.json")
             File(dir, CoreStore.coreFile("example")).writeText("library")
             manifest.writeText(json.toString())
@@ -237,13 +265,13 @@ class CoreStoreTest {
     }
 
     /**
-     * The folder examples both installers follow (shared/cores/tests/install_examples.json; the
+     * The folder examples both installers follow (shared/testdata/core_folders.json; the
      * desktop's test reads the same file): update, an update stopped at each rename, roll back,
      * removal.
      */
     @Test
     fun followsTheSharedFolderExamples() {
-        val examples = JSONObject(File("../../shared/cores/tests/install_examples.json").readText()).getJSONArray("examples")
+        val examples = JSONObject(File("../../shared/testdata/core_folders.json").readText()).getJSONArray("examples")
         var ran = 0
         for (i in 0 until examples.length()) {
             val example = examples.getJSONObject(i)
@@ -280,8 +308,7 @@ class CoreStoreTest {
                 val after = cores.listFiles().orEmpty().filter { it.name != ".lock" }.map { entry ->
                     if (entry.isFile) return@map entry.name
                     val id = entry.name.substringBefore('.')
-                    val revision = runCatching { CoreStore.parseInstalled(File(entry, "core.json").readText())?.revision }.getOrNull()
-                    if (revision != null && CoreStore.holdsCore(entry, id)) "${entry.name}=$revision" else "${entry.name}=?"
+                    runCatching { "${entry.name}=${CoreStore.checkFolder(entry, id, "dev").revision}" }.getOrDefault("${entry.name}=?")
                 }.sorted()
                 val wanted = example.getJSONArray("after").let { list -> List(list.length()) { list.getString(it) } }.sorted()
                 assertEquals(name, wanted, after)
@@ -311,7 +338,7 @@ class CoreStoreTest {
                 CoreStore.safeUnpack(zip(mapOf("big.so" to "x".repeat(2000))), File(cores, "x.new"), 1000)
                 fail()
             } catch (e: CoreStore.CoreError) {
-                assertEquals("the zip file unpacks to more than a core can be", e.message)
+                assertEquals("the zip file unpacks to more than it should", e.message)
             }
             try {
                 CoreStore.safeUnpack(zip(mapOf("core.json" to coreJson.replace("\"api_version\": 1", "\"api_version\": 9"), "libreader_core_xsystem4.so" to "x")), File(cores, "x.new"), 1 shl 20)
@@ -357,84 +384,6 @@ class CoreStoreTest {
             assertFalse(CoreStore.roomFor(cores, Long.MAX_VALUE, Long.MAX_VALUE))
         } finally {
             cores.walkBottomUp().forEach { it.setWritable(true); it.delete() }
-        }
-    }
-
-    @Test
-    fun verifiesEd25519CatalogueSignatures() {
-        // RFC 8032 Section 7.1 test vectors 1, 2, and 3.
-        val pk1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-        val sig1 = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155" +
-            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-        assertTrue(CoreStore.verifyIndex(ByteArray(0), sig1, pk1))
-        assertFalse(CoreStore.verifyIndex(byteArrayOf(0), sig1, pk1))
-
-        val pk2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
-        val sig2 = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da" +
-            "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
-        assertTrue(CoreStore.verifyIndex(byteArrayOf(0x72), sig2, pk2))
-        assertFalse(CoreStore.verifyIndex(byteArrayOf(0x73), sig2, pk2))
-        assertFalse(CoreStore.verifyIndex(byteArrayOf(0x72), sig2, pk1))
-
-        val pk3 = "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025"
-        val sig3 = "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac" +
-            "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
-        assertTrue(CoreStore.verifyIndex(byteArrayOf(0xaf.toByte(), 0x82.toByte()), sig3, pk3))
-        // Tampered signature byte must fail.
-        val badSig3 = "63" + sig3.substring(2)
-        assertFalse(CoreStore.verifyIndex(byteArrayOf(0xaf.toByte(), 0x82.toByte()), badSig3, pk3))
-        assertFalse(CoreStore.verifyIndex(byteArrayOf(0xaf.toByte(), 0x82.toByte()), "not-hex", pk3))
-    }
-
-    private val rfcKey1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-    private val rfcR1 = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
-    private val rfcS1 = "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-
-    @Test
-    fun refusesASignatureWhoseScalarIsNotReduced() {
-        assertTrue(CoreStore.verifyIndex(ByteArray(0), rfcR1 + rfcS1, rfcKey1))
-        // S + L names the same point as S, so a check that only multiplies would take it: a
-        // second signature for the same list. RFC 8032 has S below L.
-        val sPlusL = "4c8c7872aa064e049dbb3013fbf29380d25bf5f0595bbe24655141438e7a101b"
-        assertFalse(CoreStore.verifyIndex(ByteArray(0), rfcR1 + sPlusL, rfcKey1))
-    }
-
-    @Test
-    fun refusesPointsWrittenAnotherWayOrNotOnTheCurve() {
-        val message = "any list".toByteArray()
-        val zero = "00".repeat(32)
-        // The neutral point (0, 1) as a key and as R, with S = 0, passes the equation for any
-        // message. It is here only to have the same point written in ways that must be refused.
-        val neutral = "01" + "00".repeat(31)
-        assertTrue(CoreStore.verifyIndex(message, neutral + zero, neutral))
-        // y = p + 1: the same point with y not reduced below p.
-        val notReduced = "ee" + "ff".repeat(30) + "7f"
-        assertFalse(CoreStore.verifyIndex(message, neutral + zero, notReduced))
-        assertFalse(CoreStore.verifyIndex(message, notReduced + zero, neutral))
-        // x = 0 with the sign of x set.
-        val signedZero = "01" + "00".repeat(30) + "80"
-        assertFalse(CoreStore.verifyIndex(message, neutral + zero, signedZero))
-        assertFalse(CoreStore.verifyIndex(message, signedZero + zero, neutral))
-        // y = 2 has no x on the curve.
-        val offCurve = "02" + "00".repeat(31)
-        assertFalse(CoreStore.verifyIndex(message, neutral + zero, offCurve))
-        assertFalse(CoreStore.verifyIndex(message, offCurve + zero, neutral))
-        assertFalse(CoreStore.verifyIndex(ByteArray(0), offCurve + rfcS1, rfcKey1))
-    }
-
-    @Test
-    fun aSignatureIsReadAsAsciiHexOnly() {
-        val signature = rfcR1 + rfcS1
-        assertTrue(CoreStore.verifyIndex(ByteArray(0), signature.uppercase(), rfcKey1.uppercase()))
-        assertTrue(CoreStore.verifyIndex(ByteArray(0), " $signature\n", rfcKey1))
-        // Digits of other scripts stand for the same numbers to Character.digit: full-width 5,
-        // Arabic-Indic 5. Neither is hex.
-        for (five in listOf('５', '٥')) {
-            assertEquals('5', signature[1])
-            val other = signature.substring(0, 1) + five + signature.substring(2)
-            assertFalse(CoreStore.verifyIndex(ByteArray(0), other, rfcKey1))
-            assertEquals('5', rfcKey1[2])
-            assertFalse(CoreStore.verifyIndex(ByteArray(0), signature, rfcKey1.substring(0, 2) + five + rfcKey1.substring(3)))
         }
     }
 

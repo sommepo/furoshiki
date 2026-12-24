@@ -6,7 +6,7 @@
    "https://ja.wikipedia.org/wiki/スーパーマリオRPG"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:mario",
@@ -178,14 +178,18 @@
    "id": "person:beroomu",
    "kind": "person",
    "name": "ベロ〜ム",
+   "reading": "ベローム",
    "romaji": "Beroomu",
-   "aliases": [],
+   "aliases": [
+    {
+     "text": "ベロ～ム",
+     "reading": "ベローム"
+    }
+   ],
    "role": "side",
    "sex": null,
    "spoiler": 0,
-   "needs_check": [
-    "reading"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:bukkii",
@@ -313,6 +317,90 @@
    "aliases": [],
    "role": "appears",
    "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kurisutaraa",
+   "kind": "person",
+   "name": "クリスタラー",
+   "reading": "クリスタラー",
+   "romaji": "Kurisutaraa",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:pepatto",
+   "kind": "person",
+   "name": "ペパット",
+   "reading": "ペパット",
+   "romaji": "Pepatto",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:jakkii",
+   "kind": "person",
+   "name": "ジャッキー",
+   "reading": "ジャッキー",
+   "romaji": "Jakkii",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:monsutaa-baasan",
+   "kind": "person",
+   "name": "モンスターばあさん",
+   "reading": "モンスターばあさん",
+   "romaji": "Monsutaa Baasan",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kinokofusukii",
+   "kind": "person",
+   "name": "キノコフスキー",
+   "reading": "キノコフスキー",
+   "romaji": "Kinokofusukii",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:toidoo",
+   "kind": "person",
+   "name": "トイドー",
+   "reading": "トイドー",
+   "romaji": "Toidoo",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hinopio",
+   "kind": "person",
+   "name": "ヒノピオ",
+   "reading": "ヒノピオ",
+   "romaji": "Hinopio",
+   "aliases": [],
+   "role": "appears",
+   "sex": null,
    "spoiler": 0,
    "needs_check": []
   },
@@ -514,6 +602,42 @@
    "name": "スターロード",
    "reading": "スターロード",
    "romaji": "Star Road",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:dukati",
+   "kind": "place",
+   "name": "ドゥカティ",
+   "reading": "ドゥカティ",
+   "romaji": "Dukati",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:country-road",
+   "kind": "place",
+   "name": "カントリーロード",
+   "reading": "カントリーロード",
+   "romaji": "Country Road",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:beans-valley",
+   "kind": "place",
+   "name": "ビーンズバレー",
+   "reading": "ビーンズバレー",
+   "romaji": "Beans Valley",
    "aliases": [],
    "role": null,
    "sex": null,

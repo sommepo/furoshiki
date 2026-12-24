@@ -13,8 +13,23 @@
       "sha256": "9f7f52925957b7dc0a98a6ce8c0e59dbfa5a88c32dc39cff165e8802ba38a5b0",
       "names": {
         "file": "names-virtues-last-reward.zip",
-        "size": 3833,
-        "sha256": "3963083ad724c219b9f6966041a027d2d4715a3665dd6898b246ca290810b9df"
+        "size": 4023,
+        "sha256": "a19cbc152cbed18fe341f78f46ffcb95f73e932987e7a2cc682ce3691368de74"
+      }
+    },
+    {
+      "id": "PCSG00202",
+      "title": "ダンガンロンパ１・２ Reload (Danganronpa 1-2 Reload)",
+      "reads": "Dialogue, narration, investigation talk, class trial talk, speakers, and choices in both games",
+      "version": "PCSG00202, 1.00",
+      "api": 2,
+      "file": "PCSG00202.lua",
+      "size": 14663,
+      "sha256": "57701e1340590b38c51b910288186a4b5b08d2e1a14f369a581c2d2a416378a0",
+      "names": {
+        "file": "names-danganronpa-1-2-reload.zip",
+        "size": 17548,
+        "sha256": "24024fb637717b4957b0905ee00808bd2e63d1d66b7795eebb49153df3a32636"
       }
     },
     {
@@ -28,8 +43,8 @@
       "sha256": "738defc40474e0437215a332a587570a167f31508ccb889b24584b18141188ad",
       "names": {
         "file": "names-white-album-2.zip",
-        "size": 8702,
-        "sha256": "f61b955cc4b4d3811ec6ff4302851d7362f91d42b1e4e2d4b1ee27d35a2536f2"
+        "size": 8700,
+        "sha256": "96df3e980b19fba270e1cd1b166346600cb9d190987207c5014630beb7fd98d1"
       }
     },
     {
@@ -43,8 +58,38 @@
       "sha256": "acedd8cad8124c5fc599228d20770683df1222af8d22c042cb5a24d838a9b046",
       "names": {
         "file": "names-oretachi-ni-tsubasa-wa-nai.zip",
-        "size": 10154,
-        "sha256": "041387cc88669b54e4bd63f6c360ae7da83bfbf958dbbac3e6931d6ded155547"
+        "size": 10090,
+        "sha256": "508a8036f1db6a3d30613d96ac5a2dd4e56d0ab304716b306f6367670d59584b"
+      }
+    },
+    {
+      "id": "PCSG00414",
+      "title": "Rewrite",
+      "reads": "Dialogue, narration, speakers, choices, and the Memory pages",
+      "version": "PCSG00414, 1.00",
+      "api": 1,
+      "file": "PCSG00414.lua",
+      "size": 12435,
+      "sha256": "320334b94759a604d019471ed954d6ca098946a629f3390410c12b51df21a84b",
+      "names": {
+        "file": "names-rewrite.zip",
+        "size": 9483,
+        "sha256": "b6f9252bbf2e604fc3fd5726b555f823ca99e5cbb279d2489e1cad65798feda5"
+      }
+    },
+    {
+      "id": "PCSG00434",
+      "title": "CHAOS;HEAD NOAH",
+      "reads": "Dialogue, narration, furigana and the chat room",
+      "version": "PCSG00434, 1.00",
+      "api": 1,
+      "file": "PCSG00434.lua",
+      "size": 22500,
+      "sha256": "8b309c2ebbc1649eef0a8a32b9185e5ebf1b45406fb1039ee5a5cdc1953c9a3b",
+      "names": {
+        "file": "names-chaos-head-noah.zip",
+        "size": 7586,
+        "sha256": "368ab3fe001b7a1b8e36685641d4018f56fe8c1d819c304773ab7ce3c8402e17"
       }
     },
     {
@@ -58,8 +103,23 @@
       "sha256": "69f34b299b8ab3fd674113a6bdb3fc488a61f1fcbeb2d6cbc7cf0b5c81714dcf",
       "names": {
         "file": "names-sora-no-kiseki-fc.zip",
-        "size": 14377,
-        "sha256": "92fc1ac3147aee80bafb21a17e8bb2261030a6d903d1f7fd9bb2619bab9ac65f"
+        "size": 13934,
+        "sha256": "1a6365b5f478bc98468311b355ccac1f88754e10e657f29e4564c7b0c9fc5588"
+      }
+    },
+    {
+      "id": "PCSG01015",
+      "title": "時計仕掛けのレイライン -陽炎に彷徨う魔女- (Tokeijikake no Ley Line: Kagerou ni Samayou Majo)",
+      "reads": "Dialogue, narration, speakers, furigana, and choices",
+      "version": "PCSG01015, 1.00",
+      "api": 1,
+      "file": "PCSG01015.lua",
+      "size": 21533,
+      "sha256": "f855bf21509c6a6b93c0d12948e68e2fbdaa074897816b6abf314148b08eb6a1",
+      "names": {
+        "file": "names-tokeijikake-no-ley-line.zip",
+        "size": 10582,
+        "sha256": "88c4ded449f26242d72b8bf660ccbc227b1bb4ef4dada9675cc5216b45ec31e2"
       }
     }
   ]

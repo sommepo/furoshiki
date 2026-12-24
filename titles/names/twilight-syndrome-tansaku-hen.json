@@ -3,7 +3,7 @@
   "vndb": "v33133",
   "fetched": "2026-11-08"
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:hasegawa-yukari",
@@ -126,9 +126,13 @@
   {
    "id": "person:kitamura",
    "kind": "person",
-   "name": "北村",
-   "reading": "きたむら",
-   "romaji": "Kitamura",
+   "name": "北村 カズヤ",
+   "family": "北村",
+   "given": "カズヤ",
+   "reading": "きたむら カズヤ",
+   "family_reading": "きたむら",
+   "given_reading": "カズヤ",
+   "romaji": "Kitamura Kazuya",
    "aliases": [
     {
      "text": "北村先生",
@@ -221,9 +225,7 @@
    "role": "side",
    "sex": "f",
    "spoiler": 1,
-   "needs_check": [
-    "name"
-   ]
+   "needs_check": []
   },
   {
    "id": "person:sh",

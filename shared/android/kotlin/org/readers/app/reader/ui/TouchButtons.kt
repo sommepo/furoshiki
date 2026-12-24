@@ -81,17 +81,21 @@ class TouchButtons(
             ).apply { if (atLeft) leftMargin = dp(EDGE_DP) else rightMargin = dp(EDGE_DP) })
         }
 
-        /** Lays out these buttons: shoulders on top, the cross or diamond, the small ones under. */
-        fun fill(names: List<String>, diamond: List<String>) {
+        /**
+         * Lays out these buttons: shoulders on top, the cross or diamond, the small ones under.
+         * [above] and [below] say whether either side has such a row: a side without one keeps its
+         * room, so that the cross and the diamond are level.
+         */
+        fun fill(names: List<String>, diamond: List<String>, above: Boolean, below: Boolean) {
             body.removeAllViews()
             root.visibility = if (names.isEmpty()) GONE else VISIBLE
             if (names.isEmpty()) return
-            val shoulders = names.filter { SHOULDER.matches(it) }
             val inDiamond = diamond.filter { it in names }
-            val small = names.filter { it !in shoulders && it !in inDiamond }
-            if (shoulders.isNotEmpty()) body.addView(row(shoulders), wrap(bottom = GAP_DP))
+            val shoulders = shoulders(names, diamond)
+            val small = small(names, diamond)
+            if (above) body.addView(row(shoulders), wrap(bottom = GAP_DP).apply { height = dp(PILL_DP) })
             if (inDiamond.isNotEmpty()) body.addView(cross(diamond, names), wrap())
-            if (small.isNotEmpty()) body.addView(row(small), wrap(top = GAP_DP))
+            if (below) body.addView(row(small), wrap(top = GAP_DP).apply { height = dp(PILL_DP) })
         }
 
         fun showTucked(away: Boolean) {
@@ -130,10 +134,19 @@ class TouchButtons(
         if (known == shownNames) return
         shownNames = known
         val (left, right) = known.partition { it in LEFT }
-        leftSide.fill(left, DPAD)
-        rightSide.fill(right, FACE)
+        val above = shoulders(left, DPAD).isNotEmpty() || shoulders(right, FACE).isNotEmpty()
+        val below = small(left, DPAD).isNotEmpty() || small(right, FACE).isNotEmpty()
+        leftSide.fill(left, DPAD, above, below)
+        rightSide.fill(right, FACE, above, below)
         visibility = if (known.isEmpty()) GONE else VISIBLE
     }
+
+    /** A PC game's diamond has a shoulder button in it (L or R): it is drawn there alone. */
+    private fun shoulders(names: List<String>, diamond: List<String>) =
+        names.filter { SHOULDER.matches(it) && it !in diamond }
+
+    private fun small(names: List<String>, diamond: List<String>) =
+        names.filter { !SHOULDER.matches(it) && it !in diamond }
 
     /** The names shown, for tests (also while tucked away). */
     val names: List<String> get() = shownNames
@@ -187,7 +200,7 @@ class TouchButtons(
 
     /** A button of the cross or the diamond: the d-pad's as squares that make a cross, a face button round. */
     private fun round(name: String, button: Button) = key(
-        name, button, if (name in DPAD) TouchKeyFace.BOX else TouchKeyFace.ROUND, sp(if (button.label.length > 1) 12f else 17f)
+        name, button, if (name in DPAD) TouchKeyFace.BOX else TouchKeyFace.ROUND, sp(when (button.label.length) { 1 -> 17f; 2 -> 12f; else -> 9f })
     )
 
     private fun pill(name: String, button: Button): View {

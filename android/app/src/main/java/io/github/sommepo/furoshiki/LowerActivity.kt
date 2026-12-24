@@ -44,6 +44,13 @@ class LowerActivity : Activity() {
                 loaded = true
                 tell()
             }
+
+            // The page's process was ended by the system: the page is made again. Unanswered, the app ends too.
+            override fun onRenderProcessGone(page: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                loaded = false
+                recreate()
+                return true
+            }
         }
         setContentView(view)
         view.loadUrl("file:///android_asset/front/index.html#lower")

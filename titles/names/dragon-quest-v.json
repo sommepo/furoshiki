@@ -7,7 +7,7 @@
    "backlog speakers"
   ]
  },
- "checked": false,
+ "checked": true,
  "entries": [
   {
    "id": "person:papas",
@@ -370,6 +370,18 @@
    "needs_check": []
   },
   {
+   "id": "person:benet",
+   "kind": "person",
+   "name": "ベネット",
+   "reading": "ベネット",
+   "romaji": "Benet",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
    "id": "place:santa-rosa",
    "kind": "place",
    "name": "サンタローズ",
@@ -626,6 +638,42 @@
    "name": "魔界",
    "reading": "まかい",
    "romaji": "Makai",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "place:demons-tower",
+   "kind": "place",
+   "name": "デモンズタワー",
+   "reading": "デモンズタワー",
+   "romaji": "Demon's Tower",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:evil-mountain",
+   "kind": "place",
+   "name": "エビルマウンテン",
+   "reading": "エビルマウンテン",
+   "romaji": "Evil Mountain",
+   "aliases": [],
+   "role": null,
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "place:jahannah",
+   "kind": "place",
+   "name": "ジャハンナ",
+   "reading": "ジャハンナ",
+   "romaji": "Jahannah",
    "aliases": [],
    "role": null,
    "sex": null,

@@ -5,7 +5,10 @@ package io.github.sommepo.furoshiki
 
 import android.content.Context
 import android.os.Environment
+import io.github.sommepo.furoshiki.reader.replaceText
+import io.github.sommepo.furoshiki.reader.mining.Miner
 import java.io.File
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,18 +39,23 @@ object Places {
         "psvita" to ("PS Vita" to "PS Vita"),
         "system4" to ("System 4" to "System 4"),
         "bgi" to ("BGI" to "BGI"),
+        "lucifen" to ("Lucifen" to "Lucifen"),
     )
 
     /**
-     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI), not a
+     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter), not a
      * console's: its games are PC games, each engine with its own place in the game lists.
      */
-    fun isPcEngine(key: String): Boolean = key == "system4" || key == "bgi"
+    fun isPcEngine(key: String): Boolean = key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" ||
+        key == "nscripter"
 
     /** The engine a PC engine core plays, as a game's details say it ("System 4"); empty for a console. */
     val ENGINES: Map<String, String> = mapOf(
         "system4" to "System 4",
         "bgi" to "BGI",
+        "lucifen" to "Lucifen",
+        "kirikiri" to "KiriKiri",
+        "nscripter" to "NScripter",
     )
 
     fun shortName(key: String): String = NAMES[key]?.first ?: extraCore(key)?.shortName?.ifEmpty { key } ?: key
@@ -64,13 +72,14 @@ object Places {
         "psvita" to "libreader_core_vita3k.so", "nds" to "libreader_core_melonds.so",
         "system4" to "libreader_core_xsystem4.so",
         "bgi" to "libreader_core_openbgi.so",
+        "lucifen" to "libreader_core_lucifen.so",
     )
 
     // Each process takes its own snapshot. A scan process may outlive a change in Settings.
     class Registry(installed: Collection<CoreStore.Installed>, program: String) {
         val extra = installed.filter {
             it.key !in packaged && CoreStore.coreFile(it.id) !in packaged.values &&
-                it.apiVersion == CoreStore.API_VERSION && CoreStore.supportsCore(program, it.minProgram)
+                NativeLogic.coreRuns(it.apiVersion, it.minProgram, program)
         }.associateBy { it.key }
         val files = packaged + extra.mapValues { CoreStore.coreFile(it.value.id) }
     }
@@ -140,31 +149,67 @@ object Places {
     fun setChosenSaves(context: Context, key: String, path: String?) {
         val all = try { JSONObject(savesChoicesFile(context).readText()) } catch (_: Exception) { JSONObject() }
         if (path.isNullOrEmpty()) all.remove(key) else all.put(key, path)
-        // Written beside the file and moved over it: a write that is cut off leaves the old
-        // choices as they were. There is no writing in place when the move fails: the choices
-        // then stay as they were and the caller is told (an IOException).
-        val file = savesChoicesFile(context)
-        val part = File.createTempFile("save-folders-", ".part", file.parentFile)
-        try {
-            part.writeText(all.toString())
-            java.nio.file.Files.move(part.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-        } finally {
-            part.delete()
-        }
+        if (!savesChoicesFile(context).replaceText(all.toString())) throw java.io.IOException("save-folders.json could not be written")
     }
 
     /** Where a console's core keeps its games' saves, as the desktop program's save sync has it. */
     fun savedata(context: Context, key: String): String {
         val saves = console(context, key, "saves")
         return when (key) {
-            "psp" -> File(saves, "PSP/SAVEDATA").apply { mkdirs() }.path
+            // PPSSPP's own rule for where that is, which depends on the folder's name.
+            "psp" -> {
+                repairPsp(saves)
+                File(NativeLogic.pspFolder(saves), "SAVEDATA").apply { mkdirs() }.path
+            }
             // The SD card's title folder: Azahar's libretro build keeps its folders in Azahar/.
             "3ds" -> File(saves, "Azahar/sdmc/Nintendo 3DS/$SD_ID/$SD_ID/title").apply { mkdirs() }.path
             // Vita3K's own memory card, in the core's data folder.
             "psvita" -> File(console(context, key, "data"), "fs/ux0/user/00/savedata").apply { mkdirs() }.path
             else -> saves
         }
+    }
+
+    private val pspRepaired = HashMap<String, Int>()
+
+    /** What [repairPsp] did, for a screen to tell the player once ([takePspRepair]). */
+    private var pspRepair: Pair<String, IntArray>? = null
+
+    /**
+     * Saves copied to a folder named PSP were put where the PSP core does not look
+     * (shared/saves/psp_stick.h): brought to where it does, once for a folder. How many could not
+     * be copied. Off the main thread where it can be: it may copy files.
+     */
+    fun repairPsp(saves: String, again: Boolean = false): Int = synchronized(pspRepaired) {
+        pspRepaired[saves]?.let { if (!again) return it }
+        val done = runCatching { NativeLogic.repairPspStick(saves) }.getOrElse {
+            android.util.Log.w("Furoshiki", "psp saves: ${it.message}")
+            intArrayOf(0, 0, 0, 1)
+        }
+        if (done.any { it > 0 }) {
+            android.util.Log.i("Furoshiki", "psp saves: added, replaced, older, failed ${done.joinToString()} in $saves")
+            pspRepair = saves to done
+        }
+        // One that failed is tried again by the next start, or with [again].
+        done[3].also { pspRepaired[saves] = it }
+    }
+
+    /** The message about PSP saves brought to where the core looks, once; null with nothing to say. */
+    fun takePspRepair(): String? = synchronized(pspRepaired) {
+        val (saves, done) = pspRepair ?: return null
+        pspRepair = null
+        pspRepairSaid(Bios.shown(saves), done)
+    }
+
+    /** [done] is added, replaced, older and failed ([NativeLogic.repairPspStick]). */
+    fun pspRepairSaid(saves: String, done: IntArray): String {
+        val (added, replaced, older, failed) = done.toList()
+        fun saves(n: Int) = if (n == 1) "1 PSP save" else "$n PSP saves"
+        return listOfNotNull(
+            "Restored ${saves(added + replaced)}.".takeIf { added + replaced > 0 },
+            "The replaced ones are in $saves/Replaced saves.".takeIf { replaced > 0 },
+            "Older saves are still in $saves/PSP/SAVEDATA.".takeIf { older > 0 },
+            "Couldn't copy ${saves(failed)} from $saves/PSP/SAVEDATA.".takeIf { failed > 0 },
+        ).joinToString(" ")
     }
 
     /**
@@ -220,6 +265,46 @@ object Places {
         emptyMap()
     }.also { settingGroups = it }
 
+    /** The settings of a console's or a game's cards ([PlaySetting.anki]). */
+    fun ankiSettings(context: Context): List<PlaySetting> = PlaySetting.anki(settingGroups(context))
+
+    /** Where the cards of [game] go, where that is not as Anki setup has it. */
+    fun ankiPlace(context: Context, console: String, game: String): Miner.Companion.Place {
+        val kept = playSettings(context)
+        val (deck, tags) = ankiSettings(context).map { kept.value(it, console, game).value }
+        return Miner.Companion.Place(deck, tags, console)
+    }
+
+    /** The answers of [ankiPlaceOf], and the state of the files they were read from. */
+    private val ankiPlaces = HashMap<String, Miner.Companion.Place>()
+    private var ankiPlacesFrom: List<Long> = emptyList()
+
+    /**
+     * The same for a game known by its ID alone (a line of a backlog). Its console is the one it has
+     * settings under or is listed for, since the ID of a PC game does not say its engine. Asked for
+     * every word of a lookup, so the files are read again only once they changed.
+     */
+    @Synchronized
+    fun ankiPlaceOf(context: Context, id: String): Miner.Companion.Place {
+        val lists = libraryKeys(context).associateWith { gamesFile(context, it) }
+        val from = (lists.values + File(context.filesDir, "settings.json")).flatMap { listOf(it.lastModified(), it.length()) }
+        if (from != ankiPlacesFrom) {
+            ankiPlaces.clear()
+            ankiPlacesFrom = from
+        }
+        return ankiPlaces.getOrPut(id) {
+            val games = playSettings(context).games() + lists.flatMap { (key, file) ->
+                runCatching { JSONArray(file.readText()) }.getOrDefault(JSONArray()).let { list ->
+                    List(list.length()) { key to list.optJSONObject(it)?.optString("id").orEmpty() }
+                }
+            }
+            val (console, game) = NativeLogic.placeOfGame(
+                id, games.map { it.first }.toTypedArray(), games.map { it.second }.toTypedArray()
+            )
+            ankiPlace(context, console, game)
+        }
+    }
+
     /** What a console's core understands, from the last look. */
     fun coreSettings(context: Context, key: String): List<PlaySetting> = try {
         PlaySetting.list(key, JSONObject(coreFile(context, key).readText()), settingGroups(context))
@@ -238,7 +323,7 @@ object Places {
     }
 
     fun setFolders(context: Context, folders: List<String>) {
-        foldersFile(context).writeText(JSONArray(folders).toString())
+        foldersFile(context).replaceText(JSONArray(folders).toString())
     }
 
     /**
@@ -320,7 +405,7 @@ object Places {
     fun setChosenBios(context: Context, key: String, path: String?) {
         val all = try { JSONObject(biosChoicesFile(context).readText()) } catch (_: Exception) { JSONObject() }
         if (path.isNullOrEmpty()) all.remove(key) else all.put(key, path)
-        biosChoicesFile(context).writeText(all.toString())
+        biosChoicesFile(context).replaceText(all.toString())
         forgetBios()
     }
 

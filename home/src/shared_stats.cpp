@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "shared_stats.h"
+#include "reader/desktop/json_file.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -13,7 +14,6 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
-#include <QSaveFile>
 #include <QSettings>
 #include <QSysInfo>
 #include <QUuid>
@@ -35,23 +35,6 @@ QString Platform() {
 #else
     return QStringLiteral("linux");
 #endif
-}
-
-QJsonObject ReadJson(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    return QJsonDocument::fromJson(file.readAll()).object();
-}
-
-bool WriteJson(const QString& path, const QJsonObject& object) {
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
-    return file.commit();
 }
 
 /// A copy Syncthing keeps beside a file when two devices changed it (name.sync-conflict-....json):
@@ -136,14 +119,14 @@ bool WriteOwn(const QString& folder, const QJsonObject& record) {
     }
     const QString path = QDir(folder).filePath(record.value(QStringLiteral("device")).toString() + QStringLiteral(".json"));
     // Written only when the reading changed: a sync tool sends each write to every device.
-    QJsonObject was = ReadJson(path);
+    QJsonObject was = JsonFile::Read(path);
     was.remove(QStringLiteral("written"));
     if (was == record) {
         return true;
     }
     QJsonObject out = record;
     out.insert(QStringLiteral("written"), static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
-    return WriteJson(path, out);
+    return JsonFile::Write(path, out);
 }
 
 int AddOthers(Library& library, const QString& folder) {
@@ -167,7 +150,7 @@ int AddOthers(Library& library, const QString& folder) {
         if (IsConflictCopy(info)) {
             continue;
         }
-        const QJsonObject root = ReadJson(info.absoluteFilePath());
+        const QJsonObject root = JsonFile::Read(info.absoluteFilePath());
         if (root.value(QStringLiteral("format")).toString() != Format || root.value(QStringLiteral("version")).toInt() > 1) {
             continue;
         }
@@ -261,14 +244,14 @@ int TakeFromService(const QString& folder, const QByteArray& stats_json, const Q
                                {QStringLiteral("systems"), QJsonObject{}},
                                {QStringLiteral("days"), days}};
         const QString path = QDir(folder).filePath(QStringLiteral("service-") + install + QStringLiteral(".json"));
-        QJsonObject was = ReadJson(path);
+        QJsonObject was = JsonFile::Read(path);
         was.remove(QStringLiteral("written"));
         if (was == made) {
             continue;
         }
         QJsonObject out = made;
         out.insert(QStringLiteral("written"), record.value(QStringLiteral("sent")).toDouble());
-        if (WriteJson(path, out)) {
+        if (JsonFile::Write(path, out)) {
             ++changed;
         }
     }
@@ -276,7 +259,7 @@ int TakeFromService(const QString& folder, const QByteArray& stats_json, const Q
 }
 
 Goals ReadGoals(const QString& folder) {
-    const QJsonObject root = ReadJson(QDir(folder).filePath(QStringLiteral("goals.json")));
+    const QJsonObject root = JsonFile::Read(QDir(folder).filePath(QStringLiteral("goals.json")));
     Goals goals;
     goals.daily = root.value(QStringLiteral("daily")).toInt();
     goals.weekly = root.value(QStringLiteral("weekly")).toInt();
@@ -300,7 +283,7 @@ bool WriteGoals(const QString& folder, const Goals& goals) {
     if (!QDir().mkpath(folder)) {
         return false;
     }
-    return WriteJson(QDir(folder).filePath(QStringLiteral("goals.json")),
+    return JsonFile::Write(QDir(folder).filePath(QStringLiteral("goals.json")),
                      QJsonObject{{QStringLiteral("format"), QStringLiteral("furoshiki.goals")},
                                  {QStringLiteral("daily"), goals.daily},
                                  {QStringLiteral("weekly"), goals.weekly},

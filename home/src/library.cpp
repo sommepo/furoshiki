@@ -12,7 +12,6 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QSet>
 #include <QStandardPaths>
@@ -20,6 +19,7 @@
 #include <QSet>
 #include "library.h"
 #include "line_titles.h"
+#include "reader/desktop/json_file.h"
 
 namespace Home {
 
@@ -136,12 +136,8 @@ int Streak(const QList<Day>& days, const QString& today) {
 }
 
 QList<RemovedGame> Removed(const QString& folder) {
-    QFile file(folder + QStringLiteral("/program/removed.json"));
     QList<RemovedGame> removed;
-    if (!file.open(QIODevice::ReadOnly)) {
-        return removed;
-    }
-    for (const QJsonValue& value : QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("games")).toArray()) {
+    for (const QJsonValue& value : JsonFile::Read(folder + QStringLiteral("/program/removed.json")).value(QStringLiteral("games")).toArray()) {
         const QJsonObject entry = value.toObject();
         if (const QString id = entry.value(QStringLiteral("id")).toString(); !id.isEmpty()) {
             removed.append({id, entry.value(QStringLiteral("path")).toString()});
@@ -157,13 +153,7 @@ bool WriteRemoved(const QString& folder, const QList<RemovedGame>& removed) {
     for (const RemovedGame& game : removed) {
         games.append(QJsonObject{{QStringLiteral("id"), game.id}, {QStringLiteral("path"), game.path}});
     }
-    QDir().mkpath(folder + QStringLiteral("/program"));
-    QSaveFile file(folder + QStringLiteral("/program/removed.json"));
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    file.write(QJsonDocument(QJsonObject{{QStringLiteral("games"), games}}).toJson());
-    return file.commit();
+    return JsonFile::Write(folder + QStringLiteral("/program/removed.json"), QJsonObject{{QStringLiteral("games"), games}});
 }
 
 /// One file named two ways (Windows' separators and case, a trailing slash) is one.
@@ -367,23 +357,11 @@ Library Load(const QString& folder) {
 }
 
 QJsonObject LoadShared(const QString& folder) {
-    QFile file(folder + QStringLiteral("/settings.json"));
-    if (!file.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    return QJsonDocument::fromJson(file.readAll()).object();
+    return JsonFile::Read(folder + QStringLiteral("/settings.json"));
 }
 
 bool SaveShared(const QString& folder, const QJsonObject& settings) {
-    if (!QDir().mkpath(folder)) {
-        return false;
-    }
-    QSaveFile file(folder + QStringLiteral("/settings.json"));
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    file.write(QJsonDocument(settings).toJson(QJsonDocument::Indented));
-    return file.commit();
+    return JsonFile::Write(folder + QStringLiteral("/settings.json"), settings);
 }
 
 bool NeedsFile(const App& app) {

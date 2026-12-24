@@ -12,7 +12,8 @@
 // Designs are stored as JSON in <program>/popup-styles/<name>.json:
 //   { "format": 1, "kind": "reader-popup-design", "name": "yomitan-dark-mine", "base": "yomitan-dark",
 //     "values": { "headword.size": 30, "glosses.colour": "#f2f2f2" },
-//     "order": { "entry": ["head", "senses", "card", "forms", "buttons", "lookups"], "head": [...] } }
+//     "order": { "entry": ["head", "senses", "card", "forms", "buttons", "lookups"], "head": [...] },
+//     "for": "all" }
 // The popup.design setting selects the active design for a settings layer; a design targeting a
 // different base theme is ignored until the matching theme is active.
 
@@ -38,24 +39,23 @@ struct Property {
 struct Element {
     QString id;      ///< "headword"
     QString label;   ///< "Headword"
-    QString pick;    ///< The page's elements it is, for a click in the preview (CSS selectors)
-    QString size;    ///< The property a handle dragged in the preview changes ("headword.size"), or empty
     QList<Property> properties;
 };
 
-/// Every element the popup has, and what can be set of each, in the order they are listed.
+/// Every element the popup has, and what a design can set of each. The popup's editor changes the
+/// last one ("custom", popup_custom.h); the others are in designs made before 0.7.2 and in style
+/// files, and are drawn as they are.
 [[nodiscard]] const QList<Element>& Elements();
 [[nodiscard]] const Property* PropertyOf(const QString& key);
-
-/// An entry's blocks and its headline's parts, as the page draws them unless a design says otherwise.
-[[nodiscard]] const QList<QPair<QString, QString>>& Blocks();    ///< id, label
-[[nodiscard]] const QList<QPair<QString, QString>>& HeadParts(); ///< id, label
 
 struct Design {
     QString name;   ///< Its file's name
     QString base;   ///< The look it is made over
     QJsonObject values;
     QStringList entry_order, head_order; ///< Empty: as the page has them
+    /// Whose own changes to the style they are: "all" (all consoles), a console's key or
+    /// "<console>/<game>" for one the popup's editor keeps, empty for one with a name of its own.
+    QString place;
     [[nodiscard]] bool Empty() const {
         return values.isEmpty() && entry_order.isEmpty() && head_order.isEmpty();
     }
@@ -71,7 +71,13 @@ bool Save(const QString& folder, const Design& design);
 bool Remove(const QString& folder, const QString& name);
 /// A free name for a new design over `base`: "<base>-mine", then "<base>-mine-2"...
 [[nodiscard]] QString FreeName(const QString& folder, const QString& base);
-/// A design's name as the window says it: "Yomitan dark · mine".
+/// The name an imported design is kept by: `name` in the characters a file here can have, with -2,
+/// -3 and so on after it where another design has that name. The name of a file that exists only
+/// where that file is the same design and nobody's own changes to a style.
+[[nodiscard]] QString ImportName(const QString& folder, const Design& design, const QString& name);
+/// Whether a file is a design kept here, and no style file to share.
+[[nodiscard]] bool IsDesignFile(const QString& file);
+/// A design's name as the window says it: "Serif noir · custom".
 [[nodiscard]] QString Shown(const QString& name, const QString& base);
 /// A design from a style file's "design", or from its JSON form.
 [[nodiscard]] Design FromJson(const QJsonObject& json);
@@ -79,9 +85,5 @@ bool Remove(const QString& folder, const QString& name);
 /// A value set within its property's bounds (a number), or as it was (the rest); null when it is no
 /// value of that property.
 [[nodiscard]] QJsonValue Clean(const Property& property, const QJsonValue& value);
-
-/// What the preview's design mode is told: the elements to pick by a click, the blocks and parts
-/// to drag, the properties a handle resizes (popup.js, Reader.design).
-[[nodiscard]] QJsonObject PageConfig();
 
 } // namespace Home::PopupDesign
