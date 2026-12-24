@@ -152,7 +152,9 @@ private:
 	// used for audio type 
 	int m_audioType;
 
-	int m_ringbuffersize;
+	// Reader fork: 0 until a film's stream is opened, as upstream has it after 2.0. Without a value a
+	// state made before that held any number, and loading it was refused.
+	int m_ringbuffersize = 0;
 
 	u8 m_mpegheader[0x10000];  // TODO: Allocate separately
 	int m_mpegheaderReadPos = 0;
