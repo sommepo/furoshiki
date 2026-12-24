@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-24T10:45:15Z",
+ "generated": "2026-12-24T10:50:25Z",
  "cores": [
   {
    "id": "armsx2",
@@ -245,50 +245,33 @@
    "id": "ppsspp",
    "releases": [
     {
-     "revision": 4,
+     "revision": 5,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r4/ppsspp-r4-android-arm64.zip",
-       "size": 14258584,
-       "unpacked_size": 25706019,
-       "sha256": "2e17f0e25e32d27e42bdeb60c3983b933515e714f27816f662d490922faf1d85"
-      }
-     },
-     "upstream_version": "2.0",
-     "api_version": 1,
-     "min_program": "0.7.0",
-     "source_commit": "a90c01971b7bc674b4333cbc711e5c0047cd66fc",
-     "source_tag": "cores-ppsspp-r4",
-     "notes": "PlayStation Portable core, revision 4, for Android. You can now look up words in 428 on Android. It opened and played before, but its text couldn't be read. Tokimeki Memorial is read the same way, so it should work now too, though it hasn't been tried yet. This also brings the new kinds of CRT screen. Windows and Linux didn't have the problem and stay on revision 3. Needs Furoshiki 0.7.0 or later."
-    },
-    {
-     "revision": 3,
-     "platforms": {
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r3/ppsspp-r3-android-arm64.zip",
-       "size": 14252740,
-       "unpacked_size": 25681792,
-       "sha256": "b3f2fcfd0af6e6b1fdbbfc06076b1c516bdade1e651f1b917e9b281aea774a79"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r5/ppsspp-r5-android-arm64.zip",
+       "size": 14258473,
+       "unpacked_size": 25693692,
+       "sha256": "d2474ebd64b592ad13e561ecffccd02414b96d7451e891fc596673399c7c4dba"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r3/ppsspp-r3-linux-x64.zip",
-       "size": 19889248,
-       "unpacked_size": 40213562,
-       "sha256": "48f04ab41230a81643c7c8b74d55a69fbe775e8d29931e7be6b70d20e7c37a9c"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r5/ppsspp-r5-linux-x64.zip",
+       "size": 19898436,
+       "unpacked_size": 40225750,
+       "sha256": "ed5f5cba5ac0d7278a696c1d19ae2af3c50b0d596cc09bbbb8d6bbe9a4779b8f"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r3/ppsspp-r3-windows-x64.zip",
-       "size": 20434353,
-       "unpacked_size": 42122596,
-       "sha256": "0fc237aa2b3c059da3c17f6e912bde055bb2caa796f1e3c0ae96ce9e248ea865"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r5/ppsspp-r5-windows-x64.zip",
+       "size": 20442426,
+       "unpacked_size": 42141440,
+       "sha256": "458bc4cfb93a33dce6815a07ec8a21c5f1c8b4f4c6e9a23fbde6543ddd3b97df"
       }
      },
      "upstream_version": "2.0",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e823526c125adcd9e485be26b71b19b7173474bd",
-     "source_tag": "cores-ppsspp-r3",
-     "notes": "PlayStation Portable core, revision 3. The core no longer unpacks fonts from a game disc's updater, and the CPU setting names the IR interpreter."
+     "source_commit": "eb34c9a3979bcabb84d45090b50541b306c5a81b",
+     "source_tag": "cores-ppsspp-r5",
+     "notes": "Save states made while a movie was playing now load instead of freezing the game. Save states made before this update still have this problem.\n\nIf your save folder itself is called PSP, the core and Furoshiki 0.8.0 now look for saves in the same place.\n\nWindows and Linux also get the script fixes from revision 4 and the CRT filter screen types.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "psp",
