@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-22T20:00:59Z",
+ "generated": "2026-12-24T10:45:15Z",
  "cores": [
   {
    "id": "armsx2",
@@ -418,6 +418,54 @@
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "lucifen",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r1/lucifen-r1-android-arm64.zip",
+       "size": 21902092,
+       "unpacked_size": 38367127,
+       "sha256": "9b36a37691637728f2e656bdb161fc63f2c1999a5a24a0739dfb865f0d49a9c4"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r1/lucifen-r1-linux-x64.zip",
+       "size": 22352937,
+       "unpacked_size": 39740537,
+       "sha256": "8770764134d51ec8a7b7e1aaa8dbf02b4d62e43e30f13f7e833818a1fb867e2f"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r1/lucifen-r1-windows-x64.zip",
+       "size": 28912438,
+       "unpacked_size": 56001329,
+       "sha256": "5c9752181ad89a085515a691491bf87a99dde744f27f91ea8d709bcec148c142"
+      }
+     },
+     "upstream_version": "0.1.0",
+     "api_version": 1,
+     "min_program": "0.8.0",
+     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
+     "source_tag": "cores-lucifen-r1",
+     "notes": "This new core plays 俺たちに翼はない (Oretachi ni Tsubasa wa Nai, the 2009 disc) on Windows, Linux and Android. Add the folder with the game's .exe and .LPK files to your games folder. On the disc, this is the SET_UP folder.\n\nThe opening verses and chapter titles are images, so they need OCR.\n\nNeeds Furoshiki 0.8.0 or later."
+    }
+   ],
+   "console": "lucifen",
+   "kind": "pc engine",
+   "name": "Lucifen",
+   "system": "Lucifen",
+   "short_name": "Lucifen",
+   "file_types": [
+    "exe"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/lucifen/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": ""
   },
   {
    "id": "openbgi",
