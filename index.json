@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-24T11:00:53Z",
+ "generated": "2026-12-24T11:01:14Z",
  "cores": [
   {
    "id": "armsx2",
@@ -158,21 +158,21 @@
    "id": "melonds",
    "releases": [
     {
-     "revision": 2,
+     "revision": 3,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r2/melonds-r2-android-arm64.zip",
-       "size": 840387,
-       "unpacked_size": 2700808,
-       "sha256": "d4d109f91de979eae50d66f4d69685cd76e20ca4c394d567dd55ff99e38f5f31"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r3/melonds-r3-android-arm64.zip",
+       "size": 853214,
+       "unpacked_size": 2718224,
+       "sha256": "b83109180f430ac071aa83384912ff4f7e135273a028b7b715889cf399153e9e"
       }
      },
      "upstream_version": "0.9.3",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "b80fb624e565eb675945f0583fc11b3add6bed61",
-     "source_tag": "cores-melonds-r2",
-     "notes": "Nintendo DS core, revision 2. Built from the same source as the System 4 and BGI cores."
+     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
+     "source_tag": "cores-melonds-r3",
+     "notes": "If a game's save can't be read, the game doesn't start and the file is left untouched. If a save can't be written, Furoshiki tells you and tries again. A save made just before you quit is kept.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "nds",
