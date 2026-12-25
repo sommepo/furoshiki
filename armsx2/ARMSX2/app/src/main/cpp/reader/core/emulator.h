@@ -12,8 +12,6 @@
 #include <functional>
 #include <string>
 
-#include "reader/save_sync/host.h"
-
 namespace Reader::Emu {
 
 /**
@@ -35,11 +33,6 @@ void BeforeMemoryCards(const std::string& serial, const std::string& title);
 std::string MemoryCardOverride();
 /// A memory card was written to.
 void OnMemoryCardWritten(unsigned slot);
-/// Save sync is started if it was not (the settings' page asks before any game ran).
-void EnsureSaveSync();
-/// The app's settings for save sync (its page): applied now, or once the emulator's folders
-/// are known.
-void ConfigureSaveSync(const SaveSync::Host::Settings& settings);
 /// A savestate was loaded: what the reader knew of the screen is no longer true.
 void OnStateLoaded();
 /// Once per frame of the display.
