@@ -1,26 +1,26 @@
 {
  "format": 1,
- "generated": "2026-12-25T04:49:00Z",
+ "generated": "2026-12-25T22:28:05Z",
  "cores": [
   {
    "id": "armsx2",
    "releases": [
     {
-     "revision": 5,
+     "revision": 6,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r5/armsx2-r5-android-arm64.zip",
-       "size": 10493232,
-       "unpacked_size": 27090856,
-       "sha256": "465ea71be94ebefb32708c513cc47777b881457723f1575584e945a0ef8cc907"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r6/armsx2-r6-android-arm64.zip",
+       "size": 13047206,
+       "unpacked_size": 33145261,
+       "sha256": "c37f42d407487c9e3eaaf1f47444d97c0bf758a75bcaefdb1458b801460d58e5"
       }
      },
-     "upstream_version": "2.8.2",
+     "upstream_version": "3.0.6",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "66463dbc915ccd7ffb47a303ff3a5de5bd4c8f9f",
-     "source_tag": "cores-armsx2-r5",
-     "notes": "PlayStation 2 games now stay on your device's fast processor cores. Before, Android could move them to a slow one, which could make the sound stutter, for example during Persona 3's opening movie.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "82fcf0155542f7e8cb91fa736df1edcbb5c6d71f",
+     "source_tag": "cores-armsx2-r6",
+     "notes": "The PlayStation 2 core is now based on ARMSX2 3.0.6 and runs faster. Save states from the older core still load.\n\nWith Furoshiki 0.8.1, you can choose a GPU driver in Settings › Consoles › PlayStation 2 for all games or for one game, either by downloading one or installing it from a file.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps2",
